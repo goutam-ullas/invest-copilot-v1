@@ -34,6 +34,14 @@ def _assumption_override_enabled() -> bool:
     return _flag("ASSUMPTION_OVERRIDE_TOOL_ENABLED")
 
 
+def _scenario_pipeline_enabled() -> bool:
+    """Phase 7.5 gate: the 4 new scenario-authoring tools (understand_symbol,
+    propose_scenarios, run_scenario_valuation, reconcile_scenario_methods)
+    are only surfaced to the agent when this is on. Legacy canonical_targets
+    path stays available when off."""
+    return _flag("LA_SCENARIO_PIPELINE")
+
+
 # Fields the Lead Analyst is allowed to override mid-run via the Level-2 tool.
 # Keep this tight — the goal is to let the agent calibrate the handful of
 # assumptions that drive DCF output, not to rewrite the whole model.
@@ -71,6 +79,12 @@ def _register(name: str, description: str, input_schema: dict, handler):
 # Tool names that are only surfaced to the agent when their feature flag is on.
 _FLAG_GATED_TOOLS: dict[str, Any] = {
     "propose_assumption_override": _assumption_override_enabled,
+    # Phase 7.5 — scenario pipeline tools. All four gate on the same flag
+    # so the agent either sees the full pipeline or none of it.
+    "understand_symbol": _scenario_pipeline_enabled,
+    "propose_scenarios": _scenario_pipeline_enabled,
+    "run_scenario_valuation": _scenario_pipeline_enabled,
+    "reconcile_scenario_methods": _scenario_pipeline_enabled,
 }
 
 
@@ -3393,6 +3407,765 @@ _register(
         "required": ["field", "new_value", "rationale"],
     },
     handler=_handle_propose_assumption_override,
+)
+
+
+# ===========================================================================
+# Phase 7.5 — Scenario pipeline tools
+# ===========================================================================
+# Four new agent-facing tools that implement the seven-stage pipeline:
+#   Stage 1: understand_symbol — agent declares modeling frame
+#   Stage 2: propose_scenarios — agent authors bear/base/bull with catalysts
+#   Stage 3-4: run_scenario_valuation — deterministic per-scenario DCF +
+#              Forward P/E + peer multiples, blended with frame weights
+#   Stage 5: reconcile_scenario_methods — agent reviews method disagreements
+#
+# All four gate on LA_SCENARIO_PIPELINE via _FLAG_GATED_TOOLS above. They
+# share read/write access to the run-scoped `run_overrides` dict allocated
+# in `run_lead_analyst`.
+
+# Default method weights when modeling_frame doesn't specify them fully.
+# Mirrors the _active / _total_w blending inside _handle_run_custom_dcf.
+_DEFAULT_METHOD_WEIGHTS: dict[str, float] = {
+    "dcf": 0.35,
+    "forward_pe": 0.25,
+    "consensus": 0.25,
+    "peer": 0.10,
+    "peg": 0.0,  # agent opts in when consensus growth > 10%
+}
+
+
+def _normalize_method_weights(weights: dict | None) -> dict:
+    """Fill missing methods with defaults + renormalise to sum 1.0.
+
+    Agent supplies partial weights in understand_symbol (e.g., only
+    `{dcf: 0.15, peer: 0.45}` for an optionality-heavy name). This helper
+    pads with defaults for missing methods and renormalises so the final
+    weights sum to 1.0.
+    """
+    merged = {**_DEFAULT_METHOD_WEIGHTS, **(weights or {})}
+    # Drop any non-numeric or negative values
+    cleaned: dict[str, float] = {}
+    for k, v in merged.items():
+        try:
+            vf = float(v)
+            if vf >= 0:
+                cleaned[k] = vf
+        except (TypeError, ValueError):
+            continue
+    total = sum(cleaned.values())
+    if total <= 0:
+        # Fallback to pure-DCF if agent zeroed everything; better than div-by-zero.
+        return {"dcf": 1.0}
+    return {k: round(v / total, 4) for k, v in cleaned.items()}
+
+
+def _bundle_to_dcf_assumptions(bundle: dict) -> dict:
+    """Convert a propose_scenarios bundle to the keyword-arg shape that
+    `_handle_run_custom_dcf` / `_project_scenario` expect.
+
+    Bundle fields (from propose_scenarios):
+      - growth_cagr → revenue_growth_overrides [constant 5y list]
+      - margin_y5 → passed through (calibrator's margin_y5 override)
+      - wacc_risk_premium_bps → scalar WACC premium
+      - terminal_growth, exit_multiple → direct overrides
+    """
+    out: dict = {}
+    if bundle.get("growth_cagr") is not None:
+        g = float(bundle["growth_cagr"])
+        out["revenue_growth_overrides"] = [g, g, g, g, g]
+    if bundle.get("margin_y5") is not None:
+        # run_custom_dcf reads margin from trajectory or calibrator; we can
+        # pass the scenario margin via margin_trajectory as a flat 5-year
+        # target (simpler than re-threading margin_y5 through the schema).
+        m = float(bundle["margin_y5"])
+        out["margin_trajectory"] = [m, m, m, m, m]
+    if bundle.get("wacc_risk_premium_bps") is not None:
+        out["wacc_risk_premium_bps"] = int(bundle["wacc_risk_premium_bps"])
+    if bundle.get("terminal_growth") is not None:
+        out["terminal_growth"] = float(bundle["terminal_growth"])
+    if bundle.get("exit_multiple") is not None:
+        out["terminal_multiple"] = float(bundle["exit_multiple"])
+    return out
+
+
+def _run_forward_pe_for_scenario(symbol: str, bundle: dict, **kwargs) -> float | None:
+    """Scenario-adjusted Forward P/E. Uses consensus NTM EPS × (1 + growth_delta)
+    where growth_delta = bundle.growth_cagr − calibrator.growth_base.
+
+    When consensus or calibrator data is missing, returns None (blending
+    will proceed without this method)."""
+    from .consensus_engine import fetch_consensus_signals
+    try:
+        consensus = fetch_consensus_signals(symbol) or {}
+    except Exception:
+        return None
+    eps_ntm = consensus.get("ntm_eps_est")
+    if not eps_ntm or float(eps_ntm) <= 0:
+        return None
+
+    # Sector median P/E
+    sector = kwargs.get("sector") or bundle.get("sector")
+    if not sector:
+        conn = kwargs.get("conn")
+        if conn is not None:
+            sector = _infer_sector(symbol, conn)
+    sector_pe = _get_sector_median_pe(sector) if sector else 18.0
+
+    # Scenario EPS adjustment: assume EPS scales with the scenario's growth
+    # delta vs the calibrator base case. Modest approximation — real per-
+    # scenario EPS would require projecting each scenario's P&L.
+    try:
+        from .assumption_calibrator import load_symbol_assumptions
+        calibrated = load_symbol_assumptions(symbol, region=kwargs.get("region") or "us") or {}
+    except Exception:
+        calibrated = {}
+    cal_growth = calibrated.get("growth_base") or 0.05
+    scenario_growth = bundle.get("growth_cagr")
+    if scenario_growth is None:
+        scenario_eps = float(eps_ntm)
+    else:
+        # Scale EPS by (1 + scenario_growth) vs (1 + cal_growth) for 1 year
+        # forward. A 10pp growth gap over 1y ≈ 10% EPS adjustment. Rough.
+        scale = (1.0 + float(scenario_growth)) / (1.0 + float(cal_growth))
+        scenario_eps = float(eps_ntm) * scale
+
+    return round(scenario_eps * sector_pe, 2)
+
+
+def _run_peer_multiples_for_scenario(symbol: str, bundle: dict, **kwargs) -> float | None:
+    """Scenario-adjusted peer regression implied value.
+
+    Wraps `deep_comps` — reads the subject's peer group + median EV/EBITDA,
+    then applies the bundle's margin_y5 to estimate scenario EBITDA, then
+    multiplies by peer median to get scenario EV → equity → per-share.
+    """
+    conn = kwargs.get("conn")
+    if conn is None:
+        return None
+    try:
+        from .comps_engine import fetch_comps
+        comps = fetch_comps(symbol) or {}
+    except Exception:
+        return None
+    pmm = comps.get("peer_median_multiples") or {}
+    peer_ev_ebitda = pmm.get("ev_ebitda")
+    if not peer_ev_ebitda or float(peer_ev_ebitda) <= 0:
+        return None
+
+    # Scenario EBITDA estimate: revenue_now × (1 + growth_cagr)^5 × margin_y5
+    try:
+        from .forward_model import _extract_historical
+        hist = _extract_historical(symbol, conn) or {}
+    except Exception:
+        return None
+    rev0 = hist.get("latest_revenue")
+    if not rev0 or float(rev0) <= 0:
+        return None
+    growth = bundle.get("growth_cagr") or hist.get("rev_cagr_5y") or 0.05
+    margin = bundle.get("margin_y5") or hist.get("ebitda_margin_avg") or 0.15
+
+    # 5-year forward EBITDA in the scenario
+    rev_y5 = float(rev0) * ((1.0 + float(growth)) ** 5)
+    ebitda_y5 = rev_y5 * float(margin)
+    scenario_ev = ebitda_y5 * float(peer_ev_ebitda)
+
+    # Scenario equity = EV − net_debt
+    total_debt = hist.get("total_debt") or 0
+    cash = hist.get("cash_and_equivalents") or hist.get("cash") or 0
+    net_debt = float(total_debt) - float(cash)
+    equity = max(scenario_ev - net_debt, 0.0)
+    shares = hist.get("shares_outstanding")
+    if not shares or shares <= 0:
+        return None
+    return round(equity / float(shares), 2)
+
+
+def _blend_scenario_valuations(
+    methods: dict,
+    weights: dict | None = None,
+) -> dict:
+    """Blend per-scenario method prices using agent-declared weights.
+
+    Args:
+      methods: {method_name: price_or_None, ...}
+      weights: {method_name: weight, ...}  # if None, uses _DEFAULT_METHOD_WEIGHTS
+
+    Returns:
+      {blended_price, methods: [{method, price, weight, contribution}], active_count}
+    """
+    active_weights = _normalize_method_weights(weights)
+    active_methods = []
+    total_w = 0.0
+    weighted_sum = 0.0
+    for name, price in (methods or {}).items():
+        if price is None:
+            continue
+        try:
+            p = float(price)
+            if p <= 0:
+                continue
+        except (TypeError, ValueError):
+            continue
+        w = active_weights.get(name) or 0.0
+        if w <= 0:
+            continue
+        weighted_sum += p * w
+        total_w += w
+        active_methods.append({
+            "method": name,
+            "price": round(p, 2),
+            "weight": round(w, 4),
+            "contribution": round(p * w, 2),
+        })
+    blended = (weighted_sum / total_w) if total_w > 0 else None
+    return {
+        "blended_price": round(blended, 2) if blended else None,
+        "methods": active_methods,
+        "active_count": len(active_methods),
+        "total_weight_used": round(total_w, 4),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage 1 tool: understand_symbol
+# ---------------------------------------------------------------------------
+
+
+def _handle_understand_symbol(params: dict, **kwargs) -> dict:
+    """Agent declares the modeling frame for this symbol. Writes the frame
+    to run_overrides["modeling_frame"] so downstream stages (propose_scenarios,
+    run_scenario_valuation) read it.
+
+    The frame captures:
+      - business_model classification
+      - primary value drivers
+      - per-method weights (DCF, Forward P/E, peer, consensus, PEG)
+      - key risks + opportunities with mechanism + magnitude
+      - method_limits — declarative "this method will mislead and why"
+      - modeling_rationale — ≥100 chars of reasoning
+    """
+    run_overrides = kwargs.get("run_overrides")
+    if run_overrides is None:
+        return {"error": "run_overrides dict not threaded; scenario pipeline requires L2 plumbing"}
+
+    # Basic schema validation already happens via Anthropic's tool_use;
+    # we just build the frame object + normalise weights.
+    frame = {
+        "business_model": params.get("business_model"),
+        "primary_value_drivers": params.get("primary_value_drivers") or [],
+        "valuation_method_weights": _normalize_method_weights(
+            params.get("valuation_method_weights")
+        ),
+        "key_risks_to_model": params.get("key_risks_to_model") or [],
+        "key_opportunities_to_model": params.get("key_opportunities_to_model") or [],
+        "method_limits": params.get("method_limits") or [],
+        "modeling_rationale": params.get("modeling_rationale"),
+    }
+
+    # Honor method_limits: zero-out any method the agent flagged as
+    # unreliable for this symbol. Re-normalise after.
+    if frame["method_limits"]:
+        flagged_methods = {m.get("method", "").lower() for m in frame["method_limits"]}
+        w = dict(frame["valuation_method_weights"])
+        for m in flagged_methods:
+            if m in w:
+                w[m] = 0.0
+        frame["valuation_method_weights"] = _normalize_method_weights(w)
+
+    run_overrides["modeling_frame"] = frame
+    return {
+        "ok": True,
+        "frame_recorded": frame,
+        "next_step": (
+            "Stage 2: call propose_scenarios with named catalysts + evidence "
+            "citations for bear, base, and bull. Bull growth must exceed bear "
+            "growth; bear WACC premium must exceed bull."
+        ),
+    }
+
+
+_register(
+    name="understand_symbol",
+    description=(
+        "STAGE 1 (Phase 7.5 scenario pipeline). Declare your modeling frame for this "
+        "symbol: business model, primary value drivers, per-method weights (DCF, "
+        "Forward P/E, peer, consensus, PEG), key risks + opportunities, method_limits "
+        "(which methods will mislead for this symbol and why). Required BEFORE "
+        "propose_scenarios. Sets up the reasoning frame the rest of the pipeline "
+        "reads. If you flag a method in method_limits, it's auto-zeroed in the "
+        "per-scenario blending."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "business_model": {
+                "type": "string",
+                "enum": [
+                    "platform_network_effects",
+                    "moated_cashflow_compounder",
+                    "cyclical_commodity",
+                    "defensive_staple",
+                    "hypergrowth_consumer",
+                    "regulated_utility",
+                    "financial_services",
+                    "pharma_pipeline",
+                    "biotech_binary",
+                    "sovereign_exposed_tech",
+                    "other",
+                ],
+            },
+            "primary_value_drivers": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "string"},
+                "description": (
+                    "What actually moves equity value for this symbol? "
+                    "Specific drivers, e.g. ['mobility_take_rate', "
+                    "'delivery_margin_inflection', 'autonomous_platform_optionality']"
+                ),
+            },
+            "valuation_method_weights": {
+                "type": "object",
+                "properties": {
+                    "dcf": {"type": "number", "minimum": 0, "maximum": 1},
+                    "forward_pe": {"type": "number", "minimum": 0, "maximum": 1},
+                    "peer": {"type": "number", "minimum": 0, "maximum": 1},
+                    "consensus": {"type": "number", "minimum": 0, "maximum": 1},
+                    "peg": {"type": "number", "minimum": 0, "maximum": 1},
+                },
+                "description": (
+                    "Weights per method. Low DCF weight for optionality-heavy / "
+                    "pre-profitable names. High peer weight for cash-flow "
+                    "compounders in well-defined peer sets. PEG only when "
+                    "consensus 5y growth > 10%. Partial weights auto-padded + "
+                    "renormalised."
+                ),
+            },
+            "key_risks_to_model": {
+                "type": "array",
+                "items": {"type": "object"},
+                "description": (
+                    "Named risks with mechanism + magnitude hint. "
+                    "E.g. [{name: 'Prop 22 reversal', mechanism: "
+                    "'driver_reclassification', magnitude_hint: '350bps margin'}]"
+                ),
+            },
+            "key_opportunities_to_model": {
+                "type": "array",
+                "items": {"type": "object"},
+                "description": "Named optionality with mechanism + magnitude hint.",
+            },
+            "method_limits": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["method", "why"],
+                    "properties": {
+                        "method": {
+                            "type": "string",
+                            "enum": ["dcf", "forward_pe", "peer", "consensus", "peg"],
+                        },
+                        "why": {"type": "string"},
+                    },
+                },
+                "description": (
+                    "Declarative: which methods will mislead for this symbol and why. "
+                    "E.g. [{method: 'dcf', why: 'pre-profitability optionality '"
+                    "'doesn\\u2019t compound into FCF for TSLA'}]. Methods flagged "
+                    "here get zeroed in per-scenario blending."
+                ),
+            },
+            "modeling_rationale": {
+                "type": "string",
+                "minLength": 100,
+                "description": (
+                    "\u2265100 chars explaining why THIS frame fits THIS symbol. "
+                    "Cite specific business characteristics or data points."
+                ),
+            },
+        },
+        "required": [
+            "business_model",
+            "primary_value_drivers",
+            "modeling_rationale",
+        ],
+    },
+    handler=_handle_understand_symbol,
+)
+
+
+# ---------------------------------------------------------------------------
+# Stage 2 tool: propose_scenarios
+# ---------------------------------------------------------------------------
+
+
+# Magnitude caps for per-scenario overrides vs calibrator baseline.
+# Violations are rejected with a specific error for the agent to correct.
+_SCENARIO_GROWTH_DEVIATION_CAP = 0.15   # \u00b115pp
+_SCENARIO_MARGIN_DEVIATION_CAP = 0.05   # \u00b1500bps
+_SCENARIO_WACC_PREMIUM_CAP_BPS = 300    # \u00b1300bps
+_SCENARIO_TERMINAL_DEVIATION_CAP = 0.02 # \u00b1200bps
+
+
+def _validate_scenario_bundle(
+    name: str,
+    bundle: dict,
+    calibrated: dict,
+) -> list[str]:
+    """Returns list of error strings. Empty list = valid."""
+    errors: list[str] = []
+    if not isinstance(bundle, dict):
+        return [f"{name}: bundle must be an object"]
+
+    # Required fields
+    catalyst = bundle.get("catalyst") or ""
+    rationale = bundle.get("rationale") or ""
+    citations = bundle.get("evidence_citations") or []
+
+    if len(catalyst) < 10:
+        errors.append(
+            f"{name}.catalyst: must be \u226510 chars, got {len(catalyst)}. "
+            f"Name the specific driver (e.g. 'FSD approval delayed past 2030')."
+        )
+    if len(rationale) < 50:
+        errors.append(
+            f"{name}.rationale: must be \u226550 chars, got {len(rationale)}. "
+            f"Justify the specific values."
+        )
+    if not isinstance(citations, list) or len(citations) < 2:
+        errors.append(
+            f"{name}.evidence_citations: must be list of \u22652 specific "
+            f"tool-output references (e.g. 'reverse_dcf.implied_growth_5y=0.38')."
+        )
+
+    # Magnitude caps vs calibrator
+    cal_base = calibrated.get("growth_base")
+    g = bundle.get("growth_cagr")
+    if g is not None and cal_base is not None:
+        if abs(float(g) - float(cal_base)) > _SCENARIO_GROWTH_DEVIATION_CAP:
+            errors.append(
+                f"{name}.growth_cagr={g:.3f} deviates >{int(_SCENARIO_GROWTH_DEVIATION_CAP*100)}pp "
+                f"from calibrator base {cal_base:.3f}."
+            )
+    cal_my5 = calibrated.get("margin_y5")
+    m = bundle.get("margin_y5")
+    if m is not None and cal_my5 is not None:
+        if abs(float(m) - float(cal_my5)) > _SCENARIO_MARGIN_DEVIATION_CAP:
+            errors.append(
+                f"{name}.margin_y5={m:.3f} deviates >{int(_SCENARIO_MARGIN_DEVIATION_CAP*10000)}bps "
+                f"from calibrator {cal_my5:.3f}."
+            )
+    rpb = bundle.get("wacc_risk_premium_bps")
+    if rpb is not None and abs(int(rpb)) > _SCENARIO_WACC_PREMIUM_CAP_BPS:
+        errors.append(
+            f"{name}.wacc_risk_premium_bps={rpb} exceeds \u00b1{_SCENARIO_WACC_PREMIUM_CAP_BPS} cap."
+        )
+    return errors
+
+
+def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
+    """Stage 2: atomic declaration of bear/base/bull scenarios with named
+    catalysts, assumption overrides, and required evidence citations.
+    Writes each bundle to run_overrides["scenario_{name}"].
+    """
+    run_overrides = kwargs.get("run_overrides")
+    if run_overrides is None:
+        return {"error": "run_overrides dict not threaded"}
+
+    # Load calibrator for cap validation
+    from .assumption_calibrator import load_symbol_assumptions
+    symbol = kwargs.get("symbol", "UNKNOWN")
+    region = kwargs.get("region") or "us"
+    try:
+        calibrated = load_symbol_assumptions(symbol, region=region) or {}
+    except Exception:
+        calibrated = {}
+
+    all_errors: list[str] = []
+    stored_bundles: dict = {}
+    for name in ("bear", "base", "bull"):
+        bundle = params.get(name) or {}
+        errors = _validate_scenario_bundle(name, bundle, calibrated)
+        all_errors.extend(errors)
+        stored_bundles[name] = bundle
+
+    # Ordering: bull growth > bear growth; bear WACC premium \u2265 bull WACC premium
+    gb = stored_bundles.get("bear", {}).get("growth_cagr")
+    gu = stored_bundles.get("bull", {}).get("growth_cagr")
+    if isinstance(gb, (int, float)) and isinstance(gu, (int, float)) and gu <= gb:
+        all_errors.append(
+            f"bull.growth_cagr ({gu}) must exceed bear.growth_cagr ({gb})."
+        )
+    wb = stored_bundles.get("bear", {}).get("wacc_risk_premium_bps") or 0
+    wu = stored_bundles.get("bull", {}).get("wacc_risk_premium_bps") or 0
+    if isinstance(wb, (int, float)) and isinstance(wu, (int, float)) and wb < wu:
+        all_errors.append(
+            f"bear.wacc_risk_premium_bps ({wb}) must be \u2265 bull.wacc_risk_premium_bps ({wu}). "
+            f"Bear scenarios carry higher risk premium than bull."
+        )
+
+    if all_errors:
+        return {
+            "ok": False,
+            "errors": all_errors,
+            "instruction": (
+                "Fix the specific errors above and call propose_scenarios again. "
+                "The reconciler reads bundles from run_overrides only after a "
+                "clean submission."
+            ),
+        }
+
+    # Store bundles
+    for name, bundle in stored_bundles.items():
+        run_overrides[f"scenario_{name}"] = bundle
+
+    return {
+        "ok": True,
+        "scenarios_recorded": list(stored_bundles.keys()),
+        "catalysts": {n: b.get("catalyst") for n, b in stored_bundles.items()},
+        "next_step": (
+            "Stage 3: call run_scenario_valuation(scenario='bear'|'base'|'bull') "
+            "three times. Each call runs DCF + Forward P/E + peer multiples with "
+            "the scenario's bundle and returns a blended price."
+        ),
+    }
+
+
+_register(
+    name="propose_scenarios",
+    description=(
+        "STAGE 2 (Phase 7.5). Author bear/base/bull scenarios with named catalysts, "
+        "assumption overrides (growth_cagr, margin_y5, wacc_risk_premium_bps, etc.), "
+        "and required evidence citations. Each scenario must have a specific catalyst "
+        "(e.g. 'FSD unsupervised approval Q4 2026' NOT 'general regulatory risk'), "
+        "rationale (\u226550 chars), and \u22652 evidence citations. Bull growth must exceed "
+        "bear growth; bear WACC premium must exceed bull. Magnitude caps: growth "
+        "\u00b115pp, margin \u00b1500bps, WACC \u00b1300bps vs calibrator. Call AFTER understand_symbol."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            name: {
+                "type": "object",
+                "properties": {
+                    "catalyst": {"type": "string", "minLength": 10, "maxLength": 200},
+                    "growth_cagr": {"type": "number"},
+                    "margin_y5": {"type": "number"},
+                    "wacc_risk_premium_bps": {"type": "integer"},
+                    "terminal_growth": {"type": "number"},
+                    "exit_multiple": {"type": "number"},
+                    "rationale": {"type": "string", "minLength": 50},
+                    "evidence_citations": {
+                        "type": "array",
+                        "minItems": 2,
+                        "items": {"type": "string"},
+                    },
+                },
+                "required": ["catalyst", "growth_cagr", "rationale", "evidence_citations"],
+            }
+            for name in ("bear", "base", "bull")
+        },
+        "required": ["bear", "base", "bull"],
+    },
+    handler=_handle_propose_scenarios,
+)
+
+
+# ---------------------------------------------------------------------------
+# Stage 3 + 4 tool: run_scenario_valuation
+# ---------------------------------------------------------------------------
+
+
+def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
+    """Stage 3+4: value one scenario via DCF + Forward P/E + peer multiples,
+    blend results using the modeling_frame weights (with method_limits applied).
+    """
+    scenario_name = params.get("scenario")
+    if scenario_name not in ("bear", "base", "bull"):
+        return {"error": "scenario must be 'bear', 'base', or 'bull'"}
+
+    run_overrides = kwargs.get("run_overrides") or {}
+    bundle = run_overrides.get(f"scenario_{scenario_name}")
+    if bundle is None:
+        return {
+            "error": f"No bundle for scenario '{scenario_name}'. Call propose_scenarios first.",
+        }
+    frame = run_overrides.get("modeling_frame") or {}
+    weights = frame.get("valuation_method_weights") or _DEFAULT_METHOD_WEIGHTS
+
+    symbol = kwargs.get("symbol", "UNKNOWN")
+
+    # 1) DCF via run_custom_dcf with bundle overrides
+    dcf_params = _bundle_to_dcf_assumptions(bundle)
+    # Mirror the return-triad-off path: we only need the single scenario DCF price
+    dcf_result = _handle_run_custom_dcf(dcf_params, **kwargs)
+    dcf_price = dcf_result.get("implied_price")
+    if not dcf_price:
+        dcf_price = (dcf_result.get("dcf_raw") or {}).get("implied_price")
+
+    # 2) Forward P/E scenario-adjusted
+    fwd_pe_price = _run_forward_pe_for_scenario(symbol, bundle, **kwargs)
+
+    # 3) Peer multiples scenario-adjusted
+    peer_price = _run_peer_multiples_for_scenario(symbol, bundle, **kwargs)
+
+    # 4) Blend using frame weights
+    methods = {
+        "dcf": dcf_price,
+        "forward_pe": fwd_pe_price,
+        "peer": peer_price,
+    }
+    blend = _blend_scenario_valuations(methods, weights=weights)
+
+    # Method disagreement: ratio of max to min among active method prices
+    active_prices = [
+        p for p in (dcf_price, fwd_pe_price, peer_price)
+        if isinstance(p, (int, float)) and p > 0
+    ]
+    disagreement_pct = None
+    if len(active_prices) >= 2:
+        disagreement_pct = round((max(active_prices) / min(active_prices) - 1.0) * 100, 1)
+
+    return {
+        "scenario": scenario_name,
+        "catalyst": bundle.get("catalyst"),
+        "dcf_price": dcf_price,
+        "forward_pe_price": fwd_pe_price,
+        "peer_price": peer_price,
+        "blended_price": blend.get("blended_price"),
+        "methods": blend.get("methods"),
+        "method_disagreement_pct": disagreement_pct,
+        "bundle_echo": bundle,
+    }
+
+
+_register(
+    name="run_scenario_valuation",
+    description=(
+        "STAGE 3+4 (Phase 7.5). Value a single agent-authored scenario (bear/base/bull) "
+        "via DCF + Forward P/E + peer multiples, with the scenario's assumption bundle "
+        "as overrides. Blends per scenario using modeling_frame weights (method_limits "
+        "automatically zeroes unreliable methods). Returns per-method prices + blended "
+        "price + method_disagreement_pct. Call 3\u00d7, once per scenario. Requires "
+        "propose_scenarios to have run first."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "scenario": {"type": "string", "enum": ["bear", "base", "bull"]},
+        },
+        "required": ["scenario"],
+    },
+    handler=_handle_run_scenario_valuation,
+)
+
+
+# ---------------------------------------------------------------------------
+# Stage 5 tool: reconcile_scenario_methods
+# ---------------------------------------------------------------------------
+
+
+def _handle_reconcile_scenario_methods(params: dict, **kwargs) -> dict:
+    """Stage 5: agent reviews per-scenario method prices, identifies material
+    disagreements (>20% gap), explains why, and optionally returns weight
+    adjustments that re-blend the scenarios.
+    """
+    run_overrides = kwargs.get("run_overrides")
+    if run_overrides is None:
+        return {"error": "run_overrides dict not threaded"}
+
+    disagreements = params.get("disagreements") or []
+    weight_adjustments = params.get("weight_adjustments") or {}
+
+    # If agent returned weight adjustments, re-blend each affected scenario.
+    reblended: dict = {}
+    if weight_adjustments:
+        for scen_name, new_weights in weight_adjustments.items():
+            if scen_name not in ("bear", "base", "bull"):
+                continue
+            # Pull prior scenario result (if we stored it in run_overrides) or
+            # recompute via run_scenario_valuation.
+            # Simpler: recompute — tools are deterministic.
+            fake_kwargs = dict(kwargs)
+            valuation = _handle_run_scenario_valuation(
+                {"scenario": scen_name}, **fake_kwargs,
+            )
+            # Re-blend with the new weights
+            methods = {
+                "dcf": valuation.get("dcf_price"),
+                "forward_pe": valuation.get("forward_pe_price"),
+                "peer": valuation.get("peer_price"),
+            }
+            new_blend = _blend_scenario_valuations(methods, weights=new_weights)
+            reblended[scen_name] = {
+                "old_blended": valuation.get("blended_price"),
+                "new_blended": new_blend.get("blended_price"),
+                "new_weights": new_blend.get("methods"),
+            }
+
+    # Record insights in run_overrides for the finalize_report to surface
+    run_overrides["reconciliation_insights"] = [
+        d.get("hypothesis") or d.get("recommendation") or str(d)
+        for d in disagreements
+        if isinstance(d, dict)
+    ]
+
+    return {
+        "ok": True,
+        "disagreements_recorded": len(disagreements),
+        "reblended_scenarios": reblended,
+        "next_step": (
+            "Stage 6: call submit_valuation_scorecard, adversarial_challenge, "
+            "bull_champion. Stage 7: call finalize_report with per_scenario_blended_prices, "
+            "per_scenario_assumptions, scenario_probabilities."
+        ),
+    }
+
+
+_register(
+    name="reconcile_scenario_methods",
+    description=(
+        "STAGE 5 (Phase 7.5). Review per-scenario method prices from Stage 3/4. "
+        "Identify material disagreements (>20% spread between lowest and highest "
+        "method for a scenario), hypothesise why, and optionally adjust weights to "
+        "re-blend. This is YOUR reconciliation step \u2014 don't blindly accept blended "
+        "prices. Explain method disagreements; they're information."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "disagreements": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "scenario": {"type": "string", "enum": ["bear", "base", "bull"]},
+                        "methods": {"type": "array", "items": {"type": "string"}},
+                        "gap_pct": {"type": "number"},
+                        "hypothesis": {"type": "string"},
+                        "recommendation": {
+                            "type": "string",
+                            "enum": ["accept_as_is", "down_weight_method", "propose_override"],
+                        },
+                    },
+                    "required": ["scenario", "hypothesis"],
+                },
+            },
+            "weight_adjustments": {
+                "type": "object",
+                "properties": {
+                    name: {"type": "object"}
+                    for name in ("bear", "base", "bull")
+                },
+                "description": (
+                    "Optional per-scenario weight overrides to re-blend. Each value "
+                    "is a dict like {dcf: 0.15, peer: 0.55, forward_pe: 0.30}."
+                ),
+            },
+        },
+    },
+    handler=_handle_reconcile_scenario_methods,
 )
 
 
