@@ -1,0 +1,157 @@
+"use client";
+
+/**
+ * ThesisTab — Phase 7 PR2 replacement for the legacy Thesis content.
+ *
+ * Composes:
+ *   1. VariantPerceptionBanner
+ *   2. ThreeViewsPanel (Dawo / Consensus / Street gauges)
+ *   3. BullBearEvidence (bull + bear columns with filing pills)
+ *   4. Thesis prose + Why Now (collapsible)
+ *   5. Thesis monitoring (held only)
+ */
+
+import React from "react";
+import { VariantPerceptionBanner } from "../thesis/VariantPerceptionBanner";
+import { ThreeViewsPanel } from "../thesis/ThreeViewsPanel";
+import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence";
+import { ResearchSection } from "@/components/research/ResearchSection";
+
+export type ThesisTabProps = {
+  data: any;
+  held: boolean;
+};
+
+export function ThesisTab({ data, held }: ThesisTabProps) {
+  const research = data?.research || {};
+  const narrative = data?.narrative || {};
+  const ck = research?.checklist_json || data?.checklist_json || {};
+  const debate = data?.debate || ck?.debate || {};
+  const adj = debate?.adjudication || {};
+
+  // Identity derivations
+  const view: string = research?.analyst_view || research?.view || "NEUTRAL";
+  const price: number | null =
+    research?.price_snapshot?.price ?? data?.price_snapshot?.price ?? null;
+  const targetBase: number | null = research?.target_range?.target_base ?? null;
+
+  // Dawo's upside %
+  const dawoUpsidePct: number | null =
+    typeof research?.upside_pct === "number"
+      ? research.upside_pct * 100
+      : typeof price === "number" && price > 0 && typeof targetBase === "number"
+      ? ((targetBase - price) / price) * 100
+      : null;
+
+  const consensusUpsidePct: number | null =
+    typeof price === "number" && price > 0 && typeof ck?.sell_side_pt === "number"
+      ? ((ck.sell_side_pt - price) / price) * 100
+      : null;
+
+  const streetUpsidePct: number | null =
+    typeof price === "number" && price > 0 && typeof ck?.sell_side_pt_high === "number"
+      ? ((ck.sell_side_pt_high - price) / price) * 100
+      : null;
+
+  // Downside % (bear scenario vs current)
+  const bearPrice: number | null =
+    data?.scenarios?.bear?.price ?? ck?.stress_summary?.min_price ?? null;
+  const downsidePct: number | null =
+    typeof price === "number" && price > 0 && typeof bearPrice === "number"
+      ? ((price - bearPrice) / price) * 100
+      : null;
+
+  // Bull / bear cases: prefer enriched ck.bull_champion / adversarial_challenge,
+  // fall back to plain narrative.bull_cases / bear_cases
+  const bullCases: BullBearCase[] = extractCases(ck?.bull_champion, narrative?.bull_cases);
+  const bearCases: BullBearCase[] = extractCases(ck?.adversarial_challenge, narrative?.bear_cases);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "16px 0 32px" }}>
+      <VariantPerceptionBanner
+        variantPerception={ck?.variant_perception}
+        upsidePct={dawoUpsidePct}
+        downsidePct={downsidePct}
+        riskRewardRatio={ck?.risk_reward_ratio}
+        timeToCatalystDays={ck?.time_to_catalyst_days}
+      />
+
+      <ThreeViewsPanel
+        view={view}
+        dawoUpsidePct={dawoUpsidePct}
+        consensusUpsidePct={consensusUpsidePct}
+        streetUpsidePct={streetUpsidePct}
+      />
+
+      <BullBearEvidence
+        bullCases={bullCases}
+        bearCases={bearCases}
+        primaryRisk={adj?.primary_risk || ck?.primary_risk}
+        keyDisagreements={adj?.key_disagreements}
+      />
+
+      {(narrative?.thesis || research?.thesis) && (
+        <ResearchSection id="thesis-prose" title="Thesis" >
+          <div style={{ fontSize: "0.88rem", color: "var(--text)", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+            {narrative?.thesis || research?.thesis}
+          </div>
+          {(research?.why_now || data?.why_now || narrative?.why_now) && (
+            <div style={{ marginTop: 12, padding: "10px 12px", background: "var(--card2, #1a1c20)", borderRadius: 8 }}>
+              <div
+                style={{
+                  fontSize: "0.58rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                  color: "var(--muted)",
+                  marginBottom: 4,
+                  fontWeight: 700,
+                }}
+              >
+                Why now
+              </div>
+              <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.5 }}>
+                {research?.why_now || data?.why_now || narrative?.why_now}
+              </div>
+            </div>
+          )}
+        </ResearchSection>
+      )}
+
+      {held && data?.monitoring && (
+        <ResearchSection id="thesis-monitoring" title="Thesis monitoring" defaultCollapsed>
+          <pre
+            style={{
+              fontSize: "0.76rem",
+              color: "var(--muted)",
+              lineHeight: 1.5,
+              whiteSpace: "pre-wrap",
+              fontFamily: "inherit",
+            }}
+          >
+            {JSON.stringify(data.monitoring, null, 2)}
+          </pre>
+        </ResearchSection>
+      )}
+    </div>
+  );
+}
+
+function extractCases(
+  enriched: any,
+  fallback: any,
+): BullBearCase[] {
+  if (enriched && Array.isArray(enriched.items) && enriched.items.length > 0) {
+    return enriched.items.map((it: any) => ({
+      title: it.title || null,
+      body: it.body || it.description || null,
+      peer_analog: it.peer_analog || null,
+      source_line: it.source_line || it.filing_evidence || null,
+    }));
+  }
+  if (Array.isArray(fallback)) {
+    return fallback.map((c: any) =>
+      typeof c === "string" ? { title: null, body: c } : { title: c?.title, body: c?.body },
+    );
+  }
+  return [];
+}
