@@ -584,4 +584,36 @@ def blend_analyst_verdict(
         if td.get("reverse_dcf") is not None:
             checklist["reverse_dcf"] = json_safe(td["reverse_dcf"])
 
+    # Phase 7 prereq — deterministic tornado fallback.
+    # `run_tornado_analysis` is Step 3b in the LA prompt and marked optional;
+    # in practice the LA skips it on most symbols so `sensitivity_analysis`
+    # ends up missing across the universe. The tornado handler itself is
+    # pure Python (no LLM — just ±10% shocking through `_project_scenario`).
+    # Compute it here as a post-step when the LA didn't call it so the
+    # frontend Valuation tab's tornado chart always has data. Cost: ~1
+    # extra `_project_scenario` call per shocked variable (5-6 total),
+    # adds ~50ms per symbol. Frontend depends on this populating.
+    if symbol and (not checklist.get("sensitivity_analysis")):
+        try:
+            from ..analyst_tools import _handle_run_tornado_analysis
+            _tornado = _handle_run_tornado_analysis({}, symbol=symbol)
+            if isinstance(_tornado, dict) and not _tornado.get("error"):
+                # Match the LA-tool-path shape stored in checklist (the
+                # _summarize_tool_results helper flattens the same way).
+                checklist["sensitivity_analysis"] = json_safe({
+                    "top_sensitivity": _tornado.get("top_sensitivity"),
+                    "confidence_band_pct": _tornado.get("confidence_band_pct"),
+                    "ranked": _tornado.get("sensitivities_ranked"),
+                    "interpretation": _tornado.get("interpretation"),
+                    "shock_pct": _tornado.get("shock_pct"),
+                    "baseline_price": _tornado.get("baseline_price"),
+                    "source": "deterministic_fallback",
+                })
+        except Exception as _e:
+            # Deterministic tornado relies on the forward_model pipeline;
+            # if that fails (e.g., no historical fundamentals), we leave
+            # sensitivity_analysis absent and the frontend renders an
+            # "insufficient data" empty state.
+            pass
+
     return result
