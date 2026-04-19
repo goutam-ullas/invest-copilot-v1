@@ -625,3 +625,80 @@ def test_reconciler_no_optionality_check_when_value_zero():
     }
     errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
     assert not any("optionality mechanism" in e.lower() for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.6d — high-variance calls require ≥1 caveat
+# ---------------------------------------------------------------------------
+
+
+def test_reconciler_rejects_high_variance_with_zero_caveats():
+    """target_base diverges 30% from current_price but caveats=[] \u2192 reject.
+    Prevents TSLA-style zero-caveat output when the gap is large."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "hypergrowth_consumer"},
+        "scenario_bear": {"catalyst": "Bear FSD delayed past 2030 scenario"},
+        "scenario_base": {"catalyst": "Base scenario Model 2 energy ramp"},
+        "scenario_bull": {"catalyst": "Bull catalyst FSD approval Robotaxi launch"},
+    }
+    params = {
+        "target_base": 300.0,
+        "caveats": [],  # empty
+        "variant_perception": "Consensus underweights bear delayed scenario and bull approval catalysts.",
+    }
+    # current_price = 417 \u2192 variance = |300-417|/417 = 28%
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=417.0,
+    )
+    assert any("diverges" in e and "caveats" in e.lower() for e in errors)
+
+
+def test_reconciler_accepts_high_variance_with_caveat_present():
+    """Same divergence as above but caveats=[{...}] \u2192 accept."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "hypergrowth_consumer"},
+        "scenario_bear": {"catalyst": "Bear FSD delayed past 2030 scenario"},
+        "scenario_base": {"catalyst": "Base scenario Model 2 energy ramp"},
+        "scenario_bull": {"catalyst": "Bull catalyst FSD approval Robotaxi launch"},
+    }
+    params = {
+        "target_base": 300.0,
+        "caveats": [
+            {
+                "severity": "HIGH",
+                "category": "optionality_model_gap",
+                "description": "FSD approval timing is binary",
+                "signal_source": "regulatory_history",
+            }
+        ],
+        "variant_perception": "Consensus underweights bear delayed scenario and bull approval catalysts.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=417.0,
+    )
+    assert not any("diverges" in e and "caveats" in e.lower() for e in errors)
+
+
+def test_reconciler_no_caveat_requirement_when_low_variance():
+    """Target within 25% of current \u2192 no caveat requirement."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Bear Stelara erosion scenario"},
+        "scenario_base": {"catalyst": "Base pipeline replacement scenario"},
+        "scenario_bull": {"catalyst": "Bull pipeline over-delivery scenario"},
+    }
+    params = {
+        "target_base": 196.0,  # vs current 242 \u2192 variance = 19%
+        "caveats": [],
+        "variant_perception": "Consensus prices Stelara bear scenario; bull scenario underpriced.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=242.0,
+    )
+    assert not any("diverges" in e and "caveats" in e.lower() for e in errors)

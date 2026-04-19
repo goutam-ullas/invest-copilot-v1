@@ -50,6 +50,43 @@ _DIRECTION_MAP = {
 # Record a prediction (called after Lead Analyst finalize)
 # ---------------------------------------------------------------------------
 
+def _coerce_int_defensive(v: Any) -> int | None:
+    """Phase 7.6d \u2014 defensive int coercion for values that may arrive from
+    Opus 4.7 with concatenated XML-like trailers. Observed failure:
+    `conviction` arrived as the string
+        `55</conviction_score>\\n<parameter name=\"risks\">[...`
+    which broke psycopg2's integer cast with a useful but hard-to-debug
+    `invalid input syntax for type integer` error.
+
+    Strategy: if `v` is already int/None, pass through. If str, strip
+    leading/trailing whitespace, extract leading digits (with optional
+    leading '-'), coerce. Fail silently to None \u2014 we prefer losing a
+    single conviction value to failing the whole persistence.
+    """
+    if v is None:
+        return None
+    if isinstance(v, bool):  # bool is subclass of int; avoid surprises
+        return int(v)
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float):
+        try:
+            return int(v)
+        except (ValueError, OverflowError):
+            return None
+    if isinstance(v, str):
+        s = v.strip()
+        # Extract leading digits (with optional '-' sign)
+        import re
+        m = re.match(r"^(-?\d+)", s)
+        if m:
+            try:
+                return int(m.group(1))
+            except (ValueError, OverflowError):
+                return None
+    return None
+
+
 def record_prediction(
     symbol: str,
     predicted_target: float | None,
@@ -66,6 +103,13 @@ def record_prediction(
 
     Returns True on success, False on failure (never raises).
     """
+    # Phase 7.6d \u2014 defensive coercion. Opus 4.7 has been observed emitting
+    # malformed tool-call output where field values carry XML-like
+    # trailers from adjacent parameters, breaking the psycopg2 integer
+    # cast on `conviction`. Coerce to a clean int (or None) before the
+    # insert so a single malformed field doesn't nuke the whole row.
+    conviction = _coerce_int_defensive(conviction)
+
     try:
         owns_conn = False
         if conn is None:

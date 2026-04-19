@@ -77,6 +77,70 @@ def test_record_prediction_with_conn(db_engine, monkeypatch):
     assert count == 1
 
 
+# ---------------------------------------------------------------------------
+# Phase 7.6d — defensive int coercion for Opus tool-call malformation
+# ---------------------------------------------------------------------------
+
+
+def test_coerce_int_defensive_passes_clean_int():
+    from app.engines.analyst_calibration import _coerce_int_defensive
+    assert _coerce_int_defensive(75) == 75
+    assert _coerce_int_defensive(0) == 0
+    assert _coerce_int_defensive(-5) == -5
+    assert _coerce_int_defensive(None) is None
+
+
+def test_coerce_int_defensive_strips_xml_trailer():
+    """Regression for the observed Opus failure: conviction arrived as
+    `55</conviction_score>\\n<parameter name=\"risks\">[...`"""
+    from app.engines.analyst_calibration import _coerce_int_defensive
+    assert _coerce_int_defensive("55</conviction_score>\n<parameter>") == 55
+    assert _coerce_int_defensive("72<EOF>") == 72
+    assert _coerce_int_defensive("0garbage") == 0
+
+
+def test_coerce_int_defensive_handles_float_strings():
+    from app.engines.analyst_calibration import _coerce_int_defensive
+    assert _coerce_int_defensive(75.6) == 75
+    assert _coerce_int_defensive("75.6") == 75  # leading digits only
+
+
+def test_coerce_int_defensive_returns_none_on_unparseable():
+    from app.engines.analyst_calibration import _coerce_int_defensive
+    assert _coerce_int_defensive("abc") is None
+    assert _coerce_int_defensive("") is None
+    assert _coerce_int_defensive([1, 2, 3]) is None
+
+
+def test_record_prediction_accepts_malformed_conviction(db_engine, monkeypatch):
+    """End-to-end: record_prediction must persist even when Opus 4.7 emits
+    conviction as the XML-contaminated string that broke Phase 7.6a smoke."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+    from app.engines.analyst_calibration import record_prediction
+
+    # The exact shape that broke persistence in Phase 7.6a TSLA smoke
+    malformed = '55</conviction_score>\n<parameter name="risks">["FSD regulatory timeline"]'
+    ok = record_prediction(
+        symbol="TSLA",
+        predicted_target=307.0,
+        predicted_view="NEGATIVE",
+        methodology_used=["scenario_blended_multi_method"],
+        conviction=malformed,  # pretend Opus emitted this
+        sector="Consumer Cyclical",
+        current_price=417.0,
+        region="us",
+    )
+    assert ok is True
+
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT conviction FROM analyst_predictions WHERE symbol = 'TSLA'"
+        )).fetchone()
+    assert row is not None
+    # Should have extracted the leading 55
+    assert int(row[0]) == 55
+
+
 def test_record_prediction_handles_none_methods(db_engine, monkeypatch):
     """record_prediction with methodology_used=None should store empty list."""
     monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
