@@ -86,46 +86,49 @@ export function SymbolHero({
   const view: string = research?.analyst_view || research?.view || "NEUTRAL";
   const conviction: number | null = research?.conviction ?? null;
 
-  // Targets — Dawo-first cascade. ONLY fall back to `target_range.target_base` from
-  // the same engine. Do NOT fall through to `ck.sell_side_pt` — that's consensus,
-  // and masquerading it as Dawo's base produces contradictions like UBER
-  // "NEGATIVE + $105 BASE + +50% upside" (both BASE and CONSENSUS pinned at $105).
+  // Targets — Dawo-first cascade.
+  // Phase 7.2: the headline "Dawo target" is `target_range.expected` when
+  // present — a probability-weighted blend of bull/base/bear from the
+  // reconciled verdict. Legacy rows (flag-off, pre-2026-04-19) don't have
+  // `expected` and fall through to the DCF base case.
+  // NEVER fall through to `ck.sell_side_pt` — that's consensus, and
+  // masquerading it as Dawo's base produced the UBER contradiction
+  // ("NEGATIVE + $105 BASE + +50% upside" with BASE and CONSENSUS
+  // pinned at the same point).
   const scenariosRaw = data?.scenarios || ck?.scenarios || {};
   const tr: any = data?.target_range || research?.target_range || null;
-  const targetLow: number | null =
-    scenariosRaw?.bear?.price ?? tr?.target_low ?? null;
-  const targetBase: number | null =
-    scenariosRaw?.base?.price ?? tr?.target_base ?? null;
-  const targetHigh: number | null =
-    scenariosRaw?.bull?.price ?? tr?.target_high ?? null;
 
-  // Upside to base target (prefer server-provided, fall back to local compute).
-  // Server `upside_pct` is a fraction (0.14 = +14%); the local path already returns percent.
+  // Prob-weighted expected price (Phase 7.2 headline) — null on legacy rows.
+  const expectedPrice: number | null =
+    tr?.expected ?? ck?.expected_price ?? null;
+
+  // DCF scenarios (bear / base / bull) — used for the strip markers.
+  const targetLow: number | null =
+    scenariosRaw?.bear?.price ?? tr?.target_low ?? ck?.target_low ?? null;
+  const targetBase: number | null =
+    scenariosRaw?.base?.price ?? tr?.target_base ?? ck?.target_base ?? null;
+  const targetHigh: number | null =
+    scenariosRaw?.bull?.price ?? tr?.target_high ?? ck?.target_high ?? null;
+
+  // Headline target = expected_price when available, else DCF base case.
+  // The label in ViewPanel reflects which one we're showing.
+  const headlineTarget: number | null = expectedPrice ?? targetBase;
+  const headlineIsProbWeighted: boolean = expectedPrice != null;
+
+  // Upside — prefer server-provided, fall back to local compute.
+  // Server `upside_pct` is a fraction (0.14 = +14%); the local path returns percent.
   const serverUpside =
     typeof data?.upside_pct === "number"
       ? data.upside_pct
       : typeof research?.upside_pct === "number"
       ? research.upside_pct
       : null;
-  let upsidePct: number | null =
+  const upsidePct: number | null =
     serverUpside != null
       ? serverUpside * 100
-      : typeof price === "number" && price > 0 && typeof targetBase === "number"
-      ? ((targetBase - price) / price) * 100
+      : typeof price === "number" && price > 0 && typeof headlineTarget === "number"
+      ? ((headlineTarget - price) / price) * 100
       : null;
-
-  // Reconciliation guard: if view says NEGATIVE but we're showing a positive
-  // upside (or vice versa), the target and the view disagree. Hide the upside
-  // number — ViewPanel will render a "target–view mismatch" hint instead.
-  const viewUpper = String(view || "").toUpperCase();
-  const viewIsPositive = viewUpper === "POSITIVE" || viewUpper === "BUY";
-  const viewIsNegative = viewUpper === "NEGATIVE" || viewUpper === "SELL";
-  const viewUpsideMismatch =
-    upsidePct != null &&
-    ((viewIsNegative && upsidePct > 1) || (viewIsPositive && upsidePct < -1));
-  if (viewUpsideMismatch) {
-    upsidePct = null;
-  }
 
   // Bear price for the target strip.
   // Floor: discard any value less than 10% of current price — stress_summary.min_price
@@ -212,16 +215,19 @@ export function SymbolHero({
         <ViewPanel
           view={view}
           conviction={conviction}
-          baseTargetPrice={targetBase}
+          baseTargetPrice={headlineTarget}
+          targetIsProbWeighted={headlineIsProbWeighted}
           upsidePct={upsidePct}
-          viewUpsideMismatch={viewUpsideMismatch}
           timeToCatalystDays={timeToCatalystDays}
           nextCatalystTitle={nextCatalystTitle}
           onCatalystClick={onCatalystClick}
         />
       </div>
 
-      {/* Row 4 — target strip spine */}
+      {/* Row 4 — target strip spine.
+          Strip always shows the DCF scenario prices (low/base/high) — NOT
+          the prob-weighted expected price. The expected lives in the ViewPanel
+          as the single headline number; the strip is a scenario distribution. */}
       <TargetStrip
         currentPrice={price}
         bearPrice={bearPrice}

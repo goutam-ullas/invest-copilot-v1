@@ -26,11 +26,12 @@ export type ViewPanelProps = {
   baseTargetPrice?: number | null;
   upsidePct?: number | null;
   /**
-   * True when the view (POSITIVE/NEGATIVE) disagrees with the sign of
-   * upside_pct. Shown as a muted "target doesn't match view" hint so
-   * the page doesn't render a green +50% next to a NEGATIVE view badge.
+   * Phase 7.2 — when true, `baseTargetPrice` is the probability-weighted
+   * `expected_price` from the reconciled verdict. When false, it's the
+   * DCF base case (legacy rows). Affects the label the panel shows
+   * ("prob-weighted" vs "DCF base").
    */
-  viewUpsideMismatch?: boolean;
+  targetIsProbWeighted?: boolean;
   timeToCatalystDays?: number | null;
   nextCatalystTitle?: string | null;
   onCatalystClick?: () => void;
@@ -51,7 +52,7 @@ export function ViewPanel(props: ViewPanelProps) {
     conviction,
     baseTargetPrice,
     upsidePct,
-    viewUpsideMismatch,
+    targetIsProbWeighted,
     timeToCatalystDays,
     nextCatalystTitle,
     onCatalystClick,
@@ -109,7 +110,10 @@ export function ViewPanel(props: ViewPanelProps) {
 
       <Divider />
 
-      {/* Base target + upside */}
+      {/* Dawo target + upside. Phase 7.2: the headline is `expected_price`
+          (probability-weighted) when available, else the DCF base case.
+          The label reflects which one we're showing so users know whether
+          they're reading a prob-weighted target or a single-scenario DCF. */}
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <div
           style={{
@@ -119,8 +123,17 @@ export function ViewPanel(props: ViewPanelProps) {
             textTransform: "uppercase",
             letterSpacing: "0.08em",
           }}
+          title={
+            targetIsProbWeighted
+              ? "Probability-weighted expected price: bull × p_bull + base × p_base + bear × p_bear. The view is derived from this."
+              : "DCF base-case target. Post-Phase 7.2 runs will show a probability-weighted expected price instead."
+          }
         >
-          Dawo target
+          Dawo target {typeof baseTargetPrice === "number" && (
+            <span style={{ fontWeight: 500, textTransform: "none", letterSpacing: 0, color: "var(--muted)" }}>
+              ({targetIsProbWeighted ? "prob-weighted" : "DCF base"})
+            </span>
+          )}
         </div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
           <span
@@ -150,22 +163,9 @@ export function ViewPanel(props: ViewPanelProps) {
             </span>
           )}
         </div>
-        {typeof baseTargetPrice !== "number" && !viewUpsideMismatch && (
+        {typeof baseTargetPrice !== "number" && (
           <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
             Dawo has not published a price target
-          </div>
-        )}
-        {viewUpsideMismatch && (
-          <div
-            style={{
-              fontSize: "0.68rem",
-              color: "var(--tone-warn, #fbbf24)",
-              marginTop: 2,
-              lineHeight: 1.35,
-            }}
-            title="The view and the price target disagree on direction. Hiding the upside% until the model reconciles."
-          >
-            Target does not match view — under review
           </div>
         )}
       </div>

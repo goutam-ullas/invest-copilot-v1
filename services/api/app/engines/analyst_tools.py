@@ -3268,25 +3268,239 @@ _register(
 # Tool 10: finalize_report (TERMINAL)
 # ===========================================================================
 
+# ---------------------------------------------------------------------------
+# View derivation + verdict reconciliation (Phase 7.2, flag: LA_RECONCILE_VERDICT)
+# ---------------------------------------------------------------------------
+#
+# Rationale: the Lead Analyst was shipping self-contradictory verdicts — e.g.
+# UBER view=NEGATIVE with a +50% DCF-base-case upside. Root cause: `view` and
+# `target_base` were independent agent parameters with no cross-check. The
+# scorecard could vote NEGATIVE on 5 non-valuation dimensions and drag the
+# headline view the opposite direction from the DCF.
+#
+# Fix: `view` is no longer agent-chosen. It is DERIVED from `expected_price`
+# (probability-weighted bull/base/bear) vs `current_price`. The agent must
+# submit scenario_probabilities + expected_price; the handler derives the
+# view and rejects verdicts where prob-math doesn't check out. Headwinds the
+# agent can't express through DCF scenarios / WACC / probabilities become
+# `caveats` — displayed as "risks to watch", not view-flippers.
+#
+# Flag-gated so the old behavior is preserved until measurements confirm the
+# fix works. Default off; legacy runs continue to operate with agent-chosen
+# views until the flag flips in Fly.
+
+
+def _reconcile_enabled() -> bool:
+    """Gate for the view-derivation + reconciliation path."""
+    return _flag("LA_RECONCILE_VERDICT")
+
+
+# Threshold (matches the existing prompt rule in lead_analyst.py:142-157).
+# Symmetric around current price; stocks with expected_price within ±10% are
+# NEUTRAL. Used only by _derive_view.
+_VIEW_BAND_PCT: float = 0.10
+
+
+def _derive_view(expected_price: float, current_price: float) -> str:
+    """Derive POSITIVE/NEUTRAL/NEGATIVE from expected vs current price.
+
+    The ±10% band matches the Assessment Decision Rules in the LA prompt.
+    Guards against divide-by-zero and nonsense inputs; defaults NEUTRAL.
+    """
+    try:
+        if not (current_price and current_price > 0):
+            return "NEUTRAL"
+        pct = (float(expected_price) - float(current_price)) / float(current_price)
+    except (TypeError, ValueError):
+        return "NEUTRAL"
+    if pct >= _VIEW_BAND_PCT:
+        return "POSITIVE"
+    if pct <= -_VIEW_BAND_PCT:
+        return "NEGATIVE"
+    return "NEUTRAL"
+
+
+def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
+    """Validate the verdict's scenario probabilities + expected_price.
+
+    Returns a dict with:
+      - ok: bool
+      - errors: list[str]   (human-readable rule violations)
+      - expected_price_computed: float | None (always computed when probs+targets
+        are present; authoritative — agent's reported ep is checked against it)
+      - derived_view: str | None
+    """
+    errors: list[str] = []
+    probs = params.get("scenario_probabilities") or {}
+    tl = params.get("target_low")
+    tb = params.get("target_base")
+    th = params.get("target_high")
+
+    pb = probs.get("bull")
+    pbase = probs.get("base")
+    pbear = probs.get("bear")
+
+    # Require the new fields — when flag is on, they must all be present.
+    missing = [
+        name for name, val in (
+            ("scenario_probabilities.bull",  pb),
+            ("scenario_probabilities.base",  pbase),
+            ("scenario_probabilities.bear",  pbear),
+            ("target_low",                   tl),
+            ("target_base",                  tb),
+            ("target_high",                  th),
+            ("expected_price",               params.get("expected_price")),
+        )
+        if val is None
+    ]
+    if missing:
+        errors.append(
+            "Missing required fields: " + ", ".join(missing)
+            + ". When LA_RECONCILE_VERDICT is on, the agent MUST submit target_low/base/high, "
+            "scenario_probabilities{bull,base,bear}, and expected_price."
+        )
+        return {
+            "ok": False, "errors": errors,
+            "expected_price_computed": None, "derived_view": None,
+        }
+
+    # Type-coerce (Claude sometimes returns numerics as strings).
+    try:
+        pb = float(pb); pbase = float(pbase); pbear = float(pbear)
+        tl = float(tl); tb = float(tb); th = float(th)
+        ep_reported = float(params.get("expected_price"))
+    except (TypeError, ValueError) as e:
+        errors.append(f"Numeric coercion failed: {e}")
+        return {
+            "ok": False, "errors": errors,
+            "expected_price_computed": None, "derived_view": None,
+        }
+
+    # R1: probabilities sum to 1.0 (±2%)
+    prob_sum = pb + pbase + pbear
+    if abs(prob_sum - 1.0) > 0.02:
+        errors.append(
+            f"scenario_probabilities must sum to 1.0 (got {prob_sum:.3f} = "
+            f"{pb:.2f} bull + {pbase:.2f} base + {pbear:.2f} bear)"
+        )
+
+    # R2: target price ordering (bear <= base <= bull)
+    if not (tl <= tb <= th):
+        errors.append(
+            f"Require target_low <= target_base <= target_high "
+            f"(got low={tl:.2f}, base={tb:.2f}, high={th:.2f})"
+        )
+
+    # R3: expected_price matches computed (±1%) — agent can't pick an arbitrary ep
+    ep_computed = pb * th + pbase * tb + pbear * tl
+    if ep_computed > 0:
+        drift_pct = abs(ep_reported - ep_computed) / ep_computed
+        if drift_pct > 0.01:
+            errors.append(
+                f"expected_price mismatch: reported={ep_reported:.2f}, "
+                f"computed={ep_computed:.2f} (drift {drift_pct*100:.1f}% > 1%). "
+                f"Must equal p_bull*target_high + p_base*target_base + p_bear*target_low."
+            )
+
+    derived = _derive_view(ep_computed, current_price) if current_price else None
+
+    return {
+        "ok": len(errors) == 0,
+        "errors": errors,
+        "expected_price_computed": ep_computed,
+        "derived_view": derived,
+    }
+
+
 def _handle_finalize_report(params: dict, **kwargs) -> dict:
-    """Terminal tool — captures the Lead's final verdict."""
-    # This is handled by the agentic loop in analyst_agent.py —
-    # when this tool is called, the loop returns params directly.
-    # This handler exists only for registry completeness.
-    return {"ok": True, "finalized": True}
+    """Terminal tool — captures the Lead's final verdict.
+
+    When LA_RECONCILE_VERDICT is off (default): returns the params verbatim
+    for the loop to use as the final verdict. Legacy behavior.
+
+    When the flag is on: runs `_reconcile_verdict`. On success, derives `view`
+    from `expected_price` and returns a structured result containing the
+    enriched verdict. On failure, returns {reconciliation_ok: False, errors:
+    [...]} so the loop can feed the error back to the agent and request a
+    retry.
+    """
+    if not _reconcile_enabled():
+        # Legacy path. Loop short-circuits and uses params verbatim.
+        return {
+            "ok": True, "finalized": True,
+            "reconciliation_ok": True,  # always ok in legacy mode
+            "verdict": params,
+        }
+
+    current_price = kwargs.get("current_price")
+    result = _reconcile_verdict(params, current_price)
+
+    if not result["ok"]:
+        return {
+            "ok": False,
+            "finalized": False,
+            "reconciliation_ok": False,
+            "errors": result["errors"],
+            "expected_price_computed": result["expected_price_computed"],
+            "instruction": (
+                "Your finalize_report submission failed reconciliation. Fix the specific "
+                "errors listed above and call finalize_report AGAIN with corrected fields. "
+                "Do NOT change your thesis — only correct the probabilities, prices, or "
+                "expected_price so they are internally consistent. View is derived from "
+                "expected_price and cannot be passed in directly."
+            ),
+            "last_attempt": params,
+        }
+
+    # Success — enrich the verdict with the derived view + computed expected_price.
+    derived_view = result["derived_view"] or "NEUTRAL"
+    enriched = dict(params)
+    enriched["view"] = derived_view
+    enriched["expected_price"] = result["expected_price_computed"]
+
+    # Log if the agent tried to pass a view (observability — how often does
+    # the agent try to override the derivation?).
+    agent_view = params.get("view")
+    if agent_view and agent_view != derived_view:
+        log.info(
+            "LA_RECONCILE: view override — agent tried %s, derived %s for symbol=%s "
+            "(expected_price=%.2f, current=%.2f)",
+            agent_view, derived_view, kwargs.get("symbol", "?"),
+            result["expected_price_computed"], current_price or 0.0,
+        )
+        enriched["_forced_view_override"] = True
+        enriched["_agent_submitted_view"] = agent_view
+
+    return {
+        "ok": True,
+        "finalized": True,
+        "reconciliation_ok": True,
+        "verdict": enriched,
+    }
 
 
 _register(
     name="finalize_report",
     description=(
         "REQUIRED: Call this to submit your final valuation assessment. You MUST call this tool "
-        "to complete the analysis. Include your assessment (POSITIVE/NEUTRAL/NEGATIVE), conviction, "
-        "target prices, thesis, methodology used, and risk assessment."
+        "to complete the analysis. Include your conviction, target prices (low/base/high), scenario "
+        "probabilities, expected_price (probability-weighted), thesis, methodology, caveats, and "
+        "risk assessment. The view (POSITIVE/NEUTRAL/NEGATIVE) is DERIVED from expected_price vs "
+        "current price — do not attempt to pass it. If reconciliation fails you will receive the "
+        "errors back; correct the specific fields and call finalize_report again."
     ),
     input_schema={
         "type": "object",
         "properties": {
-            "view": {"type": "string", "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"]},
+            "view": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "DEPRECATED — ignored when LA_RECONCILE_VERDICT is on. The handler derives "
+                    "view from expected_price. Kept for backward compatibility during flag "
+                    "rollout; will be removed after default-on."
+                ),
+            },
             "conviction_score": {"type": "integer", "description": "0-100"},
             "target_base": {"type": "number", "description": "Base case target price"},
             "target_low": {"type": "number", "description": "Bear case target price"},
@@ -3365,8 +3579,81 @@ _register(
                     "`catalysts` array."
                 ),
             },
+            # ------------------------------------------------------------------
+            # Phase 7.2 — view derivation + reconciliation fields
+            # (enforced at runtime by _reconcile_verdict when
+            # LA_RECONCILE_VERDICT=1; always accepted in the schema so
+            # flag-off flows are unaffected).
+            # ------------------------------------------------------------------
+            "scenario_probabilities": {
+                "type": "object",
+                "properties": {
+                    "bull": {"type": "number", "minimum": 0, "maximum": 1,
+                             "description": "P(bull scenario). target_high is realized at this probability."},
+                    "base": {"type": "number", "minimum": 0, "maximum": 1,
+                             "description": "P(base scenario)."},
+                    "bear": {"type": "number", "minimum": 0, "maximum": 1,
+                             "description": "P(bear scenario)."},
+                    "rationale": {
+                        "type": "string",
+                        "description": (
+                            "Why these weights, not 25/50/25. E.g. 'Guidance raised 3 of 4 "
+                            "quarters + estimate revisions +5% 90d → bull 0.40. Regulatory "
+                            "overhang caps base probability.'"
+                        ),
+                    },
+                },
+                "required": ["bull", "base", "bear", "rationale"],
+                "description": (
+                    "Probability weights on bull/base/bear scenarios. MUST sum to 1.0. "
+                    "Default prior is 25/50/25; deviate only when disclosed signals + "
+                    "guidance + consensus revisions align one direction. The "
+                    "AssumptionsPacket's scenario_probabilities is the starting point — "
+                    "reuse unless your analysis supersedes it. These weights drive "
+                    "expected_price, which drives the view."
+                ),
+            },
+            "expected_price": {
+                "type": "number",
+                "description": (
+                    "Probability-weighted expected price: "
+                    "p_bull*target_high + p_base*target_base + p_bear*target_low. "
+                    "MUST equal the computed value within 1%. The VIEW is DERIVED from "
+                    "this — if you want a NEGATIVE view, ep must be <90% of current; for "
+                    "POSITIVE, >110%. Move scenarios / probabilities / WACC until ep "
+                    "reflects your thesis."
+                ),
+            },
+            "caveats": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "severity": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"]},
+                        "category": {
+                            "type": "string",
+                            "description": "e.g. 'momentum', 'consensus_revision', 'regulatory', 'governance', 'technology_risk'",
+                        },
+                        "description": {"type": "string", "description": "1 sentence, plain English."},
+                        "signal_source": {
+                            "type": "string",
+                            "description": "Where the signal came from: 'price_momentum', 'estimate_revisions_90d', 'scorecard_momentum', 'filing_risk_factors', etc.",
+                        },
+                    },
+                    "required": ["severity", "category", "description"],
+                },
+                "description": (
+                    "Risks to watch that you COULDN'T fully express through DCF "
+                    "assumptions, WACC premium, or scenario probabilities. Examples: "
+                    "price momentum is deteriorating, consensus estimate revisions are "
+                    "negative, governance concerns, pending regulatory decisions. These "
+                    "are surfaced in the UI as 'Risks to watch' — they do NOT flip the "
+                    "view. If a headwind can be priced in (growth cut, WACC premium, bear "
+                    "probability skew) — do that; it's NOT a caveat, it's an input."
+                ),
+            },
         },
-        "required": ["view", "conviction_score", "target_base", "thesis",
+        "required": ["conviction_score", "target_base", "thesis",
                       "methodology_used", "explanation_short",
                       "variant_perception"],
     },

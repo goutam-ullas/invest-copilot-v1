@@ -80,19 +80,26 @@ to fundamentals.
 8. **Check track record**: Use `historical_accuracy` to see how our past predictions for this symbol
    and sector performed. Adjust your confidence accordingly.
 
-9. **Finalize**: Call `finalize_report` with your final assessment (POSITIVE/NEUTRAL/NEGATIVE),
-   conviction, target prices, thesis, methodology used, and risk assessment. This is REQUIRED.
+9. **Finalize**: Call `finalize_report` with scenarios (target_low/base/high), scenario_probabilities,
+   expected_price, conviction, thesis, methodology, caveats, and risk assessment. The view
+   (POSITIVE/NEUTRAL/NEGATIVE) is DERIVED from `expected_price` vs current price — do not pass
+   `view` yourself. See "Assessment Decision Rules" below for the derivation math.
 
 ## Key Principles
 
 - **Be specific with numbers**: "Revenue should grow 18% driven by subscriber additions" not "growth looks good"
 - **Justify your assumptions**: Every growth rate, margin target, and multiple should have a reason
 - **Use the right framework**: A bank is NOT valued like a SaaS company. Use the appropriate methods.
+- **Express disagreement through the numbers, not the label**: If you believe the DCF is too bullish,
+  LOWER the growth/margin assumptions, RAISE the WACC premium, or SKEW bear probability — do NOT
+  override the view afterward. The view is DERIVED from `expected_price`; move the inputs until
+  expected_price reflects your thesis. If the DCF (with your adjusted inputs) still prints above
+  current price, the stock IS cheaper than consensus models say — that is a POSITIVE signal, and
+  any residual headwinds are CAVEATS to watch, not reasons to flip the sign.
 - **Iterate when challenged from either side**: If the bear challenger raises a valid point, adjust
-  your analysis — but do not let it flip your assessment unless the evidence is stronger than your
-  confirming signals. Symmetrically, if the bull champion surfaces a genuine tailwind the thesis
-  underweights, lift the relevant assumption via `propose_assumption_override` — do not silently
-  stay in NEUTRAL because surfacing upside feels like advocacy.
+  your analysis — but adjustment means changing DCF inputs / probabilities, not the final label.
+  Symmetrically, if the bull champion surfaces a genuine tailwind the thesis underweights, lift
+  the relevant assumption via `propose_assumption_override` — do not silently stay in NEUTRAL.
 - **Multi-method valuation — do NOT rely solely on DCF**: Your DCF is ONE input and can be unreliable
   when historical data is incomplete. ALWAYS cross-check with at least two methods:
   (a) Forward P/E valuation: multiply consensus EPS estimates by a reasonable P/E for the sector
@@ -101,10 +108,6 @@ to fundamentals.
   If your DCF target is <40% or >250% of current price, it's likely unreliable — weight peer multiples
   and forward earnings more heavily. If sell-side targets are not available in the briefing, compute
   your OWN target using consensus forward EPS × sector-appropriate P/E multiple.
-- **Trust the numbers from your tools**: The blended valuation target from `run_custom_dcf` already
-  combines DCF, Forward P/E, PEG, sell-side consensus, and peer regression. If the blended target
-  shows >10% upside and quality signals are sound, that IS a POSITIVE assessment. Do not second-guess
-  deterministic computations with vague qualitative concerns.
 - **Conviction calibration**: 70+ conviction means high confidence backed by multiple confirming signals.
   50-69 is moderate. Below 50 means significant uncertainty. Match your conviction to the actual
   evidence quality, not a default caution level.
@@ -135,26 +138,42 @@ Sector: {sector}
 Current Price: ${price}
 Market Cap: ${market_cap}
 
-## Assessment Decision Rules
+## Assessment Decision Rules — view is derived, not chosen
 
-Apply these rules AFTER completing your analysis. Use the blended valuation target from your tools:
+The view is NOT an agent parameter. `finalize_report` derives it deterministically
+from your submitted `expected_price`:
 
-- **POSITIVE**: Your blended multi-method target is >10% above current price AND at least 1 of
-  these confirms: (1) consensus analysts majority BUY, (2) cross-signal patterns are bullish,
-  (3) fundamentals are strong (Piotroski >=6, ROE >12%, revenue growing), (4) valuation is
-  below sector medians. Expected: ~25-35% of stocks.
+    if expected_price > current * 1.10 → POSITIVE
+    if expected_price < current * 0.90 → NEGATIVE
+    else                                → NEUTRAL
 
-- **NEGATIVE**: Your blended target is >10% below current price AND at least 1 of these confirms:
-  (1) deteriorating fundamentals, (2) forensic red flags (Beneish manipulation risk),
-  (3) consensus analysts majority SELL, (4) insider selling + negative momentum.
-  Expected: ~20-30% of stocks.
+Your job is to build the best scenario tree. The view falls out of the math.
 
-- **NEUTRAL**: Mixed signals, target within ±10%, or insufficient evidence to form a directional
-  view. Expected: ~40-50% of stocks.
+`expected_price` = p_bull × target_high  +  p_base × target_base  +  p_bear × target_low
 
-Do NOT default to NEUTRAL when you have clear directional evidence. If your blended valuation
-shows >10% upside and quality signals are sound, that IS a POSITIVE assessment. A single bear
-concern does not override multiple confirming quantitative signals.
+You have THREE levers to express a bearish call (and symmetrically for bullish):
+  1. Lower growth / margin in run_custom_dcf → moves target_base down
+  2. Raise WACC via wacc_risk_premium_bps or wacc_risk_premium_curve → also moves target down
+  3. Skew scenario_probabilities toward bear → raises bear weight, lowers expected_price
+
+Signals that CANNOT be quantified into the DCF — price momentum, consensus estimate revision
+direction, governance qualms, pending regulatory decisions whose outcome is binary — belong in
+`caveats[]`. Each caveat has severity (HIGH/MEDIUM/LOW), category, description, signal_source.
+Caveats do NOT flip the view; they appear in the UI as "Risks to watch" and lower conviction.
+
+**Critical anti-pattern to avoid**: picking NEGATIVE because momentum is bad while the DCF says
++30% upside. If the DCF (with every headwind you're aware of ALREADY incorporated) still prints
+above current price, the stock IS undervalued. The momentum concern is a CAVEAT, not a veto.
+Do NOT double-count: a headwind is either in the DCF (via lower growth, higher WACC, bear
+probability) OR in caveats — never both.
+
+Default scenario probability prior: 25% bull / 50% base / 25% bear. Deviate only when
+disclosed signals + guidance + consensus revisions align one direction. The AssumptionsPacket
+may have already set a prior — reuse it unless your analysis supersedes.
+
+Reconciliation guard: finalize_report rejects submissions where probabilities don't sum
+to 1.0, prices aren't ordered (low ≤ base ≤ high), or expected_price doesn't match the
+computed weighted average. You get 2 retries; fix the specific errors and resubmit.
 
 ## MANDATORY Tool Sequence (follow this order)
 
@@ -205,10 +224,25 @@ Step 5: `submit_valuation_scorecard` → REQUIRED before finalize. Score 6 dimen
         (valuation, quality, momentum, consensus, risk, optionality), get suggested view.
         Optionality captures forward-looking upside from opportunities_engine + transcript
         secular_narrative + raised guidance; it is the symmetric counterpart to `risk`.
-Step 6: `finalize_report` → REQUIRED to complete. Your view SHOULD match the scorecard suggestion
-        unless you have a specific, stated reason to override it. If segment_model was called,
-        blend aggregate DCF and segment DCF target prices in your final target; weight the segment
-        model higher when segment_affected signals dominate the thesis.
+Step 6: `finalize_report` → REQUIRED to complete. DO NOT pass `view` — it is derived from
+        expected_price (see Assessment Decision Rules above).
+        If segment_model was called, blend aggregate DCF and segment DCF target prices in your
+        final target; weight the segment model higher when segment_affected signals dominate.
+
+        REQUIRED fields (the reconciliation guard enforces these):
+          • `target_low`, `target_base`, `target_high` — bear/base/bull case prices.
+            Must be ordered: target_low ≤ target_base ≤ target_high.
+          • `scenario_probabilities`: {{bull, base, bear, rationale}}. Must sum to 1.0.
+            Default prior 25/50/25; deviate only when disclosed signals align one
+            direction. The AssumptionsPacket in your briefing (if present) already has
+            a researcher-suggested prior — reuse unless your analysis supersedes.
+          • `expected_price`: p_bull*target_high + p_base*target_base + p_bear*target_low.
+            MUST equal the computed value within 1%. This drives the derived view.
+          • `caveats[]`: items of {{severity, category, description, signal_source}} for
+            headwinds you couldn't fully express through DCF / WACC / probabilities.
+            Common categories: momentum, consensus_revision, governance, binary_regulatory.
+            These surface as "Risks to watch" — they do NOT flip the view.
+
         REQUIRED fields that distinguish professional analysis from generic commentary:
           • `variant_perception`: articulate what CONSENSUS misses. Cite the specific
             disagreement. "Street models X; we model Y because Z." Do not invent
@@ -445,7 +479,10 @@ def run_lead_analyst(
     # `propose_assumption_override`.
     run_overrides: dict[str, Any] = dict(_preloaded_overrides)
 
-    # Build tool executor that passes symbol context + the run-scoped state
+    # Build tool executor that passes symbol context + the run-scoped state.
+    # `current_price` is threaded through so `_handle_finalize_report` can
+    # run the Phase 7.2 reconciliation (view derivation + expected_price check)
+    # without needing its own DB lookup.
     def tool_executor(tool_name: str, tool_input: dict) -> dict:
         return run_analyst_tool(
             tool_name, tool_input,
@@ -454,6 +491,7 @@ def run_lead_analyst(
             db_engine=db_engine,
             quant_context=quant_briefing_text,
             run_overrides=run_overrides,
+            current_price=price,
         )
 
     try:
@@ -669,6 +707,10 @@ def persist_verdict(
     # Phase 5.5 fields (variant_perception / risk_reward_ratio /
     # time_to_catalyst_days) are surfaced here so downstream UIs and the
     # post-deploy quality eval can read them without re-running the LA.
+    # Phase 7.2 fields (scenario_probabilities, expected_price, caveats,
+    # reconciliation observability) are added to make the verdict's view
+    # derivation auditable and to surface caveats in the "Risks to watch"
+    # UI section.
     checklist = {
         "methodology_used": verdict.get("methodology_used", []),
         "bull_cases": verdict.get("bull_cases", []),
@@ -678,22 +720,36 @@ def persist_verdict(
         "variant_perception": verdict.get("variant_perception"),
         "risk_reward_ratio": verdict.get("risk_reward_ratio"),
         "time_to_catalyst_days": verdict.get("time_to_catalyst_days"),
+        # Phase 7.2 — verdict reconciliation artifacts
+        "scenario_probabilities": verdict.get("scenario_probabilities"),
+        "expected_price": verdict.get("expected_price"),
+        "caveats": verdict.get("caveats") or [],
+        "reconciliation_forced": bool(verdict.get("_reconciliation_forced")),
+        "reconciliation_errors": verdict.get("_reconciliation_errors") or [],
+        "finalize_retries": verdict.get("_finalize_retries", 0),
     }
 
-    # Build target range
+    # Build target range. `expected` is the probability-weighted headline;
+    # `base` remains the DCF base-case scenario price (forensic traceability).
     target_range = None
-    if verdict.get("target_base"):
+    if verdict.get("target_base") is not None:
         target_range = {
             "base": verdict.get("target_base"),
             "low": verdict.get("target_low"),
             "high": verdict.get("target_high"),
+            "expected": verdict.get("expected_price"),          # Phase 7.2 headline
+            "probabilities": verdict.get("scenario_probabilities"),  # for traceability
         }
 
-    # Compute upside
+    # Compute upside. When expected_price is present, it IS the headline
+    # target — compute upside against it, not the DCF base case (the DCF
+    # base is systematically upward-biased by construction). Fall back to
+    # target_base for legacy/flag-off verdicts.
     upside_pct = None
-    if price and verdict.get("target_base"):
+    headline_target = verdict.get("expected_price") or verdict.get("target_base")
+    if price and headline_target is not None:
         try:
-            upside_pct = (float(verdict["target_base"]) / float(price) - 1) * 100
+            upside_pct = (float(headline_target) / float(price) - 1) * 100
         except (TypeError, ValueError, ZeroDivisionError):
             pass
 

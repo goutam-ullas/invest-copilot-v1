@@ -284,6 +284,38 @@ export type CompanySegmentRow = {
 export type SegmentHistory = Record<string, Array<{ name: string; revenue: number }>>;
 
 // ---------------------------------------------------------------------------
+// Phase 7.2 — Verdict reconciliation (view derived from expected_price)
+// ---------------------------------------------------------------------------
+
+/**
+ * A risk to watch that couldn't be fully expressed through DCF inputs,
+ * WACC premium, or scenario probabilities. Rendered as "Risks to watch"
+ * in the Thesis tab — caveats do NOT flip the view.
+ *
+ * Categories are open-ended but common ones: "momentum",
+ * "consensus_revision", "governance", "binary_regulatory",
+ * "technology_risk", "macro".
+ */
+export type Caveat = {
+  severity: "HIGH" | "MEDIUM" | "LOW" | string;
+  category: string;
+  description: string;
+  signal_source?: string | null;
+};
+
+/**
+ * Probability weights on bull/base/bear scenarios. Must sum to ~1.0.
+ * Published alongside `expected_price` so consumers can reconstruct the
+ * weighting logic.
+ */
+export type ScenarioProbabilities = {
+  bull: number;
+  base: number;
+  bear: number;
+  rationale?: string | null;
+};
+
+// ---------------------------------------------------------------------------
 // Phase 7 — Aggregated checklist type for the redesigned per-symbol page
 // ---------------------------------------------------------------------------
 
@@ -314,6 +346,14 @@ export type PhaseSixChecklist = {
   // Phase 1 filing evidence (structured from bull_champion + adversarial_challenge)
   bull_champion?: { items?: FilingEvidenceItem[] } | null;
   adversarial_challenge?: { items?: FilingEvidenceItem[] } | null;
+
+  // Phase 7.2 — verdict reconciliation artifacts
+  expected_price?: number | null;
+  scenario_probabilities?: ScenarioProbabilities | null;
+  caveats?: Caveat[];
+  reconciliation_forced?: boolean;
+  reconciliation_errors?: string[];
+  finalize_retries?: number;
 
   // Sell-side consensus (pre-existing, read by Conviction Compass)
   sell_side_pt?: number | null;

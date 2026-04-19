@@ -15,7 +15,9 @@ import React from "react";
 import { VariantPerceptionBanner } from "../thesis/VariantPerceptionBanner";
 import { ThreeViewsPanel } from "../thesis/ThreeViewsPanel";
 import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence";
+import { RisksToWatch } from "../thesis/RisksToWatch";
 import { ResearchSection } from "@/components/research/ResearchSection";
+import type { Caveat } from "@/lib/symbolTypes";
 
 export type ThesisTabProps = {
   data: any;
@@ -66,6 +68,10 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
   const bullCases: BullBearCase[] = extractCases(ck?.bull_champion, narrative?.bull_cases);
   const bearCases: BullBearCase[] = extractCases(ck?.adversarial_challenge, narrative?.bear_cases);
 
+  // Phase 7.2 — caveats surface headwinds that couldn't be priced into
+  // the DCF. Legacy (pre-7.2) rows have no caveats array.
+  const caveats: Caveat[] | null = Array.isArray(ck?.caveats) ? ck.caveats : null;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "16px 0 32px" }}>
       <VariantPerceptionBanner
@@ -89,6 +95,11 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
         primaryRisk={adj?.primary_risk || ck?.primary_risk}
         keyDisagreements={adj?.key_disagreements}
       />
+
+      {/* Phase 7.2 — risks the DCF couldn't price in. Rendered as a
+          deliberately separate panel from bull/bear evidence so users see
+          that these are explicit caveats, not direction overrides. */}
+      <RisksToWatch caveats={caveats} />
 
       {(narrative?.thesis || research?.thesis) && (
         <ResearchSection id="thesis-prose" title="Thesis" >
