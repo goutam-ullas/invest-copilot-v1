@@ -64,8 +64,8 @@ export function VerdictStrip(props: VerdictStripProps) {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 14,
-        padding: "4px 2px",
+        gap: 10,
+        padding: "2px 0",
       }}
     >
       {/* ----- Conviction + Risk/Reward ----- */}
@@ -73,7 +73,7 @@ export function VerdictStrip(props: VerdictStripProps) {
         style={{
           display: "grid",
           gridTemplateColumns: "1fr 1fr",
-          gap: 10,
+          gap: 8,
         }}
       >
         <Stat label="Conviction" primary={convictionLabel} secondary={convictionBand} />

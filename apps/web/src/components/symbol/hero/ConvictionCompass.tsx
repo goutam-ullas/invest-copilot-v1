@@ -67,22 +67,23 @@ export type ConvictionCompassProps = {
 };
 
 // ---------------------------------------------------------------------------
-// Geometry
+// Geometry — tuned so the compass feels like a precise instrument, not a
+// dominant graphic. Ring + strip together fit in a ~260px-wide column.
 // ---------------------------------------------------------------------------
 
-const RING_SIZE = 220;
+const RING_SIZE = 150;
 const RING_CENTER = RING_SIZE / 2;
-const RING_OUTER_R = 92;
-const RING_STROKE_MIN = 6;
-const RING_STROKE_MAX = 14;
+const RING_OUTER_R = 62;
+const RING_STROKE_MIN = 4;
+const RING_STROKE_MAX = 10;
 
-const STRIP_W = 340;
-const STRIP_H = 78;
-const STRIP_RAIL_Y = 42; // vertical center of the horizontal rail within STRIP_H
-const STRIP_RAIL_H = 5;
-const STRIP_SIDE_PAD = 22;
+const STRIP_W = 260;
+const STRIP_H = 72;
+const STRIP_RAIL_Y = 40; // vertical center of the horizontal rail within STRIP_H
+const STRIP_RAIL_H = 4;
+const STRIP_SIDE_PAD = 18;
 /** Minimum center-to-center spacing between labels on the same row (label width ≈ 40px). */
-const LABEL_COLLISION_PX = 46;
+const LABEL_COLLISION_PX = 44;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -171,7 +172,7 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: 10,
+        gap: 8,
       }}
     >
       {/* ------- Compass ring ------- */}
@@ -202,16 +203,16 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            padding: 24,
+            padding: 14,
             textAlign: "center",
             pointerEvents: "none",
           }}
         >
           <div
             style={{
-              fontSize: "2.4rem",
+              fontSize: "1.55rem",
               fontWeight: 700,
-              letterSpacing: "-0.025em",
+              letterSpacing: "-0.02em",
               color,
               lineHeight: 1,
             }}
@@ -220,40 +221,44 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
           </div>
           <div
             style={{
-              fontSize: "0.58rem",
+              fontSize: "0.52rem",
               textTransform: "uppercase",
-              letterSpacing: "0.1em",
+              letterSpacing: "0.08em",
               color: "var(--muted)",
-              marginTop: 6,
+              marginTop: 4,
             }}
           >
             to base target
           </div>
-          {hasVp && (
-            <button
-              onClick={onReadFull}
-              style={{
-                marginTop: 14,
-                background: "transparent",
-                border: `1px solid ${color}`,
-                borderRadius: 999,
-                padding: "4px 10px",
-                fontSize: "0.6rem",
-                fontWeight: 600,
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
-                color,
-                cursor: onReadFull ? "pointer" : "default",
-                pointerEvents: onReadFull ? "auto" : "none",
-                opacity: 0.85,
-              }}
-              disabled={!onReadFull}
-            >
-              Variant perception →
-            </button>
-          )}
         </div>
       </div>
+
+      {/* "Variant perception →" link sits BELOW the ring, not inside — keeps
+          the ring pristine and avoids the crowded-center look from v2.1. */}
+      {hasVp && (
+        <button
+          onClick={onReadFull}
+          style={{
+            marginTop: 2,
+            background: "transparent",
+            border: `1px solid ${color}`,
+            borderRadius: 999,
+            padding: "3px 10px",
+            fontSize: "0.58rem",
+            fontWeight: 600,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+            color,
+            cursor: onReadFull ? "pointer" : "default",
+            pointerEvents: onReadFull ? "auto" : "none",
+            opacity: 0.9,
+            fontFamily: "inherit",
+          }}
+          disabled={!onReadFull}
+        >
+          Variant perception →
+        </button>
+      )}
 
       {/* ------- Target Strip ------- */}
       {hasStrip ? (

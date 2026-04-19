@@ -99,9 +99,12 @@ export function SymbolHero({
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "minmax(320px, 1.3fr) minmax(340px, 1fr) minmax(260px, 0.9fr)",
-        gap: 24,
-        padding: "20px 0 28px",
+        // Min widths sum to 760px (+ gaps) so the hero fits in narrower center
+        // panes without horizontal scroll. Fr weights still distribute spare
+        // space so the price chart dominates at wide widths.
+        gridTemplateColumns: "minmax(260px, 1.4fr) minmax(240px, 0.85fr) minmax(200px, 0.7fr)",
+        gap: 20,
+        padding: "16px 0 24px",
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
       }}
     >
