@@ -19,9 +19,12 @@ import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useSymbolData } from "./useSymbolData";
 import { SymbolHero } from "./hero/SymbolHero";
-import { TabBar, useHashTab, type SymbolTab } from "./tabs/TabBar";
+import { TabBar, useHashTab } from "./tabs/TabBar";
 import { ThesisTab } from "./tabs/ThesisTab";
 import { ValuationTab } from "./tabs/ValuationTab";
+import { RisksTab } from "./tabs/RisksTab";
+import { CatalystsTab } from "./tabs/CatalystsTab";
+import { FinancialsTab } from "./tabs/FinancialsTab";
 
 type Props = {
   symbol: string;
@@ -46,7 +49,19 @@ export function SymbolPage({
   );
   const held = holding != null && holding.qty != null;
 
-  const { data, priceSeries, loading } = useSymbolData(symbol, held);
+  const {
+    data,
+    priceSeries,
+    loading,
+    lazyLoad,
+    filingRisks,
+    filingOpportunities,
+    transcriptSignals,
+    guidanceTrajectory,
+    guidanceTrackRecord,
+    segments,
+    catalystsPlus,
+  } = useSymbolData(symbol, held);
 
   const [tab, setTab] = useHashTab("thesis");
 
@@ -78,62 +93,25 @@ export function SymbolPage({
       <div style={{ paddingTop: 12 }}>
         {tab === "thesis" && <ThesisTab data={data} held={held} />}
         {tab === "valuation" && <ValuationTab data={data} />}
-        {tab === "risks" && <ComingSoonTab tab="risks" />}
-        {tab === "catalysts" && <ComingSoonTab tab="catalysts" />}
-        {tab === "financials" && <ComingSoonTab tab="financials" />}
+        {tab === "risks" && (
+          <RisksTab
+            filingRisks={filingRisks}
+            filingOpportunities={filingOpportunities}
+            lazyLoad={lazyLoad}
+          />
+        )}
+        {tab === "catalysts" && (
+          <CatalystsTab
+            catalystsPlus={catalystsPlus}
+            guidanceTrackRecord={guidanceTrackRecord}
+            guidanceTrajectory={guidanceTrajectory}
+            transcriptSignals={transcriptSignals}
+            lazyLoad={lazyLoad}
+          />
+        )}
+        {tab === "financials" && <FinancialsTab segments={segments} lazyLoad={lazyLoad} />}
       </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Coming-soon placeholder — PR1 only renders Thesis content.
-// ---------------------------------------------------------------------------
-
-function ComingSoonTab({ tab }: { tab: SymbolTab }) {
-  const copy: Record<SymbolTab, { title: string; desc: string }> = {
-    thesis: { title: "", desc: "" },
-    valuation: {
-      title: "Valuation — coming next",
-      desc:
-        "Scenario bars, football-field chart, reverse DCF, segment sum-of-parts waterfall, tornado sensitivity. Ships in Phase 7 PR 2.",
-    },
-    risks: {
-      title: "Risks & Opportunities — coming next",
-      desc:
-        "Probability × magnitude heatmap from the filing-risks engine, opportunity heatmap with disruption_winner flag, forensic signals. Ships in Phase 7 PR 3.",
-    },
-    catalysts: {
-      title: "Catalysts & Management — coming next",
-      desc:
-        "Catalyst timeline strip, management credibility (beat/miss track record), 4-quarter guidance trajectory, transcript signals. Ships in Phase 7 PR 3.",
-    },
-    financials: {
-      title: "Financials — coming next",
-      desc:
-        "Segment revenue donut, 4-period segment mix trend, full scorecard detail, tax lots (held Pro). Ships in Phase 7 PR 3.",
-    },
-  };
-  const c = copy[tab];
-  if (!c.title) return null;
-  return (
-    <div
-      style={{
-        padding: "40px 24px",
-        textAlign: "center",
-        color: "var(--muted, #9ca3af)",
-        fontSize: "0.9rem",
-        lineHeight: 1.55,
-        maxWidth: 540,
-        margin: "20px auto",
-        border: "1px dashed var(--border, rgba(255,255,255,0.1))",
-        borderRadius: 12,
-      }}
-    >
-      <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>
-        {c.title}
-      </div>
-      <div>{c.desc}</div>
-    </div>
-  );
-}

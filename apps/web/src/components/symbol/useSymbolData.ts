@@ -5,6 +5,9 @@ import {
   analystResearch, stockForensic, stockCatalysts,
   fetchEtfReference, filingSentiment, stockInsider, stockForwardModel,
   fetchPriceSnapshot, etfAnalysis, stockPriceHistory, getTaxUnrealized,
+  fetchFilingRisks, fetchFilingOpportunities, fetchTranscriptSignals,
+  fetchGuidanceTrajectory, fetchGuidanceTrackRecord, fetchSegments,
+  fetchCatalystsPlus,
 } from "@/lib/client";
 import type {
   ForensicSignalsResponse, CatalystItem, FilingSentimentResponse,
@@ -17,7 +20,14 @@ export type LazySection =
   | "sentiment"
   | "insider"
   | "forward"
-  | "tax_lots";
+  | "tax_lots"
+  | "filing_risks"
+  | "filing_opportunities"
+  | "transcript_signals"
+  | "guidance_trajectory"
+  | "guidance_track_record"
+  | "segments"
+  | "catalysts_plus";
 
 export type SymbolData = {
   /** Primary research payload from analystResearch */
@@ -40,6 +50,14 @@ export type SymbolData = {
   forwardModel: any | null;
   /** Lazy-loaded (held only): tax lots for this symbol */
   taxLots: UnrealizedGainEntry[];
+  /** Phase 7 PR3 additions */
+  filingRisks: any | null;
+  filingOpportunities: any | null;
+  transcriptSignals: any | null;
+  guidanceTrajectory: any | null;
+  guidanceTrackRecord: any | null;
+  segments: any | null;
+  catalystsPlus: any | null;
   /** Primary fetch in flight */
   loading: boolean;
   /** Trigger a lazy section fetch (idempotent) */
@@ -65,6 +83,13 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   const [insider, setInsider] = useState<any | null>(null);
   const [forwardModel, setForwardModel] = useState<any | null>(null);
   const [taxLots, setTaxLots] = useState<UnrealizedGainEntry[]>([]);
+  const [filingRisks, setFilingRisks] = useState<any | null>(null);
+  const [filingOpportunities, setFilingOpportunities] = useState<any | null>(null);
+  const [transcriptSignals, setTranscriptSignals] = useState<any | null>(null);
+  const [guidanceTrajectory, setGuidanceTrajectory] = useState<any | null>(null);
+  const [guidanceTrackRecord, setGuidanceTrackRecord] = useState<any | null>(null);
+  const [segments, setSegments] = useState<any | null>(null);
+  const [catalystsPlus, setCatalystsPlus] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Track which lazy fetches have been triggered (symbol-scoped)
@@ -83,6 +108,13 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     setTaxLots([]);
     setEtfData(null);
     setPriceSeries([]);
+    setFilingRisks(null);
+    setFilingOpportunities(null);
+    setTranscriptSignals(null);
+    setGuidanceTrajectory(null);
+    setGuidanceTrackRecord(null);
+    setSegments(null);
+    setCatalystsPlus(null);
 
     Promise.allSettled([
       analystResearch(symbol),
@@ -155,12 +187,35 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
           setTaxLots(lots.filter((l: any) => l.symbol === symbol));
         }).catch(() => {});
         break;
+      case "filing_risks":
+        fetchFilingRisks(symbol).then(setFilingRisks).catch(() => setFilingRisks(null));
+        break;
+      case "filing_opportunities":
+        fetchFilingOpportunities(symbol).then(setFilingOpportunities).catch(() => setFilingOpportunities(null));
+        break;
+      case "transcript_signals":
+        fetchTranscriptSignals(symbol).then(setTranscriptSignals).catch(() => setTranscriptSignals(null));
+        break;
+      case "guidance_trajectory":
+        fetchGuidanceTrajectory(symbol, 4).then(setGuidanceTrajectory).catch(() => setGuidanceTrajectory(null));
+        break;
+      case "guidance_track_record":
+        fetchGuidanceTrackRecord(symbol, 8).then(setGuidanceTrackRecord).catch(() => setGuidanceTrackRecord(null));
+        break;
+      case "segments":
+        fetchSegments(symbol, 4).then(setSegments).catch(() => setSegments(null));
+        break;
+      case "catalysts_plus":
+        fetchCatalystsPlus(symbol, 180).then(setCatalystsPlus).catch(() => setCatalystsPlus(null));
+        break;
     }
   }, [symbol, held]);
 
   return {
     data, isEtf, etfData, priceSeries,
     forensic, catalysts, sentiment, insider, forwardModel, taxLots,
+    filingRisks, filingOpportunities, transcriptSignals,
+    guidanceTrajectory, guidanceTrackRecord, segments, catalystsPlus,
     loading, lazyLoad,
   };
 }

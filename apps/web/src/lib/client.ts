@@ -595,6 +595,44 @@ export async function analystResearch(symbol: string, region?: string | null) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Phase 7 PR3 — per-symbol lazy endpoints (symbol_extras router)
+// ---------------------------------------------------------------------------
+
+export async function fetchFilingRisks(symbol: string) {
+  return fetchJson<any>(`/engines/analyst/filing-risks?symbol=${encodeURIComponent(symbol)}`);
+}
+
+export async function fetchFilingOpportunities(symbol: string) {
+  return fetchJson<any>(`/engines/analyst/filing-opportunities?symbol=${encodeURIComponent(symbol)}`);
+}
+
+export async function fetchTranscriptSignals(symbol: string) {
+  return fetchJson<any>(`/engines/analyst/transcript-signals?symbol=${encodeURIComponent(symbol)}`);
+}
+
+export async function fetchGuidanceTrajectory(symbol: string, n = 4) {
+  return fetchJson<any>(
+    `/engines/analyst/guidance-trajectory?symbol=${encodeURIComponent(symbol)}&n=${n}`,
+  );
+}
+
+export async function fetchGuidanceTrackRecord(symbol: string, lookbackQuarters = 8) {
+  return fetchJson<any>(
+    `/engines/analyst/guidance-track-record?symbol=${encodeURIComponent(symbol)}&lookback_quarters=${lookbackQuarters}`,
+  );
+}
+
+export async function fetchSegments(symbol: string, n = 4) {
+  return fetchJson<any>(`/engines/analyst/segments?symbol=${encodeURIComponent(symbol)}&n=${n}`);
+}
+
+export async function fetchCatalystsPlus(symbol: string, days = 180) {
+  return fetchJson<any>(
+    `/engines/analyst/catalysts-plus?symbol=${encodeURIComponent(symbol)}&days=${days}`,
+  );
+}
+
 export async function ideasToday(limit = 10, region?: string | null) {
   const qs = new URLSearchParams();
   qs.set("limit", String(limit));
