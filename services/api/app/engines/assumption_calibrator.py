@@ -173,6 +173,176 @@ def _sector_mean_reversion(sector: str | None, rev_cagr_3y: float | None) -> flo
 
 
 # ---------------------------------------------------------------------------
+# Phase 7.3 — Evidence-based bear calibration
+# ---------------------------------------------------------------------------
+# Replaces the old `growth_bear = growth_base * 0.3` (floored at 0.0). That
+# formula made bear "slower growth," not a real downturn — could never model
+# revenue decline. Phase 7.3 triangulates per symbol from historical minima,
+# sector templates, and a recession delta.
+
+# Deep-bear CAGR floor per sector — the worst sustained multi-year window
+# the sector has historically produced (e.g., Financials 2008 ≈ -12%,
+# Energy in commodity troughs ≈ -25%, Utilities rarely contract). Hand-set
+# from public history; intentionally conservative so it acts as a floor
+# when a specific symbol lacks sufficient history. Sector names match the
+# strings in `symbol_enrichment.sector` (both Yahoo Finance variants).
+_SECTOR_BEAR_CAGR_FLOOR: dict[str, float] = {
+    "Technology":              -0.15,
+    "Information Technology":  -0.15,
+    "Communication Services":  -0.10,
+    "Consumer Discretionary":  -0.15,
+    "Consumer Staples":        -0.03,
+    "Energy":                  -0.25,
+    "Financial Services":      -0.12,
+    "Financials":              -0.12,
+    "Health Care":             -0.05,
+    "Healthcare":              -0.05,
+    "Industrials":             -0.08,
+    "Materials":               -0.15,
+    "Basic Materials":         -0.15,
+    "Real Estate":             -0.10,
+    "Utilities":               -0.03,
+    "_default":                -0.08,
+}
+
+# Deep-bear 5-year EBITDA margin compression per sector, in basis points.
+# Applied as a delta subtracted from base `margin_y5` to derive
+# `margin_y5_bear`. Wider swings in commodity / cyclical sectors.
+_SECTOR_BEAR_MARGIN_DELTA_BPS: dict[str, int] = {
+    "Technology":              -400,
+    "Information Technology":  -400,
+    "Communication Services":  -300,
+    "Consumer Discretionary":  -400,
+    "Consumer Staples":        -150,
+    "Energy":                  -800,
+    "Financial Services":      -500,
+    "Financials":              -500,
+    "Health Care":             -200,
+    "Healthcare":              -200,
+    "Industrials":             -300,
+    "Materials":               -500,
+    "Basic Materials":         -500,
+    "Real Estate":             -300,
+    "Utilities":               -100,
+    "_default":                -300,
+}
+
+
+def _compute_hist_min_yoy(symbol: str, conn) -> float | None:
+    """Minimum observed YoY revenue growth over the most recent FY history.
+
+    Reads the last 6 annual revenue rows from `company_facts` (reuses the
+    same concept cascade as forward_model._fetch_concept for Revenues) and
+    returns min(yoy_rate_i). None when < 2 years of data.
+
+    This is the "worst observed" floor for bear calibration — if a company
+    has never seen revenue decline (e.g. UBER post-IPO), this returns its
+    weakest positive year. Combined with sector template and recession
+    delta in `_calibrated_growth_bear`, it prevents over-optimistic bears
+    for symbols with short histories.
+    """
+    try:
+        from .forward_model import _CONCEPT_MAP
+    except Exception:
+        return None
+    concepts = _CONCEPT_MAP.get("revenue") or ["Revenues"]
+    is_sqlite = conn.engine.dialect.name == "sqlite" if hasattr(conn, "engine") else False
+    try:
+        if is_sqlite:
+            # SQLite — IN clause with parameter expansion
+            placeholders = ", ".join(f":c{i}" for i in range(len(concepts)))
+            sql = (
+                "SELECT period_end, value FROM company_facts "
+                f"WHERE symbol = :sym AND concept IN ({placeholders}) "
+                "AND fp = 'FY' AND unit IN ('USD') AND value > 0 "
+                "ORDER BY period_end DESC LIMIT 6"
+            )
+            params = {"sym": symbol.upper()}
+            for i, c in enumerate(concepts):
+                params[f"c{i}"] = c
+        else:
+            # Postgres — ANY() with array
+            sql = (
+                "SELECT period_end, value FROM company_facts "
+                "WHERE symbol = :sym AND concept = ANY(:concepts) "
+                "AND fp = 'FY' AND unit IN ('USD') AND value > 0 "
+                "ORDER BY period_end DESC LIMIT 6"
+            )
+            params = {"sym": symbol.upper(), "concepts": list(concepts)}
+        rows = conn.execute(text(sql), params).fetchall()
+    except Exception as exc:
+        log.debug("assumption_calibrator: hist_min_yoy query failed for %s: %s", symbol, exc)
+        return None
+    if len(rows) < 2:
+        return None
+    # rows come newest-first; reverse for chronological YoY
+    revs: list[float] = []
+    for r in rows:
+        try:
+            v = float(r[1]) if not hasattr(r, "value") else float(r.value)
+        except Exception:
+            continue
+        if v > 0:
+            revs.append(v)
+    revs.reverse()
+    yoys: list[float] = []
+    for i in range(1, len(revs)):
+        if revs[i - 1] > 0:
+            yoys.append(revs[i] / revs[i - 1] - 1.0)
+    if not yoys:
+        return None
+    return min(yoys)
+
+
+def _calibrated_growth_bear(
+    growth_base: float,
+    hist_min_yoy: float | None,
+    sector_template: float | None,
+) -> tuple[float, str]:
+    """Evidence-based bear growth. Returns (value, provenance_label).
+
+    Triangulation: each candidate is a defensible bear floor. Take the
+    least-negative (most defensible) and clamp so bear is always worse
+    than base but never catastrophic.
+      - `hist_min_yoy - 0.02`: the worst year observed, minus a 2% buffer
+      - `sector_template`: deep-bear floor for the sector
+      - `growth_base - 0.15`: "base minus 15pp recession delta" (always a candidate)
+    Hard clamp to [-0.10, growth_base * 0.6].
+    """
+    candidates: list[tuple[float, str]] = []
+    candidates.append((growth_base - 0.15, "recession_delta"))
+    if hist_min_yoy is not None:
+        candidates.append((float(hist_min_yoy) - 0.02, "historical_min"))
+    if sector_template is not None:
+        candidates.append((float(sector_template), "sector_template"))
+    # Pick the LEAST NEGATIVE (max value) — the most defensible bear.
+    picked_val, picked_label = max(candidates, key=lambda t: t[0])
+    # Clamp: bear must be strictly worse than base (ceiling at base * 0.6)
+    # and never catastrophic (floor at -0.10).
+    ceiling = growth_base * 0.6
+    floored = max(picked_val, -0.10)
+    if floored > ceiling:
+        return (ceiling, "base_capped")
+    if picked_val < -0.10:
+        # Hard floor fired — the underlying candidate was more severe than
+        # -10% but we clamp. Record that this is the floor, not the raw signal.
+        return (-0.10, "hard_floor")
+    return (floored, picked_label)
+
+
+def _calibrated_margin_y5_bear(
+    margin_y5_base: float,
+    sector_delta_bps: int,
+) -> float:
+    """Bear-case 5-year EBITDA margin. Applies a sector-specific delta in
+    basis points to the base-case `margin_y5`, with a floor at 2% so a
+    bear doesn't imply operating losses for companies with positive unit
+    economics."""
+    delta = float(sector_delta_bps) / 10000.0  # bps → decimal
+    return max(float(margin_y5_base) + delta, 0.02)
+
+
+# ---------------------------------------------------------------------------
 # Input gathering (no new API calls — all from local DB / engines)
 # ---------------------------------------------------------------------------
 
@@ -192,6 +362,8 @@ def _gather_inputs(symbol: str, region: str, conn) -> dict:
         "consensus_rev_growth": None,
         "latest_revenue": None,
         "margin_trend": None,
+        # Phase 7.3: worst observed YoY revenue growth — bear calibration signal.
+        "hist_min_yoy": None,
     }
 
     # 1. Symbol enrichment — canonical per-symbol metadata
@@ -245,6 +417,14 @@ def _gather_inputs(symbol: str, region: str, conn) -> dict:
             out["rev_cagr_3y"] = _safe_float(hist.get("rev_cagr_5y"))
     except Exception as e:
         log.debug("assumption_calibrator: historical failed for %s: %s", symbol, e)
+
+    # 4b. Phase 7.3 — minimum observed YoY revenue growth. Separate query
+    #     because _extract_historical returns the AVERAGE CAGR, not the per-year
+    #     series. This is the "worst year" floor used by _calibrated_growth_bear.
+    try:
+        out["hist_min_yoy"] = _compute_hist_min_yoy(symbol, conn)
+    except Exception as e:
+        log.debug("assumption_calibrator: hist_min_yoy failed for %s: %s", symbol, e)
 
     # Finish consensus growth calc (now that latest_revenue is known)
     ntm_rev = out.pop("_ntm_rev_est", None)
@@ -407,9 +587,27 @@ def _compute_assumptions(
 
     if growth_base is not None:
         growth_bull = _clamp(growth_base * 1.4, 0.05, 0.60)
-        growth_bear = _clamp(growth_base * 0.3, 0.0, 0.40)
         prov["growth_bull"] = "calibrator"
-        prov["growth_bear"] = "calibrator"
+
+        # Phase 7.3: evidence-based bear calibration (flag-gated).
+        # Legacy formula (`growth_base * 0.3` floored at 0.0) could never
+        # model revenue decline. New path triangulates from historical min,
+        # sector template, and recession delta.
+        if os.getenv("LA_CALIBRATOR_BEAR_V2", "0").lower() in ("1", "true", "yes"):
+            hist_min = inputs.get("hist_min_yoy")
+            sector_key = (sector or "").strip()
+            sector_template = _SECTOR_BEAR_CAGR_FLOOR.get(sector_key)
+            if sector_template is None:
+                sector_template = _SECTOR_BEAR_CAGR_FLOOR["_default"]
+            growth_bear, bear_prov_label = _calibrated_growth_bear(
+                growth_base=growth_base,
+                hist_min_yoy=hist_min,
+                sector_template=sector_template,
+            )
+            prov["growth_bear"] = bear_prov_label  # "historical_min" / "sector_template" / "recession_delta" / "hard_floor" / "base_capped"
+        else:
+            growth_bear = _clamp(growth_base * 0.3, 0.0, 0.40)
+            prov["growth_bear"] = "calibrator"
     else:
         growth_bull = None
         growth_bear = None
@@ -445,11 +643,32 @@ def _compute_assumptions(
             availability.append(0.85)
         else:
             availability.append(1.0)
+
+        # Phase 7.3 — bear-case 5-year margin (flag-gated).
+        # Sector-level compression delta replaces the archetype's
+        # blanket -100 bps/yr. Flag-off skips; forward_model falls
+        # back to its archetype.
+        if os.getenv("LA_CALIBRATOR_BEAR_V2", "0").lower() in ("1", "true", "yes"):
+            sector_key = (sector or "").strip()
+            delta_bps = _SECTOR_BEAR_MARGIN_DELTA_BPS.get(sector_key)
+            if delta_bps is None:
+                delta_bps = _SECTOR_BEAR_MARGIN_DELTA_BPS["_default"]
+            margin_y5_bear = _calibrated_margin_y5_bear(
+                margin_y5_base=margin_y5,
+                sector_delta_bps=delta_bps,
+            )
+            values["margin_y5_bear"] = round(margin_y5_bear, 4)
+            prov["margin_y5_bear"] = "sector_template"
+        else:
+            values["margin_y5_bear"] = None
+            prov["margin_y5_bear"] = "default"
     else:
         values["margin_start"] = None
         values["margin_y5"] = None
+        values["margin_y5_bear"] = None
         prov["margin_start"] = "default"
         prov["margin_y5"] = "default"
+        prov["margin_y5_bear"] = "default"
         availability.append(0.0)
 
     # ── Exit multiple from peer median EV/EBITDA ────────────────────────
@@ -545,6 +764,7 @@ def _upsert_row(
         "gbear": values.get("growth_bear"),
         "ms": values.get("margin_start"),
         "my5": values.get("margin_y5"),
+        "my5_bear": values.get("margin_y5_bear"),  # Phase 7.3
         "em": values.get("exit_multiple"),
         "tg": values.get("terminal_growth"),
         "wrf": values.get("wacc_risk_free"),
@@ -560,12 +780,12 @@ def _upsert_row(
         conn.execute(text("""
             INSERT INTO symbol_assumptions
               (symbol, region, growth_base, growth_bull, growth_bear,
-               margin_start, margin_y5, exit_multiple, terminal_growth,
+               margin_start, margin_y5, margin_y5_bear, exit_multiple, terminal_growth,
                wacc_risk_free, wacc_beta, wacc_cost_of_debt,
                confidence, source_provenance, updated_at)
             VALUES
               (:sym, :reg, :gb, :gbull, :gbear,
-               :ms, :my5, :em, :tg,
+               :ms, :my5, :my5_bear, :em, :tg,
                :wrf, :wb, :wcod,
                :conf, :prov, CURRENT_TIMESTAMP)
             ON CONFLICT (symbol, region) DO UPDATE SET
@@ -574,6 +794,7 @@ def _upsert_row(
               growth_bear = excluded.growth_bear,
               margin_start = excluded.margin_start,
               margin_y5 = excluded.margin_y5,
+              margin_y5_bear = excluded.margin_y5_bear,
               exit_multiple = excluded.exit_multiple,
               terminal_growth = excluded.terminal_growth,
               wacc_risk_free = excluded.wacc_risk_free,
@@ -587,12 +808,12 @@ def _upsert_row(
         conn.execute(text("""
             INSERT INTO symbol_assumptions
               (symbol, region, growth_base, growth_bull, growth_bear,
-               margin_start, margin_y5, exit_multiple, terminal_growth,
+               margin_start, margin_y5, margin_y5_bear, exit_multiple, terminal_growth,
                wacc_risk_free, wacc_beta, wacc_cost_of_debt,
                confidence, source_provenance, updated_at)
             VALUES
               (:sym, :reg, :gb, :gbull, :gbear,
-               :ms, :my5, :em, :tg,
+               :ms, :my5, :my5_bear, :em, :tg,
                :wrf, :wb, :wcod,
                :conf, CAST(:prov AS JSONB), now())
             ON CONFLICT (symbol, region) DO UPDATE SET
@@ -601,6 +822,7 @@ def _upsert_row(
               growth_bear = EXCLUDED.growth_bear,
               margin_start = EXCLUDED.margin_start,
               margin_y5 = EXCLUDED.margin_y5,
+              margin_y5_bear = EXCLUDED.margin_y5_bear,
               exit_multiple = EXCLUDED.exit_multiple,
               terminal_growth = EXCLUDED.terminal_growth,
               wacc_risk_free = EXCLUDED.wacc_risk_free,
@@ -617,12 +839,12 @@ def _upsert_row(
         conn.execute(text("""
             INSERT INTO symbol_assumptions_history
               (symbol, region, snapshot_ts, growth_base, growth_bull, growth_bear,
-               margin_start, margin_y5, exit_multiple, terminal_growth,
+               margin_start, margin_y5, margin_y5_bear, exit_multiple, terminal_growth,
                wacc_risk_free, wacc_beta, wacc_cost_of_debt,
                confidence, source_provenance)
             VALUES
               (:sym, :reg, CURRENT_TIMESTAMP, :gb, :gbull, :gbear,
-               :ms, :my5, :em, :tg,
+               :ms, :my5, :my5_bear, :em, :tg,
                :wrf, :wb, :wcod,
                :conf, :prov)
         """), params)
@@ -630,12 +852,12 @@ def _upsert_row(
         conn.execute(text("""
             INSERT INTO symbol_assumptions_history
               (symbol, region, snapshot_ts, growth_base, growth_bull, growth_bear,
-               margin_start, margin_y5, exit_multiple, terminal_growth,
+               margin_start, margin_y5, margin_y5_bear, exit_multiple, terminal_growth,
                wacc_risk_free, wacc_beta, wacc_cost_of_debt,
                confidence, source_provenance)
             VALUES
               (:sym, :reg, now(), :gb, :gbull, :gbear,
-               :ms, :my5, :em, :tg,
+               :ms, :my5, :my5_bear, :em, :tg,
                :wrf, :wb, :wcod,
                :conf, CAST(:prov AS JSONB))
         """), params)
@@ -845,15 +1067,31 @@ def load_symbol_assumptions(
             return None
 
     try:
-        row = conn.execute(text("""
-            SELECT growth_base, growth_bull, growth_bear,
-                   margin_start, margin_y5,
-                   exit_multiple, terminal_growth,
-                   wacc_risk_free, wacc_beta, wacc_cost_of_debt,
-                   confidence, source_provenance
-            FROM symbol_assumptions
-            WHERE symbol = :sym AND region = :reg
-        """), {"sym": sym, "reg": region}).fetchone()
+        # Phase 7.3 added `margin_y5_bear`. Use a defensive SELECT that
+        # survives older schemas (before migration 0108): try the new
+        # shape first, fall back on error.
+        try:
+            row = conn.execute(text("""
+                SELECT growth_base, growth_bull, growth_bear,
+                       margin_start, margin_y5,
+                       exit_multiple, terminal_growth,
+                       wacc_risk_free, wacc_beta, wacc_cost_of_debt,
+                       confidence, source_provenance, margin_y5_bear
+                FROM symbol_assumptions
+                WHERE symbol = :sym AND region = :reg
+            """), {"sym": sym, "reg": region}).fetchone()
+            _has_bear_margin = True
+        except Exception:
+            row = conn.execute(text("""
+                SELECT growth_base, growth_bull, growth_bear,
+                       margin_start, margin_y5,
+                       exit_multiple, terminal_growth,
+                       wacc_risk_free, wacc_beta, wacc_cost_of_debt,
+                       confidence, source_provenance
+                FROM symbol_assumptions
+                WHERE symbol = :sym AND region = :reg
+            """), {"sym": sym, "reg": region}).fetchone()
+            _has_bear_margin = False
     except Exception as e:
         log.debug("load_symbol_assumptions(%s) failed: %s", sym, e)
         if owns_conn:
@@ -882,7 +1120,7 @@ def load_symbol_assumptions(
     else:
         prov = prov_raw or {}
 
-    return {
+    out = {
         "growth_base": row[0],
         "growth_bull": row[1],
         "growth_bear": row[2],
@@ -896,3 +1134,6 @@ def load_symbol_assumptions(
         "confidence": row[10],
         "source_provenance": prov,
     }
+    if _has_bear_margin and len(row) > 12:
+        out["margin_y5_bear"] = row[12]
+    return out

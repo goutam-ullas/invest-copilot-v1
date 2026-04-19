@@ -539,6 +539,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260418_0105",
         module="app.migrations.versions.v20260418_0107_company_segments",
     ),
+    Migration(
+        revision="20260419_0108",
+        down_revision="20260418_0107",
+        module="app.migrations.versions.v20260419_0108_add_margin_y5_bear",
+    ),
 ]
 
 

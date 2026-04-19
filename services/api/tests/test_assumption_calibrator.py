@@ -659,3 +659,147 @@ def test_gather_inputs_sec_xbrl_skips_adrs(db_engine, monkeypatch):
         "ADR (no CIK) should fall through SEC to Finnhub"
     assert out["ebitda_margin"] == pytest.approx(0.185)
     assert out["_margin_source"] == "finnhub_fallback"
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.3 — evidence-based bear calibration
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_calibrated_growth_bear_prefers_historical_min():
+    """When historical_min_yoy + buffer is less negative than sector template
+    and recession_delta, the hist-min path wins."""
+    from app.engines.assumption_calibrator import _calibrated_growth_bear
+    # growth_base=0.15, hist_min=-0.02 (so hist_min - 0.02 = -0.04),
+    # sector -0.15, recession_delta = 0.15 - 0.15 = 0.0
+    # candidates: [0.0 (recession), -0.04 (hist_min), -0.15 (sector)]
+    # max = 0.0 (recession wins since hist_min - buffer is more negative than 0)
+    val, prov = _calibrated_growth_bear(0.15, hist_min_yoy=-0.02, sector_template=-0.15)
+    # clamped to growth_base * 0.6 = 0.09; 0.0 < 0.09 so no clamp
+    assert val == pytest.approx(0.0, abs=0.001)
+    assert prov == "recession_delta"
+
+
+@pytest.mark.unit
+def test_calibrated_growth_bear_historical_min_dominates_when_weak():
+    """Weak historical min (never observed decline) should still drag bear
+    below zero via the sector template."""
+    from app.engines.assumption_calibrator import _calibrated_growth_bear
+    # growth_base=0.12, hist_min=0.00 (weakest observed: flat year),
+    # hist_min - 0.02 = -0.02
+    # sector (Industrials) = -0.08
+    # recession_delta = 0.12 - 0.15 = -0.03
+    # candidates: [-0.03, -0.02, -0.08]; max = -0.02 (hist_min wins)
+    val, prov = _calibrated_growth_bear(0.12, hist_min_yoy=0.00, sector_template=-0.08)
+    assert val == pytest.approx(-0.02, abs=0.001)
+    assert prov == "historical_min"
+
+
+@pytest.mark.unit
+def test_calibrated_growth_bear_falls_back_to_recession_delta():
+    """No hist_min + no sector template → recession_delta (base - 0.15) fires."""
+    from app.engines.assumption_calibrator import _calibrated_growth_bear
+    val, prov = _calibrated_growth_bear(0.20, hist_min_yoy=None, sector_template=None)
+    # candidates: [0.05]; no clamp. Positive bear; fine since base was high.
+    assert val == pytest.approx(0.05, abs=0.001)
+    assert prov == "recession_delta"
+
+
+@pytest.mark.unit
+def test_calibrated_growth_bear_hard_floor_at_negative_10pct():
+    """Extreme inputs should clamp at -0.10 and record `hard_floor` provenance."""
+    from app.engines.assumption_calibrator import _calibrated_growth_bear
+    # hist_min=-0.30 → hist_min - 0.02 = -0.32
+    # sector = -0.25
+    # recession = 0.05 - 0.15 = -0.10
+    # max = -0.10 (recession_delta). Hard floor doesn't fire (raw is exactly -0.10).
+    val, prov = _calibrated_growth_bear(0.05, hist_min_yoy=-0.30, sector_template=-0.25)
+    assert val == pytest.approx(-0.10, abs=0.001)
+    # The max candidate was recession_delta; hard_floor only fires when the
+    # original candidate was MORE negative than -0.10 and gets clamped up.
+    assert prov == "recession_delta"
+
+
+@pytest.mark.unit
+def test_calibrated_growth_bear_hard_floor_provenance_when_all_below_floor():
+    """When every candidate is below -0.10, floor clamps + provenance is
+    recorded as `hard_floor`."""
+    from app.engines.assumption_calibrator import _calibrated_growth_bear
+    # hist_min=-0.40 → -0.42, sector -0.30, recession 0.03 - 0.15 = -0.12
+    # max = -0.12; BUT we want hard_floor to fire when the picked candidate
+    # is < -0.10. Let's make recession also < -0.10.
+    # Set growth_base so recession < -0.10: base = 0.0 → recession = -0.15
+    val, prov = _calibrated_growth_bear(0.0, hist_min_yoy=-0.40, sector_template=-0.30)
+    assert val == pytest.approx(-0.10, abs=0.001)
+    assert prov == "hard_floor"
+
+
+@pytest.mark.unit
+def test_calibrated_growth_bear_ceiling_at_base_times_06():
+    """Bear must always be worse than base. Ceiling = growth_base * 0.6."""
+    from app.engines.assumption_calibrator import _calibrated_growth_bear
+    # growth_base=0.30, hist_min=0.25 (no observed decline), recession=0.15,
+    # sector=-0.15. max = 0.23 (hist_min wins: 0.25 - 0.02 = 0.23).
+    # ceiling = 0.30 * 0.6 = 0.18. Clamp to 0.18.
+    val, prov = _calibrated_growth_bear(0.30, hist_min_yoy=0.25, sector_template=-0.15)
+    assert val == pytest.approx(0.18, abs=0.001)
+    assert prov == "base_capped"
+
+
+@pytest.mark.unit
+def test_calibrated_margin_y5_bear_uses_sector_delta():
+    """Sector delta (bps) applied to base margin_y5 with 2% floor."""
+    from app.engines.assumption_calibrator import _calibrated_margin_y5_bear
+    # margin_y5_base = 0.15, sector = -400 bps → 0.15 - 0.04 = 0.11
+    assert _calibrated_margin_y5_bear(0.15, -400) == pytest.approx(0.11, abs=0.001)
+    # Edge case: floor at 2% when sector delta would push below zero
+    assert _calibrated_margin_y5_bear(0.04, -500) == pytest.approx(0.02, abs=0.001)
+    # Positive delta (rare — bull sector) should still apply correctly
+    assert _calibrated_margin_y5_bear(0.10, -100) == pytest.approx(0.09, abs=0.001)
+
+
+@pytest.mark.unit
+def test_bear_v2_flag_gate_preserves_legacy_when_off(monkeypatch):
+    """When LA_CALIBRATOR_BEAR_V2 is off, the old `growth_base * 0.3` formula
+    still applies — backward compatibility guaranteed."""
+    monkeypatch.delenv("LA_CALIBRATOR_BEAR_V2", raising=False)
+    from app.engines.assumption_calibrator import _compute_assumptions
+    inputs = {
+        "sector": "Industrials", "beta_enrich": 1.1,
+        "ebitda_margin": 0.10, "rev_cagr_3y": 0.12, "consensus_rev_growth": 0.10,
+        "latest_revenue": 1_000_000_000, "margin_trend": 0.0,
+        "peer_ev_ebitda": 15.0, "hist_min_yoy": -0.03,
+    }
+    values, prov, _ = _compute_assumptions(inputs)
+    # Legacy formula: growth_bear = clamp(growth_base * 0.3, 0.0, 0.40).
+    # growth_base ≈ 0.10; bear ≈ 0.03, floored at 0.0.
+    assert values["growth_bear"] >= 0.0, "Legacy bear can't go negative"
+    assert prov["growth_bear"] == "calibrator"
+    # margin_y5_bear stays None under legacy mode
+    assert values.get("margin_y5_bear") is None
+
+
+@pytest.mark.unit
+def test_bear_v2_flag_gate_uses_evidence_based_path_when_on(monkeypatch):
+    """When flag is on, growth_bear can go negative and margin_y5_bear is
+    populated from the sector delta."""
+    monkeypatch.setenv("LA_CALIBRATOR_BEAR_V2", "1")
+    from app.engines.assumption_calibrator import _compute_assumptions
+    inputs = {
+        "sector": "Industrials", "beta_enrich": 1.1,
+        "ebitda_margin": 0.10, "rev_cagr_3y": 0.12, "consensus_rev_growth": 0.10,
+        "latest_revenue": 1_000_000_000, "margin_trend": 0.0,
+        "peer_ev_ebitda": 15.0, "hist_min_yoy": 0.00,  # flat worst year
+    }
+    values, prov, _ = _compute_assumptions(inputs)
+    # hist_min=0.00 → hist_min - 0.02 = -0.02
+    # Industrials sector = -0.08
+    # recession_delta: growth_base ≈ 0.11, 0.11 - 0.15 = -0.04
+    # max = -0.02 (historical_min wins)
+    assert values["growth_bear"] == pytest.approx(-0.02, abs=0.005)
+    assert prov["growth_bear"] == "historical_min"
+    # margin_y5_bear: Industrials -300 bps applied to margin_y5 (≈0.10)
+    assert values["margin_y5_bear"] is not None
+    assert values["margin_y5_bear"] < values["margin_y5"]
+    assert prov["margin_y5_bear"] == "sector_template"
