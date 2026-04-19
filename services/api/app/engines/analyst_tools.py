@@ -3995,6 +3995,10 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
     weights = frame.get("valuation_method_weights") or _DEFAULT_METHOD_WEIGHTS
 
     symbol = kwargs.get("symbol", "UNKNOWN")
+    # Strip `symbol` from kwargs before splatting into the helpers — they
+    # take symbol as a positional parameter, so passing it via **kwargs
+    # too triggers "got multiple values for argument 'symbol'" TypeError.
+    _helper_kwargs = {k: v for k, v in kwargs.items() if k != "symbol"}
 
     # 1) DCF via run_custom_dcf with bundle overrides
     dcf_params = _bundle_to_dcf_assumptions(bundle)
@@ -4005,10 +4009,10 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
         dcf_price = (dcf_result.get("dcf_raw") or {}).get("implied_price")
 
     # 2) Forward P/E scenario-adjusted
-    fwd_pe_price = _run_forward_pe_for_scenario(symbol, bundle, **kwargs)
+    fwd_pe_price = _run_forward_pe_for_scenario(symbol, bundle, **_helper_kwargs)
 
     # 3) Peer multiples scenario-adjusted
-    peer_price = _run_peer_multiples_for_scenario(symbol, bundle, **kwargs)
+    peer_price = _run_peer_multiples_for_scenario(symbol, bundle, **_helper_kwargs)
 
     # 4) Blend using frame weights
     methods = {
