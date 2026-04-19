@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import pytest
 
+from unittest.mock import patch
+
 from app.engines.analyst_tools import (
+    _DEFAULT_METHOD_WEIGHTS,
     _handle_understand_symbol,
     _handle_propose_scenarios,
     _handle_run_scenario_valuation,
@@ -21,6 +24,7 @@ from app.engines.analyst_tools import (
     _blend_scenario_valuations,
     _bundle_to_dcf_assumptions,
     _validate_scenario_bundle,
+    _run_consensus_pt_for_scenario,
 )
 
 
@@ -284,3 +288,83 @@ def test_reconcile_scenario_methods_records_insights_in_run_overrides():
     assert result["ok"] is True
     assert run_overrides.get("reconciliation_insights") is not None
     assert len(run_overrides["reconciliation_insights"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.6 Commit A — sell-side consensus_pt as 4th blendable method
+# ---------------------------------------------------------------------------
+
+
+def test_default_method_weights_include_consensus_pt():
+    """Default weights must include consensus_pt at 0.15 so blending has a
+    sell-side anchor even when the agent doesn't declare it explicitly."""
+    assert "consensus_pt" in _DEFAULT_METHOD_WEIGHTS
+    assert _DEFAULT_METHOD_WEIGHTS["consensus_pt"] == 0.15
+    # Other methods should still sum to ~1.0 collectively (minus peg which
+    # is opt-in)
+    non_peg = {k: v for k, v in _DEFAULT_METHOD_WEIGHTS.items() if k != "peg"}
+    assert abs(sum(non_peg.values()) - 1.0) < 0.001
+
+
+def test_consensus_pt_picks_low_for_bear():
+    bundle = {"_scenario_name": "bear"}
+    with patch(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        return_value={"sell_side_pt_mean": 300.0, "sell_side_pt_high": 450.0, "sell_side_pt_low": 150.0},
+    ):
+        assert _run_consensus_pt_for_scenario("TSLA", bundle) == 150.0
+
+
+def test_consensus_pt_picks_high_for_bull():
+    bundle = {"_scenario_name": "bull"}
+    with patch(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        return_value={"sell_side_pt_mean": 300.0, "sell_side_pt_high": 450.0, "sell_side_pt_low": 150.0},
+    ):
+        assert _run_consensus_pt_for_scenario("TSLA", bundle) == 450.0
+
+
+def test_consensus_pt_picks_mean_for_base():
+    bundle = {"_scenario_name": "base"}
+    with patch(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        return_value={"sell_side_pt_mean": 300.0, "sell_side_pt_high": 450.0, "sell_side_pt_low": 150.0},
+    ):
+        assert _run_consensus_pt_for_scenario("TSLA", bundle) == 300.0
+
+
+def test_consensus_pt_returns_none_when_no_data():
+    """No sell-side data → helper returns None; the blend renormalises
+    remaining methods away from consensus_pt."""
+    bundle = {"_scenario_name": "base"}
+    with patch(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        return_value={"sell_side_pt_mean": None, "sell_side_pt_high": None, "sell_side_pt_low": None},
+    ):
+        assert _run_consensus_pt_for_scenario("NODATA", bundle) is None
+
+
+def test_consensus_pt_falls_back_to_mean_when_bucket_missing():
+    """Bear scenario but only sell_side_pt_mean populated → fall back to
+    mean rather than returning None (degrade gracefully, still contributes
+    signal)."""
+    bundle = {"_scenario_name": "bear"}
+    with patch(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        return_value={"sell_side_pt_mean": 300.0, "sell_side_pt_high": None, "sell_side_pt_low": None},
+    ):
+        assert _run_consensus_pt_for_scenario("TSLA", bundle) == 300.0
+
+
+def test_blend_includes_consensus_pt_weight():
+    """When all 4 methods have prices and weights from the new default,
+    consensus_pt contributes 0.15 × its price to the blended result."""
+    methods = {"dcf": 100.0, "forward_pe": 200.0, "peer": 150.0, "consensus_pt": 400.0}
+    weights = {"dcf": 0.30, "forward_pe": 0.20, "peer": 0.10, "consensus_pt": 0.15, "consensus": 0.25}
+    # Only the four methods with prices are active; weights renormalise:
+    # active weight sum = 0.30 + 0.20 + 0.10 + 0.15 = 0.75
+    # blended = (0.30*100 + 0.20*200 + 0.10*150 + 0.15*400) / 0.75
+    #         = (30 + 40 + 15 + 60) / 0.75 = 145/0.75 = 193.33
+    out = _blend_scenario_valuations(methods, weights=weights)
+    assert abs(out["blended_price"] - 193.33) < 0.5
+    assert out["active_count"] == 4

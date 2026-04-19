@@ -3426,11 +3426,20 @@ _register(
 
 # Default method weights when modeling_frame doesn't specify them fully.
 # Mirrors the _active / _total_w blending inside _handle_run_custom_dcf.
+# Phase 7.6 — `consensus_pt` added as 4th blendable method. Sell-side price
+# target (mean / high / low from sell_side_ratings) captures what the market
+# is actually paying, including unmodelable optionality that DCF / Forward
+# P/E / peer regression all miss. Default weight 0.15 subtracted
+# proportionally from DCF + Forward P/E so the triad still dominates when
+# fundamentals are reliable, but the blend doesn't collapse when DCF is
+# zeroed (e.g., TSLA with method_limits=[{"method":"dcf"}]). Gracefully
+# degrades to None when no sell-side data exists, and renormalises.
 _DEFAULT_METHOD_WEIGHTS: dict[str, float] = {
-    "dcf": 0.35,
-    "forward_pe": 0.25,
+    "dcf": 0.30,
+    "forward_pe": 0.20,
     "consensus": 0.25,
     "peer": 0.10,
+    "consensus_pt": 0.15,
     "peg": 0.0,  # agent opts in when consensus growth > 10%
 }
 
@@ -3579,6 +3588,56 @@ def _run_peer_multiples_for_scenario(symbol: str, bundle: dict, **kwargs) -> flo
     if not shares or shares <= 0:
         return None
     return round(equity / float(shares), 2)
+
+
+def _run_consensus_pt_for_scenario(symbol: str, bundle: dict, **kwargs) -> float | None:
+    """Phase 7.6 — sell-side consensus price target as 4th blendable method.
+
+    Reads `sell_side_pt_mean / high / low` from fetch_consensus_signals (which
+    pulls FMP's price_target_consensus with Finnhub fallback). Maps per scenario:
+      bear → sell_side_pt_low
+      base → sell_side_pt_mean
+      bull → sell_side_pt_high
+
+    Rationale: the sell-side's own low/mean/high dispersion is the market's
+    aggregate view of bear/base/bull outcomes — including optionality
+    premium that DCF / Forward P/E / peer regression systematically miss on
+    names like TSLA. Use it as a centroid anchor, not a truth source:
+    default weight 0.15 so it informs but doesn't dominate.
+
+    Returns None when no sell-side data — blending then renormalises
+    remaining methods.
+    """
+    from .consensus_engine import fetch_consensus_signals
+    try:
+        consensus = fetch_consensus_signals(symbol) or {}
+    except Exception:
+        return None
+
+    # Which bucket does this scenario map to?
+    scenario_name = bundle.get("_scenario_name") or bundle.get("scenario")
+    # Fallback: infer from the bundle's growth_cagr vs the calibrator's growth_base
+    if scenario_name not in ("bear", "base", "bull"):
+        scenario_name = None
+
+    pt_mean = consensus.get("sell_side_pt_mean")
+    pt_high = consensus.get("sell_side_pt_high")
+    pt_low = consensus.get("sell_side_pt_low")
+
+    if scenario_name == "bear" and pt_low:
+        target = pt_low
+    elif scenario_name == "bull" and pt_high:
+        target = pt_high
+    elif pt_mean:
+        # Default to mean for base (or when scenario-name missing)
+        target = pt_mean
+    else:
+        return None
+
+    try:
+        return round(float(target), 2)
+    except (TypeError, ValueError):
+        return None
 
 
 def _blend_scenario_valuations(
@@ -4014,17 +4073,26 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
     # 3) Peer multiples scenario-adjusted
     peer_price = _run_peer_multiples_for_scenario(symbol, bundle, **_helper_kwargs)
 
-    # 4) Blend using frame weights
+    # 4) Sell-side consensus PT per scenario bucket (Phase 7.6).
+    #    Tag the bundle with its scenario name so _run_consensus_pt_for_scenario
+    #    can pick the right bucket (low/mean/high).
+    _bundle_with_scen = {**bundle, "_scenario_name": scenario_name}
+    consensus_pt_price = _run_consensus_pt_for_scenario(
+        symbol, _bundle_with_scen, **_helper_kwargs
+    )
+
+    # 5) Blend using frame weights
     methods = {
         "dcf": dcf_price,
         "forward_pe": fwd_pe_price,
         "peer": peer_price,
+        "consensus_pt": consensus_pt_price,
     }
     blend = _blend_scenario_valuations(methods, weights=weights)
 
     # Method disagreement: ratio of max to min among active method prices
     active_prices = [
-        p for p in (dcf_price, fwd_pe_price, peer_price)
+        p for p in (dcf_price, fwd_pe_price, peer_price, consensus_pt_price)
         if isinstance(p, (int, float)) and p > 0
     ]
     disagreement_pct = None
@@ -4037,6 +4105,7 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
         "dcf_price": dcf_price,
         "forward_pe_price": fwd_pe_price,
         "peer_price": peer_price,
+        "consensus_pt_price": consensus_pt_price,
         "blended_price": blend.get("blended_price"),
         "methods": blend.get("methods"),
         "method_disagreement_pct": disagreement_pct,
