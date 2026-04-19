@@ -224,8 +224,9 @@ Call `propose_scenarios` with bear/base/bull. Each scenario needs:
       "CA Prop 22 constitutional reversal Y2"
       "Guyana permit loss + Brent $55 floor"
     NOT: "general regulatory risk", "momentum concerns", "competitive pressure".
-  • `growth_cagr` — scenario revenue CAGR (±15pp from calibrator base)
-  • `margin_y5` — Y5 EBITDA margin (±500bps from calibrator)
+  • `growth_cagr` — scenario revenue CAGR (±15pp from calibrator base;
+    caps double to ±30pp when your Stage-1 method_limits flagged ≥2 methods)
+  • `margin_y5` — Y5 EBITDA margin (±500bps / ±1000bps relaxed)
   • `wacc_risk_premium_bps` — risk premium (bull ≤ base ≤ bear; bear carries
     highest premium because bear scenarios have more structural risk)
   • `terminal_growth`, `exit_multiple` — optional overrides
@@ -235,9 +236,49 @@ Call `propose_scenarios` with bear/base/bull. Each scenario needs:
           "filing_risk_factors.regulatory[0].severity='HIGH'",
           "forward_guidance.revenue_direction='raised' (Q1 transcript)")
 
+  • `forward_pe` — MANDATORY BLOCK. Declare how the scenario's Forward P/E
+    multiple is chosen. Two modes:
+      - `{{mode: "auto_approved", rationale: "≥30 chars why sector median fits"}}`
+        → applies sector median P/E × NTM EPS (default behavior). Rationale
+        must explain why the sector centroid is right for THIS symbol; not
+        just "ok" — e.g. "JNJ trades within 1σ of pharma peer median; moat
+        fundamentals aligned with sector averages."
+      - `{{mode: "custom", multiple: <float>, rationale: "...", evidence_citations: [...]}}`
+        → applies YOUR multiple. Bounded to [0.2×, 4×] of sector median
+        (e.g. TSLA Tech sector median 28× → range 5.6× to 112×, captures 70×
+        market with room). Evidence citations REQUIRED (≥1).
+
+  • `peer_multiples` — MANDATORY BLOCK. Same shape as forward_pe but for
+    EV/EBITDA. Custom mode fields: `ev_ebitda_multiple` + optional
+    `peer_set_override: [...≥4 symbols]` (e.g., TSLA = 40% legacy-auto +
+    40% tech-platform + 20% compounder blend).
+
+  • `optionality` — OPTIONAL block for $/share value NO method captures.
+    ```
+    {{
+      value_per_share: <float>,
+      evidence: [
+        {{
+          mechanism: "≥20 chars describing the value mechanism",
+          magnitude_source: "tam_study"|"analog_deal"|"option_pricing"|"consensus_cite",
+          value_per_share: <float>,
+          conditional_on: "optional catalyst contingency",
+          probability_caveat: "optional note about prob weight"
+        }},
+        ...
+      ]
+    }}
+    ```
+    Reconciler enforces: sum(evidence.value_per_share) == value_per_share;
+    value_per_share ≤ 50% of current price; every piece of optionality has
+    evidence. For TSLA bull: name FSD optionality ($/share), Optimus analog,
+    Energy storage option value separately.
+
 Bull growth MUST exceed bear growth. Bear WACC premium MUST exceed bull.
-Reconciler enforces. Magnitudes beyond caps trigger rejection — fix specific
-field, resubmit.
+The forward_pe + peer_multiples blocks are NEVER optional — the reconciler
+rejects any scenario without both. This is deliberate: we force a conscious
+declaration per symbol rather than silent inheritance of sector/peer defaults
+that fail on optionality names like TSLA.
 
 ### Stage 3 — Run valuation per scenario per method
 Call `run_scenario_valuation(scenario="bear")`, then `="base"`, then `="bull"`.

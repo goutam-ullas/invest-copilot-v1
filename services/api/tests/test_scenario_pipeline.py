@@ -177,6 +177,15 @@ def _valid_scenario(growth, margin=0.10, wacc_premium=0, catalyst=None):
             "reverse_dcf.implied_growth_5y=0.38",
             "filing_risk_factors.regulatory[0].severity='HIGH'",
         ],
+        # Phase 7.6 \u2014 mandatory per-scenario multiple declarations
+        "forward_pe": {
+            "mode": "auto_approved",
+            "rationale": "Sector-median P/E fits this symbol's stable-growth profile",
+        },
+        "peer_multiples": {
+            "mode": "auto_approved",
+            "rationale": "Peer regression centroid is appropriate for this symbol and industry",
+        },
     }
 
 
@@ -368,3 +377,164 @@ def test_blend_includes_consensus_pt_weight():
     out = _blend_scenario_valuations(methods, weights=weights)
     assert abs(out["blended_price"] - 193.33) < 0.5
     assert out["active_count"] == 4
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.6 Commit B — mandatory per-scenario multiple declarations,
+# relaxed caps on optionality flags, optionality post-blend
+# ---------------------------------------------------------------------------
+
+
+def test_propose_scenarios_rejects_missing_forward_pe_block():
+    """A scenario without the mandatory forward_pe block must be rejected."""
+    run_overrides = {}
+    bundle = _valid_scenario(0.10)
+    del bundle["forward_pe"]
+    result = _handle_propose_scenarios({
+        "bear": _valid_scenario(-0.02),
+        "base": _valid_scenario(0.05),
+        "bull": bundle,  # bull missing forward_pe
+    }, run_overrides=run_overrides, symbol="TEST")
+    assert result["ok"] is False
+    assert any("forward_pe" in e for e in result["errors"])
+
+
+def test_propose_scenarios_rejects_missing_peer_multiples_block():
+    run_overrides = {}
+    bundle = _valid_scenario(0.05)
+    del bundle["peer_multiples"]
+    result = _handle_propose_scenarios({
+        "bear": _valid_scenario(-0.02),
+        "base": bundle,  # base missing peer_multiples
+        "bull": _valid_scenario(0.12),
+    }, run_overrides=run_overrides, symbol="TEST")
+    assert result["ok"] is False
+    assert any("peer_multiples" in e for e in result["errors"])
+
+
+def test_propose_scenarios_rejects_auto_approved_without_rationale():
+    """Rationale ≥30 chars is required even in auto_approved mode — forces
+    a conscious declaration, not blind default inheritance."""
+    run_overrides = {}
+    bundle = _valid_scenario(0.05)
+    bundle["forward_pe"] = {"mode": "auto_approved", "rationale": "ok"}  # too short
+    result = _handle_propose_scenarios({
+        "bear": _valid_scenario(-0.02),
+        "base": bundle,
+        "bull": _valid_scenario(0.12),
+    }, run_overrides=run_overrides, symbol="TEST")
+    assert result["ok"] is False
+    assert any("forward_pe.rationale" in e for e in result["errors"])
+
+
+def test_propose_scenarios_rejects_custom_without_evidence():
+    run_overrides = {}
+    bundle = _valid_scenario(0.05)
+    bundle["forward_pe"] = {
+        "mode": "custom",
+        "rationale": "TSLA deserves premium multiple given optionality realization",
+        "multiple": 45.0,
+        # Missing evidence_citations — should reject
+    }
+    result = _handle_propose_scenarios({
+        "bear": _valid_scenario(-0.02),
+        "base": bundle,
+        "bull": _valid_scenario(0.12),
+    }, run_overrides=run_overrides, symbol="TEST")
+    assert result["ok"] is False
+    assert any("forward_pe.evidence_citations" in e for e in result["errors"])
+
+
+def test_validate_scenario_bundle_relaxed_caps_on_two_method_limits():
+    """When modeling_frame.method_limits has ≥2 entries, growth/margin/WACC
+    caps double. Lets optionality-heavy names (TSLA) express honest
+    hypergrowth scenarios."""
+    frame = {
+        "method_limits": [
+            {"method": "dcf", "why": "pre-FCF optionality"},
+            {"method": "peer", "why": "no comparable legacy peer"},
+        ]
+    }
+    # Calibrator growth_base = 0.05; scenario growth_cagr = 0.30 → 25pp
+    # deviation. Default cap = 15pp (reject). Relaxed cap = 30pp (accept).
+    bundle = _valid_scenario(0.30)
+    errors = _validate_scenario_bundle("bull", bundle, {"growth_base": 0.05}, modeling_frame=frame)
+    assert not any("growth_cagr" in e and "deviates" in e for e in errors)
+
+
+def test_validate_scenario_bundle_default_caps_when_no_method_limits():
+    """With no method_limits (or <2), default ±15pp cap applies."""
+    frame = {"method_limits": []}  # empty
+    bundle = _valid_scenario(0.30)  # 25pp from 0.05 base
+    errors = _validate_scenario_bundle("bull", bundle, {"growth_base": 0.05}, modeling_frame=frame)
+    assert any("growth_cagr" in e and "deviates" in e for e in errors)
+
+
+def test_blend_adds_optionality_post_weight():
+    """Optionality is added ON TOP of the weighted blend, not inside it.
+    This keeps the value un-diluted by method weights."""
+    methods = {"dcf": 100.0, "forward_pe": 200.0}
+    weights = {"dcf": 0.5, "forward_pe": 0.5}
+    out = _blend_scenario_valuations(methods, weights=weights, optionality_value_per_share=80.0)
+    # pre-optionality = (100*0.5 + 200*0.5) / 1.0 = 150
+    assert out["pre_optionality_price"] == 150.0
+    assert out["optionality_added"] == 80.0
+    # total = 150 + 80 = 230
+    assert out["blended_price"] == 230.0
+
+
+def test_validate_optionality_rejects_unattributed_value():
+    """value_per_share must equal sum of evidence.value_per_share."""
+    bundle = _valid_scenario(0.10)
+    bundle["optionality"] = {
+        "value_per_share": 100.0,
+        "evidence": [
+            {
+                "mechanism": "FSD regulatory approval creates software-margin revenue stream",
+                "magnitude_source": "tam_study",
+                "value_per_share": 30.0,  # sum (30) \u2260 declared (100)
+            }
+        ],
+    }
+    errors = _validate_scenario_bundle("bull", bundle, {"growth_base": 0.10})
+    assert any("sum(evidence" in e for e in errors)
+
+
+def test_validate_optionality_rejects_above_50pct_of_price():
+    bundle = _valid_scenario(0.10)
+    bundle["optionality"] = {
+        "value_per_share": 60.0,
+        "evidence": [
+            {
+                "mechanism": "Speculative catalyst mechanism that is longer than twenty characters",
+                "magnitude_source": "tam_study",
+                "value_per_share": 60.0,
+            }
+        ],
+    }
+    # current_price = 100 → optionality 60% > 50% cap
+    errors = _validate_scenario_bundle("bull", bundle, {"growth_base": 0.10}, current_price=100.0)
+    assert any("exceeds" in e and "current price" in e for e in errors)
+
+
+def test_validate_optionality_accepts_structured_evidence():
+    bundle = _valid_scenario(0.10)
+    bundle["optionality"] = {
+        "value_per_share": 80.0,
+        "evidence": [
+            {
+                "mechanism": "FSD regulatory approval creates software-margin Robotaxi revenue stream",
+                "magnitude_source": "tam_study",
+                "value_per_share": 50.0,
+                "conditional_on": "CA/TX unsupervised approval by H2 2026",
+            },
+            {
+                "mechanism": "Optimus humanoid commercialization analog to industrial robotics",
+                "magnitude_source": "analog_deal",
+                "value_per_share": 30.0,
+            },
+        ],
+    }
+    errors = _validate_scenario_bundle("bull", bundle, {"growth_base": 0.10}, current_price=400.0)
+    # Should pass: 50+30 = 80 matches declared; 80/400 = 20% \u2264 50% cap
+    assert not any("optionality" in e for e in errors)
