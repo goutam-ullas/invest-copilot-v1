@@ -25,6 +25,12 @@ export type ViewPanelProps = {
   conviction?: number | null;
   baseTargetPrice?: number | null;
   upsidePct?: number | null;
+  /**
+   * True when the view (POSITIVE/NEGATIVE) disagrees with the sign of
+   * upside_pct. Shown as a muted "target doesn't match view" hint so
+   * the page doesn't render a green +50% next to a NEGATIVE view badge.
+   */
+  viewUpsideMismatch?: boolean;
   timeToCatalystDays?: number | null;
   nextCatalystTitle?: string | null;
   onCatalystClick?: () => void;
@@ -45,6 +51,7 @@ export function ViewPanel(props: ViewPanelProps) {
     conviction,
     baseTargetPrice,
     upsidePct,
+    viewUpsideMismatch,
     timeToCatalystDays,
     nextCatalystTitle,
     onCatalystClick,
@@ -113,7 +120,7 @@ export function ViewPanel(props: ViewPanelProps) {
             letterSpacing: "0.08em",
           }}
         >
-          Base target
+          Dawo target
         </div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
           <span
@@ -143,9 +150,22 @@ export function ViewPanel(props: ViewPanelProps) {
             </span>
           )}
         </div>
-        {!baseTargetPrice && (
+        {typeof baseTargetPrice !== "number" && !viewUpsideMismatch && (
           <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
-            target unavailable
+            Dawo has not published a price target
+          </div>
+        )}
+        {viewUpsideMismatch && (
+          <div
+            style={{
+              fontSize: "0.68rem",
+              color: "var(--tone-warn, #fbbf24)",
+              marginTop: 2,
+              lineHeight: 1.35,
+            }}
+            title="The view and the price target disagree on direction. Hiding the upside% until the model reconciles."
+          >
+            Target does not match view — under review
           </div>
         )}
       </div>
