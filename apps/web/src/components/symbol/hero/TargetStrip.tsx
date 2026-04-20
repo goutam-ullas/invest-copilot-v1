@@ -48,13 +48,13 @@ export type TargetStripProps = {
 // a wide rail so markers breathe on desktop; viewBox scales to the
 // container so the strip stretches full-width.
 const DEFAULT_W = 720;
-// Phase 7.7i — bumped from 78 to 108 so tier-1 labels (collision
-// fallback pushing ~22px further from the rail) still render inside the
-// viewBox. Labels overflowing the SVG bleed into the tab bar below the
-// hero; with the expanded height the strip reserves its own vertical
-// budget cleanly.
-const DEFAULT_H = 108;
-const RAIL_Y = 52;
+// Phase 7.7k — tier offset is 32px (not 22); viewBox needs to fit the
+// deeper tier-1 label row on both sides without clipping into
+// surrounding layout. Raised to 128 with rail centered at 62 so both
+// above and below have ~60px of vertical budget (enough for tier-0
+// and tier-1 label stacks with a comfortable gap).
+const DEFAULT_H = 128;
+const RAIL_Y = 62;
 const RAIL_H = 4;
 const SIDE_PAD = 36;
 // Phase 7.7g — labels now carry an inline "+N%" chip after the price,
@@ -358,7 +358,12 @@ function TargetMarker({
   // + small-caps label + 4px padding ≈ 22px) further from the rail so
   // clustered markers on the same side still read cleanly. SVG has
   // `overflow: visible` so spilling beyond the viewBox is fine.
-  const tierOffset = tier * 22;
+  // Phase 7.7k — bumped 22 → 32 so tier-0 and tier-1 label rows don't
+  // touch each other. The label block (small-caps + price + pct chip)
+  // is ~22px tall, so a 22px offset leaves zero gap between rows and
+  // the labels read as a single stacked block. 32px gives ~10px of
+  // breathing room between tier-0 and tier-1 baselines.
+  const tierOffset = tier * 32;
 
   // Phase 7.7g — tone the % chip independent of marker color so upside
   // vs downside reads at a glance regardless of whether the marker is
