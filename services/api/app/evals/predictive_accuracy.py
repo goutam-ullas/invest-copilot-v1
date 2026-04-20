@@ -321,14 +321,26 @@ def run_predictive_accuracy_snapshot(region: str = "us") -> dict:
 
 
 def _persist_snapshot(result: dict) -> None:
-    """Save snapshot to evaluation_runs table."""
+    """Save snapshot to evaluation_runs table.
+
+    Tier 4: `evaluation_runs.eval_id` is a TEXT PRIMARY KEY (NOT NULL
+    implicit). The original INSERT here omitted it and every nightly
+    snapshot triggered a psycopg2 NotNullViolation. Supply a UUID.
+    Also make the NOW() portable: SQLite doesn't have NOW(), use
+    CURRENT_TIMESTAMP which works in both dialects.
+    """
+    import uuid as _uuid
     try:
         eng = get_engine()
         with eng.connect() as conn:
             conn.execute(text("""
-                INSERT INTO evaluation_runs (eval_type, status, region, summary_json, created_at)
-                VALUES ('predictive_accuracy', 'complete', :region, :summary, NOW())
+                INSERT INTO evaluation_runs
+                  (eval_id, eval_type, status, region, summary_json, created_at)
+                VALUES
+                  (:eval_id, 'predictive_accuracy', 'complete', :region,
+                   :summary, CURRENT_TIMESTAMP)
             """), {
+                "eval_id": _uuid.uuid4().hex,
                 "region": result.get("region", "us"),
                 "summary": json.dumps(result),
             })
