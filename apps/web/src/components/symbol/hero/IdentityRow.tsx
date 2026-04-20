@@ -10,6 +10,7 @@
 
 import React from "react";
 import { PositionActions } from "../PositionActions";
+import { prettifyEnum, businessModelGloss } from "../shared/labelFormat";
 import type { HoldingSnapshot } from "@/lib/signals";
 
 export type IdentityRowProps = {
@@ -118,7 +119,11 @@ export function IdentityRow({
         )}
         {businessModel && (
           <span
-            title="Modeling frame — how the Lead Analyst classified this business before building scenarios. Shapes the per-method weights shown in the Valuation tab."
+            title={
+              (businessModelGloss(businessModel) || "") +
+              (businessModelGloss(businessModel) ? "\n\n" : "") +
+              "Modeling frame — how the Lead Analyst classified this business before building scenarios. Shapes the per-method weights shown in the Valuation tab."
+            }
             style={{
               fontSize: "0.62rem",
               fontWeight: 600,
@@ -131,7 +136,7 @@ export function IdentityRow({
               cursor: "help",
             }}
           >
-            {prettyBusinessModel(businessModel)}
+            {prettifyEnum(businessModel)}
           </span>
         )}
       </div>
@@ -150,11 +155,3 @@ export function IdentityRow({
   );
 }
 
-function prettyBusinessModel(raw: string): string {
-  // Turn snake_case enum values ("moated_cashflow_compounder") into
-  // sentence-case phrases ("Moated cashflow compounder") for display.
-  return raw
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .replace(/^./, (c) => c.toUpperCase());
-}
