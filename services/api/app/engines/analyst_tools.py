@@ -5501,6 +5501,53 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
         enriched["_forced_view_override"] = True
         enriched["_agent_submitted_view"] = agent_view
 
+    # Phase 7.10c — deterministic reverse_dcf fallback. The `run_reverse_dcf`
+    # tool is optional in the 7-stage pipeline; Opus sometimes skips it
+    # under iteration pressure, leaving the UI's ReverseDcfCard empty and
+    # `variant_perception` unable to cite market-implied growth. Since the
+    # bisection is deterministic (no LLM reasoning needed), just compute
+    # it at finalize time when the tool-derived block is missing it.
+    # Never let this break the finalize path. (Matches the pattern in
+    # blend_analyst_verdict but runs here so the direct persist_verdict
+    # path used by the LA agent also benefits — that path bypasses
+    # blend_analyst_verdict per lead_analyst.py:867.)
+    try:
+        sym = kwargs.get("symbol") or ""
+        if sym and current_price:
+            rdcf_result = _handle_run_reverse_dcf(
+                {"current_price": float(current_price)},
+                **{k: v for k, v in kwargs.items() if k != "symbol"},
+                symbol=sym,
+            )
+            if rdcf_result and not rdcf_result.get("error"):
+                enriched["reverse_dcf"] = rdcf_result
+                enriched["_reverse_dcf_source"] = "finalize_fallback"
+    except Exception as e:
+        log.warning("LA_RECONCILE: reverse_dcf fallback failed: %s", e)
+
+    # Phase 7.10d — deterministic sensitivity tornado fallback. Same
+    # rationale as reverse_dcf: the `run_tornado_analysis` tool is
+    # optional and the agent usually skips it, but the handler is pure
+    # Python (shocks through `_project_scenario`). The LA-direct persist
+    # path bypasses blend_analyst_verdict's existing fallback, so run it
+    # here too.
+    try:
+        sym = kwargs.get("symbol") or ""
+        if sym:
+            from_scratch = _handle_run_tornado_analysis({}, symbol=sym)
+            if isinstance(from_scratch, dict) and not from_scratch.get("error"):
+                enriched["sensitivity_analysis"] = {
+                    "top_sensitivity": from_scratch.get("top_sensitivity"),
+                    "confidence_band_pct": from_scratch.get("confidence_band_pct"),
+                    "ranked": from_scratch.get("sensitivities_ranked"),
+                    "interpretation": from_scratch.get("interpretation"),
+                    "shock_pct": from_scratch.get("shock_pct"),
+                    "baseline_price": from_scratch.get("baseline_price"),
+                    "source": "finalize_fallback",
+                }
+    except Exception as e:
+        log.warning("LA_RECONCILE: tornado fallback failed: %s", e)
+
     # Phase 7.10a — build a canonical thesis sentence that's consistent by
     # construction with derived view + scenario math. Always attach as
     # `thesis_canonical` so downstream (UI + persistence) can reference it.

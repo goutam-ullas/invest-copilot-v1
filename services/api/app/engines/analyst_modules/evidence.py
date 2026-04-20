@@ -603,6 +603,16 @@ def blend_analyst_verdict(
             checklist["stress_summary"] = json_safe(td["stress_summary"])
         if td.get("reverse_dcf") is not None:
             checklist["reverse_dcf"] = json_safe(td["reverse_dcf"])
+
+    # Phase 7.10c — reverse_dcf fallback attached directly on verdict by
+    # `_handle_finalize_report` when the agent skipped the optional tool.
+    # Only use if `_tool_derived.reverse_dcf` wasn't already populated.
+    if "reverse_dcf" not in checklist or checklist.get("reverse_dcf") is None:
+        _rdcf_fallback = verdict.get("reverse_dcf") if isinstance(verdict, dict) else None
+        if _rdcf_fallback:
+            checklist["reverse_dcf"] = json_safe(_rdcf_fallback)
+
+    if isinstance(td, dict):
         # Phase 7.2b/7.2c — canonical targets + triad source label. Frontend
         # reads `triad_source` to label the headline ViewPanel target as
         # "segment SOTP" vs "aggregate DCF".

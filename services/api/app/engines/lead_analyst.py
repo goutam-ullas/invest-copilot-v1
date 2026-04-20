@@ -923,6 +923,20 @@ def persist_verdict(
         "thesis_rewritten": bool(verdict.get("_thesis_rewritten")),
         "thesis_original": verdict.get("_thesis_original"),
         "forced_view_override": bool(verdict.get("_forced_view_override")),
+        # Phase 7.10c/d — deterministic finalize-time fallbacks. The LA's
+        # direct persist path bypasses blend_analyst_verdict, so we
+        # surface these directly from the verdict (attached by
+        # _handle_finalize_report when agent didn't call the tools).
+        # blend_analyst_verdict retains its own fallback for the
+        # debate-agent path (backward-compat).
+        "reverse_dcf": (
+            (verdict.get("_tool_derived") or {}).get("reverse_dcf")
+            or verdict.get("reverse_dcf")
+        ),
+        "sensitivity_analysis": (
+            (verdict.get("_tool_derived") or {}).get("sensitivity_analysis")
+            or verdict.get("sensitivity_analysis")
+        ),
     }
 
     # Build target range. Canonical keys `target_base / target_low / target_high`
