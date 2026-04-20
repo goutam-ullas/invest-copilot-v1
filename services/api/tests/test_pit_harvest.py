@@ -96,8 +96,11 @@ class TestHarvestMaturedVerdicts:
                 _seed_price(conn, sym, 70, 100.0)
                 # Exit price at t=10d ago (70-60 = 10 days from now)
                 _seed_price(conn, sym, 10, 115.0)
+                # Phase 7.14.1 liveness floor: symbol must have a price
+                # within 30d for EXISTS filter to pass.
+                _seed_price(conn, sym, 2, 116.0)
             # SPY flat
-            for d in (70, 10):
+            for d in (70, 10, 2):
                 _seed_price(conn, "SPY", d, 500.0)
 
         r = pit_harvest.harvest_matured_verdicts(horizon_days=60)

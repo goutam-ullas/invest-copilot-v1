@@ -43,23 +43,60 @@ def _fetch_pit_universe(eng, horizon_days: int) -> list[dict[str, Any]]:
     """Load analyst_rankings rows matured at `horizon_days`, with realized return.
 
     Filter: `run_ts + horizon_days <= now - 1d` (the -1d avoids today's
-    possibly-incomplete market data).
+    possibly-incomplete market data). Also dedupes multiple runs for the
+    same (symbol, calendar-date) pair — prod seeds can produce 300+ dupe
+    rows per symbol per day.
+
+    Phase 7.14.1 — additionally requires the symbol to have at least one
+    market_price_daily row on or after the intended exit date (i.e. the
+    symbol is still actively priced). Dropped-coverage tickers (e.g.
+    ARWR, ETSY, etc. — whose last price_daily entry is frozen on the
+    exact run_ts) yield null realized returns and would otherwise inflate
+    the "skipped" count without contributing signal.
     """
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=horizon_days + 1)).isoformat()
+    # Liveness floor: require the symbol to have been priced within the
+    # last 30 days. Dropped-coverage tickers (ARWR, ETSY, etc. — prices
+    # frozen at their last analyst run 60+ days ago) fail this filter
+    # and stay out of the sample. Actively-tracked symbols (AAPL, MSFT,
+    # etc.) pass. 30d is loose enough to tolerate a brief data outage
+    # but tight enough to exclude the dead universe.
+    min_exit_ts = (now - timedelta(days=30)).strftime("%Y-%m-%d")
 
     with eng.connect() as conn:
         rows = conn.execute(text("""
-            SELECT symbol, run_ts, analyst_view, conviction, upside_pct,
-                   price_snapshot
-            FROM analyst_rankings
-            WHERE run_ts <= :cutoff
-              AND upside_pct IS NOT NULL
-              AND conviction IS NOT NULL
-              AND analyst_view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
-            ORDER BY run_ts DESC
+            SELECT ar.symbol, ar.run_ts, ar.analyst_view, ar.conviction,
+                   ar.upside_pct, ar.price_snapshot
+            FROM analyst_rankings ar
+            WHERE ar.run_ts <= :cutoff
+              AND ar.upside_pct IS NOT NULL
+              AND ar.conviction IS NOT NULL
+              AND ar.analyst_view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
+              AND EXISTS (
+                  SELECT 1 FROM market_price_daily mpd
+                  WHERE mpd.symbol = ar.symbol
+                    AND mpd.ts >= :min_exit_ts
+              )
+            ORDER BY ar.run_ts DESC
             LIMIT :lim
-        """), {"cutoff": cutoff, "lim": _LIMIT}).fetchall()
+        """), {"cutoff": cutoff, "min_exit_ts": min_exit_ts,
+               "lim": _LIMIT}).fetchall()
+
+    # Python-side dedupe: keep only the latest row per (symbol, YYYY-MM-DD).
+    # Portable across SQLite (tests) and Postgres (prod).
+    _seen: set[tuple[str, str]] = set()
+    _deduped: list = []
+    for row in rows:
+        sym = str(row[0])
+        ts_str = str(row[1])
+        day_key = ts_str[:10] if len(ts_str) >= 10 else ts_str
+        key = (sym, day_key)
+        if key in _seen:
+            continue
+        _seen.add(key)
+        _deduped.append(row)
+    rows = _deduped
 
     if not rows:
         return []
