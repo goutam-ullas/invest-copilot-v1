@@ -212,66 +212,78 @@ export function TargetStrip(props: TargetStripProps) {
 
   const positions = markers.map((m) => priceToX(m.price, minP, maxP, width));
 
-  // Multi-pass collision flip — prefers opposite sides of the rail.
-  for (let pass = 0; pass < 3; pass++) {
-    let flipped = false;
-    for (let i = 1; i < markers.length; i++) {
-      const myAbove = markers[i].above ?? true;
-      for (let j = 0; j < i; j++) {
-        const theirAbove = markers[j].above ?? true;
-        if (
-          myAbove === theirAbove &&
-          markers[i].tier === undefined &&
-          markers[j].tier === undefined &&
-          Math.abs(positions[i] - positions[j]) < LABEL_COLLISION_PX
-        ) {
-          markers[i].above = !theirAbove;
-          flipped = true;
-          break;
-        }
+  // Phase 7.7j — 4-slot greedy label assignment.
+  //
+  // Prior iteration's two-step (flip-then-tier) heuristic could
+  // oscillate in dense clusters (3+ markers within the collision
+  // window on the same natural side). This pass treats label placement
+  // as four explicit slots per cluster — above-tier0, below-tier0,
+  // above-tier1, below-tier1 — and walks each marker through a
+  // preference-ordered list, picking the first slot not already
+  // occupied by a prior marker within LABEL_COLLISION_PX.
+  //
+  // Pass order is x-ascending so the collision check is directional
+  // and deterministic. Current-price marker (the most important
+  // anchor) is assigned first so it always locks tier-0 on its natural
+  // side, with the cluster arranged around it.
+  type Side = "above" | "below";
+  type Slot = { side: Side; tier: 0 | 1 };
+
+  const slotOrder = (natural: Side): Slot[] => {
+    const opp: Side = natural === "above" ? "below" : "above";
+    // Prefer: natural t0 → opposite t0 → natural t1 → opposite t1.
+    // Keeps labels close to the rail when possible; flips sides before
+    // jumping to a further tier so the visual is compact.
+    return [
+      { side: natural, tier: 0 },
+      { side: opp, tier: 0 },
+      { side: natural, tier: 1 },
+      { side: opp, tier: 1 },
+    ];
+  };
+
+  const placements: (Slot | null)[] = markers.map(() => null);
+
+  // Order: current-price first (anchors the strip), then remaining
+  // markers ordered left-to-right by x position.
+  const idxsByX = [...markers.keys()].sort((a, b) => positions[a] - positions[b]);
+  const currentFirst = [
+    ...idxsByX.filter((i) => markers[i].style === "current"),
+    ...idxsByX.filter((i) => markers[i].style !== "current"),
+  ];
+
+  for (const idx of currentFirst) {
+    const natural: Side = markers[idx].above === false ? "below" : "above";
+    const order = slotOrder(natural);
+    let picked: Slot | null = null;
+    for (const slot of order) {
+      const conflict = placements.some((p, otherIdx) => {
+        if (p === null) return false;
+        if (otherIdx === idx) return false;
+        return (
+          p.side === slot.side &&
+          p.tier === slot.tier &&
+          Math.abs(positions[otherIdx] - positions[idx]) < LABEL_COLLISION_PX
+        );
+      });
+      if (!conflict) {
+        picked = slot;
+        break;
       }
     }
-    if (!flipped) break;
+    // All four slots taken (5+ markers inside one collision window —
+    // theoretical with 7 markers, practically unlikely). Degrade to
+    // natural side, tier 1, and accept the overlap.
+    placements[idx] = picked ?? { side: natural, tier: 1 };
   }
 
-  // Phase 7.7i — tier fallback: after flipping, if two markers still
-  // sit on the same side within the collision window, push the later
-  // one to tier 1 (~14px further from the rail). Prevents readable
-  // labels from overlapping when four markers cluster tightly (the
-  // common UBER-style case where Bear / Street Lo / Now / Consensus
-  // all sit within a $20 range). Resets and iterates so chains of
-  // three-deep collisions propagate (tier 0 → 1 → 2 would also be
-  // possible here; kept to 2 tiers total for vertical budget).
-  for (let i = 0; i < markers.length; i++) {
-    markers[i].tier = 0;
-  }
-  for (let pass = 0; pass < 3; pass++) {
-    let bumped = false;
-    for (let i = 1; i < markers.length; i++) {
-      for (let j = 0; j < i; j++) {
-        const sameSide = (markers[i].above ?? true) === (markers[j].above ?? true);
-        const sameTier = (markers[i].tier ?? 0) === (markers[j].tier ?? 0);
-        if (
-          sameSide &&
-          sameTier &&
-          Math.abs(positions[i] - positions[j]) < LABEL_COLLISION_PX
-        ) {
-          // Prefer bumping the marker with lower importance up a tier.
-          // Current marker wins ties (important anchor stays close to
-          // rail); otherwise push the later-indexed marker.
-          if (markers[j].style === "current") {
-            markers[i].tier = 1;
-          } else if (markers[i].style === "current") {
-            markers[j].tier = 1;
-          } else {
-            markers[i].tier = 1;
-          }
-          bumped = true;
-        }
-      }
-    }
-    if (!bumped) break;
-  }
+  // Apply placements back onto the marker records so downstream
+  // rendering logic keeps its old shape.
+  markers.forEach((m, i) => {
+    const p = placements[i]!;
+    m.above = p.side === "above";
+    m.tier = p.tier;
+  });
 
   return (
     <svg
