@@ -1022,6 +1022,79 @@ def job_signal_monitor():
         log.exception("scheduler: signal_monitor failed: %s", e)
 
 
+def job_pit_backtest_weekly():
+    """Phase 7.14c — weekly PIT backtest refresh.
+
+    Re-runs the anchor grid + auto-adds any new monthly anchor the grid
+    has crossed. Idempotent upserts so re-executing is safe. Re-matures
+    realized forward returns on rows that were computed but not yet at
+    their 90d/180d/365d horizons.
+    """
+    log.info("scheduler: starting pit_backtest_weekly")
+    try:
+        from app.evals.pit_backtest import run_anchor
+        from app.db import get_engine as _get_engine
+        from sqlalchemy import text as _text
+        from datetime import datetime as _dt, timezone as _tz
+
+        # Base grid (from Phase 7.14 plan). Extended at runtime so each
+        # first-of-month anchor rolls into the dataset automatically.
+        base_anchors = [
+            "2024-10-01",
+            "2025-01-01",
+            "2025-04-01",
+            "2025-07-01",
+            "2025-10-01",
+            "2026-02-01",
+        ]
+
+        # Auto-append monthly anchors crossed since the base grid's tail.
+        now_dt = _dt.now(_tz.utc)
+        year, month = 2026, 3  # first auto-added anchor = 2026-03-01
+        added = []
+        while (year, month) <= (now_dt.year, now_dt.month):
+            candidate = f"{year}-{month:02d}-01"
+            if _dt.fromisoformat(candidate).replace(tzinfo=_tz.utc) < now_dt:
+                added.append(candidate)
+            month += 1
+            if month > 12:
+                year += 1
+                month = 1
+        anchors = sorted(set(base_anchors + added))
+
+        # Universe: intersection of analyst_rankings + comps_analysis (same
+        # 70 actively-tracked symbols the CLI uses by default).
+        eng = _get_engine()
+        with eng.connect() as conn:
+            try:
+                rows = conn.execute(_text("""
+                    SELECT DISTINCT ar.symbol
+                    FROM analyst_rankings ar
+                    JOIN comps_analysis ca ON ca.symbol = ar.symbol
+                """)).fetchall()
+                symbols = [str(r[0]) for r in rows]
+            except Exception:
+                symbols = []
+
+        if not symbols:
+            log.warning("pit_backtest_weekly: empty universe, skipping")
+            return
+
+        totals = {"attempted": 0, "dcf_written": 0, "peer_written": 0}
+        for anchor in anchors:
+            stats = run_anchor(anchor_date=anchor, symbols=symbols)
+            for k, v in stats.items():
+                totals[k] = totals.get(k, 0) + v
+
+        log.info(
+            "scheduler: pit_backtest_weekly done — anchors=%d, symbols=%d, dcf=%d, peer=%d",
+            len(anchors), len(symbols),
+            totals.get("dcf_written", 0), totals.get("peer_written", 0),
+        )
+    except Exception as e:
+        log.exception("scheduler: pit_backtest_weekly failed: %s", e)
+
+
 def job_fx_rates_refresh():
     """Refresh FX rates for international holdings (GBP, EUR, JPY, HKD, SGD → USD)."""
     log.info("scheduler: starting fx_rates_refresh")
@@ -1712,6 +1785,19 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+    )
+
+    # Phase 7.14c — PIT backtest refresh: weekly Monday 05:00 UTC.
+    # Re-runs the anchor grid (auto-extends with new monthly anchors),
+    # re-matures realized forward returns. Idempotent upsert.
+    sched.add_job(
+        job_pit_backtest_weekly,
+        CronTrigger(day_of_week="mon", hour=5, minute=0),
+        id="pit_backtest_weekly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
     )
 
     # FX rate refresh — every 4 hours (for international holdings)
