@@ -277,3 +277,97 @@ def test_ops_llm_cost_aggregates_populated_rows(client, tmp_path, monkeypatch):
     sonnet = data["by_model"]["claude-sonnet-4-20250514"]
     assert sonnet["n_symbols"] == 1
     assert sonnet["total_cost_usd"] == 0.50
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.13a — /ops/llm-judge/recent aggregate route
+# ---------------------------------------------------------------------------
+
+
+def test_ops_llm_judge_recent_empty_table(client):
+    """No llm_judge_scores rows → skipped:True with a reason. Table exists
+    via the v20260420_0109 migration but carries zero rows."""
+    resp = client.get("/engines/ops/llm-judge/recent?days=30")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["skipped"] is True
+    assert data["n_scored"] == 0
+    assert "reason" in data
+
+
+def test_ops_llm_judge_recent_clamps_days(client):
+    """days is clamped to 1..180."""
+    resp = client.get("/engines/ops/llm-judge/recent?days=500")
+    assert resp.status_code == 200
+    # Even clamped, empty table still skips — just verify days is echoed
+    assert resp.json()["days"] == 180
+
+    resp = client.get("/engines/ops/llm-judge/recent?days=0")
+    assert resp.status_code == 200
+    assert resp.json()["days"] == 1
+
+
+def test_ops_llm_judge_recent_aggregates_populated_rows(client, monkeypatch):
+    """Seed llm_judge_scores with multi-symbol, multi-dimension rows spanning
+    the 7d boundary. Verify averages_7d vs averages_30d diverge correctly
+    and top_movers captures the delta between latest and previous."""
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import text
+    from app.db import get_engine
+
+    # Same binding-fix pattern as the ops_llm_cost test — route imports
+    # get_engine via relative import so it has a separate binding.
+    eng = get_engine()
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+
+    now = datetime.now(timezone.utc)
+    ts_now = now.isoformat()
+    ts_5d = (now - timedelta(days=5)).isoformat()       # within 7d window
+    ts_20d = (now - timedelta(days=20)).isoformat()     # outside 7d, inside 30d
+
+    rows = [
+        # (symbol, run_ts, cat_spec, var_perc, thesis_chain, archetype)
+        ("TSLA", ts_now, 3, 3, 3, 3),   # latest TSLA
+        ("TSLA", ts_20d, 1, 1, 1, 1),   # prior TSLA — huge improvement
+        ("AAPL", ts_5d,  2, 2, 2, 2),
+        ("AAPL", ts_20d, 2, 2, 2, 2),   # no change
+        ("NVDA", ts_now, 1, 2, 1, 1),
+    ]
+    with eng.connect() as conn:
+        for sym, ts, cs, vp, tc, af in rows:
+            conn.execute(text("""
+                INSERT INTO llm_judge_scores
+                  (symbol, region, run_ts, model_version, judge_model,
+                   catalyst_specificity, variant_perception_depth,
+                   thesis_catalyst_chain, archetype_fit, rationale)
+                VALUES (:s, 'us', :ts, 'lead_analyst:v1', 'claude-sonnet-4-20250514',
+                        :cs, :vp, :tc, :af, 'test')
+            """), {"s": sym, "ts": ts, "cs": cs, "vp": vp, "tc": tc, "af": af})
+        conn.commit()
+
+    resp = client.get("/engines/ops/llm-judge/recent?days=30")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert data["ok"] is True
+    assert data.get("skipped") is not True
+    assert data["n_scored"] == 5
+    assert data["n_scored_7d"] == 3  # TSLA-now, AAPL-5d, NVDA-now
+
+    # 30d avg of catalyst_specificity = (3+1+2+2+1)/5 = 1.8
+    assert abs(data["averages_30d"]["catalyst_specificity"] - 1.8) < 0.01
+    # 7d avg of catalyst_specificity = (3+2+1)/3 = 2.0
+    assert abs(data["averages_7d"]["catalyst_specificity"] - 2.0) < 0.01
+
+    # Top mover should be TSLA catalyst_specificity with delta=+2
+    assert len(data["top_movers"]) > 0
+    tsla_movers = [m for m in data["top_movers"] if m["symbol"] == "TSLA"]
+    assert len(tsla_movers) == 4  # all 4 dimensions moved by +2
+    for m in tsla_movers:
+        assert m["delta"] == 2
+        assert m["prev"] == 1
+        assert m["current"] == 3
+
+    # AAPL had no change → should not appear in movers
+    assert not any(m["symbol"] == "AAPL" for m in data["top_movers"])
