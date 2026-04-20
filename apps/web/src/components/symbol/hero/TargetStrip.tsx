@@ -48,8 +48,13 @@ export type TargetStripProps = {
 // a wide rail so markers breathe on desktop; viewBox scales to the
 // container so the strip stretches full-width.
 const DEFAULT_W = 720;
-const DEFAULT_H = 78;
-const RAIL_Y = 42;
+// Phase 7.7i — bumped from 78 to 108 so tier-1 labels (collision
+// fallback pushing ~22px further from the rail) still render inside the
+// viewBox. Labels overflowing the SVG bleed into the tab bar below the
+// hero; with the expanded height the strip reserves its own vertical
+// budget cleanly.
+const DEFAULT_H = 108;
+const RAIL_Y = 52;
 const RAIL_H = 4;
 const SIDE_PAD = 36;
 // Phase 7.7g — labels now carry an inline "+N%" chip after the price,
@@ -73,6 +78,15 @@ type Marker = {
   above?: boolean;
   /** % delta vs current price (null for the current marker itself). */
   pct?: number | null;
+  /**
+   * Phase 7.7i — vertical tier. 0 = adjacent to rail (default), 1 =
+   * pushed one row further from the rail to avoid label collision.
+   * Assigned post-flip when two markers end up on the same side of
+   * the rail AND within the collision threshold, so dense clusters
+   * (e.g. Bear + Street Lo + Consensus within 50px of each other)
+   * still render with readable labels.
+   */
+  tier?: 0 | 1;
 };
 
 export function TargetStrip(props: TargetStripProps) {
@@ -198,7 +212,7 @@ export function TargetStrip(props: TargetStripProps) {
 
   const positions = markers.map((m) => priceToX(m.price, minP, maxP, width));
 
-  // Multi-pass collision flip
+  // Multi-pass collision flip — prefers opposite sides of the rail.
   for (let pass = 0; pass < 3; pass++) {
     let flipped = false;
     for (let i = 1; i < markers.length; i++) {
@@ -207,6 +221,8 @@ export function TargetStrip(props: TargetStripProps) {
         const theirAbove = markers[j].above ?? true;
         if (
           myAbove === theirAbove &&
+          markers[i].tier === undefined &&
+          markers[j].tier === undefined &&
           Math.abs(positions[i] - positions[j]) < LABEL_COLLISION_PX
         ) {
           markers[i].above = !theirAbove;
@@ -216,6 +232,45 @@ export function TargetStrip(props: TargetStripProps) {
       }
     }
     if (!flipped) break;
+  }
+
+  // Phase 7.7i — tier fallback: after flipping, if two markers still
+  // sit on the same side within the collision window, push the later
+  // one to tier 1 (~14px further from the rail). Prevents readable
+  // labels from overlapping when four markers cluster tightly (the
+  // common UBER-style case where Bear / Street Lo / Now / Consensus
+  // all sit within a $20 range). Resets and iterates so chains of
+  // three-deep collisions propagate (tier 0 → 1 → 2 would also be
+  // possible here; kept to 2 tiers total for vertical budget).
+  for (let i = 0; i < markers.length; i++) {
+    markers[i].tier = 0;
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    let bumped = false;
+    for (let i = 1; i < markers.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const sameSide = (markers[i].above ?? true) === (markers[j].above ?? true);
+        const sameTier = (markers[i].tier ?? 0) === (markers[j].tier ?? 0);
+        if (
+          sameSide &&
+          sameTier &&
+          Math.abs(positions[i] - positions[j]) < LABEL_COLLISION_PX
+        ) {
+          // Prefer bumping the marker with lower importance up a tier.
+          // Current marker wins ties (important anchor stays close to
+          // rail); otherwise push the later-indexed marker.
+          if (markers[j].style === "current") {
+            markers[i].tier = 1;
+          } else if (markers[i].style === "current") {
+            markers[j].tier = 1;
+          } else {
+            markers[i].tier = 1;
+          }
+          bumped = true;
+        }
+      }
+    }
+    if (!bumped) break;
   }
 
   return (
@@ -254,6 +309,7 @@ export function TargetStrip(props: TargetStripProps) {
           style={m.style}
           above={m.above ?? true}
           pct={m.pct ?? null}
+          tier={m.tier ?? 0}
         />
       ))}
     </svg>
@@ -268,6 +324,7 @@ function TargetMarker({
   style,
   above,
   pct,
+  tier,
 }: {
   x: number;
   price: number;
@@ -277,12 +334,19 @@ function TargetMarker({
   above: boolean;
   /** % vs current — null for the current marker itself. */
   pct: number | null;
+  /** 0 = adjacent to rail, 1 = one row further out (collision fallback). */
+  tier: 0 | 1;
 }) {
   const railMid = RAIL_Y + RAIL_H / 2;
   const tickUp = style === "current" ? 13 : style === "target" ? 10 : 7;
   const tickDown = style === "current" ? 13 : 0;
   const shortLabel = label.toUpperCase();
   const priceStr = `$${price >= 100 ? price.toFixed(0) : price.toFixed(2)}`;
+  // Phase 7.7i — tier offset. Labels at tier 1 move a full "row" (price
+  // + small-caps label + 4px padding ≈ 22px) further from the rail so
+  // clustered markers on the same side still read cleanly. SVG has
+  // `overflow: visible` so spilling beyond the viewBox is fine.
+  const tierOffset = tier * 22;
 
   // Phase 7.7g — tone the % chip independent of marker color so upside
   // vs downside reads at a glance regardless of whether the marker is
@@ -339,9 +403,23 @@ function TargetMarker({
 
       {above ? (
         <>
+          {/* tier 1 adds an optional connector line so the price label
+              doesn't float visually detached from its marker. */}
+          {tier === 1 && (
+            <line
+              x1={x}
+              y1={railMid - tickUp - 2}
+              x2={x}
+              y2={railMid - tickUp - tierOffset}
+              stroke={color}
+              strokeOpacity={0.35}
+              strokeWidth={1}
+              strokeDasharray="1 2"
+            />
+          )}
           <text
             x={x}
-            y={railMid - tickUp - 17}
+            y={railMid - tickUp - 17 - tierOffset}
             fill={style === "current" ? "var(--text, #e8eaed)" : color}
             fontSize={12}
             fontWeight={700}
@@ -357,7 +435,7 @@ function TargetMarker({
           </text>
           <text
             x={x}
-            y={railMid - tickUp - 5}
+            y={railMid - tickUp - 5 - tierOffset}
             fill="var(--muted, #9ca3af)"
             fontSize={8.5}
             textAnchor="middle"
@@ -368,9 +446,21 @@ function TargetMarker({
         </>
       ) : (
         <>
+          {tier === 1 && (
+            <line
+              x1={x}
+              y1={railMid + tickUp + 2}
+              x2={x}
+              y2={railMid + tickUp + tierOffset}
+              stroke={color}
+              strokeOpacity={0.35}
+              strokeWidth={1}
+              strokeDasharray="1 2"
+            />
+          )}
           <text
             x={x}
-            y={railMid + tickUp + 11}
+            y={railMid + tickUp + 11 + tierOffset}
             fill="var(--muted, #9ca3af)"
             fontSize={8.5}
             textAnchor="middle"
@@ -380,7 +470,7 @@ function TargetMarker({
           </text>
           <text
             x={x}
-            y={railMid + tickUp + 23}
+            y={railMid + tickUp + 23 + tierOffset}
             fill={style === "current" ? "var(--text, #e8eaed)" : color}
             fontSize={12}
             fontWeight={700}

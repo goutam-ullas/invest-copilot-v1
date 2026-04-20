@@ -117,12 +117,18 @@ export function ViewPanel(props: ViewPanelProps) {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 10,
-        padding: "12px 14px",
+        // Phase 7.7i — justify-content space-between stretches the three
+        // blocks (verdict / target / catalyst) across the card's full
+        // height, so the card's bottom aligns with the chart next to it
+        // instead of leaving empty space below the catalyst row. Height
+        // of 100% makes the card fill the stretched grid row.
+        justifyContent: "space-between",
+        gap: 8,
+        padding: "10px 12px",
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderRadius: 12,
-        minHeight: 140,
+        height: "100%",
       }}
     >
       {/* Phase 7.7 — compact verdict row: badge on the left, linear conviction
@@ -179,13 +185,13 @@ export function ViewPanel(props: ViewPanelProps) {
             </span>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
           <span
             style={{
-              fontSize: "1.35rem",
+              fontSize: "1.2rem",
               fontWeight: 700,
               color: "var(--text)",
-              lineHeight: 1.1,
+              lineHeight: 1.05,
               fontVariantNumeric: "tabular-nums",
             }}
           >
@@ -196,7 +202,7 @@ export function ViewPanel(props: ViewPanelProps) {
           {hasUpside && (
             <span
               style={{
-                fontSize: "0.88rem",
+                fontSize: "0.82rem",
                 fontWeight: 700,
                 color: upsideColor,
                 fontVariantNumeric: "tabular-nums",
