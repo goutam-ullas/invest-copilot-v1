@@ -371,3 +371,92 @@ def test_ops_llm_judge_recent_aggregates_populated_rows(client, monkeypatch):
 
     # AAPL had no change → should not appear in movers
     assert not any(m["symbol"] == "AAPL" for m in data["top_movers"])
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.14b — /ops/pit-backtest/recent aggregator route
+# ---------------------------------------------------------------------------
+
+
+def test_ops_pit_backtest_recent_empty(client):
+    """No rows in pit_backtest_runs → skipped response."""
+    resp = client.get("/engines/ops/pit-backtest/recent")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["skipped"] is True
+    assert data["n_observations"] == 0
+
+
+def test_ops_pit_backtest_recent_aggregates(client, monkeypatch):
+    """Seed pit_backtest_runs with multi-anchor/multi-method rows, verify
+    per-method aggregation + per-anchor sparkline block + skip-reasons for
+    unimplemented methods."""
+    from sqlalchemy import text
+    from app.db import get_engine
+    eng = get_engine()
+    # Route binds via relative import — patch the binding
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+
+    rows = [
+        # (anchor, symbol, method, entry, implied, r90, r180, r365)
+        # DCF across 2 anchors, 3 symbols each
+        ("2025-01-01", "AAPL", "dcf", 100.0, 110.0, 0.08, 0.15, 0.22),
+        ("2025-01-01", "MSFT", "dcf", 200.0, 240.0, 0.12, 0.20, None),
+        ("2025-01-01", "NVDA", "dcf", 500.0, 700.0, 0.25, 0.40, None),
+        ("2025-04-01", "AAPL", "dcf", 110.0, 125.0, 0.05, 0.10, None),
+        ("2025-04-01", "MSFT", "dcf", 210.0, 200.0, -0.02, None, None),
+        ("2025-04-01", "NVDA", "dcf", 550.0, 600.0, 0.09, None, None),
+        # Peer on only 1 anchor (partial coverage)
+        ("2025-04-01", "AAPL", "peer", 110.0, 115.0, 0.05, None, None),
+        ("2025-04-01", "MSFT", "peer", 210.0, 220.0, 0.02, None, None),
+        ("2025-04-01", "NVDA", "peer", 550.0, 620.0, 0.09, None, None),
+    ]
+    with eng.begin() as conn:
+        for ad, sym, mth, ep, ip, r90, r180, r365 in rows:
+            conn.execute(text("""
+                INSERT INTO pit_backtest_runs
+                  (anchor_date, symbol, region, method,
+                   entry_price, implied_price,
+                   realized_90d_return, realized_180d_return, realized_365d_return,
+                   computed_at)
+                VALUES (:ad, :sym, 'us', :mth, :ep, :ip, :r90, :r180, :r365, '2026-04-20T18:00:00Z')
+            """), {"ad": ad, "sym": sym, "mth": mth, "ep": ep, "ip": ip,
+                   "r90": r90, "r180": r180, "r365": r365})
+
+    resp = client.get("/engines/ops/pit-backtest/recent")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert data["ok"] is True
+    assert data.get("skipped") is not True
+    assert data["n_observations"] == len(rows)
+    assert data["anchors"] == ["2025-01-01", "2025-04-01"]
+    assert data["last_run_ts"] is not None
+
+    # DCF: 6 rows, coverage ok (both anchors)
+    dcf = data["methods"]["dcf"]
+    assert dcf.get("skipped") is not True
+    assert dcf["sample_size"] == 6
+    assert dcf["coverage_status"] == "ok"
+    # per_horizon.90 should have 6 pairs
+    assert dcf["per_horizon"]["90"]["n"] == 6
+    assert dcf["per_horizon"]["90"]["hit_rate"] is not None
+    # per_anchor has 2 entries
+    assert len(dcf["per_anchor"]) == 2
+    assert dcf["per_anchor"][0]["anchor"] == "2025-01-01"
+    assert dcf["per_anchor"][0]["n"] == 3
+
+    # Peer: coverage partial (only 2025-04-01)
+    peer = data["methods"]["peer"]
+    assert peer.get("skipped") is not True
+    assert peer["sample_size"] == 3
+    assert peer["coverage_status"] == "partial"
+    assert len(peer["per_anchor"]) == 1
+
+    # Skipped methods carry reason
+    assert data["methods"]["forward_pe"]["skipped"] is True
+    assert "consensus_estimates" in data["methods"]["forward_pe"]["reason"]
+    assert data["methods"]["peg"]["skipped"] is True
+    assert data["methods"]["consensus_pt"]["skipped"] is True
+    assert "sell_side_ratings" in data["methods"]["consensus_pt"]["reason"]

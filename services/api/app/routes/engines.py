@@ -2147,6 +2147,186 @@ def ops_llm_judge_recent(days: int = 30, region: str = "us"):
     }
 
 
+@router.get("/ops/pit-backtest/recent", dependencies=[Depends(require_api_key)])
+def ops_pit_backtest_recent(region: str = "us"):
+    """Phase 7.14b — aggregate pit_backtest_runs into the founder dashboard
+    Section 2a contract: per-method hit rate / bias / MAE at 90/180/365
+    horizons + per-anchor trend data for the sparkline.
+
+    Skipped methods (no PIT coverage yet) return `{skipped: true, reason: ...}`
+    so the UI renders the honest "—" row with the reason inline.
+
+    Response shape:
+      {
+        "ok": True,
+        "n_observations": <total rows in window>,
+        "anchors": ["2024-10-01", ...],         # sorted ASC
+        "last_run_ts": "...",
+        "methods": {
+          "dcf": {
+            "sample_size": N,
+            "coverage_status": "ok" | "partial",
+            "per_horizon": {
+              "90":  {"hit_rate": ..., "bias": ..., "mae": ..., "n": ...},
+              "180": {...},
+              "365": {...}
+            },
+            "per_anchor": [
+              {"anchor": "2024-10-01", "hit_rate_90d": 0.61, "n": 70},
+              ...
+            ]
+          },
+          "peer":        {...},
+          "forward_pe":  {"skipped": true, "reason": "..."},
+          "peg":         {"skipped": true, "reason": "..."},
+          "consensus_pt": {"skipped": true, "reason": "..."},
+        }
+      }
+    """
+    _METHODS_ORDER = ["dcf", "peer", "forward_pe", "peg", "consensus_pt"]
+    _SKIP_REASONS = {
+        "forward_pe":   "consensus_estimates has <30d history",
+        "peg":          "consensus_estimates has <30d history",
+        "consensus_pt": "sell_side_ratings history not retained",
+    }
+
+    eng = get_engine()
+    try:
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT anchor_date, symbol, method, entry_price, implied_price,
+                       realized_90d_return, realized_180d_return, realized_365d_return,
+                       computed_at
+                FROM pit_backtest_runs
+                WHERE region = :reg
+                ORDER BY anchor_date ASC, symbol ASC, method ASC
+            """), {"reg": region}).fetchall()
+    except Exception as e:
+        import logging as _logging
+        _logging.getLogger(__name__).debug(
+            "ops_pit_backtest_recent: query failed: %s", e,
+        )
+        return {
+            "ok": True, "skipped": True,
+            "reason": "pit_backtest_runs table missing or empty",
+            "n_observations": 0,
+        }
+
+    if not rows:
+        return {
+            "ok": True, "skipped": True,
+            "reason": "no_anchor_runs_yet",
+            "n_observations": 0,
+        }
+
+    # ── Aggregate ────────────────────────────────────────────────────────────
+    anchors_seen: set[str] = set()
+    latest_computed_at = None
+
+    # method → horizon → list of (implied_upside, realized_return)
+    per_method_horizon: dict[str, dict[str, list[tuple[float, float]]]] = {}
+    # method → anchor → list of (implied_upside, realized_90d_return)
+    per_method_anchor: dict[str, dict[str, list[tuple[float, float]]]] = {}
+
+    for row in rows:
+        anchor_date = str(row[0])
+        method = str(row[2])
+        try:
+            entry = float(row[3]) if row[3] is not None else None
+            implied = float(row[4]) if row[4] is not None else None
+        except (TypeError, ValueError):
+            continue
+        if entry is None or entry <= 0 or implied is None:
+            continue
+        implied_upside = (implied - entry) / entry
+
+        anchors_seen.add(anchor_date)
+
+        computed_at = row[8]
+        if computed_at and (latest_computed_at is None or str(computed_at) > str(latest_computed_at)):
+            latest_computed_at = computed_at
+
+        r90 = row[5]
+        r180 = row[6]
+        r365 = row[7]
+
+        mh = per_method_horizon.setdefault(method, {"90": [], "180": [], "365": []})
+        if r90 is not None:
+            mh["90"].append((implied_upside, float(r90)))
+        if r180 is not None:
+            mh["180"].append((implied_upside, float(r180)))
+        if r365 is not None:
+            mh["365"].append((implied_upside, float(r365)))
+
+        if r90 is not None:
+            ma = per_method_anchor.setdefault(method, {})
+            ma.setdefault(anchor_date, []).append((implied_upside, float(r90)))
+
+    # ── Compute per-method blocks ────────────────────────────────────────────
+    def _horizon_block(pairs: list[tuple[float, float]]) -> dict:
+        n = len(pairs)
+        if n < 3:
+            return {"hit_rate": None, "bias": None, "mae": None, "n": n}
+        hits = sum(1 for iu, r in pairs if (iu >= 0) == (r >= 0))
+        signed_errs = [iu - r for iu, r in pairs]
+        bias = sum(signed_errs) / n
+        mae = sum(abs(e) for e in signed_errs) / n
+        return {
+            "hit_rate": round(hits / n, 4),
+            "bias": round(bias, 4),
+            "mae": round(mae, 4),
+            "n": n,
+        }
+
+    methods_out: dict[str, Any] = {}
+
+    for method in _METHODS_ORDER:
+        if method not in per_method_horizon:
+            methods_out[method] = {
+                "skipped": True,
+                "reason": _SKIP_REASONS.get(method, "no PIT data yet"),
+            }
+            continue
+
+        mh = per_method_horizon[method]
+        sample_size = max(len(mh["90"]), len(mh["180"]), len(mh["365"]))
+        # Coverage status — did this method run on every anchor?
+        method_anchors = set(per_method_anchor.get(method, {}).keys())
+        coverage_status = "ok" if method_anchors == anchors_seen else "partial"
+
+        per_anchor_list = []
+        for anchor in sorted(anchors_seen):
+            anchor_pairs = per_method_anchor.get(method, {}).get(anchor, [])
+            if not anchor_pairs:
+                continue
+            hits = sum(1 for iu, r in anchor_pairs if (iu >= 0) == (r >= 0))
+            n = len(anchor_pairs)
+            per_anchor_list.append({
+                "anchor": anchor,
+                "hit_rate_90d": round(hits / n, 4) if n > 0 else None,
+                "n": n,
+            })
+
+        methods_out[method] = {
+            "sample_size": sample_size,
+            "coverage_status": coverage_status,
+            "per_horizon": {
+                "90":  _horizon_block(mh["90"]),
+                "180": _horizon_block(mh["180"]),
+                "365": _horizon_block(mh["365"]),
+            },
+            "per_anchor": per_anchor_list,
+        }
+
+    return {
+        "ok": True,
+        "n_observations": len(rows),
+        "anchors": sorted(anchors_seen),
+        "last_run_ts": str(latest_computed_at) if latest_computed_at else None,
+        "methods": methods_out,
+    }
+
+
 @router.get("/screener/status")
 async def get_screener_status(region: str | None = None):
     engine = get_engine()
