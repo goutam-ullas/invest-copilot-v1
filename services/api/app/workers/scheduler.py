@@ -44,16 +44,24 @@ def job_screener():
 def job_doc_loader():
     # Phase 7.17c: emit a terminal `skipped` row so the dashboard's pipeline
     # tile can distinguish "cron fired, toggle off" (amber) from "no run ever
-    # recorded" (neutral). Only write the skipped row when we can confirm the
-    # toggle is explicitly False — a transient DB read returning the default
-    # during deploy shouldn't pollute engine_run_state with bogus skipped rows.
-    try:
-        enabled = get_doc_ingestion_enabled()
-    except Exception as e:
-        # Migration race or transient DB error — treat as enabled and let the
-        # queue.submit path surface the real error when it runs.
-        log.warning("scheduler: get_doc_ingestion_enabled failed; treating as enabled: %s", e)
-        enabled = True
+    # recorded" (neutral). Double-check the toggle before writing the skipped
+    # row — observed: during rolling deploys `get_doc_ingestion_enabled()` can
+    # briefly return False while the control row is still populating even
+    # though the row itself is True. A second read ~0.5s later reliably
+    # returns the real value.
+    def _read_toggle() -> bool:
+        try:
+            return bool(get_doc_ingestion_enabled())
+        except Exception as e:
+            log.warning("scheduler: get_doc_ingestion_enabled failed: %s", e)
+            return True  # optimistic; real error will surface in queue.submit
+
+    enabled = _read_toggle()
+    if not enabled:
+        # Confirm with a second read before writing a terminal skipped row.
+        import time as _t
+        _t.sleep(0.5)
+        enabled = _read_toggle()
 
     if not enabled:
         log.info("Skipping scheduled doc ingestion: toggle is disabled.")
