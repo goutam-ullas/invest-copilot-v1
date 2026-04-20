@@ -92,6 +92,17 @@ def main(symbol: str, model: str) -> int:
     print(f"  _forced_view_override = {verdict.get('_forced_view_override')}")
     print(f"  _finalize_retries     = {verdict.get('_finalize_retries', 0)}")
     print(f"  _reconciliation_forced= {verdict.get('_reconciliation_forced')}")
+    # Phase 7.8b — LLM usage + cost telemetry
+    usage = verdict.get("_llm_usage") or {}
+    if usage:
+        print(
+            f"  _llm_usage            = in={usage.get('input_tokens')} "
+            f"out={usage.get('output_tokens')} "
+            f"cache_read={usage.get('cache_read_input_tokens')} "
+            f"cache_create={usage.get('cache_creation_input_tokens')} "
+            f"hit_rate={usage.get('cache_hit_rate')} "
+            f"est_cost=${usage.get('estimated_cost_usd')}"
+        )
     print(f"\n  caveats ({len(caveats)}):")
     for c in caveats:
         print(f"    [{c.get('severity')}] {c.get('category')}: {c.get('description','')[:140]}")
