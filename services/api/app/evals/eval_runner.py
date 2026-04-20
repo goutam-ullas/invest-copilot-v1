@@ -228,8 +228,15 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
     "eval_debate_quality": {
         "priority": "medium",
         "action": (
-            "Debate agent outputs are degenerate (similar bull/bear probabilities). Check the "
-            "debate prompt in debate_agent.py; consider raising the probability spread floor."
+            # Phase 7.11c: debate_agent is a cold fallback for Lead Analyst v2. "
+            # The primary analysis path is lead_analyst.py (Opus 4.7, 7-stage). "
+            # Scenario rigor — coherence of per_scenario_assumptions (growth/WACC ordering), "
+            # method disagreement magnitude, catalyst specificity — is graded here. "
+            # If this dimension degrades, inspect the finalize-time fallbacks in "
+            # analyst_tools._handle_finalize_report and the per-scenario method breakdown."
+            "Scenario outputs are degenerate (similar bull/base/bear assumptions, methods "
+            "disagree materially, or catalysts lack specificity). Inspect per_scenario_assumptions "
+            "shape in lead_analyst.persist_verdict and the _handle_finalize_report fallbacks."
         ),
     },
     "eval_forensic_signal_accuracy": {
