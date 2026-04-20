@@ -13,7 +13,6 @@
 
 import React from "react";
 import { VariantPerceptionBanner } from "../thesis/VariantPerceptionBanner";
-import { ThreeViewsPanel } from "../thesis/ThreeViewsPanel";
 import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence";
 import { RisksToWatch } from "../thesis/RisksToWatch";
 import { CoverageFooter } from "../shared/CoverageFooter";
@@ -54,23 +53,15 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
   const dawoHeadlineTarget: number | null = expectedPrice ?? targetBase;
 
   // Dawo's upside % — prefer server-computed (expected-price-based) value;
-  // fall back to a compute vs the unified headline target above, NOT
-  // target_base alone, so hero and Three-Views upside match as well.
+  // fall back to a compute vs the unified headline target above.
+  // Consumed by VariantPerceptionBanner. Consensus/street upside chips
+  // moved to the hero TargetStrip (Phase 7.7g) so they're not computed
+  // here anymore.
   const dawoUpsidePct: number | null =
     typeof research?.upside_pct === "number"
       ? research.upside_pct * 100
       : typeof price === "number" && price > 0 && typeof dawoHeadlineTarget === "number"
       ? ((dawoHeadlineTarget - price) / price) * 100
-      : null;
-
-  const consensusUpsidePct: number | null =
-    typeof price === "number" && price > 0 && typeof ck?.sell_side_pt === "number"
-      ? ((ck.sell_side_pt - price) / price) * 100
-      : null;
-
-  const streetUpsidePct: number | null =
-    typeof price === "number" && price > 0 && typeof ck?.sell_side_pt_high === "number"
-      ? ((ck.sell_side_pt_high - price) / price) * 100
       : null;
 
   // Downside % (bear scenario vs current)
@@ -109,20 +100,10 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
         }
       />
 
-      {/* Phase 7.7b \u2014 also thread the dollar targets alongside the
-          upside %. The prices are already in the response (target_base +
-          sell_side_pt + sell_side_pt_high); the old panel rendered only
-          the percentages, leaving users to guess the $ anchors. */}
-      <ThreeViewsPanel
-        view={view}
-        dawoUpsidePct={dawoUpsidePct}
-        consensusUpsidePct={consensusUpsidePct}
-        streetUpsidePct={streetUpsidePct}
-        dawoTargetPrice={dawoHeadlineTarget}
-        consensusTargetPrice={typeof ck?.sell_side_pt === "number" ? ck.sell_side_pt : null}
-        streetTargetPrice={typeof ck?.sell_side_pt_high === "number" ? ck.sell_side_pt_high : null}
-        dawoTriadSource={ck?.triad_source ?? null}
-      />
+      {/* Phase 7.7g — the Who Sees What panel was retired here; it duplicated
+          the Dawo / Consensus / Street Hi dollar targets the hero's TargetStrip
+          already renders, and the strip now carries Street Lo + percentages
+          inline. One source of truth, less vertical space to scan. */}
 
       <BullBearEvidence
         bullCases={bullCases}
