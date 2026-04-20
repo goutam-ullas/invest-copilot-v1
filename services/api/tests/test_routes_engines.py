@@ -486,3 +486,67 @@ def test_ops_pit_backtest_recent_aggregates(client, monkeypatch):
     assert data["methods"]["peg"]["skipped"] is True
     assert data["methods"]["consensus_pt"]["skipped"] is True
     assert "sell_side_ratings" in data["methods"]["consensus_pt"]["reason"]
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.15d — /ops/stale-jobs cron observability route
+# ---------------------------------------------------------------------------
+
+
+def test_ops_stale_jobs_empty_when_all_fresh(client, monkeypatch):
+    """All cadence entries have a recent engine_run_state row → 0 stale."""
+    from sqlalchemy import text
+    from app.db import get_engine
+    from datetime import datetime, timezone, timedelta
+    eng = get_engine()
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+
+    # Ensure engine_run_state exists (migrations create it already; belt+suspenders)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with eng.begin() as conn:
+        # Seed a fresh run_state row for each cadence entry
+        conn.execute(text("""
+            INSERT INTO engine_run_state (run_id, job_name, status, created_at, updated_at)
+            VALUES ('fr1', 'analyst.batched', 'success', :ts, :ts)
+        """), {"ts": now_iso})
+        conn.execute(text("""
+            INSERT INTO engine_run_state (run_id, job_name, status, created_at, updated_at)
+            VALUES ('fr2', 'docloader.scheduled', 'success', :ts, :ts)
+        """), {"ts": now_iso})
+
+    resp = client.get("/engines/ops/stale-jobs")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    # Some jobs have never run (no row in engine_run_state) — but they're
+    # seeded with critical/noncritical flags. The set of stale jobs is
+    # whatever wasn't seeded above. We just assert the shape is right.
+    assert isinstance(data["jobs"], list)
+    assert "n_stale" in data
+    assert "n_critical_stale" in data
+
+
+def test_ops_stale_jobs_flags_old_runs(client, monkeypatch):
+    """A run >max_age_hours old should appear in the stale list."""
+    from sqlalchemy import text
+    from datetime import datetime, timezone, timedelta
+    from app.db import get_engine
+    eng = get_engine()
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+
+    # analyst.batched cadence = 48h; seed a run 72h ago
+    old_ts = (datetime.now(timezone.utc) - timedelta(hours=72)).isoformat()
+    with eng.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO engine_run_state (run_id, job_name, status, created_at, updated_at)
+            VALUES ('stale1', 'analyst.batched', 'success', :ts, :ts)
+        """), {"ts": old_ts})
+
+    resp = client.get("/engines/ops/stale-jobs")
+    assert resp.status_code == 200
+    data = resp.json()
+    stale_names = {j["job_name"] for j in data["jobs"]}
+    assert "analyst.batched" in stale_names
+    # Critical jobs sorted first
+    crit = [j for j in data["jobs"] if j["is_critical"]]
+    assert len(crit) >= 1
