@@ -116,7 +116,22 @@ _CONCEPT_MAP = {
         "PaymentsForCapitalImprovements",
     ],
     "d_and_a": [
+        # Phase 7.8c — priority order: most-inclusive concepts first so we
+        # pick up amortization-of-intangibles where companies report it as
+        # part of a combined line. _fetch_concept uses first-match-wins, so
+        # the inclusive lines dominate. Prior list had only
+        # DepreciationDepletionAndAmortization + Depreciation — leaving WMT
+        # (which tags `DepreciationAmortizationAndAccretionNet`) silently
+        # at D&A=0, which dropped their EBITDA margin to operating-margin-
+        # equivalent (~4.2% vs real ~7%). Same undershoot hit mature pharma
+        # where the primary tag is a mid-spec variant:
+        #   PFE/JNJ have `DepreciationDepletionAndAmortization` (covered)
+        #   WMT has `DepreciationAmortizationAndAccretionNet` (was missing)
+        #   many mid-caps use `DepreciationAndAmortization` (was missing)
         "DepreciationDepletionAndAmortization",
+        "DepreciationAmortizationAndAccretionNet",
+        "DepreciationAmortizationAndAccretion",
+        "DepreciationAndAmortization",
         "Depreciation",
     ],
     "total_assets": [
