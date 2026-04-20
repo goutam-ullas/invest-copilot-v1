@@ -215,7 +215,7 @@ function CaseBullet({
           )}
           {bullet.source_line && (
             <span
-              title={bullet.source_line}
+              title={`Filing excerpt: ${bullet.source_line}`}
               style={{
                 fontSize: "0.66rem",
                 padding: "2px 8px",
@@ -224,9 +224,10 @@ function CaseBullet({
                 borderRadius: 999,
                 border: "1px dashed var(--border, rgba(255,255,255,0.12))",
                 cursor: "help",
+                fontWeight: 600,
               }}
             >
-              filing ↗
+              filing excerpt
             </span>
           )}
         </div>
