@@ -228,16 +228,17 @@ export function SymbolHero({
             view={view}
           />
         </div>
-        {/* Phase 7.7k — alignSelf:end pushes the ViewPanel card to the
-            bottom of the grid row so its lower edge coincides with the
-            chart's x-axis baseline (the grid row auto-sizes to the
-            chart's natural height). Card uses natural content height;
-            the wrapper pins it to the bottom of the shared row. */}
+        {/* Phase 7.7m — pin the ViewPanel card to the TOP of the grid
+            row so its top edge aligns with the chart's "PRICE · TARGET
+            BAND" header. Card still uses natural content height; the
+            wrapper just decides which end of the shared row the card
+            hugs (previously flex-end for bottom alignment, now
+            flex-start for top). */}
         <div
           style={{
             display: "flex",
             flexDirection: "column",
-            justifyContent: "flex-end",
+            justifyContent: "flex-start",
             alignSelf: "stretch",
             minWidth: 0,
           }}
