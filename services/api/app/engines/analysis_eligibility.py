@@ -167,6 +167,24 @@ def ensure_analysis_for_click(
             fn=_run,
             max_attempts=2,
         )
+
+        # Phase 7.16f: on successful enqueue, add the symbol to the Pro
+        # user's `recently_researched` tier so the 15-min refresh orchestrator
+        # keeps it warm for 7 days. Starter clicks are intentionally NOT
+        # persisted — see Phase 7.16 plan for the rationale.
+        if is_pro:
+            try:
+                from .coverage_manager import upsert_recently_researched
+                eng = get_engine()
+                with eng.begin() as _conn:
+                    upsert_recently_researched(
+                        _conn, symbol=sym, region=region, user_id=user_id,
+                    )
+            except Exception as _e:
+                # Don't let a universe-upkeep failure kill the analysis path.
+                log.warning("ensure_analysis_for_click: recently_researched upsert "
+                            "failed for %s/%s: %s", user_id, sym, _e)
+
         return {
             "status": "pending",
             "enqueued": True,
