@@ -2281,6 +2281,15 @@ export async function opsEvalFillGaps() {
   return fetchJsonOps<any>("/engines/ops/eval/fill-gaps", { method: "POST" }, { timeoutMs: 300_000 });
 }
 
+// Phase 7.13 — founder dashboard data sources
+export async function opsLlmCost(days = 7, region = "us") {
+  return fetchJsonOps<any>(`/engines/ops/llm-cost?days=${days}&region=${region}`, undefined, { timeoutMs: 60_000 });
+}
+
+export async function opsLlmJudgeRecent(days = 30, region = "us") {
+  return fetchJsonOps<any>(`/engines/ops/llm-judge/recent?days=${days}&region=${region}`, undefined, { timeoutMs: 30_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {
