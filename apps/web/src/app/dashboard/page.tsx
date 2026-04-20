@@ -99,7 +99,7 @@ export default function FounderDashboard() {
     opsHealth().then(setHealth).catch(() => {});
     opsDataFreshness().then(setFreshness).catch(() => {});
     opsUserExperience().then(setUserExp).catch(() => {});
-    opsListRuns(50).then((r: any) => setRuns(r?.runs ?? r ?? [])).catch(() => {});
+    opsListRuns(50).then((r: any) => setRuns(Array.isArray(r?.results) ? r.results : (Array.isArray(r) ? r : []))).catch(() => {});
     opsEvalHolistic(true).then(setHolistic).catch(() => {});
     opsEvalPredictiveAccuracy().then(setPredAccuracy).catch(() => {});
     opsLlmCost(7).then(setLlmCost).catch(() => {});
@@ -111,7 +111,7 @@ export default function FounderDashboard() {
     try { await fn(); } catch {}
     setRunning((s) => ({ ...s, [name]: false }));
     // Refetch runs so the pipeline tile shows the new status
-    opsListRuns(50).then((r: any) => setRuns(r?.runs ?? r ?? [])).catch(() => {});
+    opsListRuns(50).then((r: any) => setRuns(Array.isArray(r?.results) ? r.results : (Array.isArray(r) ? r : []))).catch(() => {});
   }
 
   const apiOk = health?.status === "ok" || health?.ok === true;
