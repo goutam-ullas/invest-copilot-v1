@@ -266,13 +266,25 @@ _REFRESHERS = {
 
 def refresh_stale_sources(symbol: str, sources: list[str] | None = None,
                           max_age_hours: float | None = None, region: str = "us") -> dict[str, bool]:
-    """Refresh only stale sources for a symbol. Returns {source: success}."""
+    """Refresh only stale sources for a symbol. Returns {source: success}.
+
+    Phase 7.16c: on failure, call `mark_failed(symbol, source, region)` so
+    the operator can tell "never tried" from "tried and failing" via the new
+    `data_freshness.consecutive_failures` column.
+    """
+    from .symbol_priority import mark_failed as _mark_failed
     stale = get_stale_sources(symbol, sources, region)
     results = {}
     for source in stale:
         fn = _REFRESHERS.get(source)
         if fn:
-            results[source] = fn(symbol, region)
+            ok = fn(symbol, region)
+            results[source] = ok
+            if not ok:
+                try:
+                    _mark_failed(symbol, source, region)
+                except Exception as _e:
+                    log.debug("mark_failed(%s, %s) failed: %s", symbol, source, _e)
         else:
             log.debug("no refresher for source %s", source)
     return results
