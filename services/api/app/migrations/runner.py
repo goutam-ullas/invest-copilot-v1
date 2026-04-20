@@ -544,6 +544,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260418_0107",
         module="app.migrations.versions.v20260419_0108_add_margin_y5_bear",
     ),
+    Migration(
+        revision="20260420_0109",
+        down_revision="20260419_0108",
+        module="app.migrations.versions.v20260420_0109_llm_judge_scores",
+    ),
 ]
 
 
