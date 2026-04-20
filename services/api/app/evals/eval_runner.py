@@ -66,7 +66,7 @@ class HolisticReport:
 _DIMENSIONS: dict[str, dict[str, Any]] = {
     "portfolio_outcomes": {
         "display": "Portfolio Outcomes",
-        "weight": 0.30,
+        "weight": 0.25,
         "evals": [
             "eval_recommendation_pnl",
             "eval_short_book_alpha",
@@ -95,7 +95,7 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
     },
     "output_quality": {
         "display": "Output Quality",
-        "weight": 0.20,
+        "weight": 0.10,
         "evals": [
             "eval_narrative_grounding",
             "eval_thesis_consistency",
@@ -103,9 +103,25 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_thesis_update_responsiveness",
         ],
     },
+    # Phase 7.12a — new dimension grading the Phase 7.5+ Lead Analyst
+    # pipeline substance (assumption coherence, method disagreement,
+    # consensus_pt inclusion, optionality evidence). Absorbs 5bps from
+    # output_quality + 5bps from system_health. EBT fallback scorer is
+    # stubbed until `_margin_source` lands in checklist_json (Phase 7.13).
+    "scenario_rigor": {
+        "display": "Scenario Rigor",
+        "weight": 0.20,
+        "evals": [
+            "eval_scenario_coherence",
+            "eval_method_disagreement",
+            "eval_consensus_pt_inclusion",
+            "eval_ebt_fallback_hit_rate",
+            "eval_optionality_evidence_quality",
+        ],
+    },
     "system_health": {
         "display": "System Health",
-        "weight": 0.15,
+        "weight": 0.10,
         "evals": [
             "eval_data_freshness",
             "eval_earnings_pipeline_completeness",
@@ -132,6 +148,14 @@ _QUICK_EVALS = {
     "eval_scheduler_stability",
     "eval_coverage_completeness",
     "eval_signal_population_rate",
+    # Phase 7.12a — all scenario-rigor scorers are shape/DB lookups (no
+    # forward-return math), so they belong in quick mode for the holistic
+    # dashboard tile.
+    "eval_scenario_coherence",
+    "eval_method_disagreement",
+    "eval_consensus_pt_inclusion",
+    "eval_ebt_fallback_hit_rate",
+    "eval_optionality_evidence_quality",
 }
 
 # ---------------------------------------------------------------------------
@@ -325,6 +349,50 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
             "External validation metrics show Dawo assessments diverge from sell-side "
             "consensus beyond acceptable thresholds. Review consensus_engine integration, "
             "target_range computation, and internal signal consistency in analyst.py."
+        ),
+    },
+    # ── Phase 7.12a Scenario Rigor dimension ──
+    "eval_scenario_coherence": {
+        "priority": "high",
+        "action": (
+            "Per-scenario assumptions are incoherent (bear/base/bull growth or WACC ordering "
+            "violated, thin catalysts, <2 evidence citations). Inspect propose_scenarios + "
+            "_reconcile_scenario_pipeline_checks in analyst_tools.py; the Stage 7 reconciler "
+            "should be catching these pre-persist."
+        ),
+    },
+    "eval_method_disagreement": {
+        "priority": "medium",
+        "action": (
+            "Method dispersion across DCF/forward_pe/peer/consensus is either too monotone "
+            "(model collapsed to one method) or catastrophically wide (>80% CV). Check "
+            "_DEFAULT_METHOD_WEIGHTS + method_limits in analyst_tools.py; inspect "
+            "_handle_run_scenario_valuation for method_prices population."
+        ),
+    },
+    "eval_consensus_pt_inclusion": {
+        "priority": "medium",
+        "action": (
+            "Sell-side consensus_pt is fetched but not blended into per-scenario prices at "
+            "the expected rate. Check that persist_verdict (lead_analyst.py) writes sell_side_pt "
+            "and that _handle_run_scenario_valuation includes it in method_prices when available."
+        ),
+    },
+    "eval_ebt_fallback_hit_rate": {
+        "priority": "low",
+        "action": (
+            "EBT-fallback hit-rate scorer currently stubbed — requires _margin_source to be "
+            "persisted into checklist_json. Unblock by threading the field through "
+            "assumption_calibrator → forward_model DCF result → _tool_derived in lead_analyst."
+        ),
+    },
+    "eval_optionality_evidence_quality": {
+        "priority": "medium",
+        "action": (
+            "Scenarios with optionality.value_per_share > 0 are missing structured evidence "
+            "(mechanism <20 chars, magnitude_source off-enum, sum diverges >5%, or variant_perception "
+            "doesn't cite the mechanism). Check Phase 7.6 optionality validation in "
+            "_reconcile_scenario_pipeline_checks."
         ),
     },
     "eval_risk_accuracy": {
@@ -790,6 +858,23 @@ def _run_eval(name: str) -> dict:
         if name == "eval_external_validation":
             from .eval_external_validation import eval_external_validation
             return eval_external_validation()
+
+        # Phase 7.12a — Scenario Rigor dimension scorers
+        if name == "eval_scenario_coherence":
+            from .scenario_rigor_eval import eval_scenario_coherence
+            return eval_scenario_coherence()
+        if name == "eval_method_disagreement":
+            from .scenario_rigor_eval import eval_method_disagreement
+            return eval_method_disagreement()
+        if name == "eval_consensus_pt_inclusion":
+            from .scenario_rigor_eval import eval_consensus_pt_inclusion
+            return eval_consensus_pt_inclusion()
+        if name == "eval_ebt_fallback_hit_rate":
+            from .scenario_rigor_eval import eval_ebt_fallback_hit_rate
+            return eval_ebt_fallback_hit_rate()
+        if name == "eval_optionality_evidence_quality":
+            from .scenario_rigor_eval import eval_optionality_evidence_quality
+            return eval_optionality_evidence_quality()
 
         log.warning("eval_runner: unknown eval name: %s", name)
         return {"ok": False, "passed": False, "metrics": {"reason": "unknown_eval"},
