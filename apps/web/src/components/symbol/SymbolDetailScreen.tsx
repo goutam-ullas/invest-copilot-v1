@@ -88,7 +88,10 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: 
           </svg>
           Back to {backLabel}
         </button>
-        <span className="symbolDetailBackTicker">{selection.symbol}</span>
+        {/* Phase 7.7f — the symbol ticker is already shown prominently in
+            IdentityRow directly below this bar; rendering it here too is
+            pure duplication. Remove from the back bar so the back
+            affordance reads alone. */}
       </div>
 
       {/* Phase 7 PR1: default to the new SymbolPage (hero + tabs).

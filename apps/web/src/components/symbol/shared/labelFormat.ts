@@ -56,3 +56,19 @@ export function businessModelGloss(raw: string | null | undefined): string | nul
   if (!raw) return null;
   return BUSINESS_MODEL_GLOSS[raw] ?? null;
 }
+
+/**
+ * Canonical price formatter used across the symbol deep-dive. Policy
+ * is "more precision at lower prices":
+ *   - < $1        → 3 decimals ($0.457)
+ *   - < $100      → 2 decimals ($49.18)
+ *   - $100-$9999  → 0 decimals ($1,234)
+ *   - ≥ $10,000   → 0 decimals with thousands separator ($12,345)
+ * Returns "—" for null / undefined / non-finite input.
+ */
+export function fmtPrice(p: number | null | undefined): string {
+  if (typeof p !== "number" || !Number.isFinite(p)) return "—";
+  if (Math.abs(p) < 1) return `$${p.toFixed(3)}`;
+  if (Math.abs(p) < 100) return `$${p.toFixed(2)}`;
+  return `$${Math.round(p).toLocaleString("en-US")}`;
+}

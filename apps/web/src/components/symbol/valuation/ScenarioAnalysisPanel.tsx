@@ -32,7 +32,7 @@ import type {
 } from "@/lib/symbolTypes";
 import { SectionHeader } from "./ScenarioBars";
 import { JargonTerm } from "../shared/JargonTerm";
-import { prettifyEnum, businessModelGloss } from "../shared/labelFormat";
+import { prettifyEnum, businessModelGloss, fmtPrice } from "../shared/labelFormat";
 
 export type ScenarioAnalysisPanelProps = {
   scenarioDetail?: ScenarioDetail | null;
@@ -718,11 +718,10 @@ function prettyMethod(m: string): string {
   return m;
 }
 
+// Phase 7.7f — delegate to the canonical fmtPrice so the panel's
+// price display matches TargetStrip + KeyMetricsGrid + CoverageFooter.
 function formatPrice(p: number | null | undefined): string {
-  if (typeof p !== "number" || !Number.isFinite(p)) return "—";
-  if (p >= 1000) return `$${Math.round(p).toLocaleString("en-US")}`;
-  if (p >= 100) return `$${Math.round(p)}`;
-  return `$${p.toFixed(2)}`;
+  return fmtPrice(p);
 }
 
 function truncate(s: string, n: number): string {
