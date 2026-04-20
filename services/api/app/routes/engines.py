@@ -2009,6 +2009,144 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
     }
 
 
+@router.get("/ops/llm-judge/recent", dependencies=[Depends(require_api_key)])
+def ops_llm_judge_recent(days: int = 30, region: str = "us"):
+    """Phase 7.13a — aggregate llm_judge_scores (Phase 7.12c) into 7d / 30d
+    averages + top movers for the founder dashboard.
+
+    Query params:
+        days (default 30)  — outer window, clamped 1..180
+        region (default us)
+
+    Response shape:
+        {
+            "ok": True,
+            "days": 30,
+            "n_scored": 120,
+            "n_scored_7d": 30,
+            "averages_7d": {
+                "catalyst_specificity": 2.3,
+                "variant_perception_depth": 2.1,
+                "thesis_catalyst_chain": 2.0,
+                "archetype_fit": 2.4
+            },
+            "averages_30d": { ... },
+            "latest_run_ts": "2026-04-20T03:00:00Z",
+            "top_movers": [
+                {"symbol": "TSLA", "dimension": "catalyst_specificity",
+                 "delta": 1, "prev": 1, "current": 2, "run_ts": "..."}
+            ]
+        }
+
+    Returns `{"ok": True, "skipped": True, "reason": ...}` when the
+    llm_judge_scores table is empty or missing (graceful absence —
+    consistent with other eval endpoints).
+    """
+    from datetime import datetime, timezone, timedelta
+
+    # Clamp explicitly so 0/negative don't fall through to the default via `or`.
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        days = 30
+    days = max(1, min(days, 180))
+    now_utc = datetime.now(timezone.utc)
+    cutoff_outer = (now_utc - timedelta(days=days)).isoformat()
+    cutoff_7d = (now_utc - timedelta(days=7)).isoformat()
+
+    eng = get_engine()
+    rows_outer: list = []
+    try:
+        with eng.connect() as conn:
+            rows_outer = conn.execute(text("""
+                SELECT symbol, run_ts,
+                       catalyst_specificity, variant_perception_depth,
+                       thesis_catalyst_chain, archetype_fit
+                FROM llm_judge_scores
+                WHERE region = :reg
+                  AND run_ts >= :cutoff
+                ORDER BY run_ts DESC
+                LIMIT 2000
+            """), {"reg": region, "cutoff": cutoff_outer}).fetchall()
+    except Exception as e:
+        import logging as _logging
+        _logging.getLogger(__name__).debug(
+            "ops_llm_judge_recent: query failed: %s", e,
+        )
+        return {
+            "ok": True, "skipped": True,
+            "reason": "llm_judge_scores table missing or empty",
+            "days": days, "n_scored": 0,
+        }
+
+    if not rows_outer:
+        return {
+            "ok": True, "skipped": True,
+            "reason": "no rows in window",
+            "days": days, "n_scored": 0,
+        }
+
+    _DIMS = (
+        "catalyst_specificity",
+        "variant_perception_depth",
+        "thesis_catalyst_chain",
+        "archetype_fit",
+    )
+
+    def _avg(rows: list, idx: int) -> float | None:
+        vals = [r[idx] for r in rows if isinstance(r[idx], int)]
+        if not vals:
+            return None
+        return round(sum(vals) / len(vals), 3)
+
+    # 7d subset (rows_outer is DESC-sorted by run_ts → just filter)
+    rows_7d = [r for r in rows_outer if str(r[1]) >= cutoff_7d]
+
+    # _DIMS order matches SELECT column positions 2..5
+    averages_30d = {d: _avg(rows_outer, i + 2) for i, d in enumerate(_DIMS)}
+    averages_7d = {d: _avg(rows_7d, i + 2) for i, d in enumerate(_DIMS)}
+
+    # Top movers: per-symbol, compare most-recent 7d score vs prior score
+    # within the 30d window for each dimension. Keep the 5 largest |delta|.
+    movers: list[dict] = []
+    by_sym: dict[str, list] = {}
+    for row in rows_outer:
+        by_sym.setdefault(str(row[0]), []).append(row)
+    for sym, srows in by_sym.items():
+        if len(srows) < 2:
+            continue
+        # srows is DESC-sorted by run_ts; [0] is latest, [1] is previous
+        latest, prev = srows[0], srows[1]
+        for i, d in enumerate(_DIMS):
+            cur = latest[i + 2]
+            pr = prev[i + 2]
+            if not isinstance(cur, int) or not isinstance(pr, int):
+                continue
+            delta = cur - pr
+            if delta == 0:
+                continue
+            movers.append({
+                "symbol": sym,
+                "dimension": d,
+                "delta": delta,
+                "prev": pr,
+                "current": cur,
+                "run_ts": str(latest[1]),
+            })
+    movers.sort(key=lambda m: abs(m["delta"]), reverse=True)
+
+    return {
+        "ok": True,
+        "days": days,
+        "n_scored": len(rows_outer),
+        "n_scored_7d": len(rows_7d),
+        "averages_7d": averages_7d,
+        "averages_30d": averages_30d,
+        "latest_run_ts": str(rows_outer[0][1]) if rows_outer else None,
+        "top_movers": movers[:5],
+    }
+
+
 @router.get("/screener/status")
 async def get_screener_status(region: str | None = None):
     engine = get_engine()
