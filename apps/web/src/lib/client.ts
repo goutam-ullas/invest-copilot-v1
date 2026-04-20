@@ -1293,10 +1293,8 @@ export async function opsListRuns(limit = 25) {
   return fetchJsonOps<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
 }
 
-export async function opsSummaryService(region?: string | null) {
-  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonOps<any>(`/engines/ops/summary${qs}`, undefined, { timeoutMs: OPS_SUMMARY_TIMEOUT_MS });
-}
+// Phase 7.13 — `opsSummaryService` removed; the /ops page it drove has been
+// retired. The founder dashboard at /dashboard uses opsListRuns directly.
 
 export async function opsRunDiscovery(region?: string | null): Promise<EngineRunResponse> {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
@@ -1393,12 +1391,9 @@ export async function opsUpdateConfig(patch: Record<string, number | null>) {
   });
 }
 
-export async function opsRetryRun(runId: string) {
-  return fetchJsonOps<{ ok: boolean; message: string; retry_of: string; run_id: string; run_status: string; job_name: string }>(
-    `/engines/ops/runs/${encodeURIComponent(runId)}/retry`,
-    { method: "POST" }
-  );
-}
+// Phase 7.13 — `opsRetryRun` removed (retry-run button lived only on the
+// retired /ops page). The founder dashboard surfaces failed-job counts but
+// doesn't expose per-run retry; operators use the CLI for that.
 
 /* Ops Analyst Agent */
 export async function opsCreateAnalystAgentSession(payload: {
@@ -2218,13 +2213,10 @@ export async function opsUserExperience() {
   return fetchJsonNoAuth<any>("/health/user-experience");
 }
 
-export async function opsRefreshHeld() {
-  return fetchJsonOps<any>("/health/refresh-held", { method: "POST" }, { timeoutMs: 120_000 });
-}
-
-export async function opsRefreshHeldSource(source: string) {
-  return fetchJsonOps<any>(`/health/refresh-held-source?source=${encodeURIComponent(source)}`, { method: "POST" }, { timeoutMs: 120_000 });
-}
+// Phase 7.13 — `opsRefreshHeld` + `opsRefreshHeldSource` removed. These
+// manual operator buttons lived on /ops; the orchestrated_refresh cron
+// already runs every 15 min so the manual-nudge surface added no founder
+// signal. Backend endpoints still exist for ops-CLI use.
 
 export async function opsRunPhase1Sources(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
@@ -2236,32 +2228,14 @@ export async function opsRunMarketDataSync(region?: string | null) {
   return fetchJsonOps<any>(`/ops/market-data/sync/run${qs}`, { method: "POST" });
 }
 
-export async function opsEvalBenchmarks() {
-  return fetchJsonOps<any>("/engines/ops/eval/benchmarks", undefined, { timeoutMs: 30_000 });
-}
+// Phase 7.13 — pruned 6 eval helpers that only served the retired /evals
+// page: opsEvalBenchmarks, opsEvalSuiteCategories, opsEvalSuiteRunCategory,
+// opsEvalSuiteRunAll, opsEvalValuationBacktest, opsEvalExternalValidation.
+// Backend routes still exist for direct API use (e.g. /accuracy page reads
+// /engines/ops/eval/benchmarks via fetch directly).
 
 export async function opsEvalHolistic(quick = true) {
   return fetchJsonOps<any>(`/engines/ops/eval/holistic?quick=${quick}`, undefined, { timeoutMs: 120_000 });
-}
-
-export async function opsEvalSuiteCategories() {
-  return fetchJsonOps<any>("/engines/ops/eval/suite/categories", undefined, { timeoutMs: 10_000 });
-}
-
-export async function opsEvalSuiteRunCategory(categoryId: string) {
-  return fetchJsonOps<any>(`/engines/ops/eval/suite/run/${categoryId}`, undefined, { timeoutMs: 200_000 });
-}
-
-export async function opsEvalSuiteRunAll() {
-  return fetchJsonOps<any>("/engines/ops/eval/suite/run-all", undefined, { timeoutMs: 600_000 });
-}
-
-export async function opsEvalValuationBacktest() {
-  return fetchJsonOps<any>("/engines/ops/eval/valuation-backtest", undefined, { timeoutMs: 120_000 });
-}
-
-export async function opsEvalExternalValidation() {
-  return fetchJsonOps<any>("/engines/ops/eval/external-validation", undefined, { timeoutMs: 120_000 });
 }
 
 export async function opsEvalPredictiveAccuracy(region = "us") {
@@ -2273,13 +2247,8 @@ export async function getPublicTrackRecord(region = "us") {
   return fetchJsonNoAuth<any>(`/engines/accuracy/track-record?region=${region}`, undefined, { timeoutMs: 60_000 });
 }
 
-export async function opsEvalDataReadiness(region = "us") {
-  return fetchJsonOps<any>(`/engines/ops/eval/data-readiness?region=${region}`, undefined, { timeoutMs: 60_000 });
-}
-
-export async function opsEvalFillGaps() {
-  return fetchJsonOps<any>("/engines/ops/eval/fill-gaps", { method: "POST" }, { timeoutMs: 300_000 });
-}
+// Phase 7.13 — `opsEvalDataReadiness` + `opsEvalFillGaps` removed (only
+// the retired /evals page consumed them).
 
 // Phase 7.13 — founder dashboard data sources
 export async function opsLlmCost(days = 7, region = "us") {
