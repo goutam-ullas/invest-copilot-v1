@@ -10,7 +10,8 @@
 
 import React from "react";
 import type { SensitivityAnalysis, SensitivityVariable } from "@/lib/symbolTypes";
-import { SectionHeader, EmptyState } from "./ScenarioBars";
+import { SectionHeader } from "./ScenarioBars";
+import { DataGapBand } from "./DataGapBand";
 
 export type TornadoChartProps = {
   sensitivity?: SensitivityAnalysis | null;
@@ -29,8 +30,12 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
   if (!sensitivity?.ranked || sensitivity.ranked.length === 0) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <SectionHeader title="Tornado sensitivity" />
-        <EmptyState label="No sensitivity data available for this symbol." />
+        <SectionHeader title="Tornado sensitivity" hint="Which assumption moves the target most" />
+        <DataGapBand
+          title="Tornado sensitivity"
+          explains="Ranks how much the price target would change if each assumption (growth, margin, WACC, exit multiple) shifted ±10%. Readers instantly see whether the model is most exposed to growth risk vs margin risk vs discount-rate risk."
+          gap="Requires the tornado tool to run during Lead Analyst execution, or the deterministic fallback in blend_analyst_verdict. Missing here typically means the pipeline skipped both paths."
+        />
       </div>
     );
   }
@@ -42,7 +47,16 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
     .sort((a, b) => Math.abs(b.span_pct) - Math.abs(a.span_pct));
 
   if (rows.length === 0) {
-    return <EmptyState label="Tornado analysis has no ranked variables." />;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <SectionHeader title="Tornado sensitivity" />
+        <DataGapBand
+          title="Tornado sensitivity"
+          explains="Ranks how much the price target would change if each assumption (growth, margin, WACC, exit multiple) shifted ±10%."
+          gap="Sensitivity object present but no variables ranked — usually means every assumption tied for zero sensitivity. Re-run the tornado tool with a wider shock band."
+        />
+      </div>
+    );
   }
 
   const maxAbs = Math.max(

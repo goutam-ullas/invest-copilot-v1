@@ -10,7 +10,8 @@
  */
 
 import React from "react";
-import { SectionHeader, EmptyState } from "./ScenarioBars";
+import { SectionHeader } from "./ScenarioBars";
+import { DataGapBand } from "./DataGapBand";
 
 export type FootballFieldMethod = {
   name: string;
@@ -28,8 +29,12 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
   if (!methods || methods.length === 0) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <SectionHeader title="Football field" />
-        <EmptyState label="No valuation method ranges available." />
+        <SectionHeader title="Football field" hint="Price ranges by valuation method" />
+        <DataGapBand
+          title="Football field"
+          explains="Parallel bars show the price range each valuation method independently implies (DCF, segment SOTP, sell-side consensus, bull/bear scenarios). Overlap across methods is a conviction signal; wide dispersion flags methodology risk."
+          gap="Populates automatically once at least two of target range, sell-side consensus, segment SOTP, or bull/bear scenarios are present."
+        />
       </div>
     );
   }
