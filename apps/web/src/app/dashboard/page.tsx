@@ -1,0 +1,886 @@
+"use client";
+
+/**
+ * Phase 7.13 — Founder Dashboard.
+ *
+ * One scroll, six sections. Answers:
+ *   1. Is the system healthy right now?
+ *   2. Are we launch-ready?
+ *   3. Is analysis quality good? (Phase 7.12 surfaces)
+ *   4. Are user portfolios well covered?
+ *   5. What is it costing us?
+ *   6. Did any critical pipeline fail?
+ *
+ * Replaces /evals + /ops (those redirect here). Debug/operator surfaces
+ * are intentionally omitted — they lived on the old pages for months with
+ * no founder consumers.
+ */
+
+import "@/app/app.css";
+import { useEffect, useState } from "react";
+import {
+  opsHealth,
+  opsDataFreshness,
+  opsUserExperience,
+  opsListRuns,
+  opsEvalHolistic,
+  opsEvalPredictiveAccuracy,
+  opsLlmCost,
+  opsLlmJudgeRecent,
+  opsRunScreener,
+  opsRunAnalystPipeline,
+  opsRunPhase1Sources,
+  opsRunMarketDataSync,
+  opsRunDocLoader,
+} from "@/lib/client";
+
+// ── Types (loose; APIs are dict-heavy) ──────────────────────────────────────
+type Tone = "ok" | "warn" | "bad" | "neutral";
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+function Pill({ label, tone = "neutral" }: { label: string; tone?: Tone }) {
+  return <span className={`opsPill opsPill-${tone}`}>{label}</span>;
+}
+
+function ago(ts?: string | number | null): string {
+  if (!ts) return "—";
+  try {
+    const ms = Date.now() - new Date(ts as any).getTime();
+    if (ms < 0) return "now";
+    const m = Math.floor(ms / 60_000);
+    if (m < 1) return "now";
+    if (m < 60) return `${m}m ago`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h ago`;
+    const d = Math.floor(h / 24);
+    return `${d}d ago`;
+  } catch { return "—"; }
+}
+
+function scoreTone(score: number | null | undefined): Tone {
+  if (score == null) return "neutral";
+  if (score >= 80) return "ok";
+  if (score >= 60) return "warn";
+  return "bad";
+}
+
+function pctTone(pct: number | null | undefined, ok = 85, warn = 70): Tone {
+  if (pct == null) return "neutral";
+  if (pct >= ok) return "ok";
+  if (pct >= warn) return "warn";
+  return "bad";
+}
+
+function fmtUSD(v: number | null | undefined, decimals = 2): string {
+  if (v == null) return "—";
+  return `$${v.toFixed(decimals)}`;
+}
+
+function fmtPct(v: number | null | undefined, decimals = 1): string {
+  if (v == null) return "—";
+  return `${(v * 100).toFixed(decimals)}%`;
+}
+
+// ── Main component ─────────────────────────────────────────────────────────
+
+export default function FounderDashboard() {
+  const [health, setHealth] = useState<any>(null);
+  const [freshness, setFreshness] = useState<any>(null);
+  const [userExp, setUserExp] = useState<any>(null);
+  const [runs, setRuns] = useState<any[]>([]);
+  const [holistic, setHolistic] = useState<any>(null);
+  const [predAccuracy, setPredAccuracy] = useState<any>(null);
+  const [llmCost, setLlmCost] = useState<any>(null);
+  const [llmJudge, setLlmJudge] = useState<any>(null);
+  const [running, setRunning] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    opsHealth().then(setHealth).catch(() => {});
+    opsDataFreshness().then(setFreshness).catch(() => {});
+    opsUserExperience().then(setUserExp).catch(() => {});
+    opsListRuns(50).then((r: any) => setRuns(r?.runs ?? r ?? [])).catch(() => {});
+    opsEvalHolistic(true).then(setHolistic).catch(() => {});
+    opsEvalPredictiveAccuracy().then(setPredAccuracy).catch(() => {});
+    opsLlmCost(7).then(setLlmCost).catch(() => {});
+    opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});
+  }, []);
+
+  async function trigger(name: string, fn: () => Promise<any>) {
+    setRunning((s) => ({ ...s, [name]: true }));
+    try { await fn(); } catch {}
+    setRunning((s) => ({ ...s, [name]: false }));
+    // Refetch runs so the pipeline tile shows the new status
+    opsListRuns(50).then((r: any) => setRuns(r?.runs ?? r ?? [])).catch(() => {});
+  }
+
+  const apiOk = health?.status === "ok" || health?.ok === true;
+  const dataFresh = freshness?.overall_fresh === true;
+  const failedJobs24h = (runs ?? []).filter((r: any) => {
+    if (r?.status !== "failed") return false;
+    const runTime = r?.run_ts || r?.created_at;
+    if (!runTime) return true;
+    return (Date.now() - new Date(runTime).getTime()) < 86_400_000;
+  }).length;
+  const launchReady = holistic?.launch_ready === true;
+  const overallScore = typeof holistic?.overall_score === "number" ? holistic.overall_score : null;
+
+  // 7d total cost across all models
+  const totalCost7d = llmCost?.by_model
+    ? Object.values(llmCost.by_model).reduce((s: number, m: any) => s + (m?.total_cost_usd ?? 0), 0)
+    : null;
+  const opusEntry = llmCost?.by_model?.["claude-opus-4-7"];
+  const opusCacheHit = opusEntry?.mean_cache_hit_rate;
+
+  // Find Phase 7.12 scenario_rigor + valuation backtest per_method blocks
+  const scenarioRigor = (holistic?.dimensions ?? []).find((d: any) => d?.name === "scenario_rigor");
+  const valBacktestEval = (holistic?.dimensions ?? [])
+    .flatMap((d: any) => d?.evals ?? [])
+    .find((e: any) => e?.name === "eval_valuation_backtest");
+  const perMethodAccuracy = valBacktestEval?.metrics?.per_method_accuracy;
+
+  return (
+    <div style={{ padding: "20px 24px 60px", maxWidth: 1280, margin: "0 auto" }}>
+      {/* ─── Section 0: Status strip ─────────────────────────────────────── */}
+      <section
+        className="opsPanel"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 20,
+          flexWrap: "wrap",
+          marginBottom: 20,
+          padding: "14px 18px !important" as any,
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: "1.15rem", letterSpacing: "-0.02em" }}>
+          Dawo founder dashboard
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Pill label={`API ${apiOk ? "ok" : "down"}`} tone={apiOk ? "ok" : "bad"} />
+          <Pill label={`Data ${dataFresh ? "fresh" : "stale"}`} tone={dataFresh ? "ok" : "warn"} />
+          <Pill
+            label={failedJobs24h === 0 ? "0 failed jobs (24h)" : `${failedJobs24h} failed (24h)`}
+            tone={failedJobs24h === 0 ? "ok" : failedJobs24h < 3 ? "warn" : "bad"}
+          />
+          <Pill
+            label={
+              overallScore == null
+                ? "Launch score —"
+                : launchReady
+                ? `Launch ready · ${overallScore}/100`
+                : `Not ready · ${overallScore}/100`
+            }
+            tone={launchReady ? "ok" : scoreTone(overallScore)}
+          />
+          <Pill
+            label={
+              totalCost7d == null
+                ? "Cost 7d —"
+                : `Cost 7d ${fmtUSD(totalCost7d as number, 2)}${
+                    opusCacheHit != null ? ` · Opus ${(opusCacheHit * 100).toFixed(0)}% cache` : ""
+                  }`
+            }
+            tone="neutral"
+          />
+        </div>
+      </section>
+
+      {/* ─── Section 1: Launch readiness ─────────────────────────────────── */}
+      <SectionHeader title="Launch readiness" />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        {holistic ? (
+          <>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: 12,
+                marginBottom: 14,
+              }}
+            >
+              {(holistic.dimensions ?? []).map((d: any) => (
+                <DimensionTile key={d?.name ?? Math.random()} dim={d} />
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+              {Object.entries(holistic.gates ?? {}).map(([gate, info]: [string, any]) => {
+                const passed = typeof info === "object" ? info?.passed : info;
+                return (
+                  <span
+                    key={gate}
+                    title={typeof info === "object" && info?.reason ? info.reason : ""}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      border: "1px solid var(--border-soft)",
+                      fontSize: "0.74rem",
+                      color: passed ? "var(--tone-good)" : "var(--tone-bad)",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        background: passed ? "var(--tone-good)" : "var(--tone-bad)",
+                      }}
+                    />
+                    {gate}
+                  </span>
+                );
+              })}
+            </div>
+            {(holistic.blockers ?? []).length > 0 && (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  background: "color-mix(in srgb, #ff6b6b 10%, transparent)",
+                  border: "1px solid color-mix(in srgb, #ff6b6b 40%, var(--border-soft))",
+                  fontSize: "0.82rem",
+                  color: "#f9adad",
+                }}
+              >
+                <strong>Blockers:</strong> {(holistic.blockers ?? []).join(" · ")}
+              </div>
+            )}
+          </>
+        ) : (
+          <EmptyState label="Loading holistic eval …" />
+        )}
+      </section>
+
+      {/* ─── Section 2: Analysis quality ─────────────────────────────────── */}
+      <SectionHeader title="Analysis quality" subtitle="Predictive accuracy · Scenario rigor · Per-method directional · LLM rubric (Phase 7.12)" />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <PredictiveAccuracyRow data={predAccuracy} />
+
+        <div style={{ marginTop: 22 }}>
+          <div style={{ fontWeight: 700, marginBottom: 8, fontSize: "0.95rem" }}>Scenario Rigor breakdown</div>
+          {scenarioRigor ? (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                gap: 10,
+              }}
+            >
+              {(scenarioRigor.evals ?? []).map((e: any) => (
+                <ScorerTile key={e?.name} evalRow={e} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState label="Scenario Rigor dimension not available yet." />
+          )}
+        </div>
+
+        <div style={{ marginTop: 22 }}>
+          <div style={{ fontWeight: 700, marginBottom: 8, fontSize: "0.95rem" }}>
+            Per-method directional accuracy <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.78rem" }}>(informational)</span>
+          </div>
+          <PerMethodTable data={perMethodAccuracy} />
+        </div>
+
+        <div style={{ marginTop: 22 }}>
+          <div style={{ fontWeight: 700, marginBottom: 8, fontSize: "0.95rem" }}>
+            LLM judge rubric <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.78rem" }}>(0-3 scale · Sonnet)</span>
+          </div>
+          <LlmJudgeRow data={llmJudge} />
+        </div>
+      </section>
+
+      {/* ─── Section 3: User experience ──────────────────────────────────── */}
+      <SectionHeader title="User experience" subtitle="Signal coverage on held symbols" />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        {userExp ? (
+          <>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 10,
+                marginBottom: 14,
+              }}
+            >
+              {[
+                { k: "verdict_coverage", lbl: "Verdict" },
+                { k: "consensus_coverage", lbl: "Consensus" },
+                { k: "sentiment_coverage", lbl: "Sentiment" },
+                { k: "forensic_coverage", lbl: "Forensic" },
+                { k: "deep_research_coverage", lbl: "Deep research" },
+              ].map(({ k, lbl }) => {
+                const pct = userExp?.[k]?.fresh_pct ?? userExp?.[k]?.pct ?? null;
+                return <CoverageTile key={k} label={lbl} pct={pct} />;
+              })}
+            </div>
+            <GapsList gaps={userExp?.gaps ?? []} />
+          </>
+        ) : (
+          <EmptyState label="Loading user experience …" />
+        )}
+      </section>
+
+      {/* ─── Section 4: Cost ─────────────────────────────────────────────── */}
+      <SectionHeader title="Cost" subtitle="7-day LLM spend by model (Phase 7.9c)" />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <CostBlock data={llmCost} />
+      </section>
+
+      {/* ─── Section 5: Pipelines ────────────────────────────────────────── */}
+      <SectionHeader title="Critical pipelines" subtitle="Top 5 only" />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <PipelinesList runs={runs} running={running} trigger={trigger} />
+      </section>
+
+      <footer style={{ marginTop: 30, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
+        Phase 7.13 founder dashboard · replaces /evals + /ops · public benchmarks at{" "}
+        <a href="/accuracy" style={{ color: "var(--accent)" }}>/accuracy</a>
+      </footer>
+    </div>
+  );
+}
+
+// ── Sub-components ─────────────────────────────────────────────────────────
+
+function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "baseline", gap: 12, margin: "18px 0 10px" }}>
+      <h2 className="opsSectionTitle" style={{ margin: 0, fontSize: "1.15rem" }}>
+        {title}
+      </h2>
+      {subtitle && <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{subtitle}</span>}
+    </div>
+  );
+}
+
+function EmptyState({ label }: { label: string }) {
+  return (
+    <div style={{ padding: "14px 0", color: "var(--muted)", fontSize: "0.85rem", textAlign: "center" }}>
+      {label}
+    </div>
+  );
+}
+
+function DimensionTile({ dim }: { dim: any }) {
+  const score = typeof dim?.score === "number" ? Math.round(dim.score) : null;
+  const weight = typeof dim?.weight === "number" ? Math.round(dim.weight * 100) : null;
+  const tone = scoreTone(score);
+  const topFailure = (dim?.key_failures ?? [])[0];
+  return (
+    <div
+      style={{
+        borderRadius: 10,
+        padding: "12px 14px",
+        border: "1px solid var(--border-soft)",
+        background: "color-mix(in srgb, var(--accent) 4%, transparent)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ fontWeight: 700, fontSize: "0.86rem" }}>{dim?.display_name || dim?.name}</div>
+        <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>{weight != null ? `${weight}%` : ""}</span>
+      </div>
+      <div
+        style={{
+          fontSize: "1.7rem",
+          fontWeight: 800,
+          letterSpacing: "-0.03em",
+          color:
+            tone === "ok" ? "var(--tone-good)" :
+            tone === "warn" ? "var(--tone-warn)" :
+            tone === "bad" ? "var(--tone-bad)" : "var(--muted)",
+          marginTop: 3,
+        }}
+      >
+        {score ?? "—"}
+      </div>
+      {topFailure && (
+        <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", marginTop: 4, lineHeight: 1.35 }}>
+          {String(topFailure).slice(0, 100)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ScorerTile({ evalRow }: { evalRow: any }) {
+  const name = evalRow?.name || "unknown";
+  const displayName = name
+    .replace(/^eval_/, "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c: string) => c.toUpperCase());
+  const passed = evalRow?.passed;
+  const skipped = evalRow?.skipped;
+  const tone: Tone = skipped ? "neutral" : passed ? "ok" : "bad";
+  const topMetric = evalRow?.metrics || {};
+  const failuresPeek = (evalRow?.failures ?? [])[0];
+
+  // Try to find a meaningful numeric metric: pass_rate, inclusion_rate, mean_base_cv, etc.
+  const numericKey = ["pass_rate", "inclusion_rate", "catastrophic_rate", "mean_base_cv"]
+    .find((k) => typeof topMetric[k] === "number");
+  const numericVal = numericKey != null ? topMetric[numericKey] : null;
+
+  return (
+    <div
+      style={{
+        borderRadius: 8,
+        padding: "10px 12px",
+        border: "1px solid var(--border-soft)",
+        background: "color-mix(in srgb, var(--accent) 3%, transparent)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <span style={{ fontWeight: 600, fontSize: "0.78rem" }}>{displayName}</span>
+        <Pill label={skipped ? "skip" : passed ? "pass" : "fail"} tone={tone} />
+      </div>
+      {numericVal != null && (
+        <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 4 }}>
+          {numericKey}: {typeof numericVal === "number" ? numericVal.toFixed(3) : String(numericVal)}
+        </div>
+      )}
+      {!passed && failuresPeek && !skipped && (
+        <div style={{ fontSize: "0.7rem", color: "var(--tone-bad)", marginTop: 3, lineHeight: 1.35 }}>
+          {String(failuresPeek).slice(0, 90)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PredictiveAccuracyRow({ data }: { data: any }) {
+  if (!data || data.skipped) {
+    return <EmptyState label="Predictive accuracy metrics accumulate 60–90 days of forward returns before publishing." />;
+  }
+  const metrics = data?.metrics ?? {};
+  const tiles = [
+    {
+      key: "information_coefficient",
+      label: "IC (Spearman)",
+      fmt: (v: number) => v.toFixed(3),
+      tone: (v: number) => (v >= 0.10 ? "ok" : v >= 0.05 ? "warn" : "bad") as Tone,
+    },
+    {
+      key: "hit_rate_90d",
+      label: "Hit rate · 90d",
+      fmt: (v: number) => `${(v * 100).toFixed(1)}%`,
+      tone: (v: number) => (v >= 0.60 ? "ok" : v >= 0.55 ? "warn" : "bad") as Tone,
+    },
+    {
+      key: "profit_factor",
+      label: "Profit factor",
+      fmt: (v: number) => v.toFixed(2),
+      tone: (v: number) => (v >= 2.0 ? "ok" : v >= 1.5 ? "warn" : "bad") as Tone,
+    },
+    {
+      key: "brier_score",
+      label: "Brier score",
+      fmt: (v: number) => v.toFixed(3),
+      tone: (v: number) => (v <= 0.20 ? "ok" : v <= 0.25 ? "warn" : "bad") as Tone,
+    },
+  ];
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+        gap: 10,
+      }}
+    >
+      {tiles.map(({ key, label, fmt, tone }) => {
+        const m = metrics?.[key];
+        const value = m?.value;
+        const sampleSize = m?.sample_size;
+        const publishable = m?.publishable;
+        const t: Tone = typeof value === "number" && publishable ? tone(value) : "neutral";
+        return (
+          <div
+            key={key}
+            style={{
+              borderRadius: 10,
+              padding: "10px 12px",
+              border: "1px solid var(--border-soft)",
+            }}
+          >
+            <div style={{ fontSize: "0.74rem", color: "var(--muted)", fontWeight: 600 }}>{label}</div>
+            <div
+              style={{
+                fontSize: "1.4rem",
+                fontWeight: 800,
+                letterSpacing: "-0.02em",
+                color:
+                  t === "ok" ? "var(--tone-good)" :
+                  t === "warn" ? "var(--tone-warn)" :
+                  t === "bad" ? "var(--tone-bad)" : "var(--muted)",
+                marginTop: 2,
+              }}
+            >
+              {typeof value === "number" && publishable ? fmt(value) : "—"}
+            </div>
+            <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2 }}>
+              {sampleSize != null ? `n = ${sampleSize}` : "pending"}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PerMethodTable({ data }: { data: any }) {
+  if (!data || data.skipped) {
+    return <EmptyState label="No Phase 7.5+ rows with per-method prices matured yet." />;
+  }
+  const methods = data?.methods ?? {};
+  const order = ["dcf", "forward_pe", "peer", "consensus", "peg"];
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+      <thead>
+        <tr style={{ color: "var(--muted)", fontSize: "0.72rem", textAlign: "left" }}>
+          <th style={{ padding: "6px 8px", fontWeight: 600 }}>Method</th>
+          <th style={{ padding: "6px 8px", fontWeight: 600 }}>n</th>
+          <th style={{ padding: "6px 8px", fontWeight: 600 }}>Hit rate</th>
+          <th style={{ padding: "6px 8px", fontWeight: 600 }}>Bias</th>
+          <th style={{ padding: "6px 8px", fontWeight: 600 }}>MAE</th>
+        </tr>
+      </thead>
+      <tbody>
+        {order.map((m) => {
+          const row = methods[m] || { skipped: true, sample_size: 0 };
+          return (
+            <tr key={m} style={{ borderTop: "1px solid var(--border-soft)" }}>
+              <td style={{ padding: "8px", fontWeight: 600 }}>
+                {m === "forward_pe" ? "Forward P/E" : m === "dcf" ? "DCF" : m === "peg" ? "PEG" : m.charAt(0).toUpperCase() + m.slice(1)}
+              </td>
+              <td style={{ padding: "8px", color: "var(--muted)" }}>{row.sample_size ?? 0}</td>
+              <td style={{ padding: "8px" }}>
+                {row.skipped ? "—" : fmtPct(row.hit_rate)}
+              </td>
+              <td
+                style={{
+                  padding: "8px",
+                  color:
+                    row.skipped || row.bias == null
+                      ? "var(--muted)"
+                      : Math.abs(row.bias) > 0.15
+                      ? "var(--tone-bad)"
+                      : Math.abs(row.bias) > 0.08
+                      ? "var(--tone-warn)"
+                      : "var(--tone-good)",
+                }}
+              >
+                {row.skipped || row.bias == null ? "—" : `${row.bias > 0 ? "+" : ""}${(row.bias * 100).toFixed(1)}%`}
+              </td>
+              <td style={{ padding: "8px", color: "var(--muted)" }}>
+                {row.skipped || row.mae == null ? "—" : fmtPct(row.mae)}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function LlmJudgeRow({ data }: { data: any }) {
+  if (!data || data.skipped) {
+    return <EmptyState label="LLM judge scores accumulate as the nightly cron samples Phase 7.5+ verdicts." />;
+  }
+  const avg7 = data?.averages_7d ?? {};
+  const avg30 = data?.averages_30d ?? {};
+  const dims = [
+    { key: "catalyst_specificity", lbl: "Catalyst specificity" },
+    { key: "variant_perception_depth", lbl: "Variant perception" },
+    { key: "thesis_catalyst_chain", lbl: "Thesis catalyst chain" },
+    { key: "archetype_fit", lbl: "Archetype fit" },
+  ];
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+        gap: 10,
+      }}
+    >
+      {dims.map(({ key, lbl }) => {
+        const v7 = avg7?.[key];
+        const v30 = avg30?.[key];
+        const delta = typeof v7 === "number" && typeof v30 === "number" ? v7 - v30 : null;
+        const tone: Tone = typeof v7 === "number" ? (v7 >= 2.5 ? "ok" : v7 >= 2.0 ? "warn" : "bad") : "neutral";
+        return (
+          <div
+            key={key}
+            style={{
+              borderRadius: 10,
+              padding: "10px 12px",
+              border: "1px solid var(--border-soft)",
+            }}
+          >
+            <div style={{ fontSize: "0.74rem", color: "var(--muted)", fontWeight: 600 }}>{lbl}</div>
+            <div
+              style={{
+                fontSize: "1.4rem",
+                fontWeight: 800,
+                color:
+                  tone === "ok" ? "var(--tone-good)" :
+                  tone === "warn" ? "var(--tone-warn)" :
+                  tone === "bad" ? "var(--tone-bad)" : "var(--muted)",
+                marginTop: 2,
+              }}
+            >
+              {typeof v7 === "number" ? v7.toFixed(2) : "—"}
+            </div>
+            <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2 }}>
+              7d avg{" "}
+              {delta != null && (
+                <span
+                  style={{
+                    color:
+                      delta > 0 ? "var(--tone-good)" : delta < 0 ? "var(--tone-bad)" : "var(--muted)",
+                    marginLeft: 4,
+                  }}
+                >
+                  ({delta > 0 ? "+" : ""}
+                  {delta.toFixed(2)} vs 30d)
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {data?.top_movers?.length > 0 && (
+        <div
+          style={{
+            gridColumn: "1 / -1",
+            fontSize: "0.76rem",
+            color: "var(--muted)",
+            marginTop: 4,
+          }}
+        >
+          <strong style={{ color: "var(--text)" }}>Top movers:</strong>{" "}
+          {data.top_movers.slice(0, 3).map((m: any, i: number) => (
+            <span key={i} style={{ marginRight: 12 }}>
+              {m.symbol} {m.dimension.replace(/_/g, " ")}{" "}
+              <span style={{ color: m.delta > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                {m.delta > 0 ? "+" : ""}{m.delta}
+              </span>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CoverageTile({ label, pct }: { label: string; pct: number | null }) {
+  // pct may come through as 0-1 or 0-100; normalize to 0-100
+  let normalized: number | null = null;
+  if (typeof pct === "number") normalized = pct <= 1 ? pct * 100 : pct;
+  const tone = pctTone(normalized);
+  return (
+    <div
+      style={{
+        borderRadius: 10,
+        padding: "10px 12px",
+        border: "1px solid var(--border-soft)",
+      }}
+    >
+      <div style={{ fontSize: "0.74rem", color: "var(--muted)", fontWeight: 600 }}>{label}</div>
+      <div
+        style={{
+          fontSize: "1.4rem",
+          fontWeight: 800,
+          color:
+            tone === "ok" ? "var(--tone-good)" :
+            tone === "warn" ? "var(--tone-warn)" :
+            tone === "bad" ? "var(--tone-bad)" : "var(--muted)",
+          marginTop: 2,
+        }}
+      >
+        {normalized != null ? `${normalized.toFixed(0)}%` : "—"}
+      </div>
+    </div>
+  );
+}
+
+function GapsList({ gaps }: { gaps: any[] }) {
+  if (!gaps || gaps.length === 0) {
+    return <EmptyState label="No held symbols missing signals. ✓" />;
+  }
+  const top = gaps.slice(0, 5);
+  return (
+    <div>
+      <div style={{ fontSize: "0.82rem", fontWeight: 700, marginBottom: 6 }}>
+        Top gaps <span style={{ color: "var(--muted)", fontWeight: 400 }}>({gaps.length} held symbols missing ≥1 signal)</span>
+      </div>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
+        <thead>
+          <tr style={{ color: "var(--muted)", fontSize: "0.7rem", textAlign: "left" }}>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Symbol</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Holders</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Missing</th>
+          </tr>
+        </thead>
+        <tbody>
+          {top.map((g, i) => {
+            const missing = [
+              g?.verdict === false ? "verdict" : null,
+              g?.consensus === false ? "consensus" : null,
+              g?.sentiment === false ? "sentiment" : null,
+              g?.forensic === false ? "forensic" : null,
+              g?.research === false || g?.deep_research === false ? "deep research" : null,
+            ].filter(Boolean);
+            return (
+              <tr key={`${g?.symbol}-${i}`} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <td style={{ padding: "8px", fontWeight: 600 }}>
+                  <a href={`/symbol/${g?.symbol}`} style={{ color: "var(--accent)" }}>
+                    {g?.symbol}
+                  </a>
+                </td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>{g?.holders ?? g?.holder_count ?? "—"}</td>
+                <td style={{ padding: "8px", color: "var(--tone-warn)" }}>
+                  {missing.length > 0 ? missing.join(", ") : "—"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CostBlock({ data }: { data: any }) {
+  if (!data || (data?.by_model && Object.keys(data.by_model).length === 0)) {
+    return <EmptyState label="No LLM usage recorded yet (Phase 7.8b telemetry accumulates nightly)." />;
+  }
+  const models = data?.by_model ?? {};
+  const totalCost = Object.values(models).reduce((s: number, m: any) => s + (m?.total_cost_usd ?? 0), 0);
+  const rows = Object.entries(models).sort(
+    ([, a]: any, [, b]: any) => (b?.total_cost_usd ?? 0) - (a?.total_cost_usd ?? 0),
+  );
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 12 }}>
+        <div style={{ fontSize: "1.6rem", fontWeight: 800, letterSpacing: "-0.02em" }}>
+          {fmtUSD(totalCost, 2)}
+        </div>
+        <div style={{ color: "var(--muted)", fontSize: "0.82rem" }}>
+          last {data?.days ?? 7}d · {data?.n_total ?? 0} runs
+        </div>
+      </div>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+        <thead>
+          <tr style={{ color: "var(--muted)", fontSize: "0.7rem", textAlign: "left" }}>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Model</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Symbols</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Total $</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Mean $</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>p95 $</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Cache hit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([mdl, m]: any) => (
+            <tr key={mdl} style={{ borderTop: "1px solid var(--border-soft)" }}>
+              <td style={{ padding: "8px", fontWeight: 600 }}>{mdl}</td>
+              <td style={{ padding: "8px", color: "var(--muted)" }}>{m?.n_symbols ?? 0}</td>
+              <td style={{ padding: "8px" }}>{fmtUSD(m?.total_cost_usd, 2)}</td>
+              <td style={{ padding: "8px", color: "var(--muted)" }}>{fmtUSD(m?.mean_cost_usd, 3)}</td>
+              <td style={{ padding: "8px", color: "var(--muted)" }}>{fmtUSD(m?.p95_cost_usd, 2)}</td>
+              <td style={{ padding: "8px", color: "var(--muted)" }}>{fmtPct(m?.mean_cache_hit_rate)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const CRITICAL_JOBS: Array<{ label: string; keys: string[]; trigger?: () => Promise<any>; note?: string }> = [
+  { label: "Stock screener", keys: ["screener"], trigger: () => opsRunScreener() },
+  { label: "Analyst research", keys: ["analyst"], note: "LLM synthesis", trigger: () => opsRunAnalystPipeline({ topN: 500, ideasLimit: 10 }) },
+  { label: "Consensus / ratings", keys: ["phase1_sources_refresh", "consensus_refresh"], trigger: () => opsRunPhase1Sources() },
+  { label: "Market data", keys: ["price_history_refresh", "market_data_sync"], trigger: () => opsRunMarketDataSync() },
+  { label: "SEC filings", keys: ["doc_loader"], trigger: () => opsRunDocLoader() },
+];
+
+function PipelinesList({
+  runs,
+  running,
+  trigger,
+}: {
+  runs: any[];
+  running: Record<string, boolean>;
+  trigger: (name: string, fn: () => Promise<any>) => void;
+}) {
+  // Build latest-run-per-job-name map for quick lookup
+  const latestByJob = new Map<string, any>();
+  for (const r of runs ?? []) {
+    const name = r?.job_name ?? r?.name;
+    if (!name) continue;
+    if (!latestByJob.has(name)) latestByJob.set(name, r);
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {CRITICAL_JOBS.map(({ label, keys, trigger: t, note }) => {
+        const match = keys.map((k) => latestByJob.get(k)).find(Boolean);
+        const status = match?.status ?? "unknown";
+        const tone: Tone =
+          status === "succeeded" || status === "success" || status === "ok"
+            ? "ok"
+            : status === "failed" || status === "error"
+            ? "bad"
+            : status === "running"
+            ? "warn"
+            : "neutral";
+        const last = match?.run_ts ?? match?.ended_at ?? match?.created_at;
+        return (
+          <div
+            key={label}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-soft)",
+            }}
+          >
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>
+                {label}
+                {note && <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.74rem", marginLeft: 8 }}>({note})</span>}
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
+                {status !== "unknown" ? status : "no runs recorded"} · {ago(last)}
+              </div>
+            </div>
+            <Pill label={status} tone={tone} />
+            {t && (
+              <button
+                type="button"
+                disabled={running[label]}
+                onClick={() => trigger(label, t)}
+                style={{
+                  padding: "6px 12px",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  color: "var(--text)",
+                  background: "transparent",
+                  border: "1px solid var(--border-soft)",
+                  borderRadius: 6,
+                  cursor: running[label] ? "wait" : "pointer",
+                }}
+              >
+                {running[label] ? "Running…" : "Run"}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
