@@ -162,3 +162,118 @@ def test_analyst_research_gating_disabled_allows_all(client, monkeypatch):
     resp = client.get("/engines/analyst/research?symbol=ZZZZ")
     assert resp.status_code == 200
     assert len(calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.9c — /ops/llm-cost aggregate route
+# ---------------------------------------------------------------------------
+
+
+def test_ops_llm_cost_empty_universe(client):
+    """No analyst_research rows → empty by_model dict, n_total=0. Verifies
+    route handles the pre-7.8b state gracefully (no llm_usage in any row)."""
+    resp = client.get("/engines/ops/llm-cost?days=7")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["days"] == 7
+    assert data["region"] == "us"
+    assert data["n_total"] == 0
+    assert data["by_model"] == {}
+    assert "window_start" in data
+
+
+def test_ops_llm_cost_clamps_days_range(client):
+    """days is clamped to 1..90."""
+    resp = client.get("/engines/ops/llm-cost?days=500")
+    assert resp.status_code == 200
+    assert resp.json()["days"] == 90
+
+    resp = client.get("/engines/ops/llm-cost?days=-5")
+    assert resp.status_code == 200
+    # negative / 0 clamps to 1
+    assert resp.json()["days"] == 1
+
+
+def test_ops_llm_cost_aggregates_populated_rows(client, tmp_path, monkeypatch):
+    """Seed 3 analyst_research rows with llm_usage blocks of varying models
+    and costs. Verify the aggregation math + grouping.
+
+    Skips if analyst_research table isn't in the SQLite migrations (the
+    table is Postgres-native with JSONB columns). Aggregation math still
+    works on SQLite if the table is manually seeded via plain TEXT
+    checklist_json — we create the table here if absent."""
+    import json
+    from datetime import datetime, timezone
+    from sqlalchemy import text
+    from app.db import get_engine
+
+    # The `client` fixture patches `app.db.get_engine` but the route
+    # imports `get_engine` via `from ..db import get_engine`, which
+    # creates a separate binding in `app.routes.engines`. Patch that
+    # too so the route sees the same SQLite DB we seed below.
+    eng = get_engine()
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+    # Create a minimal analyst_research table for SQLite test runs
+    with eng.connect() as c:
+        try:
+            c.execute(text("""
+                CREATE TABLE IF NOT EXISTS analyst_research (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT,
+                    region TEXT,
+                    run_ts TEXT,
+                    view TEXT,
+                    conviction INTEGER,
+                    thesis TEXT,
+                    risks TEXT,
+                    checklist_json TEXT
+                )
+            """))
+            c.commit()
+        except Exception:
+            pytest.skip("analyst_research table not available in this test DB")
+
+    now = datetime.now(timezone.utc)
+    rows = [
+        ("AAPL", "claude-opus-4-7", 2.50, 0.65, 100000, 20000, 180000, 10000),
+        ("MSFT", "claude-opus-4-7", 3.00, 0.70, 110000, 22000, 200000, 15000),
+        ("NVDA", "claude-sonnet-4-20250514", 0.50, 0.55, 80000, 15000, 140000, 8000),
+    ]
+    with eng.connect() as c:
+        for sym, mdl, cost, hit, itok, otok, crea, ccre in rows:
+            cj = json.dumps({
+                "llm_usage": {
+                    "model": mdl,
+                    "estimated_cost_usd": cost,
+                    "cache_hit_rate": hit,
+                    "input_tokens": itok,
+                    "output_tokens": otok,
+                    "cache_read_input_tokens": crea,
+                    "cache_creation_input_tokens": ccre,
+                }
+            })
+            c.execute(text("""
+                INSERT INTO analyst_research (symbol, region, run_ts, view,
+                                              conviction, thesis, risks, checklist_json)
+                VALUES (:s, 'us', :ts, 'NEUTRAL', 55, 'x', 'y', :cj)
+            """), {"s": sym, "ts": now.isoformat(), "cj": cj})
+        c.commit()
+
+    resp = client.get("/engines/ops/llm-cost?days=7")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["n_total"] == 3
+    assert set(data["by_model"].keys()) == {"claude-opus-4-7", "claude-sonnet-4-20250514"}
+
+    opus = data["by_model"]["claude-opus-4-7"]
+    assert opus["n_symbols"] == 2
+    assert opus["total_cost_usd"] == 5.50
+    assert opus["mean_cost_usd"] == 2.75
+    assert opus["total_input_tokens"] == 210000
+    assert opus["total_cache_read_tokens"] == 380000
+    # mean cache hit = (0.65 + 0.70) / 2 = 0.675
+    assert abs(opus["mean_cache_hit_rate"] - 0.675) < 0.01
+
+    sonnet = data["by_model"]["claude-sonnet-4-20250514"]
+    assert sonnet["n_symbols"] == 1
+    assert sonnet["total_cost_usd"] == 0.50
