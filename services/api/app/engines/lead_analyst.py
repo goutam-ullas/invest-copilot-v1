@@ -913,6 +913,16 @@ def persist_verdict(
         # FROM analyst_research WHERE run_ts > ... — closes the "what's
         # Opus 4.7 actually costing us?" gap.
         "llm_usage": verdict.get("_llm_usage"),
+        # Phase 7.10a — canonical thesis (always attached by
+        # _handle_finalize_report) + override-detection metadata.
+        # Frontend can use `thesis_canonical` as the authoritative
+        # headline narrative. When `thesis_rewritten=True`, the agent's
+        # original free-form thesis conflicted with the derived view
+        # and was replaced with the canonical statement.
+        "thesis_canonical": verdict.get("thesis_canonical"),
+        "thesis_rewritten": bool(verdict.get("_thesis_rewritten")),
+        "thesis_original": verdict.get("_thesis_original"),
+        "forced_view_override": bool(verdict.get("_forced_view_override")),
     }
 
     # Build target range. Canonical keys `target_base / target_low / target_high`
