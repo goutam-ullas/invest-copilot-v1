@@ -136,7 +136,7 @@ CATEGORIES = [
         "title": "Advisor & Research",
         "icon": "\u2637",
         "kind": "test",
-        "description": "AI advisor, intent detection, research planning, debate agent, opportunities, and investment goals",
+        "description": "AI advisor, intent detection, research planning, legacy debate fallback (Lead Analyst v2 is primary), opportunities, and investment goals",
         "files": [
             "tests/test_advisor_core.py",
             "tests/test_advisor_intent.py",

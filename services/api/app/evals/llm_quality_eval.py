@@ -355,19 +355,107 @@ def eval_thesis_consistency() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 3C: Debate quality
+# 3C: Analyst output quality (Phase 7.5+ Lead Analyst; legacy debate fallback)
 # ---------------------------------------------------------------------------
 
-def eval_debate_quality(lookback_days: int = 90) -> dict:
-    """Check quality of debate agent outputs stored in analyst_rankings.
+def _eval_lead_analyst_quality(la_rows: list[dict[str, Any]]) -> dict:
+    """Phase 7.5+ read path — grades per_scenario_assumptions + thesis shape.
 
-    Finds rows where checklist_json contains debate metadata (debate_used=True),
-    then for each checks:
+    This is a quick-win replacement for the legacy debate rubric. A full
+    Scenario-Rigor dimension (method disagreement, catalyst specificity,
+    consensus_pt inclusion, EBT fallback, optionality evidence) is deferred
+    to Phase 7.12.
+    """
+    total = len(la_rows)
+    passed_checks = 0
+    failure_details: list[str] = []
+
+    for item in la_rows:
+        sym = str(item["symbol"])
+        checklist = item["checklist"]
+        issues: list[str] = []
+
+        psa = checklist.get("per_scenario_assumptions") or {}
+        if not isinstance(psa, dict):
+            psa = {}
+
+        # (a) bull/base/bear bundles present
+        missing_bundles = [s for s in ("bull", "base", "bear") if not isinstance(psa.get(s), dict)]
+        if missing_bundles:
+            issues.append(f"missing per_scenario_assumptions bundles: {missing_bundles}")
+        else:
+            bull_g = _safe_float((psa.get("bull") or {}).get("growth"))
+            base_g = _safe_float((psa.get("base") or {}).get("growth"))
+            bear_g = _safe_float((psa.get("bear") or {}).get("growth"))
+            # (b) growth ordering
+            if None not in (bull_g, base_g, bear_g):
+                if not (bear_g <= base_g <= bull_g):
+                    issues.append(
+                        f"growth ordering violated: bear={bear_g}, base={base_g}, bull={bull_g}"
+                    )
+
+            bull_w = _safe_float((psa.get("bull") or {}).get("wacc_premium_bps"))
+            base_w = _safe_float((psa.get("base") or {}).get("wacc_premium_bps"))
+            bear_w = _safe_float((psa.get("bear") or {}).get("wacc_premium_bps"))
+            # (c) WACC premium ordering — bear should carry larger risk premium
+            if None not in (bull_w, base_w, bear_w):
+                if not (bull_w <= base_w <= bear_w):
+                    issues.append(
+                        f"wacc_premium_bps ordering violated: bull={bull_w}, base={base_w}, bear={bear_w}"
+                    )
+
+        # (d) thesis_canonical or top-level thesis is non-empty
+        thesis = checklist.get("thesis_canonical") or checklist.get("thesis")
+        if not isinstance(thesis, str) or len(thesis.strip()) < 20:
+            issues.append("thesis_canonical/thesis missing or too short (<20 chars)")
+
+        if not issues:
+            passed_checks += 1
+        else:
+            for iss in issues:
+                failure_details.append(f"{sym}: {iss}")
+
+    pass_rate = passed_checks / total if total > 0 else 0.0
+
+    metrics: dict[str, Any] = {
+        "path": "lead_analyst_v2",
+        "la_runs_found": total,
+        "passed_all_checks": passed_checks,
+        "pass_rate": round(pass_rate, 4),
+    }
+
+    failures: list[str] = []
+    if pass_rate < 0.80:
+        failures.append(
+            f"pass_rate {pass_rate:.3f} < 0.80 threshold"
+            f" ({passed_checks}/{total} passed)"
+        )
+        failures.extend(failure_details[:10])
+
+    return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}
+
+
+def eval_debate_quality(lookback_days: int = 90) -> dict:
+    """Check quality of analyst outputs stored in analyst_rankings.
+
+    Phase 7.11c: the Lead Analyst v2 pipeline (lead_analyst.py, Opus 4.7) has
+    superseded the legacy debate_agent as the primary analysis path. This eval
+    prefers the Phase 7.5+ read path and falls back to the legacy debate shape
+    for older rows.
+
+    Phase 7.5+ checks (per_scenario_assumptions shape):
+    (a) bull/base/bear assumptions bundle exists
+    (b) growth ordering: bear_growth <= base_growth <= bull_growth
+    (c) WACC premium ordering: bull_wacc_premium <= base_wacc_premium <= bear_wacc_premium
+    (d) thesis_canonical (or top-level thesis) is a non-empty string
+
+    Legacy checks (debate_used=True rows only):
     (a) probability_bull in [0.20, 0.80] — not degenerate
     (b) bull conviction != bear conviction (distinct outputs)
     (c) net_thesis or adjudication output is a non-empty string
 
-    Threshold: >= 80% of debate runs pass all three checks.
+    Threshold: >= 80% of rows pass all applicable checks. A deeper
+    Scenario-Rigor rubric is deferred to Phase 7.12 (see eval_runner.py).
     """
     try:
         eng = get_engine()
@@ -395,24 +483,41 @@ def eval_debate_quality(lookback_days: int = 90) -> dict:
                     "failures": ["no analyst_rankings rows in lookback window"],
                 }
 
-        # Filter to rows that contain debate metadata
+        # Phase 7.5+ read path: prefer rows with per_scenario_assumptions.
+        # Fall back to legacy debate rows for pre-Phase-7.5 data.
+        la_rows: list[dict[str, Any]] = []
         debate_rows: list[dict[str, Any]] = []
         for row in ar_rows:
             checklist = _json_loads_safe(row.get("checklist_json"))
             if not isinstance(checklist, dict):
                 continue
-            if checklist.get("debate_used"):
+            if checklist.get("per_scenario_assumptions") or checklist.get("thesis_canonical"):
+                la_rows.append({
+                    "symbol": row["symbol"],
+                    "checklist": checklist,
+                })
+            elif checklist.get("debate_used"):
                 debate_rows.append({
                     "symbol": row["symbol"],
                     "checklist": checklist,
                 })
 
+        # Phase 7.5+ path — preferred
+        if la_rows:
+            return _eval_lead_analyst_quality(la_rows)
+
         if not debate_rows:
+            # Preserve the legacy "no_debate_runs" reason label for backward compat
+            # with downstream consumers and tests; the failures message now
+            # acknowledges the Phase 7.5+ read path was also checked.
             return {
                 "ok": True, "passed": False,
                 "metrics": {"reason": "no_debate_runs",
                             "rows_scanned": len(ar_rows)},
-                "failures": ["no debate runs found in analyst_rankings (ANALYST_USE_DEBATE may be disabled)"],
+                "failures": [
+                    "no Phase 7.5+ analyst runs (per_scenario_assumptions/thesis_canonical) "
+                    "nor legacy debate runs (debate_used=True) found in analyst_rankings"
+                ],
             }
 
         total = len(debate_rows)
