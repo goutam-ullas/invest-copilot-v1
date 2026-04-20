@@ -1417,8 +1417,70 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
                 result.append(c)
         return result
 
-    bull_cases = _normalize_cases(_as_list(checklist.get("bull_cases")))
-    bear_cases = _normalize_cases(_as_list(checklist.get("bear_cases")))
+    # Phase 7.10e — when bull/bear cases are missing `source_line` (the
+    # filing-citation pill), fall back to the matching scenario's catalyst
+    # text so the UI can surface SOME attribution rather than nothing. The
+    # deeper fix (actual 10-Q / transcript source_line) is a filing-evidence
+    # ingestion gap not addressable from here.
+    def _enrich_cases_with_scenario_fallback(
+        cases: list[dict], scenario_name: str,
+    ) -> list[dict]:
+        psa = checklist.get("per_scenario_assumptions") or {}
+        bundle = psa.get(scenario_name) or {} if isinstance(psa, dict) else {}
+        catalyst = bundle.get("catalyst") if isinstance(bundle, dict) else None
+        if not catalyst:
+            return cases
+        out = []
+        for c in cases:
+            if isinstance(c, dict):
+                cc = dict(c)
+                has_citation = bool(
+                    cc.get("source_line")
+                    or cc.get("filing_evidence")
+                    or cc.get("peer_analog")
+                )
+                if not has_citation:
+                    label = "Bull catalyst" if scenario_name == "bull" else "Bear catalyst"
+                    cc["source_line"] = f"{label}: {catalyst}"
+                    cc["_source_line_fallback"] = "scenario_catalyst"
+                out.append(cc)
+            else:
+                out.append(c)
+        return out
+
+    bull_cases = _enrich_cases_with_scenario_fallback(
+        _normalize_cases(_as_list(checklist.get("bull_cases"))),
+        "bull",
+    )
+    bear_cases = _enrich_cases_with_scenario_fallback(
+        _normalize_cases(_as_list(checklist.get("bear_cases"))),
+        "bear",
+    )
+
+    # Phase 7.10e — apply the same source_line fallback to
+    # `bull_champion.items` / `adversarial_challenge.items` which the
+    # frontend's `extractCases` prefers over `narrative.bull_cases`. Mutate
+    # the checklist's copy in-place so the flattened response also
+    # carries the fallback pills. Preserves original data shape.
+    for _tool_key, _scen in (
+        ("bull_champion", "bull"),
+        ("adversarial_challenge", "bear"),
+    ):
+        _tool_block = checklist.get(_tool_key)
+        if isinstance(_tool_block, dict):
+            _items = _tool_block.get("items")
+            if isinstance(_items, list) and _items:
+                _enriched_items = _enrich_cases_with_scenario_fallback(
+                    [i for i in _items if isinstance(i, dict)],
+                    _scen,
+                )
+                # Only overwrite when we actually added fallbacks (avoid
+                # mutating when source_lines already existed)
+                if any(
+                    i.get("_source_line_fallback") == "scenario_catalyst"
+                    for i in _enriched_items
+                ):
+                    checklist[_tool_key] = {**_tool_block, "items": _enriched_items}
 
     # Scenario triggers (bear/base/bull with metric+threshold+price)
     scenarios = checklist.get("scenarios") if isinstance(checklist.get("scenarios"), dict) else None
