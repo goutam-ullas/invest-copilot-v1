@@ -225,7 +225,9 @@ def test_debate_agent_adversarial_imports():
     )
     assert callable(run_adversarial_debate)
     assert callable(run_single_pass_analysis)
-    assert ANALYST_ADVERSARIAL_DEBATE is False  # default off
+    # Phase 7.8+: ANALYST_ADVERSARIAL_DEBATE is env-driven (cold fallback for
+    # Lead Analyst v2). Only assert the value is a bool — default shipped as 1.
+    assert isinstance(ANALYST_ADVERSARIAL_DEBATE, bool)
     assert "haiku" in DEBATE_BULL_MODEL
     assert "haiku" in DEBATE_BEAR_MODEL
     assert "sonnet" in DEBATE_ARBITRATOR_MODEL
