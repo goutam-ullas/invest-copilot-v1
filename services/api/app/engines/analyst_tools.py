@@ -5071,6 +5071,96 @@ def _reconcile_enabled() -> bool:
 _VIEW_BAND_PCT: float = 0.10
 
 
+def _build_canonical_thesis(
+    view: str,
+    expected_price: float | None,
+    current_price: float | None,
+    target_low: float | None,
+    target_base: float | None,
+    target_high: float | None,
+    probs: dict | None,
+    per_scenario_assumptions: dict | None = None,
+) -> str:
+    """Phase 7.10a — deterministic thesis sentence consistent with the
+    reconciler's derived view + the scenario math. Used when the agent's
+    free-form thesis conflicts with derived view (the UI's stale-view
+    banner only mitigates; this fix prevents the mismatch entirely by
+    rewriting the thesis with a template-driven statement that's
+    consistent by construction).
+
+    Shape:
+      "[VIEW] - probability-weighted expected $X ([+/-]Y%) implies
+       [attractively valued | fairly valued | overvalued]. Bull $H (p%):
+       [catalyst]. Base $B (p%): [catalyst]. Bear $L (p%): [catalyst]."
+    """
+    ep = expected_price if isinstance(expected_price, (int, float)) else None
+    cp = current_price if isinstance(current_price, (int, float)) else None
+    tl = target_low if isinstance(target_low, (int, float)) else None
+    tb = target_base if isinstance(target_base, (int, float)) else None
+    th = target_high if isinstance(target_high, (int, float)) else None
+    probs = probs or {}
+
+    # Derived upside-to-EP
+    pct_str = ""
+    if ep is not None and cp and cp > 0:
+        pct = (ep - cp) / cp * 100
+        pct_str = f" ({pct:+.1f}% vs ${cp:.2f})"
+
+    view_phrase = {
+        "POSITIVE": "attractively valued relative to fundamentals",
+        "NEUTRAL": "approximately fairly valued",
+        "NEGATIVE": "overvalued relative to fundamentals",
+    }.get((view or "NEUTRAL").upper(), "fairly valued")
+
+    headline = view.upper() if view else "NEUTRAL"
+    if ep is not None:
+        lead = (
+            f"{headline} — our probability-weighted expected price of "
+            f"${ep:.2f}{pct_str} indicates {view_phrase}."
+        )
+    else:
+        lead = f"{headline} — {view_phrase}."
+
+    lines: list[str] = [lead]
+
+    # Per-scenario lines: prefer named catalysts from Phase 7.5 bundles
+    # when present; otherwise just show price + probability.
+    bull_prob = probs.get("bull")
+    base_prob = probs.get("base")
+    bear_prob = probs.get("bear")
+    psa = per_scenario_assumptions or {}
+
+    def _scen_line(name: str, target: float | None, prob: float | None) -> str:
+        if target is None:
+            return ""
+        prob_str = f"{int(round((prob or 0) * 100))}%"
+        catalyst = ""
+        bundle = psa.get(name) if isinstance(psa, dict) else None
+        if isinstance(bundle, dict):
+            catalyst = str(bundle.get("catalyst") or "").strip()
+        label = name.capitalize()
+        if catalyst:
+            return f"{label} ${target:.0f} ({prob_str}): {catalyst}"
+        return f"{label} ${target:.0f} ({prob_str})"
+
+    bull_line = _scen_line("bull", th, bull_prob)
+    base_line = _scen_line("base", tb, base_prob)
+    bear_line = _scen_line("bear", tl, bear_prob)
+
+    # Compact one-liner when all three present; multi-line with catalysts
+    # when we have bundles.
+    if psa:
+        for ln in (bull_line, base_line, bear_line):
+            if ln:
+                lines.append(ln)
+    else:
+        bits = [x for x in (bull_line, base_line, bear_line) if x]
+        if bits:
+            lines.append(" / ".join(bits) + ".")
+
+    return "\n".join(lines)
+
+
 def _derive_view(expected_price: float, current_price: float) -> str:
     """Derive POSITIVE/NEUTRAL/NEGATIVE from expected vs current price.
 
@@ -5400,7 +5490,8 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     # Log if the agent tried to pass a view (observability — how often does
     # the agent try to override the derivation?).
     agent_view = params.get("view")
-    if agent_view and agent_view != derived_view:
+    view_overridden = bool(agent_view and agent_view != derived_view)
+    if view_overridden:
         log.info(
             "LA_RECONCILE: view override — agent tried %s, derived %s for symbol=%s "
             "(expected_price=%.2f, current=%.2f)",
@@ -5409,6 +5500,44 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
         )
         enriched["_forced_view_override"] = True
         enriched["_agent_submitted_view"] = agent_view
+
+    # Phase 7.10a — build a canonical thesis sentence that's consistent by
+    # construction with derived view + scenario math. Always attach as
+    # `thesis_canonical` so downstream (UI + persistence) can reference it.
+    # When the agent's asserted view was overridden, ALSO replace the
+    # free-form thesis so the prose matches the headline. This fixes the
+    # UI bug where thesis said "POSITIVE view" while the card showed
+    # NEGATIVE (mitigated via the Phase 7.7e stale-view banner, but
+    # properly solved here).
+    run_overrides = kwargs.get("run_overrides") or {}
+    per_scenario = params.get("per_scenario_assumptions") or (
+        {
+            k: run_overrides.get(f"scenario_{k}")
+            for k in ("bear", "base", "bull")
+            if run_overrides.get(f"scenario_{k}")
+        }
+        if isinstance(run_overrides, dict) else {}
+    )
+    try:
+        canonical = _build_canonical_thesis(
+            view=derived_view,
+            expected_price=result["expected_price_computed"],
+            current_price=current_price,
+            target_low=params.get("target_low"),
+            target_base=params.get("target_base"),
+            target_high=params.get("target_high"),
+            probs=params.get("scenario_probabilities") or {},
+            per_scenario_assumptions=per_scenario or None,
+        )
+        enriched["thesis_canonical"] = canonical
+        if view_overridden:
+            # Preserve the original thesis for debugging / ops inspection
+            enriched["_thesis_original"] = enriched.get("thesis")
+            enriched["thesis"] = canonical
+            enriched["_thesis_rewritten"] = True
+    except Exception as e:
+        # Never let the canonical-thesis builder break the finalize path.
+        log.warning("LA_RECONCILE: canonical thesis build failed: %s", e)
 
     return {
         "ok": True,

@@ -547,3 +547,145 @@ def test_compute_segment_triad_uses_per_segment_margin_when_available(monkeypatc
     assert t_low is not None and t_high is not None
     # Higher margins → higher implied price, with sizeable difference.
     assert t_high["base"]["implied_price"] > t_low["base"]["implied_price"] * 1.5
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.10a — canonical thesis rewriting when derived view != agent view
+# ---------------------------------------------------------------------------
+
+
+def test_build_canonical_thesis_leads_with_view_and_math():
+    from app.engines.analyst_tools import _build_canonical_thesis
+
+    thesis = _build_canonical_thesis(
+        view="NEGATIVE",
+        expected_price=180.0,
+        current_price=210.0,
+        target_low=160.0,
+        target_base=195.0,
+        target_high=235.0,
+        probs={"bull": 0.2, "base": 0.5, "bear": 0.3},
+    )
+    # Headline leads with view + math anchor
+    assert thesis.startswith("NEGATIVE")
+    assert "$180.00" in thesis or "180.0" in thesis
+    assert "-14." in thesis  # (180-210)/210 ≈ -14.3%
+    assert "overvalued" in thesis.lower()
+
+
+def test_build_canonical_thesis_includes_per_scenario_catalysts():
+    from app.engines.analyst_tools import _build_canonical_thesis
+
+    psa = {
+        "bull": {"catalyst": "FSD unsupervised approval Q4 2026"},
+        "base": {"catalyst": "Model 2 launch + Energy 30% CAGR"},
+        "bear": {"catalyst": "FSD delay past 2028 + China share loss"},
+    }
+    thesis = _build_canonical_thesis(
+        view="NEUTRAL",
+        expected_price=400.0,
+        current_price=420.0,
+        target_low=250.0,
+        target_base=400.0,
+        target_high=550.0,
+        probs={"bull": 0.3, "base": 0.45, "bear": 0.25},
+        per_scenario_assumptions=psa,
+    )
+    # Multiline form with catalysts
+    assert "FSD unsupervised approval" in thesis
+    assert "Model 2 launch" in thesis
+    assert "FSD delay past 2028" in thesis
+    # Probabilities as percentages
+    assert "30%" in thesis or "30 %" in thesis
+    assert "45%" in thesis or "45 %" in thesis
+
+
+def test_build_canonical_thesis_graceful_when_math_missing():
+    from app.engines.analyst_tools import _build_canonical_thesis
+
+    # Only view + partial data — should not crash
+    thesis = _build_canonical_thesis(
+        view="POSITIVE",
+        expected_price=None,
+        current_price=None,
+        target_low=None,
+        target_base=None,
+        target_high=None,
+        probs=None,
+    )
+    assert "POSITIVE" in thesis
+    assert "attractively" in thesis.lower()
+
+
+def test_finalize_report_rewrites_thesis_on_view_override(monkeypatch):
+    """When the agent asserts one view but the reconciler derives another,
+    the free-form thesis gets replaced with the canonical statement so
+    the UI headline + body can't contradict each other."""
+    import os
+    from app.engines import analyst_tools
+
+    # Make sure reconciliation is enabled
+    monkeypatch.setenv("LA_RECONCILE_VERDICT", "1")
+
+    # Force _reconcile_enabled to return True without relying on env var
+    # timing (settings may be cached)
+    monkeypatch.setattr(analyst_tools, "_reconcile_enabled", lambda: True)
+
+    # Agent asserts POSITIVE but the prices produce expected ~$90 vs $100 spot
+    # → derived = NEGATIVE. Scenario prob-weighted: 0.15*150 + 0.45*90 + 0.40*60
+    #   = 22.5 + 40.5 + 24 = $87.0. Pct: -13% → NEGATIVE.
+    params = {
+        "target_low": 60.0,
+        "target_base": 90.0,
+        "target_high": 150.0,
+        "scenario_probabilities": {"bull": 0.15, "base": 0.45, "bear": 0.40},
+        "view": "POSITIVE",  # agent's (wrong) assertion
+        "thesis": "We see XYZ as POSITIVE — the multiple is compelling.",
+        "conviction_score": 55,
+    }
+
+    result = analyst_tools._handle_finalize_report(
+        params, current_price=100.0, symbol="XYZ",
+    )
+    assert result["ok"] is True
+    v = result["verdict"]
+    assert v["view"] == "NEGATIVE"
+    assert v.get("_forced_view_override") is True
+    assert v.get("_thesis_rewritten") is True
+    # Original thesis preserved for debugging
+    assert v["_thesis_original"] == "We see XYZ as POSITIVE — the multiple is compelling."
+    # New thesis starts with NEGATIVE headline, references $87 expected
+    assert v["thesis"].startswith("NEGATIVE")
+    # Canonical also exposed as a separate field
+    assert v.get("thesis_canonical") == v["thesis"]
+
+
+def test_finalize_report_canonical_thesis_attached_even_without_override(monkeypatch):
+    """thesis_canonical should always be present (for UI use), even when
+    the agent's view aligned with derived and no rewrite happened."""
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(analyst_tools, "_reconcile_enabled", lambda: True)
+
+    # Agent says NEGATIVE, math also produces NEGATIVE → no override
+    params = {
+        "target_low": 60.0,
+        "target_base": 90.0,
+        "target_high": 150.0,
+        "scenario_probabilities": {"bull": 0.15, "base": 0.45, "bear": 0.40},
+        "view": "NEGATIVE",
+        "thesis": "Overvalued due to compressed margins.",
+        "conviction_score": 55,
+    }
+    result = analyst_tools._handle_finalize_report(
+        params, current_price=100.0, symbol="XYZ",
+    )
+    assert result["ok"] is True
+    v = result["verdict"]
+    assert v["view"] == "NEGATIVE"
+    assert v.get("_forced_view_override") is not True
+    # Free-form thesis preserved
+    assert v["thesis"] == "Overvalued due to compressed margins."
+    # But canonical is still attached for UI flexibility
+    assert "thesis_canonical" in v
+    assert v["thesis_canonical"].startswith("NEGATIVE")
