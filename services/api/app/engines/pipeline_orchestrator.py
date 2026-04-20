@@ -37,7 +37,18 @@ ORCHESTRATOR_COLD_BATCH = int(os.getenv("ORCHESTRATOR_COLD_BATCH", "10"))
 
 
 def _refresh_consensus(symbol: str, region: str = "us") -> bool:
-    """Refresh consensus estimates for a single symbol via FMP."""
+    """Refresh consensus estimates for a single symbol via FMP.
+
+    Phase 7.16f: APPEND-ONLY. The pre-7.16 path did a
+    `DELETE FROM consensus_estimates WHERE symbol = :s` before inserting
+    fresh rows, which clobbered PIT history and blocked the Phase 7.14
+    consensus_pt PIT backtest. Now every refresh appends a new row per
+    period_end with a fresh `fetched_at` timestamp, matching the
+    nightly `consensus_engine.refresh_consensus_*` cron's semantics.
+    `get_latest_consensus()` already reads `ORDER BY fetched_at DESC LIMIT 1`
+    per `(symbol, period_end)`, so the extra history doesn't affect any
+    current consumer.
+    """
     try:
         from ..integrations.fmp import get_analyst_estimates
         from ..db import get_engine as _get_engine
@@ -51,8 +62,9 @@ def _refresh_consensus(symbol: str, region: str = "us") -> bool:
         eng = _get_engine()
         now = datetime.now(_tz.utc).isoformat()
         with eng.connect() as conn:
-            # Delete old estimates for this symbol, then insert fresh
-            conn.execute(_text("DELETE FROM consensus_estimates WHERE symbol = :s"), {"s": symbol})
+            # Append-only: insert fresh rows per period_end. Duplicates by
+            # (symbol, period_end) are expected and desired — they form
+            # the revision history that feeds estimate_revisions + PIT.
             for row in est[:5]:
                 conn.execute(_text(
                     "INSERT INTO consensus_estimates (symbol, region, period_type, period_end, "

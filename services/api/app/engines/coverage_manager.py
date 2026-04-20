@@ -46,7 +46,12 @@ MAX_ACTIVE_COVERAGE = int(os.getenv("MAX_ACTIVE_COVERAGE", "75"))
 COVERAGE_AUTO_PROMOTE_N = int(os.getenv("COVERAGE_AUTO_PROMOTE_N", "20"))
 COVERAGE_PLAN_ENFORCEMENT = os.getenv("COVERAGE_PLAN_ENFORCEMENT", "1").lower() in ("1", "true", "yes")
 
-_VALID_TIERS = {"discovery", "watching", "active_coverage", "price_only"}
+_VALID_TIERS = {"discovery", "watching", "active_coverage", "price_only", "recently_researched"}
+
+# Phase 7.16f — TTL for the `recently_researched` tier (populated by Pro
+# on-demand analysis clicks, expires out of the refresh loop after 7 days
+# of no re-request).
+RECENTLY_RESEARCHED_TTL_DAYS = int(os.getenv("RECENTLY_RESEARCHED_TTL_DAYS", "7"))
 
 # Plan-tier → max active_coverage slots
 PLAN_COVERAGE_LIMITS: dict[str, int] = {
@@ -329,6 +334,106 @@ def auto_promote_from_screener(
     except Exception as e:
         log.exception("auto_promote_from_screener(%s) failed: %s", user_id, e)
         return {"ok": False, "error": str(e)}
+
+
+def upsert_recently_researched(
+    conn,
+    *,
+    symbol: str,
+    region: str = "us",
+    user_id: str | None = None,
+    ttl_days: int | None = None,
+) -> bool:
+    """Phase 7.16f — record a Pro on-demand analysis click.
+
+    Upserts a `coverage_universe` row with tier='recently_researched' and
+    expires_at=now+ttl_days. If a row already exists for this (user_id,
+    symbol, region), the expires_at gets extended (sliding window — every
+    click refreshes the countdown).
+
+    Called after `persist_verdict` for Pro-tier users only. Starter clicks
+    are NOT persisted here (see Phase 7.16 plan).
+
+    Returns True on success; False + logged warning on failure. Never raises.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return False
+
+    ttl = ttl_days if ttl_days is not None else RECENTLY_RESEARCHED_TTL_DAYS
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(days=ttl)
+
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    ts_expires = expires.isoformat() if is_sqlite else expires
+
+    try:
+        # Upsert pattern: try UPDATE first, fall back to INSERT if no row.
+        # Portable across SQLite + Postgres; user_id may be null (system-driven
+        # refresh), so we match on (symbol, region, tier) without user_id in
+        # that case.
+        match_user = user_id is not None
+        uid = user_id or ""
+        where = (
+            "symbol=:sym AND region=:region AND tier='recently_researched' "
+            + ("AND user_id=:uid" if match_user else "AND (user_id IS NULL OR user_id='')")
+        )
+        params = {"sym": sym, "region": region, "expires": ts_expires}
+        if match_user:
+            params["uid"] = uid
+
+        res = conn.execute(
+            text(f"UPDATE coverage_universe SET expires_at=:expires, removed_at=NULL WHERE {where}"),
+            params,
+        )
+        if getattr(res, "rowcount", 0) and res.rowcount > 0:
+            return True
+
+        # No existing row → insert
+        conn.execute(
+            text("""
+                INSERT INTO coverage_universe
+                  (user_id, symbol, region, tier, expires_at, added_by)
+                VALUES (:uid, :sym, :region, 'recently_researched', :expires,
+                        'pro_on_demand')
+            """),
+            {
+                "uid": uid or None,
+                "sym": sym, "region": region,
+                "expires": ts_expires,
+            },
+        )
+        return True
+    except Exception as e:
+        log.warning("upsert_recently_researched(%s/%s) failed: %s", user_id, sym, e)
+        return False
+
+
+def cleanup_expired_recently_researched(conn) -> int:
+    """Phase 7.16f — delete expired `recently_researched` rows.
+
+    Called by the weekly `job_reconcile_data_freshness_weekly` cron. Safe
+    to call from any connection — never raises, returns count of deleted
+    rows (0 on error).
+    """
+    try:
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        now_clause = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+        res = conn.execute(text(f"""
+            DELETE FROM coverage_universe
+            WHERE tier = 'recently_researched'
+              AND expires_at IS NOT NULL
+              AND expires_at < {now_clause}
+        """))
+        n = int(getattr(res, "rowcount", 0) or 0)
+        if n > 0:
+            log.info("cleanup_expired_recently_researched: deleted %d rows", n)
+        return n
+    except Exception as e:
+        log.warning("cleanup_expired_recently_researched failed: %s", e)
+        return 0
 
 
 def get_all_active_coverage_symbols(region: str = "us") -> list[str]:

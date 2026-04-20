@@ -192,6 +192,22 @@ def cleanup_ghost_rows(
         except Exception:
             pass
 
+    # Phase 7.16f: piggyback expired `recently_researched` cleanup into the
+    # same weekly sweep. Safe to call even when the main cleanup skipped
+    # (dry_run=True) — we still delete expired universe rows because they're
+    # definitely stale.
+    expired_rr = 0
+    if not dry_run:
+        try:
+            from .coverage_manager import cleanup_expired_recently_researched
+            expired_rr = cleanup_expired_recently_researched(conn)
+            try:
+                conn.commit()
+            except Exception:
+                pass
+        except Exception as e:
+            log.warning("cleanup: expired recently_researched cleanup failed: %s", e)
+
     # Per-source totals AFTER
     total_after = total_before - deleted
 
@@ -202,6 +218,7 @@ def cleanup_ghost_rows(
         "active_universe_size": len(active),
         "total_before": total_before,
         "ghosts_identified": len(ghosts),
+        "expired_recently_researched_deleted": expired_rr,
         "per_source_before": per_source_before,
         "per_source_ghosts": per_source_ghosts,
         "deleted": deleted,
