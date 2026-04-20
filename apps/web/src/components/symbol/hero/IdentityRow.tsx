@@ -18,6 +18,13 @@ export type IdentityRowProps = {
   sector?: string | null;
   industry?: string | null;
   isEtf?: boolean;
+  /**
+   * Phase 7.7d — modeling_frame.business_model (e.g. "hypergrowth_consumer",
+   * "moated_cashflow_compounder"). When present, rendered as a subtle pill
+   * so the user sees how the LA framed the symbol before reading any target.
+   * Graceful: null/undefined hides the pill entirely (ETFs, pre-7.5 rows).
+   */
+  businessModel?: string | null;
   holding?: HoldingSnapshot | null;
   onRefresh?: () => void;
   onClose?: () => void;
@@ -29,6 +36,7 @@ export function IdentityRow({
   sector,
   industry,
   isEtf,
+  businessModel,
   holding,
   onRefresh,
   onClose,
@@ -108,6 +116,24 @@ export function IdentityRow({
             {sectorLine}
           </span>
         )}
+        {businessModel && (
+          <span
+            title="Modeling frame — how the Lead Analyst classified this business before building scenarios. Shapes the per-method weights shown in the Valuation tab."
+            style={{
+              fontSize: "0.62rem",
+              fontWeight: 600,
+              color: "var(--muted)",
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid var(--border, rgba(255,255,255,0.08))",
+              borderRadius: 4,
+              padding: "2px 7px",
+              letterSpacing: "0.02em",
+              cursor: "help",
+            }}
+          >
+            {prettyBusinessModel(businessModel)}
+          </span>
+        )}
       </div>
 
       {held && holding && (
@@ -122,4 +148,13 @@ export function IdentityRow({
       )}
     </div>
   );
+}
+
+function prettyBusinessModel(raw: string): string {
+  // Turn snake_case enum values ("moated_cashflow_compounder") into
+  // sentence-case phrases ("Moated cashflow compounder") for display.
+  return raw
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/^./, (c) => c.toUpperCase());
 }

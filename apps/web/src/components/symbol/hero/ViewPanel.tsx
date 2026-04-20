@@ -71,16 +71,17 @@ export function ViewPanel(props: ViewPanelProps) {
 
   // Label derivation. Prefer the specific triad source when present (7.2c/7.4);
   // fall back to generic prob-weighted vs DCF-base for legacy rows (pre-7.2c).
+  // Keep labels short — full methodology description lives in the tooltip.
   const targetLabelSuffix = targetIsProbWeighted
     ? triadSource === "blended_multi_method"
-      ? "blended multi-method"
+      ? "multi-method"
       : triadSource === "segment_weighted"
       ? "segment SOTP"
       : triadSource === "aggregate_dcf"
-      ? "aggregate DCF"
+      ? "DCF"
       : triadSource === "forward_pe_only"
       ? "forward P/E"
-      : "prob-weighted"
+      : "blended"
     : "DCF base";
   const targetLabelTooltip = (() => {
     if (!targetIsProbWeighted) {

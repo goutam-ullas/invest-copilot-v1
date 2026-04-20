@@ -107,6 +107,12 @@ export function SymbolHero({
   // degrades to "DCF base" in that case.
   const triadSource: string | null = ck?.triad_source ?? null;
 
+  // Phase 7.7d — modeling_frame.business_model (surfaced in IdentityRow).
+  // Legacy rows + ETFs lack scenario_detail entirely, so the pill is hidden.
+  const businessModel: string | null =
+    data?.scenario_detail?.modeling_frame?.business_model ??
+    ck?.modeling_frame?.business_model ?? null;
+
   // DCF scenarios (bear / base / bull) — used for the strip markers.
   const targetLow: number | null =
     scenariosRaw?.bear?.price ?? tr?.target_low ?? ck?.target_low ?? null;
@@ -182,6 +188,7 @@ export function SymbolHero({
         sector={sector}
         industry={industry}
         isEtf={isEtf}
+        businessModel={businessModel}
         holding={holding}
         onRefresh={onRefresh}
         onClose={onClose}
