@@ -33,6 +33,39 @@ function severityColor(severity: string): string {
   return "var(--muted, #9ca3af)";
 }
 
+/**
+ * Phase 7.7f — "Track via:" hint derived from the caveat's category.
+ * The Caveat type doesn't carry an explicit tracking suggestion; these
+ * map each canonical category to a concrete data source the reader can
+ * monitor. Gives the risks panel a prescriptive "how do I update my
+ * conviction on this" instead of leaving it declarative-only.
+ */
+const TRACK_VIA_BY_CATEGORY: Record<string, string> = {
+  momentum: "Weekly technical signals + price vs 50/200-day moving averages",
+  consensus_revision: "Next-quarter estimate revision breadth on Finnhub / Bloomberg",
+  governance: "Proxy filings, 8-K management changes, insider-transaction sentiment",
+  binary_regulatory: "Court docket, regulatory calendar, agency hearing dates",
+  regulatory: "Next regulatory decision window + jurisdiction-specific case filings",
+  technology_risk: "Competitor product launches, peer margin commentary in earnings",
+  "technology risk": "Competitor product launches, peer margin commentary in earnings",
+  macro: "Fed rate path, inflation prints, currency moves in exposed geographies",
+  execution: "Management Q&A hedging tone on next earnings call",
+  competitive: "Peer share filings + pricing data points in trade press",
+  customer_concentration: "Top-10-customer disclosures in the next 10-Q",
+  litigation: "Court docket; material-developments sections of next 10-Q",
+  supply_chain: "Inventory-days trend + component lead-time disclosures",
+};
+
+function trackViaForCategory(category?: string | null): string | null {
+  if (!category) return null;
+  const key = category.toLowerCase().replace(/\s+/g, "_");
+  return (
+    TRACK_VIA_BY_CATEGORY[key] ??
+    TRACK_VIA_BY_CATEGORY[category.toLowerCase()] ??
+    null
+  );
+}
+
 function severityBg(severity: string): string {
   const s = String(severity || "").toUpperCase();
   if (s === "HIGH") return "rgba(248,113,113,0.1)";
@@ -104,6 +137,7 @@ export function RisksToWatch({ caveats }: RisksToWatchProps) {
 
 function CaveatRow({ caveat }: { caveat: Caveat }) {
   const sev = String(caveat.severity || "").toUpperCase();
+  const trackVia = trackViaForCategory(caveat.category);
   return (
     <div
       style={{
@@ -134,7 +168,7 @@ function CaveatRow({ caveat }: { caveat: Caveat }) {
         {sev || "—"}
       </span>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
         <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.5 }}>
           {caveat.description}
         </div>
@@ -150,6 +184,35 @@ function CaveatRow({ caveat }: { caveat: Caveat }) {
             </span>
           )}
         </div>
+        {trackVia && (
+          <div
+            style={{
+              fontSize: "0.7rem",
+              color: "var(--muted)",
+              lineHeight: 1.4,
+              paddingTop: 3,
+              borderTop: "1px dashed var(--border, rgba(255,255,255,0.08))",
+              marginTop: 3,
+              display: "flex",
+              gap: 6,
+            }}
+          >
+            <span
+              style={{
+                color: "var(--muted)",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+                fontSize: "0.6rem",
+                flexShrink: 0,
+                paddingTop: 1,
+              }}
+            >
+              Track via:
+            </span>
+            <span style={{ color: "var(--text)" }}>{trackVia}</span>
+          </div>
+        )}
       </div>
     </div>
   );
