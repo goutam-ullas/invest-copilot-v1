@@ -209,29 +209,90 @@ def is_fresh(symbol: str, source: str, max_age_hours: float | None = None, regio
 
 
 def mark_refreshed(symbol: str, source: str, region: str = "us") -> None:
-    """Update freshness timestamp after successful refresh."""
+    """Update freshness timestamp after successful refresh.
+
+    Phase 7.16c: also resets `consecutive_failures` to 0 so a successful
+    refresh clears a previously-failing symbol from the "refresh failing"
+    dashboard cohort.
+    """
     try:
         eng = get_engine()
         now = datetime.now(timezone.utc).isoformat()
         max_age = FRESHNESS_HOURS.get(source, 24)
         next_due = (datetime.now(timezone.utc) + timedelta(hours=max_age)).isoformat()
         with eng.connect() as conn:
-            # Upsert
             if conn.engine.dialect.name == "sqlite":
-                conn.execute(text("""
-                    INSERT OR REPLACE INTO data_freshness (symbol, source, region, last_refreshed, next_due)
-                    VALUES (:sym, :src, :region, :now, :next)
+                # SQLite INSERT OR REPLACE can't selectively update columns,
+                # so we UPDATE first then INSERT if no row.
+                res = conn.execute(text("""
+                    UPDATE data_freshness
+                    SET last_refreshed = :now,
+                        next_due = :next,
+                        consecutive_failures = 0
+                    WHERE symbol = :sym AND source = :src AND region = :region
                 """), {"sym": symbol, "src": source, "region": region, "now": now, "next": next_due})
+                if getattr(res, "rowcount", 0) == 0:
+                    conn.execute(text("""
+                        INSERT INTO data_freshness
+                          (symbol, source, region, last_refreshed, next_due, consecutive_failures)
+                        VALUES (:sym, :src, :region, :now, :next, 0)
+                    """), {"sym": symbol, "src": source, "region": region, "now": now, "next": next_due})
             else:
                 conn.execute(text("""
-                    INSERT INTO data_freshness (symbol, source, region, last_refreshed, next_due)
-                    VALUES (:sym, :src, :region, :now, :next)
+                    INSERT INTO data_freshness
+                      (symbol, source, region, last_refreshed, next_due, consecutive_failures)
+                    VALUES (:sym, :src, :region, :now, :next, 0)
                     ON CONFLICT (symbol, source, region) DO UPDATE
-                    SET last_refreshed = :now, next_due = :next
+                    SET last_refreshed = :now,
+                        next_due = :next,
+                        consecutive_failures = 0
                 """), {"sym": symbol, "src": source, "region": region, "now": now, "next": next_due})
             conn.commit()
     except Exception as e:
         log.warning("mark_refreshed(%s, %s) failed: %s", symbol, source, e)
+
+
+def mark_failed(symbol: str, source: str, region: str = "us") -> None:
+    """Phase 7.16c: record a failed refresh attempt.
+
+    Upserts a `data_freshness` row with `last_failure_at=now` and
+    `consecutive_failures += 1`. Does NOT bump `last_refreshed` — the
+    row still looks stale to the orchestrator, which is what we want
+    (keep retrying), but operators can now distinguish "never tried"
+    from "tried and failing" via the new columns.
+
+    After `consecutive_failures >= 5` the dashboard should flag the
+    symbol as "refresh failing" instead of silent staleness.
+    """
+    try:
+        eng = get_engine()
+        now = datetime.now(timezone.utc).isoformat()
+        with eng.connect() as conn:
+            if conn.engine.dialect.name == "sqlite":
+                res = conn.execute(text("""
+                    UPDATE data_freshness
+                    SET last_failure_at = :now,
+                        consecutive_failures = COALESCE(consecutive_failures, 0) + 1
+                    WHERE symbol = :sym AND source = :src AND region = :region
+                """), {"sym": symbol, "src": source, "region": region, "now": now})
+                if getattr(res, "rowcount", 0) == 0:
+                    conn.execute(text("""
+                        INSERT INTO data_freshness
+                          (symbol, source, region, last_failure_at, consecutive_failures)
+                        VALUES (:sym, :src, :region, :now, 1)
+                    """), {"sym": symbol, "src": source, "region": region, "now": now})
+            else:
+                conn.execute(text("""
+                    INSERT INTO data_freshness
+                      (symbol, source, region, last_failure_at, consecutive_failures)
+                    VALUES (:sym, :src, :region, :now, 1)
+                    ON CONFLICT (symbol, source, region) DO UPDATE
+                    SET last_failure_at = :now,
+                        consecutive_failures = COALESCE(data_freshness.consecutive_failures, 0) + 1
+                """), {"sym": symbol, "src": source, "region": region, "now": now})
+            conn.commit()
+    except Exception as e:
+        log.warning("mark_failed(%s, %s) failed: %s", symbol, source, e)
 
 
 def get_stale_sources(symbol: str, sources: list[str] | None = None, region: str = "us") -> list[str]:

@@ -564,6 +564,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260420_0111",
         module="app.migrations.versions.v20260421_0112_coverage_universe_expires_at",
     ),
+    Migration(
+        revision="20260421_0113",
+        down_revision="20260421_0112",
+        module="app.migrations.versions.v20260421_0113_data_freshness_failure_tracking",
+    ),
 ]
 
 
