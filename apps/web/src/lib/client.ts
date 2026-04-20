@@ -2267,6 +2267,10 @@ export async function opsStaleJobs(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/stale-jobs?region=${region}`, undefined, { timeoutMs: 15_000 });
 }
 
+export async function opsCoveredUniverse(region = "us") {
+  return fetchJsonOps<any>(`/engines/ops/covered-universe?region=${region}`, undefined, { timeoutMs: 30_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {

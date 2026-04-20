@@ -29,6 +29,7 @@ import {
   opsLlmJudgeRecent,
   opsPitBacktestRecent,
   opsStaleJobs,
+  opsCoveredUniverse,
   opsRunScreener,
   opsRunAnalystPipeline,
   opsRunPhase1Sources,
@@ -98,6 +99,8 @@ export default function FounderDashboard() {
   const [pitBacktest, setPitBacktest] = useState<any>(null);
   const [staleJobs, setStaleJobs] = useState<any>(null);
   const [staleExpanded, setStaleExpanded] = useState(false);
+  const [coveredUniverse, setCoveredUniverse] = useState<any>(null);
+  const [universeExpanded, setUniverseExpanded] = useState(false);
   const [running, setRunning] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -111,6 +114,7 @@ export default function FounderDashboard() {
     opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});
     opsPitBacktestRecent().then(setPitBacktest).catch(() => {});
     opsStaleJobs().then(setStaleJobs).catch(() => {});
+    opsCoveredUniverse().then(setCoveredUniverse).catch(() => {});
   }, []);
 
   async function trigger(name: string, fn: () => Promise<any>) {
@@ -190,6 +194,45 @@ export default function FounderDashboard() {
             }
             tone="neutral"
           />
+          {/* Phase 7.16d — covered universe pill */}
+          {coveredUniverse && coveredUniverse.ok && (
+            (() => {
+              const held = coveredUniverse.n_held ?? 0;
+              const opps = coveredUniverse.n_opportunities ?? 0;
+              const rr = coveredUniverse.n_recently_researched ?? 0;
+              const total = (coveredUniverse.all ?? []).length;
+              const freshPct = coveredUniverse.held_fresh_pct;
+              const failing = coveredUniverse.n_failing_held ?? 0;
+              const label =
+                freshPct == null
+                  ? `Universe: ${held} held + ${opps} opps = ${total}`
+                  : `Universe: ${held}h + ${opps}o = ${total} · ${freshPct.toFixed(0)}% fresh`;
+              const tone: Tone =
+                freshPct == null
+                  ? "neutral"
+                  : freshPct >= 90
+                  ? "ok"
+                  : freshPct >= 70
+                  ? "warn"
+                  : "bad";
+              return (
+                <button
+                  type="button"
+                  onClick={() => setUniverseExpanded((x) => !x)}
+                  style={{
+                    padding: 0,
+                    border: "none",
+                    background: "transparent",
+                    cursor: "pointer",
+                  }}
+                  title="Click to expand covered-universe detail"
+                >
+                  <Pill label={label + (failing > 0 ? ` · ${failing} failing` : "")} tone={tone} />
+                </button>
+              );
+            })()
+          )}
+
           {/* Phase 7.15d — stale-crons pill */}
           {staleJobs && (
             (() => {
@@ -220,6 +263,89 @@ export default function FounderDashboard() {
             })()
           )}
         </div>
+        {/* Expanded covered-universe detail (Phase 7.16d) */}
+        {universeExpanded && coveredUniverse?.ok && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: "12px 14px",
+              borderRadius: 8,
+              border: "1px solid var(--border-soft)",
+              background: "color-mix(in srgb, var(--accent) 4%, transparent)",
+              fontSize: "0.82rem",
+              lineHeight: 1.55,
+            }}
+          >
+            <div style={{ fontWeight: 700, marginBottom: 8 }}>Covered universe</div>
+            <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px" }}>
+              <div style={{ color: "var(--muted)" }}>Held (Pro):</div>
+              <div>
+                <strong>{coveredUniverse.n_held}</strong>
+                <span style={{ color: "var(--muted)", marginLeft: 8 }}>
+                  unbounded · refreshed every 15-min cycle
+                </span>
+              </div>
+              <div style={{ color: "var(--muted)" }}>Opportunities:</div>
+              <div>
+                <strong>{coveredUniverse.n_opportunities}</strong>
+                <span style={{ color: "var(--muted)", marginLeft: 8 }}>
+                  top-N by universe_scorer · deterministic
+                </span>
+              </div>
+              <div style={{ color: "var(--muted)" }}>Recently researched:</div>
+              <div>
+                <strong>{coveredUniverse.n_recently_researched}</strong>
+                <span style={{ color: "var(--muted)", marginLeft: 8 }}>
+                  Pro on-demand clicks · 7-day TTL
+                </span>
+              </div>
+              <div style={{ color: "var(--muted)" }}>Overlap (held ∩ opps):</div>
+              <div>
+                <strong>{coveredUniverse.n_overlap_held_opps}</strong>
+              </div>
+              {coveredUniverse.held_fresh_pct != null && (
+                <>
+                  <div style={{ color: "var(--muted)" }}>Held fresh %:</div>
+                  <div>
+                    <strong
+                      style={{
+                        color:
+                          coveredUniverse.held_fresh_pct >= 90
+                            ? "var(--tone-good)"
+                            : coveredUniverse.held_fresh_pct >= 70
+                            ? "var(--tone-warn)"
+                            : "var(--tone-bad)",
+                      }}
+                    >
+                      {coveredUniverse.held_fresh_pct.toFixed(1)}%
+                    </strong>
+                    <span style={{ color: "var(--muted)", marginLeft: 8 }}>
+                      across {(coveredUniverse.critical_sources || []).join(" · ")}
+                    </span>
+                  </div>
+                </>
+              )}
+              {coveredUniverse.n_failing_held > 0 && (
+                <>
+                  <div style={{ color: "var(--muted)" }}>Failing held:</div>
+                  <div style={{ color: "var(--tone-bad)" }}>
+                    <strong>{coveredUniverse.n_failing_held}</strong>
+                    <span style={{ color: "var(--muted)", marginLeft: 8 }}>
+                      symbols with ≥5 consecutive refresh failures
+                    </span>
+                  </div>
+                </>
+              )}
+              {coveredUniverse.run_ts && (
+                <>
+                  <div style={{ color: "var(--muted)" }}>Scorer run:</div>
+                  <div style={{ color: "var(--muted)" }}>{coveredUniverse.run_ts}</div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Expanded stale-cron detail */}
         {staleExpanded && staleJobs?.jobs?.length > 0 && (
           <div

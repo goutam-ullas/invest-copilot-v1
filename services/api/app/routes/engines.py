@@ -2443,6 +2443,109 @@ def ops_stale_jobs(region: str = "us"):
     }
 
 
+@router.get("/ops/covered-universe", dependencies=[Depends(require_api_key)])
+def ops_covered_universe(region: str = "us"):
+    """Phase 7.16d — canonical covered universe surface.
+
+    Returns the full get_covered_universe() dict so the founder dashboard
+    can show held / opportunities / recently_researched counts + the
+    overlap stats. Includes `held_fresh_pct` for a top-level refresh
+    health score on the held cohort specifically.
+
+    Response shape matches `covered_universe.get_covered_universe()` with
+    an added `held_fresh_pct` field computed across critical sources
+    (price, consensus, ratings, technical).
+    """
+    try:
+        from ..engines.covered_universe import get_covered_universe
+        from datetime import datetime, timezone, timedelta
+        cov = get_covered_universe(region=region)
+    except Exception as e:
+        import logging as _logging
+        _logging.getLogger(__name__).debug(
+            "ops_covered_universe: get_covered_universe failed: %s", e,
+        )
+        return {
+            "ok": False, "skipped": True,
+            "reason": f"get_covered_universe_failed: {e}",
+            "held": [], "opportunities": [], "recently_researched": [], "all": [],
+        }
+
+    # ── held_fresh_pct: of (held × critical_sources), what fraction are
+    #    still within their max_age threshold? Gives a single-number health.
+    critical_sources = ["price", "consensus", "ratings", "technical"]
+    held_fresh_pct: float | None = None
+    n_failing_held: int = 0
+
+    if cov["held"]:
+        try:
+            from ..engines.symbol_priority import FRESHNESS_HOURS
+            eng = get_engine()
+            now = datetime.now(timezone.utc)
+            total_checks = 0
+            fresh_checks = 0
+            failing_symbols: set = set()
+            with eng.connect() as conn:
+                # Single query for all (symbol, source) combos we care about.
+                held_set_sql = ", ".join(f":s{i}" for i in range(len(cov["held"])))
+                src_set_sql = ", ".join(f":src{i}" for i in range(len(critical_sources)))
+                params: dict = {"region": region}
+                for i, s in enumerate(cov["held"]):
+                    params[f"s{i}"] = s
+                for i, s in enumerate(critical_sources):
+                    params[f"src{i}"] = s
+                rows = conn.execute(text(f"""
+                    SELECT symbol, source, last_refreshed,
+                           COALESCE(consecutive_failures, 0) AS cf
+                    FROM data_freshness
+                    WHERE symbol IN ({held_set_sql})
+                      AND source IN ({src_set_sql})
+                      AND region = :region
+                """), params).fetchall()
+
+                # Build a (symbol, source) → (last_refreshed, consecutive_failures) map
+                by_key: dict = {}
+                for r in rows:
+                    by_key[(str(r[0]).upper(), str(r[1]))] = (r[2], int(r[3] or 0))
+
+                for sym in cov["held"]:
+                    for src in critical_sources:
+                        max_h = FRESHNESS_HOURS.get(src, 24)
+                        cutoff = now - timedelta(hours=max_h)
+                        total_checks += 1
+                        last, cf = by_key.get((sym.upper(), src), (None, 0))
+                        if cf >= 5:
+                            failing_symbols.add(sym)
+                        if last is not None:
+                            if isinstance(last, str):
+                                try:
+                                    last = datetime.fromisoformat(last.replace("Z", "+00:00"))
+                                except Exception:
+                                    last = None
+                            if last is not None and (last.tzinfo is None or True):
+                                if last.tzinfo is None:
+                                    last = last.replace(tzinfo=timezone.utc)
+                                if last >= cutoff:
+                                    fresh_checks += 1
+
+            if total_checks > 0:
+                held_fresh_pct = round(100 * fresh_checks / total_checks, 1)
+            n_failing_held = len(failing_symbols)
+        except Exception as e:
+            import logging as _logging
+            _logging.getLogger(__name__).debug(
+                "ops_covered_universe: held_fresh_pct calc failed: %s", e,
+            )
+
+    return {
+        "ok": True,
+        **cov,
+        "held_fresh_pct": held_fresh_pct,
+        "n_failing_held": n_failing_held,
+        "critical_sources": critical_sources,
+    }
+
+
 @router.get("/screener/status")
 async def get_screener_status(region: str | None = None):
     engine = get_engine()
