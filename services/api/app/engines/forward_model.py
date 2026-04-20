@@ -237,6 +237,15 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     # Recency-weighted margin: weight recent years 2x to handle profitability
     # inflections (e.g. UBER went from -20% to +15% margin in 3 years).
     # Simple average penalises companies that recently turned profitable.
+    #
+    # Phase 7.8c — when `ebitda_margins` is empty (usually because
+    # `OperatingIncomeLoss` is untagged for this filer, e.g. PFE + JNJ
+    # which use pharma-specific OI tags), return None rather than the
+    # prior hardcoded 0.15 default. Returning None lets the calibrator
+    # cleanly fall through to the next source (SEC XBRL facts lookup,
+    # then Finnhub). The old 0.15 default silently anchored every
+    # under-ingested name to a fake 15% EBITDA margin which is the
+    # wrong answer for most mature companies.
     if len(ebitda_margins) >= 3:
         # ebitda_margins is oldest-first (matches rev_series)
         weights = [1.0] * len(ebitda_margins)
@@ -247,10 +256,10 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     elif ebitda_margins:
         ebitda_margin_avg = sum(ebitda_margins) / len(ebitda_margins)
     else:
-        ebitda_margin_avg = 0.15
+        ebitda_margin_avg = None
     ebitda_margin_trend = (ebitda_margins[-1] - ebitda_margins[0]) if len(ebitda_margins) >= 2 else 0.0
-    # Track latest margin separately for scenario starting point
-    ebitda_margin_latest = ebitda_margins[-1] if ebitda_margins else ebitda_margin_avg
+    # Track latest margin separately for scenario starting point; None when no data.
+    ebitda_margin_latest = ebitda_margins[-1] if ebitda_margins else None
 
     # Capex intensity
     capex_series = _fetch_concept(sym, conn, _CONCEPT_MAP["capex"])

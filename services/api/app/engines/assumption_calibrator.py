@@ -407,11 +407,23 @@ def _gather_inputs(symbol: str, region: str, conn) -> dict:
         hist = _extract_historical(symbol.upper(), conn) or {}
         out["latest_revenue"] = _safe_float(hist.get("latest_revenue"))
         out["margin_trend"] = _safe_float(hist.get("ebitda_margin_trend"))
-        # Prefer historical's EBITDA margin if enrichment didn't have one.
-        if out["ebitda_margin"] is None:
-            out["ebitda_margin"] = _safe_float(
-                hist.get("ebitda_margin_latest") or hist.get("ebitda_margin_avg")
-            )
+        # Phase 7.8c — PREFER historical over enrichment when historical has
+        # data. Historical comes from authoritative XBRL filings (company
+        # operating income + D&A from 10-K); enrichment often carries a
+        # stale Finnhub `operatingMarginTTM` mislabelled as ebitda_margin,
+        # systematically understating by D&A (~3-10pp). Multiple Opus
+        # smoke caveats called this out (PFE 15.4%, WMT 4.2%, TSLA 4.6%
+        # were all Finnhub-op-margin leaking through enrichment). After
+        # Phase 7.8c, historical returns None (not 0.15) when data is
+        # missing, so `or` fallback to enrichment is clean.
+        hist_margin = _safe_float(
+            hist.get("ebitda_margin_latest") or hist.get("ebitda_margin_avg")
+        )
+        if hist_margin is not None:
+            out["ebitda_margin"] = hist_margin
+            out["_margin_source"] = "xbrl_historical"
+        # If historical had nothing (e.g. PFE/JNJ with untagged OI), keep
+        # whatever enrichment provided from step 1.
         # Prefer historical rev CAGR if enrichment didn't have one.
         if out["rev_cagr_3y"] is None:
             out["rev_cagr_3y"] = _safe_float(hist.get("rev_cagr_5y"))
