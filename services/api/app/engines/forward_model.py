@@ -185,19 +185,36 @@ _CONCEPT_MAP = {
 }
 
 
-def _fetch_concept(symbol: str, conn, concepts: list[str], fp: str = "FY", limit: int = 6) -> list[tuple[str, float]]:
-    """Fetch (period_end, value) pairs for the first matching concept, annual FY only."""
+def _fetch_concept(
+    symbol: str,
+    conn,
+    concepts: list[str],
+    fp: str = "FY",
+    limit: int = 6,
+    anchor_date: str | None = None,
+) -> list[tuple[str, float]]:
+    """Fetch (period_end, value) pairs for the first matching concept, annual FY only.
+
+    Phase 7.14b — when `anchor_date` is provided, restrict to filings where
+    `filed <= anchor_date` for point-in-time backtest queries. `filed IS NULL`
+    rows are excluded from PIT results (can't prove they were visible).
+    """
     sym = symbol.upper()
+    anchor_clause = " AND filed IS NOT NULL AND filed <= :anchor" if anchor_date else ""
     for concept in concepts:
         try:
-            rows = _safe_execute(conn, """
+            params: dict = {"sym": sym, "concept": concept, "fp": fp, "lim": limit}
+            if anchor_date:
+                params["anchor"] = anchor_date
+            rows = _safe_execute(conn, f"""
                 SELECT period_end, value FROM company_facts
                 WHERE symbol = :sym AND concept = :concept AND fp = :fp
                   AND unit IN ('USD', 'shares', 'pure')
                   AND value IS NOT NULL
+                  {anchor_clause}
                 ORDER BY period_end DESC
                 LIMIT :lim
-            """, {"sym": sym, "concept": concept, "fp": fp, "lim": limit}).fetchall()
+            """, params).fetchall()
             if rows:
                 return [(str(r[0]), float(r[1])) for r in rows]
         except Exception as e:
@@ -205,23 +222,36 @@ def _fetch_concept(symbol: str, conn, concepts: list[str], fp: str = "FY", limit
     return []
 
 
-def _which_concept_matched(symbol: str, conn, concepts: list[str], fp: str = "FY") -> str | None:
+def _which_concept_matched(
+    symbol: str,
+    conn,
+    concepts: list[str],
+    fp: str = "FY",
+    anchor_date: str | None = None,
+) -> str | None:
     """Phase 7.9a — return the first concept in the priority list that has
     FY rows for the symbol, or None if nothing matches. Used by
     `_extract_historical` to detect when the OI fallback resolved to an
     EBT concept (Tier 2) vs. the primary `OperatingIncomeLoss` tag, so the
     interest-expense add-back logic knows whether to fire.
+
+    Phase 7.14b — honours anchor_date for point-in-time backtest queries.
     """
     sym = symbol.upper()
+    anchor_clause = " AND filed IS NOT NULL AND filed <= :anchor" if anchor_date else ""
     for concept in concepts:
         try:
-            row = _safe_execute(conn, """
+            params: dict = {"sym": sym, "concept": concept, "fp": fp}
+            if anchor_date:
+                params["anchor"] = anchor_date
+            row = _safe_execute(conn, f"""
                 SELECT 1 FROM company_facts
                 WHERE symbol = :sym AND concept = :concept AND fp = :fp
                   AND unit IN ('USD', 'shares', 'pure')
                   AND value IS NOT NULL
+                  {anchor_clause}
                 LIMIT 1
-            """, {"sym": sym, "concept": concept, "fp": fp}).fetchone()
+            """, params).fetchone()
             if row:
                 return concept
         except Exception:
@@ -263,14 +293,17 @@ def _cagr(start: float, end: float, years: int) -> float | None:
     return (end / start) ** (1.0 / years) - 1.0
 
 
-def _extract_historical(symbol: str, conn) -> dict | None:
+def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> dict | None:
     """
     Extract up to 5 most recent annual FY data points from company_facts.
     Returns None if fewer than 3 years of revenue data.
+
+    Phase 7.14b — when `anchor_date` is provided, restricts to filings
+    where `filed <= anchor_date` for point-in-time backtest queries.
     """
     sym = symbol.upper()
 
-    rev_series = _fetch_concept(sym, conn, _CONCEPT_MAP["revenue"])
+    rev_series = _fetch_concept(sym, conn, _CONCEPT_MAP["revenue"], anchor_date=anchor_date)
     if len(rev_series) < 3:
         return None
 
@@ -288,8 +321,8 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     ) if len(rev_growth_rates) >= 2 else 0.05
 
     # Operating income + D&A → EBITDA
-    oi_series = _fetch_concept(sym, conn, _CONCEPT_MAP["operating_income"])
-    da_series = _fetch_concept(sym, conn, _CONCEPT_MAP["d_and_a"])
+    oi_series = _fetch_concept(sym, conn, _CONCEPT_MAP["operating_income"], anchor_date=anchor_date)
+    da_series = _fetch_concept(sym, conn, _CONCEPT_MAP["d_and_a"], anchor_date=anchor_date)
     oi_values = {pe: v for pe, v in oi_series}
     da_values = {pe: v for pe, v in da_series}
 
@@ -299,14 +332,14 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     # to recover EBIT from EBT. Financials (banks / insurance) treat
     # interest expense as operating cost of funds, so we leave their EBT
     # unchanged.
-    resolved_oi = _which_concept_matched(sym, conn, _CONCEPT_MAP["operating_income"])
+    resolved_oi = _which_concept_matched(sym, conn, _CONCEPT_MAP["operating_income"], anchor_date=anchor_date)
     _oi_is_ebt = resolved_oi in _OI_EBT_FALLBACK_CONCEPTS
     _interest_expense_values: dict[str, float] = {}
     _ebt_add_back_fired = False
     if _oi_is_ebt:
         sector = _lookup_sector(sym, conn)
         if sector != "Financial Services":
-            ie_series = _fetch_concept(sym, conn, ["InterestExpense"])
+            ie_series = _fetch_concept(sym, conn, ["InterestExpense"], anchor_date=anchor_date)
             _interest_expense_values = {pe: v for pe, v in ie_series}
             _ebt_add_back_fired = bool(_interest_expense_values)
 
@@ -351,7 +384,7 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     ebitda_margin_latest = ebitda_margins[-1] if ebitda_margins else None
 
     # Capex intensity
-    capex_series = _fetch_concept(sym, conn, _CONCEPT_MAP["capex"])
+    capex_series = _fetch_concept(sym, conn, _CONCEPT_MAP["capex"], anchor_date=anchor_date)
     capex_values = {pe: abs(v) for pe, v in capex_series}  # capex is often negative in XBRL
     capex_pcts: list[float] = []
     for pe, rev in rev_series:
@@ -361,7 +394,7 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     capex_pct_rev_avg = sum(capex_pcts) / len(capex_pcts) if capex_pcts else 0.04
 
     # Shares outstanding (most recent) — cross-validated against market data
-    shares_series = _fetch_concept(sym, conn, _CONCEPT_MAP["shares_outstanding"])
+    shares_series = _fetch_concept(sym, conn, _CONCEPT_MAP["shares_outstanding"], anchor_date=anchor_date)
     shares_outstanding = shares_series[0][1] if shares_series else None
 
     # P0: Cross-validate XBRL shares against implied shares (market_cap / price)
@@ -391,17 +424,17 @@ def _extract_historical(symbol: str, conn) -> dict | None:
         shares_outstanding /= 1000
 
     # Net debt: total_debt - cash (for EV → equity bridge)
-    debt_series = _fetch_concept(sym, conn, _CONCEPT_MAP["total_debt"])
+    debt_series = _fetch_concept(sym, conn, _CONCEPT_MAP["total_debt"], anchor_date=anchor_date)
     total_debt = debt_series[0][1] if debt_series else 0
-    cash_series = _fetch_concept(sym, conn, _CONCEPT_MAP["cash_and_equivalents"])
+    cash_series = _fetch_concept(sym, conn, _CONCEPT_MAP["cash_and_equivalents"], anchor_date=anchor_date)
     cash = cash_series[0][1] if cash_series else 0
 
     # Latest revenue
     latest_revenue = rev_values[-1]
 
     # --- Effective tax rate from actual filings ---
-    tax_series = _fetch_concept(sym, conn, _CONCEPT_MAP["income_tax_expense"])
-    ebt_series = _fetch_concept(sym, conn, _CONCEPT_MAP["income_before_tax"])
+    tax_series = _fetch_concept(sym, conn, _CONCEPT_MAP["income_tax_expense"], anchor_date=anchor_date)
+    ebt_series = _fetch_concept(sym, conn, _CONCEPT_MAP["income_before_tax"], anchor_date=anchor_date)
     effective_tax_rate = _DEFAULT_TAX_RATE  # fallback
     if tax_series and ebt_series:
         tax_val = tax_series[0][1]
@@ -412,8 +445,8 @@ def _extract_historical(symbol: str, conn) -> dict | None:
                 effective_tax_rate = computed_rate
 
     # --- Actual NWC delta from balance sheet ---
-    ca_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_assets"])
-    cl_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_liabilities"])
+    ca_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_assets"], anchor_date=anchor_date)
+    cl_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_liabilities"], anchor_date=anchor_date)
     nwc_delta_pct = 0.02  # default conservative
     if len(ca_series) >= 2 and len(cl_series) >= 2 and latest_revenue > 0:
         nwc_now = ca_series[0][1] - cl_series[0][1]
@@ -422,7 +455,7 @@ def _extract_historical(symbol: str, conn) -> dict | None:
         nwc_delta_pct = _clamp(delta_nwc / latest_revenue, -0.05, 0.10)
 
     # --- Share dilution trend (annual growth in diluted shares) ---
-    diluted_series = _fetch_concept(sym, conn, _CONCEPT_MAP["diluted_shares"])
+    diluted_series = _fetch_concept(sym, conn, _CONCEPT_MAP["diluted_shares"], anchor_date=anchor_date)
     share_growth_annual = 0.0  # default: no dilution
     if len(diluted_series) >= 2:
         latest_shares = diluted_series[0][1]
