@@ -71,29 +71,32 @@ export function ScenarioAnalysisPanel({ scenarioDetail }: ScenarioAnalysisPanelP
       {modeling_frame && <FrameHeader frame={modeling_frame} />}
 
       {(per_scenario_assumptions || per_scenario_method_prices || per_scenario_blended_prices) && (
-        <div className="scen-grid"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-            gap: 12,
-          }}
-        >
-          {SCEN_KEYS.map((scen) => {
-            const bundle = per_scenario_assumptions?.[scen];
-            const methods = per_scenario_method_prices?.[scen];
-            const blended = per_scenario_blended_prices?.[scen];
-            return (
-              <ScenarioCard
-                key={scen}
-                scen={scen}
-                bundle={bundle}
-                methods={methods}
-                blendedPrice={blended ?? null}
-                methodWeights={modeling_frame?.valuation_method_weights}
-              />
-            );
-          })}
-        </div>
+        <>
+          <div className="scen-grid"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 12,
+            }}
+          >
+            {SCEN_KEYS.map((scen) => {
+              const bundle = per_scenario_assumptions?.[scen];
+              const methods = per_scenario_method_prices?.[scen];
+              const blended = per_scenario_blended_prices?.[scen];
+              return (
+                <ScenarioCard
+                  key={scen}
+                  scen={scen}
+                  bundle={bundle}
+                  methods={methods}
+                  blendedPrice={blended ?? null}
+                  methodWeights={modeling_frame?.valuation_method_weights}
+                />
+              );
+            })}
+          </div>
+          <ModeTagLegend />
+        </>
       )}
 
       {reconciliation_insights && reconciliation_insights.length > 0 && (
@@ -510,6 +513,34 @@ function AssumptionRow({
         }}
       >
         {modeTag ? `[${modeTag}]` : ""}
+      </span>
+    </div>
+  );
+}
+
+function ModeTagLegend() {
+  // Tiny legend explaining the [a] / [c] tags in the per-scenario
+  // assumption rows. Without this the tags read as typos — even a
+  // finance-literate user wouldn't know "c" meant "custom override
+  // with evidence" on first glance.
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: 16,
+        fontSize: "0.66rem",
+        color: "var(--muted)",
+        lineHeight: 1.4,
+        flexWrap: "wrap",
+      }}
+    >
+      <span>
+        <span style={{ color: "var(--muted)", fontWeight: 700, marginRight: 4 }}>[a]</span>
+        auto-approved — sector default
+      </span>
+      <span>
+        <span style={{ color: "var(--accent-text, #1A8FD4)", fontWeight: 700, marginRight: 4 }}>[c]</span>
+        custom — analyst override with evidence
       </span>
     </div>
   );
