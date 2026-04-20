@@ -104,6 +104,12 @@ export function ScenarioBars(props: ScenarioBarsProps) {
               tickFormatter={(v: number) => `$${Math.round(v)}`}
             />
             <Tooltip
+              // Phase 7.7l — Recharts paints a translucent white rect
+              // behind the hovered bar by default. On a dark theme it
+              // read as a stark grey "ghost" bar obscuring the colored
+              // scenario bar. Replace with a faint white tint that
+              // matches the rest of the app's hover idiom.
+              cursor={{ fill: "rgba(255,255,255,0.04)" }}
               contentStyle={{
                 background: "var(--card2, #1a1c20)",
                 border: "1px solid var(--border, rgba(255,255,255,0.1))",
