@@ -599,9 +599,13 @@ export default function BenchmarksPage() {
             <span style={{ color: "var(--accent)" }}>published academic research</span>
           </h1>
           <p style={{ fontSize: "clamp(0.95rem, 2vw, 1.12rem)", color: "var(--muted)", lineHeight: 1.6, maxWidth: 680, margin: "0 auto 32px" }}>
-            Analytical integrity means showing our work. Every calculation is tested against
-            peer-reviewed academic papers, regulatory standards, and mathematical identities.{" "}
-            {totalTests} tests across {BENCHMARKS.length} benchmark categories, running continuously.
+            Analytical integrity means showing our work. Dawo is validated in four layers:
+            a live <strong style={{ color: "var(--text)" }}>track record</strong> vs the S&amp;P 500,
+            <strong style={{ color: "var(--text)" }}> valuation cross-checks</strong> against sell-side consensus,
+            <strong style={{ color: "var(--text)" }}> predictive accuracy</strong> on real forward returns, and
+            <strong style={{ color: "var(--text)" }}> computational accuracy</strong> —
+            {" "}{totalTests} tests across {BENCHMARKS.length} benchmark categories against peer-reviewed
+            academic papers, regulatory standards, and mathematical identities, running continuously.
           </p>
 
           {/* Summary stats */}
@@ -997,6 +1001,14 @@ export default function BenchmarksPage() {
               {
                 title: "Cross-Metric Consistency",
                 desc: "We verify mathematical identities across engines: FCF = CFO - CapEx, PE * Earnings Yield = 1, EV = Market Cap + Debt - Cash. If engines disagree, tests catch it.",
+              },
+              {
+                title: "Analyst Scenario Rigor",
+                desc: "Every stock is analyzed by our Lead Analyst (Claude Opus 4.7) with a 7-stage tool pipeline: bull/base/bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, peer multiples, sell-side consensus, and reverse-DCF before a canonical verdict is emitted.",
+              },
+              {
+                title: "Every Verdict is Traceable",
+                desc: "Each Undervalued / Overvalued / Fair verdict persists its full reasoning chain — scenario assumptions, method prices, sensitivity tornadoes, and reverse-DCF implied-growth — so you can see exactly why the model reached its conclusion.",
               },
             ].map((m) => (
               <div key={m.title}>
