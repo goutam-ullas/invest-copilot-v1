@@ -764,6 +764,67 @@ class DurableJobQueue:
         threading.Thread(target=_target, daemon=True).start()
         return self.get(state.run_id) or state
 
+    def record_skipped(
+        self,
+        *,
+        job_name: str,
+        reason: str,
+        payload: dict[str, Any] | None = None,
+    ) -> RunState:
+        """Phase 7.17c: insert a terminal `skipped` row without running anything.
+
+        Used by scheduler jobs that hit a toggle-disabled short-circuit. The
+        dashboard pipeline tile treats `skipped` as amber — pipeline is not
+        producing data but the cron fired cleanly.
+        """
+        require_table("engine_run_state")
+        now_iso = _now_iso()
+        json_tpl, ts_tpl, _, bool_false = self._sql_fragments()
+
+        run_id = str(uuid.uuid4())
+        cols = [
+            "run_id",
+            "job_name",
+            "status",
+            "attempt_count",
+            "max_attempts",
+            "retryable",
+            "payload_json",
+            "last_error",
+            "created_at",
+            "updated_at",
+            "finished_at",
+        ]
+        vals = [
+            ":run_id",
+            ":job_name",
+            "'skipped'",
+            "0",
+            "1",
+            bool_false,
+            json_tpl.format(p="payload_json"),
+            ":last_error",
+            ts_tpl.format(p="created_at"),
+            ts_tpl.format(p="updated_at"),
+            ts_tpl.format(p="finished_at"),
+        ]
+        params: dict[str, Any] = {
+            "run_id": run_id,
+            "job_name": job_name,
+            "payload_json": json.dumps(payload or {"skipped_reason": reason}, ensure_ascii=True),
+            "last_error": str(reason)[:500],
+            "created_at": now_iso,
+            "updated_at": now_iso,
+            "finished_at": now_iso,
+        }
+        sql = f"INSERT INTO engine_run_state ({', '.join(cols)}) VALUES ({', '.join(vals)})"
+        with get_engine().begin() as conn:
+            conn.execute(text(sql), params)
+        state = self.get(run_id)
+        if not state:
+            raise RuntimeError("failed_to_record_skipped")
+        return state
+
     @staticmethod
     def _to_state(row: dict[str, Any]) -> RunState:
         def _parse_json(v: Any) -> dict[str, Any] | None:

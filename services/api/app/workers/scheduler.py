@@ -27,13 +27,37 @@ ANALYST_BATCH_SIZE = int(os.getenv("ANALYST_BATCH_SIZE", "50"))
 
 
 def job_screener():
-    return run_hybrid_screener_configurable(user_id=settings.DEFAULT_USER_ID)
+    """Phase 7.17a: submit via the durable queue so the screener run
+    appears in `engine_run_state`. Pre-7.17 this called the screener
+    directly — screener_runs + screen_results populated fine, but the
+    dashboard's pipeline tile showed "unknown · no runs recorded" because
+    nothing landed in the shared queue table.
+    """
+    state = queue.submit(
+        job_name="screener.scheduled",
+        fn=lambda: run_hybrid_screener_configurable(user_id=settings.DEFAULT_USER_ID),
+        max_attempts=2,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
 def job_doc_loader():
     if not get_doc_ingestion_enabled():
+        # Phase 7.17c: emit a terminal `skipped` row so the dashboard's pipeline
+        # tile can distinguish "cron fired, toggle off" (amber) from "no run ever
+        # recorded" (neutral). Without this the stale timeout-error row from
+        # pre-7.15b lingers forever and the pipeline looks broken when it's just
+        # intentionally paused.
         log.info("Skipping scheduled doc ingestion: toggle is disabled.")
-        return {"ok": False, "skipped": True, "reason": "doc_ingestion_disabled"}
+        try:
+            state = queue.record_skipped(
+                job_name="docloader.scheduled",
+                reason="doc_ingestion_disabled",
+            )
+            return {"ok": False, "skipped": True, "reason": "doc_ingestion_disabled", "run_id": state.run_id, "status": state.status}
+        except Exception as e:
+            log.warning("scheduler: failed to record skipped docloader row: %s", e)
+            return {"ok": False, "skipped": True, "reason": "doc_ingestion_disabled"}
     state = queue.submit(job_name="docloader.scheduled", fn=lambda: run_doc_loader_latest(), max_attempts=2)
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
@@ -845,12 +869,22 @@ def job_refresh_mkt_values():
 
 
 def job_orchestrated_refresh():
-    """Demand-driven data refresh — processes user holdings first, then watchlist, then cold."""
+    """Demand-driven data refresh — processes user holdings first, then watchlist, then cold.
+
+    Phase 7.17a: submitted via the durable queue so each 15-min cycle gets
+    an `engine_run_state` row. Dashboard's Market Data pipeline tile reads
+    from there. max_attempts=1 because a failed cycle should just wait for
+    the next cron firing (15 min away) rather than retry-amplify.
+    """
     log.info("scheduler: starting orchestrated_refresh")
     try:
         from ..engines.pipeline_orchestrator import run_orchestrated_refresh
-        result = run_orchestrated_refresh(region="us")
-        log.info("scheduler: orchestrated_refresh done: %s", result)
+        state = queue.submit(
+            job_name="orchestrated_refresh.scheduled",
+            fn=lambda: run_orchestrated_refresh(region="us"),
+            max_attempts=1,
+        )
+        log.info("scheduler: orchestrated_refresh queued run_id=%s", state.run_id)
     except Exception as e:
         log.exception("scheduler: orchestrated_refresh failed: %s", e)
 
@@ -979,12 +1013,20 @@ def job_price_history_refresh():
 
 
 def job_universe_scoring():
-    """Score the full stock universe quantitatively (no LLM)."""
+    """Score the full stock universe quantitatively (no LLM).
+
+    Phase 7.17a: submit via the durable queue so each run lands in
+    `engine_run_state` for dashboard observability parity.
+    """
     log.info("scheduler: starting universe_scoring")
     try:
         from app.engines.universe_scorer import run_universe_scoring
-        result = run_universe_scoring(region="us")
-        log.info("scheduler: universe_scoring done: %s", result)
+        state = queue.submit(
+            job_name="universe_scoring.scheduled",
+            fn=lambda: run_universe_scoring(region="us"),
+            max_attempts=2,
+        )
+        log.info("scheduler: universe_scoring queued run_id=%s status=%s", state.run_id, state.status)
     except Exception as e:
         log.exception("scheduler: universe_scoring failed: %s", e)
 

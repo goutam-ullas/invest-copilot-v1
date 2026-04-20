@@ -1233,7 +1233,7 @@ const CRITICAL_JOBS: Array<{
   { label: "Stock screener", matches: ["screener"], trigger: () => opsRunScreener() },
   { label: "Analyst research", matches: ["analyst.batched", "analyst.pipeline", "analyst_pipeline"], note: "LLM synthesis", trigger: () => opsRunAnalystPipeline({ topN: 500, ideasLimit: 10 }) },
   { label: "Consensus / ratings", matches: ["phase1.sources", "phase1_sources", "consensus"], trigger: () => opsRunPhase1Sources() },
-  { label: "Market data", matches: ["market_data", "marketdata", "price_history", "price.history"], trigger: () => opsRunMarketDataSync() },
+  { label: "Market data", matches: ["orchestrated_refresh", "market_data", "marketdata", "price_history", "price.history"], trigger: () => opsRunMarketDataSync() },
   { label: "SEC filings", matches: ["docloader", "doc_loader"], trigger: () => opsRunDocLoader() },
 ];
 
@@ -1264,6 +1264,11 @@ function PipelinesList({
             : status === "failed" || status === "error"
             ? "bad"
             : status === "running"
+            ? "warn"
+            // Phase 7.17c: `skipped` = cron fired but was toggle-disabled. Amber,
+            // not green (pipeline isn't actually producing data) and not red
+            // (it's deliberate, not a failure).
+            : status === "skipped"
             ? "warn"
             : "neutral";
         const last = match?.run_ts ?? match?.ended_at ?? match?.created_at;

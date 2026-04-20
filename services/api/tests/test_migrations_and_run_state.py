@@ -101,3 +101,37 @@ def test_timeout_guard_uses_run_duration_not_heartbeat(tmp_path, monkeypatch):
     assert latest.status == "error"
     assert latest.last_error is not None
     assert "timeout_guard_exceeded_1m" in latest.last_error
+
+
+def test_record_skipped_writes_terminal_row(tmp_path, monkeypatch):
+    """Phase 7.17c: record_skipped inserts a terminal engine_run_state row."""
+    eng = _sqlite_engine(tmp_path)
+    monkeypatch.setattr(runner, "get_engine", lambda: eng)
+    runner.run_migrations(engine=eng)
+    monkeypatch.setattr(durable_jobs, "get_engine", lambda: eng)
+
+    q = durable_jobs.DurableJobQueue()
+    state = q.record_skipped(
+        job_name="docloader.scheduled",
+        reason="doc_ingestion_disabled",
+    )
+
+    assert state is not None
+    assert state.status == "skipped"
+    assert state.job_name == "docloader.scheduled"
+    assert state.last_error == "doc_ingestion_disabled"
+
+    # Terminal — finished_at must be populated so the dashboard picks a
+    # real timestamp rather than "never".
+    with eng.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT status, finished_at, last_error FROM engine_run_state "
+                "WHERE run_id=:run_id"
+            ),
+            {"run_id": state.run_id},
+        ).mappings().first()
+    assert row is not None
+    assert row["status"] == "skipped"
+    assert row["finished_at"] is not None
+    assert row["last_error"] == "doc_ingestion_disabled"
