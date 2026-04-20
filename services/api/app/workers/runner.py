@@ -54,6 +54,10 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
     from ..engines.eval_outcomes_pit import run_outcomes_pit_materialization
     from ..engines.phase1_sources import run_phase1_sources_refresh
     from ..engines.production_validation import run_production_validation
+    # Phase 7.17a: handlers for scheduler jobs migrated to durable queue.
+    from ..engines.screener import run_hybrid_screener_configurable
+    from ..engines.universe_scorer import run_universe_scoring
+    from ..engines.pipeline_orchestrator import run_orchestrated_refresh
 
     def _docloader(payload: dict[str, Any]) -> Any:
         return run_doc_loader_latest(
@@ -467,6 +471,20 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             run_scope=str(payload.get("run_scope") or "ops"),
         )
 
+    def _screener_scheduled(payload: dict[str, Any]) -> Any:
+        # Phase 7.17a: daily hybrid-screener run via the durable queue.
+        return run_hybrid_screener_configurable(
+            user_id=str(payload.get("user_id") or settings.DEFAULT_USER_ID)
+        )
+
+    def _universe_scoring_scheduled(payload: dict[str, Any]) -> Any:
+        # Phase 7.17a: daily deterministic universe scorer via the durable queue.
+        return run_universe_scoring(region=str(payload.get("region") or "us"))
+
+    def _orchestrated_refresh_scheduled(payload: dict[str, Any]) -> Any:
+        # Phase 7.17a: 15-min covered-universe refresh via the durable queue.
+        return run_orchestrated_refresh(region=str(payload.get("region") or "us"))
+
     def _symbol_price_backfill(payload: dict[str, Any]) -> Any:
         user_ids = payload.get("user_ids")
         symbols = payload.get("symbols")
@@ -517,6 +535,10 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "phase1.sources.refresh": _phase1_sources,
         "validation.production.run": _production_validation,
         "market_data.symbols_backfill": _symbol_price_backfill,
+        # Phase 7.17a
+        "screener.scheduled": _screener_scheduled,
+        "universe_scoring.scheduled": _universe_scoring_scheduled,
+        "orchestrated_refresh.scheduled": _orchestrated_refresh_scheduled,
     }
 
 

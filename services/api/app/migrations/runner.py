@@ -569,6 +569,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260421_0112",
         module="app.migrations.versions.v20260421_0113_data_freshness_failure_tracking",
     ),
+    Migration(
+        revision="20260421_0114",
+        down_revision="20260421_0113",
+        module="app.migrations.versions.v20260421_0114_cron_expected_cadence_phase7_17",
+    ),
 ]
 
 
