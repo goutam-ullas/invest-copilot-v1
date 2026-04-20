@@ -80,6 +80,15 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
         downsidePct={downsidePct}
         riskRewardRatio={ck?.risk_reward_ratio}
         timeToCatalystDays={ck?.time_to_catalyst_days}
+        scenarioCatalysts={
+          data?.scenario_detail?.per_scenario_assumptions
+            ? {
+                bull: data.scenario_detail.per_scenario_assumptions.bull?.catalyst ?? null,
+                base: data.scenario_detail.per_scenario_assumptions.base?.catalyst ?? null,
+                bear: data.scenario_detail.per_scenario_assumptions.bear?.catalyst ?? null,
+              }
+            : null
+        }
       />
 
       {/* Phase 7.7b \u2014 also thread the dollar targets alongside the
@@ -94,6 +103,7 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
         dawoTargetPrice={targetBase}
         consensusTargetPrice={typeof ck?.sell_side_pt === "number" ? ck.sell_side_pt : null}
         streetTargetPrice={typeof ck?.sell_side_pt_high === "number" ? ck.sell_side_pt_high : null}
+        dawoTriadSource={ck?.triad_source ?? null}
       />
 
       <BullBearEvidence

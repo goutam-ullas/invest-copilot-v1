@@ -26,6 +26,13 @@ export type ThreeViewsPanelProps = {
   dawoTargetPrice?: number | null;
   consensusTargetPrice?: number | null;
   streetTargetPrice?: number | null;
+  /**
+   * Phase 7.7d — triad source for the Dawo target. When
+   * "blended_multi_method" / "segment_weighted" / etc. we append a
+   * short method tag under the "Dawo" ring label so users understand
+   * what the $ anchor represents (multi-method blend vs single DCF).
+   */
+  dawoTriadSource?: string | null;
 };
 
 export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
@@ -37,7 +44,19 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
     dawoTargetPrice,
     consensusTargetPrice,
     streetTargetPrice,
+    dawoTriadSource,
   } = props;
+
+  const dawoMethodTag =
+    dawoTriadSource === "blended_multi_method"
+      ? "multi-method"
+      : dawoTriadSource === "segment_weighted"
+      ? "segment SOTP"
+      : dawoTriadSource === "aggregate_dcf"
+      ? "DCF"
+      : dawoTriadSource === "forward_pe_only"
+      ? "forward P/E"
+      : null;
 
   const viewColor =
     String(view || "").toUpperCase() === "POSITIVE"
@@ -46,22 +65,34 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
       ? "var(--tone-bad, #f87171)"
       : "var(--tone-warn, #fbbf24)";
 
-  // Disagreement badges
+  // Disagreement badges. "Aligned" when all defined upsides cluster within
+  // 5 pp; "Contrarian" when Dawo diverges ≥15 pp from the stronger of
+  // consensus / street. Tooltip on each explains the threshold so the
+  // badge doesn't read as an opaque label.
   const defined = [dawoUpsidePct, consensusUpsidePct, streetUpsidePct].filter(
     (v): v is number => typeof v === "number",
   );
-  let badge: { label: string; color: string } | null = null;
+  let badge: { label: string; color: string; tooltip: string } | null = null;
   if (defined.length >= 2) {
     const max = Math.max(...defined);
     const min = Math.min(...defined);
     if (max - min <= 5) {
-      badge = { label: "Aligned", color: "var(--muted)" };
+      badge = {
+        label: "Aligned",
+        color: "var(--muted)",
+        tooltip: "Dawo, consensus, and Wall St high cluster within 5 percentage points of upside — market agrees on direction and magnitude.",
+      };
     } else if (typeof dawoUpsidePct === "number") {
       const otherMax = Math.max(
         ...[consensusUpsidePct, streetUpsidePct].filter((v): v is number => typeof v === "number"),
       );
       if (Math.abs(dawoUpsidePct - otherMax) >= 15) {
-        badge = { label: "Contrarian", color: viewColor };
+        const direction = dawoUpsidePct > otherMax ? "more bullish" : "more cautious";
+        badge = {
+          label: "Contrarian",
+          color: viewColor,
+          tooltip: `Dawo is ${direction} than the Street by ≥15 percentage points. See the variant perception callout above for what consensus is missing.`,
+        };
       }
     }
   }
@@ -96,6 +127,7 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
         </div>
         {badge && (
           <span
+            title={badge.tooltip}
             style={{
               fontSize: "0.58rem",
               fontWeight: 700,
@@ -105,6 +137,7 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
               color: badge.color,
               textTransform: "uppercase",
               letterSpacing: "0.06em",
+              cursor: "help",
             }}
           >
             {badge.label}
@@ -112,7 +145,14 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
         )}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-        <Gauge label="Dawo" value={dawoUpsidePct} priceTarget={dawoTargetPrice} color={viewColor} primary />
+        <Gauge
+          label="Dawo"
+          sublabel={dawoMethodTag}
+          value={dawoUpsidePct}
+          priceTarget={dawoTargetPrice}
+          color={viewColor}
+          primary
+        />
         <Gauge label="Consensus" value={consensusUpsidePct} priceTarget={consensusTargetPrice} color="var(--muted)" />
         <Gauge label="Wall St hi" value={streetUpsidePct} priceTarget={streetTargetPrice} color="var(--muted)" dashed />
       </div>
@@ -122,6 +162,7 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
 
 function Gauge({
   label,
+  sublabel,
   value,
   priceTarget,
   color,
@@ -129,6 +170,8 @@ function Gauge({
   dashed,
 }: {
   label: string;
+  /** Optional method tag rendered under the label (e.g. "multi-method"). */
+  sublabel?: string | null;
   value: number | null | undefined;
   /** Phase 7.7b — $ target shown beneath the ring. */
   priceTarget?: number | null;
@@ -221,9 +264,26 @@ function Gauge({
           textTransform: "uppercase",
           letterSpacing: "0.06em",
           fontWeight: 600,
+          textAlign: "center",
+          lineHeight: 1.3,
         }}
       >
         {label}
+        {sublabel && (
+          <div
+            style={{
+              fontSize: "0.56rem",
+              fontWeight: 500,
+              color: "var(--muted)",
+              opacity: 0.75,
+              letterSpacing: "0.02em",
+              textTransform: "none",
+              marginTop: 1,
+            }}
+          >
+            {sublabel}
+          </div>
+        )}
       </div>
     </div>
   );

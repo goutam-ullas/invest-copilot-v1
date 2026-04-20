@@ -16,11 +16,36 @@ export type VariantPerceptionBannerProps = {
   downsidePct?: number | null;
   riskRewardRatio?: number | null;
   timeToCatalystDays?: number | null;
+  /**
+   * Phase 7.7d — named catalysts per scenario from
+   * `per_scenario_assumptions.{bear,base,bull}.catalyst`. Rendered as
+   * compact color-coded chips below the prose so the reader can trace
+   * the phrases referenced in `variant_perception` back to a concrete
+   * scenario event. Optional; pre-Phase-7.5 rows pass null/empty.
+   */
+  scenarioCatalysts?: {
+    bear?: string | null;
+    base?: string | null;
+    bull?: string | null;
+  } | null;
 };
 
 export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
-  const { variantPerception, upsidePct, downsidePct, riskRewardRatio, timeToCatalystDays } = props;
+  const {
+    variantPerception,
+    upsidePct,
+    downsidePct,
+    riskRewardRatio,
+    timeToCatalystDays,
+    scenarioCatalysts,
+  } = props;
   if (!variantPerception) return null;
+
+  const catalystEntries = (["bull", "base", "bear"] as const)
+    .map((k) => ({ scen: k, text: scenarioCatalysts?.[k] ?? null }))
+    .filter((e): e is { scen: "bull" | "base" | "bear"; text: string } => {
+      return typeof e.text === "string" && e.text.trim().length > 0;
+    });
 
   const chips: { label: string; value: string; tone?: "good" | "bad" | "warn" }[] = [];
   if (typeof upsidePct === "number") {
@@ -75,7 +100,7 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
         >
           💡
         </span>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div
             style={{
               fontSize: "0.58rem",
@@ -97,6 +122,20 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
           >
             {variantPerception}
           </div>
+          {catalystEntries.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 6,
+                marginTop: 10,
+              }}
+            >
+              {catalystEntries.map((e) => (
+                <ScenarioCatalystChip key={e.scen} scen={e.scen} text={e.text} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
       {chips.length > 0 && (
@@ -114,6 +153,62 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
         </div>
       )}
     </div>
+  );
+}
+
+function ScenarioCatalystChip({
+  scen,
+  text,
+}: {
+  scen: "bull" | "base" | "bear";
+  text: string;
+}) {
+  const color =
+    scen === "bull"
+      ? "var(--tone-good, #4ade80)"
+      : scen === "bear"
+      ? "var(--tone-bad, #f87171)"
+      : "var(--tone-warn, #fbbf24)";
+  return (
+    <span
+      title={text}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        maxWidth: "100%",
+        fontSize: "0.7rem",
+        padding: "3px 9px 3px 7px",
+        borderRadius: 999,
+        border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`,
+        background: `color-mix(in srgb, ${color} 8%, transparent)`,
+        color: "var(--text)",
+        lineHeight: 1.3,
+      }}
+    >
+      <span
+        style={{
+          fontSize: "0.58rem",
+          fontWeight: 700,
+          color,
+          textTransform: "uppercase",
+          letterSpacing: "0.06em",
+        }}
+      >
+        {scen}
+      </span>
+      <span
+        style={{
+          color: "var(--muted)",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          maxWidth: 260,
+        }}
+      >
+        {text}
+      </span>
+    </span>
   );
 }
 
