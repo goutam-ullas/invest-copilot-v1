@@ -42,12 +42,20 @@ def job_screener():
 
 
 def job_doc_loader():
-    if not get_doc_ingestion_enabled():
-        # Phase 7.17c: emit a terminal `skipped` row so the dashboard's pipeline
-        # tile can distinguish "cron fired, toggle off" (amber) from "no run ever
-        # recorded" (neutral). Without this the stale timeout-error row from
-        # pre-7.15b lingers forever and the pipeline looks broken when it's just
-        # intentionally paused.
+    # Phase 7.17c: emit a terminal `skipped` row so the dashboard's pipeline
+    # tile can distinguish "cron fired, toggle off" (amber) from "no run ever
+    # recorded" (neutral). Only write the skipped row when we can confirm the
+    # toggle is explicitly False — a transient DB read returning the default
+    # during deploy shouldn't pollute engine_run_state with bogus skipped rows.
+    try:
+        enabled = get_doc_ingestion_enabled()
+    except Exception as e:
+        # Migration race or transient DB error — treat as enabled and let the
+        # queue.submit path surface the real error when it runs.
+        log.warning("scheduler: get_doc_ingestion_enabled failed; treating as enabled: %s", e)
+        enabled = True
+
+    if not enabled:
         log.info("Skipping scheduled doc ingestion: toggle is disabled.")
         try:
             state = queue.record_skipped(
