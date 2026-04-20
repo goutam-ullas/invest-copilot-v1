@@ -9,7 +9,8 @@
 
 import React from "react";
 import type { ReverseDcf } from "@/lib/symbolTypes";
-import { SectionHeader, EmptyState } from "./ScenarioBars";
+import { SectionHeader } from "./ScenarioBars";
+import { DataGapBand } from "./DataGapBand";
 
 export type ReverseDcfCardProps = {
   reverseDcf?: ReverseDcf | null;
@@ -20,8 +21,12 @@ export function ReverseDcfCard({ reverseDcf, modelGrowthPct }: ReverseDcfCardPro
   if (!reverseDcf) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <SectionHeader title="Reverse DCF" />
-        <EmptyState label="Reverse DCF not available for this symbol." />
+        <SectionHeader title="Reverse DCF" hint="Market-implied 5y growth rate" />
+        <DataGapBand
+          title="Reverse DCF"
+          explains="Backs out the revenue growth rate the market is currently pricing into this stock, then compares it to Street consensus. A large gap signals optimism or skepticism baked into the quote."
+          gap="Requires the symbol's WACC + NTM EPS + consensus growth. Pipeline should produce one on every Lead Analyst run — absence typically means the reverse_dcf tool returned null."
+        />
       </div>
     );
   }

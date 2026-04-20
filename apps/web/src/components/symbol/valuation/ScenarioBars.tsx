@@ -17,6 +17,7 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from "recharts";
+import { DataGapBand } from "./DataGapBand";
 
 export type ScenarioBarsProps = {
   bullPrice?: number | null;
@@ -64,7 +65,19 @@ export function ScenarioBars(props: ScenarioBarsProps) {
   }>;
 
   if (rows.length === 0) {
-    return <EmptyState label="No scenarios available" />;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <SectionHeader
+          title="Probability-weighted outcomes"
+          hint="Bull/base/bear prices weighted by scenario odds"
+        />
+        <DataGapBand
+          title="Probability-weighted outcomes"
+          explains="Bar heights show bull/base/bear price targets scaled by the scenario probability Dawo assigned to each. The red dashed line marks the probability-weighted expected price — a single anchor for the entire scenario distribution."
+          gap="Requires at least one bull/base/bear scenario with a price. Scenario analysis above carries the detail when this block is empty."
+        />
+      </div>
+    );
   }
 
   return (

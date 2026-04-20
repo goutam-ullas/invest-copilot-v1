@@ -27,9 +27,21 @@ export function ValuationTab({ data }: ValuationTabProps) {
   const price: number | null =
     research?.price_snapshot?.price ?? data?.price_snapshot?.price ?? null;
 
-  const bullPrice = scenarios?.bull?.price ?? null;
-  const basePrice = scenarios?.base?.price ?? null;
-  const bearPrice = scenarios?.bear?.price ?? ck?.stress_summary?.min_price ?? null;
+  // Phase 7.7f — when the Phase 7.5+ scenario_detail is present,
+  // `data.scenarios` is frequently empty (the blended prices live on
+  // `scenario_detail.per_scenario_blended_prices` instead). Fall through
+  // so the probability-weighted-outcomes chart has data to render
+  // whenever the scenario analysis panel does. Otherwise ScenarioBars
+  // degrades to a DataGapBand — and users would wonder why the sibling
+  // ScenarioAnalysisPanel has prices and ScenarioBars doesn't.
+  const scenarioDetailBlended = data?.scenario_detail?.per_scenario_blended_prices || null;
+  const bullPrice = scenarios?.bull?.price ?? scenarioDetailBlended?.bull ?? null;
+  const basePrice = scenarios?.base?.price ?? scenarioDetailBlended?.base ?? null;
+  const bearPrice =
+    scenarios?.bear?.price ??
+    scenarioDetailBlended?.bear ??
+    ck?.stress_summary?.min_price ??
+    null;
 
   // Expected price + probabilities from stress_summary
   const stressSummary = ck?.stress_summary || null;
