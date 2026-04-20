@@ -378,8 +378,18 @@ def test_ops_llm_judge_recent_aggregates_populated_rows(client, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_ops_pit_backtest_recent_empty(client):
-    """No rows in pit_backtest_runs → skipped response."""
+def test_ops_pit_backtest_recent_empty(client, monkeypatch):
+    """No rows in pit_backtest_runs → skipped response.
+
+    Explicitly rebinds `app.routes.engines.get_engine` to the clean
+    fixture engine so a sibling test can't leak a seeded-DB binding
+    via the relative-import pattern (same state-leak pattern as
+    test_ops_llm_cost_empty_universe).
+    """
+    from app.db import get_engine
+    eng = get_engine()
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+
     resp = client.get("/engines/ops/pit-backtest/recent")
     assert resp.status_code == 200
     data = resp.json()
