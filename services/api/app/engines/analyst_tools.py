@@ -4399,35 +4399,65 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
     # too triggers "got multiple values for argument 'symbol'" TypeError.
     _helper_kwargs = {k: v for k, v in kwargs.items() if k != "symbol"}
 
-    # 1) DCF via run_custom_dcf with bundle overrides
-    dcf_params = _bundle_to_dcf_assumptions(bundle)
-    # Mirror the return-triad-off path: we only need the single scenario DCF price
-    dcf_result = _handle_run_custom_dcf(dcf_params, **kwargs)
-    dcf_price = dcf_result.get("implied_price")
-    if not dcf_price:
-        dcf_price = (dcf_result.get("dcf_raw") or {}).get("implied_price")
+    # Phase 7.8d — check method_limits up front. If the agent flagged a
+    # method in understand_symbol (e.g. DCF for TSLA), SKIP computing it
+    # entirely rather than computing + returning an unhelpful floor value.
+    # Pre-7.8d behavior: DCF ran even when flagged, hit the $0.01 floor
+    # on bear/base/bull (because the scenario params combined with
+    # TSLA's low current margin produced negative intrinsic equity in
+    # every case), and surfaced "$0.01" in per_scenario_method_prices.
+    # The weight was 0 so blended prices were fine, but the per-method
+    # row in the UI showed a meaningless "$0.01" line that confused
+    # users. Set to None so the UI renders "—" / "N/A" instead.
+    _flagged_methods = {
+        (m.get("method") or "").lower()
+        for m in (frame.get("method_limits") or [])
+        if isinstance(m, dict)
+    }
 
-    # 2) Forward P/E scenario-adjusted
-    fwd_pe_price = _run_forward_pe_for_scenario(symbol, bundle, **_helper_kwargs)
+    # 1) DCF via run_custom_dcf with bundle overrides — skip if flagged.
+    if "dcf" in _flagged_methods:
+        dcf_price = None
+        dcf_result = {"_skipped": "method_limits"}
+    else:
+        dcf_params = _bundle_to_dcf_assumptions(bundle)
+        dcf_result = _handle_run_custom_dcf(dcf_params, **kwargs)
+        dcf_price = dcf_result.get("implied_price")
+        if not dcf_price:
+            dcf_price = (dcf_result.get("dcf_raw") or {}).get("implied_price")
 
-    # 3) Peer multiples scenario-adjusted
-    peer_price = _run_peer_multiples_for_scenario(symbol, bundle, **_helper_kwargs)
-
-    # 4) Sell-side consensus PT per scenario bucket (Phase 7.6).
-    #    Tag the bundle with its scenario name so _run_consensus_pt_for_scenario
-    #    can pick the right bucket (low/mean/high).
-    _bundle_with_scen = {**bundle, "_scenario_name": scenario_name}
-    consensus_pt_price = _run_consensus_pt_for_scenario(
-        symbol, _bundle_with_scen, **_helper_kwargs
+    # 2) Forward P/E scenario-adjusted — skip if flagged
+    fwd_pe_price = (
+        None if "forward_pe" in _flagged_methods
+        else _run_forward_pe_for_scenario(symbol, bundle, **_helper_kwargs)
     )
 
-    # 5) Blend using frame weights + per-scenario optionality add-on
-    methods = {
+    # 3) Peer multiples scenario-adjusted — skip if flagged
+    peer_price = (
+        None if "peer" in _flagged_methods
+        else _run_peer_multiples_for_scenario(symbol, bundle, **_helper_kwargs)
+    )
+
+    # 4) Sell-side consensus PT per scenario bucket (Phase 7.6) — skip if flagged
+    _bundle_with_scen = {**bundle, "_scenario_name": scenario_name}
+    consensus_pt_price = (
+        None if "consensus_pt" in _flagged_methods
+        else _run_consensus_pt_for_scenario(symbol, _bundle_with_scen, **_helper_kwargs)
+    )
+
+    # 5) Blend using frame weights + per-scenario optionality add-on.
+    # Phase 7.8d \u2014 drop methods that resolved to None (either from
+    # method_limits skip or a data gap). Keeping None entries in the
+    # dict and surfacing them as \"dcf: null\" / \"dcf: 0.01\" in the API
+    # response confuses the UI, which renders them as \"\u2014\" or \"$0.01\"
+    # placeholders. Only include methods that produced a real price.
+    _raw_methods = {
         "dcf": dcf_price,
         "forward_pe": fwd_pe_price,
         "peer": peer_price,
         "consensus_pt": consensus_pt_price,
     }
+    methods = {k: v for k, v in _raw_methods.items() if v is not None}
     # Phase 7.6 \u2014 optionality value from the bundle (validator enforces
     # evidence integrity + cap vs current price upstream)
     opt_block = bundle.get("optionality") or {}

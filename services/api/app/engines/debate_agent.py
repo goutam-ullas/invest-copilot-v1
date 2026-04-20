@@ -244,18 +244,26 @@ def adjudicate_v2(
         return result
     except Exception as e:
         log.warning("adjudicate_v2(%s) failed: %s", symbol, e)
+        # Phase 7.8d — sanitize the error before it reaches the user-facing
+        # thesis field. Prior behavior embedded the raw exception repr
+        # (including Anthropic credit-exhaustion details, billing URLs,
+        # request_ids) directly into the thesis, which then rendered in the
+        # symbol research UI. The `adjudication_failed` flag and
+        # `_error_detail` are preserved for ops/logs; only a neutral
+        # message reaches users.
         return {
             "view": "HOLD",
             "conviction_score": 50,
             "quality_adjustment": 0,
-            "thesis": f"Adjudication unavailable: {e}",
+            "thesis": "Analysis temporarily unavailable. Please try again shortly.",
             "probability_bull": 0.5,
             "target_upside_pct": 0.0,
             "primary_risk": "analysis_failure",
-            "explanation_short": "Debate inconclusive — defaulting to HOLD.",
+            "explanation_short": "Analysis temporarily unavailable.",
             "bull_cases": [],
             "bear_cases": [],
             "adjudication_failed": True,
+            "_error_detail": str(e)[:300],
         }
 
 
@@ -501,12 +509,15 @@ def adjudicate(
         return result
     except Exception as e:
         log.warning("adjudicate(%s) failed: %s", symbol, e)
+        # Phase 7.8d — sanitize error before it reaches net_thesis (user-facing).
         return {
             "net_view": "HOLD",
             "conviction": 60,
-            "net_thesis": f"Adjudication unavailable: {e}",
+            "net_thesis": "Analysis temporarily unavailable. Please try again shortly.",
             "probability_bull": 0.5,
             "action": "HOLD",
+            "adjudication_failed": True,
+            "_error_detail": str(e)[:300],
         }
 
 
