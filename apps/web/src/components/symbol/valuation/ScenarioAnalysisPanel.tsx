@@ -32,6 +32,7 @@ import type {
 } from "@/lib/symbolTypes";
 import { SectionHeader } from "./ScenarioBars";
 import { JargonTerm } from "../shared/JargonTerm";
+import { prettifyEnum, businessModelGloss } from "../shared/labelFormat";
 
 export type ScenarioAnalysisPanelProps = {
   scenarioDetail?: ScenarioDetail | null;
@@ -203,28 +204,47 @@ function FrameHeader({ frame }: { frame: ModelingFrame }) {
       }}
     >
       {frame.business_model && (
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span
-            style={{
-              fontSize: "0.62rem",
-              fontWeight: 700,
-              color: "var(--muted)",
-              textTransform: "uppercase",
-              letterSpacing: "0.08em",
-            }}
-          >
-            Modeling frame
-          </span>
-          <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)" }}>
-            {frame.business_model}
-          </span>
+        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+            <span
+              style={{
+                fontSize: "0.62rem",
+                fontWeight: 700,
+                color: "var(--muted)",
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+              }}
+            >
+              Modeling frame
+            </span>
+            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)" }}>
+              {prettifyEnum(frame.business_model)}
+            </span>
+          </div>
+          {businessModelGloss(frame.business_model) && (
+            <div
+              style={{
+                fontSize: "0.74rem",
+                color: "var(--muted)",
+                lineHeight: 1.45,
+                paddingLeft: 2,
+              }}
+            >
+              {businessModelGloss(frame.business_model)}
+            </div>
+          )}
         </div>
       )}
 
       {drivers.length > 0 && (
         <div style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.45 }}>
           <span style={{ color: "var(--muted)" }}>Primary drivers: </span>
-          {drivers.join(", ")}
+          {drivers.map((d, i) => (
+            <span key={d}>
+              {prettifyEnum(d)}
+              {i < drivers.length - 1 ? ", " : ""}
+            </span>
+          ))}
         </div>
       )}
 
@@ -350,8 +370,22 @@ function ScenarioCard({
       </div>
 
       {bundle?.catalyst && (
-        <div style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.4 }}>
-          {bundle.catalyst}
+        <div
+          style={{
+            fontSize: "0.78rem",
+            color: "var(--text)",
+            lineHeight: 1.4,
+            display: "flex",
+            gap: 4,
+          }}
+        >
+          {/* "If:" framing makes the catalyst read as a falsifiable test
+              the reader can track ("If AV partnerships scale to 20%+
+              of Mobility by 2027…") rather than a standalone statement.
+              Lowers the bar for a non-professional reader to use the
+              scenario matrix as a watchlist. */}
+          <span style={{ color: tone, fontWeight: 700, flexShrink: 0 }}>If:</span>
+          <span>{bundle.catalyst}</span>
         </div>
       )}
 
