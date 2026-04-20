@@ -908,6 +908,11 @@ def persist_verdict(
         "reconciliation_insights": (
             verdict.get("reconciliation_insights") or _reconciliation_insights
         ),
+        # Phase 7.8b — cumulative LLM usage for cost telemetry. Enables
+        # SELECT avg((checklist_json->'llm_usage'->>'estimated_cost_usd')::numeric)
+        # FROM analyst_research WHERE run_ts > ... — closes the "what's
+        # Opus 4.7 actually costing us?" gap.
+        "llm_usage": verdict.get("_llm_usage"),
     }
 
     # Build target range. Canonical keys `target_base / target_low / target_high`

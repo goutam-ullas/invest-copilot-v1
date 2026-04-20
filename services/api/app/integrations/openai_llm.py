@@ -206,8 +206,58 @@ def call_claude_agentic(
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     model = model or settings.ADVISOR_MODEL
 
-    messages: list[dict] = [{"role": "user", "content": initial_message}]
+    # Phase 7.8b — prompt caching. System prompt (~5K tokens), tool schemas
+    # (~8K tokens), and the initial user message (quant briefing + evidence,
+    # ~8-12K tokens) are STABLE across every iteration of the agentic loop.
+    # Without caching, each of 10-15 iterations re-reads ~25K stable tokens
+    # at $15/1M input cost. With Anthropic ephemeral cache, every turn after
+    # the first reads the cached prefix at $1.50/1M (90% discount).
+    #
+    # Cache breakpoints (Anthropic caps at 4):
+    #   1) system prompt — wrap the string in a single cache-controlled block
+    #   2) tools[-1] — cache_control on the last tool extends the cached
+    #      prefix through the entire tools array
+    #   3) initial user message — wrap initial_message in a cache-controlled
+    #      text block so the briefing is cached too
+    #
+    # `messages` beyond [0] grow each turn (assistant tool_use + user
+    # tool_result) and we intentionally do NOT mark them for caching — the
+    # moving tail is cheaper to send uncached than to create 10+ cache
+    # entries (cache creation is 1.25× input price, so only worthwhile on
+    # truly stable content).
+    system_blocks = [
+        {"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}
+    ]
+    tools_cached: list[dict] = list(tools or [])
+    if tools_cached:
+        # shallow-copy the last tool then mount cache_control on it
+        tools_cached[-1] = {**tools_cached[-1], "cache_control": {"type": "ephemeral"}}
+
+    messages: list[dict] = [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "text",
+                    "text": initial_message,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+        }
+    ]
     all_tool_results: dict[str, Any] = {}
+
+    # Phase 7.8b — cumulative usage telemetry. Until we get proper DB
+    # logging, emit per-symbol totals to the agent log so they're
+    # grep-able for post-run cost analysis. Fields match the Anthropic
+    # usage object.
+    cumulative_usage = {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+    }
+
     # Phase 7.2 — Terminal-tool reconciliation retry counter.
     # When the terminal tool (finalize_report) returns reconciliation_ok=False,
     # the loop feeds the errors back to the agent and lets it retry. Capped so
@@ -223,10 +273,22 @@ def call_claude_agentic(
         response = client.messages.create(
             model=model,
             max_tokens=4096,
-            system=system,
-            tools=tools,
+            system=system_blocks,
+            tools=tools_cached,
             messages=messages,
         )
+
+        # Phase 7.8b — accumulate usage for cost telemetry
+        _u = getattr(response, "usage", None)
+        if _u is not None:
+            cumulative_usage["input_tokens"] += getattr(_u, "input_tokens", 0) or 0
+            cumulative_usage["output_tokens"] += getattr(_u, "output_tokens", 0) or 0
+            cumulative_usage["cache_read_input_tokens"] += (
+                getattr(_u, "cache_read_input_tokens", 0) or 0
+            )
+            cumulative_usage["cache_creation_input_tokens"] += (
+                getattr(_u, "cache_creation_input_tokens", 0) or 0
+            )
 
         # Collect all tool_use blocks from this response
         tool_uses = [b for b in response.content if b.type == "tool_use"]
@@ -287,6 +349,10 @@ def call_claude_agentic(
                     verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
                     if finalize_retries > 0:
                         verdict["_finalize_retries"] = finalize_retries
+                    # Phase 7.8b — attach cumulative LLM usage for cost
+                    # telemetry. persist_verdict surfaces this onto
+                    # checklist_json so a weekly SQL aggregate gives $/symbol.
+                    _log_and_attach_usage(verdict, cumulative_usage, model)
                     return verdict
 
                 # Reconciliation failure — retry if we have budget.
@@ -309,6 +375,7 @@ def call_claude_agentic(
                     verdict["_reconciliation_forced"] = True
                     verdict["_reconciliation_errors"] = errors
                     verdict["_finalize_retries"] = finalize_retries
+                    _log_and_attach_usage(verdict, cumulative_usage, model)
                     return verdict
 
                 # Feed the error back as a tool_result so the agent can fix it.
@@ -348,7 +415,75 @@ def call_claude_agentic(
 
     # Max iterations reached — extract best available verdict
     _agentic_log.warning("agentic loop: max iterations (%d) reached", max_iterations)
-    return _fallback_verdict_from_tools(all_tool_results)
+    fallback = _fallback_verdict_from_tools(all_tool_results)
+    _log_and_attach_usage(fallback, cumulative_usage, model)
+    return fallback
+
+
+# Phase 7.8b — Anthropic pricing per 1M tokens. Used for in-log cost
+# estimates only; authoritative billing is Anthropic's. Numbers are
+# updated from https://www.anthropic.com/pricing (Opus 4.7 / Sonnet 4 /
+# Haiku 3.5 ratios — order-of-magnitude is what matters for our
+# log-level visibility).
+_PRICE_PER_MTOK: dict[str, dict[str, float]] = {
+    # model key: input / output / cache_read / cache_creation
+    "claude-opus-4-7": {
+        "input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75,
+    },
+    "claude-sonnet-4-20250514": {
+        "input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75,
+    },
+    "claude-haiku-3-5": {
+        "input": 0.80, "output": 4.00, "cache_read": 0.08, "cache_creation": 1.00,
+    },
+}
+
+
+def _estimate_cost_usd(usage: dict[str, int], model: str) -> float:
+    """Rough $ estimate from cumulative usage. For log-level cost visibility
+    only — not a billing source of truth."""
+    prices = _PRICE_PER_MTOK.get(model)
+    if not prices:
+        # Fallback to opus pricing if unknown — conservative (usually higher)
+        prices = _PRICE_PER_MTOK["claude-opus-4-7"]
+    cost = (
+        usage.get("input_tokens", 0) * prices["input"]
+        + usage.get("output_tokens", 0) * prices["output"]
+        + usage.get("cache_read_input_tokens", 0) * prices["cache_read"]
+        + usage.get("cache_creation_input_tokens", 0) * prices["cache_creation"]
+    ) / 1_000_000.0
+    return round(cost, 4)
+
+
+def _log_and_attach_usage(verdict: dict[str, Any], usage: dict[str, int], model: str) -> None:
+    """Log a one-line usage summary + attach to verdict as `_llm_usage`.
+
+    Called from every return point of the agentic loop so persist_verdict
+    can lift the data into checklist_json. A weekly SQL aggregate over
+    `checklist_json->'_llm_usage'` gives $/symbol at scale.
+    """
+    cost = _estimate_cost_usd(usage, model)
+    cache_hit_rate = 0.0
+    total_in = usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
+    if total_in > 0:
+        cache_hit_rate = round(usage.get("cache_read_input_tokens", 0) / total_in, 3)
+    _agentic_log.info(
+        "llm usage | model=%s in=%d out=%d cache_read=%d cache_create=%d "
+        "hit_rate=%.1f%% est_cost=$%s",
+        model,
+        usage.get("input_tokens", 0),
+        usage.get("output_tokens", 0),
+        usage.get("cache_read_input_tokens", 0),
+        usage.get("cache_creation_input_tokens", 0),
+        cache_hit_rate * 100,
+        cost,
+    )
+    verdict["_llm_usage"] = {
+        **usage,
+        "model": model,
+        "estimated_cost_usd": cost,
+        "cache_hit_rate": cache_hit_rate,
+    }
 
 
 def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
