@@ -1253,10 +1253,22 @@ function PipelinesList({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {CRITICAL_JOBS.map(({ label, matches, trigger: t, note }) => {
-        const match = runsList.find((r: any) => {
+        // Phase 7.17d: show LATEST row by default — but if it's `queued` or
+        // `running`, prefer the most recent TERMINAL row (success/error/skipped)
+        // for the tile color so a 15-min cron like orchestrated_refresh doesn't
+        // make the tile flicker yellow every cycle. The "in flight" badge
+        // stays visible via the separate `live` indicator below.
+        const matchingRuns = runsList.filter((r: any) => {
           const name = String(r?.job_name ?? r?.name ?? "").toLowerCase();
           return matches.some((m) => name.includes(m.toLowerCase()));
         });
+        const latest = matchingRuns[0];
+        const latestTerminal = matchingRuns.find((r: any) => {
+          const s = String(r?.status ?? "").toLowerCase();
+          return s === "success" || s === "succeeded" || s === "ok" || s === "error" || s === "failed" || s === "skipped";
+        });
+        const live = latest && (latest.status === "running" || latest.status === "queued");
+        const match = live && latestTerminal ? latestTerminal : latest;
         const status = match?.status ?? "unknown";
         const tone: Tone =
           status === "succeeded" || status === "success" || status === "ok"
@@ -1291,6 +1303,11 @@ function PipelinesList({
               </div>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
                 {status !== "unknown" ? status : "no runs recorded"} · {ago(last)}
+                {live && (
+                  <span style={{ marginLeft: 8, color: "var(--tone-warn)", fontWeight: 500 }}>
+                    · cycle {latest?.status === "queued" ? "queued" : "in progress"}
+                  </span>
+                )}
               </div>
             </div>
             <Pill label={status} tone={tone} />
