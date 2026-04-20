@@ -46,7 +46,22 @@ const SCEN_TONE: Record<string, string> = {
   bull: "var(--tone-good, #4ade80)",
 };
 
-export function ScenarioAnalysisPanel({ scenarioDetail }: ScenarioAnalysisPanelProps) {
+export type ScenarioAnalysisPanelExtraProps = {
+  /**
+   * Phase 7.7f — consensus NTM growth rate (0-1 fraction) from
+   * `ck.reverse_dcf.consensus_growth_ntm`. When present, each
+   * ScenarioCard's Growth row appends "(Street: X%)" with red/amber/
+   * green tone showing whether Dawo's per-scenario growth assumption
+   * is above/below the Street anchor. Omit when unknown — the chip
+   * just hides.
+   */
+  consensusGrowthNtm?: number | null;
+};
+
+export function ScenarioAnalysisPanel({
+  scenarioDetail,
+  consensusGrowthNtm,
+}: ScenarioAnalysisPanelProps & ScenarioAnalysisPanelExtraProps) {
   // Graceful: when no data, render nothing. Pre-Phase-7.5 rows and ETFs
   // never had this payload; we don't show an empty placeholder.
   if (!scenarioDetail) return null;
@@ -93,6 +108,7 @@ export function ScenarioAnalysisPanel({ scenarioDetail }: ScenarioAnalysisPanelP
                   methods={methods}
                   blendedPrice={blended ?? null}
                   methodWeights={modeling_frame?.valuation_method_weights}
+                  consensusGrowthNtm={consensusGrowthNtm}
                 />
               );
             })}
@@ -319,12 +335,14 @@ function ScenarioCard({
   methods,
   blendedPrice,
   methodWeights,
+  consensusGrowthNtm,
 }: {
   scen: "bear" | "base" | "bull";
   bundle?: ScenarioAssumptions;
   methods?: PerScenarioMethodPriceMap;
   blendedPrice?: number | null;
   methodWeights?: ModelingFrame["valuation_method_weights"];
+  consensusGrowthNtm?: number | null;
 }) {
   const tone = SCEN_TONE[scen];
   const headPrice = blendedPrice ?? null;
@@ -391,30 +409,71 @@ function ScenarioCard({
 
       {methods && Object.keys(methods).length > 0 && (
         <Section title="Per method">
-          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {Object.entries(methods)
               .filter(([, p]) => typeof p === "number")
               .map(([m, p]) => {
                 const w = methodWeights?.[m as keyof typeof methodWeights];
                 const isZero = typeof w === "number" && w === 0;
+                // Phase 7.7f — weighted contribution bar. Each method
+                // contributes `weight × price` dollars to the blended
+                // target. A thin bar under the row shows the
+                // contribution share relative to the full blended
+                // price so readers can SEE which method dominates the
+                // verdict without doing the math.
+                const contribution =
+                  typeof w === "number" && typeof p === "number" && !isZero
+                    ? w * (p as number)
+                    : null;
+                const contributionSharePct =
+                  contribution !== null && typeof blendedPrice === "number" && blendedPrice > 0
+                    ? Math.min(100, Math.max(0, (contribution / blendedPrice) * 100))
+                    : null;
                 return (
-                  <div
-                    key={m}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr auto auto",
-                      gap: 6,
-                      fontSize: "0.74rem",
-                      color: isZero ? "var(--muted)" : "var(--text)",
-                      textDecoration: isZero ? "line-through" : "none",
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    <span>{prettyMethod(m)}</span>
-                    <span>{formatPrice(p as number)}</span>
-                    <span style={{ color: "var(--muted)", minWidth: 30, textAlign: "right" }}>
-                      {typeof w === "number" ? `${Math.round(w * 100)}%` : ""}
-                    </span>
+                  <div key={m} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "1fr auto auto",
+                        gap: 6,
+                        fontSize: "0.74rem",
+                        color: isZero ? "var(--muted)" : "var(--text)",
+                        textDecoration: isZero ? "line-through" : "none",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                      title={
+                        contribution !== null
+                          ? `Contributes ~$${contribution.toFixed(2)} (${Math.round(w! * 100)}% weight) to the blended $${(blendedPrice ?? 0).toFixed(2)} target.`
+                          : undefined
+                      }
+                    >
+                      <span><JargonTerm term={prettyMethod(m)} /></span>
+                      <span>{formatPrice(p as number)}</span>
+                      <span style={{ color: "var(--muted)", minWidth: 30, textAlign: "right" }}>
+                        {typeof w === "number" ? `${Math.round(w * 100)}%` : ""}
+                      </span>
+                    </div>
+                    {contributionSharePct !== null && (
+                      <div
+                        style={{
+                          position: "relative",
+                          height: 2,
+                          background: "var(--border, rgba(255,255,255,0.08))",
+                          borderRadius: 1,
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            width: `${contributionSharePct}%`,
+                            background: tone,
+                            opacity: 0.45,
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -429,6 +488,11 @@ function ScenarioCard({
               label="Growth"
               glossary="CAGR"
               value={typeof bundle.growth_cagr === "number" ? `${(bundle.growth_cagr * 100).toFixed(0)}%` : "—"}
+              consensus={
+                typeof bundle.growth_cagr === "number" && typeof consensusGrowthNtm === "number"
+                  ? { label: "Street", pct: consensusGrowthNtm * 100, dawoPct: bundle.growth_cagr * 100 }
+                  : undefined
+              }
             />
             <AssumptionRow
               label="Margin y5"
@@ -543,6 +607,7 @@ function AssumptionRow({
   value,
   modeTag,
   tooltip,
+  consensus,
 }: {
   label: string;
   /** GLOSSARY key for hover definition; falls back to raw `label`. */
@@ -550,12 +615,32 @@ function AssumptionRow({
   value: string;
   modeTag?: "a" | "c";
   tooltip?: string;
+  /**
+   * Phase 7.7f — optional consensus anchor. Renders "(Street: X%)"
+   * inline with red/green tone based on Dawo vs consensus delta. When
+   * omitted, no consensus annotation appears.
+   */
+  consensus?: { label: string; pct: number; dawoPct: number };
 }) {
   const labelNode = glossary ? (
     <JargonTerm term={glossary}>{label}</JargonTerm>
   ) : (
     label
   );
+
+  // Consensus-delta tone — Dawo above consensus = green, below = red,
+  // within 1 pp = muted. Threshold is narrow on purpose; any bigger
+  // delta is worth flagging visually.
+  const consensusDelta = consensus ? consensus.dawoPct - consensus.pct : null;
+  const consensusTone =
+    consensusDelta === null
+      ? "var(--muted)"
+      : Math.abs(consensusDelta) <= 1
+      ? "var(--muted)"
+      : consensusDelta > 0
+      ? "var(--tone-good, #4ade80)"
+      : "var(--tone-bad, #f87171)";
+
   return (
     <div
       style={{
@@ -568,7 +653,17 @@ function AssumptionRow({
       }}
       title={tooltip}
     >
-      <span style={{ color: "var(--muted)" }}>{labelNode}</span>
+      <span style={{ color: "var(--muted)", display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
+        {labelNode}
+        {consensus && (
+          <span
+            style={{ color: consensusTone, fontSize: "0.66rem", fontWeight: 500 }}
+            title={`Dawo ${consensus.dawoPct.toFixed(1)}% vs ${consensus.label} ${consensus.pct.toFixed(1)}% (Δ ${consensusDelta! >= 0 ? "+" : ""}${consensusDelta!.toFixed(1)} pp)`}
+          >
+            ({consensus.label}: {consensus.pct.toFixed(1)}%)
+          </span>
+        )}
+      </span>
       <span>{value}</span>
       <span
         style={{

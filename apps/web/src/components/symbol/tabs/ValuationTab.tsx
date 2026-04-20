@@ -96,7 +96,10 @@ export function ValuationTab({ data }: ValuationTabProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      <ScenarioAnalysisPanel scenarioDetail={scenarioDetail} />
+      <ScenarioAnalysisPanel
+        scenarioDetail={scenarioDetail}
+        consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}
+      />
 
       <ScenarioBars
         bullPrice={bullPrice}
