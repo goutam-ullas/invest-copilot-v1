@@ -137,6 +137,10 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
 
       {(narrative?.thesis || research?.thesis) && (
         <ResearchSection id="thesis-prose" title="Thesis" >
+          <StalePrewrittenProseBanner
+            prose={narrative?.thesis || research?.thesis}
+            reconciledView={view}
+          />
           <div style={{ fontSize: "0.88rem", color: "var(--text)", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
             {narrative?.thesis || research?.thesis}
           </div>
@@ -179,6 +183,78 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
       )}
     </div>
   );
+}
+
+/**
+ * Phase 7.7e — when the LA-generated thesis prose embeds a view keyword
+ * ("positive", "bullish", "buy", "negative", "bearish", "sell") that
+ * contradicts the reconciled verdict shown in the hero, surface a small
+ * banner so the reader doesn't have to detect the contradiction
+ * themselves.
+ *
+ * The prose is written before scorecard reconciliation; if the
+ * adversarial challenge or optionality add-on flips the view, the
+ * narrative text can lag. Root fix is backend regeneration — this is
+ * the honest stopgap disclosure.
+ */
+function StalePrewrittenProseBanner({
+  prose,
+  reconciledView,
+}: {
+  prose: string;
+  reconciledView: string;
+}) {
+  if (!prose || !reconciledView) return null;
+  const proseLower = prose.toLowerCase();
+  const view = reconciledView.toUpperCase();
+
+  // Keyword sets — deliberately narrow. Match only whole-word mentions
+  // of a view stance so passing phrasing like "bullish catalysts in a
+  // NEUTRAL setup" doesn't false-positive.
+  const embeddedView = detectEmbeddedView(proseLower);
+  if (!embeddedView || embeddedView === view) return null;
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: 8,
+        padding: "8px 12px",
+        marginBottom: 12,
+        background: "rgba(251, 191, 36, 0.08)",
+        border: "1px solid rgba(251, 191, 36, 0.3)",
+        borderRadius: 8,
+        fontSize: "0.74rem",
+        color: "var(--text)",
+        lineHeight: 1.45,
+      }}
+    >
+      <span aria-hidden style={{ fontSize: "0.85rem", lineHeight: 1 }}>
+        ⓘ
+      </span>
+      <span>
+        The narrative below calls a <b>{embeddedView}</b> view; the reconciled verdict
+        in the hero is <b>{view}</b>. The prose reflects the pre-reconciliation draft —
+        headline numbers, scenarios, and scorecard are authoritative.
+      </span>
+    </div>
+  );
+}
+
+function detectEmbeddedView(proseLower: string): "POSITIVE" | "NEGATIVE" | null {
+  // Use word boundaries so we match "POSITIVE view" but not words
+  // containing the substring (e.g. "buy-side", "bull market"). We look
+  // for the strongest signal first — explicit view-stance keywords.
+  const posPattern = /\b(positive|bullish|buy)\b/;
+  const negPattern = /\b(negative|bearish|sell)\b/;
+  const hasPos = posPattern.test(proseLower);
+  const hasNeg = negPattern.test(proseLower);
+  // Prose mentions both — can't unambiguously flag as stale.
+  if (hasPos && hasNeg) return null;
+  if (hasPos) return "POSITIVE";
+  if (hasNeg) return "NEGATIVE";
+  return null;
 }
 
 function extractCases(
