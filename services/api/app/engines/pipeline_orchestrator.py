@@ -325,17 +325,26 @@ def ensure_fresh(symbol: str, sources: list[str] | None = None, region: str = "u
     }
 
 
+COVERED_UNIVERSE_REFRESH_ENABLED = os.getenv("COVERED_UNIVERSE_REFRESH_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
 def run_orchestrated_refresh(region: str = "us") -> dict:
     """Main orchestration loop. Called every 15 min by scheduler.
 
-    Processes Hot → Warm → Cold in priority order with batch limits.
-    Returns summary of what was refreshed.
+    Phase 7.16b: when COVERED_UNIVERSE_REFRESH_ENABLED=1 (default), reads
+    from the canonical `get_covered_universe()` — held symbols refresh
+    UNBOUNDED (no 30-symbol cap), opportunities refresh top-N (default 200),
+    and recently_researched (Pro on-demand TTL cohort) refresh unbounded.
+
+    Legacy hot/warm/cold tier slicing is preserved behind the flag as a
+    rollback path. Kill switch: set COVERED_UNIVERSE_REFRESH_ENABLED=0 in
+    env. Post-smoke + Phase 7.16e retires the legacy path.
     """
     if not ORCHESTRATOR_ENABLED:
         return {"ok": True, "skipped": True, "reason": "orchestrator_disabled"}
 
     started = datetime.now(timezone.utc).isoformat()
-    stats = {"hot": 0, "warm": 0, "cold": 0, "refreshed": 0, "failed": 0}
+    stats = {"held": 0, "opportunities": 0, "recently_researched": 0, "refreshed": 0, "failed": 0}
 
     try:
         # Benchmark tier — always keep comparison symbols fresh for perf charts
@@ -348,43 +357,84 @@ def run_orchestrated_refresh(region: str = "us") -> dict:
                 except Exception:
                     stats["failed"] += 1
 
-        # Hot tier — user holdings, daily freshness
-        hot = get_hot_symbols(region)[:ORCHESTRATOR_HOT_BATCH]
-        for symbol in hot:
-            # International symbols: only refresh price
-            allowed_sources = INTL_PRICE_ONLY_SOURCES if is_international(symbol) else None
-            stale = get_stale_sources(symbol, allowed_sources, region=region)
-            if stale:
-                results = refresh_stale_sources(symbol, stale, region=region)
-                stats["hot"] += 1
-                stats["refreshed"] += sum(1 for v in results.values() if v)
-                stats["failed"] += sum(1 for v in results.values() if not v)
+        if COVERED_UNIVERSE_REFRESH_ENABLED:
+            # ── Phase 7.16b path ────────────────────────────────────────
+            from .covered_universe import get_covered_universe
+            cov = get_covered_universe(region=region)
+            # Held: unbounded. These are Pro portfolios — every symbol must
+            # refresh every cycle, no matter how many there are. BA/CSCO/LLY
+            # starvation bug = fixed.
+            for symbol in cov["held"]:
+                allowed = INTL_PRICE_ONLY_SOURCES if is_international(symbol) else None
+                stale = get_stale_sources(symbol, allowed, region=region)
+                if stale:
+                    results = refresh_stale_sources(symbol, stale, region=region)
+                    stats["held"] += 1
+                    stats["refreshed"] += sum(1 for v in results.values() if v)
+                    stats["failed"] += sum(1 for v in results.values() if not v)
 
-        # Warm tier — watchlist, 3-day freshness
-        warm = get_warm_symbols(region)[:ORCHESTRATOR_WARM_BATCH]
-        warm_sources = ["consensus", "price", "technical"]
-        for symbol in warm:
-            stale = get_stale_sources(symbol, warm_sources, region=region)
-            if stale:
-                results = refresh_stale_sources(symbol, stale, region=region)
-                stats["warm"] += 1
-                stats["refreshed"] += sum(1 for v in results.values() if v)
-                stats["failed"] += sum(1 for v in results.values() if not v)
+            # Recently researched — Pro on-demand TTL cohort. Similar
+            # priority to held; typically <50 symbols.
+            rr_sources = ["consensus", "price", "technical", "ratings"]
+            for symbol in cov["recently_researched"]:
+                # Skip symbols already covered as held to avoid double-refresh.
+                if symbol in cov["held"]:
+                    continue
+                stale = get_stale_sources(symbol, rr_sources, region=region)
+                if stale:
+                    results = refresh_stale_sources(symbol, stale, region=region)
+                    stats["recently_researched"] += 1
+                    stats["refreshed"] += sum(1 for v in results.values() if v)
+                    stats["failed"] += sum(1 for v in results.values() if not v)
 
-        # Cold tier — screened universe, weekly, consensus only
-        cold = get_cold_symbols(top_n=ORCHESTRATOR_COLD_BATCH, region=region)
-        for symbol in cold:
-            if not is_fresh(symbol, "consensus", max_age_hours=COLD_MAX_AGE_HOURS, region=region):
-                if _refresh_consensus(symbol, region):
-                    stats["cold"] += 1
-                    stats["refreshed"] += 1
-                else:
-                    stats["failed"] += 1
+            # Opportunities — top-N by universe_scorer composite. Cheaper
+            # refresh set (consensus only is the most common stale signal).
+            opp_sources = ["consensus", "price", "technical"]
+            for symbol in cov["opportunities"]:
+                if symbol in cov["held"] or symbol in cov["recently_researched"]:
+                    continue
+                stale = get_stale_sources(symbol, opp_sources, region=region)
+                if stale:
+                    results = refresh_stale_sources(symbol, stale, region=region)
+                    stats["opportunities"] += 1
+                    stats["refreshed"] += sum(1 for v in results.values() if v)
+                    stats["failed"] += sum(1 for v in results.values() if not v)
+        else:
+            # ── Legacy hot/warm/cold path (kill switch) ────────────────
+            hot = get_hot_symbols(region)[:ORCHESTRATOR_HOT_BATCH]
+            for symbol in hot:
+                allowed_sources = INTL_PRICE_ONLY_SOURCES if is_international(symbol) else None
+                stale = get_stale_sources(symbol, allowed_sources, region=region)
+                if stale:
+                    results = refresh_stale_sources(symbol, stale, region=region)
+                    stats["held"] += 1  # reuse same field name for dashboard
+                    stats["refreshed"] += sum(1 for v in results.values() if v)
+                    stats["failed"] += sum(1 for v in results.values() if not v)
+
+            warm = get_warm_symbols(region)[:ORCHESTRATOR_WARM_BATCH]
+            warm_sources = ["consensus", "price", "technical"]
+            for symbol in warm:
+                stale = get_stale_sources(symbol, warm_sources, region=region)
+                if stale:
+                    results = refresh_stale_sources(symbol, stale, region=region)
+                    stats["opportunities"] += 1
+                    stats["refreshed"] += sum(1 for v in results.values() if v)
+                    stats["failed"] += sum(1 for v in results.values() if not v)
+
+            cold = get_cold_symbols(top_n=ORCHESTRATOR_COLD_BATCH, region=region)
+            for symbol in cold:
+                if not is_fresh(symbol, "consensus", max_age_hours=COLD_MAX_AGE_HOURS, region=region):
+                    if _refresh_consensus(symbol, region):
+                        stats["opportunities"] += 1
+                        stats["refreshed"] += 1
+                    else:
+                        stats["failed"] += 1
 
         return {
             "ok": True,
             "started": started,
             "finished": datetime.now(timezone.utc).isoformat(),
+            "mode": "covered_universe" if COVERED_UNIVERSE_REFRESH_ENABLED else "legacy_hot_warm_cold",
             "stats": stats,
         }
     except Exception as e:
