@@ -40,9 +40,10 @@ def test_normalize_method_weights_fills_defaults_and_renormalises():
     assert abs(sum(out.values()) - 1.0) < 0.001
     assert out["dcf"] > 0
     assert out["peer"] > 0
-    # Forward P/E and consensus should still be present (defaults populated)
+    # Forward P/E and consensus_pt should still be present (defaults populated).
+    # Phase 7.8a: phantom `consensus` slot dropped.
     assert out["forward_pe"] > 0
-    assert out["consensus"] > 0
+    assert out["consensus_pt"] > 0
 
 
 def test_normalize_method_weights_zeroes_preserve_structure():
@@ -305,12 +306,16 @@ def test_reconcile_scenario_methods_records_insights_in_run_overrides():
 
 
 def test_default_method_weights_include_consensus_pt():
-    """Default weights must include consensus_pt at 0.15 so blending has a
-    sell-side anchor even when the agent doesn't declare it explicitly."""
+    """Phase 7.8a — consensus_pt is a 1st-class blendable method at 0.30
+    default weight. Bumped from 0.15 after 23-symbol smoke showed that
+    sector-median-anchored methods were underpricing quality compounders;
+    consensus_pt captures the quality premium those methods miss."""
     assert "consensus_pt" in _DEFAULT_METHOD_WEIGHTS
-    assert _DEFAULT_METHOD_WEIGHTS["consensus_pt"] == 0.15
-    # Other methods should still sum to ~1.0 collectively (minus peg which
-    # is opt-in)
+    assert _DEFAULT_METHOD_WEIGHTS["consensus_pt"] == 0.30
+    # Phantom `consensus` slot dropped in Phase 7.8a \u2014 never had a
+    # computed price in the scenario valuation path.
+    assert "consensus" not in _DEFAULT_METHOD_WEIGHTS
+    # Other methods (minus peg which is opt-in) should sum to 1.0
     non_peg = {k: v for k, v in _DEFAULT_METHOD_WEIGHTS.items() if k != "peg"}
     assert abs(sum(non_peg.values()) - 1.0) < 0.001
 

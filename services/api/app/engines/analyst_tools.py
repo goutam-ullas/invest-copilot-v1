@@ -3425,21 +3425,33 @@ _register(
 # in `run_lead_analyst`.
 
 # Default method weights when modeling_frame doesn't specify them fully.
-# Mirrors the _active / _total_w blending inside _handle_run_custom_dcf.
-# Phase 7.6 — `consensus_pt` added as 4th blendable method. Sell-side price
-# target (mean / high / low from sell_side_ratings) captures what the market
-# is actually paying, including unmodelable optionality that DCF / Forward
-# P/E / peer regression all miss. Default weight 0.15 subtracted
-# proportionally from DCF + Forward P/E so the triad still dominates when
-# fundamentals are reliable, but the blend doesn't collapse when DCF is
-# zeroed (e.g., TSLA with method_limits=[{"method":"dcf"}]). Gracefully
-# degrades to None when no sell-side data exists, and renormalises.
+# Phase 7.8a — rebalanced after 23-symbol smoke showed 48% NEG skew.
+#
+# Prior defaults (Phase 7.6a) carried a phantom `consensus: 0.25` slot that
+# never had a matching computed price in `_handle_run_scenario_valuation`
+# — _blend_scenario_valuations only iterates over methods that HAVE prices,
+# so that 25% weight just renormalized away into forward_pe + peer. For
+# quality-compounder names (AAPL, MSFT, GOOGL, COST) this meant 64%
+# effective weight went to sector-median-anchored methods that
+# systematically underprice quality premium, dragging target_base ~15-20%
+# below spot even when consensus_pt_mean was near spot.
+#
+# Fix: drop the phantom consensus weight. Reallocate its 0.25 across the
+# methods that actually compute prices. consensus_pt jumps 0.15 → 0.30
+# because the Street's own PT captures quality premium DCF/peer cannot.
+# forward_pe modestly up (0.20 → 0.25) and peer up (0.10 → 0.15) for
+# symmetry. DCF stays 0.30 for backward-compat on names where it's
+# reliable.
+#
+# Net effect: for names with method_limits=[{dcf}], the effective blend
+# becomes forward_pe 35.7% / peer 21.4% / consensus_pt 42.9% (vs prior
+# 44.4% / 22.2% / 33.3%). Quality premium — expressed via consensus_pt
+# — carries more weight.
 _DEFAULT_METHOD_WEIGHTS: dict[str, float] = {
     "dcf": 0.30,
-    "forward_pe": 0.20,
-    "consensus": 0.25,
-    "peer": 0.10,
-    "consensus_pt": 0.15,
+    "forward_pe": 0.25,
+    "peer": 0.15,
+    "consensus_pt": 0.30,
     "peg": 0.0,  # agent opts in when consensus growth > 10%
 }
 
