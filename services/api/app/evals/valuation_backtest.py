@@ -156,7 +156,7 @@ def _fetch_eval_universe(
     with eng.connect() as conn:
         rows = conn.execute(text("""
             SELECT symbol, run_ts, analyst_view, conviction, upside_pct,
-                   price_snapshot, target_range
+                   price_snapshot, target_range, checklist_json
             FROM analyst_rankings
             WHERE run_ts <= :cutoff
               AND upside_pct IS NOT NULL
@@ -194,6 +194,19 @@ def _fetch_eval_universe(
         else:
             continue
 
+        # Phase 7.12d: extract per-scenario method prices for directional
+        # accuracy scoring. base scenario is preferred (matches the blended
+        # target); falls back to None when pre-7.5 rows lack the block.
+        checklist = _json_loads_safe(row[7])
+        psm = (checklist or {}).get("per_scenario_method_prices") or {}
+        base_methods = psm.get("base") if isinstance(psm, dict) else None
+        method_prices_base: dict[str, float] = {}
+        if isinstance(base_methods, dict):
+            for mk in ("dcf", "forward_pe", "peer", "consensus", "peg"):
+                v = _safe_float(base_methods.get(mk))
+                if v is not None and v > 0:
+                    method_prices_base[mk] = v
+
         records.append({
             "symbol": symbol,
             "run_dt": run_dt,
@@ -202,6 +215,7 @@ def _fetch_eval_universe(
             "conviction": conviction,
             "upside_pct": upside_pct,
             "entry_price": entry_price,
+            "method_prices_base": method_prices_base,
         })
 
     if not records:
@@ -605,6 +619,78 @@ def compute_signal_decay(
     }
 
 
+# ── Metric 8: Per-method directional accuracy (Phase 7.12d) ──────────────────
+
+def compute_per_method_directional_accuracy(
+    records: list[dict], horizon: int = 90
+) -> dict[str, Any]:
+    """Score each valuation method's directional accuracy vs realized return.
+
+    For each record with method_prices_base (Phase 7.5+ rows only):
+      - Compute implied upside per method: (method_price - entry) / entry
+      - Compare sign vs realized forward return
+      - Aggregate per method: sample_size, hit_rate, bias (mean signed error)
+
+    Informational output — no pass/fail. The intent is to spot systematic
+    bias (e.g. "DCF is 8% pessimistic vs realized over 90d") that would
+    inform rebalancing _DEFAULT_METHOD_WEIGHTS in analyst_tools.py.
+    """
+    methods = ("dcf", "forward_pe", "peer", "consensus", "peg")
+    buckets: dict[str, dict[str, list]] = {
+        m: {"implied_upsides": [], "realized": [], "signed_errors": []}
+        for m in methods
+    }
+
+    for rec in records:
+        mp = rec.get("method_prices_base") or {}
+        if not mp:
+            continue
+        entry = _safe_float(rec.get("entry_price"))
+        if entry is None or entry <= 0:
+            continue
+        realized = rec.get("returns", {}).get(horizon)
+        if realized is None:
+            continue
+
+        for m in methods:
+            pm = mp.get(m)
+            if pm is None:
+                continue
+            implied_upside = (pm - entry) / entry
+            buckets[m]["implied_upsides"].append(implied_upside)
+            buckets[m]["realized"].append(realized)
+            buckets[m]["signed_errors"].append(implied_upside - realized)
+
+    out: dict[str, Any] = {}
+    for m, b in buckets.items():
+        n = len(b["implied_upsides"])
+        if n < 3:
+            out[m] = {"sample_size": n, "skipped": True}
+            continue
+        # Hit rate: directional agreement between predicted and realized
+        hits = sum(
+            1 for iu, r in zip(b["implied_upsides"], b["realized"])
+            if (iu >= 0) == (r >= 0)
+        )
+        mean_bias = sum(b["signed_errors"]) / n
+        mean_abs_err = sum(abs(e) for e in b["signed_errors"]) / n
+        out[m] = {
+            "sample_size": n,
+            "hit_rate": round(hits / n, 4),
+            "bias": round(mean_bias, 4),           # positive = method over-predicts
+            "mae": round(mean_abs_err, 4),
+            "skipped": False,
+        }
+
+    total_samples = sum(b["sample_size"] for b in out.values() if isinstance(b, dict))
+    return {
+        "horizon_days": horizon,
+        "total_method_samples": total_samples,
+        "methods": out,
+        "skipped": total_samples == 0,
+    }
+
+
 # ── Orchestrator ─────────────────────────────────────────────────────────────
 
 def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
@@ -632,6 +718,8 @@ def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
         conviction_dir = compute_conviction_directional(records, horizon=primary_horizon)
         bias = compute_bias_measurement(records, horizon=primary_horizon)
         signal_decay = compute_signal_decay(records)
+        # Phase 7.12d: per-method directional accuracy (informational).
+        per_method = compute_per_method_directional_accuracy(records, horizon=primary_horizon)
 
         # Determine pass/fail
         failures: list[str] = []
@@ -665,6 +753,7 @@ def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
                 "conviction_directional": conviction_dir,
                 "bias": bias,
                 "signal_decay": signal_decay,
+                "per_method_accuracy": per_method,
                 "universe_size": len(records),
                 "primary_horizon_days": primary_horizon,
             },
