@@ -86,7 +86,15 @@ def _stub_research_deps(monkeypatch):
 
 
 def test_analyst_research_no_data_returns_null(client, monkeypatch):
-    """When no research exists and trigger is a no-op, response has research: null."""
+    """When no research exists and trigger is a no-op, response has research: null.
+
+    Tier 4: rebind `app.routes.engines.get_engine` to the clean fixture
+    so sibling tests' seeded-DB monkeypatch doesn't leak in.
+    """
+    from app.db import get_engine
+    eng = get_engine()
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+
     _stub_research_deps(monkeypatch)
     monkeypatch.setattr("app.engines.analyst.run_analyst_latest",
                         lambda **kw: {"ok": True, "skipped": True})
@@ -169,9 +177,17 @@ def test_analyst_research_gating_disabled_allows_all(client, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_ops_llm_cost_empty_universe(client):
-    """No analyst_research rows → empty by_model dict, n_total=0. Verifies
-    route handles the pre-7.8b state gracefully (no llm_usage in any row)."""
+def test_ops_llm_cost_empty_universe(client, monkeypatch):
+    """No analyst_research rows → empty by_model dict, n_total=0.
+
+    Tier 4: explicitly rebind `app.routes.engines.get_engine` to the clean
+    fixture so sibling tests' seeded-DB monkeypatch doesn't leak in
+    (same state-leak pattern documented in 7.14.1).
+    """
+    from app.db import get_engine
+    eng = get_engine()
+    monkeypatch.setattr("app.routes.engines.get_engine", lambda: eng)
+
     resp = client.get("/engines/ops/llm-cost?days=7")
     assert resp.status_code == 200
     data = resp.json()

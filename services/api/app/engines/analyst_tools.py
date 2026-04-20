@@ -3463,8 +3463,16 @@ def _normalize_method_weights(weights: dict | None) -> dict:
     `{dcf: 0.15, peer: 0.45}` for an optionality-heavy name). This helper
     pads with defaults for missing methods and renormalises so the final
     weights sum to 1.0.
+
+    Tier 4 migration: the pre-7.8a schema advertised `consensus` as the
+    key. If an agent (or cached conversation) still emits that name,
+    rebind it to the real `consensus_pt` slot before merge so the
+    weight doesn't end up as an orphaned phantom key.
     """
-    merged = {**_DEFAULT_METHOD_WEIGHTS, **(weights or {})}
+    w = dict(weights or {})
+    if "consensus" in w and "consensus_pt" not in w:
+        w["consensus_pt"] = w.pop("consensus")
+    merged = {**_DEFAULT_METHOD_WEIGHTS, **w}
     # Drop any non-numeric or negative values
     cleaned: dict[str, float] = {}
     for k, v in merged.items():
@@ -3864,7 +3872,10 @@ _register(
                     "dcf": {"type": "number", "minimum": 0, "maximum": 1},
                     "forward_pe": {"type": "number", "minimum": 0, "maximum": 1},
                     "peer": {"type": "number", "minimum": 0, "maximum": 1},
-                    "consensus": {"type": "number", "minimum": 0, "maximum": 1},
+                    # Tier 4: key is `consensus_pt` to match _DEFAULT_METHOD_WEIGHTS.
+                    # Pre-Phase 7.8a this was `consensus` — that mismatched the
+                    # blending dict and caused silent weight-dilution bugs.
+                    "consensus_pt": {"type": "number", "minimum": 0, "maximum": 1},
                     "peg": {"type": "number", "minimum": 0, "maximum": 1},
                 },
                 "description": (
@@ -3897,7 +3908,10 @@ _register(
                     "properties": {
                         "method": {
                             "type": "string",
-                            "enum": ["dcf", "forward_pe", "peer", "consensus", "peg"],
+                            # Tier 4: enum aligned to _DEFAULT_METHOD_WEIGHTS keys.
+                            # Pre-Phase 7.8a `consensus` was advertised; real slot
+                            # name is `consensus_pt`.
+                            "enum": ["dcf", "forward_pe", "peer", "consensus_pt", "peg"],
                         },
                         "why": {"type": "string"},
                     },

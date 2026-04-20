@@ -63,18 +63,26 @@ def test_freshness_loading(db_engine, monkeypatch):
 
 def test_earnings_trigger(db_engine, monkeypatch):
     """Symbol with recent earnings after last analysis should trigger."""
+    from datetime import date, timedelta
+    # Phase 7.11 Tier 4 cleanup: hardcoded 2026-04-06 drifted past the
+    # _check_earnings 14d window as wall-clock advanced. Compute dates
+    # relative to today so the test stays evergreen:
+    #   - last analyzed = today − 30d (clearly old)
+    #   - earnings reported = today − 5d (within the 14d window)
+    today = date.today()
+    last_analyzed = (today - timedelta(days=30)).isoformat() + "T00:00:00+00:00"
+    report_date = (today - timedelta(days=5)).isoformat()
+
     monkeypatch.setattr("app.engines.reanalysis_triggers.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
-        # Last analyzed 30 days ago
         conn.execute(text(
             "INSERT INTO data_freshness (symbol, source, region, last_refreshed) "
-            "VALUES ('AAPL', 'analyst_debate', 'us', '2026-03-01T00:00:00+00:00')"
-        ))
-        # Earnings reported 5 days ago (after last analysis)
+            "VALUES ('AAPL', 'analyst_debate', 'us', :ts)"
+        ), {"ts": last_analyzed})
         conn.execute(text(
             "INSERT INTO earnings_calendar (symbol, region, report_date) "
-            "VALUES ('AAPL', 'us', '2026-04-06')"
-        ))
+            "VALUES ('AAPL', 'us', :rd)"
+        ), {"rd": report_date})
         conn.commit()
 
     from app.engines.reanalysis_triggers import _load_debate_freshness, _check_earnings
