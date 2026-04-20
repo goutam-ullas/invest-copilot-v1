@@ -37,8 +37,11 @@ def test_seed_creates_positions(db_engine, monkeypatch):
         ).fetchall()
     assert len(rows) == 8
     symbols = {r[0] for r in rows}
+    # Default template is "tech_heavy" — assert symbols that actually
+    # belong to that template (see TEMPLATES in app/engines/demo_seeder.py).
     assert "AAPL" in symbols
-    assert "JPM" in symbols
+    assert "NVDA" in symbols
+    assert "TSM" in symbols
 
 
 def test_seed_creates_insight(db_engine, monkeypatch):
