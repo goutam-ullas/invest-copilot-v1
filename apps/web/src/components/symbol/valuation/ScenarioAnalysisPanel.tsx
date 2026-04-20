@@ -105,22 +105,38 @@ export function ScenarioAnalysisPanel({ scenarioDetail }: ScenarioAnalysisPanelP
             padding: "12px 14px",
             background: "var(--card, #15171a)",
             border: "1px solid var(--border, rgba(255,255,255,0.08))",
+            borderLeft: "3px solid var(--accent, #1A8FD4)",
             borderRadius: 10,
             display: "flex",
             flexDirection: "column",
-            gap: 6,
+            gap: 8,
           }}
         >
           <div
             style={{
-              fontSize: "0.62rem",
-              fontWeight: 700,
-              color: "var(--muted)",
-              textTransform: "uppercase",
-              letterSpacing: "0.08em",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
             }}
           >
-            Reconciliation insights
+            <div
+              style={{
+                fontSize: "0.62rem",
+                fontWeight: 700,
+                color: "var(--muted)",
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+              }}
+            >
+              How methods disagreed · {reconciliation_insights.length}
+            </div>
+            <div
+              style={{ fontSize: "0.62rem", color: "var(--muted)", fontStyle: "italic" }}
+              title="When DCF, forward P/E, peer multiples, and sell-side targets disagree, the Lead Analyst documents how the blend was reconciled here — e.g. 'DCF understates mature FCF base by 20%, overweight consensus_pt.'"
+            >
+              why the blend looks like it does
+            </div>
           </div>
           <ul
             style={{
