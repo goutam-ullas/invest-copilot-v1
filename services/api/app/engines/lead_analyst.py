@@ -881,6 +881,36 @@ def persist_verdict(
         _ro.get("reconciliation_insights") if isinstance(_ro, dict) else None
     )
 
+    # Phase 7.10b — fetch sell-side consensus at persist-time so the
+    # checklist carries `sell_side_pt` / `sell_side_pt_high` / `_low`
+    # fields that the UI's TargetStrip + ThreeViewsPanel + FootballField
+    # chart all read. The legacy debate-agent path set these at
+    # `analyst.py:4534` but the LA's direct persist_verdict bypassed
+    # that. FMP already returns clean values for UBER/TSLA/JPM/GOOGL
+    # (verified via probe); the gap was only that they never made it
+    # into checklist_json on the LA path. Graceful fallback: if
+    # fetch_consensus_signals returns None or raises, fields stay
+    # unset and UI shows "—" as before.
+    _ss_pt_mean: float | None = None
+    _ss_pt_high: float | None = None
+    _ss_pt_low: float | None = None
+    _ss_dispersion: float | None = None
+    _ntm_eps_est: float | None = None
+    _ntm_rev_est: float | None = None
+    _consensus_signals: dict | None = None
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        _consensus_signals = fetch_consensus_signals(symbol) or None
+        if _consensus_signals:
+            _ss_pt_mean = _consensus_signals.get("sell_side_pt_mean")
+            _ss_pt_high = _consensus_signals.get("sell_side_pt_high")
+            _ss_pt_low = _consensus_signals.get("sell_side_pt_low")
+            _ss_dispersion = _consensus_signals.get("sell_side_dispersion")
+            _ntm_eps_est = _consensus_signals.get("ntm_eps_est")
+            _ntm_rev_est = _consensus_signals.get("ntm_rev_est")
+    except Exception as e:
+        log.debug("persist_verdict: fetch_consensus_signals(%s) failed: %s", symbol, e)
+
     checklist = {
         "methodology_used": verdict.get("methodology_used", []),
         "bull_cases": verdict.get("bull_cases", []),
@@ -937,6 +967,16 @@ def persist_verdict(
             (verdict.get("_tool_derived") or {}).get("sensitivity_analysis")
             or verdict.get("sensitivity_analysis")
         ),
+        # Phase 7.10b — sell-side consensus for TargetStrip + ThreeViews
+        # + FootballField. Legacy analyst.py:4534 sets these; the LA path
+        # didn't. FMP already returns values for most symbols.
+        "sell_side_pt": _ss_pt_mean,
+        "sell_side_pt_high": _ss_pt_high,
+        "sell_side_pt_low": _ss_pt_low,
+        "sell_side_dispersion": _ss_dispersion,
+        "ntm_eps_est": _ntm_eps_est,
+        "ntm_rev_est": _ntm_rev_est,
+        "consensus": _consensus_signals,
     }
 
     # Build target range. Canonical keys `target_base / target_low / target_high`
