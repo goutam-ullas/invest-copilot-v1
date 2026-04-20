@@ -23,15 +23,21 @@ import React from "react";
 export type TargetStripProps = {
   currentPrice?: number | null;
   bearPrice?: number | null;
-  /** Dawo's base-case target. */
-  basePrice?: number | null;
-  /** Sell-side consensus target. */
+  /**
+   * Dawo's headline reconciled target (expected_price ?? target_base).
+   * Rendered as the "Target" marker — the multi-method blend the hero
+   * also displays. Replaces the earlier DCF-base-only marker.
+   */
+  targetPrice?: number | null;
+  /** Bull scenario price (target_high). Matches the Scenario panel's bull card. */
+  bullPrice?: number | null;
+  /** Sell-side consensus target (mean). */
   consensusPrice?: number | null;
   /** Street-low target. */
   streetLowPrice?: number | null;
   /** Street-high target. */
   streetHighPrice?: number | null;
-  /** View color — base-case marker uses this tone. */
+  /** View color — Target marker uses this tone. */
   viewColor?: string;
   /** Override width. Defaults to 100% of parent via SVG viewBox. */
   width?: number;
@@ -73,7 +79,8 @@ export function TargetStrip(props: TargetStripProps) {
   const {
     currentPrice,
     bearPrice,
-    basePrice,
+    targetPrice,
+    bullPrice,
     consensusPrice,
     streetLowPrice,
     streetHighPrice,
@@ -85,7 +92,8 @@ export function TargetStrip(props: TargetStripProps) {
   const pricePoints = [
     bearPrice,
     currentPrice,
-    basePrice,
+    targetPrice,
+    bullPrice,
     consensusPrice,
     streetLowPrice,
     streetHighPrice,
@@ -148,15 +156,32 @@ export function TargetStrip(props: TargetStripProps) {
       pct: pctVs(streetHighPrice),
     });
   }
-  if (typeof basePrice === "number") {
+  // Phase 7.7h — Target (Dawo's reconciled multi-method) replaces the
+  // DCF-only Base marker. Bull added as a separate marker so users see
+  // the full bear → target → bull dispersion at a glance.
+  if (typeof targetPrice === "number") {
     markers.push({
-      key: "base",
-      price: basePrice,
-      label: "Base",
+      key: "target",
+      price: targetPrice,
+      label: "Target",
       color: viewColor,
       style: "target",
       above: true,
-      pct: pctVs(basePrice),
+      pct: pctVs(targetPrice),
+    });
+  }
+  if (typeof bullPrice === "number") {
+    markers.push({
+      key: "bull",
+      price: bullPrice,
+      label: "Bull",
+      color: "var(--tone-good, #4ade80)",
+      // Match the Target marker's triangle-above style so Dawo's
+      // scenario triad (Bear tick below / Target △ above / Bull △
+      // above, green) reads as one family.
+      style: "target",
+      above: true,
+      pct: pctVs(bullPrice),
     });
   }
   if (typeof currentPrice === "number") {

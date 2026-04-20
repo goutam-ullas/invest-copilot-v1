@@ -248,7 +248,8 @@ export function SymbolHero({
       <TargetStrip
         currentPrice={price}
         bearPrice={bearPrice}
-        basePrice={targetBase}
+        targetPrice={headlineTarget}
+        bullPrice={targetHigh}
         consensusPrice={sellSidePt}
         streetLowPrice={sellSidePtLow}
         streetHighPrice={sellSidePtHigh}

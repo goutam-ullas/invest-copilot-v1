@@ -127,13 +127,13 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
             <div
               style={{
                 display: "flex",
-                flexWrap: "wrap",
+                flexDirection: "column",
                 gap: 6,
                 marginTop: 10,
               }}
             >
               {catalystEntries.map((e) => (
-                <ScenarioCatalystChip key={e.scen} scen={e.scen} text={e.text} />
+                <ScenarioCatalystRow key={e.scen} scen={e.scen} text={e.text} />
               ))}
             </div>
           )}
@@ -157,7 +157,15 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
   );
 }
 
-function ScenarioCatalystChip({
+/**
+ * Phase 7.7h — scenario catalyst row re-architected from a pill to a
+ * full-width left-bordered block. The pill form truncated long
+ * catalyst prose at ~260px — fine for "Earnings beat" but useless for
+ * "Mobility gross bookings grow 15-17% with Delivery at 18%+;
+ * advertising scales to $2B+ run-rate" which was the actual shape of
+ * the data on UBER. Wraps to as many lines as the catalyst needs.
+ */
+function ScenarioCatalystRow({
   scen,
   text,
 }: {
@@ -171,20 +179,15 @@ function ScenarioCatalystChip({
       ? "var(--tone-bad, #f87171)"
       : "var(--tone-warn, #fbbf24)";
   return (
-    <span
-      title={text}
+    <div
       style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 6,
-        maxWidth: "100%",
-        fontSize: "0.7rem",
-        padding: "3px 9px 3px 7px",
-        borderRadius: 999,
-        border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`,
-        background: `color-mix(in srgb, ${color} 8%, transparent)`,
-        color: "var(--text)",
-        lineHeight: 1.3,
+        display: "grid",
+        gridTemplateColumns: "auto 1fr",
+        gap: 10,
+        padding: "6px 10px 6px 8px",
+        borderLeft: `3px solid ${color}`,
+        background: `color-mix(in srgb, ${color} 6%, transparent)`,
+        borderRadius: "0 6px 6px 0",
       }}
     >
       <span
@@ -193,23 +196,25 @@ function ScenarioCatalystChip({
           fontWeight: 700,
           color,
           textTransform: "uppercase",
-          letterSpacing: "0.06em",
+          letterSpacing: "0.08em",
+          paddingTop: 3,
+          whiteSpace: "nowrap",
+          flexShrink: 0,
         }}
       >
         {scen}
       </span>
       <span
         style={{
-          color: "var(--muted)",
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          maxWidth: 260,
+          fontSize: "0.76rem",
+          color: "var(--text)",
+          lineHeight: 1.45,
+          wordBreak: "break-word",
         }}
       >
         {text}
       </span>
-    </span>
+    </div>
   );
 }
 
