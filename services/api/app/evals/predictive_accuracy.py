@@ -49,6 +49,7 @@ def run_predictive_accuracy_snapshot(region: str = "us") -> dict:
 
         # ── Valuation backtest (IC, quintile spread, hit rate, signal decay) ──
         total_count += 1
+        vbt_ready = False
         try:
             from .valuation_backtest import eval_valuation_backtest
             vbt = eval_valuation_backtest()
@@ -57,6 +58,7 @@ def run_predictive_accuracy_snapshot(region: str = "us") -> dict:
                 metrics["information_coefficient"] = {
                     "value": m.get("ic"),
                     "sample_size": m.get("sample_size"),
+                    "horizon_days": 90,
                     "publishable": (m.get("sample_size") or 0) >= MIN_SAMPLES_IC,
                 }
                 metrics["icir"] = {"value": m.get("icir")}
@@ -64,16 +66,19 @@ def run_predictive_accuracy_snapshot(region: str = "us") -> dict:
                     "value": m.get("quintile_spread_pct"),
                     "q1_median": m.get("q1_median_return"),
                     "q5_median": m.get("q5_median_return"),
+                    "horizon_days": 90,
                     "publishable": (m.get("sample_size") or 0) >= MIN_SAMPLES_IC,
                 }
                 metrics["hit_rate_30d"] = {
                     "value": m.get("hit_rate_30d"),
                     "sample_size": m.get("sample_size_30d"),
+                    "horizon_days": 30,
                     "publishable": (m.get("sample_size_30d") or 0) >= MIN_SAMPLES_HIT_RATE,
                 }
                 metrics["hit_rate_90d"] = {
                     "value": m.get("hit_rate_90d"),
                     "sample_size": m.get("sample_size_90d"),
+                    "horizon_days": 90,
                     "publishable": (m.get("sample_size_90d") or 0) >= MIN_SAMPLES_HIT_RATE,
                 }
                 if m.get("signal_decay"):
@@ -85,11 +90,48 @@ def run_predictive_accuracy_snapshot(region: str = "us") -> dict:
                 metrics["mae"] = {"value": m.get("mae")}
                 metrics["calibration_error"] = {"value": m.get("calibration_error")}
                 ready_count += 1
+                vbt_ready = True
             else:
                 skipped_evals.append("valuation_backtest")
         except Exception as e:
             log.warning("predictive_accuracy: valuation_backtest failed: %s", e)
             skipped_evals.append("valuation_backtest")
+
+        # Phase 7.14a — if 90d backtest is unavailable (system hasn't accrued
+        # enough matured-90d verdicts yet), fall back to 60d PIT harvest so
+        # the dashboard shows something meaningful. Dashboard tile reads
+        # `horizon_days` field to auto-label.
+        if not vbt_ready:
+            try:
+                from .pit_harvest import harvest_matured_verdicts
+                harvest = harvest_matured_verdicts(horizon_days=60)
+                if harvest.get("ok") and not harvest.get("skipped"):
+                    hm = harvest.get("metrics", {})
+                    metrics["information_coefficient"] = {
+                        "value": hm.get("information_coefficient"),
+                        "sample_size": hm.get("sample_size"),
+                        "horizon_days": 60,
+                        "publishable": (hm.get("sample_size") or 0) >= MIN_SAMPLES_IC,
+                    }
+                    metrics["hit_rate_90d"] = {  # key kept as _90d for UI compat
+                        "value": hm.get("hit_rate_60d"),
+                        "sample_size": hm.get("sample_size_60d"),
+                        "horizon_days": 60,
+                        "publishable": (hm.get("sample_size_60d") or 0) >= MIN_SAMPLES_HIT_RATE,
+                    }
+                    metrics["quintile_spread"] = {
+                        "value": hm.get("quintile_spread_pct"),
+                        "q1_median": hm.get("q1_median_return"),
+                        "q5_median": hm.get("q5_median_return"),
+                        "horizon_days": 60,
+                        "publishable": (hm.get("sample_size") or 0) >= MIN_SAMPLES_IC,
+                    }
+                    ready_count += 1
+                    if "valuation_backtest" in skipped_evals:
+                        skipped_evals.remove("valuation_backtest")
+                    skipped_evals.append("valuation_backtest_90d_pending_pit_60d_shown")
+            except Exception as e:
+                log.warning("predictive_accuracy: pit_harvest fallback failed: %s", e)
 
         # ── Profit factor ──
         total_count += 1

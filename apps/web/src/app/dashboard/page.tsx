@@ -464,7 +464,10 @@ function PredictiveAccuracyRow({ data }: { data: any }) {
     },
     {
       key: "hit_rate_90d",
-      label: "Hit rate · 90d",
+      // Phase 7.14a — auto-promote to 60d when backend reports horizon_days=60
+      // (happens before Dawo accrues enough 90d-matured verdicts). The same
+      // metric key `hit_rate_90d` is kept so nothing else changes.
+      label: "Hit rate",
       fmt: (v: number) => `${(v * 100).toFixed(1)}%`,
       tone: (v: number) => (v >= 0.60 ? "ok" : v >= 0.55 ? "warn" : "bad") as Tone,
     },
@@ -494,7 +497,24 @@ function PredictiveAccuracyRow({ data }: { data: any }) {
         const value = m?.value;
         const sampleSize = m?.sample_size;
         const publishable = m?.publishable;
+        const horizonDays = m?.horizon_days; // Phase 7.14a
         const t: Tone = typeof value === "number" && publishable ? tone(value) : "neutral";
+
+        // Suffix the horizon into the label when applicable (hit_rate, IC, quintile spread)
+        const displayLabel = (() => {
+          if (horizonDays == null) return label;
+          // Only label-decorate for hit rate + IC + quintile (not profit factor / brier)
+          if (key === "hit_rate_90d") return `Hit rate · ${horizonDays}d`;
+          if (key === "information_coefficient") return `IC (Spearman · ${horizonDays}d)`;
+          return label;
+        })();
+
+        // Show "(90d cohort maturing)" caption when we fell back to a shorter horizon
+        const horizonSubtitle =
+          typeof horizonDays === "number" && horizonDays < 90 && publishable
+            ? `${horizonDays}d · 90d cohort maturing`
+            : null;
+
         return (
           <div
             key={key}
@@ -504,7 +524,7 @@ function PredictiveAccuracyRow({ data }: { data: any }) {
               border: "1px solid var(--border-soft)",
             }}
           >
-            <div style={{ fontSize: "0.74rem", color: "var(--muted)", fontWeight: 600 }}>{label}</div>
+            <div style={{ fontSize: "0.74rem", color: "var(--muted)", fontWeight: 600 }}>{displayLabel}</div>
             <div
               style={{
                 fontSize: "1.4rem",
@@ -521,6 +541,9 @@ function PredictiveAccuracyRow({ data }: { data: any }) {
             </div>
             <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2 }}>
               {sampleSize != null ? `n = ${sampleSize}` : "pending"}
+              {horizonSubtitle && (
+                <span style={{ color: "var(--tone-warn)", marginLeft: 6 }}>· {horizonSubtitle}</span>
+              )}
             </div>
           </div>
         );
