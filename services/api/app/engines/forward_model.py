@@ -102,7 +102,22 @@ _CONCEPT_MAP = {
         "SalesRevenueNet", "SalesRevenueGoodsNet",
     ],
     "operating_income": [
+        # Tier 1 — OI when the filer tags it (most S&P tech/consumer/retail)
         "OperatingIncomeLoss",
+        # Phase 7.9a — Tier 2 EBT proxy. Pharma / banks / energy / some
+        # industrials don't tag OperatingIncomeLoss at all — they only
+        # publish EBT (pre-tax income from continuing ops). For
+        # non-financials, `_extract_historical` adds back `InterestExpense`
+        # to recover EBIT; for financials (sector=="Financial Services"),
+        # interest expense IS the cost of funds so we use EBT directly as
+        # the operating profitability metric. Verified present for
+        # PFE $7.5B, JNJ $32.6B, JPM $72.6B, XOM $41.3B, BAC $37.7B, WFC $25.2B.
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxes",
+        # Tier 3 — last-resort variants when both OI and EBT are absent.
+        # These are after-tax so undershoot; only used on very sparse filers.
+        "IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest",
+        "IncomeLossFromContinuingOperations",
     ],
     "net_income": [
         "NetIncomeLoss",
@@ -190,6 +205,58 @@ def _fetch_concept(symbol: str, conn, concepts: list[str], fp: str = "FY", limit
     return []
 
 
+def _which_concept_matched(symbol: str, conn, concepts: list[str], fp: str = "FY") -> str | None:
+    """Phase 7.9a — return the first concept in the priority list that has
+    FY rows for the symbol, or None if nothing matches. Used by
+    `_extract_historical` to detect when the OI fallback resolved to an
+    EBT concept (Tier 2) vs. the primary `OperatingIncomeLoss` tag, so the
+    interest-expense add-back logic knows whether to fire.
+    """
+    sym = symbol.upper()
+    for concept in concepts:
+        try:
+            row = _safe_execute(conn, """
+                SELECT 1 FROM company_facts
+                WHERE symbol = :sym AND concept = :concept AND fp = :fp
+                  AND unit IN ('USD', 'shares', 'pure')
+                  AND value IS NOT NULL
+                LIMIT 1
+            """, {"sym": sym, "concept": concept, "fp": fp}).fetchone()
+            if row:
+                return concept
+        except Exception:
+            continue
+    return None
+
+
+# Phase 7.9a — concepts treated as EBT (pre-tax income) fallbacks in the
+# operating_income priority list. When _extract_historical resolves to one
+# of these (instead of OperatingIncomeLoss), it adds back InterestExpense
+# for non-financials to recover an EBIT proxy.
+_OI_EBT_FALLBACK_CONCEPTS: set[str] = {
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxes",
+}
+
+
+def _lookup_sector(symbol: str, conn) -> str | None:
+    """Phase 7.9a — pull sector from screen_results for the EBT add-back
+    logic. Financials (banks / insurance) treat interest expense as
+    operating cost-of-funds; non-financials should add it back to recover
+    EBIT from EBT."""
+    try:
+        row = _safe_execute(conn, """
+            SELECT sector FROM screen_results
+            WHERE symbol = :sym
+            ORDER BY run_ts DESC LIMIT 1
+        """, {"sym": symbol.upper()}).fetchone()
+        if row and row[0]:
+            return str(row[0])
+    except Exception:
+        pass
+    return None
+
+
 def _cagr(start: float, end: float, years: int) -> float | None:
     if years <= 0 or start <= 0 or end <= 0:
         return None
@@ -226,11 +293,33 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     oi_values = {pe: v for pe, v in oi_series}
     da_values = {pe: v for pe, v in da_series}
 
+    # Phase 7.9a — detect whether the OI fetch resolved to an EBT fallback
+    # (pharma / banks / energy filers that don't tag OperatingIncomeLoss).
+    # When it does, we need to add back `InterestExpense` for non-financials
+    # to recover EBIT from EBT. Financials (banks / insurance) treat
+    # interest expense as operating cost of funds, so we leave their EBT
+    # unchanged.
+    resolved_oi = _which_concept_matched(sym, conn, _CONCEPT_MAP["operating_income"])
+    _oi_is_ebt = resolved_oi in _OI_EBT_FALLBACK_CONCEPTS
+    _interest_expense_values: dict[str, float] = {}
+    _ebt_add_back_fired = False
+    if _oi_is_ebt:
+        sector = _lookup_sector(sym, conn)
+        if sector != "Financial Services":
+            ie_series = _fetch_concept(sym, conn, ["InterestExpense"])
+            _interest_expense_values = {pe: v for pe, v in ie_series}
+            _ebt_add_back_fired = bool(_interest_expense_values)
+
     ebitda_margins: list[float] = []
     for pe, rev in rev_series:
         oi = oi_values.get(pe)
         da = da_values.get(pe)
         if oi is not None and rev > 0:
+            # EBT → EBIT add-back for non-financials where the resolved
+            # OI concept is actually pre-tax income (not operating income).
+            if _ebt_add_back_fired:
+                ie = _interest_expense_values.get(pe) or 0.0
+                oi = oi + ie
             ebitda = oi + (da or 0.0)
             ebitda_margins.append(ebitda / rev)
 
@@ -349,6 +438,19 @@ def _extract_historical(symbol: str, conn) -> dict | None:
         "ebitda_margin_avg": ebitda_margin_avg,
         "ebitda_margin_latest": ebitda_margin_latest,
         "ebitda_margin_trend": ebitda_margin_trend,
+        # Phase 7.9a — provenance of the operating income value. Set to
+        # the actual resolved concept string (e.g. "OperatingIncomeLoss"
+        # when filer tagged it, or the EBT fallback for pharma/banks/
+        # energy). Downstream consumers (calibrator) can log which tier
+        # fired for each symbol.
+        "oi_source_concept": resolved_oi,
+        "oi_tier": (
+            "primary" if resolved_oi == "OperatingIncomeLoss"
+            else "ebt_fallback" if resolved_oi in _OI_EBT_FALLBACK_CONCEPTS
+            else "netincome_fallback" if resolved_oi
+            else None
+        ),
+        "oi_ebt_add_back_fired": _ebt_add_back_fired,
         "capex_pct_rev_avg": capex_pct_rev_avg,
         "nwc_delta_approx": nwc_delta_pct,
         "effective_tax_rate": effective_tax_rate,
