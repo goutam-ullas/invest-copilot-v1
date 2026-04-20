@@ -138,6 +138,42 @@ def _fetch_pit_universe(eng, horizon_days: int) -> list[dict[str, Any]]:
         except Exception as e:
             log.warning("pit_harvest: price fetch failed: %s", e)
 
+    # Phase 7.14.1: direct-SQL entry-price fallback. The batch fetch above is
+    # bounded to [min_run_ts, max_run_ts + horizon], so symbols whose only
+    # pre-run_ts prices lie outside that window don't land in the dict. Legacy
+    # debate-era rows typically have `price_snapshot.price` missing too, so
+    # we were silently dropping 100% of them. This second fallback hits
+    # market_price_daily once per miss, which is fine for <500 rows.
+    def _direct_price_at_or_before(symbol: str, date_str: str) -> float | None:
+        try:
+            with eng.connect() as _conn:
+                row = _conn.execute(text("""
+                    SELECT close FROM market_price_daily
+                    WHERE symbol = :sym AND ts <= :date
+                    ORDER BY ts DESC LIMIT 1
+                """), {"sym": symbol.upper(), "date": date_str}).fetchone()
+                if row and row[0]:
+                    v = float(row[0])
+                    return v if v > 0 else None
+        except Exception:
+            return None
+        return None
+
+    def _direct_price_at_or_after(symbol: str, date_str: str) -> float | None:
+        try:
+            with eng.connect() as _conn:
+                row = _conn.execute(text("""
+                    SELECT close FROM market_price_daily
+                    WHERE symbol = :sym AND ts >= :date
+                    ORDER BY ts ASC LIMIT 1
+                """), {"sym": symbol.upper(), "date": date_str}).fetchone()
+                if row and row[0]:
+                    v = float(row[0])
+                    return v if v > 0 else None
+        except Exception:
+            return None
+        return None
+
     # Compute realized return at `horizon_days`
     enriched: list[dict[str, Any]] = []
     now_dt = datetime.now(timezone.utc)
@@ -149,6 +185,10 @@ def _fetch_pit_universe(eng, horizon_days: int) -> list[dict[str, Any]]:
         if entry_price is None or entry_price <= 0:
             entry_price = _price_on_or_before(prices.get(sym, []), entry_date)
         if entry_price is None or entry_price <= 0:
+            # Phase 7.14.1: direct SQL fallback — batch dict may not have
+            # pre-entry-date prices for this symbol.
+            entry_price = _direct_price_at_or_before(sym, entry_date)
+        if entry_price is None or entry_price <= 0:
             continue
 
         exit_dt = run_dt + timedelta(days=horizon_days)
@@ -157,13 +197,19 @@ def _fetch_pit_universe(eng, horizon_days: int) -> list[dict[str, Any]]:
         exit_date = exit_dt.strftime("%Y-%m-%d")
         p_exit = _price_on_or_after(prices.get(sym, []), exit_date)
         if p_exit is None:
+            p_exit = _direct_price_at_or_after(sym, exit_date)
+        if p_exit is None:
             continue
 
         stock_ret = (p_exit - entry_price) / entry_price
 
-        # SPY benchmark
+        # SPY benchmark — same direct-SQL fallback as entry/exit.
         sp_entry = _price_on_or_before(prices.get(_BENCHMARK, []), entry_date)
+        if sp_entry is None or sp_entry <= 0:
+            sp_entry = _direct_price_at_or_before(_BENCHMARK, entry_date)
         sp_exit = _price_on_or_after(prices.get(_BENCHMARK, []), exit_date)
+        if sp_exit is None or sp_exit <= 0:
+            sp_exit = _direct_price_at_or_after(_BENCHMARK, exit_date)
         spy_ret = None
         if sp_entry and sp_entry > 0 and sp_exit:
             spy_ret = (sp_exit - sp_entry) / sp_entry

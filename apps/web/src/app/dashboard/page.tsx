@@ -119,8 +119,10 @@ export default function FounderDashboard() {
 
   const apiOk = health?.status === "ok" || health?.ok === true;
   const dataFresh = freshness?.overall_fresh === true;
+  // Phase 7.14.1: prod uses `status === "error"` for failed runs, not "failed"
   const failedJobs24h = (runs ?? []).filter((r: any) => {
-    if (r?.status !== "failed") return false;
+    const st = r?.status;
+    if (st !== "failed" && st !== "error") return false;
     const runTime = r?.run_ts || r?.created_at;
     if (!runTime) return true;
     return (Date.now() - new Date(runTime).getTime()) < 86_400_000;
@@ -314,7 +316,11 @@ export default function FounderDashboard() {
                 { k: "forensic_coverage", lbl: "Forensic" },
                 { k: "deep_research_coverage", lbl: "Deep research" },
               ].map(({ k, lbl }) => {
-                const pct = userExp?.[k]?.fresh_pct ?? userExp?.[k]?.pct ?? null;
+                // Phase 7.14.1: backend nests coverage blocks under `.snapshot`,
+                // value field is `pct` not `fresh_pct`. Also support the older
+                // top-level shape for backward compat.
+                const snap = userExp?.snapshot ?? userExp;
+                const pct = snap?.[k]?.pct ?? snap?.[k]?.fresh_pct ?? null;
                 return <CoverageTile key={k} label={lbl} pct={pct} />;
               })}
             </div>
@@ -930,12 +936,13 @@ function GapsList({ gaps }: { gaps: any[] }) {
         </thead>
         <tbody>
           {top.map((g, i) => {
+            // Phase 7.14.1: gap payload uses `has_*` prefix.
             const missing = [
-              g?.verdict === false ? "verdict" : null,
-              g?.consensus === false ? "consensus" : null,
-              g?.sentiment === false ? "sentiment" : null,
-              g?.forensic === false ? "forensic" : null,
-              g?.research === false || g?.deep_research === false ? "deep research" : null,
+              (g?.has_verdict === false || g?.verdict === false) ? "verdict" : null,
+              (g?.has_consensus === false || g?.consensus === false) ? "consensus" : null,
+              (g?.has_sentiment === false || g?.sentiment === false) ? "sentiment" : null,
+              (g?.has_forensic === false || g?.forensic === false) ? "forensic" : null,
+              (g?.has_deep_research === false || g?.deep_research === false || g?.research === false) ? "deep research" : null,
             ].filter(Boolean);
             return (
               <tr key={`${g?.symbol}-${i}`} style={{ borderTop: "1px solid var(--border-soft)" }}>
@@ -1004,12 +1011,20 @@ function CostBlock({ data }: { data: any }) {
   );
 }
 
-const CRITICAL_JOBS: Array<{ label: string; keys: string[]; trigger?: () => Promise<any>; note?: string }> = [
-  { label: "Stock screener", keys: ["screener"], trigger: () => opsRunScreener() },
-  { label: "Analyst research", keys: ["analyst"], note: "LLM synthesis", trigger: () => opsRunAnalystPipeline({ topN: 500, ideasLimit: 10 }) },
-  { label: "Consensus / ratings", keys: ["phase1_sources_refresh", "consensus_refresh"], trigger: () => opsRunPhase1Sources() },
-  { label: "Market data", keys: ["price_history_refresh", "market_data_sync"], trigger: () => opsRunMarketDataSync() },
-  { label: "SEC filings", keys: ["doc_loader"], trigger: () => opsRunDocLoader() },
+// Phase 7.14.1: prod job_name uses dotted namespacing (e.g. `analyst.batched`,
+// `docloader.scheduled`). Each entry's `matches` values are substring patterns
+// checked against the real job_name — prefix-agnostic.
+const CRITICAL_JOBS: Array<{
+  label: string;
+  matches: string[];
+  trigger?: () => Promise<any>;
+  note?: string;
+}> = [
+  { label: "Stock screener", matches: ["screener"], trigger: () => opsRunScreener() },
+  { label: "Analyst research", matches: ["analyst.batched", "analyst_pipeline", "analyst."], note: "LLM synthesis", trigger: () => opsRunAnalystPipeline({ topN: 500, ideasLimit: 10 }) },
+  { label: "Consensus / ratings", matches: ["phase1_sources", "consensus_refresh", "consensus."], trigger: () => opsRunPhase1Sources() },
+  { label: "Market data", matches: ["market_data", "price_history", "marketdata."], trigger: () => opsRunMarketDataSync() },
+  { label: "SEC filings", matches: ["docloader", "doc_loader"], trigger: () => opsRunDocLoader() },
 ];
 
 function PipelinesList({
@@ -1021,17 +1036,17 @@ function PipelinesList({
   running: Record<string, boolean>;
   trigger: (name: string, fn: () => Promise<any>) => void;
 }) {
-  // Build latest-run-per-job-name map for quick lookup
-  const latestByJob = new Map<string, any>();
-  for (const r of runs ?? []) {
-    const name = r?.job_name ?? r?.name;
-    if (!name) continue;
-    if (!latestByJob.has(name)) latestByJob.set(name, r);
-  }
+  // Build latest-run-per-job-name list (runs is DESC by created_at).
+  // Phase 7.14.1: switch from exact-key lookup to substring match so
+  // dotted job names (e.g. `analyst.batched`) resolve correctly.
+  const runsList = Array.isArray(runs) ? runs : [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {CRITICAL_JOBS.map(({ label, keys, trigger: t, note }) => {
-        const match = keys.map((k) => latestByJob.get(k)).find(Boolean);
+      {CRITICAL_JOBS.map(({ label, matches, trigger: t, note }) => {
+        const match = runsList.find((r: any) => {
+          const name = String(r?.job_name ?? r?.name ?? "").toLowerCase();
+          return matches.some((m) => name.includes(m.toLowerCase()));
+        });
         const status = match?.status ?? "unknown";
         const tone: Tone =
           status === "succeeded" || status === "success" || status === "ok"
