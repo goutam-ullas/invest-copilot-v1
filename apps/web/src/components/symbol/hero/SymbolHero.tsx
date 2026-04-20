@@ -155,6 +155,10 @@ export function SymbolHero({
   // marker on the strip is distinct from the Base (Dawo) marker.
   const sellSidePt: number | null = ck?.sell_side_pt ?? null;
   const sellSidePtHigh: number | null = ck?.sell_side_pt_high ?? null;
+  // Phase 7.7g — street low added to the strip now that the Who Sees What
+  // panel is retired; all four consensus markers (low/mean/high) live on
+  // the target spine along with bear/base/now.
+  const sellSidePtLow: number | null = ck?.sell_side_pt_low ?? null;
 
   // Next catalyst — treat placeholder strings ("Upcoming", "TBD", empty) as null
   // so the ViewPanel falls through to its date-only label.
@@ -246,6 +250,7 @@ export function SymbolHero({
         bearPrice={bearPrice}
         basePrice={targetBase}
         consensusPrice={sellSidePt}
+        streetLowPrice={sellSidePtLow}
         streetHighPrice={sellSidePtHigh}
         viewColor={viewColor}
       />

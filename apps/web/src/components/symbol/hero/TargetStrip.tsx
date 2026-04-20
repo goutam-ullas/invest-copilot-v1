@@ -27,6 +27,8 @@ export type TargetStripProps = {
   basePrice?: number | null;
   /** Sell-side consensus target. */
   consensusPrice?: number | null;
+  /** Street-low target. */
+  streetLowPrice?: number | null;
   /** Street-high target. */
   streetHighPrice?: number | null;
   /** View color — base-case marker uses this tone. */
@@ -44,7 +46,11 @@ const DEFAULT_H = 78;
 const RAIL_Y = 42;
 const RAIL_H = 4;
 const SIDE_PAD = 36;
-const LABEL_COLLISION_PX = 72; // labels are wider at this scale
+// Phase 7.7g — labels now carry an inline "+N%" chip after the price,
+// so per-marker width is ~30% wider than before. Bump the collision
+// buffer so six markers on a 720px rail still get clean vertical
+// stacking without crashing labels into each other.
+const LABEL_COLLISION_PX = 92;
 
 function priceToX(price: number, minP: number, maxP: number, width: number): number {
   const span = maxP - minP || 1;
@@ -59,6 +65,8 @@ type Marker = {
   color: string;
   style: "tick" | "target" | "current";
   above?: boolean;
+  /** % delta vs current price (null for the current marker itself). */
+  pct?: number | null;
 };
 
 export function TargetStrip(props: TargetStripProps) {
@@ -67,18 +75,33 @@ export function TargetStrip(props: TargetStripProps) {
     bearPrice,
     basePrice,
     consensusPrice,
+    streetLowPrice,
     streetHighPrice,
     viewColor = "var(--tone-warn, #fbbf24)",
     width = DEFAULT_W,
     height = DEFAULT_H,
   } = props;
 
-  const pricePoints = [bearPrice, currentPrice, basePrice, consensusPrice, streetHighPrice]
-    .filter((p): p is number => typeof p === "number" && Number.isFinite(p));
+  const pricePoints = [
+    bearPrice,
+    currentPrice,
+    basePrice,
+    consensusPrice,
+    streetLowPrice,
+    streetHighPrice,
+  ].filter((p): p is number => typeof p === "number" && Number.isFinite(p));
   if (pricePoints.length < 2) return null;
 
   const minP = Math.min(...pricePoints) * 0.97;
   const maxP = Math.max(...pricePoints) * 1.03;
+
+  // Phase 7.7g — each non-current marker carries an inline "%" delta
+  // vs current so the strip replaces the separate Who Sees What panel.
+  // Null-guarded when currentPrice is absent.
+  const pctVs = (p: number): number | null => {
+    if (typeof currentPrice !== "number" || currentPrice <= 0) return null;
+    return ((p - currentPrice) / currentPrice) * 100;
+  };
 
   const markers: Marker[] = [];
   if (typeof bearPrice === "number") {
@@ -89,6 +112,18 @@ export function TargetStrip(props: TargetStripProps) {
       color: "var(--tone-bad, #f87171)",
       style: "tick",
       above: false,
+      pct: pctVs(bearPrice),
+    });
+  }
+  if (typeof streetLowPrice === "number") {
+    markers.push({
+      key: "streetLow",
+      price: streetLowPrice,
+      label: "Street lo",
+      color: "var(--muted, #9ca3af)",
+      style: "tick",
+      above: false,
+      pct: pctVs(streetLowPrice),
     });
   }
   if (typeof consensusPrice === "number") {
@@ -99,16 +134,18 @@ export function TargetStrip(props: TargetStripProps) {
       color: "var(--muted, #9ca3af)",
       style: "target",
       above: true,
+      pct: pctVs(consensusPrice),
     });
   }
   if (typeof streetHighPrice === "number") {
     markers.push({
-      key: "street",
+      key: "streetHigh",
       price: streetHighPrice,
       label: "Street hi",
       color: "var(--muted, #9ca3af)",
       style: "tick",
       above: false,
+      pct: pctVs(streetHighPrice),
     });
   }
   if (typeof basePrice === "number") {
@@ -119,6 +156,7 @@ export function TargetStrip(props: TargetStripProps) {
       color: viewColor,
       style: "target",
       above: true,
+      pct: pctVs(basePrice),
     });
   }
   if (typeof currentPrice === "number") {
@@ -129,6 +167,7 @@ export function TargetStrip(props: TargetStripProps) {
       color: "var(--text, #e8eaed)",
       style: "current",
       above: true,
+      pct: null,
     });
   }
 
@@ -189,6 +228,7 @@ export function TargetStrip(props: TargetStripProps) {
           color={m.color}
           style={m.style}
           above={m.above ?? true}
+          pct={m.pct ?? null}
         />
       ))}
     </svg>
@@ -202,6 +242,7 @@ function TargetMarker({
   color,
   style,
   above,
+  pct,
 }: {
   x: number;
   price: number;
@@ -209,15 +250,32 @@ function TargetMarker({
   color: string;
   style: "tick" | "target" | "current";
   above: boolean;
+  /** % vs current — null for the current marker itself. */
+  pct: number | null;
 }) {
   const railMid = RAIL_Y + RAIL_H / 2;
   const tickUp = style === "current" ? 13 : style === "target" ? 10 : 7;
   const tickDown = style === "current" ? 13 : 0;
   const shortLabel = label.toUpperCase();
+  const priceStr = `$${price >= 100 ? price.toFixed(0) : price.toFixed(2)}`;
+
+  // Phase 7.7g — tone the % chip independent of marker color so upside
+  // vs downside reads at a glance regardless of whether the marker is
+  // bull/bear/neutral. Tiny absolute values (<1.5pp) are muted so we
+  // don't saturate the eye with "+0.3%".
+  const pctColor =
+    pct === null
+      ? null
+      : Math.abs(pct) < 1.5
+      ? "var(--muted, #9ca3af)"
+      : pct >= 0
+      ? "var(--tone-good, #4ade80)"
+      : "var(--tone-bad, #f87171)";
+  const pctStr = pct === null ? "" : `${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%`;
 
   return (
     <g>
-      <title>{`${label}: $${price.toFixed(2)}`}</title>
+      <title>{`${label}: $${price.toFixed(2)}${pct !== null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}% vs current)` : ""}`}</title>
 
       {style === "current" ? (
         <>
@@ -265,7 +323,12 @@ function TargetMarker({
             textAnchor="middle"
             style={{ fontVariantNumeric: "tabular-nums" }}
           >
-            ${price >= 100 ? price.toFixed(0) : price.toFixed(2)}
+            <tspan>{priceStr}</tspan>
+            {pctColor && (
+              <tspan dx={6} fill={pctColor} fontSize={10} fontWeight={600}>
+                {pctStr}
+              </tspan>
+            )}
           </text>
           <text
             x={x}
@@ -299,7 +362,12 @@ function TargetMarker({
             textAnchor="middle"
             style={{ fontVariantNumeric: "tabular-nums" }}
           >
-            ${price >= 100 ? price.toFixed(0) : price.toFixed(2)}
+            <tspan>{priceStr}</tspan>
+            {pctColor && (
+              <tspan dx={6} fill={pctColor} fontSize={10} fontWeight={600}>
+                {pctStr}
+              </tspan>
+            )}
           </text>
         </>
       )}
