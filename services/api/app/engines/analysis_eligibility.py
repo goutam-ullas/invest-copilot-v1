@@ -30,71 +30,28 @@ ANALYSIS_OPPORTUNITIES_TOP_N = int(os.getenv("ANALYSIS_OPPORTUNITIES_TOP_N", "50
 
 
 def get_analysis_eligible_symbols(region: str = "us") -> list[str]:
-    """Single source of truth for what gets nightly Lead Analyst.
+    """Who gets nightly Lead Analyst.
 
-    Union of:
-      1. Pro-user holdings — distinct symbols from `portfolio_positions`
-         joined on users with active Pro subscription.
-      2. Opportunity surface — top N symbols from the latest `universe_scores`
-         run ordered by `score_composite` DESC.
+    Phase 7.16a: now a thin wrapper over `covered_universe.get_covered_universe()`
+    so every consumer reads from a single canonical definition. The analyst
+    pipeline uses a tighter opportunity cap (ANALYSIS_OPPORTUNITIES_TOP_N=50)
+    than the refresh orchestrator (COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N=200)
+    because LA runs cost ~$2.50/symbol vs. a provider fetch cost of ~$0.
 
-    Note on source choice: `universe_scores` is the production composite-score
-    pipeline (populated daily by `job_universe_scoring` → `universe_scorer.py`,
-    ~500 fully-scored symbols). The legacy `screen_results` table from the
-    hybrid screener is not on a scheduler and has stale/null scores, so it is
-    not used here.
-
-    Returns a sorted list (dedup via set). Empty list on error rather than
-    raising — the scheduler should keep running.
+    Returns a sorted list. Empty list on error rather than raising — the
+    scheduler should keep running.
     """
-    top_n = ANALYSIS_OPPORTUNITIES_TOP_N
-    try:
-        eng = get_engine()
-        with eng.connect() as conn:
-            # ── Set 1: Pro user holdings ─────────────────────────────────
-            pro_rows = conn.execute(text("""
-                SELECT DISTINCT pp.symbol
-                FROM portfolio_positions pp
-                JOIN user_subscriptions us ON us.user_id = pp.user_id
-                WHERE us.plan_tier = 'pro'
-                  AND us.status IN ('active', 'trialing')
-                  AND pp.symbol IS NOT NULL
-                  AND pp.symbol <> ''
-            """)).fetchall()
-            holdings = {r[0] for r in pro_rows}
+    from .covered_universe import get_covered_universe
 
-            # ── Set 2: Top N from latest universe_scores run ─────────────
-            # Tolerate schemas that don't have `region` (dev SQLite) by
-            # catching and logging — the holdings set alone is still useful.
-            opp_rows = []
-            try:
-                opp_rows = conn.execute(text("""
-                    SELECT symbol FROM universe_scores
-                    WHERE region = :region
-                      AND run_ts = (
-                          SELECT MAX(run_ts) FROM universe_scores
-                          WHERE region = :region
-                      )
-                      AND symbol IS NOT NULL
-                      AND symbol <> ''
-                    ORDER BY score_composite DESC NULLS LAST
-                    LIMIT :n
-                """), {"region": region, "n": top_n}).fetchall()
-            except Exception as e:
-                log.debug("universe_scores query failed: %s", e)
-            opportunities = {r[0] for r in opp_rows}
-
-            result = sorted(holdings | opportunities)
-            log.info(
-                "analysis_eligibility: %d eligible (%d pro_holdings + %d top_%d opps, %d overlap)",
-                len(result), len(holdings), len(opportunities), top_n,
-                len(holdings & opportunities),
-            )
-            return result
-
-    except Exception as e:
-        log.exception("get_analysis_eligible_symbols failed: %s", e)
-        return []
+    cu = get_covered_universe(region=region, opportunities_top_n=ANALYSIS_OPPORTUNITIES_TOP_N)
+    log.info(
+        "analysis_eligibility: %d eligible (%d pro_holdings + %d top_%d opps + "
+        "%d recently_researched, %d overlap_held_opps)",
+        len(cu["all"]), cu["n_held"], cu["n_opportunities"],
+        ANALYSIS_OPPORTUNITIES_TOP_N, cu["n_recently_researched"],
+        cu["n_overlap_held_opps"],
+    )
+    return cu["all"]
 
 
 def get_symbols_needing_analysis(region: str = "us") -> list[str]:
