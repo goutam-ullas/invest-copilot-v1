@@ -2327,6 +2327,122 @@ def ops_pit_backtest_recent(region: str = "us"):
     }
 
 
+@router.get("/ops/stale-jobs", dependencies=[Depends(require_api_key)])
+def ops_stale_jobs(region: str = "us"):
+    """Phase 7.15d — list cron jobs whose last successful run is older than
+    the expected cadence defined in `cron_expected_cadence`.
+
+    Response shape:
+      {
+        "ok": True,
+        "n_stale": 2,
+        "n_critical_stale": 1,
+        "jobs": [
+          {
+            "job_name": "docloader.scheduled",
+            "max_age_hours": 72,
+            "is_critical": true,
+            "last_run_ts": "2026-04-19T02:00:00Z",
+            "age_hours": 41.3,
+            "description": "SEC filings ingestion ..."
+          },
+          ...
+        ]
+      }
+
+    Empty `jobs` array means all expected crons are within cadence.
+    Dashboard status-strip pill reads `n_critical_stale` for the red/
+    green toggle.
+    """
+    from datetime import datetime, timezone
+    eng = get_engine()
+    now_utc = datetime.now(timezone.utc)
+
+    try:
+        with eng.connect() as conn:
+            cadence_rows = conn.execute(text("""
+                SELECT job_name, region, max_age_hours, is_critical, description
+                FROM cron_expected_cadence
+                WHERE region = :region
+            """), {"region": region}).mappings().all()
+
+            # Latest run per job_name
+            latest_rows = conn.execute(text("""
+                SELECT job_name, MAX(created_at) AS last_run
+                FROM engine_run_state
+                GROUP BY job_name
+            """)).mappings().all()
+    except Exception as e:
+        import logging as _logging
+        _logging.getLogger(__name__).debug(
+            "ops_stale_jobs: query failed: %s", e,
+        )
+        return {
+            "ok": True, "skipped": True,
+            "reason": "cron_expected_cadence or engine_run_state unavailable",
+            "n_stale": 0, "n_critical_stale": 0, "jobs": [],
+        }
+
+    latest_by_job: dict[str, datetime] = {}
+    for r in latest_rows:
+        jn = r.get("job_name")
+        lr = r.get("last_run")
+        if not jn or lr is None:
+            continue
+        if isinstance(lr, str):
+            try:
+                lr = datetime.fromisoformat(lr.replace("Z", "+00:00"))
+            except Exception:
+                continue
+        if not isinstance(lr, datetime):
+            continue
+        if lr.tzinfo is None:
+            lr = lr.replace(tzinfo=timezone.utc)
+        latest_by_job[str(jn)] = lr
+
+    stale: list[dict] = []
+    for row in cadence_rows:
+        jn = str(row["job_name"])
+        max_h = int(row["max_age_hours"] or 0)
+        is_crit = bool(row["is_critical"])
+        desc = row.get("description") or ""
+
+        last_run = latest_by_job.get(jn)
+        if last_run is None:
+            # Job never recorded any run → count as stale if critical
+            stale.append({
+                "job_name": jn,
+                "max_age_hours": max_h,
+                "is_critical": is_crit,
+                "last_run_ts": None,
+                "age_hours": None,
+                "description": desc,
+            })
+            continue
+
+        age_s = (now_utc - last_run).total_seconds()
+        age_h = age_s / 3600.0
+        if age_h > max_h:
+            stale.append({
+                "job_name": jn,
+                "max_age_hours": max_h,
+                "is_critical": is_crit,
+                "last_run_ts": last_run.isoformat(),
+                "age_hours": round(age_h, 1),
+                "description": desc,
+            })
+
+    # Sort: critical first, then age DESC
+    stale.sort(key=lambda s: (not s["is_critical"], -(s["age_hours"] or 1e9)))
+
+    return {
+        "ok": True,
+        "n_stale": len(stale),
+        "n_critical_stale": sum(1 for s in stale if s["is_critical"]),
+        "jobs": stale,
+    }
+
+
 @router.get("/screener/status")
 async def get_screener_status(region: str | None = None):
     engine = get_engine()

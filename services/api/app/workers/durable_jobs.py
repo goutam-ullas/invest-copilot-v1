@@ -191,10 +191,15 @@ class DurableJobQueue:
                 return None
 
         jn = (job_name or "").strip()
-        if jn == "docloader.run_latest":
+        # Phase 7.15b: docloader.scheduled and docloader.run_latest both do the
+        # same thing — ingest SEC filings — and both routinely exceed 30 min
+        # on nightly runs (~150 symbols × ~6 filings × SEC rate limits).
+        # Treat them under the same budget.
+        if jn == "docloader.run_latest" or jn == "docloader.scheduled":
             v = _cfg_int("durable_docloader_timeout_minutes")
             if v is not None:
                 return v
+            return 120  # 2 hours: enough headroom for a full nightly crawl
         if jn == "analyst.pipeline":
             v = _cfg_int("durable_analyst_pipeline_timeout_minutes")
             if v is not None:

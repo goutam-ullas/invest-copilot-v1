@@ -554,6 +554,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260420_0109",
         module="app.migrations.versions.v20260420_0110_pit_backtest_runs",
     ),
+    Migration(
+        revision="20260420_0111",
+        down_revision="20260420_0110",
+        module="app.migrations.versions.v20260420_0111_cron_expected_cadence",
+    ),
 ]
 
 

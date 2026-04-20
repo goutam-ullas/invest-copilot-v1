@@ -1022,6 +1022,33 @@ def job_signal_monitor():
         log.exception("scheduler: signal_monitor failed: %s", e)
 
 
+def job_reconcile_data_freshness_weekly():
+    """Phase 7.15a — weekly cleanup of `data_freshness` ghost rows.
+
+    Deletes rows whose symbol is no longer in the active universe
+    (screener/portfolio/coverage) AND whose `last_refreshed` is >14d old.
+    Prevents dropped-coverage tickers from silently dragging down the
+    per-source fresh_pct in the dashboard staleness pill.
+    """
+    log.info("scheduler: starting reconcile_data_freshness_weekly")
+    try:
+        from app.engines.data_freshness_cleanup import cleanup_ghost_rows
+        from app.db import get_engine as _get_engine
+        eng = _get_engine()
+        with eng.connect() as conn:
+            result = cleanup_ghost_rows(conn, age_days=14, dry_run=False)
+        log.info(
+            "scheduler: data_freshness cleanup — active=%d, before=%d, ghosts=%d, deleted=%d, after=%d",
+            result.get("active_universe_size", 0),
+            result.get("total_before", 0),
+            result.get("ghosts_identified", 0),
+            result.get("deleted", 0),
+            result.get("total_after", 0),
+        )
+    except Exception as e:
+        log.exception("scheduler: reconcile_data_freshness_weekly failed: %s", e)
+
+
 def job_pit_backtest_weekly():
     """Phase 7.14c — weekly PIT backtest refresh.
 
@@ -1785,6 +1812,19 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+    )
+
+    # Phase 7.15a — data_freshness reconciliation: weekly Sunday 02:00 UTC.
+    # Deletes ghost rows for dropped-coverage symbols so the dashboard
+    # staleness pill reports honest fresh_pct on the active universe.
+    sched.add_job(
+        job_reconcile_data_freshness_weekly,
+        CronTrigger(day_of_week="sun", hour=2, minute=0),
+        id="reconcile_data_freshness_weekly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
     )
 
     # Phase 7.14c — PIT backtest refresh: weekly Monday 05:00 UTC.

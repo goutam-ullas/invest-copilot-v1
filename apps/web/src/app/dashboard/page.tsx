@@ -28,6 +28,7 @@ import {
   opsLlmCost,
   opsLlmJudgeRecent,
   opsPitBacktestRecent,
+  opsStaleJobs,
   opsRunScreener,
   opsRunAnalystPipeline,
   opsRunPhase1Sources,
@@ -95,6 +96,8 @@ export default function FounderDashboard() {
   const [llmCost, setLlmCost] = useState<any>(null);
   const [llmJudge, setLlmJudge] = useState<any>(null);
   const [pitBacktest, setPitBacktest] = useState<any>(null);
+  const [staleJobs, setStaleJobs] = useState<any>(null);
+  const [staleExpanded, setStaleExpanded] = useState(false);
   const [running, setRunning] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -107,6 +110,7 @@ export default function FounderDashboard() {
     opsLlmCost(7).then(setLlmCost).catch(() => {});
     opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});
     opsPitBacktestRecent().then(setPitBacktest).catch(() => {});
+    opsStaleJobs().then(setStaleJobs).catch(() => {});
   }, []);
 
   async function trigger(name: string, fn: () => Promise<any>) {
@@ -186,7 +190,86 @@ export default function FounderDashboard() {
             }
             tone="neutral"
           />
+          {/* Phase 7.15d — stale-crons pill */}
+          {staleJobs && (
+            (() => {
+              const nCrit = staleJobs.n_critical_stale ?? 0;
+              const nAll = staleJobs.n_stale ?? 0;
+              const label =
+                nAll === 0
+                  ? "0 stale crons"
+                  : nCrit > 0
+                  ? `${nCrit} critical crons stale`
+                  : `${nAll} stale cron${nAll > 1 ? "s" : ""}`;
+              const tone: Tone = nAll === 0 ? "ok" : nCrit > 0 ? "bad" : "warn";
+              return (
+                <button
+                  type="button"
+                  onClick={() => setStaleExpanded((x) => !x)}
+                  style={{
+                    padding: 0,
+                    border: "none",
+                    background: "transparent",
+                    cursor: (nAll > 0) ? "pointer" : "default",
+                  }}
+                  title={nAll > 0 ? "Click to expand" : "All crons within cadence"}
+                >
+                  <Pill label={label} tone={tone} />
+                </button>
+              );
+            })()
+          )}
         </div>
+        {/* Expanded stale-cron detail */}
+        {staleExpanded && staleJobs?.jobs?.length > 0 && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: "10px 12px",
+              borderRadius: 8,
+              background: "color-mix(in srgb, #ff6b6b 8%, transparent)",
+              border: "1px solid color-mix(in srgb, #ff6b6b 30%, var(--border-soft))",
+            }}
+          >
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+              <thead>
+                <tr style={{ color: "var(--muted)", fontSize: "0.7rem", textAlign: "left" }}>
+                  <th style={{ padding: "4px 8px", fontWeight: 600 }}>Job</th>
+                  <th style={{ padding: "4px 8px", fontWeight: 600 }}>Critical</th>
+                  <th style={{ padding: "4px 8px", fontWeight: 600 }}>Last run</th>
+                  <th style={{ padding: "4px 8px", fontWeight: 600 }}>Cadence</th>
+                  <th style={{ padding: "4px 8px", fontWeight: 600 }}>Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                {staleJobs.jobs.map((j: any) => (
+                  <tr key={j.job_name} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                    <td style={{ padding: "5px 8px", fontWeight: 600, fontFamily: "ui-monospace, monospace" }}>
+                      {j.job_name}
+                    </td>
+                    <td style={{ padding: "5px 8px" }}>
+                      {j.is_critical ? (
+                        <span style={{ color: "var(--tone-bad)", fontWeight: 700 }}>●</span>
+                      ) : (
+                        <span style={{ color: "var(--muted)" }}>○</span>
+                      )}
+                    </td>
+                    <td style={{ padding: "5px 8px", color: "var(--muted)" }}>
+                      {j.last_run_ts ? ago(j.last_run_ts) : "never"}
+                      {j.age_hours != null && ` (${j.age_hours.toFixed(0)}h)`}
+                    </td>
+                    <td style={{ padding: "5px 8px", color: "var(--muted)" }}>
+                      {j.max_age_hours}h
+                    </td>
+                    <td style={{ padding: "5px 8px", color: "var(--muted)" }}>
+                      {j.description || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {/* ─── Section 1: Launch readiness ─────────────────────────────────── */}
