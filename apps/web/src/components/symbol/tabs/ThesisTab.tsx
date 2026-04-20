@@ -37,12 +37,29 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
     research?.price_snapshot?.price ?? data?.price_snapshot?.price ?? null;
   const targetBase: number | null = research?.target_range?.target_base ?? null;
 
-  // Dawo's upside %
+  // Phase 7.7e — the headline Dawo target MUST be the same number across
+  // the hero (`ViewPanel`) and the thesis Three-Views ring. Before this
+  // fix the hero showed `expected_price` (probability-weighted blend)
+  // while the Three-Views ring showed `target_base` (DCF-base scenario),
+  // producing contradictions like "$71.63 (multi-method)" and "$66.57
+  // (multi-method)" labelled identically. Read `expected_price` first,
+  // fall through to `target_base` on legacy rows without a reconciled
+  // blend. Hero uses the same cascade in SymbolHero.
+  const expectedPrice: number | null =
+    data?.target_range?.expected ??
+    research?.target_range?.expected ??
+    ck?.expected_price ??
+    null;
+  const dawoHeadlineTarget: number | null = expectedPrice ?? targetBase;
+
+  // Dawo's upside % — prefer server-computed (expected-price-based) value;
+  // fall back to a compute vs the unified headline target above, NOT
+  // target_base alone, so hero and Three-Views upside match as well.
   const dawoUpsidePct: number | null =
     typeof research?.upside_pct === "number"
       ? research.upside_pct * 100
-      : typeof price === "number" && price > 0 && typeof targetBase === "number"
-      ? ((targetBase - price) / price) * 100
+      : typeof price === "number" && price > 0 && typeof dawoHeadlineTarget === "number"
+      ? ((dawoHeadlineTarget - price) / price) * 100
       : null;
 
   const consensusUpsidePct: number | null =
@@ -100,7 +117,7 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
         dawoUpsidePct={dawoUpsidePct}
         consensusUpsidePct={consensusUpsidePct}
         streetUpsidePct={streetUpsidePct}
-        dawoTargetPrice={targetBase}
+        dawoTargetPrice={dawoHeadlineTarget}
         consensusTargetPrice={typeof ck?.sell_side_pt === "number" ? ck.sell_side_pt : null}
         streetTargetPrice={typeof ck?.sell_side_pt_high === "number" ? ck.sell_side_pt_high : null}
         dawoTriadSource={ck?.triad_source ?? null}
