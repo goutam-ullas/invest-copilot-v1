@@ -141,12 +141,14 @@ def main(symbol: str, model: str | None = None) -> int:
         print(f"  ✗ persist_verdict returned False (check logs)")
         return 3
 
-    # Verify by reading back
+    # Verify by reading back. Column names on analyst_research are `view`
+    # and `conviction` (not analyst_view / conviction_score — those are
+    # verdict-side names).
     with eng.connect() as conn:
         chk = conn.execute(text("""
             SELECT
-                analyst_view,
-                conviction_score,
+                view,
+                conviction,
                 run_ts,
                 checklist_json ? 'modeling_frame' AS has_frame,
                 checklist_json ? 'per_scenario_assumptions' AS has_psa,
