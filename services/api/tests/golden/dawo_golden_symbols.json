@@ -1,0 +1,279 @@
+{
+  "_metadata": {
+    "purpose": "Phase 7.12b ground-truth fixture — 15 curated symbols across 5 business-model archetypes, used as reasonableness bounds by scenario_rigor_eval and as rubric reference by the Phase 7.12c LLM judge.",
+    "schema_version": 1,
+    "curated_on": "2026-04-20",
+    "curator_notes": "Bounds are hand-tuned from 2025-26 consensus ranges + Dawo Phase 7.5+ outputs; they are expected to drift and should be reviewed quarterly. Widths are deliberately loose — flags ONLY bundles that are outside a plausible-analyst range, not off-by-a-percentage-point misses. Growth CAGR is 5-year revenue CAGR; margin_y5 is terminal-year EBITDA margin; wacc_risk_premium_bps is additive over the base WACC.",
+    "last_reviewed": "2026-04-20",
+    "next_review_due": "2026-07-20"
+  },
+  "archetypes": {
+    "hypergrowth_consumer": {
+      "description": "High topline growth, platform/network effects, optionality-heavy valuations. DCF alone tends to understate — consensus captures optionality via multiple expansion. Expect wide scenario bands.",
+      "expected_business_model_substrings": ["platform", "network", "consumer"],
+      "typical_method_limits": ["dcf_understates_optionality", "peer_undercaptures_platform_flywheel"]
+    },
+    "moated_cashflow_compounder": {
+      "description": "Mature, defensible cash generators. DCF + peers converge closely; forward_pe + consensus_pt should agree within ~15%. Tight scenario bands; disagreement >30% is a red flag.",
+      "expected_business_model_substrings": ["moat", "compounder", "cashflow"],
+      "typical_method_limits": []
+    },
+    "cyclical_commodity": {
+      "description": "Price-of-underlying dominates; forward estimates whip with curve shifts. Consensus lags; peer multiples noisy. DCF swings wide on terminal assumptions.",
+      "expected_business_model_substrings": ["commodity", "cyclical", "resource"],
+      "typical_method_limits": ["forward_pe_distorted_by_commodity_cycle", "consensus_lags_curve"]
+    },
+    "pharma_pipeline": {
+      "description": "Value concentrated in a handful of catalysts (approvals, LOE events, trial readouts). DCF mis-prices option-like cash flows. Variance between scenarios should reflect named catalyst probabilities.",
+      "expected_business_model_substrings": ["pharma", "biotech", "pipeline", "drug"],
+      "typical_method_limits": ["dcf_misprices_binary_catalysts", "peer_distorted_by_patent_cliffs"]
+    },
+    "financial_services": {
+      "description": "EBT fallback required (banks treat interest expense as cost-of-funds, not operating cost). Book-value-based peers (P/B, P/TBV) often more informative than EV/EBITDA. Regulatory capital is a binding constraint.",
+      "expected_business_model_substrings": ["financial", "bank", "insurance"],
+      "typical_method_limits": ["ev_ebitda_misleading_for_financials", "dcf_requires_ebt_fallback"]
+    }
+  },
+  "symbols": [
+    {
+      "symbol": "AMZN",
+      "archetype": "hypergrowth_consumer",
+      "expected_key_drivers": ["aws_growth", "retail_margin_expansion", "advertising_revenue"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [0.03, 0.10],
+        "base_growth_cagr": [0.08, 0.15],
+        "bull_growth_cagr": [0.13, 0.22],
+        "bear_margin_y5": [0.08, 0.13],
+        "base_margin_y5": [0.12, 0.18],
+        "bull_margin_y5": [0.16, 0.24]
+      },
+      "expected_catalysts_contain_any": ["AWS", "advertising", "retail margin", "Prime", "AI infrastructure"],
+      "optionality_expected": true,
+      "notes": "AWS margin trajectory + retail leverage dominate. Bear cases cite AI capex drag; bull cases cite advertising take-rate."
+    },
+    {
+      "symbol": "TSLA",
+      "archetype": "hypergrowth_consumer",
+      "expected_key_drivers": ["vehicle_units", "fsd_attach_rate", "energy_margin", "robotaxi_tam"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.05, 0.08],
+        "base_growth_cagr": [0.05, 0.18],
+        "bull_growth_cagr": [0.15, 0.32],
+        "bear_margin_y5": [0.05, 0.12],
+        "base_margin_y5": [0.10, 0.18],
+        "bull_margin_y5": [0.15, 0.26]
+      },
+      "expected_catalysts_contain_any": ["FSD", "Cybercab", "robotaxi", "Energy", "delivery", "Model"],
+      "optionality_expected": true,
+      "notes": "TSLA is the canonical test of the Phase 7.6 optionality block — DCF will undershoot without it. Bull scenarios must cite FSD Unsupervised / robotaxi mechanisms with tam_study or option_pricing sources."
+    },
+    {
+      "symbol": "SHOP",
+      "archetype": "hypergrowth_consumer",
+      "expected_key_drivers": ["gmv_growth", "take_rate", "merchant_count", "payments_attach"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [0.08, 0.18],
+        "base_growth_cagr": [0.15, 0.28],
+        "bull_growth_cagr": [0.23, 0.38],
+        "bear_margin_y5": [0.08, 0.15],
+        "base_margin_y5": [0.14, 0.22],
+        "bull_margin_y5": [0.20, 0.30]
+      },
+      "expected_catalysts_contain_any": ["GMV", "take rate", "Shop Pay", "merchants", "B2B"],
+      "optionality_expected": false,
+      "notes": "Pure platform economics. Growth cliff timing is the main scenario driver."
+    },
+    {
+      "symbol": "JNJ",
+      "archetype": "moated_cashflow_compounder",
+      "expected_key_drivers": ["pharma_pipeline_mature", "medtech_growth", "capital_return"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [0.00, 0.04],
+        "base_growth_cagr": [0.03, 0.07],
+        "bull_growth_cagr": [0.05, 0.10],
+        "bear_margin_y5": [0.22, 0.27],
+        "base_margin_y5": [0.25, 0.30],
+        "bull_margin_y5": [0.28, 0.34]
+      },
+      "expected_catalysts_contain_any": ["Stelara", "LOE", "oncology", "MedTech", "pharma"],
+      "optionality_expected": false,
+      "notes": "Mature conglomerate — narrow scenario bands. LOE events drive bear cases. Mis-calibrated DCF has historically produced low/broken values on JNJ; watch for method_limits flagging DCF."
+    },
+    {
+      "symbol": "PG",
+      "archetype": "moated_cashflow_compounder",
+      "expected_key_drivers": ["volume_price_mix", "emerging_market_growth", "margin_expansion"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [0.00, 0.03],
+        "base_growth_cagr": [0.02, 0.06],
+        "bull_growth_cagr": [0.04, 0.08],
+        "bear_margin_y5": [0.22, 0.26],
+        "base_margin_y5": [0.24, 0.28],
+        "bull_margin_y5": [0.26, 0.32]
+      },
+      "expected_catalysts_contain_any": ["price", "volume", "emerging market", "productivity", "reinvestment"],
+      "optionality_expected": false,
+      "notes": "Tight bands. DCF + peers + consensus should converge within 15%; larger disagreement is a modeling red flag."
+    },
+    {
+      "symbol": "MCD",
+      "archetype": "moated_cashflow_compounder",
+      "expected_key_drivers": ["same_store_sales", "unit_growth", "franchise_margin"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [0.01, 0.04],
+        "base_growth_cagr": [0.03, 0.07],
+        "bull_growth_cagr": [0.05, 0.10],
+        "bear_margin_y5": [0.38, 0.44],
+        "base_margin_y5": [0.42, 0.48],
+        "bull_margin_y5": [0.46, 0.52]
+      },
+      "expected_catalysts_contain_any": ["comparable sales", "digital", "McOpCo", "franchise", "menu"],
+      "optionality_expected": false,
+      "notes": "Franchise model → high steady-state margins. Scenario spread should be narrow."
+    },
+    {
+      "symbol": "XOM",
+      "archetype": "cyclical_commodity",
+      "expected_key_drivers": ["oil_price", "guyana_production", "refining_margin", "low_carbon_capex"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.08, 0.02],
+        "base_growth_cagr": [-0.02, 0.06],
+        "bull_growth_cagr": [0.04, 0.12],
+        "bear_margin_y5": [0.08, 0.14],
+        "base_margin_y5": [0.12, 0.18],
+        "bull_margin_y5": [0.16, 0.24]
+      },
+      "expected_catalysts_contain_any": ["oil price", "Brent", "Guyana", "Permian", "refining crack"],
+      "optionality_expected": false,
+      "notes": "Commodity cyclicals — wide bands driven by oil-price scenarios. Forward_pe distorted by cycle; method_limits should flag."
+    },
+    {
+      "symbol": "CVX",
+      "archetype": "cyclical_commodity",
+      "expected_key_drivers": ["oil_price", "permian_production", "hess_integration", "capital_return"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.06, 0.02],
+        "base_growth_cagr": [-0.01, 0.06],
+        "bull_growth_cagr": [0.04, 0.12],
+        "bear_margin_y5": [0.08, 0.14],
+        "base_margin_y5": [0.12, 0.18],
+        "bull_margin_y5": [0.16, 0.24]
+      },
+      "expected_catalysts_contain_any": ["oil price", "Permian", "Hess", "LNG", "dividend"],
+      "optionality_expected": false,
+      "notes": "Integrated major similar to XOM. Bear cases should cite oil-price deck; bull cases cite production growth or M&A synergies."
+    },
+    {
+      "symbol": "FCX",
+      "archetype": "cyclical_commodity",
+      "expected_key_drivers": ["copper_price", "gold_byproduct", "grasberg_production"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.12, 0.05],
+        "base_growth_cagr": [-0.03, 0.10],
+        "bull_growth_cagr": [0.08, 0.22],
+        "bear_margin_y5": [0.15, 0.25],
+        "base_margin_y5": [0.22, 0.34],
+        "bull_margin_y5": [0.30, 0.45]
+      },
+      "expected_catalysts_contain_any": ["copper", "gold", "Grasberg", "China demand", "electrification"],
+      "optionality_expected": false,
+      "notes": "Pure commodity exposure with long-cycle supply response. Widest bands of any archetype."
+    },
+    {
+      "symbol": "AMGN",
+      "archetype": "pharma_pipeline",
+      "expected_key_drivers": ["repatha_growth", "obesity_pipeline", "oncology_pipeline", "biosimilar_loe"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.02, 0.05],
+        "base_growth_cagr": [0.03, 0.10],
+        "bull_growth_cagr": [0.08, 0.18],
+        "bear_margin_y5": [0.38, 0.46],
+        "base_margin_y5": [0.44, 0.52],
+        "bull_margin_y5": [0.48, 0.56]
+      },
+      "expected_catalysts_contain_any": ["MariTide", "obesity", "Prolia", "LOE", "BLINCYTO", "Repatha"],
+      "optionality_expected": true,
+      "notes": "MariTide trial readouts and obesity pipeline make this option-like. EBT fallback applies. Scenarios should name specific trial/approval catalysts."
+    },
+    {
+      "symbol": "GILD",
+      "archetype": "pharma_pipeline",
+      "expected_key_drivers": ["hiv_market_share", "oncology_pipeline", "biktarvy_patent"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.04, 0.03],
+        "base_growth_cagr": [0.00, 0.06],
+        "bull_growth_cagr": [0.04, 0.12],
+        "bear_margin_y5": [0.36, 0.44],
+        "base_margin_y5": [0.42, 0.50],
+        "bull_margin_y5": [0.46, 0.54]
+      },
+      "expected_catalysts_contain_any": ["Biktarvy", "lenacapavir", "HIV PrEP", "Trodelvy", "oncology"],
+      "optionality_expected": true,
+      "notes": "Lenacapavir PrEP represents significant optionality. Bear scenarios tied to HIV market share loss / Biktarvy patent cliff."
+    },
+    {
+      "symbol": "REGN",
+      "archetype": "pharma_pipeline",
+      "expected_key_drivers": ["eylea_competition", "dupixent_expansion", "oncology_pipeline"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.06, 0.04],
+        "base_growth_cagr": [0.02, 0.10],
+        "bull_growth_cagr": [0.08, 0.18],
+        "bear_margin_y5": [0.32, 0.42],
+        "base_margin_y5": [0.40, 0.50],
+        "bull_margin_y5": [0.46, 0.56]
+      },
+      "expected_catalysts_contain_any": ["Eylea HD", "Dupixent", "oncology", "biosimilar", "LOE"],
+      "optionality_expected": true,
+      "notes": "Eylea biosimilar threat dominates bear case; Dupixent + BCMA pipeline dominates bull case."
+    },
+    {
+      "symbol": "JPM",
+      "archetype": "financial_services",
+      "expected_key_drivers": ["net_interest_income", "credit_cost", "investment_banking", "capital_return"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.03, 0.04],
+        "base_growth_cagr": [0.02, 0.07],
+        "bull_growth_cagr": [0.05, 0.12],
+        "bear_margin_y5": [0.24, 0.30],
+        "base_margin_y5": [0.28, 0.34],
+        "bull_margin_y5": [0.32, 0.40]
+      },
+      "expected_catalysts_contain_any": ["NIM", "rate curve", "Basel", "credit cost", "capital return", "IB fees"],
+      "optionality_expected": false,
+      "notes": "EBT fallback required. consensus_pt should weight higher than for other archetypes (sell-side has deep coverage). Capital rules (Basel III Endgame) are a real bear catalyst."
+    },
+    {
+      "symbol": "BAC",
+      "archetype": "financial_services",
+      "expected_key_drivers": ["net_interest_income", "fee_income", "credit_quality", "regulatory_capital"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.03, 0.04],
+        "base_growth_cagr": [0.02, 0.08],
+        "bull_growth_cagr": [0.05, 0.12],
+        "bear_margin_y5": [0.24, 0.30],
+        "base_margin_y5": [0.28, 0.34],
+        "bull_margin_y5": [0.32, 0.40]
+      },
+      "expected_catalysts_contain_any": ["NII", "rate", "Basel", "wealth management", "efficiency ratio"],
+      "optionality_expected": false,
+      "notes": "Rate-sensitivity is asymmetric. EBT fallback required."
+    },
+    {
+      "symbol": "GS",
+      "archetype": "financial_services",
+      "expected_key_drivers": ["ib_wallet", "trading_revenue", "asset_wealth_growth", "capital_return"],
+      "reasonable_bounds": {
+        "bear_growth_cagr": [-0.05, 0.04],
+        "base_growth_cagr": [0.02, 0.10],
+        "bull_growth_cagr": [0.08, 0.18],
+        "bear_margin_y5": [0.20, 0.28],
+        "base_margin_y5": [0.25, 0.33],
+        "bull_margin_y5": [0.30, 0.40]
+      },
+      "expected_catalysts_contain_any": ["IB fees", "M&A wallet", "Marcus", "AWM", "trading revenue"],
+      "optionality_expected": false,
+      "notes": "IB cycle-dependent; widest scenario bands in the financials archetype."
+    }
+  ]
+}
