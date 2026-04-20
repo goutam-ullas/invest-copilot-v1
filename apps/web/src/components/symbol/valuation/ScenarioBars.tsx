@@ -69,7 +69,10 @@ export function ScenarioBars(props: ScenarioBarsProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader title="Scenario analysis" hint="Bull/base/bear prices with probability-weighted expected" />
+      <SectionHeader
+        title="Probability-weighted outcomes"
+        hint="Bull/base/bear prices weighted by scenario odds"
+      />
       <div style={{ width: "100%", height: 220 }}>
         <ResponsiveContainer>
           <BarChart data={rows} margin={{ top: 18, right: 16, bottom: 6, left: 0 }}>
