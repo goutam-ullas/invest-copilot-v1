@@ -2259,6 +2259,10 @@ export async function opsLlmJudgeRecent(days = 30, region = "us") {
   return fetchJsonOps<any>(`/engines/ops/llm-judge/recent?days=${days}&region=${region}`, undefined, { timeoutMs: 30_000 });
 }
 
+export async function opsPitBacktestRecent(region = "us") {
+  return fetchJsonOps<any>(`/engines/ops/pit-backtest/recent?region=${region}`, undefined, { timeoutMs: 30_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {

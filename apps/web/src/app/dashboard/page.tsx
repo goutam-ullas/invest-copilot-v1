@@ -27,6 +27,7 @@ import {
   opsEvalPredictiveAccuracy,
   opsLlmCost,
   opsLlmJudgeRecent,
+  opsPitBacktestRecent,
   opsRunScreener,
   opsRunAnalystPipeline,
   opsRunPhase1Sources,
@@ -93,6 +94,7 @@ export default function FounderDashboard() {
   const [predAccuracy, setPredAccuracy] = useState<any>(null);
   const [llmCost, setLlmCost] = useState<any>(null);
   const [llmJudge, setLlmJudge] = useState<any>(null);
+  const [pitBacktest, setPitBacktest] = useState<any>(null);
   const [running, setRunning] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -104,6 +106,7 @@ export default function FounderDashboard() {
     opsEvalPredictiveAccuracy().then(setPredAccuracy).catch(() => {});
     opsLlmCost(7).then(setLlmCost).catch(() => {});
     opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});
+    opsPitBacktestRecent().then(setPitBacktest).catch(() => {});
   }, []);
 
   async function trigger(name: string, fn: () => Promise<any>) {
@@ -134,10 +137,8 @@ export default function FounderDashboard() {
 
   // Find Phase 7.12 scenario_rigor + valuation backtest per_method blocks
   const scenarioRigor = (holistic?.dimensions ?? []).find((d: any) => d?.name === "scenario_rigor");
-  const valBacktestEval = (holistic?.dimensions ?? [])
-    .flatMap((d: any) => d?.evals ?? [])
-    .find((e: any) => e?.name === "eval_valuation_backtest");
-  const perMethodAccuracy = valBacktestEval?.metrics?.per_method_accuracy;
+  // Phase 7.14b — the old valBacktest per_method_accuracy is superseded by
+  // the /pit-backtest/recent route feeding the new Section 2a block.
 
   return (
     <div style={{ padding: "20px 24px 60px", maxWidth: 1280, margin: "0 auto" }}>
@@ -280,9 +281,9 @@ export default function FounderDashboard() {
 
         <div style={{ marginTop: 22 }}>
           <div style={{ fontWeight: 700, marginBottom: 8, fontSize: "0.95rem" }}>
-            Per-method directional accuracy <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.78rem" }}>(informational)</span>
+            Valuation method accuracy <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.78rem" }}>· PIT backtest</span>
           </div>
-          <PerMethodTable data={perMethodAccuracy} />
+          <PitBacktestBlock data={pitBacktest} />
         </div>
 
         <div style={{ marginTop: 22 }}>
@@ -552,58 +553,239 @@ function PredictiveAccuracyRow({ data }: { data: any }) {
   );
 }
 
-function PerMethodTable({ data }: { data: any }) {
+// ── Phase 7.14b — PIT backtest Section 2a ─────────────────────────────────
+
+const _PIT_METHOD_ORDER = ["dcf", "peer", "forward_pe", "peg", "consensus_pt"];
+const _PIT_METHOD_LABELS: Record<string, string> = {
+  dcf: "DCF",
+  peer: "Peer",
+  forward_pe: "Forward P/E",
+  peg: "PEG",
+  consensus_pt: "Consensus PT",
+};
+
+function _fmtAnchor(iso: string): string {
+  // "2024-10-01" → "Oct '24"
+  const [yr, mo] = iso.split("-");
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const mi = parseInt(mo, 10) - 1;
+  const yy = yr.slice(-2);
+  return `${months[mi] || mo} '${yy}`;
+}
+
+function PitBacktestBlock({ data }: { data: any }) {
+  const [horizon, setHorizon] = useState<"90" | "180" | "365">("90");
+
   if (!data || data.skipped) {
-    return <EmptyState label="No Phase 7.5+ rows with per-method prices matured yet." />;
+    return (
+      <EmptyState
+        label={
+          data?.reason === "no_anchor_runs_yet"
+            ? "No PIT anchor runs yet — kick off via scripts/pit_backtest_batch.py."
+            : "PIT backtest data unavailable."
+        }
+      />
+    );
   }
-  const methods = data?.methods ?? {};
-  const order = ["dcf", "forward_pe", "peer", "consensus", "peg"];
+
+  const anchors: string[] = data.anchors ?? [];
+  const methods = data.methods ?? {};
+  const lastRunTs = data.last_run_ts;
+
   return (
-    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
-      <thead>
-        <tr style={{ color: "var(--muted)", fontSize: "0.72rem", textAlign: "left" }}>
-          <th style={{ padding: "6px 8px", fontWeight: 600 }}>Method</th>
-          <th style={{ padding: "6px 8px", fontWeight: 600 }}>n</th>
-          <th style={{ padding: "6px 8px", fontWeight: 600 }}>Hit rate</th>
-          <th style={{ padding: "6px 8px", fontWeight: 600 }}>Bias</th>
-          <th style={{ padding: "6px 8px", fontWeight: 600 }}>MAE</th>
-        </tr>
-      </thead>
-      <tbody>
-        {order.map((m) => {
-          const row = methods[m] || { skipped: true, sample_size: 0 };
+    <div>
+      {/* Headline row */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          marginBottom: 8,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
+          <strong style={{ color: "var(--text)" }}>
+            {data.n_observations ?? 0}
+          </strong>{" "}
+          observations ·{" "}
+          <strong style={{ color: "var(--text)" }}>{anchors.length}</strong>{" "}
+          anchors · last run {ago(lastRunTs)}
+        </div>
+        {/* Horizon toggle */}
+        <div style={{ display: "flex", gap: 4 }}>
+          {(["90", "180", "365"] as const).map((h) => (
+            <button
+              key={h}
+              type="button"
+              onClick={() => setHorizon(h)}
+              style={{
+                padding: "4px 10px",
+                fontSize: "0.74rem",
+                fontWeight: 600,
+                background: horizon === h
+                  ? "color-mix(in srgb, var(--accent) 25%, transparent)"
+                  : "transparent",
+                color: horizon === h ? "var(--text)" : "var(--muted)",
+                border: "1px solid var(--border-soft)",
+                borderRadius: 999,
+                cursor: "pointer",
+              }}
+            >
+              {h}d
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Anchor grid labels */}
+      <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 10 }}>
+        Anchor grid:{" "}
+        {anchors.length > 0
+          ? anchors.map((a) => _fmtAnchor(a)).join(" · ")
+          : "—"}
+      </div>
+
+      {/* Method table */}
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+        <thead>
+          <tr style={{ color: "var(--muted)", fontSize: "0.7rem", textAlign: "left" }}>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Method</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>n</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Hit rate</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Bias</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>MAE</th>
+            <th style={{ padding: "6px 8px", fontWeight: 600 }}>Anchor trend</th>
+          </tr>
+        </thead>
+        <tbody>
+          {_PIT_METHOD_ORDER.map((m) => {
+            const label = _PIT_METHOD_LABELS[m] || m;
+            const block = methods[m];
+
+            if (!block || block.skipped) {
+              return (
+                <tr key={m} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                  <td style={{ padding: "8px", fontWeight: 600 }}>{label}</td>
+                  <td colSpan={4} style={{ padding: "8px", color: "var(--muted)" }}>—</td>
+                  <td style={{ padding: "8px", color: "var(--muted)", fontSize: "0.76rem" }}>
+                    ({block?.reason ?? "awaiting history"})
+                  </td>
+                </tr>
+              );
+            }
+
+            const hz = block.per_horizon?.[horizon] ?? {};
+            const hitRate = hz.hit_rate;
+            const bias = hz.bias;
+            const mae = hz.mae;
+            const n = hz.n ?? 0;
+
+            const biasColor =
+              bias == null
+                ? "var(--muted)"
+                : Math.abs(bias) > 0.15
+                ? "var(--tone-bad)"
+                : Math.abs(bias) > 0.08
+                ? "var(--tone-warn)"
+                : "var(--tone-good)";
+
+            // Sparkline from per_anchor hit_rate_90d (always 90d — it's the trend)
+            const perAnchor: Array<{ anchor: string; hit_rate_90d: number; n: number }> =
+              block.per_anchor ?? [];
+
+            return (
+              <tr key={m} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <td style={{ padding: "8px", fontWeight: 600 }}>{label}</td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>{n}</td>
+                <td style={{ padding: "8px" }}>
+                  {n < 3 ? (
+                    <span style={{ color: "var(--muted)" }}>n&lt;3</span>
+                  ) : hitRate != null ? (
+                    fmtPct(hitRate, 1)
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td style={{ padding: "8px", color: biasColor }}>
+                  {bias != null
+                    ? `${bias > 0 ? "+" : ""}${(bias * 100).toFixed(1)}%`
+                    : "—"}
+                </td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>
+                  {mae != null ? fmtPct(mae, 1) : "—"}
+                </td>
+                <td style={{ padding: "8px" }}>
+                  <Sparkline
+                    values={anchors.map((a) => {
+                      const hit = perAnchor.find((p) => p.anchor === a);
+                      return hit ? hit.hit_rate_90d : null;
+                    })}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {/* Footer notes */}
+      <div style={{ marginTop: 10, fontSize: "0.72rem", color: "var(--muted)", lineHeight: 1.5 }}>
+        Bias &gt;0 = method over-predicts vs realized. Green &lt;8% · amber &lt;15% · red &gt;15%.
+        {" "}PIT replay runs Mon 05:00 UTC; Phase 7.5+ live-matured data joins at 90d.
+      </div>
+    </div>
+  );
+}
+
+/** Sparkline: mini bars showing hit-rate (0-1) per anchor. Null → faint dash. */
+function Sparkline({ values }: { values: (number | null)[] }) {
+  if (values.length === 0) return <span style={{ color: "var(--muted)" }}>—</span>;
+  const barW = 7;
+  const barGap = 2;
+  const maxH = 18;
+  const baselineH = 2; // minimum visible height for a present-but-zero value
+  return (
+    <svg
+      width={values.length * (barW + barGap) - barGap}
+      height={maxH + 2}
+      style={{ display: "block" }}
+      role="img"
+      aria-label="per-anchor hit rate trend"
+    >
+      {values.map((v, i) => {
+        const x = i * (barW + barGap);
+        if (v == null) {
+          // Missing anchor → faint center line
           return (
-            <tr key={m} style={{ borderTop: "1px solid var(--border-soft)" }}>
-              <td style={{ padding: "8px", fontWeight: 600 }}>
-                {m === "forward_pe" ? "Forward P/E" : m === "dcf" ? "DCF" : m === "peg" ? "PEG" : m.charAt(0).toUpperCase() + m.slice(1)}
-              </td>
-              <td style={{ padding: "8px", color: "var(--muted)" }}>{row.sample_size ?? 0}</td>
-              <td style={{ padding: "8px" }}>
-                {row.skipped ? "—" : fmtPct(row.hit_rate)}
-              </td>
-              <td
-                style={{
-                  padding: "8px",
-                  color:
-                    row.skipped || row.bias == null
-                      ? "var(--muted)"
-                      : Math.abs(row.bias) > 0.15
-                      ? "var(--tone-bad)"
-                      : Math.abs(row.bias) > 0.08
-                      ? "var(--tone-warn)"
-                      : "var(--tone-good)",
-                }}
-              >
-                {row.skipped || row.bias == null ? "—" : `${row.bias > 0 ? "+" : ""}${(row.bias * 100).toFixed(1)}%`}
-              </td>
-              <td style={{ padding: "8px", color: "var(--muted)" }}>
-                {row.skipped || row.mae == null ? "—" : fmtPct(row.mae)}
-              </td>
-            </tr>
+            <line
+              key={i}
+              x1={x}
+              x2={x + barW}
+              y1={maxH / 2 + 1}
+              y2={maxH / 2 + 1}
+              stroke="var(--border-soft)"
+              strokeWidth={1.5}
+            />
           );
-        })}
-      </tbody>
-    </table>
+        }
+        const height = Math.max(baselineH, Math.round(v * maxH));
+        const color = v >= 0.60 ? "#22c55e" : v >= 0.50 ? "#eab308" : "#ef4444";
+        return (
+          <rect
+            key={i}
+            x={x}
+            y={maxH - height + 1}
+            width={barW}
+            height={height}
+            fill={color}
+            rx={1}
+          />
+        );
+      })}
+    </svg>
   );
 }
 
