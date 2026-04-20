@@ -117,18 +117,19 @@ export function ViewPanel(props: ViewPanelProps) {
       style={{
         display: "flex",
         flexDirection: "column",
-        // Phase 7.7i — justify-content space-between stretches the three
-        // blocks (verdict / target / catalyst) across the card's full
-        // height, so the card's bottom aligns with the chart next to it
-        // instead of leaving empty space below the catalyst row. Height
-        // of 100% makes the card fill the stretched grid row.
-        justifyContent: "space-between",
-        gap: 8,
+        // Phase 7.7k — dropped `height: 100%` + `justify-content:
+        // space-between`: the pair was over-stretching the card beyond
+        // the chart-column natural height (chart 226 → card 248,
+        // pushing ViewPanel past the chart's x-axis). Natural height
+        // with alignSelf:end on the grid cell (wired in SymbolHero)
+        // instead lets the card size to content and sit at the bottom
+        // of the row so its lower edge lines up with the chart's
+        // x-axis baseline.
+        gap: 6,
         padding: "10px 12px",
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderRadius: 12,
-        height: "100%",
       }}
     >
       {/* Phase 7.7 — compact verdict row: badge on the left, linear conviction

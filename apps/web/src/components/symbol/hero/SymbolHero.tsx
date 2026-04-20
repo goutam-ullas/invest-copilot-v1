@@ -228,17 +228,32 @@ export function SymbolHero({
             view={view}
           />
         </div>
-        <ViewPanel
-          view={view}
-          conviction={conviction}
-          baseTargetPrice={headlineTarget}
-          targetIsProbWeighted={headlineIsProbWeighted}
-          triadSource={triadSource}
-          upsidePct={upsidePct}
-          timeToCatalystDays={timeToCatalystDays}
-          nextCatalystTitle={nextCatalystTitle}
-          onCatalystClick={onCatalystClick}
-        />
+        {/* Phase 7.7k — alignSelf:end pushes the ViewPanel card to the
+            bottom of the grid row so its lower edge coincides with the
+            chart's x-axis baseline (the grid row auto-sizes to the
+            chart's natural height). Card uses natural content height;
+            the wrapper pins it to the bottom of the shared row. */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-end",
+            alignSelf: "stretch",
+            minWidth: 0,
+          }}
+        >
+          <ViewPanel
+            view={view}
+            conviction={conviction}
+            baseTargetPrice={headlineTarget}
+            targetIsProbWeighted={headlineIsProbWeighted}
+            triadSource={triadSource}
+            upsidePct={upsidePct}
+            timeToCatalystDays={timeToCatalystDays}
+            nextCatalystTitle={nextCatalystTitle}
+            onCatalystClick={onCatalystClick}
+          />
+        </div>
       </div>
 
       {/* Row 4 — target strip spine.
