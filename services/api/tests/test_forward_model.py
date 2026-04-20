@@ -156,6 +156,115 @@ def test_extract_historical_five_years(db_engine):
 
 
 # ---------------------------------------------------------------------------
+# Phase 7.8c — D&A concept map resolves alternative XBRL tags
+# ---------------------------------------------------------------------------
+
+
+def _seed_facts_with_custom_da_tag(conn, symbol: str, da_concept: str, years: int = 5):
+    """Seed company_facts with revenue, OI at 4%, and D&A at 3% under a
+    specified XBRL concept name. Used to verify the concept_map handles
+    the WMT-style `DepreciationAmortizationAndAccretionNet` and similar
+    mid-spec tags that Phase 7.8c added to the d_and_a priority list."""
+    for i in range(years):
+        yr = 2019 + i
+        period_end = f"{yr}-12-31"
+        rev = 1e9 * (1.05 ** i)
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'Revenues', 'USD', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": rev, "pe": period_end, "fy": yr})
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'OperatingIncomeLoss', 'USD', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": rev * 0.04, "pe": period_end, "fy": yr})
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, :da_concept, 'USD', :val, :pe, :fy, 'FY', '10-K')
+        """), {
+            "sym": symbol, "da_concept": da_concept,
+            "val": rev * 0.03, "pe": period_end, "fy": yr,
+        })
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'CommonStockSharesOutstanding', 'shares', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": 1e7, "pe": period_end, "fy": yr})
+    conn.commit()
+
+
+def test_extract_historical_resolves_wmt_style_da_tag(db_engine):
+    """Regression: before Phase 7.8c, a company tagging D&A as
+    `DepreciationAmortizationAndAccretionNet` (WMT) would silently find
+    nothing in the concept map and collapse EBITDA to operating margin.
+    After 7.8c, the concept is in the priority list and EBITDA margin
+    reflects OI + D&A (4% + 3% = 7% on the seed)."""
+    with db_engine.connect() as conn:
+        _seed_facts_with_custom_da_tag(
+            conn, "WMTLIKE", "DepreciationAmortizationAndAccretionNet",
+        )
+        result = _extract_historical("WMTLIKE", conn)
+
+    assert result is not None
+    # With D&A resolved: EBITDA = OI 4% + D&A 3% = 7% of revenue
+    assert result["ebitda_margin_avg"] > 0.06
+    assert result["ebitda_margin_avg"] < 0.08
+
+
+def test_extract_historical_resolves_mid_spec_da_tag(db_engine):
+    """`DepreciationAndAmortization` (common mid-cap tag) must also
+    resolve. Prior to 7.8c this tag was missing; companies using it
+    would see D&A silently default to 0."""
+    with db_engine.connect() as conn:
+        _seed_facts_with_custom_da_tag(
+            conn, "MIDCAP", "DepreciationAndAmortization",
+        )
+        result = _extract_historical("MIDCAP", conn)
+
+    assert result is not None
+    assert result["ebitda_margin_avg"] > 0.06
+    assert result["ebitda_margin_avg"] < 0.08
+
+
+def test_extract_historical_priority_picks_inclusive_concept_first(db_engine):
+    """When a company reports BOTH the inclusive tag
+    (DepreciationDepletionAndAmortization = $30) AND the short form
+    (DepreciationAndAmortization = $10 — wrong), the priority list
+    must pick the inclusive one. `_fetch_concept` uses first-match-wins;
+    this test anchors that ordering."""
+    with db_engine.connect() as conn:
+        # Seed BOTH concepts with different values
+        for i in range(5):
+            yr = 2019 + i
+            period_end = f"{yr}-12-31"
+            rev = 1e9 * (1.05 ** i)
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, 'Revenues', 'USD', :val, :pe, :fy, 'FY', '10-K')
+            """), {"sym": "BOTHCO", "val": rev, "pe": period_end, "fy": yr})
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, 'OperatingIncomeLoss', 'USD', :val, :pe, :fy, 'FY', '10-K')
+            """), {"sym": "BOTHCO", "val": rev * 0.10, "pe": period_end, "fy": yr})
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, 'DepreciationDepletionAndAmortization', 'USD', :val, :pe, :fy, 'FY', '10-K')
+            """), {"sym": "BOTHCO", "val": rev * 0.05, "pe": period_end, "fy": yr})
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, 'DepreciationAndAmortization', 'USD', :val, :pe, :fy, 'FY', '10-K')
+            """), {"sym": "BOTHCO", "val": rev * 0.02, "pe": period_end, "fy": yr})
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, 'CommonStockSharesOutstanding', 'shares', :val, :pe, :fy, 'FY', '10-K')
+            """), {"sym": "BOTHCO", "val": 1e7, "pe": period_end, "fy": yr})
+        conn.commit()
+        result = _extract_historical("BOTHCO", conn)
+
+    assert result is not None
+    # Inclusive concept (5%) wins; EBITDA = OI 10% + D&A 5% = 15%
+    assert abs(result["ebitda_margin_avg"] - 0.15) < 0.01
+
+
+# ---------------------------------------------------------------------------
 # Test 3: WACC large cap → size premium = 0
 # ---------------------------------------------------------------------------
 
