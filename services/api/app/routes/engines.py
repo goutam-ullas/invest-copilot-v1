@@ -1811,6 +1811,142 @@ def ops_screener_latest_meta(region: str | None = None):
     return screener_latest_meta(region=region, user_id=_ops_user_id())
 
 
+@router.get("/ops/llm-cost", dependencies=[Depends(require_api_key)])
+def ops_llm_cost(days: int = 7, region: str = "us"):
+    """Phase 7.9c — aggregate `checklist_json.llm_usage` telemetry shipped
+    by Phase 7.8b. Unlocks the Opus-vs-Sonnet cost-tiering decision by
+    showing actual $/symbol at scale, grouped by model, across a rolling
+    window of nightly runs.
+
+    Query params:
+        days (default 7)  — rolling window in days
+        region (default us)
+
+    Response shape:
+        {
+            "days": 7,
+            "region": "us",
+            "n_total": 123,
+            "window_start": "2026-04-13T...",
+            "by_model": {
+                "claude-opus-4-7": {
+                    "n_symbols": 95,
+                    "total_cost_usd": 243.15,
+                    "mean_cost_usd": 2.560,
+                    "median_cost_usd": 2.470,
+                    "p95_cost_usd": 3.850,
+                    "mean_cache_hit_rate": 0.682,
+                    "total_input_tokens": 12345678,
+                    "total_output_tokens": 987654,
+                    "total_cache_read_tokens": 23456789
+                }
+            }
+        }
+
+    Returns empty `by_model` when no rows carry `llm_usage` (e.g. before
+    Phase 7.8b nightly runs populate it).
+    """
+    days = max(1, min(int(days or 7), 90))  # clamp 1..90
+
+    from datetime import datetime, timezone, timedelta
+    import json as _json
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    eng = get_engine()
+    # Portable SQL (SQLite + Postgres). We pull the raw JSON then parse in
+    # Python because the `checklist_json->'llm_usage'->>...` / `? 'key'`
+    # operators are Postgres-only and this route runs in tests against
+    # SQLite too. Filtering the candidate set by run_ts keeps the volume
+    # manageable (days clamped to 90).
+    raw: list = []
+    try:
+        with eng.connect() as conn:
+            raw = conn.execute(text("""
+                SELECT symbol, run_ts, checklist_json
+                FROM analyst_research
+                WHERE region = :reg
+                  AND run_ts > :cutoff
+                ORDER BY run_ts DESC
+            """), {"reg": region, "cutoff": cutoff}).fetchall()
+    except Exception as e:
+        # Table may not exist in some environments (SQLite tests, fresh
+        # install). Return empty aggregates rather than 500.
+        import logging as _logging
+        _logging.getLogger(__name__).debug(
+            "ops_llm_cost: query failed, returning empty: %s", e,
+        )
+        raw = []
+
+    by_model: dict[str, list[dict]] = {}
+    for sym, run_ts, cj in raw:
+        # checklist_json comes as dict (Postgres JSONB) or string (SQLite)
+        if isinstance(cj, str):
+            try:
+                cj = _json.loads(cj)
+            except Exception:
+                continue
+        if not isinstance(cj, dict):
+            continue
+        usage = cj.get("llm_usage")
+        if not isinstance(usage, dict):
+            continue
+        mdl = usage.get("model") or "unknown"
+        by_model.setdefault(mdl, []).append({
+            "symbol": sym,
+            "run_ts": run_ts,
+            "cost": usage.get("estimated_cost_usd"),
+            "cache_hit": usage.get("cache_hit_rate"),
+            "input_toks": usage.get("input_tokens") or 0,
+            "output_toks": usage.get("output_tokens") or 0,
+            "cache_read": usage.get("cache_read_input_tokens") or 0,
+            "cache_create": usage.get("cache_creation_input_tokens") or 0,
+        })
+
+    def _pct(vs: list[float], p: float) -> float | None:
+        if not vs:
+            return None
+        sv = sorted(vs)
+        idx = min(int(len(sv) * p), len(sv) - 1)
+        return round(sv[idx], 3)
+
+    summary: dict[str, dict] = {}
+    for mdl, rs in by_model.items():
+        costs = [float(x["cost"]) for x in rs if x.get("cost") is not None]
+        hits = [float(x["cache_hit"]) for x in rs if x.get("cache_hit") is not None]
+        summary[mdl] = {
+            "n_symbols": len(rs),
+            "total_cost_usd": round(sum(costs), 2) if costs else 0.0,
+            "mean_cost_usd": round(sum(costs) / len(costs), 3) if costs else None,
+            "median_cost_usd": _pct(costs, 0.5),
+            "p95_cost_usd": _pct(costs, 0.95) if len(costs) >= 20 else None,
+            "mean_cache_hit_rate": (
+                round(sum(hits) / len(hits), 3) if hits else None
+            ),
+            "total_input_tokens": sum(
+                int(x["input_toks"] or 0) for x in rs
+            ),
+            "total_output_tokens": sum(
+                int(x["output_toks"] or 0) for x in rs
+            ),
+            "total_cache_read_tokens": sum(
+                int(x["cache_read"] or 0) for x in rs
+            ),
+            "total_cache_creation_tokens": sum(
+                int(x["cache_create"] or 0) for x in rs
+            ),
+        }
+
+    return {
+        "days": days,
+        "region": region,
+        "n_total": sum(len(rs) for rs in by_model.values()),
+        "window_start": (
+            datetime.now(timezone.utc) - timedelta(days=days)
+        ).isoformat(),
+        "by_model": summary,
+    }
+
+
 @router.get("/screener/status")
 async def get_screener_status(region: str | None = None):
     engine = get_engine()
