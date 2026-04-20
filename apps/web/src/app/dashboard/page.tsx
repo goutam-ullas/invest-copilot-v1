@@ -1012,8 +1012,9 @@ function CostBlock({ data }: { data: any }) {
 }
 
 // Phase 7.14.1: prod job_name uses dotted namespacing (e.g. `analyst.batched`,
-// `docloader.scheduled`). Each entry's `matches` values are substring patterns
-// checked against the real job_name — prefix-agnostic.
+// `docloader.scheduled`, `phase1.sources.refresh`). Each entry's `matches`
+// values are substring patterns checked against the real job_name — prefix-
+// and separator-agnostic.
 const CRITICAL_JOBS: Array<{
   label: string;
   matches: string[];
@@ -1021,9 +1022,9 @@ const CRITICAL_JOBS: Array<{
   note?: string;
 }> = [
   { label: "Stock screener", matches: ["screener"], trigger: () => opsRunScreener() },
-  { label: "Analyst research", matches: ["analyst.batched", "analyst_pipeline", "analyst."], note: "LLM synthesis", trigger: () => opsRunAnalystPipeline({ topN: 500, ideasLimit: 10 }) },
-  { label: "Consensus / ratings", matches: ["phase1_sources", "consensus_refresh", "consensus."], trigger: () => opsRunPhase1Sources() },
-  { label: "Market data", matches: ["market_data", "price_history", "marketdata."], trigger: () => opsRunMarketDataSync() },
+  { label: "Analyst research", matches: ["analyst.batched", "analyst.pipeline", "analyst_pipeline"], note: "LLM synthesis", trigger: () => opsRunAnalystPipeline({ topN: 500, ideasLimit: 10 }) },
+  { label: "Consensus / ratings", matches: ["phase1.sources", "phase1_sources", "consensus"], trigger: () => opsRunPhase1Sources() },
+  { label: "Market data", matches: ["market_data", "marketdata", "price_history", "price.history"], trigger: () => opsRunMarketDataSync() },
   { label: "SEC filings", matches: ["docloader", "doc_loader"], trigger: () => opsRunDocLoader() },
 ];
 
