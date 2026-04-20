@@ -224,6 +224,124 @@ def test_extract_historical_resolves_mid_spec_da_tag(db_engine):
     assert result["ebitda_margin_avg"] < 0.08
 
 
+# ---------------------------------------------------------------------------
+# Phase 7.9a — EBT fallback in operating_income concept map + interest
+# expense add-back for non-financials
+# ---------------------------------------------------------------------------
+
+
+def _seed_ebt_filer(
+    conn,
+    symbol: str,
+    sector: str,
+    ebt_pct: float = 0.12,
+    interest_pct: float = 0.02,
+    da_pct: float = 0.03,
+    include_operating_income: bool = False,
+):
+    """Seed a filer that tags EBT (IncomeLossFromContinuingOperationsBefore...)
+    without OperatingIncomeLoss — mimics PFE / JNJ / JPM / XOM XBRL shape.
+    Optionally include OperatingIncomeLoss for priority-ordering tests."""
+    # Seed a sector row in screen_results so _lookup_sector can resolve it
+    conn.execute(text("""
+        INSERT INTO screen_results (symbol, sector, market_cap, score_total, run_ts)
+        VALUES (:sym, :sec, :mc, 80.0, '2026-04-20')
+    """), {"sym": symbol, "sec": sector, "mc": 500_000_000_000})
+
+    for i in range(5):
+        yr = 2019 + i
+        period_end = f"{yr}-12-31"
+        rev = 1e11 * (1.05 ** i)  # big-cap revenue base
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'Revenues', 'USD', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": rev, "pe": period_end, "fy": yr})
+        # EBT tagged (the Tier 2 fallback)
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+                    'USD', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": rev * ebt_pct, "pe": period_end, "fy": yr})
+        if include_operating_income:
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, 'OperatingIncomeLoss', 'USD', :val, :pe, :fy, 'FY', '10-K')
+            """), {"sym": symbol, "val": rev * (ebt_pct + interest_pct), "pe": period_end, "fy": yr})
+        # Interest expense (for the add-back logic)
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'InterestExpense', 'USD', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": rev * interest_pct, "pe": period_end, "fy": yr})
+        # D&A
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'DepreciationDepletionAndAmortization', 'USD', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": rev * da_pct, "pe": period_end, "fy": yr})
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, 'CommonStockSharesOutstanding', 'shares', :val, :pe, :fy, 'FY', '10-K')
+        """), {"sym": symbol, "val": 1e7, "pe": period_end, "fy": yr})
+    conn.commit()
+
+
+def test_extract_historical_ebt_fallback_non_financial_adds_back_interest(db_engine):
+    """PFE-style: no OperatingIncomeLoss tagged, EBT = 12% of revenue,
+    InterestExpense = 2%. Non-financial sector → add back interest → EBIT
+    = 14% → EBITDA = 17% (EBIT + 3% D&A). Prior to Phase 7.9a, EBT was
+    missing from the concept map so ebitda_margins was empty and the
+    calibrator fell back to the stale enrichment value."""
+    with db_engine.connect() as conn:
+        _seed_ebt_filer(
+            conn, "PFELIKE", sector="Healthcare",
+            ebt_pct=0.12, interest_pct=0.02, da_pct=0.03,
+        )
+        result = _extract_historical("PFELIKE", conn)
+
+    assert result is not None
+    assert result["oi_tier"] == "ebt_fallback"
+    assert result["oi_ebt_add_back_fired"] is True
+    # EBT 12% + IE 2% + D&A 3% = 17% EBITDA margin
+    assert abs(result["ebitda_margin_avg"] - 0.17) < 0.01
+
+
+def test_extract_historical_ebt_fallback_financial_skips_add_back(db_engine):
+    """JPM-style: sector=Financial Services. Interest expense IS cost of
+    funds (operating), so we do NOT add it back. EBITDA ≈ EBT 12% + D&A
+    3% = 15%."""
+    with db_engine.connect() as conn:
+        _seed_ebt_filer(
+            conn, "JPMLIKE", sector="Financial Services",
+            ebt_pct=0.12, interest_pct=0.02, da_pct=0.03,
+        )
+        result = _extract_historical("JPMLIKE", conn)
+
+    assert result is not None
+    assert result["oi_tier"] == "ebt_fallback"
+    # Financial Services → add-back skipped
+    assert result["oi_ebt_add_back_fired"] is False
+    # EBT 12% + D&A 3% = 15%; interest NOT added back
+    assert abs(result["ebitda_margin_avg"] - 0.15) < 0.01
+
+
+def test_extract_historical_prefers_operating_income_over_ebt(db_engine):
+    """Regression: when both OperatingIncomeLoss AND EBT are tagged, OI
+    must win (it's the primary concept). Seed OI = 14% (EBIT-ish) alongside
+    EBT = 12%. Expect the OI path, not the EBT add-back path."""
+    with db_engine.connect() as conn:
+        _seed_ebt_filer(
+            conn, "BOTHCO2", sector="Technology",
+            ebt_pct=0.12, interest_pct=0.02, da_pct=0.03,
+            include_operating_income=True,
+        )
+        result = _extract_historical("BOTHCO2", conn)
+
+    assert result is not None
+    assert result["oi_tier"] == "primary"
+    assert result["oi_source_concept"] == "OperatingIncomeLoss"
+    # Using OI 14% directly (no add-back) + D&A 3% = 17%
+    assert abs(result["ebitda_margin_avg"] - 0.17) < 0.01
+
+
 def test_extract_historical_priority_picks_inclusive_concept_first(db_engine):
     """When a company reports BOTH the inclusive tag
     (DepreciationDepletionAndAmortization = $30) AND the short form
