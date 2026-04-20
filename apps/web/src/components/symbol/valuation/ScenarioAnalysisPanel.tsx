@@ -31,6 +31,7 @@ import type {
   ModelingFrame,
 } from "@/lib/symbolTypes";
 import { SectionHeader } from "./ScenarioBars";
+import { JargonTerm } from "../shared/JargonTerm";
 
 export type ScenarioAnalysisPanelProps = {
   scenarioDetail?: ScenarioDetail | null;
@@ -392,14 +393,17 @@ function ScenarioCard({
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <AssumptionRow
               label="Growth"
+              glossary="CAGR"
               value={typeof bundle.growth_cagr === "number" ? `${(bundle.growth_cagr * 100).toFixed(0)}%` : "—"}
             />
             <AssumptionRow
               label="Margin y5"
+              glossary="Margin y5"
               value={typeof bundle.margin_y5 === "number" ? `${(bundle.margin_y5 * 100).toFixed(0)}%` : "—"}
             />
             <AssumptionRow
               label="WACC prem"
+              glossary="WACC prem"
               value={
                 typeof bundle.wacc_risk_premium_bps === "number"
                   ? `${bundle.wacc_risk_premium_bps >= 0 ? "+" : ""}${bundle.wacc_risk_premium_bps}bps`
@@ -409,6 +413,7 @@ function ScenarioCard({
             {bundle.forward_pe?.multiple !== undefined && (
               <AssumptionRow
                 label="Fwd P/E"
+                glossary="Fwd P/E"
                 value={`${bundle.forward_pe.multiple}x`}
                 modeTag={bundle.forward_pe.mode === "custom" ? "c" : "a"}
                 tooltip={bundle.forward_pe.rationale}
@@ -417,6 +422,7 @@ function ScenarioCard({
             {bundle.forward_pe?.mode === "auto_approved" && bundle.forward_pe.multiple === undefined && (
               <AssumptionRow
                 label="Fwd P/E"
+                glossary="Fwd P/E"
                 value="sector default"
                 modeTag="a"
                 tooltip={bundle.forward_pe.rationale}
@@ -425,6 +431,7 @@ function ScenarioCard({
             {bundle.peer_multiples?.ev_ebitda_multiple !== undefined && (
               <AssumptionRow
                 label="Peer EBITDA"
+                glossary="Peer EBITDA"
                 value={`${bundle.peer_multiples.ev_ebitda_multiple}x`}
                 modeTag={bundle.peer_multiples.mode === "custom" ? "c" : "a"}
                 tooltip={bundle.peer_multiples.rationale}
@@ -433,6 +440,7 @@ function ScenarioCard({
             {bundle.peer_multiples?.mode === "auto_approved" && bundle.peer_multiples.ev_ebitda_multiple === undefined && (
               <AssumptionRow
                 label="Peer EBITDA"
+                glossary="Peer EBITDA"
                 value="peer default"
                 modeTag="a"
                 tooltip={bundle.peer_multiples.rationale}
@@ -497,15 +505,23 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function AssumptionRow({
   label,
+  glossary,
   value,
   modeTag,
   tooltip,
 }: {
   label: string;
+  /** GLOSSARY key for hover definition; falls back to raw `label`. */
+  glossary?: string;
   value: string;
   modeTag?: "a" | "c";
   tooltip?: string;
 }) {
+  const labelNode = glossary ? (
+    <JargonTerm term={glossary}>{label}</JargonTerm>
+  ) : (
+    label
+  );
   return (
     <div
       style={{
@@ -518,7 +534,7 @@ function AssumptionRow({
       }}
       title={tooltip}
     >
-      <span style={{ color: "var(--muted)" }}>{label}</span>
+      <span style={{ color: "var(--muted)" }}>{labelNode}</span>
       <span>{value}</span>
       <span
         style={{

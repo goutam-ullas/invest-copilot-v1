@@ -9,6 +9,7 @@
  */
 
 import React from "react";
+import { JargonTerm } from "../shared/JargonTerm";
 
 export type VariantPerceptionBannerProps = {
   variantPerception?: string | null;
@@ -229,6 +230,12 @@ function Chip({
       : tone === "warn"
       ? "var(--tone-warn, #fbbf24)"
       : "var(--text)";
+  // Inline glossary for the two chip labels that need it.
+  const termForLabel: Record<string, string> = {
+    "R / R": "R / R",
+  };
+  const glossKey = termForLabel[label];
+
   return (
     <div
       style={{
@@ -239,7 +246,7 @@ function Chip({
       }}
     >
       <span style={{ color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-        {label}
+        {glossKey ? <JargonTerm term={glossKey}>{label}</JargonTerm> : label}
       </span>
       <span style={{ color, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
         {value}

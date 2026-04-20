@@ -19,6 +19,7 @@
 
 import React from "react";
 import { ViewGauge } from "./ViewGauge";
+import { JargonTerm } from "../shared/JargonTerm";
 
 export type ViewPanelProps = {
   view?: "POSITIVE" | "NEUTRAL" | "NEGATIVE" | string | null;
@@ -174,7 +175,7 @@ export function ViewPanel(props: ViewPanelProps) {
         >
           Dawo target {typeof baseTargetPrice === "number" && (
             <span style={{ fontWeight: 500, textTransform: "none", letterSpacing: 0, color: "var(--muted)" }}>
-              ({targetLabelSuffix})
+              (<JargonTerm term={targetLabelSuffix} />)
             </span>
           )}
         </div>
