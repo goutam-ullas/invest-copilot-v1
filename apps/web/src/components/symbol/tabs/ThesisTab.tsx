@@ -16,6 +16,7 @@ import { VariantPerceptionBanner } from "../thesis/VariantPerceptionBanner";
 import { ThreeViewsPanel } from "../thesis/ThreeViewsPanel";
 import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence";
 import { RisksToWatch } from "../thesis/RisksToWatch";
+import { CoverageFooter } from "../shared/CoverageFooter";
 import { ResearchSection } from "@/components/research/ResearchSection";
 import type { Caveat } from "@/lib/symbolTypes";
 
@@ -165,6 +166,8 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
           )}
         </ResearchSection>
       )}
+
+      <CoverageFooter data={data} tab="thesis" />
 
       {held && data?.monitoring && (
         <ResearchSection id="thesis-monitoring" title="Thesis monitoring" defaultCollapsed>

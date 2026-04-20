@@ -15,6 +15,7 @@ import { SotpWaterfall } from "../valuation/SotpWaterfall";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
 import { ScenarioAnalysisPanel } from "../valuation/ScenarioAnalysisPanel";
+import { CoverageFooter } from "../shared/CoverageFooter";
 
 export type ValuationTabProps = {
   data: any;
@@ -136,6 +137,8 @@ export function ValuationTab({ data }: ValuationTabProps) {
         low52={research?.price_snapshot?.["52w_low"]}
         divYield={research?.price_snapshot?.div_yield ?? valMetrics?.div_yield}
       />
+
+      <CoverageFooter data={data} tab="valuation" />
     </div>
   );
 }
