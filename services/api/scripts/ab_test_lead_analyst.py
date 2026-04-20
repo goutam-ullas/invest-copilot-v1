@@ -176,6 +176,9 @@ def _read_baseline_verdict(eng, symbol: str, region: str = "us") -> dict | None:
         "run_ts": str(row[3]),
         "model_version": row[5],
         "phase_75_shape": _summarize_phase_75_shape(row[4]),
+        # Phase 7.12c: thread raw checklist_json through so the LLM judge
+        # can grade it. Kept out of the saved JSON (stripped before dump).
+        "_checklist_json_raw": row[4],
     }
 
 
@@ -217,6 +220,7 @@ def _run_challenger(symbol: str, opus_model: str, region: str = "us") -> dict:
         "run_ok": result.get("ok") if isinstance(result, dict) else None,
         "failures": result.get("failures") if isinstance(result, dict) else None,
         "phase_75_shape": _summarize_phase_75_shape(row[4]) if row else {},
+        "_checklist_json_raw": row[4] if row else None,
     }
 
 
@@ -233,6 +237,10 @@ def main() -> int:
     parser.add_argument("--region", default="us")
     parser.add_argument("--output", default=None,
                         help="Output JSON path (default: /tmp/ab_lead_analyst_<ts>.json)")
+    parser.add_argument("--no-judge", action="store_true",
+                        help="Skip the Phase 7.12c LLM judge (saves ~$0.04/symbol)")
+    parser.add_argument("--no-judge-persist", action="store_true",
+                        help="Call the judge but don't write to llm_judge_scores")
     args = parser.parse_args()
 
     _load_env()
@@ -276,6 +284,33 @@ def main() -> int:
             print(f"    FAILED: {e}")
             challenger = {"error": str(e), "view": None, "conviction": None}
 
+        # Phase 7.12c: grade both baseline + challenger with the LLM judge
+        # so the operator can see which model produces richer catalyst +
+        # variant_perception text. Failures are non-fatal.
+        judge_baseline = None
+        judge_challenger = None
+        if not args.no_judge:
+            try:
+                from app.evals.llm_judge import judge_verdict
+                judge_baseline = judge_verdict(
+                    symbol=sym,
+                    region=args.region,
+                    checklist=baselines[sym].get("_checklist_json_raw"),
+                    run_ts=baselines[sym].get("run_ts"),
+                    model_version=baselines[sym].get("model_version") or "baseline",
+                    persist=not args.no_judge_persist,
+                )
+                judge_challenger = judge_verdict(
+                    symbol=sym,
+                    region=args.region,
+                    checklist=challenger.get("_checklist_json_raw"),
+                    run_ts=challenger.get("run_ts") or "challenger",
+                    model_version="challenger",
+                    persist=not args.no_judge_persist,
+                )
+            except Exception as e:
+                print(f"    judge skipped for {sym}: {e}")
+
         comparison = {
             "symbol": sym,
             "baseline": baselines[sym],
@@ -285,6 +320,8 @@ def main() -> int:
                 (challenger.get("conviction") or 0) - (baselines[sym].get("conviction") or 0)
                 if challenger.get("conviction") is not None else None
             ),
+            "judge_baseline": judge_baseline,
+            "judge_challenger": judge_challenger,
         }
         results.append(comparison)
         v_b = baselines[sym].get("view"); v_c = challenger.get("view")
@@ -312,6 +349,14 @@ def main() -> int:
         "n_disagreements": n - agree_count,
         "comparisons": results,
     }
+
+    # Strip raw checklist_json blobs before saving (keeps the A/B file small
+    # and avoids duplicating DB state into /tmp artifacts).
+    for comp in summary.get("comparisons", []):
+        for side in ("baseline", "challenger"):
+            d = comp.get(side)
+            if isinstance(d, dict):
+                d.pop("_checklist_json_raw", None)
 
     out_path = args.output or f"/tmp/ab_lead_analyst_{int(time.time())}.json"
     with open(out_path, "w") as f:
@@ -366,10 +411,40 @@ def main() -> int:
     c_psa_count = sum(1 for r in results if (r["challenger"].get("phase_75_shape") or {}).get("has_psa"))
     print(f"  {'TOTAL':6} {b_psa_count:>6} {c_psa_count:>6}     (per_scenario_assumptions coverage out of {n})")
 
+    # Phase 7.12c: LLM-judge averages (Sonnet scored catalyst specificity,
+    # variant perception depth, thesis catalyst chain, archetype fit 0-3).
+    if not args.no_judge:
+        def _avg(key: str, side: str) -> str:
+            vals = []
+            for r in results:
+                jv = r.get(f"judge_{side}") or {}
+                v = jv.get(key)
+                if isinstance(v, int):
+                    vals.append(v)
+            if not vals:
+                return "  --  "
+            return f"{sum(vals)/len(vals):5.2f}"
+        print()
+        print("Phase 7.12c LLM judge (Sonnet, 0-3 scale):")
+        print(f"  {'metric':28} {'baseline':>10}  {'challenger':>10}  delta")
+        for key, lbl in [
+            ("catalyst_specificity", "catalyst specificity"),
+            ("variant_perception_depth", "variant perception depth"),
+            ("thesis_catalyst_chain", "thesis catalyst chain"),
+            ("archetype_fit", "archetype fit (golden)"),
+        ]:
+            ab = _avg(key, "baseline")
+            ac = _avg(key, "challenger")
+            try:
+                delta = f"{float(ac) - float(ab):+.2f}"
+            except ValueError:
+                delta = "   --"
+            print(f"  {lbl:28} {ab:>10}  {ac:>10}  {delta}")
+
     print(f"\nFull comparison JSON: {out_path}")
     print(f"\nDecision guide: if challenger shifts distribution toward 25/40/35 baseline")
-    print(f"AND disagreements show qualitatively richer reasoning (higher CATch chars")
-    print(f"and consistent PSA coverage), switch the model.")
+    print(f"AND disagreements show qualitatively richer reasoning (higher CATch chars,")
+    print(f"higher Phase 7.12c judge scores, and consistent PSA coverage), switch the model.")
     return 0
 
 
