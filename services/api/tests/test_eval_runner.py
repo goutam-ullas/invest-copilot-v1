@@ -102,45 +102,54 @@ def test_launch_gate_all_pass():
     assert len(blockers) == 0
 
 
-def test_launch_gate_g1_fails_low_hit_rate():
+def test_launch_gate_g1_fails_stale_data():
+    """Phase 7.21: G1 is held data freshness. Stale rate → fail."""
     from app.evals.eval_runner import _check_launch_gates
     all_raw = _all_passing_raw()
-    all_raw["eval_conviction_calibration"]["metrics"]["overall"]["hit_rate"] = 0.43
+    # The legacy `_all_passing_raw` seeds overall_freshness_rate=0.97.
+    # Drop it below 0.90 to trip the legacy-compat path.
+    all_raw["eval_data_freshness"]["metrics"]["overall_freshness_rate"] = 0.72
     launch_ready, gates, blockers = _check_launch_gates(all_raw)
     assert launch_ready is False
     assert gates["G1"] is False
     assert any("G1" in b for b in blockers)
 
 
-def test_launch_gate_g2_fails_stale_data():
-    from app.evals.eval_runner import _check_launch_gates
-    all_raw = _all_passing_raw()
-    all_raw["eval_data_freshness"]["metrics"]["overall_freshness_rate"] = 0.72
-    launch_ready, gates, blockers = _check_launch_gates(all_raw)
-    assert launch_ready is False
-    assert gates["G2"] is False
-    assert any("G2" in b for b in blockers)
-
-
 def test_launch_gate_g1_skipped_does_not_block():
-    """If conviction calibration has no data (skipped), G1 should not block launch."""
+    """Phase 7.21: skipped G1 eval → benefit of doubt."""
     from app.evals.eval_runner import _check_launch_gates
     all_raw = _all_passing_raw()
-    all_raw["eval_conviction_calibration"]["skipped"] = True
-    all_raw["eval_conviction_calibration"]["metrics"] = {"overall": {"count": 0}}
+    all_raw["eval_data_freshness"]["skipped"] = True
+    all_raw["eval_data_freshness"]["metrics"] = {"reason": "no_active_coverage"}
     launch_ready, gates, blockers = _check_launch_gates(all_raw)
     assert gates["G1"] is True  # skipped → doesn't block
 
 
-def test_launch_gate_g5_scheduler_failure():
+def test_launch_gate_g5_api_latency_wired():
+    """Phase 7.21: G5 is API latency. p95 >= 3s → fail."""
     from app.evals.eval_runner import _check_launch_gates
     all_raw = _all_passing_raw()
-    all_raw["eval_scheduler_stability"]["passed"] = False
-    all_raw["eval_scheduler_stability"]["failures"] = ["job 'forensic_signals' failed at 03:00"]
+    all_raw["eval_api_latency"] = {
+        "ok": True, "passed": False, "skipped": False,
+        "metrics": {"endpoints": {"/engines/analyst/latest-bundle": {"p95_s": 4.2}}},
+        "failures": [],
+    }
     launch_ready, gates, blockers = _check_launch_gates(all_raw)
     assert launch_ready is False
     assert gates["G5"] is False
     assert any("G5" in b for b in blockers)
+
+
+def test_launch_gate_scheduler_no_longer_a_gate():
+    """Phase 7.21: eval_scheduler_stability is observational only, NOT a gate."""
+    from app.evals.eval_runner import _check_launch_gates
+    all_raw = _all_passing_raw()
+    all_raw["eval_scheduler_stability"]["passed"] = False
+    all_raw["eval_scheduler_stability"]["failures"] = ["job failed"]
+    launch_ready, gates, blockers = _check_launch_gates(all_raw)
+    # Scheduler failures no longer gate launch; launch_ready should still be True
+    # since all 13 new gates pass (or skip benefit-of-doubt).
+    assert launch_ready is True
 
 
 # ---------------------------------------------------------------------------
