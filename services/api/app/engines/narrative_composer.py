@@ -481,13 +481,15 @@ def _validate_narrative(
     # explanation_short may cite consensus/peer figures outside the target
     # triad.
     figs = _extract_dollar_figures(thesis)
-    # Skip very small values (< $1) — probably percentages or share
-    # counts misread, or intentional sub-$1 mentions (EPS, dividends).
-    figs = [f for f in figs if f >= 1.0]
-    # Skip very large values (> $1B scale) — these are company-wide
-    # references ($5B buyback, $40B revenue), not per-share targets.
-    # A per-share target above $10,000 is implausible for any real equity.
-    figs = [f for f in figs if f <= 10000.0]
+    # Skip figures that are implausibly small or large to be a per-share
+    # price target. For a stock whose bear case is $X, a mention of a
+    # dollar figure less than X/2 is almost certainly a per-share ratio
+    # (EPS, dividend, book value, FCF/share) — legitimate to cite without
+    # matching target anchors. Similarly figures >$10k are company-scale
+    # ($5B buyback, $40B revenue), not per-share targets.
+    min_anchor = min(anchors) if anchors else 0.0
+    per_share_floor = max(1.0, min_anchor * 0.5)
+    figs = [f for f in figs if per_share_floor <= f <= 10000.0]
     for f in figs:
         if not _within_tolerance(f, anchors, DOLLAR_DRIFT_TOLERANCE):
             raise NarrativeValidationError(
