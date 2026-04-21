@@ -591,6 +591,47 @@ def blend_analyst_verdict(
     if verdict.get("_finalize_retries"):
         checklist["finalize_retries"] = int(verdict["_finalize_retries"])
 
+    # Phase 7.5 scenario pipeline — persist the authored bundles + per-method
+    # prices + blended prices so the Scenario Analysis UI panel has data.
+    # These live on the verdict (finalize_report echoes them) and on
+    # run_overrides (the agent loop's per-stage captures).
+    if verdict.get("per_scenario_assumptions") is not None:
+        checklist["per_scenario_assumptions"] = json_safe(verdict["per_scenario_assumptions"])
+    if verdict.get("per_scenario_method_prices") is not None:
+        checklist["per_scenario_method_prices"] = json_safe(verdict["per_scenario_method_prices"])
+    if verdict.get("per_scenario_blended_prices") is not None:
+        checklist["per_scenario_blended_prices"] = json_safe(verdict["per_scenario_blended_prices"])
+    _run_ov = verdict.get("run_overrides") or {}
+    if isinstance(_run_ov, dict):
+        if _run_ov.get("modeling_frame") is not None:
+            checklist["modeling_frame"] = json_safe(_run_ov["modeling_frame"])
+        if _run_ov.get("reconciliation_insights") is not None:
+            checklist["reconciliation_insights"] = json_safe(_run_ov["reconciliation_insights"])
+    # Reconciliation insights may also live directly on verdict (echo path).
+    if (verdict.get("reconciliation_insights") is not None
+            and "reconciliation_insights" not in checklist):
+        checklist["reconciliation_insights"] = json_safe(verdict["reconciliation_insights"])
+
+    # Phase 7.10a — canonical thesis (deterministic template fallback)
+    # travels on the verdict. Persist so the narrative composer fallback
+    # path has something to fall back to downstream.
+    if verdict.get("thesis_canonical") is not None:
+        checklist["thesis_canonical"] = verdict["thesis_canonical"]
+
+    # Phase 7.23 — narrative composer metadata. CRITICAL: the analyst.py
+    # batch path (run_analyst_latest → map_verdict_to_debate_format →
+    # blend_analyst_verdict → _write_research) bypasses lead_analyst.
+    # persist_verdict where these fields are also surfaced. Without the
+    # copy here, batch-path rows land in DB without `_narrative_source`
+    # and fail the Phase 7.23g opportunity quality gate.
+    for _fld in (
+        "_narrative_source", "_narrative_model", "_narrative_fallback_reason",
+        "_thesis_draft_agent", "_thesis_finalize_draft",
+    ):
+        _val = verdict.get(_fld)
+        if _val is not None:
+            checklist[_fld] = json_safe(_val) if isinstance(_val, (dict, list)) else _val
+
     # Phase 6.1b: persist tool-derived diagnostics. The agent's tool loop
     # records these in verdict["_tool_derived"] (see openai_llm.py:262 +
     # _summarize_tool_results). Copy them into checklist so the frontend

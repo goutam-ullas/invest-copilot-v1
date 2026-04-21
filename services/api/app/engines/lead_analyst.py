@@ -862,6 +862,33 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         # reverse_dcf). blend_analyst_verdict unpacks these into the
         # checklist on the persistence side.
         "_tool_derived": verdict.get("_tool_derived"),
+        # Phase 7.2 — reconciler fields.
+        "scenario_probabilities": verdict.get("scenario_probabilities"),
+        "expected_price": verdict.get("expected_price"),
+        "caveats": verdict.get("caveats"),
+        "target_low": verdict.get("target_low"),
+        "target_base": verdict.get("target_base"),
+        "target_high": verdict.get("target_high"),
+        # Phase 7.5 scenario pipeline artifacts.
+        "per_scenario_assumptions": verdict.get("per_scenario_assumptions"),
+        "per_scenario_method_prices": verdict.get("per_scenario_method_prices"),
+        "per_scenario_blended_prices": verdict.get("per_scenario_blended_prices"),
+        "run_overrides": verdict.get("run_overrides"),
+        "reconciliation_insights": verdict.get("reconciliation_insights"),
+        # Phase 7.10 — canonical thesis + reverse_dcf + sensitivity fallbacks.
+        "thesis_canonical": verdict.get("thesis_canonical"),
+        "reverse_dcf": verdict.get("reverse_dcf"),
+        "sensitivity_analysis": verdict.get("sensitivity_analysis"),
+        # Phase 7.23 — narrative composer metadata. CRITICAL for the
+        # opportunities quality gate + UI contract. Without pass-through
+        # here, the analyst.py batch path strips these fields and rows
+        # land in DB without `_narrative_source`, making them invisible
+        # to the Phase 7.23g opportunity surface.
+        "_narrative_source": verdict.get("_narrative_source"),
+        "_narrative_model": verdict.get("_narrative_model"),
+        "_narrative_fallback_reason": verdict.get("_narrative_fallback_reason"),
+        "_thesis_draft_agent": verdict.get("_thesis_draft_agent"),
+        "_thesis_finalize_draft": verdict.get("_thesis_finalize_draft"),
         "debate": {
             "type": "lead_analyst",
             "iterations": None,  # Could be tracked if needed
