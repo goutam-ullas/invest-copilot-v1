@@ -35,7 +35,15 @@ __all__ = [
     "eval_brier_score",
 ]
 
-# The 15 signal keys expected to be populated per analyst run.
+# The signal keys expected to be populated per analyst run.
+#
+# Phase 7.20a/F6: dropped two phantom keys (`competitive_growth_signal`,
+# `earnings_acceleration_signal`) that were referenced only by this eval
+# and never emitted by any analyst code path. Their 0% prevalence was
+# dragging avg_signals_populated from ~11.4 down to 7.9 and producing a
+# false-positive failure. Audit confirmed prod produces the remaining 13
+# at ~88% per row, with the 12% gap explained by ETF rows + legacy
+# pre-signal-pipeline runs.
 _EXPECTED_SIGNAL_KEYS = [
     "revenue_trend",
     "profitability_fcf",
@@ -50,8 +58,6 @@ _EXPECTED_SIGNAL_KEYS = [
     "short_interest_signal",
     "options_flow_signal",
     "news_sentiment_signal",
-    "competitive_growth_signal",
-    "earnings_acceleration_signal",
 ]
 
 _MIN_SAMPLE = 10  # minimum observations to run a backtest eval
@@ -493,7 +499,11 @@ def eval_signal_population_rate(sample_n: int = 50) -> dict:
         n = len(sorted_counts)
         p25 = sorted_counts[n // 4]
         p75 = sorted_counts[3 * n // 4]
-        fully_populated = sum(1 for c in counts if c == 15)
+        n_expected = len(_EXPECTED_SIGNAL_KEYS)
+        fully_populated = sum(1 for c in counts if c == n_expected)
+        # Threshold = ≥85% of expected signals populated on average. With
+        # n_expected=13 (Phase 7.20a/F6), that's 11 of 13.
+        threshold = round(0.85 * n_expected, 1)
 
         metrics: dict[str, Any] = {
             "sample_size": len(counts),
@@ -501,13 +511,15 @@ def eval_signal_population_rate(sample_n: int = 50) -> dict:
             "p25_signals": p25,
             "p75_signals": p75,
             "fully_populated_rate": round(fully_populated / len(counts), 4),
-            "expected_signals": 15,
+            "expected_signals": n_expected,
+            "threshold": threshold,
         }
 
         failures: list[str] = []
-        if avg < 10:
+        if avg < threshold:
             failures.append(
-                f"avg_signals_populated {avg:.1f} < 10 threshold (of 15 expected)"
+                f"avg_signals_populated {avg:.1f} < {threshold} threshold "
+                f"(of {n_expected} expected)"
             )
 
         return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}

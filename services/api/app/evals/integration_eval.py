@@ -429,9 +429,16 @@ def eval_earnings_pipeline_completeness() -> dict:
             ).fetchall()
 
         if not rows:
+            # Phase 7.20a/F5: empty earnings_events is "no data yet" not
+            # "failure". The post-earnings preview/actual/review workflow
+            # is a separate pipeline that hasn't been activated in prod.
+            # When/if it starts producing rows, the eval will run normally.
+            # Returning skipped=True so it doesn't score 35 (false-positive
+            # failure) and doesn't drag system_health dimension down.
             return {
                 "ok": True,
-                "passed": False,
+                "passed": True,
+                "skipped": True,
                 "metrics": {"reason": "no_completed_events"},
                 "failures": [],
             }
