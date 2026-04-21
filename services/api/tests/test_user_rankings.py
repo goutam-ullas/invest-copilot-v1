@@ -194,6 +194,29 @@ def test_ips_to_methodology_goals_income():
     assert _ips_to_methodology(None, None, "value undervalued stocks") == "value"
 
 
+def test_ips_to_methodology_jsonb_dict_goals():
+    """Phase 7.23a regression — psycopg2 returns JSONB columns as dicts,
+    not strings. The keyword-scan step used .lower() directly on the
+    value, which crashed with 'dict has no attribute lower'. Fix
+    normalizes via json.dumps before lowering. This test pins the
+    expected behavior for both dict and list shapes.
+    """
+    # Dict goals — serialized form contains "growth" keyword → growth.
+    assert _ips_to_methodology(None, None, {"objective": "Growth"}) == "growth"
+    # Dict with income-adjacent keyword → defensive.
+    assert _ips_to_methodology(None, None, {"goal": "retirement income"}) == "defensive"
+    # Dict with no recognised keyword → balanced (fallthrough).
+    assert _ips_to_methodology(None, None, {"custom": "something else"}) == "balanced"
+    # List (edge case — if someone stores goals as a JSON array)
+    assert _ips_to_methodology(None, None, ["value investing"]) == "value"
+    # Dict risk_profile (defensive — shouldn't happen but shouldn't crash).
+    # Serialized to JSON string; doesn't match any exact risk-level literal,
+    # so falls through to horizon rules. horizon=None → balanced default.
+    assert _ips_to_methodology({"level": "aggressive"}, None, None) == "balanced"
+    # horizon 10+ → quality rule fires via horizon fallback
+    assert _ips_to_methodology({"level": "aggressive"}, 10, None) == "quality"
+
+
 # ---------------------------------------------------------------------------
 # Test 7: get_user_analysis_symbols includes active_coverage first
 # ---------------------------------------------------------------------------

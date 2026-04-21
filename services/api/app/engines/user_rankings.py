@@ -32,13 +32,30 @@ _VALID_METHODOLOGIES = {"balanced", "growth", "value", "quality", "momentum", "d
 # ---------------------------------------------------------------------------
 
 def _ips_to_methodology(
-    risk_profile: str | None,
+    risk_profile: Any,
     horizon_years: int | None,
-    goals_json: str | None,
+    goals_json: Any,
 ) -> str:
-    """Map user investment policy statement fields to a screener methodology preset."""
-    risk = (risk_profile or "").lower().strip()
-    goals = (goals_json or "").lower()
+    """Map user investment policy statement fields to a screener methodology preset.
+
+    `goals_json` may be a Python dict (from psycopg2 auto-parsing JSONB
+    columns) or a str (from other callers). `risk_profile` may be a
+    dict if the caller mis-resolves a JSON cell. Normalize both defensively
+    into lowercase strings before the keyword-match step.
+    """
+    import json as _json
+
+    # Normalize risk_profile → str
+    if isinstance(risk_profile, (dict, list)):
+        risk_profile = _json.dumps(risk_profile)
+    risk = (str(risk_profile) if risk_profile is not None else "").lower().strip()
+
+    # Normalize goals_json → str. JSONB columns arrive as dict; stringify
+    # via json.dumps so keyword scans ("growth", "retire", ...) still work
+    # against the serialized JSON text.
+    if isinstance(goals_json, (dict, list)):
+        goals_json = _json.dumps(goals_json)
+    goals = (str(goals_json) if goals_json is not None else "").lower()
 
     # Risk-based rules (highest priority)
     if risk in ("conservative", "low"):
