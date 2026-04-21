@@ -4980,6 +4980,32 @@ def run_analyst_latest(
                 sources_used = "+".join(str(s) for s in sources_used)
             explanation_short = analysis.get("explanation_short", "")
 
+            # Phase 7.22/F6: fail-closed on LLM error theses. When Anthropic
+            # or OpenAI APIs fail mid-batch (credit balance, rate-limit, etc),
+            # the debate_agent fallback returns a placeholder dict whose
+            # `thesis` holds the error message (e.g. "Analysis temporarily
+            # unavailable. Please try again shortly." or "Adjudication
+            # unavailable: Error code: 400 ..."). These rows were leaking
+            # into production with view=POSITIVE and conviction defaults
+            # (50-60), surfacing in opportunities with broken cards.
+            # Reject persistence — the symbol stays unanalyzed until the
+            # next run (when the API is healthy).
+            _THESIS_ERROR_PATTERNS = (
+                "analysis temporarily unavailable",
+                "adjudication unavailable",
+                "analysis failed:",
+                "bull analysis unavailable",
+                "bear analysis unavailable",
+            )
+            _thesis_lower = (thesis or "").lower()
+            if any(p in _thesis_lower for p in _THESIS_ERROR_PATTERNS):
+                log.warning(
+                    "analyst: skipping %s persist — LLM error thesis detected: %s",
+                    sym, (thesis or "")[:120],
+                )
+                failures.append({"symbol": sym, "error": "llm_error_thesis"})
+                continue
+
             # Inject competitive growth and earnings quality into merged_signals for scoring
             merged_signals["competitive_growth"] = comp_growth
             merged_signals["estimate_revision_signal"] = eq_signal

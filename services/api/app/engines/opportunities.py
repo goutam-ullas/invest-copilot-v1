@@ -301,9 +301,31 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
             #   upside_pct AND no target_range.target_base render as
             #   "Dawo has not published a price target" on the UI. Filter
             #   them out so every surfaced opp has an actionable number.
+            # Phase 7.22/F7: also exclude rows whose `thesis` starts with a
+            # known LLM-error pattern (Phase 7.22/F6 blocks future persistence
+            # but 417 historical rows still exist with these placeholder
+            # theses). These rows can have view=POSITIVE from the fallback
+            # default but no real analysis. Pattern-match on the thesis
+            # preamble — case-insensitive because prod has both sanitized
+            # and un-sanitized versions.
+            _THESIS_EXCLUDE_CLAUSE = """
+                AND thesis NOT ILIKE 'analysis temporarily unavailable%'
+                AND thesis NOT ILIKE 'adjudication unavailable%'
+                AND thesis NOT ILIKE 'analysis failed:%'
+                AND thesis NOT ILIKE 'bull analysis unavailable%'
+                AND thesis NOT ILIKE 'bear analysis unavailable%'
+            """
+            # SQLite doesn't support ILIKE; use LIKE with lower(thesis).
+            _THESIS_EXCLUDE_CLAUSE_SQLITE = """
+                AND lower(thesis) NOT LIKE 'analysis temporarily unavailable%'
+                AND lower(thesis) NOT LIKE 'adjudication unavailable%'
+                AND lower(thesis) NOT LIKE 'analysis failed:%'
+                AND lower(thesis) NOT LIKE 'bull analysis unavailable%'
+                AND lower(thesis) NOT LIKE 'bear analysis unavailable%'
+            """
             is_sqlite = conn.engine.dialect.name == "sqlite"
             if is_sqlite:
-                sql = """
+                sql = f"""
                     SELECT * FROM (
                         SELECT *,
                                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY run_ts DESC) AS _rn
@@ -312,6 +334,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                           AND user_id = :uid AND region = :region
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
+                          {_THESIS_EXCLUDE_CLAUSE_SQLITE}
                     ) sub
                     WHERE _rn = 1
                       AND view = 'POSITIVE'
@@ -323,7 +346,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                     LIMIT 200
                 """
             else:
-                sql = """
+                sql = f"""
                     SELECT * FROM (
                         SELECT DISTINCT ON (symbol) *
                         FROM analyst_research
@@ -331,6 +354,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                           AND user_id = :uid AND region = :region
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
+                          {_THESIS_EXCLUDE_CLAUSE}
                         ORDER BY symbol, run_ts DESC
                     ) latest
                     WHERE view = 'POSITIVE'
