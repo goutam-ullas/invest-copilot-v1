@@ -194,12 +194,14 @@ def test_held_symbols_excluded(db_engine, monkeypatch):
 
 
 def test_scoring_components(db_engine, monkeypatch):
-    """Verify scoring produces reasonable values."""
-    from app.engines.opportunities import _score_opportunity, _clamp
+    """Phase 7.23g — LA-pure score: conviction + expected_return + fit +
+    recency + depth. No screener factor inputs. Signature no longer
+    accepts methodology_alignment."""
+    from app.engines.opportunities import _score_opportunity
     candidate = {
         "symbol": "TEST",
         "conviction": 80,
-        "upside_pct": 30,
+        "upside_pct": 0.30,  # fraction, per Phase 7.22 contract
         "data_depth": "deep",
         "sector": "Healthcare",
         "held": False,
@@ -213,29 +215,98 @@ def test_scoring_components(db_engine, monkeypatch):
         "concentration_hhi": 2000,
         "has_portfolio": True,
     }
-    alignment = {"TEST": 0.8}
-    score = _score_opportunity(candidate, portfolio, alignment)
-    assert 50 < score < 100  # high conviction + fills gap + deep → high score
+    score = _score_opportunity(candidate, portfolio)
+    # High conviction (80) + strong expected return (30%) + fills gap + deep
+    # → should land well above 50 / below 100.
+    assert 50 < score < 100
+
+
+def test_scoring_ignores_screener_factor_scores(db_engine):
+    """Phase 7.23g regression guard — two candidates with identical LA
+    fields but wildly different screener factor scores should produce
+    IDENTICAL opportunity_score. The screener leak (W_METHODOLOGY=0.15)
+    was removed; any regression that re-introduces it will break here.
+    """
+    from app.engines.opportunities import _score_opportunity
+    portfolio = {
+        "held_symbols": set(),
+        "held_sectors": {},
+        "missing_sectors": [],
+        "underweight_sectors": [],
+        "concentration_hhi": 0,
+        "has_portfolio": False,
+    }
+    la_fields = {
+        "conviction": 70,
+        "upside_pct": 0.20,
+        "data_depth": "deep",
+        "sector": "Technology",
+        "last_updated": None,
+    }
+    # Same LA fields, but A has screener growth=90 and B has screener growth=10.
+    # If the old contamination returns, these would differ materially.
+    cand_a = {**la_fields, "symbol": "A", "score_growth": 90.0}
+    cand_b = {**la_fields, "symbol": "B", "score_growth": 10.0}
+    score_a = _score_opportunity(cand_a, portfolio)
+    score_b = _score_opportunity(cand_b, portfolio)
+    assert score_a == score_b, (
+        f"screener factor scores leaked into ranking: A={score_a} vs B={score_b}"
+    )
 
 
 def test_channel_assignment():
-    """Verify channel assignment logic. After 2026-04-17 simplification,
-    every candidate is LA-blessed; depth check removed."""
+    """Phase 7.23g channel taxonomy: highest_upside / portfolio_fit /
+    goal_alignment / contrarian. No momentum. No high_conviction."""
     from app.engines.opportunities import _assign_channel
     portfolio = {"missing_sectors": ["Healthcare"], "held_sectors": {}}
 
-    # High conviction (any depth — depth check retired)
-    c1 = {"conviction": 75, "debate_used": True,
-           "probability_bull": 0.72, "portfolio_fit_score": 30, "_short_interest_pct": 0}
-    ch1, _ = _assign_channel(c1, portfolio)
-    assert ch1 == "high_conviction"
+    # 1. Goal alignment — wins over everything else when aligned=True.
+    c_goal = {"conviction": 55, "upside_pct": 0.15,
+              "portfolio_fit_score": 10, "_short_interest_pct": 0}
+    goal_aligned = {"aligned": True, "score": 0.82,
+                    "rationale": "Aligns with your growth methodology"}
+    ch_g, reason_g = _assign_channel(c_goal, portfolio, goal_alignment=goal_aligned)
+    assert ch_g == "goal_alignment"
+    assert "growth" in reason_g.lower()
 
-    # Portfolio fit (high fit_score, conviction below high_conviction threshold)
-    c2 = {"conviction": 55, "debate_used": False,
-           "probability_bull": None, "portfolio_fit_score": 50,
-           "_short_interest_pct": 0, "portfolio_tags": ["Fills Healthcare gap"]}
-    ch2, _ = _assign_channel(c2, portfolio)
-    assert ch2 == "portfolio_fit"
+    # 2. Portfolio fit — wins when fit_score>=40 and no goal alignment.
+    c_fit = {"conviction": 55, "upside_pct": 0.10,
+             "portfolio_fit_score": 50, "_short_interest_pct": 0,
+             "portfolio_tags": ["Fills Healthcare gap"]}
+    ch_f, _ = _assign_channel(c_fit, portfolio, goal_alignment=None)
+    assert ch_f == "portfolio_fit"
+
+    # 3. Contrarian — POSITIVE despite bearish signal, no sharper bucket.
+    c_con = {"conviction": 65, "upside_pct": 0.20,
+             "portfolio_fit_score": 10, "_short_interest_pct": 12.0}
+    ch_c, reason_c = _assign_channel(c_con, portfolio, goal_alignment=None)
+    assert ch_c == "contrarian"
+    assert "short interest" in reason_c.lower()
+
+    # 4. Highest upside — DEFAULT bucket for everything else.
+    c_up = {"conviction": 70, "upside_pct": 0.25,
+            "portfolio_fit_score": 10, "_short_interest_pct": 0}
+    ch_u, reason_u = _assign_channel(c_up, portfolio, goal_alignment=None)
+    assert ch_u == "highest_upside"
+    assert "upside" in reason_u.lower()
+
+
+def test_momentum_channel_retired():
+    """Phase 7.23g — momentum bucket removed. Rows that used to qualify
+    for momentum (strong technical signal, low conviction) now fall
+    through to highest_upside."""
+    from app.engines.opportunities import _assign_channel
+    portfolio = {"missing_sectors": [], "held_sectors": {}}
+    c = {
+        "conviction": 50,
+        "upside_pct": 0.08,
+        "portfolio_fit_score": 10,
+        "_short_interest_pct": 0,
+        "signals": {"price_momentum_signal": {"label": "strong"}},
+    }
+    ch, _ = _assign_channel(c, portfolio, goal_alignment=None)
+    assert ch == "highest_upside"
+    assert ch != "momentum"
 
 
 def test_portfolio_tags():

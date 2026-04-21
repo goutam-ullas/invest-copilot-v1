@@ -2,32 +2,57 @@
 
 import { useState } from "react";
 
-type Channel = "high_conviction" | "contrarian" | "portfolio_fit" | "momentum" | string;
+// Phase 7.23g taxonomy: highest_upside / portfolio_fit / goal_alignment / contrarian.
+// high_conviction + momentum retired (see opportunities.py).
+type Channel =
+  | "highest_upside"
+  | "portfolio_fit"
+  | "goal_alignment"
+  | "contrarian"
+  // Legacy aliases kept so old response payloads don't crash the UI
+  // during rollout. Mapped to the new visuals.
+  | "high_conviction"
+  | "momentum"
+  | string;
 
 const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string; explanation: string }> = {
-  high_conviction: {
-    label: "High Conviction",
+  highest_upside: {
+    label: "Highest Upside",
     color: "#22c55e",
     bg: "rgba(34,197,94,0.12)",
-    explanation: "Deep-analyzed with strong evidence across quality, valuation, and momentum signals",
+    explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
+  },
+  goal_alignment: {
+    label: "Goal Aligned",
+    color: "#9333ea",
+    bg: "rgba(147,51,234,0.12)",
+    explanation: "Matches your stated investment strategy, timeline, and risk tolerance",
   },
   portfolio_fit: {
     label: "Portfolio Fit",
     color: "#1A8FD4",
     bg: "rgba(26,143,212,0.12)",
-    explanation: "Addresses a gap in your portfolio allocation and matches your investment style",
+    explanation: "Fills a gap in your current allocation \u2014 sector diversification or concentration reduction",
   },
   contrarian: {
     label: "Contrarian",
     color: "#eab308",
     bg: "rgba(234,179,8,0.12)",
-    explanation: "Our analysis disagrees with negative market consensus \u2014 potential mispricing",
+    explanation: "POSITIVE verdict despite bearish market signals \u2014 potential mispricing",
+  },
+  // Legacy aliases \u2014 shown identically to their Phase 7.23g successors
+  // so any in-flight responses using old channel names still render.
+  high_conviction: {
+    label: "Highest Upside",
+    color: "#22c55e",
+    bg: "rgba(34,197,94,0.12)",
+    explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
   },
   momentum: {
-    label: "Momentum",
-    color: "#a78bfa",
-    bg: "rgba(167,139,250,0.12)",
-    explanation: "Strong technical and fundamental momentum with quant-scored validation",
+    label: "Highest Upside",
+    color: "#22c55e",
+    bg: "rgba(34,197,94,0.12)",
+    explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
   },
 };
 
