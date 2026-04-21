@@ -30,9 +30,15 @@ type Props = {
 };
 
 function fmtUpside(v: number | null | undefined): string {
+  // Phase 7.22/F2: DB canonical form is fraction (0.14 = +14%). Always
+  // multiply by 100 for display. The old `v < 5 ? v * 100 : v` heuristic
+  // was a band-aid for the mixed-units write-path bug (Phase 7.22/F1)
+  // which is now fixed. Heuristic removed so a real +5% upside renders
+  // as +5%, not +500%.
   if (v == null) return "\u2014";
-  const pct = v < 5 ? v * 100 : v; // normalize: 0.24 → 24, or 24 → 24
-  return `+${pct.toFixed(0)}%`;
+  const pct = v * 100;
+  const sign = pct >= 0 ? "+" : "";
+  return `${sign}${pct.toFixed(0)}%`;
 }
 
 function buildContext(opp: UnifiedOpportunity): ResearchContext {

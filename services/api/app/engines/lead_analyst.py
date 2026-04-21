@@ -1009,6 +1009,25 @@ def persist_verdict(
         except (TypeError, ValueError, ZeroDivisionError):
             pass
 
+    # Phase 7.22/F1 defensive guard: 68 historical rows on April 14-15
+    # landed in analyst_research with upside_pct > 1.0 (raw percentage form,
+    # e.g. GL=14.38 meaning 14.38% — should have been 0.1438). Cause was a
+    # one-time LLM output that returned expected_price as a percentage
+    # rather than a dollar target. The arithmetic above produces a fraction
+    # when inputs are dollars, but if `headline_target` ever comes through
+    # as a % (abnormal magnitude vs `price`) the downstream contract breaks
+    # catastrophically — the UI renders as "+1438%". Cap with a sanity
+    # check: an "upside_pct" > 5.0 (i.e. >500% upside) for a public equity
+    # is essentially always a unit bug, not a valid prediction. Log + null
+    # rather than persist the poison value.
+    if upside_pct is not None and (upside_pct > 5.0 or upside_pct < -5.0):
+        log.warning(
+            "persist_verdict: rejecting suspicious upside_pct=%s for %s "
+            "(price=%s headline_target=%s) — likely unit mismatch",
+            upside_pct, symbol, price, headline_target,
+        )
+        upside_pct = None
+
     # Price snapshot
     price_snapshot = {"price": price} if price else None
 

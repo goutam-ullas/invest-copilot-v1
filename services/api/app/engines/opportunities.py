@@ -288,6 +288,19 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
             # (legacy 'analyst.py:v5' and older 'lead_analyst:v2' rows are
             # excluded). DISTINCT ON is PG-specific; use ROW_NUMBER() for
             # SQLite compatibility (test fixtures use SQLite).
+            #
+            # Phase 7.22:
+            # F3 — pick latest-per-symbol FIRST, THEN filter view='POSITIVE'.
+            #   Previously `WHERE view='POSITIVE'` was inside the DISTINCT ON
+            #   inner SELECT, which meant a symbol could surface via an OLDER
+            #   POSITIVE row even after a NEWER LA run had downgraded it
+            #   (observed: BMY surfacing as POSITIVE when latest verdict is
+            #   NEUTRAL). The inversion enforces "latest verdict must be
+            #   POSITIVE" — no stale-verdict leakage.
+            # F4 — require a usable target. Rows with view=POSITIVE but no
+            #   upside_pct AND no target_range.target_base render as
+            #   "Dawo has not published a price target" on the UI. Filter
+            #   them out so every surfaced opp has an actionable number.
             is_sqlite = conn.engine.dialect.name == "sqlite"
             if is_sqlite:
                 sql = """
@@ -297,10 +310,15 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                         FROM analyst_research
                         WHERE run_ts >= :cutoff
                           AND user_id = :uid AND region = :region
-                          AND view = 'POSITIVE'
                           AND model_version = 'lead_analyst:v1'
+                          AND thesis IS NOT NULL AND thesis != ''
                     ) sub
                     WHERE _rn = 1
+                      AND view = 'POSITIVE'
+                      AND (
+                        upside_pct IS NOT NULL
+                        OR json_extract(target_range, '$.target_base') IS NOT NULL
+                      )
                     ORDER BY conviction DESC
                     LIMIT 200
                 """
@@ -311,10 +329,15 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                         FROM analyst_research
                         WHERE run_ts >= :cutoff
                           AND user_id = :uid AND region = :region
-                          AND view = 'POSITIVE'
                           AND model_version = 'lead_analyst:v1'
+                          AND thesis IS NOT NULL AND thesis != ''
                         ORDER BY symbol, run_ts DESC
-                    ) sub
+                    ) latest
+                    WHERE view = 'POSITIVE'
+                      AND (
+                        upside_pct IS NOT NULL
+                        OR (target_range ->> 'target_base') IS NOT NULL
+                      )
                     ORDER BY conviction DESC NULLS LAST
                     LIMIT 200
                 """
