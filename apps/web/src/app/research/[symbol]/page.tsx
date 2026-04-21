@@ -167,8 +167,10 @@ export default async function PublicResearchPage({
                       color: data.upside_pct >= 0 ? "#4ade80" : "#f87171",
                     }}
                   >
+                    {/* Phase 7.22/F2: DB stores upside_pct as a fraction
+                        (0.14 = +14%). Multiply by 100 for display. */}
                     {data.upside_pct >= 0 ? "+" : ""}
-                    {data.upside_pct.toFixed(1)}%
+                    {(data.upside_pct * 100).toFixed(1)}%
                   </span>
                 </span>
               )}
