@@ -108,7 +108,12 @@ export default function FounderDashboard() {
     opsDataFreshness().then(setFreshness).catch(() => {});
     opsUserExperience().then(setUserExp).catch(() => {});
     opsListRuns(50).then((r: any) => setRuns(Array.isArray(r?.results) ? r.results : (Array.isArray(r) ? r : []))).catch(() => {});
-    opsEvalHolistic(true).then(setHolistic).catch(() => {});
+    // Phase 7.19a: switched from quick=true to full eval. Quick mode
+    // skipped 29 of 35 evals and gave them a 75 default — making the
+    // launch readiness score look 74 when it's actually ~50s. Full eval
+    // takes ~60-120s; the dashboard renders the loading state until it
+    // returns. Acceptable trade for honest data.
+    opsEvalHolistic(false).then(setHolistic).catch(() => {});
     opsEvalPredictiveAccuracy().then(setPredAccuracy).catch(() => {});
     opsLlmCost(7).then(setLlmCost).catch(() => {});
     opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});

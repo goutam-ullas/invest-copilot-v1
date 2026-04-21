@@ -83,37 +83,41 @@ _NUMERIC_CLAIM_RE = re.compile(
 def eval_narrative_grounding(sample_n: int = 50) -> dict:
     """Check what fraction of numeric claims in analyst narratives are traceable.
 
-    Samples the most recent analyst_rankings rows that contain narrative
+    Samples the most recent analyst_research rows that contain narrative
     content in thesis or checklist_json, extracts numeric claims, and checks
     whether each claim can be matched within 20% tolerance in:
       - company_facts (XBRL fundamentals)
       - market_price_daily (price/volume)
 
     Threshold: >= 85% of numeric claims are traceable.
+
+    Phase 7.19a: source switched from `analyst_rankings` (no `thesis`
+    column) to `analyst_research` (has `thesis` + 3700+ populated rows).
+    The original code referenced a column that was renamed/removed.
     """
     try:
         eng = get_engine()
 
         with eng.connect() as conn:
-            # Sample recent rankings with non-null thesis
+            # Sample recent research with non-null thesis
             try:
                 ar_rows = conn.execute(text("""
                     SELECT symbol, thesis, checklist_json, run_ts
-                    FROM analyst_rankings
+                    FROM analyst_research
                     WHERE thesis IS NOT NULL AND thesis != ''
                     ORDER BY run_ts DESC
                     LIMIT :n
                 """), {"n": sample_n}).mappings().all()
             except Exception as e:
-                log.warning("eval_narrative_grounding: analyst_rankings query failed: %s", e)
+                log.warning("eval_narrative_grounding: analyst_research query failed: %s", e)
                 return {"ok": True, "passed": False, "metrics": {"reason": "no_narratives"},
-                        "failures": ["analyst_rankings table missing or no thesis content"]}
+                        "failures": ["analyst_research table missing or no thesis content"]}
 
             if not ar_rows:
                 return {
                     "ok": True, "passed": False,
                     "metrics": {"reason": "no_narratives"},
-                    "failures": ["no analyst_rankings rows with thesis content found"],
+                    "failures": ["no analyst_research rows with thesis content found"],
                 }
 
             total_claims = 0

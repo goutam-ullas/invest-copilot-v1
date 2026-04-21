@@ -100,10 +100,12 @@ def _check_user(conn, user_id: str) -> dict:
     present_sectors = {s for s, w in sector_weights.items() if w > 0.001 and s != "Unknown"}
     manual_missing = sorted(_GICS_SECTORS - present_sectors)
 
-    # Compare against strategy engine (if available)
+    # Compare against strategy engine (if available).
+    # Phase 7.19a: function was renamed `_diagnose_portfolio_gaps` →
+    # `_diagnose` (return shape unchanged: concentration.hhi + sector_gaps).
     try:
-        from ..engines.portfolio_strategy import _diagnose_portfolio_gaps
-        diagnosis = _diagnose_portfolio_gaps(user_id)
+        from ..engines.portfolio_strategy import _diagnose
+        diagnosis = _diagnose(user_id)
         engine_hhi = diagnosis.get("concentration", {}).get("hhi", 0)
         engine_missing = sorted(diagnosis.get("sector_gaps", []))
 
