@@ -160,10 +160,12 @@ def get_covered_universe(
                 "datetime('now', '-30 days')" if is_sqlite
                 else "now() - interval '30 days'"
             )
+            # Phase 7.18 — `data_freshness.source` uses short names
+            # (`price`, `consensus`, ...), not source-table names.
             rows = conn.execute(text(f"""
                 SELECT symbol FROM data_freshness
                 WHERE region = :region
-                  AND source IN ('market_price_daily', 'consensus_estimates')
+                  AND source IN ('price', 'consensus')
                   AND consecutive_failures >= 10
                   AND (last_refreshed IS NULL OR last_refreshed < {cutoff_clause})
                 GROUP BY symbol

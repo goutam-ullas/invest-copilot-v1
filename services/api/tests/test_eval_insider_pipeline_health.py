@@ -29,7 +29,7 @@ def _seed_freshness(conn, last_refreshed: datetime | None) -> None:
     conn.execute(text("""
         INSERT INTO data_freshness
           (symbol, source, region, last_refreshed, consecutive_failures)
-        VALUES ('AAPL', 'insider_signals', 'us', :lr, 0)
+        VALUES ('AAPL', 'insider', 'us', :lr, 0)
     """), {"lr": lr})
 
 

@@ -55,12 +55,16 @@ _FRESHNESS_ACTIVE_PCT = 0.95
 # scheduler.py) so a single missed cron firing doesn't trip the gate. Held
 # market_price has a tighter threshold than opp because Pro users see their
 # portfolio price every dashboard load.
+# Phase 7.18 — `data_freshness.source` enum on prod uses short names
+# (`price`, `consensus`, `forensic`, `insider`, `sentiment`), NOT the
+# source-table column names. Verified via:
+#   SELECT source, COUNT(*) FROM data_freshness GROUP BY source
 SIGNAL_SPEC: dict[str, dict] = {
-    "market_price_daily":  {"tier": "critical", "held_hours": 6,   "opp_hours": 24},
-    "consensus_estimates": {"tier": "critical", "held_hours": 36,  "opp_hours": 36},
-    "forensic_signals":    {"tier": "soft",     "held_hours": 252, "opp_hours": 252},
-    "insider_signals":     {"tier": "soft",     "held_hours": 252, "opp_hours": 252},
-    "filing_sentiment":    {"tier": "soft",     "held_hours": 252, "opp_hours": 252},
+    "price":     {"tier": "critical", "held_hours": 6,   "opp_hours": 24},
+    "consensus": {"tier": "critical", "held_hours": 36,  "opp_hours": 36},
+    "forensic":  {"tier": "soft",     "held_hours": 252, "opp_hours": 252},
+    "insider":   {"tier": "soft",     "held_hours": 252, "opp_hours": 252},
+    "sentiment": {"tier": "soft",     "held_hours": 252, "opp_hours": 252},
 }
 
 # Phase 7.17c failure-tracking threshold: a refresher that has failed N times
@@ -1011,7 +1015,7 @@ def eval_insider_pipeline_health() -> dict:
             try:
                 row = conn.execute(text("""
                     SELECT MAX(last_refreshed) FROM data_freshness
-                    WHERE source = 'insider_signals' AND region = 'us'
+                    WHERE source = 'insider' AND region = 'us'
                 """)).fetchone()
                 latest_refreshed = row[0] if row else None
             except Exception as e:
