@@ -62,6 +62,29 @@ ORDER BY run_ts DESC
 """
 
 
+# Latest-row-per-symbol variant. Rationale: the UI reads the latest row
+# per symbol via `DISTINCT ON`, so that's the only row whose narrative
+# users see. Older rows are audit trail — preserving the original
+# agent-draft thesis there is actually informative (shows how prose has
+# evolved over time). Saves ~5x the LLM cost on a universe batch.
+SELECT_LATEST_PER_SYMBOL_SQL = """
+SELECT id, symbol, region, run_ts, view, conviction, thesis,
+       upside_pct, target_range::text, checklist_json::text
+FROM (
+    SELECT DISTINCT ON (symbol) *
+    FROM analyst_research
+    WHERE model_version = 'lead_analyst:v1'
+      AND thesis IS NOT NULL
+      AND thesis != ''
+    ORDER BY symbol, run_ts DESC
+) latest
+WHERE (checklist_json->>'_narrative_source') IS NULL
+  {symbol_filter}
+ORDER BY run_ts DESC
+{limit_clause}
+"""
+
+
 UPDATE_ROW_SQL = """
 UPDATE analyst_research
 SET thesis = :thesis,
@@ -122,12 +145,19 @@ def main(argv: list[str] | None = None) -> int:
                         help="Only process rows for this symbol")
     parser.add_argument("--sleep", type=float, default=0.6,
                         help="Seconds between rows to respect Anthropic RPS")
+    parser.add_argument("--latest-only", action="store_true",
+                        help=(
+                            "Only backfill the latest row per symbol "
+                            "(what the UI actually displays). Default: all "
+                            "historical rows in the audit trail."
+                        ))
     args = parser.parse_args(argv)
 
     eng = get_engine()
     sym_filter = "AND symbol = :symbol" if args.symbol else ""
     limit_clause = f"LIMIT {args.limit}" if args.limit > 0 else ""
-    sql = SELECT_CANDIDATES_SQL.format(
+    sql_template = SELECT_LATEST_PER_SYMBOL_SQL if args.latest_only else SELECT_CANDIDATES_SQL
+    sql = sql_template.format(
         symbol_filter=sym_filter, limit_clause=limit_clause
     )
 
