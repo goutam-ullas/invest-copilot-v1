@@ -21,8 +21,13 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 
-def eligible_symbols(region: str = "us", opportunities_top_n: int = 200) -> dict[str, set[str]]:
+def eligible_symbols(region: str = "us", opportunities_top_n: int | None = None) -> dict[str, set[str]]:
     """Return the canonical eligible universe split into buckets.
+
+    Phase 7.21c: default opportunities_top_n changed from 200 → None so
+    the call passes through to `get_covered_universe`'s env-var default
+    (`COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N`, 100). A hardcoded
+    default here was overriding the env var.
 
     Returns empty sets on any error so evals can degrade gracefully to
     "no scope filter" rather than crashing.

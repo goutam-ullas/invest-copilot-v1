@@ -770,7 +770,9 @@ def eval_data_freshness() -> dict:
         eng = _get_engine()
         now = _now_utc()
 
-        cu = get_covered_universe(region="us", opportunities_top_n=200)
+        # Phase 7.21c: omit opportunities_top_n so it falls through to the
+        # env-var default (COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N, 100).
+        cu = get_covered_universe(region="us")
         held_syms = set(cu.get("held") or [])
         opp_syms = (
             set(cu.get("opportunities") or [])

@@ -35,7 +35,7 @@ def get_analysis_eligible_symbols(region: str = "us") -> list[str]:
     Phase 7.16a: now a thin wrapper over `covered_universe.get_covered_universe()`
     so every consumer reads from a single canonical definition. The analyst
     pipeline uses a tighter opportunity cap (ANALYSIS_OPPORTUNITIES_TOP_N=50)
-    than the refresh orchestrator (COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N=200)
+    than the refresh orchestrator (COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N=100)
     because LA runs cost ~$2.50/symbol vs. a provider fetch cost of ~$0.
 
     Returns a sorted list. Empty list on error rather than raising — the
