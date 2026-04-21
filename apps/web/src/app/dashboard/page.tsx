@@ -102,6 +102,10 @@ export default function FounderDashboard() {
   const [coveredUniverse, setCoveredUniverse] = useState<any>(null);
   const [universeExpanded, setUniverseExpanded] = useState(false);
   const [running, setRunning] = useState<Record<string, boolean>>({});
+  // Phase 7.20c: which launch-readiness gate's detail panel is expanded.
+  // Defaults to "G2" so the existing rich G2 freshness detail shows on
+  // first load (preserves pre-7.20c UX). Clicking the active pill collapses.
+  const [expandedGate, setExpandedGate] = useState<string | null>("G2");
 
   useEffect(() => {
     opsHealth().then(setHealth).catch(() => {});
@@ -436,19 +440,37 @@ export default function FounderDashboard() {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
               {Object.entries(holistic.gates ?? {}).map(([gate, info]: [string, any]) => {
                 const passed = typeof info === "object" ? info?.passed : info;
+                const active = expandedGate === gate;
+                const meta = GATE_META[gate];
+                const title = meta
+                  ? `${gate} — ${meta.display} (${meta.threshold}). Click for details.`
+                  : "Click for details";
                 return (
-                  <span
+                  <button
                     key={gate}
-                    title={typeof info === "object" && info?.reason ? info.reason : ""}
+                    type="button"
+                    title={title}
+                    aria-expanded={active}
+                    onClick={() =>
+                      setExpandedGate((prev) => (prev === gate ? null : gate))
+                    }
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 6,
                       padding: "4px 10px",
                       borderRadius: 999,
-                      border: "1px solid var(--border-soft)",
+                      border: active
+                        ? "1px solid var(--accent)"
+                        : "1px solid var(--border-soft)",
                       fontSize: "0.74rem",
                       color: passed ? "var(--tone-good)" : "var(--tone-bad)",
+                      cursor: "pointer",
+                      background: active
+                        ? "color-mix(in srgb, var(--accent) 8%, transparent)"
+                        : "transparent",
+                      fontWeight: active ? 600 : 400,
+                      fontFamily: "inherit",
                     }}
                   >
                     <span
@@ -460,7 +482,7 @@ export default function FounderDashboard() {
                       }}
                     />
                     {gate}
-                  </span>
+                  </button>
                 );
               })}
             </div>
@@ -486,11 +508,16 @@ export default function FounderDashboard() {
                 {(holistic.blockers ?? []).join("\n\n")}
               </div>
             )}
-            {/* Phase 7.18 — G2 data-freshness detail block */}
-            {freshnessEval?.metrics && (
-              <G2FreshnessDetail
-                fresh={freshnessEval.metrics}
-                insider={insiderHealthEval}
+            {/* Phase 7.20c — per-gate detail panel. Clicking a gate pill
+                above routes to the appropriate component here (G2 shows
+                the rich freshness block; others show a generic metrics
+                view; G4/G6 show a notice with the blocker text). */}
+            {expandedGate && (
+              <GateDetailPanel
+                gate={expandedGate}
+                holistic={holistic}
+                freshnessEval={freshnessEval}
+                insiderHealthEval={insiderHealthEval}
               />
             )}
           </>
@@ -610,6 +637,405 @@ function EmptyState({ label }: { label: string }) {
   return (
     <div style={{ padding: "14px 0", color: "var(--muted)", fontSize: "0.85rem", textAlign: "center" }}>
       {label}
+    </div>
+  );
+}
+
+// ─── Phase 7.20c: Gate detail routing ─────────────────────────────────────
+//
+// Each gate pill (G1-G8) is clickable and expands a per-gate detail panel
+// here. G2 reuses the existing rich G2FreshnessDetail; other gates use
+// GenericGateDetail (key-metric tile + metrics grid + failures + matching
+// blocker text) or GateNoticePanel (fallback for gates whose backing
+// compute isn't surfaced in the holistic response).
+
+type GateMetaEntry = {
+  display: string;
+  threshold: string;
+  evalName: string | null; // null for G4 (eval_api_latency — not in any dimension) and G6 (server-side compute_ops_data_freshness)
+  keyMetric?: string;
+  keyMetricFormat?: "percent" | "decimal" | "duration_s";
+};
+
+const GATE_META: Record<string, GateMetaEntry> = {
+  G1: {
+    display: "Conviction accuracy",
+    threshold: "≥0.50 vs SPY",
+    evalName: "eval_conviction_calibration",
+    keyMetric: "hit_rate",
+    keyMetricFormat: "decimal",
+  },
+  G2: {
+    display: "Data freshness",
+    threshold: "held critical ≥95%, overall ≥0.85",
+    evalName: "eval_data_freshness",
+  },
+  G3: {
+    display: "Narrative grounding",
+    threshold: "≥80%",
+    evalName: "eval_narrative_grounding",
+    keyMetric: "grounding_rate",
+    keyMetricFormat: "percent",
+  },
+  G4: {
+    display: "API latency (p95)",
+    threshold: "<3.0s",
+    evalName: null,
+  },
+  G5: {
+    display: "Scheduler stability",
+    threshold: "0 failures / 24h",
+    evalName: "eval_scheduler_stability",
+  },
+  G6: {
+    display: "Ops data freshness",
+    threshold: "analyst_rankings <25h",
+    evalName: null,
+  },
+  G7: {
+    display: "Strategy alpha",
+    threshold: "≥0",
+    evalName: "eval_strategy_outcomes",
+    keyMetric: "strategy_alpha",
+    keyMetricFormat: "percent",
+  },
+  G8: {
+    display: "Valuation accuracy",
+    threshold: "≥55% directional",
+    evalName: "eval_valuation_accuracy",
+    keyMetric: "directional_accuracy",
+    keyMetricFormat: "percent",
+  },
+};
+
+function findEval(holistic: any, evalName: string | null): any | null {
+  if (!evalName) return null;
+  for (const dim of holistic?.dimensions ?? []) {
+    for (const e of dim?.evals ?? []) {
+      if (e?.name === evalName) return e;
+    }
+  }
+  return null;
+}
+
+function findBlockerForGate(holistic: any, gate: string): string | null {
+  const blockers: string[] = holistic?.blockers ?? [];
+  // Blockers start with "G3 FAIL:" / "G2 FAIL:" etc
+  const match = blockers.find((b) => String(b).trim().startsWith(`${gate} FAIL`));
+  return match ?? null;
+}
+
+function GateDetailPanel({
+  gate,
+  holistic,
+  freshnessEval,
+  insiderHealthEval,
+}: {
+  gate: string;
+  holistic: any;
+  freshnessEval: any;
+  insiderHealthEval: any;
+}) {
+  if (gate === "G2") {
+    if (!freshnessEval?.metrics) {
+      return (
+        <GateNoticePanel
+          gate="G2"
+          holistic={holistic}
+          note="eval_data_freshness metrics not yet loaded"
+        />
+      );
+    }
+    return (
+      <G2FreshnessDetail
+        fresh={freshnessEval.metrics}
+        insider={insiderHealthEval}
+      />
+    );
+  }
+
+  const meta = GATE_META[gate];
+  if (!meta) {
+    return <GateNoticePanel gate={gate} holistic={holistic} note="Unknown gate." />;
+  }
+  if (!meta.evalName) {
+    return (
+      <GateNoticePanel
+        gate={gate}
+        holistic={holistic}
+        note={
+          gate === "G4"
+            ? "eval_api_latency is not registered in any dimension; its metrics aren't in the holistic response."
+            : gate === "G6"
+            ? "compute_ops_data_freshness runs server-side only; its raw metrics aren't surfaced in the holistic response."
+            : "This gate's backing eval isn't in any dimension."
+        }
+      />
+    );
+  }
+
+  const evalRow = findEval(holistic, meta.evalName);
+  if (!evalRow) {
+    return (
+      <GateNoticePanel
+        gate={gate}
+        holistic={holistic}
+        note={`${meta.evalName} not found in any dimension.`}
+      />
+    );
+  }
+  return <GenericGateDetail gate={gate} meta={meta} evalRow={evalRow} holistic={holistic} />;
+}
+
+function formatKeyMetric(value: number | null, fmt: GateMetaEntry["keyMetricFormat"]): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  if (fmt === "percent") return `${(value * 100).toFixed(1)}%`;
+  if (fmt === "duration_s") return `${value.toFixed(2)}s`;
+  return value.toFixed(3);
+}
+
+function keyMetricTone(
+  gate: string,
+  value: number | null,
+): "ok" | "warn" | "bad" | "neutral" {
+  if (value == null) return "neutral";
+  // Per-gate thresholds. Keep in sync with _check_launch_gates in
+  // services/api/app/evals/eval_runner.py.
+  switch (gate) {
+    case "G1": // hit_rate ≥ 0.50
+      return value >= 0.5 ? "ok" : value >= 0.45 ? "warn" : "bad";
+    case "G3": // grounding_rate ≥ 0.80
+      return value >= 0.8 ? "ok" : value >= 0.7 ? "warn" : "bad";
+    case "G7": // strategy_alpha ≥ 0
+      return value >= 0 ? "ok" : value >= -0.02 ? "warn" : "bad";
+    case "G8": // directional_accuracy ≥ 0.55
+      return value >= 0.55 ? "ok" : value >= 0.5 ? "warn" : "bad";
+    default:
+      return "neutral";
+  }
+}
+
+function GenericGateDetail({
+  gate,
+  meta,
+  evalRow,
+  holistic,
+}: {
+  gate: string;
+  meta: GateMetaEntry;
+  evalRow: any;
+  holistic: any;
+}) {
+  const passed = evalRow?.passed ?? false;
+  const skipped = evalRow?.skipped === true;
+  const m = (evalRow?.metrics ?? {}) as Record<string, any>;
+  const failures: string[] = Array.isArray(evalRow?.failures) ? evalRow.failures : [];
+  const gateBlocker = findBlockerForGate(holistic, gate);
+
+  // Extract key metric value if the metadata declares one.
+  let keyValue: number | null = null;
+  if (meta.keyMetric) {
+    const raw = m[meta.keyMetric];
+    if (typeof raw === "number" && !Number.isNaN(raw)) {
+      keyValue = raw;
+    } else if (typeof raw === "object" && raw != null && typeof raw.hit_rate === "number") {
+      // G1 special case: eval_conviction_calibration.metrics.overall.hit_rate
+      keyValue = raw.hit_rate;
+    } else if (meta.keyMetric === "hit_rate" && typeof m.overall === "object") {
+      // G1 fallback — the hit_rate lives inside .overall
+      const oh = m.overall?.hit_rate;
+      if (typeof oh === "number") keyValue = oh;
+    }
+  }
+
+  // Build a compact metrics table — skip nested dicts / arrays.
+  const simpleRows: Array<[string, any]> = [];
+  for (const [k, v] of Object.entries(m)) {
+    if (k === meta.keyMetric) continue;
+    if (v == null) continue;
+    if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") {
+      simpleRows.push([k, v]);
+    } else if (Array.isArray(v)) {
+      simpleRows.push([k, `[${v.length} items]`]);
+    } else if (typeof v === "object") {
+      simpleRows.push([k, `{${Object.keys(v).length} keys}`]);
+    }
+  }
+
+  return (
+    <div
+      style={{
+        marginTop: 14,
+        padding: "12px 14px",
+        borderRadius: 10,
+        border: "1px solid var(--border-soft)",
+        background: "color-mix(in srgb, var(--accent) 3%, transparent)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: "0.86rem" }}>
+          {gate} · {meta.display}
+        </div>
+        <span
+          style={{
+            fontSize: "0.72rem",
+            color: skipped
+              ? "var(--muted)"
+              : passed
+              ? "var(--tone-good)"
+              : "var(--tone-bad)",
+            fontWeight: 600,
+          }}
+        >
+          {skipped ? "SKIPPED" : passed ? "PASS" : "FAIL"}
+        </span>
+        <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
+          threshold {meta.threshold}
+        </span>
+      </div>
+
+      {meta.keyMetric && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+            gap: 10,
+            marginBottom: 12,
+          }}
+        >
+          <FreshScoreTile
+            label={meta.keyMetric.replace(/_/g, " ")}
+            sublabel={`gate threshold: ${meta.threshold}`}
+            value={formatKeyMetric(keyValue, meta.keyMetricFormat)}
+            tone={keyMetricTone(gate, keyValue)}
+          />
+        </div>
+      )}
+
+      {simpleRows.length > 0 && (
+        <div
+          style={{
+            border: "1px solid var(--border-soft)",
+            borderRadius: 8,
+            overflow: "hidden",
+            marginBottom: 10,
+          }}
+        >
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
+            <tbody>
+              {simpleRows.map(([k, v]) => (
+                <tr key={k} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                  <td style={{ ...td, fontWeight: 600, width: "40%", color: "var(--muted)" }}>
+                    {k}
+                  </td>
+                  <td style={{ ...td, fontFamily: "var(--mono, ui-monospace, monospace)" }}>
+                    {typeof v === "number" ? v.toString() : String(v)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {failures.length > 0 && (
+        <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginBottom: 6 }}>
+          <strong style={{ color: "var(--tone-bad)" }}>Failures</strong> (top {Math.min(5, failures.length)}):
+          <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+            {failures.slice(0, 5).map((f, i) => (
+              <li key={i} style={{ marginTop: 2 }}>
+                {String(f)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {gateBlocker && (
+        <div
+          style={{
+            marginTop: 8,
+            padding: "8px 10px",
+            borderRadius: 6,
+            background: "color-mix(in srgb, #ff6b6b 10%, transparent)",
+            border: "1px solid color-mix(in srgb, #ff6b6b 30%, var(--border-soft))",
+            fontSize: "0.74rem",
+            color: "#f9adad",
+            whiteSpace: "pre-line",
+            fontFamily: "var(--mono, ui-monospace, SFMono-Regular, monospace)",
+          }}
+        >
+          {gateBlocker}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GateNoticePanel({
+  gate,
+  holistic,
+  note,
+}: {
+  gate: string;
+  holistic: any;
+  note: string;
+}) {
+  const meta = GATE_META[gate];
+  const gateStatus = (holistic?.gates ?? {})[gate];
+  const passed = typeof gateStatus === "object" ? gateStatus?.passed : gateStatus;
+  const blocker = findBlockerForGate(holistic, gate);
+
+  return (
+    <div
+      style={{
+        marginTop: 14,
+        padding: "12px 14px",
+        borderRadius: 10,
+        border: "1px solid var(--border-soft)",
+        background: "color-mix(in srgb, var(--accent) 3%, transparent)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 8 }}>
+        <div style={{ fontWeight: 700, fontSize: "0.86rem" }}>
+          {gate}
+          {meta ? ` · ${meta.display}` : ""}
+        </div>
+        <span
+          style={{
+            fontSize: "0.72rem",
+            color: passed ? "var(--tone-good)" : "var(--tone-bad)",
+            fontWeight: 600,
+          }}
+        >
+          {passed ? "PASS" : "FAIL"}
+        </span>
+        {meta && (
+          <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
+            threshold {meta.threshold}
+          </span>
+        )}
+      </div>
+      {blocker && (
+        <div
+          style={{
+            padding: "8px 10px",
+            borderRadius: 6,
+            background: "color-mix(in srgb, #ff6b6b 10%, transparent)",
+            border: "1px solid color-mix(in srgb, #ff6b6b 30%, var(--border-soft))",
+            fontSize: "0.74rem",
+            color: "#f9adad",
+            whiteSpace: "pre-line",
+            fontFamily: "var(--mono, ui-monospace, SFMono-Regular, monospace)",
+            marginBottom: 8,
+          }}
+        >
+          {blocker}
+        </div>
+      )}
+      <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontStyle: "italic" }}>
+        {note}
+      </div>
     </div>
   );
 }
