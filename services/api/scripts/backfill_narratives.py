@@ -49,7 +49,7 @@ logging.basicConfig(
 
 
 SELECT_CANDIDATES_SQL = """
-SELECT id, symbol, sector, region, run_ts, view, conviction, thesis,
+SELECT id, symbol, region, run_ts, view, conviction, thesis,
        upside_pct, target_range::text, checklist_json::text
 FROM analyst_research
 WHERE model_version = 'lead_analyst:v1'
@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
                 verdict=verdict,
                 symbol=sym,
                 current_price=current_price,
-                sector=row.get("sector"),
+                sector=None,  # sector isn't stored on analyst_research
             )
         except Exception as e:
             log.warning("[%d/%d] %s id=%s — composer crashed: %s", i, len(rows), sym, rid, e)
