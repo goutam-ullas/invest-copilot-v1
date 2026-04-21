@@ -99,18 +99,48 @@ def _fetch_la_rows(lookback_days: int = _LOOKBACK_DAYS) -> list[dict]:
         return []
 
     cutoff = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).isoformat()
+    # Phase 7.21: scope to eligible universe (held + opps + recently_researched).
+    # Also switched source from analyst_rankings → analyst_research WHERE thesis
+    # IS NOT NULL. analyst_rankings is written by multiple pipelines (legacy
+    # debate agent, automated labelers), polluting the sample with non-LA-v2
+    # rows. analyst_research with populated thesis is the authoritative
+    # LA v2 output set.
+    try:
+        from ._scope import eligible_symbols
+        scope = eligible_symbols()
+        eligible = scope["all"]
+    except Exception:
+        eligible = set()
+
     try:
         with eng.connect() as conn:
-            rows = conn.execute(text(f"""
-                SELECT symbol, region, run_ts, checklist_json
-                FROM analyst_rankings
-                WHERE checklist_json IS NOT NULL
-                  AND run_ts >= :cutoff
-                ORDER BY run_ts DESC
-                LIMIT {int(_LIMIT)}
-            """), {"cutoff": cutoff}).mappings().all()
+            if eligible:
+                syms = list(eligible)
+                binds = ", ".join(f":s{i}" for i in range(len(syms)))
+                params = {f"s{i}": s for i, s in enumerate(syms)}
+                params["cutoff"] = cutoff
+                rows = conn.execute(text(f"""
+                    SELECT symbol, region, run_ts, checklist_json
+                    FROM analyst_research
+                    WHERE checklist_json IS NOT NULL
+                      AND thesis IS NOT NULL AND thesis != ''
+                      AND run_ts >= :cutoff
+                      AND symbol IN ({binds})
+                    ORDER BY run_ts DESC
+                    LIMIT {int(_LIMIT)}
+                """), params).mappings().all()
+            else:
+                rows = conn.execute(text(f"""
+                    SELECT symbol, region, run_ts, checklist_json
+                    FROM analyst_research
+                    WHERE checklist_json IS NOT NULL
+                      AND thesis IS NOT NULL AND thesis != ''
+                      AND run_ts >= :cutoff
+                    ORDER BY run_ts DESC
+                    LIMIT {int(_LIMIT)}
+                """), {"cutoff": cutoff}).mappings().all()
     except Exception as e:
-        log.warning("scenario_rigor: analyst_rankings query failed: %s", e)
+        log.warning("scenario_rigor: analyst_research query failed: %s", e)
         return []
 
     parsed: list[dict] = []

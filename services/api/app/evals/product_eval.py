@@ -914,19 +914,23 @@ def _price_at(conn, sym: str, dt: datetime) -> float | None:
 def eval_view_direction_accuracy(
     horizon_days: int = 30, min_samples: int = 10, benchmark: str = "SPY"
 ) -> dict:
-    """Phase 7.21/G2 — POS/NEG views should be directionally right vs SPY.
+    """Phase 7.21/G2 — POS/NEG LA v2 views should be directionally right vs SPY.
 
     Replaces the legacy G1 ("BUY beats SPY at 50% hit rate") which was
     hardcoded against the pre-LA-v2 BUY/SELL/HOLD taxonomy. LA v2 emits
-    POSITIVE/NEGATIVE/NEUTRAL. This eval:
-      - For each analyst_rankings row aged ≥ horizon_days with view ∈
-        {POSITIVE, NEGATIVE}, compute symbol return vs SPY return over
-        `horizon_days` forward.
-      - POSITIVE call is correct if symbol_return > spy_return
-        (POS outperformed SPY).
-      - NEGATIVE call is correct if symbol_return < spy_return
-        (NEG underperformed SPY).
-      - NEUTRAL rows are NOT graded (can't falsify a neutral call).
+    POSITIVE/NEGATIVE/NEUTRAL.
+
+    Source: `analyst_research` WHERE thesis IS NOT NULL — this filters to
+    REAL Lead Analyst v2 outputs. Previously we read `analyst_rankings`
+    which multiple pipelines (legacy debate agent, automated labelers)
+    also write to, polluting the denominator with non-LA-v2 rows that
+    happened to use the POSITIVE/NEGATIVE taxonomy but weren't actual
+    LLM research.
+
+    For each aged row:
+      - POSITIVE correct iff symbol return > SPY return over horizon
+      - NEGATIVE correct iff symbol return < SPY return over horizon
+      - NEUTRAL rows are NOT graded (can't falsify a neutral call)
 
     Gate pass: combined hit rate ≥ 0.55 over at least `min_samples`
     evaluable rows across both views.
@@ -937,10 +941,11 @@ def eval_view_direction_accuracy(
 
         with eng.connect() as conn:
             rows = conn.execute(text("""
-                SELECT symbol, run_ts, analyst_view, conviction
-                FROM analyst_rankings
+                SELECT symbol, run_ts, view, conviction
+                FROM analyst_research
                 WHERE run_ts <= :cutoff
-                  AND analyst_view IN ('POSITIVE', 'NEGATIVE')
+                  AND view IN ('POSITIVE', 'NEGATIVE')
+                  AND thesis IS NOT NULL AND thesis != ''
                 ORDER BY run_ts DESC
                 LIMIT 500
             """), {"cutoff": cutoff.isoformat()}).fetchall()
@@ -1160,53 +1165,107 @@ def eval_research_card_completeness(min_symbols: int = 10) -> dict:
 
 
 def eval_la_pipeline_health(max_age_days: int = 7) -> dict:
-    """Phase 7.21/G10 — % of covered-universe symbols with analyst_research
-    updated within max_age_days. Catches silent nightly-pipeline failures
-    before they manifest as empty cards (which G6 also partially catches).
+    """Phase 7.21/G10 — LA coverage on held + opportunities.
 
-    Gate pass: ≥95% of covered universe has a fresh analyst_research row.
+    Returns BOTH rates so gates G10a (held) + G10b (opportunities) can
+    read from a single eval. Different thresholds per bucket because
+    Pro users expect EVERY held symbol refreshed (strict 95%), while
+    opportunities are a ranked surface where some stale rows are
+    tolerable (70%).
+
+    Gate pass (for this eval's own `passed` field — informational):
+      held_fresh_rate ≥ 0.95 AND opp_fresh_rate ≥ 0.70.
     """
     try:
-        from ..engines.covered_universe import get_covered_universe
-        cu = get_covered_universe(region="us", opportunities_top_n=200)
-        all_syms = sorted(set(cu.get("held") or []) |
-                           set(cu.get("opportunities") or []) |
-                           set(cu.get("recently_researched") or []))
-        if len(all_syms) < 10:
+        from ._scope import eligible_symbols
+        scope = eligible_symbols()
+        held = scope["held"]
+        opps = scope["opportunities"] - held  # dedupe (held overrides)
+        recent = scope["recently_researched"] - held - opps
+
+        n_held = len(held)
+        n_opps = len(opps)
+        n_recent = len(recent)
+
+        if n_held + n_opps + n_recent < 10:
             return {"ok": True, "passed": True, "skipped": True,
                     "metrics": {"reason": "universe_too_small",
-                                 "universe_size": len(all_syms)},
+                                 "universe_size": n_held + n_opps + n_recent},
                     "failures": []}
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
         eng = get_engine()
-        sym_binds = ", ".join(f":s{i}" for i in range(len(all_syms)))
-        params = {f"s{i}": s for i, s in enumerate(all_syms)}
-        params["cutoff"] = cutoff.isoformat()
 
-        with eng.connect() as conn:
+        def _count_fresh(symbols: set[str], conn) -> int:
+            if not symbols:
+                return 0
+            syms = list(symbols)
+            binds = ", ".join(f":s{i}" for i in range(len(syms)))
+            params = {f"s{i}": s for i, s in enumerate(syms)}
+            params["cutoff"] = cutoff.isoformat()
             row = conn.execute(text(f"""
                 SELECT COUNT(DISTINCT symbol) FROM analyst_research
-                WHERE symbol IN ({sym_binds}) AND run_ts >= :cutoff
+                WHERE symbol IN ({binds})
+                  AND run_ts >= :cutoff
+                  AND thesis IS NOT NULL AND thesis != ''
             """), params).fetchone()
-            fresh_count = int(row[0]) if row and row[0] is not None else 0
+            return int(row[0]) if row and row[0] is not None else 0
 
-        total = len(all_syms)
-        fresh_rate = fresh_count / total if total else 0.0
-        threshold = 0.95
+        with eng.connect() as conn:
+            fresh_held = _count_fresh(held, conn)
+            fresh_opps = _count_fresh(opps, conn)
+            fresh_recent = _count_fresh(recent, conn)
+
+        held_rate = fresh_held / n_held if n_held else 1.0
+        opp_rate = fresh_opps / n_opps if n_opps else 1.0
+        recent_rate = fresh_recent / n_recent if n_recent else 1.0
+        # Backward-compat: overall rate across all buckets
+        total_n = n_held + n_opps + n_recent
+        overall_fresh = fresh_held + fresh_opps + fresh_recent
+        fresh_rate = overall_fresh / total_n if total_n else 0.0
+
+        held_threshold = 0.95
+        opp_threshold = 0.70
+        passes = (
+            (n_held == 0 or held_rate >= held_threshold)
+            and (n_opps == 0 or opp_rate >= opp_threshold)
+        )
         metrics = {
-            "universe_size": total,
-            "fresh_count": fresh_count,
-            "stale_count": total - fresh_count,
-            "fresh_rate": round(fresh_rate, 4),
             "max_age_days": max_age_days,
-            "threshold": threshold,
+            # Held bucket
+            "n_held": n_held,
+            "fresh_held": fresh_held,
+            "held_fresh_rate": round(held_rate, 4),
+            "held_threshold": held_threshold,
+            # Opps bucket
+            "n_opportunities": n_opps,
+            "fresh_opportunities": fresh_opps,
+            "opp_fresh_rate": round(opp_rate, 4),
+            "opp_threshold": opp_threshold,
+            # Recently researched bucket (observational)
+            "n_recently_researched": n_recent,
+            "fresh_recently_researched": fresh_recent,
+            "recent_fresh_rate": round(recent_rate, 4),
+            # Backward-compat: single overall rate (averaged across all buckets)
+            "universe_size": total_n,
+            "fresh_count": overall_fresh,
+            "stale_count": total_n - overall_fresh,
+            "fresh_rate": round(fresh_rate, 4),
+            "threshold": held_threshold,  # legacy shape
         }
-        failures = [] if fresh_rate >= threshold else [
-            f"LA pipeline refresh rate {fresh_rate:.1%} < {int(threshold*100)}% "
-            f"({fresh_count}/{total} symbols have analyst_research updated within {max_age_days}d)"
-        ]
-        return {"ok": True, "passed": len(failures) == 0, "metrics": metrics,
+        failures: list[str] = []
+        if n_held and held_rate < held_threshold:
+            failures.append(
+                f"held LA coverage {held_rate:.1%} < {int(held_threshold*100)}% "
+                f"({fresh_held}/{n_held} within {max_age_days}d)"
+            )
+        if n_opps and opp_rate < opp_threshold:
+            failures.append(
+                f"opportunities LA coverage {opp_rate:.1%} < {int(opp_threshold*100)}% "
+                f"({fresh_opps}/{n_opps} within {max_age_days}d)"
+            )
+
+        return {"ok": True, "passed": passes, "metrics": metrics,
                 "failures": failures}
     except Exception as e:
         log.exception("eval_la_pipeline_health failed: %s", e)
@@ -1223,14 +1282,33 @@ def eval_extreme_claim_safety(lookback_days: int = 7) -> dict:
     Gate pass: 0 extreme-claim rows in lookback window.
     """
     try:
+        from ._scope import eligible_symbols, scope_describe
+        scope = eligible_symbols()
+        eligible = scope["all"]
+
         cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
         eng = get_engine()
+        # Phase 7.21: scope to eligible universe. If a retired NSE ticker
+        # has an extreme claim in its 3-month-old thesis, it's not
+        # user-facing and shouldn't fail the safety gate.
         with eng.connect() as conn:
-            rows = conn.execute(text("""
-                SELECT symbol, run_ts, upside_pct, target_range, checklist_json, price_snapshot
-                FROM analyst_research
-                WHERE run_ts >= :cutoff
-            """), {"cutoff": cutoff.isoformat()}).mappings().all()
+            if eligible:
+                syms = list(eligible)
+                binds = ", ".join(f":s{i}" for i in range(len(syms)))
+                params = {f"s{i}": s for i, s in enumerate(syms)}
+                params["cutoff"] = cutoff.isoformat()
+                rows = conn.execute(text(f"""
+                    SELECT symbol, run_ts, upside_pct, target_range, checklist_json, price_snapshot
+                    FROM analyst_research
+                    WHERE run_ts >= :cutoff
+                      AND symbol IN ({binds})
+                """), params).mappings().all()
+            else:
+                rows = conn.execute(text("""
+                    SELECT symbol, run_ts, upside_pct, target_range, checklist_json, price_snapshot
+                    FROM analyst_research
+                    WHERE run_ts >= :cutoff
+                """), {"cutoff": cutoff.isoformat()}).mappings().all()
 
         total = len(rows)
         if total < 10:

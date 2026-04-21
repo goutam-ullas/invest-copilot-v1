@@ -127,28 +127,50 @@ def eval_narrative_grounding(sample_n: int = 50) -> dict:
     The original code referenced a column that was renamed/removed.
     """
     try:
+        from ._scope import eligible_symbols, scope_describe
+        scope = eligible_symbols()
+        eligible = scope["all"]
+
         eng = get_engine()
 
         with eng.connect() as conn:
-            # Sample recent research with non-null thesis
+            # Phase 7.21: scope sample to the canonical eligible universe.
+            # Grading theses of retired/out-of-scope symbols doesn't reflect
+            # what current users see. Fall back to unscoped sample if the
+            # eligible set is empty (early-stage; no held/opps yet).
             try:
-                ar_rows = conn.execute(text("""
-                    SELECT symbol, thesis, checklist_json, run_ts
-                    FROM analyst_research
-                    WHERE thesis IS NOT NULL AND thesis != ''
-                    ORDER BY run_ts DESC
-                    LIMIT :n
-                """), {"n": sample_n}).mappings().all()
+                if eligible:
+                    syms = list(eligible)
+                    binds = ", ".join(f":s{i}" for i in range(len(syms)))
+                    params = {f"s{i}": s for i, s in enumerate(syms)}
+                    params["n"] = sample_n
+                    ar_rows = conn.execute(text(f"""
+                        SELECT symbol, thesis, checklist_json, run_ts
+                        FROM analyst_research
+                        WHERE thesis IS NOT NULL AND thesis != ''
+                          AND symbol IN ({binds})
+                        ORDER BY run_ts DESC
+                        LIMIT :n
+                    """), params).mappings().all()
+                else:
+                    ar_rows = conn.execute(text("""
+                        SELECT symbol, thesis, checklist_json, run_ts
+                        FROM analyst_research
+                        WHERE thesis IS NOT NULL AND thesis != ''
+                        ORDER BY run_ts DESC
+                        LIMIT :n
+                    """), {"n": sample_n}).mappings().all()
             except Exception as e:
                 log.warning("eval_narrative_grounding: analyst_research query failed: %s", e)
-                return {"ok": True, "passed": False, "metrics": {"reason": "no_narratives"},
+                return {"ok": True, "passed": False,
+                        "metrics": {"reason": "no_narratives", "scope": scope_describe(scope)},
                         "failures": ["analyst_research table missing or no thesis content"]}
 
             if not ar_rows:
                 return {
                     "ok": True, "passed": False,
-                    "metrics": {"reason": "no_narratives"},
-                    "failures": ["no analyst_research rows with thesis content found"],
+                    "metrics": {"reason": "no_narratives", "scope": scope_describe(scope)},
+                    "failures": ["no analyst_research rows with thesis content found in eligible scope"],
                 }
 
             total_claims = 0
@@ -316,18 +338,39 @@ def eval_thesis_consistency() -> dict:
     try:
         eng = get_engine()
 
+        from ._scope import eligible_symbols, scope_describe
+        scope = eligible_symbols()
+        eligible = scope["all"]
+
         with eng.connect() as conn:
+            # Phase 7.21: scope to the canonical eligible universe so old
+            # theses for retired symbols don't drag the grade. Fallback to
+            # unscoped sample when eligible set is empty (early-stage).
             try:
-                tv_rows = conn.execute(text("""
-                    SELECT symbol, user_id, view, conviction, thesis_json
-                    FROM thesis_versions
-                    WHERE status = 'active'
-                    ORDER BY created_at DESC
-                    LIMIT 500
-                """)).mappings().all()
+                if eligible:
+                    syms = list(eligible)
+                    binds = ", ".join(f":s{i}" for i in range(len(syms)))
+                    params = {f"s{i}": s for i, s in enumerate(syms)}
+                    tv_rows = conn.execute(text(f"""
+                        SELECT symbol, user_id, view, conviction, thesis_json
+                        FROM thesis_versions
+                        WHERE status = 'active'
+                          AND symbol IN ({binds})
+                        ORDER BY created_at DESC
+                        LIMIT 500
+                    """), params).mappings().all()
+                else:
+                    tv_rows = conn.execute(text("""
+                        SELECT symbol, user_id, view, conviction, thesis_json
+                        FROM thesis_versions
+                        WHERE status = 'active'
+                        ORDER BY created_at DESC
+                        LIMIT 500
+                    """)).mappings().all()
             except Exception as e:
                 log.warning("eval_thesis_consistency: thesis_versions query failed: %s", e)
-                return {"ok": True, "passed": False, "metrics": {"reason": "no_theses"},
+                return {"ok": True, "passed": False,
+                        "metrics": {"reason": "no_theses", "scope": scope_describe(scope)},
                         "failures": ["thesis_versions table missing or empty"]}
 
             if not tv_rows:
