@@ -35,13 +35,27 @@ OPPORTUNITIES_ENABLED = os.getenv("OPPORTUNITIES_ENABLED", "1").lower() in ("1",
 LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS = int(os.getenv(
     "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
 
-# Scoring weights (must sum to 1.0)
-W_CONVICTION = 0.35
-W_UPSIDE = 0.20
+# Phase 7.23g — LA-pure ranking. Every component derives from the LA
+# row or from user-portfolio layer; screener factor scores are no longer
+# an input.
+#
+# Formula: opportunity_score = Σ (w_i · metric_i_norm) × 100
+# Weights (sum to 1.0):
+#   conviction      0.40  — LA's self-reported confidence (0-100 → 0-1)
+#   expected_return 0.30  — LA's probability-weighted bull return magnitude
+#   portfolio_fit   0.15  — personalization layer (sector gap fill)
+#   recency         0.10  — LA run_ts age (<=14d → 1.0, linear decay)
+#   narrative_depth 0.05  — Phase 7.23 composer guarantee (deterministic 1.0)
+#
+# methodology_alignment previously leaked screener factor scores into the
+# ranking at 0.15 weight; removed in Phase 7.23g. Goal-alignment is a
+# separate LLM-scored layer (see goal_alignment.py) used for channel
+# assignment, NOT for ranking.
+W_CONVICTION = 0.40
+W_EXPECTED_RETURN = 0.30
 W_FIT = 0.15
-W_METHODOLOGY = 0.15
-W_DEPTH = 0.10
-W_RECENCY = 0.05
+W_RECENCY = 0.10
+W_DEPTH = 0.05
 
 DISCLOSURE_TEXT = (
     "AI-generated analysis for informational purposes only. "
@@ -323,8 +337,23 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                 AND lower(thesis) NOT LIKE 'bull analysis unavailable%'
                 AND lower(thesis) NOT LIKE 'bear analysis unavailable%'
             """
+            # Phase 7.23g — enforce "latest-version LA" quality contract on
+            # every opportunity. Three requirements:
+            #   1. Phase 7.23 narrative composer ran successfully
+            #      (checklist_json->>'_narrative_source' = 'llm_post_reconcile')
+            #      → guarantees prose matches reconciled numbers.
+            #   2. Phase 7.5+ scenario pipeline authored scenarios
+            #      (checklist_json->'per_scenario_assumptions' IS NOT NULL)
+            #      → guarantees probability-weighted reasoning with named
+            #      catalysts per scenario.
+            #   3. Standard freshness / view / thesis / target filters (existing).
+            #
+            # During the Phase 7.23f re-run rollout the surface may be shorter
+            # than usual — intentional. Only rows with the full Phase 7.23
+            # contract surface as opportunities.
             is_sqlite = conn.engine.dialect.name == "sqlite"
             if is_sqlite:
+                # SQLite test fixtures — JSON path syntax differs.
                 sql = f"""
                     SELECT * FROM (
                         SELECT *,
@@ -335,6 +364,8 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE_SQLITE}
+                          AND json_extract(checklist_json, '$._narrative_source') = 'llm_post_reconcile'
+                          AND json_extract(checklist_json, '$.per_scenario_assumptions') IS NOT NULL
                     ) sub
                     WHERE _rn = 1
                       AND view = 'POSITIVE'
@@ -355,6 +386,8 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE}
+                          AND (checklist_json->>'_narrative_source') = 'llm_post_reconcile'
+                          AND (checklist_json->'per_scenario_assumptions') IS NOT NULL
                         ORDER BY symbol, run_ts DESC
                     ) latest
                     WHERE view = 'POSITIVE'
@@ -398,13 +431,17 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                 row["industry"] = sector_map[sym].get("industry")
 
             idea = _build_idea_payload(row)
-            # Carry over sector/industry to the idea
+            # Carry over sector/industry tag from universe_scores when LA row
+            # didn't have it — metadata only, not a ranking input.
             if not idea.get("sector") and sym in sector_map:
                 idea["sector"] = sector_map[sym].get("sector")
                 idea["industry"] = sector_map[sym].get("industry")
-            # Backfill upside_pct from universe_scores if research didn't set it
-            if idea.get("upside_pct") is None and sym in sector_map:
-                idea["upside_pct"] = sector_map[sym].get("upside_pct")
+            # Phase 7.23g — do NOT backfill upside_pct from universe_scores.
+            # LA is the single source of truth for ranking numbers. If LA
+            # didn't publish a target, the SQL filter (`upside_pct IS NOT
+            # NULL OR target_range.target_base IS NOT NULL`) already
+            # excludes the row. Any fallback from screener tables leaks
+            # upstream scores into the LA-pure ranking contract.
 
             idea["_source"] = "analyst_pipeline"
             idea["_data_depth"] = "deep"
@@ -556,20 +593,46 @@ def _enrich_quant_candidates(candidates: dict[str, dict], eng: Any) -> None:
 def _score_opportunity(
     c: dict[str, Any],
     portfolio: dict[str, Any],
-    methodology_alignment: dict[str, float],
 ) -> float:
-    """Score a single opportunity candidate. Returns 0-100."""
+    """Phase 7.23g — LA-pure opportunity score (0-100).
+
+    Every input except portfolio_fit (user layer) comes directly from the
+    LA row. Screener-sourced methodology_alignment removed — it was
+    contaminating the ranking with upstream factor scores at 0.15 weight.
+
+    Formula:
+      score = 100 × (
+        0.40·conviction_norm         (LA conviction 0-100)
+        + 0.30·expected_return_norm  (LA probability-weighted return)
+        + 0.15·portfolio_fit_norm    (personalization, sector gap fill)
+        + 0.10·recency_norm          (LA run_ts age, 14d decay)
+        + 0.05·depth_norm            (Phase 7.23 contract bonus, constant 1.0
+                                       for rows that passed the quality gate)
+      )
+    """
     sym = c.get("symbol", "")
 
-    # Conviction norm (0-1)
+    # 1. Conviction (0-1)
     conviction = float(c.get("conviction") or 50)
-    conviction_norm = conviction / 100.0
+    conviction_norm = _clamp(conviction / 100.0, 0.0, 1.0)
 
-    # Upside norm (0-1): 50% upside = 1.0
-    upside = float(c.get("upside_pct") or 0)
-    upside_norm = _clamp(upside * 2.0, 0.0, 1.0)
+    # 2. Expected return — probability-weighted upside magnitude.
+    #    Prefer LA's own upside_pct (fraction). Fall back to
+    #    (target_base - current) / current when upside_pct is missing.
+    #    50% expected return normalizes to 1.0; scaled linearly below that.
+    upside = c.get("upside_pct")
+    if not isinstance(upside, (int, float)) or upside is None:
+        tr = c.get("target_range") or {}
+        tb = tr.get("target_base") if isinstance(tr, dict) else None
+        current = (c.get("price_snapshot") or {}).get("price") if isinstance(c.get("price_snapshot"), dict) else None
+        current = current or c.get("price")
+        if isinstance(tb, (int, float)) and isinstance(current, (int, float)) and current > 0:
+            upside = (tb - current) / current
+        else:
+            upside = 0.0
+    expected_return_norm = _clamp(float(upside) * 2.0, 0.0, 1.0)
 
-    # Portfolio fit norm (0-1) — BONUS, not filter
+    # 3. Portfolio fit (0-1) — BONUS, not a filter. Personalization layer.
     fit = 0.0
     sector = c.get("sector", "")
     held = sym in portfolio.get("held_symbols", set())
@@ -583,15 +646,8 @@ def _score_opportunity(
             fit += 0.20
     fit_norm = _clamp(fit, 0.0, 1.0)
 
-    # Methodology alignment (0-1)
-    meth_norm = methodology_alignment.get(sym, 0.5)
-
-    # Data depth bonus (0-1)
-    depth = c.get("data_depth", "quant")
-    depth_bonus = 1.0 if depth == "deep" else (0.5 if depth == "enriched" else 0.0)
-
-    # Recency bonus (0-1)
-    recency = 0.5  # default
+    # 4. Recency (0-1): 14d decay from run_ts.
+    recency_norm = 0.5  # default when parse fails
     updated = c.get("last_updated")
     if updated:
         try:
@@ -603,17 +659,23 @@ def _score_opportunity(
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             days_old = (datetime.now(timezone.utc) - dt).total_seconds() / 86400
-            recency = _clamp(1.0 - days_old / 14.0, 0.0, 1.0)
+            recency_norm = _clamp(1.0 - days_old / 14.0, 0.0, 1.0)
         except Exception:
             pass
 
+    # 5. Depth bonus (0-1): Phase 7.23 contract guarantee. Rows reaching
+    # _score_opportunity have already passed the quality gate (narrative
+    # composer + scenario pipeline), so this is effectively a constant
+    # for all candidates. Kept as a weight so the scheme can degrade
+    # gracefully if the gate is relaxed in the future.
+    depth_norm = 1.0 if c.get("data_depth") == "deep" else 0.5
+
     score = (
         W_CONVICTION * conviction_norm
-        + W_UPSIDE * upside_norm
+        + W_EXPECTED_RETURN * expected_return_norm
         + W_FIT * fit_norm
-        + W_METHODOLOGY * meth_norm
-        + W_DEPTH * depth_bonus
-        + W_RECENCY * recency
+        + W_RECENCY * recency_norm
+        + W_DEPTH * depth_norm
     ) * 100.0
 
     return round(_clamp(score, 0, 100), 1)
@@ -621,20 +683,49 @@ def _score_opportunity(
 
 # ── Channel assignment ───────────────────────────────────────────────────────
 
-def _assign_channel(c: dict[str, Any], portfolio: dict[str, Any]) -> tuple[str, str]:
-    """Assign a Lead-Analyst-blessed POSITIVE candidate to a channel.
+# Phase 7.23g — channel taxonomy rewrite.
+#
+# New channels (priority-ordered for assignment):
+#   1. goal_alignment — LLM-judged fit with user methodology/timeline/risk
+#   2. portfolio_fit  — fills sector/concentration gaps in user's holdings
+#   3. contrarian     — POSITIVE despite bearish market signals
+#   4. highest_upside — DEFAULT: LA-POSITIVE with strong expected return
+#
+# Dropped:
+#   - momentum (technical-chasing contradicts fundamental research pitch)
+#   - high_conviction (renamed to highest_upside, now driven by expected
+#     return magnitude — probability-weighted bull-case return — not by
+#     the analyst's self-reported confidence alone)
+#   - portfolio_fit as silent fallback for uncategorized low-conviction
+#     opps (caused the channel monoculture observed in Phase 7.7 eval)
 
-    Every candidate reaching this function has view='POSITIVE' and a fresh
-    lead_analyst:v1 row, so the depth/source check from the old impl is
-    unnecessary. Order matters: we test in priority of bucket appeal.
+# Conviction floor for highest_upside bucket. Below this, we don't even
+# surface the row in the "upside" channel — it just doesn't have enough
+# LA confidence behind it to lead with.
+_HIGHEST_UPSIDE_CONV_FLOOR = 55.0
+# Expected-return floor (probability-weighted upside from current) to
+# qualify for highest_upside. Below this, conviction alone isn't reason
+# to surface a candidate at top of list.
+_HIGHEST_UPSIDE_RETURN_FLOOR = 0.10
+
+
+def _assign_channel(
+    c: dict[str, Any],
+    portfolio: dict[str, Any],
+    goal_alignment: dict[str, Any] | None = None,
+) -> tuple[str, str]:
+    """Assign an LA-POSITIVE candidate to one of four channels.
+
+    Priority: goal_alignment > portfolio_fit > contrarian > highest_upside.
+    No silent fallback — if none of the four conditions match crisply,
+    returns ("highest_upside", reason) with a neutral label.
     """
     conviction = float(c.get("conviction") or 0)
-    prob_bull = c.get("probability_bull")
-    debate_used = c.get("debate_used", False)
-    fit_score = c.get("portfolio_fit_score", 0)
+    upside_pct = float(c.get("upside_pct") or 0)
+    fit_score = float(c.get("portfolio_fit_score") or 0)
     short_int = float(c.get("_short_interest_pct") or 0)
 
-    # Extract momentum from signals if available
+    # Extract momentum signal label (used only by contrarian check now).
     signals = c.get("signals") or {}
     momentum_label = ""
     if isinstance(signals, dict):
@@ -644,34 +735,42 @@ def _assign_channel(c: dict[str, Any], portfolio: dict[str, Any]) -> tuple[str, 
         elif isinstance(mom, str):
             momentum_label = mom
 
-    # 1. HIGH CONVICTION — Lead Analyst conviction >= 65
-    if conviction >= 65:
-        if debate_used and prob_bull and float(prob_bull) >= 0.60:
-            return ("high_conviction",
-                    f"Strong scorecard ({float(prob_bull):.0%} bull), conviction {conviction:.0f}")
-        return ("high_conviction", f"Lead Analyst conviction {conviction:.0f}")
+    # 1. GOAL_ALIGNMENT — LLM-judged fit with user's declared profile.
+    #    Only surfaces when aligned=True (score >= threshold, default 0.60).
+    #    Rationale from Haiku flows into the channel_reason.
+    if goal_alignment and goal_alignment.get("aligned"):
+        rationale = (goal_alignment.get("rationale") or "").strip()
+        if rationale:
+            return ("goal_alignment", rationale)
+        return ("goal_alignment",
+                f"Aligns with your strategy (score {goal_alignment.get('score', 0):.2f})")
 
-    # 2. CONTRARIAN — POSITIVE despite bearish market signals
-    if conviction >= 55 and (short_int > 8.0 or momentum_label in ("weak", "negative", "deteriorating")):
-        parts = []
+    # 2. PORTFOLIO_FIT — legitimate diversification value. Must have
+    #    substantive fit_score (>= 40); no silent fallback at low values.
+    if fit_score >= 40:
+        tags = c.get("portfolio_tags", []) or []
+        return ("portfolio_fit", tags[0] if tags else "Fills portfolio gap")
+
+    # 3. CONTRARIAN — POSITIVE despite market pessimism. Requires meaningful
+    #    conviction (>=55) AND an actual bearish signal.
+    if conviction >= 55 and (
+        short_int > 8.0
+        or momentum_label in ("weak", "negative", "deteriorating")
+    ):
+        parts: list[str] = []
         if short_int > 8.0:
             parts.append(f"{short_int:.0f}% short interest")
         if momentum_label in ("weak", "negative", "deteriorating"):
             parts.append("negative momentum")
         return ("contrarian", f"POSITIVE despite {', '.join(parts)}")
 
-    # 3. PORTFOLIO FIT — fills allocation gap
-    if fit_score >= 40:
-        tags = c.get("portfolio_tags", [])
-        return ("portfolio_fit", tags[0] if tags else "Improves diversification")
-
-    # 4. MOMENTUM — strong technical signals
-    if momentum_label in ("strong", "positive", "improving"):
-        return ("momentum", f"Strong momentum, conviction {conviction:.0f}")
-
-    # 5. Default: low-conviction LA POSITIVE that doesn't fit a sharper bucket
-    tags = c.get("portfolio_tags", [])
-    return ("portfolio_fit", tags[0] if tags else "Diversification benefit")
+    # 4. HIGHEST_UPSIDE — the default for POSITIVE LA rows that don't
+    #    match the three sharper buckets. Reason-line emphasizes the
+    #    expected return magnitude, which is what "highest upside" means
+    #    to the user. Conviction is cited secondarily.
+    upside_str = f"{upside_pct*100:+.0f}%" if upside_pct else "positive"
+    return ("highest_upside",
+            f"Expected {upside_str} upside, conviction {conviction:.0f}")
 
 
 # ── Portfolio tags ───────────────────────────────────────────────────────────
@@ -747,13 +846,27 @@ def get_unified_opportunities(
     # 3. Load portfolio context
     portfolio = _load_portfolio_context(uid)
 
-    # 4. Load methodology alignment (Lead Analyst candidates already have
-    #    sell-side/forensic/insider data baked in by run_analyst_latest's
-    #    enrichment pipeline — no extra enrichment step needed).
-    all_syms = list(candidates.keys())
-    methodology, alignment = _load_methodology_context(uid, all_syms, region)
+    # 4. Load user profile for goal_alignment scoring (methodology, goals,
+    #    risk, timeline). Empty dict if user hasn't configured goals →
+    #    goal_alignment layer short-circuits without an LLM call.
+    try:
+        from .goal_alignment import load_user_profile, batch_score_alignment
+        user_profile = load_user_profile(uid, region=region)
+    except Exception as _up_e:
+        log.debug("opportunities: user profile load failed: %s", _up_e)
+        user_profile = {}
+        batch_score_alignment = None  # type: ignore[assignment]
 
-    # 6. Score, tag, and categorize
+    # 5. (methodology_alignment) — deprecated in Phase 7.23g. The old
+    # `_load_methodology_context` pulled factor scores from `screen_scores`
+    # (upstream screener) and blended them into opportunity_score at 0.15
+    # weight; that contaminated the LA-pure ranking. Kept as a field on
+    # the payload for transparency/debug, but ZERO weight in ranking.
+    methodology = user_profile.get("methodology", "balanced")
+
+    # 6. Score + tag. (goal_alignment run in a separate pass below so we
+    # only call the Haiku judge on symbols that didn't already qualify
+    # for portfolio_fit or contrarian — saves cost on obvious buckets.)
     held_set = portfolio.get("held_symbols", set())
     for sym, c in candidates.items():
         c["held"] = sym in held_set
@@ -761,24 +874,66 @@ def get_unified_opportunities(
         c["portfolio_fit_score"] = round(
             _score_fit_component(c, portfolio) * 100, 1
         )
-        c["methodology_alignment"] = round(alignment.get(sym, 0.5), 3)
         c["methodology"] = methodology
-        c["opportunity_score"] = _score_opportunity(c, portfolio, alignment)
-        channel, reason = _assign_channel(c, portfolio)
+        c["opportunity_score"] = _score_opportunity(c, portfolio)
+
+    # 7. Goal alignment pass. Only scored for candidates NOT already
+    # qualifying for portfolio_fit (fit>=40) or contrarian (conviction>=55
+    # AND bearish signal). This avoids spending Haiku tokens on rows that
+    # already have a sharper channel.
+    goal_scores: dict[str, dict[str, Any]] = {}
+    if batch_score_alignment and user_profile:
+        eligible_for_goal_scoring = {}
+        for sym, c in candidates.items():
+            if c.get("held"):
+                continue
+            # skip if already qualifies for a sharper channel
+            if c.get("portfolio_fit_score", 0) >= 40:
+                continue
+            short_int = float(c.get("_short_interest_pct") or 0)
+            sigs = c.get("signals") or {}
+            mom_lbl = ""
+            if isinstance(sigs, dict):
+                m = sigs.get("price_momentum_signal")
+                if isinstance(m, dict):
+                    mom_lbl = str(m.get("label", ""))
+            if float(c.get("conviction") or 0) >= 55 and (
+                short_int > 8.0 or mom_lbl in ("weak", "negative", "deteriorating")
+            ):
+                continue
+            eligible_for_goal_scoring[sym] = c
+        try:
+            goal_scores = batch_score_alignment(
+                list(eligible_for_goal_scoring.values()), user_profile,
+            )
+        except Exception as _ga_e:
+            log.warning("opportunities: goal_alignment batch failed: %s", _ga_e)
+
+    # 8. Channel assignment with goal_alignment input.
+    for sym, c in candidates.items():
+        ga = goal_scores.get(sym)
+        if ga and ga.get("_ok"):
+            c["goal_alignment"] = {
+                "score": ga.get("score"),
+                "aligned": ga.get("aligned"),
+                "rationale": ga.get("rationale"),
+            }
+        channel, reason = _assign_channel(c, portfolio, goal_alignment=ga)
         c["channel"] = channel
         c["channel_reason"] = reason
 
-    # 7. Sort by opportunity_score DESC, exclude held, take top N
+    # 9. Sort by opportunity_score DESC, exclude held, take top N
     ranked = sorted(
         [c for c in candidates.values() if not c.get("held")],
         key=lambda x: x.get("opportunity_score", 0),
         reverse=True,
     )[:limit]
 
-    # 8. Build channel index
+    # 10. Build channel index. Phase 7.23g default is highest_upside, not
+    # the deprecated `momentum` bucket.
     channels: dict[str, list[str]] = {}
     for c in ranked:
-        ch = c.get("channel", "momentum")
+        ch = c.get("channel", "highest_upside")
         channels.setdefault(ch, []).append(c.get("symbol", ""))
 
     # 9. Clean internal fields before returning

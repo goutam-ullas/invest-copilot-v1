@@ -1018,18 +1018,33 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       </div>
     );
 
-    // Group by channel for display
+    // Group by channel for display. Phase 7.23g default is highest_upside,
+    // not the retired momentum bucket.
     const byChannel: Record<string, typeof newIdeas> = {};
     for (const idea of newIdeas) {
-      const ch = idea.channel || "momentum";
+      const ch = idea.channel || "highest_upside";
       (byChannel[ch] ??= []).push(idea);
     }
+
+    // Phase 7.23g — render channels in priority order: personalization
+    // first (goal_alignment), then diversification (portfolio_fit), then
+    // contrarian, then the default highest_upside. Any legacy / unknown
+    // channel falls to the end.
+    const CHANNEL_ORDER = ["goal_alignment", "portfolio_fit", "contrarian", "highest_upside"];
+    const orderedChannels = Object.entries(byChannel).sort(([a], [b]) => {
+      const ai = CHANNEL_ORDER.indexOf(a);
+      const bi = CHANNEL_ORDER.indexOf(b);
+      if (ai === -1 && bi === -1) return a.localeCompare(b);
+      if (ai === -1) return 1;
+      if (bi === -1) return -1;
+      return ai - bi;
+    });
 
     return (
       <section className="rptSection">
         <h2 className="rptSectionTitle">Opportunities</h2>
         <div className="anOpportunities">
-          {Object.entries(byChannel).map(([ch, chIdeas]) => (
+          {orderedChannels.map(([ch, chIdeas]) => (
             <div key={ch} className="anOppGroup">
               <div className="anOppGroupLabel" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <ChannelBadge channel={ch} showTooltip />

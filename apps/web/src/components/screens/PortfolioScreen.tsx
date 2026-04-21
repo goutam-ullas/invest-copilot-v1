@@ -1051,8 +1051,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 : "Scanning the market for opportunities..."}
             </div>
           );
-          // Group by channel, show up to 3 per channel
-          const channels = ["high_conviction", "portfolio_fit", "contrarian", "momentum"] as const;
+          // Group by channel, show up to 3 per channel. Phase 7.23g
+          // taxonomy: goal-aligned first (personalization wins), then
+          // portfolio-fit (diversification), then contrarian (mispricing),
+          // then highest_upside (default bucket).
+          const channels = ["goal_alignment", "portfolio_fit", "contrarian", "highest_upside"] as const;
           const grouped = channels.map(ch => ({
             ch,
             items: opps.filter(o => o.channel === ch).slice(0, 3),
