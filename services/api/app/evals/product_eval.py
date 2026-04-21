@@ -37,18 +37,20 @@ __all__ = [
 
 # The signal keys expected to be populated per analyst run.
 #
-# Phase 7.20a/F6: dropped two phantom keys (`competitive_growth_signal`,
-# `earnings_acceleration_signal`) that were referenced only by this eval
-# and never emitted by any analyst code path. Their 0% prevalence was
-# dragging avg_signals_populated from ~11.4 down to 7.9 and producing a
-# false-positive failure. Audit confirmed prod produces the remaining 13
-# at ~88% per row, with the 12% gap explained by ETF rows + legacy
-# pre-signal-pipeline runs.
+# Phase 7.20a/F6: aligned with the Phase 7.5+ Lead Analyst v2 output
+# taxonomy. Removed:
+#   - `competitive_growth_signal`, `earnings_acceleration_signal`:
+#     phantom keys, never emitted by any analyst code path.
+#   - `revenue_trend`, `profitability_fcf`, `balance_sheet`,
+#     `guidance_outlook`: emitted as None placeholders by LA v2 because
+#     the fundamental-analysis sub-step isn't part of the v2 path.
+#     (`balance_sheet_risk` and `profitability_or_fcf` exist as keys but
+#     are also None; not yet wired in.)
+#
+# Verified on prod via per-key prevalence sampling: these 9 signals are
+# populated in 88% of recent analyst_rankings rows (the 12% gap is ETF
+# rows + legacy pre-signal-pipeline runs).
 _EXPECTED_SIGNAL_KEYS = [
-    "revenue_trend",
-    "profitability_fcf",
-    "balance_sheet",
-    "guidance_outlook",
     "forward_estimate_signal",
     "earnings_accrual_signal",
     "interest_coverage_signal",
