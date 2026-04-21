@@ -124,6 +124,7 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
         "weight": 0.10,
         "evals": [
             "eval_data_freshness",
+            "eval_insider_pipeline_health",  # Phase 7.18d
             "eval_earnings_pipeline_completeness",
             "eval_coverage_tier_routing",
             "eval_scheduler_stability",
@@ -144,6 +145,7 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
 # Evals included in the quick mode (fast, no backtests)
 _QUICK_EVALS = {
     "eval_data_freshness",
+    "eval_insider_pipeline_health",  # Phase 7.18d — quick (2 SELECT MAX queries)
     "eval_coverage_tier_routing",
     "eval_scheduler_stability",
     "eval_coverage_completeness",
@@ -184,6 +186,15 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
         "action": (
             "Active coverage symbols have stale data. Check scheduler jobs for market_data, "
             "forensic_signals, and consensus ingestion. Verify today's runs completed."
+        ),
+    },
+    "eval_insider_pipeline_health": {
+        # Phase 7.18d — distinct from per-symbol staleness; cron itself is dead.
+        "priority": "high",
+        "action": (
+            "insider_signals cron has not produced data for >14d. Check the weekly "
+            "Sun 01:00 UTC cron registration in scheduler.py (`job_insider_refresh`) "
+            "and Fly logs for silent provider/auth failures."
         ),
     },
     "eval_scheduler_stability": {
@@ -580,25 +591,91 @@ def _check_launch_gates(
             "are not beating the market."
         )
 
-    # G2: data freshness >= 90% active symbols
+    # G2: data freshness — Phase 7.18c tiered logic over canonical universe.
+    # Held critical >=95% AND held overall >=0.85 AND insider pipeline alive.
+    # Opportunities tracked but soft-warn only (do not enter the gate).
+    # Held check skipped (benefit-of-doubt) when n_held < 10 (early-stage).
     fresh = all_results.get("eval_data_freshness") or {}
     fresh_metrics = fresh.get("metrics") or {}
+    insider = all_results.get("eval_insider_pipeline_health") or {}
+    insider_alive = bool(insider.get("passed", True))
+
+    # Backward-compat field for legacy readers (e.g. test_eval_runner) and
+    # for the no_active_coverage fallback below.
     fresh_rate = fresh_metrics.get("overall_freshness_rate") or fresh_metrics.get("pass_rate")
+
     if fresh.get("skipped") or (not fresh.get("ok", True)):
-        gates["G2"] = True  # can't evaluate — give benefit of doubt
+        gates["G2"] = True  # eval errored — benefit of doubt
     elif fresh_metrics.get("reason") == "no_active_coverage":
-        gates["G2"] = True  # no coverage symbols to check — not a failure
-    elif fresh_rate is None:
-        gates["G2"] = True  # no data to evaluate yet — don't block
-    elif float(fresh_rate) >= 0.90:
-        gates["G2"] = True
+        gates["G2"] = True  # empty universe — benefit of doubt
+    elif fresh_metrics.get("early_stage_floor_skipped"):
+        gates["G2"] = True  # n_held < floor — benefit of doubt
     else:
-        gates["G2"] = False
-        rate_str = f"{float(fresh_rate):.0%}" if fresh_rate is not None else "N/A"
-        blockers.append(
-            f"G2 FAIL: Data freshness {rate_str} < 90% — "
-            "users will see stale prices and signals."
-        )
+        held_c = fresh_metrics.get("held_critical_fresh_pct")
+        held_o = fresh_metrics.get("held_overall_score")
+
+        # Phase 7.18c: prefer the new tiered shape; fall back to legacy
+        # `fresh_rate` field for backward-compat with old eval shape (e.g.
+        # test fixtures that set overall_freshness_rate directly).
+        if held_c is None or held_o is None:
+            if fresh_rate is None:
+                gates["G2"] = True  # no data — benefit of doubt
+            elif float(fresh_rate) >= 0.90:
+                gates["G2"] = True if insider_alive else False
+                if not insider_alive:
+                    blockers.append(
+                        "G2 FAIL: insider_signals pipeline dead "
+                        "(no run within 14d)"
+                    )
+            else:
+                gates["G2"] = False
+                rate_str = f"{float(fresh_rate):.0%}"
+                blockers.append(
+                    f"G2 FAIL: Data freshness {rate_str} < 90% — "
+                    "users will see stale prices and signals."
+                )
+        else:
+            # New tiered shape — Phase 7.18 canonical path.
+            held_c_pass = held_c >= 0.95
+            held_o_pass = held_o >= 0.85
+            if held_c_pass and held_o_pass and insider_alive:
+                gates["G2"] = True
+            else:
+                gates["G2"] = False
+                # Structured blocker (Phase 7.18e detail layered in below)
+                lines = ["G2 FAIL:"]
+                n_held = fresh_metrics.get("n_held") or 0
+                if not held_c_pass:
+                    pct = f"{held_c:.0%}"
+                    n_stale_est = max(0, n_held - int(round(n_held * held_c)))
+                    lines.append(
+                        f"  · Held critical-signal freshness {pct} (need 95%)"
+                    )
+                    lines.append(
+                        f"    {n_stale_est} of {n_held} held symbols have market_price "
+                        f"or consensus stale beyond threshold"
+                    )
+                if not held_o_pass:
+                    lines.append(
+                        f"  · Held overall freshness score {held_o:.2f} (need 0.85)"
+                    )
+                # Cite specific failing held symbols if any
+                per_source = fresh_metrics.get("per_source") or {}
+                failing_named: list[str] = []
+                for src, stats in per_source.items():
+                    failing_named.extend(stats.get("held_failing_symbols") or [])
+                failing_named = sorted(set(failing_named))[:5]
+                if failing_named:
+                    lines.append(
+                        f"  · {len(failing_named)} held symbols actively failing "
+                        f"refresh (consecutive_failures>=5): "
+                        f"{', '.join(failing_named)}"
+                    )
+                if not insider_alive:
+                    lines.append(
+                        "  · insider_signals pipeline dead (no run within 14d)"
+                    )
+                blockers.append("\n".join(lines))
 
     # G3: narrative grounding >= 0.80
     narr = all_results.get("eval_narrative_grounding") or {}
@@ -799,6 +876,10 @@ def _run_eval(name: str) -> dict:
         if name == "eval_data_freshness":
             from .integration_eval import eval_data_freshness
             return eval_data_freshness()
+        if name == "eval_insider_pipeline_health":
+            # Phase 7.18d
+            from .integration_eval import eval_insider_pipeline_health
+            return eval_insider_pipeline_health()
         if name == "eval_earnings_pipeline_completeness":
             from .integration_eval import eval_earnings_pipeline_completeness
             return eval_earnings_pipeline_completeness()
