@@ -455,9 +455,17 @@ export default function FounderDashboard() {
                   border: "1px solid color-mix(in srgb, #ff6b6b 40%, var(--border-soft))",
                   fontSize: "0.82rem",
                   color: "#f9adad",
+                  // Phase 7.18e: structured blockers (e.g. G2 multi-line copy
+                  // citing specific failing symbols) embed `\n` in each entry.
+                  // Render newlines as line breaks; separate distinct blockers
+                  // with a blank line.
+                  whiteSpace: "pre-line",
+                  fontFamily: "var(--mono, ui-monospace, SFMono-Regular, monospace)",
                 }}
               >
-                <strong>Blockers:</strong> {(holistic.blockers ?? []).join(" · ")}
+                <strong>Blockers:</strong>
+                {"\n"}
+                {(holistic.blockers ?? []).join("\n\n")}
               </div>
             )}
           </>

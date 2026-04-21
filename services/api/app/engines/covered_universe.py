@@ -147,6 +147,41 @@ def get_covered_universe(
             # (pre-7.16f schema) or may not exist in test DBs. Degrade silently.
             log.debug("covered_universe: recently_researched query failed: %s", e)
 
+        # ── Phase 7.18f: soft-exclude retired symbols ─────────────────────
+        # A symbol is treated as retired iff it has consecutive_failures >= 10
+        # on BOTH critical sources (market_price_daily AND consensus_estimates)
+        # AND last_refreshed is NULL OR > 30d ago. Heuristic for delisted /
+        # acquired tickers that will never refresh.
+        # User intent overrides: held symbols are NEVER excluded.
+        retired_set: set[str] = set()
+        try:
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            cutoff_clause = (
+                "datetime('now', '-30 days')" if is_sqlite
+                else "now() - interval '30 days'"
+            )
+            rows = conn.execute(text(f"""
+                SELECT symbol FROM data_freshness
+                WHERE region = :region
+                  AND source IN ('market_price_daily', 'consensus_estimates')
+                  AND consecutive_failures >= 10
+                  AND (last_refreshed IS NULL OR last_refreshed < {cutoff_clause})
+                GROUP BY symbol
+                HAVING COUNT(*) >= 2
+            """), {"region": region}).fetchall()
+            retired_set = {str(r[0]).upper() for r in rows if r[0]}
+        except Exception as e:
+            # data_freshness may lack consecutive_failures column on
+            # pre-Phase-7.17c installs. Degrade silently.
+            log.debug("covered_universe: retired-exclude query failed: %s", e)
+
+    # Apply retired exclusion ONLY to opportunities + recently_researched.
+    # Held overrides — if a Pro user is holding the symbol, keep it.
+    excluded_from_opps = retired_set & set(opportunities)
+    opportunities = [s for s in opportunities if s not in retired_set]
+    excluded_from_rr = retired_set & recently_researched
+    recently_researched = recently_researched - retired_set
+
     opp_set = set(opportunities)
     all_syms = held | opp_set | recently_researched
 
@@ -160,6 +195,9 @@ def get_covered_universe(
         "n_opportunities": len(opp_set),
         "n_recently_researched": len(recently_researched),
         "n_overlap_held_opps": len(held & opp_set),
+        # Phase 7.18f diagnostic — non-zero indicates the symbol_lifecycle
+        # heuristic is excluding apparently-dead tickers from refresh.
+        "n_retired_excluded": len(excluded_from_opps | excluded_from_rr),
     }
 
 
@@ -174,4 +212,5 @@ def _empty_result(top_n: int) -> dict[str, Any]:
         "n_opportunities": 0,
         "n_recently_researched": 0,
         "n_overlap_held_opps": 0,
+        "n_retired_excluded": 0,
     }
