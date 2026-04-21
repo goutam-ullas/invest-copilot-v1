@@ -617,10 +617,15 @@ def test_build_canonical_thesis_graceful_when_math_missing():
     assert "attractively" in thesis.lower()
 
 
-def test_finalize_report_rewrites_thesis_on_view_override(monkeypatch):
-    """When the agent asserts one view but the reconciler derives another,
-    the free-form thesis gets replaced with the canonical statement so
-    the UI headline + body can't contradict each other."""
+def test_finalize_report_flags_view_override_and_attaches_canonical(monkeypatch):
+    """Phase 7.23: when the reconciler overrides the agent's view, the
+    finalize_report handler no longer rewrites `thesis` inline — that's
+    the narrative composer's job (see narrative_composer.py). This test
+    verifies the observability contract: `_forced_view_override=True` is
+    set, the agent's draft is preserved in `_thesis_finalize_draft`, and
+    the deterministic `thesis_canonical` is attached for the composer's
+    fallback path.
+    """
     import os
     from app.engines import analyst_tools
 
@@ -631,16 +636,17 @@ def test_finalize_report_rewrites_thesis_on_view_override(monkeypatch):
     # timing (settings may be cached)
     monkeypatch.setattr(analyst_tools, "_reconcile_enabled", lambda: True)
 
-    # Agent asserts POSITIVE but the prices produce expected ~$90 vs $100 spot
+    # Agent asserts POSITIVE but the prices produce expected ~$87 vs $100 spot
     # → derived = NEGATIVE. Scenario prob-weighted: 0.15*150 + 0.45*90 + 0.40*60
     #   = 22.5 + 40.5 + 24 = $87.0. Pct: -13% → NEGATIVE.
+    agent_draft_thesis = "We see XYZ as POSITIVE — the multiple is compelling."
     params = {
         "target_low": 60.0,
         "target_base": 90.0,
         "target_high": 150.0,
         "scenario_probabilities": {"bull": 0.15, "base": 0.45, "bear": 0.40},
         "view": "POSITIVE",  # agent's (wrong) assertion
-        "thesis": "We see XYZ as POSITIVE — the multiple is compelling.",
+        "thesis": agent_draft_thesis,
         "conviction_score": 55,
     }
 
@@ -650,14 +656,16 @@ def test_finalize_report_rewrites_thesis_on_view_override(monkeypatch):
     assert result["ok"] is True
     v = result["verdict"]
     assert v["view"] == "NEGATIVE"
+    # Observability flag stays set so downstream can log / count overrides.
     assert v.get("_forced_view_override") is True
-    assert v.get("_thesis_rewritten") is True
-    # Original thesis preserved for debugging
-    assert v["_thesis_original"] == "We see XYZ as POSITIVE — the multiple is compelling."
-    # New thesis starts with NEGATIVE headline, references $87 expected
-    assert v["thesis"].startswith("NEGATIVE")
-    # Canonical also exposed as a separate field
-    assert v.get("thesis_canonical") == v["thesis"]
+    # Phase 7.23: finalize_report no longer rewrites `thesis` inline. The
+    # agent's draft is preserved here as `_thesis_finalize_draft`; the
+    # `narrative_composer.generate_final_narrative()` call made later in
+    # `run_lead_analyst` is what regenerates the published prose.
+    assert v["thesis"] == agent_draft_thesis
+    assert v.get("_thesis_finalize_draft") == agent_draft_thesis
+    # Deterministic canonical is attached for the composer's fallback path.
+    assert v.get("thesis_canonical", "").startswith("NEGATIVE")
 
 
 def test_finalize_report_canonical_thesis_attached_even_without_override(monkeypatch):
