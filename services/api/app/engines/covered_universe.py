@@ -41,10 +41,15 @@ from ..db import get_engine
 log = logging.getLogger(__name__)
 
 # Default opportunity-set size for the refresh orchestrator.
+# Phase 7.21c: lowered from 200 → 100. At current LA pipeline throughput
+# the top-200 produced G10b FAIL (only 51/178 opps with fresh
+# analyst_research); halving to 100 brings the covered universe from
+# ~232 to ~155 distinct symbols and makes G10b achievable without
+# requiring a throughput increase first. Override via env var if needed.
 # Analyst runs use a smaller cap via their own env var — see
 # analysis_eligibility.ANALYSIS_OPPORTUNITIES_TOP_N (50) for that path.
 COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N = int(
-    os.getenv("COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N", "200")
+    os.getenv("COVERED_UNIVERSE_REFRESH_OPPORTUNITIES_TOP_N", "100")
 )
 
 

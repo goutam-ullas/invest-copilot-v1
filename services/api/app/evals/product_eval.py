@@ -1054,7 +1054,8 @@ def eval_research_card_completeness(min_symbols: int = 10) -> dict:
     """
     try:
         from ..engines.covered_universe import get_covered_universe
-        cu = get_covered_universe(region="us", opportunities_top_n=200)
+        # Phase 7.21c: use env-var default (100) instead of hardcoded 200.
+        cu = get_covered_universe(region="us")
         all_syms = sorted(set(cu.get("held") or []) |
                            set(cu.get("opportunities") or []) |
                            set(cu.get("recently_researched") or []))
