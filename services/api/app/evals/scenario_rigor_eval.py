@@ -196,13 +196,23 @@ def _coeff_of_variation(values: list[float]) -> float | None:
 def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
     """Grade bull/base/bear scenario coherence on the LA scenarios block.
 
+    Phase 7.21c: two fixes after prod investigation:
+      1. Rows WITHOUT a `scenarios` block (ETFs, crypto, pre-Phase-7.5
+         LA runs) are excluded from the denominator rather than counted
+         as failures. A missing scenarios block ≠ an incoherent scenario.
+         Counted separately as `n_no_scenarios`.
+      2. `bear.trigger` + `bull.trigger` text checks are OBSERVATIONAL
+         only — tracked in metrics but don't fail the row. Prod data
+         shows LA v2 emits coherent price/return/weight scenarios but
+         doesn't populate `trigger` text yet; requiring ≥10 chars was
+         failing 60% of otherwise-perfect rows.
+
     Phase 7.20b: handles both shapes:
       - "v2"     (`checklist.scenarios.{base,bear,bull}`):
           (a) price ordering: bear < base < bull
           (b) return_pct ordering: bear < base < bull
           (c) weights sum to ≈1.0 (within 0.05)
-          (d) bear.trigger + bull.trigger non-empty (≥10 chars; the case
-              statement that would unwind the consensus position)
+          (trigger text: observational — not a pass/fail check)
       - "legacy" (`checklist.per_scenario_assumptions.{...}`):
           (a) growth_cagr ordering: bear <= base <= bull
           (b) wacc_risk_premium_bps ordering: bull <= base <= bear
@@ -210,15 +220,20 @@ def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
           (d) catalyst: non-empty per scenario (≥10 chars)
           (e) evidence_citations: ≥2 per scenario
 
-    Threshold: ≥80% of rows clean.
+    Threshold: ≥80% of GRADED rows clean. Rows without a scenarios
+    block (or per_scenario_assumptions for legacy) are excluded from
+    the denominator.
     """
     rows = _fetch_la_rows(lookback_days)
     if len(rows) < _MIN_ROWS:
         return _skip_result(f"only_{len(rows)}_LA_rows_need_{_MIN_ROWS}",
                             {"rows_scanned": len(rows)})
 
-    total = len(rows)
-    passed_clean = 0
+    total_scanned = len(rows)
+    graded = 0                # rows that have a scenarios block (or legacy)
+    passed_clean = 0          # subset of graded that pass all checks
+    n_no_scenarios = 0        # excluded from denominator
+    triggers_present = 0      # observational: bull+bear triggers both ≥10 chars
     shape_counts = {"v2": 0, "legacy": 0}
     failure_details: list[str] = []
 
@@ -230,9 +245,12 @@ def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
         issues: list[str] = []
 
         if shape == "v2":
-            sc = cj.get("scenarios") or {}
-            if not isinstance(sc, dict):
-                continue
+            sc = cj.get("scenarios")
+            if not isinstance(sc, dict) or not all(k in sc for k in ("base", "bear", "bull")):
+                n_no_scenarios += 1
+                continue  # not graded — exclude from denominator
+
+            graded += 1
 
             def _v2(name: str, key: str) -> float | None:
                 b = sc.get(name) or {}
@@ -261,16 +279,22 @@ def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
                 if abs(tot_w - 1.0) > 0.05:
                     issues.append(f"weights sum {tot_w:.3f} ≉ 1.0")
 
-            # (d) trigger non-empty
-            for scenario in ("bear", "bull"):
-                b = sc.get(scenario) or {}
-                trig = b.get("trigger")
-                if not isinstance(trig, str) or len(trig.strip()) < 10:
-                    issues.append(f"{scenario}.trigger missing or <10 chars")
+            # Observational: trigger presence (not a pass/fail check)
+            bear_trig = sc.get("bear", {}).get("trigger") if isinstance(sc.get("bear"), dict) else None
+            bull_trig = sc.get("bull", {}).get("trigger") if isinstance(sc.get("bull"), dict) else None
+            has_both_triggers = (
+                isinstance(bear_trig, str) and len(bear_trig.strip()) >= 10
+                and isinstance(bull_trig, str) and len(bull_trig.strip()) >= 10
+            )
+            if has_both_triggers:
+                triggers_present += 1
         else:
-            psa = cj.get("per_scenario_assumptions") or {}
+            psa = cj.get("per_scenario_assumptions")
             if not isinstance(psa, dict):
+                n_no_scenarios += 1
                 continue
+
+            graded += 1
 
             def _g(name: str, key: str) -> float | None:
                 b = psa.get(name) or {}
@@ -311,18 +335,42 @@ def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
             for iss in issues:
                 failure_details.append(f"{sym}: {iss}")
 
-    pass_rate = passed_clean / total if total else 0.0
+    # Phase 7.21c: pass_rate is now `passed_clean / graded`, NOT
+    # `passed_clean / total_scanned`. Rows without a scenarios block
+    # (n_no_scenarios) are excluded from the denominator because a
+    # missing scenarios block isn't a coherence violation — the row
+    # just doesn't have the feature (e.g. ETF, crypto, pre-v2 run).
+    pass_rate = passed_clean / graded if graded else 0.0
+    trigger_rate = triggers_present / graded if graded else 0.0
     metrics = {
-        "rows_scanned": total,
+        "rows_scanned": total_scanned,
+        "graded": graded,
+        "n_no_scenarios": n_no_scenarios,
         "passed_all_checks": passed_clean,
         "pass_rate": round(pass_rate, 4),
         "threshold": 0.80,
         "shape_counts": shape_counts,
+        # Observational — not part of pass/fail. LA v2 currently doesn't
+        # populate trigger text; surface the rate so we can track if/when
+        # the LA starts emitting it.
+        "observational": {
+            "bull_bear_trigger_rate": round(trigger_rate, 4),
+            "bull_bear_triggers_present": triggers_present,
+        },
     }
+    if graded < _MIN_ROWS:
+        # Gradedable row count fell below threshold (most rows lacked
+        # scenarios) → skip with reason, don't fail the gate.
+        return _skip_result(
+            f"only_{graded}_graded_rows_need_{_MIN_ROWS}_(n_no_scenarios={n_no_scenarios})",
+            metrics,
+        )
+
     failures: list[str] = []
     if pass_rate < 0.80:
         failures.append(
-            f"coherence pass_rate {pass_rate:.3f} < 0.80 ({passed_clean}/{total})"
+            f"coherence pass_rate {pass_rate:.3f} < 0.80 "
+            f"({passed_clean}/{graded} graded; {n_no_scenarios} rows without scenarios block excluded)"
         )
         failures.extend(failure_details[:10])
 

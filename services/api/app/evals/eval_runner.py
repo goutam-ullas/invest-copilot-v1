@@ -770,14 +770,16 @@ def _check_launch_gates(
         ) else None,
     )
 
-    # ── G8 Scenario coherence (≥80% of LA scenarios pass ordering + triggers) ─
+    # ── G8 Scenario coherence (≥80% of GRADED LA scenarios pass ordering) ─
+    # Phase 7.21c: denominator is `graded` (rows with a scenarios block),
+    # not `rows_scanned`. Rows without scenarios are excluded. Triggers
+    # are observational only.
     _gate_from_eval(
         "G8", "eval_scenario_coherence", "Scenario coherence",
         lambda m: (
             f"scenario pass_rate {m.get('pass_rate'):.0%} < 80% threshold — "
-            f"{m.get('rows_scanned', 0) - m.get('passed_all_checks', 0)} of "
-            f"{m.get('rows_scanned', 0)} LA scenarios fail price/return ordering or "
-            f"missing triggers"
+            f"{m.get('graded', 0) - m.get('passed_all_checks', 0)} of "
+            f"{m.get('graded', 0)} graded LA scenarios fail price/return/weight ordering"
         ) if (
             isinstance(m.get("pass_rate"), (int, float)) and m["pass_rate"] < 0.80
         ) else None,
