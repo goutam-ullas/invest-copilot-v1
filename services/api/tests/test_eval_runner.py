@@ -98,7 +98,8 @@ def test_launch_gate_all_pass():
     all_raw = _all_passing_raw()
     launch_ready, gates, blockers = _check_launch_gates(all_raw)
     assert launch_ready is True
-    assert all(gates.values())
+    # Phase 7.21e: gate values are tri-state objects {passed, status, reason}
+    assert all(g.get("passed") for g in gates.values())
     assert len(blockers) == 0
 
 
@@ -111,18 +112,21 @@ def test_launch_gate_g1_fails_stale_data():
     all_raw["eval_data_freshness"]["metrics"]["overall_freshness_rate"] = 0.72
     launch_ready, gates, blockers = _check_launch_gates(all_raw)
     assert launch_ready is False
-    assert gates["G1"] is False
+    # Phase 7.21e: tri-state {passed, status, reason}
+    assert gates["G1"]["passed"] is False
+    assert gates["G1"]["status"] == "fail"
     assert any("G1" in b for b in blockers)
 
 
 def test_launch_gate_g1_skipped_does_not_block():
-    """Phase 7.21: skipped G1 eval → benefit of doubt."""
+    """Phase 7.21: skipped G1 eval → benefit of doubt (amber, not green)."""
     from app.evals.eval_runner import _check_launch_gates
     all_raw = _all_passing_raw()
     all_raw["eval_data_freshness"]["skipped"] = True
     all_raw["eval_data_freshness"]["metrics"] = {"reason": "no_active_coverage"}
     launch_ready, gates, blockers = _check_launch_gates(all_raw)
-    assert gates["G1"] is True  # skipped → doesn't block
+    assert gates["G1"]["passed"] is True
+    assert gates["G1"]["status"] == "skipped"  # amber on dashboard
 
 
 def test_launch_gate_g5_api_latency_wired():
@@ -136,7 +140,8 @@ def test_launch_gate_g5_api_latency_wired():
     }
     launch_ready, gates, blockers = _check_launch_gates(all_raw)
     assert launch_ready is False
-    assert gates["G5"] is False
+    assert gates["G5"]["passed"] is False
+    assert gates["G5"]["status"] == "fail"
     assert any("G5" in b for b in blockers)
 
 
