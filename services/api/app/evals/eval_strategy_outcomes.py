@@ -15,7 +15,10 @@ from ..db import get_engine
 
 log = logging.getLogger(__name__)
 
-_HOLD_DAYS = 30
+_HOLD_DAYS = 14  # Phase 7.20b: lowered from 30 to 14 — first snapshots only
+                   # landed 2026-04-09 (12d ago on prod), so 30d filter returned
+                   # 0 rows. 14d still meaningful for short-term trade outcomes;
+                   # raise back to 30 when snapshot history matures.
 _MIN_SAMPLES = 5
 
 

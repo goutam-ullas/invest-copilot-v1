@@ -79,8 +79,18 @@ def _json_loads_safe(val: Any) -> Any:
 def _fetch_la_rows(lookback_days: int = _LOOKBACK_DAYS) -> list[dict]:
     """Fetch analyst_rankings rows within lookback; parse checklist_json.
 
-    Filter: only rows with Phase 7.5+ markers (per_scenario_assumptions OR
-    thesis_canonical present). Pre-7.5 rows + ETFs get skipped by caller.
+    Phase 7.20b: expanded marker set to include `scenarios` (LA v2 canonical
+    shape — 1275/3721 rows on prod). Previously the filter required
+    `per_scenario_assumptions OR thesis_canonical` (31 + 17 rows = ~1.3%
+    coverage), which left every scenario_rigor eval skipped at "rows_scanned=6".
+
+    Each parsed row carries:
+      - shape: "v2" (`checklist.scenarios.{base,bear,bull}`) or
+               "legacy" (`checklist.per_scenario_assumptions.{...}`)
+      - checklist: full parsed JSON
+    Individual evals can route on `shape` to apply the appropriate field-name
+    set (v2 uses price/weight/return_pct/trigger; legacy uses
+    growth_cagr/margin_y5/wacc_risk_premium_bps/catalyst/evidence_citations).
     """
     try:
         eng = get_engine()
@@ -108,14 +118,19 @@ def _fetch_la_rows(lookback_days: int = _LOOKBACK_DAYS) -> list[dict]:
         cj = _json_loads_safe(row.get("checklist_json"))
         if not isinstance(cj, dict):
             continue
-        # Phase 7.5+ marker: require either per_scenario_assumptions or
-        # thesis_canonical — prevents mixing pre-7.5 rows into the grade.
-        if not (cj.get("per_scenario_assumptions") or cj.get("thesis_canonical")):
+        # Detect shape — v2 markers are checklist.scenarios; legacy markers
+        # are per_scenario_assumptions or thesis_canonical.
+        if cj.get("scenarios"):
+            shape = "v2"
+        elif cj.get("per_scenario_assumptions") or cj.get("thesis_canonical"):
+            shape = "legacy"
+        else:
             continue
         parsed.append({
             "symbol": row["symbol"],
             "region": row.get("region") or "us",
             "checklist": cj,
+            "shape": shape,
         })
     return parsed
 
@@ -149,14 +164,21 @@ def _coeff_of_variation(values: list[float]) -> float | None:
 # ---------------------------------------------------------------------------
 
 def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
-    """Grade bull/base/bear assumption coherence on per_scenario_assumptions.
+    """Grade bull/base/bear scenario coherence on the LA scenarios block.
 
-    Per-row checks:
-      (a) growth_cagr ordering: bear <= base <= bull
-      (b) wacc_risk_premium_bps ordering: bull <= base <= bear (risk inverse)
-      (c) margin_y5 ordering: bear <= base <= bull
-      (d) catalyst: non-empty, ≥10 chars per scenario (named, not placeholder)
-      (e) evidence_citations: ≥2 per scenario
+    Phase 7.20b: handles both shapes:
+      - "v2"     (`checklist.scenarios.{base,bear,bull}`):
+          (a) price ordering: bear < base < bull
+          (b) return_pct ordering: bear < base < bull
+          (c) weights sum to ≈1.0 (within 0.05)
+          (d) bear.trigger + bull.trigger non-empty (≥10 chars; the case
+              statement that would unwind the consensus position)
+      - "legacy" (`checklist.per_scenario_assumptions.{...}`):
+          (a) growth_cagr ordering: bear <= base <= bull
+          (b) wacc_risk_premium_bps ordering: bull <= base <= bear
+          (c) margin_y5 ordering: bear <= base <= bull
+          (d) catalyst: non-empty per scenario (≥10 chars)
+          (e) evidence_citations: ≥2 per scenario
 
     Threshold: ≥80% of rows clean.
     """
@@ -167,52 +189,91 @@ def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
 
     total = len(rows)
     passed_clean = 0
+    shape_counts = {"v2": 0, "legacy": 0}
     failure_details: list[str] = []
 
     for item in rows:
         sym = str(item["symbol"])
         cj = item["checklist"]
-        psa = cj.get("per_scenario_assumptions") or {}
-        if not isinstance(psa, dict):
-            continue
-
+        shape = item.get("shape", "v2")
+        shape_counts[shape] = shape_counts.get(shape, 0) + 1
         issues: list[str] = []
 
-        def _g(name: str, key: str) -> float | None:
-            b = psa.get(name) or {}
-            if not isinstance(b, dict):
-                return None
-            return _safe_float(b.get(key))
+        if shape == "v2":
+            sc = cj.get("scenarios") or {}
+            if not isinstance(sc, dict):
+                continue
 
-        bull_g, base_g, bear_g = _g("bull", "growth_cagr"), _g("base", "growth_cagr"), _g("bear", "growth_cagr")
-        if None not in (bull_g, base_g, bear_g):
-            if not (bear_g <= base_g <= bull_g):
-                issues.append(
-                    f"growth_cagr ordering violated: bear={bear_g}, base={base_g}, bull={bull_g}"
-                )
+            def _v2(name: str, key: str) -> float | None:
+                b = sc.get(name) or {}
+                return _safe_float(b.get(key)) if isinstance(b, dict) else None
 
-        bull_w, base_w, bear_w = _g("bull", "wacc_risk_premium_bps"), _g("base", "wacc_risk_premium_bps"), _g("bear", "wacc_risk_premium_bps")
-        if None not in (bull_w, base_w, bear_w):
-            if not (bull_w <= base_w <= bear_w):
-                issues.append(
-                    f"wacc_risk_premium_bps ordering violated: bull={bull_w}, base={base_w}, bear={bear_w}"
-                )
+            # (a) price ordering
+            bear_p, base_p, bull_p = _v2("bear", "price"), _v2("base", "price"), _v2("bull", "price")
+            if None not in (bear_p, base_p, bull_p):
+                if not (bear_p < base_p < bull_p):
+                    issues.append(
+                        f"price ordering violated: bear={bear_p}, base={base_p}, bull={bull_p}"
+                    )
 
-        bull_m, base_m, bear_m = _g("bull", "margin_y5"), _g("base", "margin_y5"), _g("bear", "margin_y5")
-        if None not in (bull_m, base_m, bear_m):
-            if not (bear_m <= base_m <= bull_m):
-                issues.append(
-                    f"margin_y5 ordering violated: bear={bear_m}, base={base_m}, bull={bull_m}"
-                )
+            # (b) return_pct ordering
+            bear_r, base_r, bull_r = _v2("bear", "return_pct"), _v2("base", "return_pct"), _v2("bull", "return_pct")
+            if None not in (bear_r, base_r, bull_r):
+                if not (bear_r < base_r < bull_r):
+                    issues.append(
+                        f"return_pct ordering violated: bear={bear_r}, base={base_r}, bull={bull_r}"
+                    )
 
-        for scenario in ("bull", "base", "bear"):
-            b = psa.get(scenario) or {}
-            catalyst = b.get("catalyst")
-            if not isinstance(catalyst, str) or len(catalyst.strip()) < 10:
-                issues.append(f"{scenario}.catalyst missing or <10 chars")
-            ec = b.get("evidence_citations") or []
-            if not isinstance(ec, list) or len(ec) < 2:
-                issues.append(f"{scenario}.evidence_citations has <2 entries")
+            # (c) weights sum ≈ 1.0
+            bear_w, base_w, bull_w = _v2("bear", "weight"), _v2("base", "weight"), _v2("bull", "weight")
+            if None not in (bear_w, base_w, bull_w):
+                tot_w = bear_w + base_w + bull_w
+                if abs(tot_w - 1.0) > 0.05:
+                    issues.append(f"weights sum {tot_w:.3f} ≉ 1.0")
+
+            # (d) trigger non-empty
+            for scenario in ("bear", "bull"):
+                b = sc.get(scenario) or {}
+                trig = b.get("trigger")
+                if not isinstance(trig, str) or len(trig.strip()) < 10:
+                    issues.append(f"{scenario}.trigger missing or <10 chars")
+        else:
+            psa = cj.get("per_scenario_assumptions") or {}
+            if not isinstance(psa, dict):
+                continue
+
+            def _g(name: str, key: str) -> float | None:
+                b = psa.get(name) or {}
+                if not isinstance(b, dict):
+                    return None
+                return _safe_float(b.get(key))
+
+            bull_g, base_g, bear_g = _g("bull", "growth_cagr"), _g("base", "growth_cagr"), _g("bear", "growth_cagr")
+            if None not in (bull_g, base_g, bear_g):
+                if not (bear_g <= base_g <= bull_g):
+                    issues.append(
+                        f"growth_cagr ordering violated: bear={bear_g}, base={base_g}, bull={bull_g}"
+                    )
+            bull_w_l, base_w_l, bear_w_l = _g("bull", "wacc_risk_premium_bps"), _g("base", "wacc_risk_premium_bps"), _g("bear", "wacc_risk_premium_bps")
+            if None not in (bull_w_l, base_w_l, bear_w_l):
+                if not (bull_w_l <= base_w_l <= bear_w_l):
+                    issues.append(
+                        f"wacc_risk_premium_bps ordering violated: bull={bull_w_l}, base={base_w_l}, bear={bear_w_l}"
+                    )
+            bull_m, base_m, bear_m = _g("bull", "margin_y5"), _g("base", "margin_y5"), _g("bear", "margin_y5")
+            if None not in (bull_m, base_m, bear_m):
+                if not (bear_m <= base_m <= bull_m):
+                    issues.append(
+                        f"margin_y5 ordering violated: bear={bear_m}, base={base_m}, bull={bull_m}"
+                    )
+            for scenario in ("bull", "base", "bear"):
+                b = psa.get(scenario) or {}
+                catalyst = b.get("catalyst")
+                if not isinstance(catalyst, str) or len(catalyst.strip()) < 10:
+                    issues.append(f"{scenario}.catalyst missing or <10 chars")
+                ec = b.get("evidence_citations") or []
+                if not isinstance(ec, list) or len(ec) < 2:
+                    issues.append(f"{scenario}.evidence_citations has <2 entries")
 
         if not issues:
             passed_clean += 1
@@ -226,6 +287,7 @@ def eval_scenario_coherence(lookback_days: int = _LOOKBACK_DAYS) -> dict:
         "passed_all_checks": passed_clean,
         "pass_rate": round(pass_rate, 4),
         "threshold": 0.80,
+        "shape_counts": shape_counts,
     }
     failures: list[str] = []
     if pass_rate < 0.80:
@@ -248,17 +310,17 @@ def eval_method_disagreement(lookback_days: int = _LOOKBACK_DAYS) -> dict:
     For each row + scenario, compute coefficient of variation across non-null
     methods (dcf, forward_pe, peer, consensus, peg).
 
-    Failure modes:
-      - Monotone (0 rows with any disagreement >10%) — model collapses to one method.
-      - Catastrophic (>30% of rows have disagreement >80% on base scenario) — methods
-        wildly incoherent.
-
-    Healthy state: >30% disagreement rate is expected and reported as information.
+    Phase 7.20b: filters to legacy-shape rows. The v2 `scenarios` block has
+    only blended prices per scenario (no per-method breakdown), so method
+    disagreement isn't measurable on v2 rows. Once the LA pipeline
+    consistently emits `per_scenario_method_prices`, this eval will scale.
     """
-    rows = _fetch_la_rows(lookback_days)
+    all_rows = _fetch_la_rows(lookback_days)
+    rows = [r for r in all_rows if r.get("shape") == "legacy"]
     if len(rows) < _MIN_ROWS:
-        return _skip_result(f"only_{len(rows)}_LA_rows_need_{_MIN_ROWS}",
-                            {"rows_scanned": len(rows)})
+        return _skip_result(
+            f"only_{len(rows)}_legacy_rows_need_{_MIN_ROWS}_for_method_disagreement",
+            {"rows_scanned": len(all_rows), "legacy_rows": len(rows)})
 
     total = len(rows)
     base_cvs: list[float] = []
@@ -329,11 +391,16 @@ def eval_consensus_pt_inclusion(lookback_days: int = _LOOKBACK_DAYS) -> dict:
 
     Pass: ≥70% of rows with sell_side_pt present ALSO have
     per_scenario_method_prices.base.consensus populated.
+
+    Phase 7.20b: filters to legacy-shape rows since v2 doesn't emit
+    per_scenario_method_prices.
     """
-    rows = _fetch_la_rows(lookback_days)
+    all_rows = _fetch_la_rows(lookback_days)
+    rows = [r for r in all_rows if r.get("shape") == "legacy"]
     if len(rows) < _MIN_ROWS:
-        return _skip_result(f"only_{len(rows)}_LA_rows_need_{_MIN_ROWS}",
-                            {"rows_scanned": len(rows)})
+        return _skip_result(
+            f"only_{len(rows)}_legacy_rows_need_{_MIN_ROWS}_for_consensus_pt_inclusion",
+            {"rows_scanned": len(all_rows), "legacy_rows": len(rows)})
 
     total = len(rows)
     eligible = 0  # rows with sell_side_pt available
@@ -414,11 +481,16 @@ def eval_optionality_evidence_quality(lookback_days: int = _LOOKBACK_DAYS) -> di
           ≥1 token overlap of 3+ chars)
 
     Threshold: ≥80% of optionality-using rows clean. Rows without optionality: skipped.
+
+    Phase 7.20b: filters to legacy-shape rows since v2 doesn't emit the
+    per-scenario optionality block.
     """
-    rows = _fetch_la_rows(lookback_days)
+    all_rows = _fetch_la_rows(lookback_days)
+    rows = [r for r in all_rows if r.get("shape") == "legacy"]
     if len(rows) < _MIN_ROWS:
-        return _skip_result(f"only_{len(rows)}_LA_rows_need_{_MIN_ROWS}",
-                            {"rows_scanned": len(rows)})
+        return _skip_result(
+            f"only_{len(rows)}_legacy_rows_need_{_MIN_ROWS}_for_optionality_evidence",
+            {"rows_scanned": len(all_rows), "legacy_rows": len(rows)})
 
     total = len(rows)
     optionality_rows = 0

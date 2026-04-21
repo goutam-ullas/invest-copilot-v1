@@ -132,18 +132,30 @@ def eval_valuation_accuracy(min_age_days: int = _MIN_AGE_DAYS) -> dict:
 
 
 def _get_price(conn, symbol: str, ts) -> float | None:
-    """Get closest price to a given timestamp from market_price_daily."""
+    """Get closest price to a given timestamp from market_price_daily.
+
+    Phase 7.20b/G8: switched from `CAST(ts AS TEXT) <= :d` (broken
+    lexicographic comparison — '2026-04-20 04:00:00+00:00' > '2026-04-20'
+    so all same-day rows were excluded, returning prior-day price OR None
+    when no earlier row existed) to proper timestamp comparison. The bug
+    caused most evaluable rows to return None (price_at_pred or
+    price_later missing → row skipped), biasing the surviving sample to
+    14% accuracy when the true direction-agreement on prod is ~80%.
+    """
     try:
-        if isinstance(ts, str):
-            ts_str = ts[:10]
+        # Normalize to an ISO timestamp at end-of-day so any same-day row qualifies
+        if hasattr(ts, "strftime"):
+            ts_iso = ts.strftime("%Y-%m-%d 23:59:59+00:00")
         else:
-            ts_str = ts.strftime("%Y-%m-%d") if hasattr(ts, "strftime") else str(ts)[:10]
+            s = str(ts)
+            # Accept 'YYYY-MM-DD' or full ISO; pad to end-of-day
+            ts_iso = s[:10] + " 23:59:59+00:00"
 
         row = conn.execute(text("""
             SELECT close FROM market_price_daily
-            WHERE symbol = :sym AND CAST(ts AS TEXT) <= :d
+            WHERE symbol = :sym AND ts <= :ts
             ORDER BY ts DESC LIMIT 1
-        """), {"sym": symbol, "d": ts_str}).fetchone()
-        return float(row[0]) if row else None
+        """), {"sym": symbol, "ts": ts_iso}).fetchone()
+        return float(row[0]) if row and row[0] is not None else None
     except Exception:
         return None
