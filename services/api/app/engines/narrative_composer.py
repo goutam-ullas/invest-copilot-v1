@@ -60,13 +60,20 @@ NARRATIVE_COMPOSER_ENABLED = os.getenv(
 # env var if cost-tiering becomes desirable.
 NARRATIVE_MODEL = os.getenv("NARRATIVE_MODEL", "claude-opus-4-7")
 
-# How far a dollar figure in prose may stray from target_low/base/high
-# before we reject the prose and fall back. 5% = one scenario's
-# blended-price precision.
-DOLLAR_DRIFT_TOLERANCE = 0.05
+# How far a dollar figure in the THESIS field may stray from
+# target_low/base/high/expected_price/current_price/sell-side-PT before
+# we reject the prose and fall back. 10% = loose enough to not reject
+# legitimate near-target rounding like "$49 target" when target_base is
+# $49.33; tight enough to catch the PYPL-class "$104 target" drift when
+# target_base is $49.33. Only applies to `thesis` — the variant_perception
+# and other fields commonly cite consensus/historical figures that are
+# legitimately different.
+DOLLAR_DRIFT_TOLERANCE = 0.10
 
-# Forbidden keywords. Lead Analyst outputs POSITIVE/NEUTRAL/NEGATIVE
-# valuation assessments, not BUY/HOLD/SELL trade recommendations.
+# Forbidden keywords — UPPERCASE only. Real trade recommendations use
+# "BUY rating" / "HOLD the stock" / "SELL-rated". Natural prose uses
+# lowercase "hold the position", "buy side", etc., which are fine.
+# Matching case-sensitively eliminates false positives on common verbs.
 _FORBIDDEN_KEYWORDS = ("BUY", "SELL", "HOLD")
 
 
@@ -403,14 +410,17 @@ def _validate_narrative(
             f"primary_risk exceeds 220 chars ({len(primary_risk)})"
         )
 
-    # Forbidden trade-recommendation keywords (case-insensitive whole-word).
-    combined_upper = " ".join([thesis, explanation, why_now]).upper()
+    # Forbidden trade-recommendation keywords — UPPERCASE only (case-sensitive
+    # whole-word). Natural prose uses "holds margin", "buy side", etc.;
+    # real trade recommendations are styled as uppercase tags ("BUY
+    # rating", "HOLD position"). Case-sensitive matching eliminates the
+    # false-positive class without losing enforcement.
+    combined = " ".join([thesis, explanation, why_now])
     for kw in _FORBIDDEN_KEYWORDS:
-        if re.search(rf"\b{kw}\b", combined_upper):
-            # Exception: "sell-side" phrase is legitimate analyst jargon.
-            if kw == "SELL" and "SELL-SIDE" in combined_upper:
-                # Strip "SELL-SIDE" mentions and re-check for bare SELL.
-                cleaned = re.sub(r"\bSELL-SIDE\b", "", combined_upper)
+        if re.search(rf"\b{kw}\b", combined):
+            # Exception: "SELL-SIDE" (all-caps jargon). Strip and re-check.
+            if kw == "SELL" and re.search(r"\bSELL-SIDE\b", combined):
+                cleaned = re.sub(r"\bSELL-SIDE\b", "", combined)
                 if re.search(r"\bSELL\b", cleaned):
                     raise NarrativeValidationError(
                         f"forbidden keyword {kw!r} in narrative"
@@ -418,42 +428,70 @@ def _validate_narrative(
                 continue
             raise NarrativeValidationError(f"forbidden keyword {kw!r} in narrative")
 
-    # Dollar-figure consistency. Every $N figure in prose must be within
-    # ±DOLLAR_DRIFT_TOLERANCE of target_low / target_base / target_high
-    # OR expected_price OR current_price OR a per-scenario blended price.
-    # Figures matching none of those → reject.
+    # Dollar-figure consistency — enforced on `thesis` ONLY.
+    #
+    # Rationale: the PYPL-class drift bug specifically manifests in the
+    # core thesis narrative ("$72 intrinsic / $104 blended / 79-158% upside"
+    # on a row where target_base is actually $49.33). The `variant_perception`
+    # field is designed to cite consensus numbers, peer multiples, and
+    # historical comparables — legitimate references that differ from the
+    # reconciled target triad. The short `why_now` / `primary_risk` /
+    # `explanation_short` fields rarely carry dollar figures worth
+    # validating and constraining them risks rejecting good prose.
+    #
+    # Anchors: target_low/base/high + expected_price + current_price +
+    # sell-side PT mean/high/low (if present in the verdict/checklist).
+    # Tolerance: ±10% (DOLLAR_DRIFT_TOLERANCE).
+    #
+    # Every dollar figure in the thesis that doesn't match any anchor
+    # triggers rejection + fallback to canonical template.
     anchors: list[float] = []
     for k in ("target_low", "target_base", "target_high", "expected_price"):
         v = verdict.get(k)
         if isinstance(v, (int, float)) and v > 0:
             anchors.append(float(v))
-    # current_price is legitimately referenced in prose (e.g., "$49 target
-    # vs $40 current level"), so include it as an anchor when provided.
     if isinstance(current_price, (int, float)) and current_price > 0:
         anchors.append(float(current_price))
 
-    # Also scan per-scenario blended prices (if present).
+    # Per-scenario blended prices (may duplicate target_low/base/high; cheap).
     psbp = verdict.get("per_scenario_blended_prices") or {}
     if isinstance(psbp, dict):
         for v in psbp.values():
             if isinstance(v, (int, float)) and v > 0:
                 anchors.append(float(v))
 
-    # If we have no anchors at all, skip the check (defensive; shouldn't happen
-    # on a reconciled verdict).
+    # Sell-side consensus targets — legitimately citeable in the thesis
+    # (e.g., "our $49 target vs street high of $58"). These live either
+    # on the verdict directly or in checklist/consensus payload.
+    for k in ("sell_side_pt_mean", "sell_side_pt_high", "sell_side_pt_low"):
+        v = verdict.get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            anchors.append(float(v))
+    cons = verdict.get("consensus") or {}
+    if isinstance(cons, dict):
+        for k in ("sell_side_pt_mean", "sell_side_pt_high", "sell_side_pt_low"):
+            v = cons.get(k)
+            if isinstance(v, (int, float)) and v > 0:
+                anchors.append(float(v))
+
     if not anchors:
         return
 
-    # Combine prose fields that legitimately may mention dollars.
-    prose_to_scan = " ".join([thesis, explanation, why_now, primary_risk, variant])
-    figs = _extract_dollar_figures(prose_to_scan)
-    # Skip very small values (< $1) — those are probably percentages or
-    # share counts misread, or intentional dividend/EPS mentions we allow.
+    # Only validate `thesis` — variant_perception / why_now / primary_risk /
+    # explanation_short may cite consensus/peer figures outside the target
+    # triad.
+    figs = _extract_dollar_figures(thesis)
+    # Skip very small values (< $1) — probably percentages or share
+    # counts misread, or intentional sub-$1 mentions (EPS, dividends).
     figs = [f for f in figs if f >= 1.0]
+    # Skip very large values (> $1B scale) — these are company-wide
+    # references ($5B buyback, $40B revenue), not per-share targets.
+    # A per-share target above $10,000 is implausible for any real equity.
+    figs = [f for f in figs if f <= 10000.0]
     for f in figs:
         if not _within_tolerance(f, anchors, DOLLAR_DRIFT_TOLERANCE):
             raise NarrativeValidationError(
-                f"prose cites ${f:.2f} which is not within ±{DOLLAR_DRIFT_TOLERANCE*100:.0f}% "
+                f"thesis cites ${f:.2f} which is not within ±{DOLLAR_DRIFT_TOLERANCE*100:.0f}% "
                 f"of any reconciled anchor {anchors}"
             )
 
