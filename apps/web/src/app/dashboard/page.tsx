@@ -721,11 +721,18 @@ const GATE_META: Record<string, GateMetaEntry> = {
     keyMetric: "error_rate",
     keyMetricFormat: "percent",
   },
-  G10: {
-    display: "LA pipeline success",
-    threshold: "≥95% of covered symbols refreshed <7d",
+  G10a: {
+    display: "LA coverage — held",
+    threshold: "≥95% of held refreshed <7d",
     evalName: "eval_la_pipeline_health",
-    keyMetric: "fresh_rate",
+    keyMetric: "held_fresh_rate",
+    keyMetricFormat: "percent",
+  },
+  G10b: {
+    display: "LA coverage — opportunities",
+    threshold: "≥70% of top-N opps refreshed <7d",
+    evalName: "eval_la_pipeline_health",
+    keyMetric: "opp_fresh_rate",
     keyMetricFormat: "percent",
   },
   G11: {
@@ -862,8 +869,10 @@ function keyMetricTone(
       return value >= 0.8 ? "ok" : value >= 0.7 ? "warn" : "bad";
     case "G9": // error_rate < 0.01 (LOWER is better)
       return value < 0.01 ? "ok" : value < 0.02 ? "warn" : "bad";
-    case "G10": // fresh_rate ≥ 0.95
+    case "G10a": // held_fresh_rate ≥ 0.95
       return value >= 0.95 ? "ok" : value >= 0.90 ? "warn" : "bad";
+    case "G10b": // opp_fresh_rate ≥ 0.70
+      return value >= 0.70 ? "ok" : value >= 0.60 ? "warn" : "bad";
     case "G11": // extreme_count == 0 (LOWER is better)
       return value === 0 ? "ok" : value <= 2 ? "warn" : "bad";
     case "G12": // avg_cost_usd ≤ $3 (LOWER is better)

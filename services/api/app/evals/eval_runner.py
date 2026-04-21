@@ -594,19 +594,20 @@ def _check_launch_gates(
     a blocker). The order matches the dashboard pill order (G1..G13);
     the numbering reflects rank-order of user-visible harm severity.
 
-    G1  Held data freshness          (eval_data_freshness)
-    G2  View-direction accuracy      (eval_view_direction_accuracy)
-    G3  Target-price accuracy        (eval_valuation_accuracy)
-    G4  Narrative grounding          (eval_narrative_grounding)
-    G5  API latency p95              (eval_api_latency)
-    G6  Research card completeness   (eval_research_card_completeness)
-    G7  Thesis consistency           (eval_thesis_consistency)
-    G8  Scenario coherence           (eval_scenario_coherence)
-    G9  API error rate               (eval_api_error_rate)
-    G10 LA pipeline success rate     (eval_la_pipeline_health)
-    G11 Extreme-claim safety         (eval_extreme_claim_safety)
-    G12 Cost per symbol              (eval_la_cost_per_symbol)
-    G13 Auth / session health        (eval_auth_session_health)
+    G1   Held data freshness          (eval_data_freshness)
+    G2   View-direction accuracy      (eval_view_direction_accuracy)
+    G3   Target-price accuracy        (eval_valuation_accuracy)
+    G4   Narrative grounding          (eval_narrative_grounding)
+    G5   API latency p95              (eval_api_latency)
+    G6   Research card completeness   (eval_research_card_completeness)
+    G7   Thesis consistency           (eval_thesis_consistency)
+    G8   Scenario coherence           (eval_scenario_coherence)
+    G9   API error rate               (eval_api_error_rate)
+    G10a LA coverage — held ≥95%      (eval_la_pipeline_health)
+    G10b LA coverage — opportunities ≥70% (eval_la_pipeline_health)
+    G11  Extreme-claim safety         (eval_extreme_claim_safety)
+    G12  Cost per symbol              (eval_la_cost_per_symbol)
+    G13  Auth / session health        (eval_auth_session_health)
     """
     gates: dict[str, bool] = {}
     blockers: list[str] = []
@@ -793,17 +794,41 @@ def _check_launch_gates(
         ) else None,
     )
 
-    # ── G10 LA pipeline success rate (≥95% of covered symbols refreshed <7d) ─
-    _gate_from_eval(
-        "G10", "eval_la_pipeline_health", "LA pipeline success",
-        lambda m: (
-            f"fresh_rate {m.get('fresh_rate'):.0%} < 95% — "
-            f"{m.get('stale_count')} of {m.get('universe_size')} covered symbols have "
-            f"no analyst_research within {m.get('max_age_days')}d"
-        ) if (
-            isinstance(m.get("fresh_rate"), (int, float)) and m["fresh_rate"] < 0.95
-        ) else None,
-    )
+    # ── G10a LA coverage — held ≥95% ───────────────────────────────────────
+    pipe = all_results.get("eval_la_pipeline_health", {})
+    if _gate_skip_or_error_returns_pass(pipe):
+        gates["G10a"] = True
+        gates["G10b"] = True
+    else:
+        pm = pipe.get("metrics") or {}
+        held_rate = pm.get("held_fresh_rate")
+        opp_rate = pm.get("opp_fresh_rate")
+        n_held = pm.get("n_held", 0)
+        n_opps = pm.get("n_opportunities", 0)
+        # G10a
+        if n_held == 0 or held_rate is None:
+            gates["G10a"] = True
+        elif held_rate >= 0.95:
+            gates["G10a"] = True
+        else:
+            gates["G10a"] = False
+            blockers.append(
+                f"G10a FAIL (LA coverage — held): {held_rate:.0%} < 95% "
+                f"({pm.get('fresh_held')}/{n_held} held symbols have "
+                f"analyst_research within {pm.get('max_age_days', 7)}d)"
+            )
+        # G10b
+        if n_opps == 0 or opp_rate is None:
+            gates["G10b"] = True
+        elif opp_rate >= 0.70:
+            gates["G10b"] = True
+        else:
+            gates["G10b"] = False
+            blockers.append(
+                f"G10b FAIL (LA coverage — opportunities): {opp_rate:.0%} < 70% "
+                f"({pm.get('fresh_opportunities')}/{n_opps} opp symbols have "
+                f"analyst_research within {pm.get('max_age_days', 7)}d)"
+            )
 
     # ── G11 Extreme-claim safety (0 extreme-claim rows in last 7d) ─────────
     _gate_from_eval(

@@ -25,13 +25,18 @@ def eval_valuation_accuracy(min_age_days: int = _MIN_AGE_DAYS) -> dict:
         cutoff = datetime.now(timezone.utc) - timedelta(days=min_age_days)
 
         with eng.connect() as conn:
-            # Get rankings with target_range that are old enough to evaluate
+            # Phase 7.21: source changed analyst_rankings → analyst_research.
+            # analyst_rankings is written by multiple pipelines (legacy debate
+            # agent, automated labelers) and includes rows with upside_pct +
+            # target_range that aren't LA v2 outputs. analyst_research WHERE
+            # thesis IS NOT NULL is the authoritative LA v2 set.
             rows = conn.execute(text("""
                 SELECT ar.symbol, ar.run_ts, ar.upside_pct,
                        ar.target_range
-                FROM analyst_rankings ar
+                FROM analyst_research ar
                 WHERE ar.run_ts < :cutoff
                   AND ar.upside_pct IS NOT NULL
+                  AND ar.thesis IS NOT NULL AND ar.thesis != ''
                 ORDER BY ar.run_ts DESC
                 LIMIT 500
             """), {"cutoff": cutoff.isoformat()}).fetchall()
