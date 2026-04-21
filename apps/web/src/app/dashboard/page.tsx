@@ -17,7 +17,7 @@
  */
 
 import "@/app/app.css";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   opsHealth,
   opsDataFreshness,
@@ -147,6 +147,19 @@ export default function FounderDashboard() {
 
   // Find Phase 7.12 scenario_rigor + valuation backtest per_method blocks
   const scenarioRigor = (holistic?.dimensions ?? []).find((d: any) => d?.name === "scenario_rigor");
+
+  // Phase 7.18 — pull eval_data_freshness + eval_insider_pipeline_health
+  // out of the system_health dimension so the new G2 detail block can
+  // surface held vs opps fresh pcts, per-source counts, failing symbols.
+  const systemHealthDim = (holistic?.dimensions ?? []).find(
+    (d: any) => d?.name === "system_health"
+  );
+  const freshnessEval = ((systemHealthDim?.evals ?? []) as any[]).find(
+    (e: any) => e?.name === "eval_data_freshness"
+  );
+  const insiderHealthEval = ((systemHealthDim?.evals ?? []) as any[]).find(
+    (e: any) => e?.name === "eval_insider_pipeline_health"
+  );
   // Phase 7.14b — the old valBacktest per_method_accuracy is superseded by
   // the /pit-backtest/recent route feeding the new Section 2a block.
 
@@ -468,6 +481,13 @@ export default function FounderDashboard() {
                 {(holistic.blockers ?? []).join("\n\n")}
               </div>
             )}
+            {/* Phase 7.18 — G2 data-freshness detail block */}
+            {freshnessEval?.metrics && (
+              <G2FreshnessDetail
+                fresh={freshnessEval.metrics}
+                insider={insiderHealthEval}
+              />
+            )}
           </>
         ) : (
           <EmptyState label="Loading holistic eval …" />
@@ -585,6 +605,227 @@ function EmptyState({ label }: { label: string }) {
   return (
     <div style={{ padding: "14px 0", color: "var(--muted)", fontSize: "0.85rem", textAlign: "center" }}>
       {label}
+    </div>
+  );
+}
+
+// Phase 7.18 — surface the G2 data-freshness eval's rich metrics on the
+// Launch Readiness section. Renders held-vs-opps fresh pcts, per-source
+// breakdown, failing symbols, and the insider pipeline alive status.
+function G2FreshnessDetail({ fresh, insider }: { fresh: any; insider: any }) {
+  const heldCritical = typeof fresh?.held_critical_fresh_pct === "number" ? fresh.held_critical_fresh_pct : null;
+  const heldOverall = typeof fresh?.held_overall_score === "number" ? fresh.held_overall_score : null;
+  const oppCritical = typeof fresh?.opportunities_critical_fresh_pct === "number" ? fresh.opportunities_critical_fresh_pct : null;
+  const nHeld = fresh?.n_held ?? 0;
+  const nOpps = fresh?.n_opportunities ?? 0;
+  const floorSkipped = fresh?.early_stage_floor_skipped === true;
+  const perSource = (fresh?.per_source ?? {}) as Record<string, any>;
+
+  // Collect failing symbols across all sources for both buckets
+  const failingHeld = new Set<string>();
+  const failingOpp = new Set<string>();
+  Object.values(perSource).forEach((s: any) => {
+    (s?.held_failing_symbols ?? []).forEach((sym: string) => failingHeld.add(sym));
+    (s?.opp_failing_symbols ?? []).forEach((sym: string) => failingOpp.add(sym));
+  });
+
+  const insiderAlive = insider?.passed !== false;
+  const insiderAge = insider?.metrics?.age_hours;
+  const insiderSkipped = insider?.skipped === true;
+
+  const pctTone = (pct: number | null, threshold: number): "ok" | "warn" | "bad" | "neutral" => {
+    if (pct == null) return "neutral";
+    if (pct >= threshold) return "ok";
+    if (pct >= threshold - 0.10) return "warn";
+    return "bad";
+  };
+
+  const fmtPct = (pct: number | null) =>
+    pct == null ? "—" : `${(pct * 100).toFixed(1)}%`;
+
+  return (
+    <div
+      style={{
+        marginTop: 14,
+        padding: "12px 14px",
+        borderRadius: 10,
+        border: "1px solid var(--border-soft)",
+        background: "color-mix(in srgb, var(--accent) 3%, transparent)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: "0.86rem" }}>G2 data freshness</div>
+        <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
+          {nHeld} held · {nOpps} opportunities
+          {floorSkipped && " · early-stage floor (held check skipped)"}
+        </span>
+      </div>
+
+      {/* Three score tiles: held critical, held overall, opps critical */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+          gap: 10,
+          marginBottom: 12,
+        }}
+      >
+        <FreshScoreTile
+          label="Held critical"
+          sublabel="price + consensus, ≥95% to pass"
+          value={fmtPct(heldCritical)}
+          tone={pctTone(heldCritical, 0.95)}
+        />
+        <FreshScoreTile
+          label="Held overall"
+          sublabel="0.8·critical + 0.2·soft, ≥0.85"
+          value={heldOverall != null ? heldOverall.toFixed(2) : "—"}
+          tone={
+            heldOverall == null
+              ? "neutral"
+              : heldOverall >= 0.85
+              ? "ok"
+              : heldOverall >= 0.75
+              ? "warn"
+              : "bad"
+          }
+        />
+        <FreshScoreTile
+          label="Opportunities critical"
+          sublabel="soft-warn only — does not block"
+          value={fmtPct(oppCritical)}
+          tone={pctTone(oppCritical, 0.80)}
+        />
+        <FreshScoreTile
+          label="Insider pipeline"
+          sublabel={
+            insiderSkipped
+              ? "no data yet"
+              : insiderAlive
+              ? `alive · last refresh ${insiderAge != null ? `${Math.round(insiderAge)}h ago` : "recent"}`
+              : "dead — no run >14d"
+          }
+          value={insiderSkipped ? "—" : insiderAlive ? "✓" : "✗"}
+          tone={insiderSkipped ? "neutral" : insiderAlive ? "ok" : "bad"}
+        />
+      </div>
+
+      {/* Per-source breakdown table */}
+      {Object.keys(perSource).length > 0 && (
+        <div
+          style={{
+            border: "1px solid var(--border-soft)",
+            borderRadius: 8,
+            overflow: "hidden",
+            marginBottom: 10,
+          }}
+        >
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
+            <thead>
+              <tr style={{ background: "color-mix(in srgb, var(--accent) 5%, transparent)" }}>
+                <th style={th}>Source</th>
+                <th style={th}>Held fresh</th>
+                <th style={th}>Held stale</th>
+                <th style={th}>Held starving</th>
+                <th style={th}>Held failing</th>
+                <th style={th}>Opp fresh</th>
+                <th style={th}>Opp stale</th>
+                <th style={th}>Opp starving</th>
+                <th style={th}>Opp failing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(perSource).map(([src, s]: [string, any]) => (
+                <tr key={src} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                  <td style={{ ...td, fontWeight: 600 }}>{src}</td>
+                  <td style={td}>{s?.held_fresh ?? 0}</td>
+                  <td style={tdMuted(s?.held_stale)}>{s?.held_stale ?? 0}</td>
+                  <td style={tdMuted(s?.held_starving)}>{s?.held_starving ?? 0}</td>
+                  <td style={tdBad(s?.held_failing)}>{s?.held_failing ?? 0}</td>
+                  <td style={td}>{s?.opp_fresh ?? 0}</td>
+                  <td style={tdMuted(s?.opp_stale)}>{s?.opp_stale ?? 0}</td>
+                  <td style={tdMuted(s?.opp_starving)}>{s?.opp_starving ?? 0}</td>
+                  <td style={tdBad(s?.opp_failing)}>{s?.opp_failing ?? 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Failing symbols (consecutive_failures >= 5) */}
+      {(failingHeld.size > 0 || failingOpp.size > 0) && (
+        <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+          <strong style={{ color: "var(--tone-bad)" }}>
+            Symbols actively failing refresh
+          </strong>{" "}
+          (consecutive_failures ≥ 5):
+          {failingHeld.size > 0 && (
+            <div style={{ marginTop: 4 }}>
+              · held: <code>{Array.from(failingHeld).sort().join(", ")}</code>
+            </div>
+          )}
+          {failingOpp.size > 0 && (
+            <div style={{ marginTop: 2 }}>
+              · opportunities: <code>{Array.from(failingOpp).sort().slice(0, 10).join(", ")}</code>
+              {failingOpp.size > 10 ? ` …+${failingOpp.size - 10} more` : ""}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const th: CSSProperties = {
+  padding: "6px 8px",
+  textAlign: "left",
+  fontWeight: 600,
+  color: "var(--muted)",
+  fontSize: "0.7rem",
+  textTransform: "uppercase",
+  letterSpacing: "0.03em",
+};
+const td: CSSProperties = { padding: "6px 8px", textAlign: "left" };
+const tdMuted = (n: number | undefined): CSSProperties => ({
+  ...td,
+  color: (n ?? 0) > 0 ? "var(--tone-warn)" : "var(--muted)",
+});
+const tdBad = (n: number | undefined): CSSProperties => ({
+  ...td,
+  color: (n ?? 0) > 0 ? "var(--tone-bad)" : "var(--muted)",
+  fontWeight: (n ?? 0) > 0 ? 600 : 400,
+});
+
+function FreshScoreTile({
+  label, sublabel, value, tone,
+}: {
+  label: string;
+  sublabel: string;
+  value: string;
+  tone: "ok" | "warn" | "bad" | "neutral";
+}) {
+  const color =
+    tone === "ok" ? "var(--tone-good)"
+    : tone === "warn" ? "var(--tone-warn)"
+    : tone === "bad" ? "var(--tone-bad)"
+    : "var(--muted)";
+  return (
+    <div
+      style={{
+        padding: "10px 12px",
+        borderRadius: 8,
+        border: "1px solid var(--border-soft)",
+        background: "var(--bg)",
+      }}
+    >
+      <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600 }}>{label}</div>
+      <div style={{ fontSize: "1.4rem", fontWeight: 800, color, marginTop: 2, letterSpacing: "-0.02em" }}>
+        {value}
+      </div>
+      <div style={{ fontSize: "0.66rem", color: "var(--muted)", marginTop: 3, lineHeight: 1.3 }}>
+        {sublabel}
+      </div>
     </div>
   );
 }
