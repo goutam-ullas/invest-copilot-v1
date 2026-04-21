@@ -226,11 +226,17 @@ def eval_narrative_grounding(sample_n: int = 50) -> dict:
 
         traceability_rate = verified_claims / total_claims
 
+        # Phase 7.20a/F2: emit all three name variants. The G3 gate
+        # (eval_runner.py:683) reads `grounding_rate` first, then
+        # `traceable_rate` — neither matched the eval's `traceability_rate`,
+        # producing a perpetual N/A blocker.
         metrics: dict[str, Any] = {
             "rows_sampled": len(ar_rows),
             "total_claims": total_claims,
             "verified_claims": verified_claims,
             "traceability_rate": round(traceability_rate, 4),
+            "traceable_rate": round(traceability_rate, 4),       # gate-compat
+            "grounding_rate": round(traceability_rate, 4),       # gate-canonical
         }
 
         failures: list[str] = []
@@ -254,12 +260,19 @@ def eval_narrative_grounding(sample_n: int = 50) -> dict:
 def eval_thesis_consistency() -> dict:
     """Check internal consistency of active theses in thesis_versions table.
 
-    For each active thesis:
-    1. view is non-null and in {BULL, BEAR, NEUTRAL}
-    2. thesis_json.thesis_breakers is a non-empty list
-    3. thesis_json.monitoring_signals is a non-empty list
-    4. If view == BULL, bull_case.probability >= 0.5 (if available)
-    5. If view == BEAR, bull_case.probability <= 0.5 (if available)
+    Phase 7.20a/F4: schema migration from the legacy debate-agent format
+    (`bull_case`/`bear_case`/`thesis_breakers`/`monitoring_signals`, view ∈
+    {BULL,BEAR,NEUTRAL}) to the Phase 7.5+ Lead Analyst v2 format
+    (`bull`/`bear`/`summary`/`catalysts`, view ∈ {POSITIVE,NEGATIVE,NEUTRAL}).
+    Only ~10% of active theses still match the old structure — the eval was
+    failing 499/500 simply because it was checking the wrong field names.
+
+    For each active thesis (current LA v2 format):
+    1. view ∈ {POSITIVE, NEGATIVE, NEUTRAL} (or legacy {BULL, BEAR, NEUTRAL})
+    2. thesis_json.summary is a non-empty string
+    3. thesis_json.bull is a non-empty string (the bull case)
+    4. thesis_json.bear is a non-empty string (the bear case)
+    5. thesis_json.catalysts is a non-empty list
 
     Threshold: >= 90% of theses are internally consistent.
     """
@@ -287,9 +300,11 @@ def eval_thesis_consistency() -> dict:
                     "failures": ["no active theses found in thesis_versions"],
                 }
 
+            VALID_VIEWS = {"POSITIVE", "NEGATIVE", "NEUTRAL", "BULL", "BEAR"}
             total = 0
             consistent = 0
             failure_details: list[str] = []
+            schema_breakdown = {"v2": 0, "legacy": 0, "unknown": 0}
 
             for row in tv_rows:
                 total += 1
@@ -298,35 +313,51 @@ def eval_thesis_consistency() -> dict:
                 thesis_json = _json_loads_safe(row.get("thesis_json"))
                 issues: list[str] = []
 
-                # Check 1: view is valid
-                if view not in ("BULL", "BEAR", "NEUTRAL"):
+                # Check 1: view is valid (accepts both v2 + legacy)
+                if view not in VALID_VIEWS:
                     issues.append(f"invalid view '{view}'")
 
-                # Check 2 & 3: thesis_json structure
-                if isinstance(thesis_json, dict):
-                    breakers = thesis_json.get("thesis_breakers")
-                    if not breakers or not isinstance(breakers, list) or len(breakers) == 0:
-                        issues.append("thesis_breakers is empty or missing")
-
-                    monitoring = thesis_json.get("monitoring_signals")
-                    if not monitoring or not isinstance(monitoring, list) or len(monitoring) == 0:
-                        issues.append("monitoring_signals is empty or missing")
-
-                    # Check 4 & 5: bull_case probability alignment
-                    bull_case = thesis_json.get("bull_case")
-                    if isinstance(bull_case, dict):
-                        prob = _safe_float(bull_case.get("probability"))
-                        if prob is not None:
-                            if view == "BULL" and prob < 0.5:
-                                issues.append(
-                                    f"view=BULL but bull_case.probability={prob:.2f} < 0.50"
-                                )
-                            elif view == "BEAR" and prob > 0.5:
-                                issues.append(
-                                    f"view=BEAR but bull_case.probability={prob:.2f} > 0.50"
-                                )
-                else:
+                if not isinstance(thesis_json, dict):
                     issues.append("thesis_json is null or not a dict")
+                else:
+                    # Detect schema variant
+                    is_v2 = "summary" in thesis_json or "catalysts" in thesis_json
+                    is_legacy = "thesis_breakers" in thesis_json or "monitoring_signals" in thesis_json
+                    if is_v2:
+                        schema_breakdown["v2"] += 1
+                        # LA v2 structural requirements
+                        for field in ("summary", "bull", "bear"):
+                            v = thesis_json.get(field)
+                            if not isinstance(v, str) or not v.strip():
+                                issues.append(f"{field} is empty or missing")
+                        catalysts = thesis_json.get("catalysts")
+                        if not isinstance(catalysts, list) or len(catalysts) == 0:
+                            issues.append("catalysts is empty or missing")
+                    elif is_legacy:
+                        schema_breakdown["legacy"] += 1
+                        # Legacy debate-agent structural requirements
+                        breakers = thesis_json.get("thesis_breakers")
+                        if not isinstance(breakers, list) or len(breakers) == 0:
+                            issues.append("thesis_breakers is empty or missing (legacy)")
+                        monitoring = thesis_json.get("monitoring_signals")
+                        if not isinstance(monitoring, list) or len(monitoring) == 0:
+                            issues.append("monitoring_signals is empty or missing (legacy)")
+                        # Legacy view↔probability alignment
+                        bull_case = thesis_json.get("bull_case")
+                        if isinstance(bull_case, dict):
+                            prob = _safe_float(bull_case.get("probability"))
+                            if prob is not None:
+                                if view == "BULL" and prob < 0.5:
+                                    issues.append(
+                                        f"view=BULL but bull_case.probability={prob:.2f} < 0.50"
+                                    )
+                                elif view == "BEAR" and prob > 0.5:
+                                    issues.append(
+                                        f"view=BEAR but bull_case.probability={prob:.2f} > 0.50"
+                                    )
+                    else:
+                        schema_breakdown["unknown"] += 1
+                        issues.append("thesis_json has neither v2 nor legacy structure")
 
                 if not issues:
                     consistent += 1
@@ -340,6 +371,8 @@ def eval_thesis_consistency() -> dict:
             "theses_evaluated": total,
             "consistent_count": consistent,
             "consistency_rate": round(consistency_rate, 4),
+            # Phase 7.20a/F4 — surface schema migration progress
+            "schema_breakdown": schema_breakdown,
         }
 
         failures: list[str] = []
