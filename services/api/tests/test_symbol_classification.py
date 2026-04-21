@@ -87,11 +87,11 @@ def test_classify_handles_naive_datetime():
 def test_symbol_score_all_fresh():
     """All sources fresh → overall = 1.0."""
     classifications = {
-        "market_price_daily": "fresh",
-        "consensus_estimates": "fresh",
-        "forensic_signals": "fresh",
-        "insider_signals": "fresh",
-        "filing_sentiment": "fresh",
+        "price": "fresh",
+        "consensus": "fresh",
+        "forensic": "fresh",
+        "insider": "fresh",
+        "sentiment": "fresh",
     }
     out = _symbol_score(classifications)
     assert out["critical_fresh_pct"] == 1.0
@@ -102,11 +102,11 @@ def test_symbol_score_all_fresh():
 def test_symbol_score_all_critical_fresh_no_soft():
     """2/2 critical fresh + 0/3 soft fresh → 0.8 * 1.0 + 0.2 * 0 = 0.80."""
     classifications = {
-        "market_price_daily": "fresh",
-        "consensus_estimates": "fresh",
-        "forensic_signals": "stale",
-        "insider_signals": "starving",
-        "filing_sentiment": "failing",
+        "price": "fresh",
+        "consensus": "fresh",
+        "forensic": "stale",
+        "insider": "starving",
+        "sentiment": "failing",
     }
     out = _symbol_score(classifications)
     assert out["critical_fresh_pct"] == 1.0
@@ -117,11 +117,11 @@ def test_symbol_score_all_critical_fresh_no_soft():
 def test_symbol_score_partial_critical_partial_soft():
     """1/2 critical + 1/3 soft → 0.8*0.5 + 0.2*0.333 = 0.4667."""
     classifications = {
-        "market_price_daily": "fresh",
-        "consensus_estimates": "stale",
-        "forensic_signals": "fresh",
-        "insider_signals": "stale",
-        "filing_sentiment": "stale",
+        "price": "fresh",
+        "consensus": "stale",
+        "forensic": "fresh",
+        "insider": "stale",
+        "sentiment": "stale",
     }
     out = _symbol_score(classifications)
     assert out["critical_fresh_pct"] == 0.5
@@ -134,8 +134,8 @@ def test_symbol_score_partial_critical_partial_soft():
 def test_symbol_score_unknown_source_skipped():
     """Sources not in SIGNAL_SPEC are ignored (defensive against eval-spec drift)."""
     classifications = {
-        "market_price_daily": "fresh",
-        "consensus_estimates": "fresh",
+        "price": "fresh",
+        "consensus": "fresh",
         "made_up_source": "fresh",  # not in SIGNAL_SPEC — must be ignored
     }
     out = _symbol_score(classifications)
@@ -148,11 +148,11 @@ def test_symbol_score_unknown_source_skipped():
 def test_symbol_score_only_failing_critical():
     """All critical failing → critical_pct=0, overall=0.2 (max from soft)."""
     classifications = {
-        "market_price_daily": "failing",
-        "consensus_estimates": "failing",
-        "forensic_signals": "fresh",
-        "insider_signals": "fresh",
-        "filing_sentiment": "fresh",
+        "price": "failing",
+        "consensus": "failing",
+        "forensic": "fresh",
+        "insider": "fresh",
+        "sentiment": "fresh",
     }
     out = _symbol_score(classifications)
     assert out["critical_fresh_pct"] == 0.0

@@ -49,9 +49,9 @@ def _seed_opp(conn, sym, score=50.0, ts: str | None = None):
 def _seed_failing_critical(conn, sym, *, both_sources: bool, days_stale: int = 60):
     """Seed data_freshness rows with consecutive_failures=10 on critical sources."""
     old = (datetime.now(timezone.utc) - timedelta(days=days_stale)).isoformat()
-    sources = ["market_price_daily"]
+    sources = ["price"]
     if both_sources:
-        sources.append("consensus_estimates")
+        sources.append("consensus")
     for src in sources:
         conn.execute(text("""
             INSERT INTO data_freshness

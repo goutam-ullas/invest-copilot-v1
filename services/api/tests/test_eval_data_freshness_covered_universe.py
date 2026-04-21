@@ -110,11 +110,11 @@ def test_held_at_floor_with_all_fresh_passes(patched_engine):
         uid = _seed_pro_user(c)
         _seed_holdings(c, uid, held_syms)
         for sym in held_syms:
-            _seed_data_freshness(c, sym, "market_price_daily", fresh_ts)
-            _seed_data_freshness(c, sym, "consensus_estimates", fresh_ts)
-            _seed_data_freshness(c, sym, "forensic_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "insider_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "filing_sentiment", fresh_ts)
+            _seed_data_freshness(c, sym, "price", fresh_ts)
+            _seed_data_freshness(c, sym, "consensus", fresh_ts)
+            _seed_data_freshness(c, sym, "forensic", fresh_ts)
+            _seed_data_freshness(c, sym, "insider", fresh_ts)
+            _seed_data_freshness(c, sym, "sentiment", fresh_ts)
 
     from app.evals.integration_eval import eval_data_freshness
     out = eval_data_freshness()
@@ -139,11 +139,11 @@ def test_held_critical_stale_below_threshold_fails(patched_engine):
         _seed_holdings(c, uid, held_syms)
         for i, sym in enumerate(held_syms):
             mp_ts = stale_ts if i < 2 else fresh_ts  # 2 stale, 8 fresh
-            _seed_data_freshness(c, sym, "market_price_daily", mp_ts)
-            _seed_data_freshness(c, sym, "consensus_estimates", fresh_ts)
-            _seed_data_freshness(c, sym, "forensic_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "insider_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "filing_sentiment", fresh_ts)
+            _seed_data_freshness(c, sym, "price", mp_ts)
+            _seed_data_freshness(c, sym, "consensus", fresh_ts)
+            _seed_data_freshness(c, sym, "forensic", fresh_ts)
+            _seed_data_freshness(c, sym, "insider", fresh_ts)
+            _seed_data_freshness(c, sym, "sentiment", fresh_ts)
 
     from app.evals.integration_eval import eval_data_freshness
     out = eval_data_freshness()
@@ -167,26 +167,26 @@ def test_failing_symbols_surface_in_failures(patched_engine):
         uid = _seed_pro_user(c)
         _seed_holdings(c, uid, held_syms)
         for sym in held_syms:
-            _seed_data_freshness(c, sym, "market_price_daily", fresh_ts)
-            _seed_data_freshness(c, sym, "consensus_estimates", fresh_ts)
-            _seed_data_freshness(c, sym, "forensic_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "insider_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "filing_sentiment", fresh_ts)
+            _seed_data_freshness(c, sym, "price", fresh_ts)
+            _seed_data_freshness(c, sym, "consensus", fresh_ts)
+            _seed_data_freshness(c, sym, "forensic", fresh_ts)
+            _seed_data_freshness(c, sym, "insider", fresh_ts)
+            _seed_data_freshness(c, sym, "sentiment", fresh_ts)
 
         # Mark H0's market_price as failing (overrides fresh classification)
         c.execute(text("""
             UPDATE data_freshness
             SET consecutive_failures = 7
-            WHERE symbol = 'H0' AND source = 'market_price_daily'
+            WHERE symbol = 'H0' AND source = 'price'
         """))
 
     from app.evals.integration_eval import eval_data_freshness
     out = eval_data_freshness()
     assert out["ok"] is True
     # H0 failing on market_price should be in failures + per_source counters
-    failing_syms = out["metrics"]["per_source"]["market_price_daily"]["held_failing_symbols"]
+    failing_syms = out["metrics"]["per_source"]["price"]["held_failing_symbols"]
     assert "H0" in failing_syms
-    assert any("H0" in f and "market_price_daily" in f and "failing" in f
+    assert any("H0" in f and "price" in f and "failing" in f
                for f in out["failures"])
 
 
@@ -205,16 +205,16 @@ def test_opportunities_separate_metrics(patched_engine):
         _seed_opportunities(c, opp_syms)
         # All held: fresh
         for sym in held_syms:
-            for src in ("market_price_daily", "consensus_estimates",
-                         "forensic_signals", "insider_signals", "filing_sentiment"):
+            for src in ("price", "consensus",
+                         "forensic", "insider", "sentiment"):
                 _seed_data_freshness(c, sym, src, fresh_ts)
         # All opps: stale market_price (past 24h opp threshold)
         for sym in opp_syms:
-            _seed_data_freshness(c, sym, "market_price_daily", stale_ts)
-            _seed_data_freshness(c, sym, "consensus_estimates", fresh_ts)
-            _seed_data_freshness(c, sym, "forensic_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "insider_signals", fresh_ts)
-            _seed_data_freshness(c, sym, "filing_sentiment", fresh_ts)
+            _seed_data_freshness(c, sym, "price", stale_ts)
+            _seed_data_freshness(c, sym, "consensus", fresh_ts)
+            _seed_data_freshness(c, sym, "forensic", fresh_ts)
+            _seed_data_freshness(c, sym, "insider", fresh_ts)
+            _seed_data_freshness(c, sym, "sentiment", fresh_ts)
 
     from app.evals.integration_eval import eval_data_freshness
     out = eval_data_freshness()
