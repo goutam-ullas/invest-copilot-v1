@@ -693,8 +693,15 @@ def compute_per_method_directional_accuracy(
 
 # ── Orchestrator ─────────────────────────────────────────────────────────────
 
-def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
-    """Run all 7 valuation quality metrics. Returns standard eval result dict."""
+def eval_valuation_backtest(primary_horizon: int = 30) -> dict:
+    """Run all 7 valuation quality metrics. Returns standard eval result dict.
+
+    Phase 7.20b: lowered default primary_horizon 90→30 days. The historical
+    rows aged ≥90d on prod are old NSE tickers from January with no
+    upside_pct populated. With 30d horizon, 2979 US-equity rows have real
+    predictions and forward returns. Raise back when LA prediction history
+    matures past 90 days.
+    """
     try:
         eng = get_engine()
         records = _fetch_eval_universe(eng, primary_horizon=primary_horizon)

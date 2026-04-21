@@ -79,6 +79,37 @@ _NUMERIC_CLAIM_RE = re.compile(
     r'\b(\d+\.?\d*)\s*(%|x|X|bn|B|M|mm)\b'
 )
 
+# Phase 7.20b/G3: claims we DO NOT attempt to ground against company_facts.
+# `company_facts.value` only stores absolute dollar amounts and share counts
+# (XBRL primitives) — NOT ratios, multiples, percentages, or projections.
+# Counting these as "ungrounded" understates the real grounding rate by 3-4×
+# (audit on prod sample: 24 of 77 raw claims were genuinely groundable; the
+# other 53 were structurally outside the facts taxonomy).
+#
+# - "x" / "X" → multiples (P/E, EV/EBITDA) — not stored as facts
+# - "%" → percentages — would need ratio computation across two facts
+# - bare 4-digit ints in 1990-2050 range → years
+# - bare 2-3 digit ints with no unit → likely a price target (forward-
+#   looking projection by the LA, not a historical fact)
+_UNVERIFIABLE_UNITS = {"x", "X", "%"}
+_YEAR_RE = re.compile(r"^(19[0-9]{2}|20[0-4][0-9]|2050)$")
+
+
+def _is_groundable_claim(num_str: str, unit: str) -> bool:
+    """Phase 7.20b/G3: filter claims to only those expected to be in
+    `company_facts.value` (absolute dollar amounts, share counts) before
+    grounding-rate computation. Returns False for ratios, percentages,
+    years, and bare price targets that the eval can't verify by design."""
+    if unit in _UNVERIFIABLE_UNITS:
+        return False
+    if _YEAR_RE.match(num_str):
+        return False
+    # Bare integer with no unit: likely a price target. Skip — these are
+    # forward projections by the LA, not facts to verify.
+    if not unit:
+        return False
+    return True
+
 
 def eval_narrative_grounding(sample_n: int = 50) -> dict:
     """Check what fraction of numeric claims in analyst narratives are traceable.
@@ -177,6 +208,12 @@ def eval_narrative_grounding(sample_n: int = 50) -> dict:
                 all_refs: set[float] = fact_values | price_values
 
                 for num_str, unit in claims:
+                    # Phase 7.20b/G3: skip structurally-unverifiable claims
+                    # (multiples, percentages, years, bare price targets)
+                    # so the grounding rate measures only claims that
+                    # company_facts could actually contain.
+                    if not _is_groundable_claim(num_str, unit):
+                        continue
                     total_claims += 1
                     raw_num = _safe_float(num_str)
                     if raw_num is None:
