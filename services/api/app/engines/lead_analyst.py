@@ -337,7 +337,14 @@ Call `finalize_report` with:
     the `## UPCOMING CATALYSTS` block. If absent/empty, set to `null` — DO
     NOT guess. Null means "no scheduled catalyst" (informative); a guess is
     misleading.
-  • `conviction_score`, `thesis`, `why_now`, `explanation_short`
+  • `conviction_score`
+  • `thesis`, `why_now`, `explanation_short`, `primary_risk` — Draft these
+    as your best-effort prose. A downstream narrative composer will
+    REGENERATE all four fields using the FINAL reconciled target_base /
+    expected_price / view / probabilities. Your drafts are context for
+    the composer; they will not be shown to the user verbatim. Focus
+    your token budget on accurate STRUCTURED fields (numbers, scenarios,
+    catalysts, probabilities) — prose polish happens after reconciliation.
 
 Do NOT submit `expected_price` — server computes it from probs × targets.
 Do NOT submit `view` — derived from expected_price per the Decision Rules above.
@@ -686,6 +693,81 @@ def run_lead_analyst(
         verdict.setdefault("primary_risk", "")
         verdict.setdefault("why_now", "")
 
+        # Phase 7.23 — post-reconciliation narrative regeneration.
+        # The agent's thesis / explanation_short / why_now / primary_risk /
+        # variant_perception were drafted DURING the agentic loop using
+        # intermediate scenario-valuation outputs. The reconciler in
+        # _handle_finalize_report may have shifted target_base / expected_price
+        # / view since. Regenerate all narrative fields from the final
+        # reconciled numbers so prose and headline are guaranteed consistent.
+        #
+        # Fallback chain: LLM regeneration → thesis_canonical (deterministic
+        # template already attached by _handle_finalize_report) → preserve
+        # agent draft (only as a last resort; logged loudly).
+        try:
+            from .narrative_composer import generate_final_narrative
+
+            # Preserve the agent's draft before we overwrite — kept for
+            # ops / debug via `checklist_json._thesis_draft_agent`.
+            _draft = {
+                "thesis": verdict.get("thesis", ""),
+                "explanation_short": verdict.get("explanation_short", ""),
+                "why_now": verdict.get("why_now", ""),
+                "primary_risk": verdict.get("primary_risk", ""),
+                "variant_perception": verdict.get("variant_perception", ""),
+            }
+            verdict["_thesis_draft_agent"] = _draft
+
+            narrative = generate_final_narrative(
+                verdict=verdict,
+                symbol=symbol,
+                current_price=price,
+                sector=sector,
+            )
+            if narrative.get("_narrative_ok"):
+                verdict["thesis"] = narrative["thesis"]
+                verdict["explanation_short"] = narrative.get("explanation_short") or verdict["explanation_short"]
+                verdict["why_now"] = narrative.get("why_now") or verdict["why_now"]
+                verdict["primary_risk"] = narrative.get("primary_risk") or verdict["primary_risk"]
+                # Keep variant_perception refreshed; the composer grounds it
+                # in the final scenarios by catalyst name.
+                if narrative.get("variant_perception"):
+                    verdict["variant_perception"] = narrative["variant_perception"]
+                verdict["_narrative_source"] = "llm_post_reconcile"
+                verdict["_narrative_model"] = narrative.get("_narrative_model")
+                log.info(
+                    "run_lead_analyst(%s): narrative regenerated (source=llm_post_reconcile, "
+                    "thesis_chars=%d)", symbol, len(verdict["thesis"]),
+                )
+            else:
+                # LLM regeneration failed validation or errored. Fall back
+                # to the deterministic canonical template — guaranteed
+                # consistent with the reconciled numbers by construction.
+                reason = narrative.get("_fallback_reason", "unknown")
+                canonical = verdict.get("thesis_canonical") or ""
+                if canonical:
+                    verdict["thesis"] = canonical
+                    verdict["_narrative_source"] = "canonical_template"
+                    log.warning(
+                        "run_lead_analyst(%s): narrative LLM failed (%s); using canonical template",
+                        symbol, reason,
+                    )
+                else:
+                    # No canonical either — keep agent draft and flag loudly.
+                    verdict["_narrative_source"] = "agent_draft_fallback"
+                    log.error(
+                        "run_lead_analyst(%s): narrative LLM failed (%s) AND no canonical; "
+                        "keeping agent draft (DRIFT RISK)", symbol, reason,
+                    )
+                verdict["_narrative_fallback_reason"] = reason
+        except Exception as _nrv_e:
+            log.warning(
+                "run_lead_analyst(%s): narrative composer crashed: %s — keeping agent draft",
+                symbol, _nrv_e,
+            )
+            verdict["_narrative_source"] = "error_fallback"
+            verdict["_narrative_fallback_reason"] = f"exception: {_nrv_e}"
+
         # Record prediction for calibration tracking
         try:
             from .analyst_calibration import record_prediction
@@ -945,14 +1027,25 @@ def persist_verdict(
         "llm_usage": verdict.get("_llm_usage"),
         # Phase 7.10a — canonical thesis (always attached by
         # _handle_finalize_report) + override-detection metadata.
-        # Frontend can use `thesis_canonical` as the authoritative
-        # headline narrative. When `thesis_rewritten=True`, the agent's
-        # original free-form thesis conflicted with the derived view
-        # and was replaced with the canonical statement.
+        # Frontend can use `thesis_canonical` as the deterministic
+        # fallback narrative if the Phase 7.23 composer output is absent.
         "thesis_canonical": verdict.get("thesis_canonical"),
         "thesis_rewritten": bool(verdict.get("_thesis_rewritten")),
         "thesis_original": verdict.get("_thesis_original"),
         "forced_view_override": bool(verdict.get("_forced_view_override")),
+        # Phase 7.23 — post-reconciliation narrative regeneration metadata.
+        # `_narrative_source` = llm_post_reconcile | canonical_template |
+        #                       agent_draft_fallback | error_fallback.
+        # `_thesis_draft_agent` is the agent's pre-reconciliation draft
+        # (kept for audit; never surfaced to UI). `_narrative_model` is
+        # the composer model used on the happy path. `_narrative_fallback_reason`
+        # is populated when composer did NOT produce prose (explains
+        # validation failure or LLM error for ops triage).
+        "_narrative_source": verdict.get("_narrative_source"),
+        "_narrative_model": verdict.get("_narrative_model"),
+        "_narrative_fallback_reason": verdict.get("_narrative_fallback_reason"),
+        "_thesis_draft_agent": verdict.get("_thesis_draft_agent"),
+        "_thesis_finalize_draft": verdict.get("_thesis_finalize_draft"),
         # Phase 7.10c/d — deterministic finalize-time fallbacks. The LA's
         # direct persist path bypasses blend_analyst_verdict, so we
         # surface these directly from the verdict (attached by

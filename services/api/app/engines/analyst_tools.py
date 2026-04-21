@@ -5562,14 +5562,17 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     except Exception as e:
         log.warning("LA_RECONCILE: tornado fallback failed: %s", e)
 
-    # Phase 7.10a — build a canonical thesis sentence that's consistent by
-    # construction with derived view + scenario math. Always attach as
-    # `thesis_canonical` so downstream (UI + persistence) can reference it.
-    # When the agent's asserted view was overridden, ALSO replace the
-    # free-form thesis so the prose matches the headline. This fixes the
-    # UI bug where thesis said "POSITIVE view" while the card showed
-    # NEGATIVE (mitigated via the Phase 7.7e stale-view banner, but
-    # properly solved here).
+    # Phase 7.10a + 7.23 — build a canonical (deterministic template) thesis
+    # sentence that's consistent by construction with derived view + scenario
+    # math. Attached as `thesis_canonical` so the Phase 7.23 narrative
+    # composer can fall back to it if the post-reconciliation LLM regeneration
+    # fails validation.
+    #
+    # Note: this handler NO LONGER replaces `thesis` itself. Phase 7.23's
+    # `narrative_composer.generate_final_narrative()` (called from
+    # `run_lead_analyst` after reconciliation returns) owns the `thesis`
+    # replacement. The agent's draft is preserved verbatim here as
+    # `_thesis_finalize_draft`; the composer sees it as context.
     run_overrides = kwargs.get("run_overrides") or {}
     per_scenario = params.get("per_scenario_assumptions") or (
         {
@@ -5591,11 +5594,14 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             per_scenario_assumptions=per_scenario or None,
         )
         enriched["thesis_canonical"] = canonical
+        # Phase 7.23: snapshot the agent's draft ahead of any downstream
+        # replacement. Never resurfaced to UI — kept for ops / audit only.
+        enriched["_thesis_finalize_draft"] = enriched.get("thesis")
+        # Observability: flag when the agent's asserted view disagreed with
+        # the server-derived view. (We no longer rewrite `thesis` here;
+        # the Phase 7.23 composer does that using the reconciled numbers.)
         if view_overridden:
-            # Preserve the original thesis for debugging / ops inspection
-            enriched["_thesis_original"] = enriched.get("thesis")
-            enriched["thesis"] = canonical
-            enriched["_thesis_rewritten"] = True
+            enriched["_forced_view_override"] = True
     except Exception as e:
         # Never let the canonical-thesis builder break the finalize path.
         log.warning("LA_RECONCILE: canonical thesis build failed: %s", e)
@@ -5613,10 +5619,13 @@ _register(
     description=(
         "REQUIRED: Call this to submit your final valuation assessment. You MUST call this tool "
         "to complete the analysis. Include your conviction, target prices (low/base/high), scenario "
-        "probabilities, expected_price (probability-weighted), thesis, methodology, caveats, and "
-        "risk assessment. The view (POSITIVE/NEUTRAL/NEGATIVE) is DERIVED from expected_price vs "
-        "current price — do not attempt to pass it. If reconciliation fails you will receive the "
-        "errors back; correct the specific fields and call finalize_report again."
+        "probabilities, thesis, methodology, caveats, and risk assessment. The view "
+        "(POSITIVE/NEUTRAL/NEGATIVE) is DERIVED from expected_price vs current price — do not "
+        "attempt to pass it. Note: `thesis`, `why_now`, `explanation_short`, and `primary_risk` "
+        "are DRAFTS — a downstream narrative composer will regenerate them using the final "
+        "reconciled numbers. Submit best-effort prose; prioritize accurate structured numeric "
+        "fields over prose polish. If reconciliation fails you will receive the errors back; "
+        "correct the specific fields and call finalize_report again."
     ),
     input_schema={
         "type": "object",
