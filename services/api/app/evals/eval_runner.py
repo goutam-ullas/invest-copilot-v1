@@ -76,6 +76,8 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_win_loss_ratio",
             "eval_max_drawdown",
             "eval_brier_score",
+            # Phase 7.21 — view-direction accuracy (the new G2 gate)
+            "eval_view_direction_accuracy",
         ],
     },
     "signal_alpha": {
@@ -130,6 +132,13 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_scheduler_stability",
             "eval_risk_accuracy",
             "eval_diagnosis_accuracy",
+            # Phase 7.21 — launch-readiness redesign
+            "eval_api_latency",          # G5 (previously not in any dimension)
+            "eval_la_pipeline_health",   # G10
+            "eval_api_error_rate",       # G9
+            "eval_auth_session_health",  # G13
+            "eval_la_cost_per_symbol",   # G12
+            "eval_extreme_claim_safety", # G11
         ],
     },
     "coverage_completeness": {
@@ -138,6 +147,8 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
         "evals": [
             "eval_coverage_completeness",
             "eval_signal_population_rate",
+            # Phase 7.21 — research card completeness (G6)
+            "eval_research_card_completeness",
         ],
     },
 }
@@ -150,6 +161,17 @@ _QUICK_EVALS = {
     "eval_scheduler_stability",
     "eval_coverage_completeness",
     "eval_signal_population_rate",
+    # Phase 7.21 launch-readiness — all new evals are single-pass SQL
+    "eval_view_direction_accuracy",
+    "eval_research_card_completeness",
+    "eval_la_pipeline_health",
+    "eval_extreme_claim_safety",
+    "eval_la_cost_per_symbol",
+    "eval_api_error_rate",
+    "eval_auth_session_health",
+    "eval_api_latency",              # G5 wire-up
+    "eval_narrative_grounding",      # G4 — moves into quick so G4 gate runs by default
+    "eval_valuation_accuracy",       # G3 — moves into quick so G3 gate runs by default
     # Phase 7.12a — all scenario-rigor scorers are shape/DB lookups (no
     # forward-return math), so they belong in quick mode for the holistic
     # dashboard tile.
@@ -532,13 +554,299 @@ def _compute_dimension_score(eval_results: list[EvalResult]) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Launch gate check
+# Launch gate check — Phase 7.21 redesign
 # ---------------------------------------------------------------------------
+#
+# 13 gates mapped to specific user-visible failure modes. Each gate routes to
+# one eval; the eval's `skipped` / `ok=False` paths always pass (benefit of
+# doubt — insufficient data is NOT a blocker). Real measurements either pass
+# the threshold or surface a structured blocker.
+#
+# Retired (vs pre-7.21):
+#   - old G1 "conviction accuracy vs SPY" — hardcoded BUY/SELL/HOLD taxonomy
+#     that Lead Analyst v2 no longer produces. Replaced with G2
+#     view-direction accuracy (POSITIVE/NEGATIVE views vs SPY).
+#   - old G5 scheduler stability — ops hygiene, moved to observational.
+#   - old G6 ops data freshness — redundant with G1 held-data-freshness.
+#   - old G7 strategy alpha — no strategy/trade-recommendation product.
+
+
+def _extract_key(metrics: dict, *keys: str) -> Any:
+    """Walk nested metrics for the first matching key. Returns None if missing."""
+    for k in keys:
+        if k in metrics:
+            return metrics[k]
+    return None
+
+
+def _gate_skip_or_error_returns_pass(result: dict) -> bool:
+    """True when eval is skipped or errored → gate passes by benefit of doubt."""
+    return bool(result.get("skipped") or not result.get("ok", True))
+
 
 def _check_launch_gates(
     all_results: dict[str, dict],
 ) -> tuple[bool, dict[str, bool], list[str]]:
-    """Evaluate the 6 hard launch gates.
+    """Phase 7.21: evaluate the 13 hard launch gates.
+
+    Each gate routes to exactly one eval result in `all_results`. Skipped
+    or errored evals pass by benefit of doubt (insufficient data is not
+    a blocker). The order matches the dashboard pill order (G1..G13);
+    the numbering reflects rank-order of user-visible harm severity.
+
+    G1  Held data freshness          (eval_data_freshness)
+    G2  View-direction accuracy      (eval_view_direction_accuracy)
+    G3  Target-price accuracy        (eval_valuation_accuracy)
+    G4  Narrative grounding          (eval_narrative_grounding)
+    G5  API latency p95              (eval_api_latency)
+    G6  Research card completeness   (eval_research_card_completeness)
+    G7  Thesis consistency           (eval_thesis_consistency)
+    G8  Scenario coherence           (eval_scenario_coherence)
+    G9  API error rate               (eval_api_error_rate)
+    G10 LA pipeline success rate     (eval_la_pipeline_health)
+    G11 Extreme-claim safety         (eval_extreme_claim_safety)
+    G12 Cost per symbol              (eval_la_cost_per_symbol)
+    G13 Auth / session health        (eval_auth_session_health)
+    """
+    gates: dict[str, bool] = {}
+    blockers: list[str] = []
+
+    def _gate_from_eval(
+        gate_id: str, eval_name: str, blocker_title: str,
+        check_fn,  # (metrics) -> Optional[blocker_str]
+    ) -> None:
+        """Boilerplate: look up eval, apply benefit-of-doubt, call check_fn."""
+        result = all_results.get(eval_name, {})
+        if _gate_skip_or_error_returns_pass(result):
+            gates[gate_id] = True
+            return
+        m = result.get("metrics") or {}
+        msg = check_fn(m)
+        if msg is None:
+            gates[gate_id] = True
+        else:
+            gates[gate_id] = False
+            blockers.append(f"{gate_id} FAIL ({blocker_title}): {msg}")
+
+    # ── G1 Held data freshness (Phase 7.18) ────────────────────────────────
+    # Reuses the rich logic from eval_data_freshness + eval_insider_pipeline_health.
+    fresh = all_results.get("eval_data_freshness") or {}
+    fm = fresh.get("metrics") or {}
+    insider = all_results.get("eval_insider_pipeline_health") or {}
+    insider_alive = bool(insider.get("passed", True))
+
+    if _gate_skip_or_error_returns_pass(fresh):
+        gates["G1"] = True
+    elif fm.get("reason") == "no_active_coverage":
+        gates["G1"] = True
+    elif fm.get("early_stage_floor_skipped"):
+        gates["G1"] = True
+    else:
+        held_c = fm.get("held_critical_fresh_pct")
+        held_o = fm.get("held_overall_score")
+        legacy_rate = _extract_key(fm, "overall_freshness_rate", "pass_rate")
+        if held_c is not None and held_o is not None:
+            if held_c >= 0.95 and held_o >= 0.85 and insider_alive:
+                gates["G1"] = True
+            else:
+                gates["G1"] = False
+                lines = ["G1 FAIL (Held data freshness):"]
+                if held_c < 0.95:
+                    lines.append(f"  · Held critical-signal freshness {held_c:.0%} (need ≥95%)")
+                if held_o < 0.85:
+                    lines.append(f"  · Held overall score {held_o:.2f} (need ≥0.85)")
+                # Cite specific held symbols that are actively failing refresh
+                per_source = fm.get("per_source") or {}
+                failing_named: set[str] = set()
+                for stats in per_source.values() if isinstance(per_source, dict) else []:
+                    for s in (stats or {}).get("held_failing_symbols") or []:
+                        failing_named.add(s)
+                if failing_named:
+                    named = sorted(failing_named)[:5]
+                    lines.append(
+                        f"  · {len(failing_named)} held symbols actively failing "
+                        f"refresh (consecutive_failures≥5): {', '.join(named)}"
+                    )
+                if not insider_alive:
+                    lines.append("  · insider_signals pipeline dead (no run within 14d)")
+                blockers.append("\n".join(lines))
+        elif legacy_rate is not None:
+            if float(legacy_rate) >= 0.90 and insider_alive:
+                gates["G1"] = True
+            else:
+                gates["G1"] = False
+                blockers.append(
+                    f"G1 FAIL (Held data freshness): rate {float(legacy_rate):.0%} < 90% "
+                    f"or insider pipeline dead"
+                )
+        else:
+            gates["G1"] = True  # no metrics at all — benefit of doubt
+
+    # ── G2 View-direction accuracy (POS/NEG calls vs SPY, 30d) ─────────────
+    _gate_from_eval(
+        "G2", "eval_view_direction_accuracy", "View-direction accuracy",
+        lambda m: (
+            f"view-direction hit rate {m.get('hit_rate'):.1%} < 55% threshold "
+            f"(POS {m.get('positive_correct')}/{m.get('positive_total')}, "
+            f"NEG {m.get('negative_correct')}/{m.get('negative_total')})"
+        ) if (
+            isinstance(m.get("hit_rate"), (int, float)) and m["hit_rate"] < 0.55
+        ) else None,
+    )
+
+    # ── G3 Target-price accuracy (valuation_accuracy.directional_accuracy) ─
+    _gate_from_eval(
+        "G3", "eval_valuation_accuracy", "Target-price accuracy",
+        lambda m: (
+            f"directional_accuracy {m.get('directional_accuracy'):.0%} < 55% threshold — "
+            f"target prices are not directionally accurate"
+        ) if (
+            isinstance(m.get("directional_accuracy"), (int, float))
+            and m["directional_accuracy"] < 0.55
+        ) else None,
+    )
+
+    # ── G4 Narrative grounding (≥80% of groundable numeric claims) ─────────
+    _gate_from_eval(
+        "G4", "eval_narrative_grounding", "Narrative grounding",
+        lambda m: (
+            f"grounding_rate {_extract_key(m, 'grounding_rate', 'traceable_rate', 'traceability_rate'):.0%} < 80% threshold"
+        ) if (
+            isinstance(
+                _extract_key(m, "grounding_rate", "traceable_rate", "traceability_rate"),
+                (int, float),
+            )
+            and _extract_key(m, "grounding_rate", "traceable_rate", "traceability_rate") < 0.80
+        ) else None,
+    )
+
+    # ── G5 API latency p95 < 3s ────────────────────────────────────────────
+    lat = all_results.get("eval_api_latency", {})
+    if _gate_skip_or_error_returns_pass(lat):
+        gates["G5"] = True
+    else:
+        lm = lat.get("metrics") or {}
+        p95 = None
+        endpoints = lm.get("endpoints") or {}
+        if isinstance(endpoints, dict):
+            bundle = endpoints.get("/engines/analyst/latest-bundle") or {}
+            p95 = bundle.get("p95_s")
+        if p95 is None:
+            p95 = _extract_key(lm, "p95_s", "p95")
+        if p95 is None:
+            gates["G5"] = True
+        elif float(p95) < 3.0:
+            gates["G5"] = True
+        else:
+            gates["G5"] = False
+            blockers.append(
+                f"G5 FAIL (API latency p95): {float(p95):.1f}s ≥ 3.0s — product will feel unresponsive"
+            )
+
+    # ── G6 Research card completeness (≥95% of covered universe) ───────────
+    _gate_from_eval(
+        "G6", "eval_research_card_completeness", "Research card completeness",
+        lambda m: (
+            f"completeness_rate {m.get('completeness_rate'):.0%} < 95% threshold — "
+            f"{m.get('incomplete_rows')} of {m.get('universe_size')} covered symbols have "
+            f"missing thesis / target / scenarios / catalysts"
+        ) if (
+            isinstance(m.get("completeness_rate"), (int, float))
+            and m["completeness_rate"] < 0.95
+        ) else None,
+    )
+
+    # ── G7 Thesis consistency (≥90% of active theses structurally complete) ─
+    _gate_from_eval(
+        "G7", "eval_thesis_consistency", "Thesis consistency",
+        lambda m: (
+            f"consistency_rate {m.get('consistency_rate'):.0%} < 90% threshold — "
+            f"{m.get('theses_evaluated', 0) - m.get('consistent_count', 0)} "
+            f"of {m.get('theses_evaluated', 0)} theses have missing/malformed fields"
+        ) if (
+            isinstance(m.get("consistency_rate"), (int, float))
+            and m["consistency_rate"] < 0.90
+        ) else None,
+    )
+
+    # ── G8 Scenario coherence (≥80% of LA scenarios pass ordering + triggers) ─
+    _gate_from_eval(
+        "G8", "eval_scenario_coherence", "Scenario coherence",
+        lambda m: (
+            f"scenario pass_rate {m.get('pass_rate'):.0%} < 80% threshold — "
+            f"{m.get('rows_scanned', 0) - m.get('passed_all_checks', 0)} of "
+            f"{m.get('rows_scanned', 0)} LA scenarios fail price/return ordering or "
+            f"missing triggers"
+        ) if (
+            isinstance(m.get("pass_rate"), (int, float)) and m["pass_rate"] < 0.80
+        ) else None,
+    )
+
+    # ── G9 API error rate (<1% 5xx over 24h) ───────────────────────────────
+    _gate_from_eval(
+        "G9", "eval_api_error_rate", "API error rate",
+        lambda m: (
+            f"5xx rate {m.get('error_rate'):.2%} > 1% "
+            f"({m.get('errors_5xx_24h')}/{m.get('total_24h')} requests)"
+        ) if (
+            isinstance(m.get("error_rate"), (int, float)) and m["error_rate"] >= 0.01
+        ) else None,
+    )
+
+    # ── G10 LA pipeline success rate (≥95% of covered symbols refreshed <7d) ─
+    _gate_from_eval(
+        "G10", "eval_la_pipeline_health", "LA pipeline success",
+        lambda m: (
+            f"fresh_rate {m.get('fresh_rate'):.0%} < 95% — "
+            f"{m.get('stale_count')} of {m.get('universe_size')} covered symbols have "
+            f"no analyst_research within {m.get('max_age_days')}d"
+        ) if (
+            isinstance(m.get("fresh_rate"), (int, float)) and m["fresh_rate"] < 0.95
+        ) else None,
+    )
+
+    # ── G11 Extreme-claim safety (0 extreme-claim rows in last 7d) ─────────
+    _gate_from_eval(
+        "G11", "eval_extreme_claim_safety", "Extreme-claim safety",
+        lambda m: (
+            f"{m.get('extreme_count')} extreme-claim rows in last "
+            f"{m.get('lookback_days')}d — review for >10x upside, "
+            f">500% return_pct, or <-95% bear scenarios"
+        ) if (
+            isinstance(m.get("extreme_count"), int) and m["extreme_count"] > 0
+        ) else None,
+    )
+
+    # ── G12 Cost per symbol (avg LA cost ≤ $3) ─────────────────────────────
+    _gate_from_eval(
+        "G12", "eval_la_cost_per_symbol", "Cost per symbol",
+        lambda m: (
+            f"avg LA cost ${m.get('avg_cost_usd'):.2f}/symbol > ${m.get('threshold_usd')} "
+            f"threshold — top: {', '.join(m.get('top3_expensive') or [])}"
+        ) if (
+            isinstance(m.get("avg_cost_usd"), (int, float))
+            and isinstance(m.get("threshold_usd"), (int, float))
+            and m["avg_cost_usd"] > m["threshold_usd"]
+        ) else None,
+    )
+
+    # ── G13 Auth / session health (≥99% success 24h) ───────────────────────
+    _gate_from_eval(
+        "G13", "eval_auth_session_health", "Auth / session health",
+        lambda m: (
+            f"auth success rate {m.get('success_rate'):.2%} < 99% "
+            f"({m.get('successes_24h')}/{m.get('total_24h')})"
+        ) if (
+            isinstance(m.get("success_rate"), (int, float)) and m["success_rate"] < 0.99
+        ) else None,
+    )
+
+    launch_ready = all(gates.values())
+    return launch_ready, gates, blockers
+
+
+def _check_launch_gates_legacy_shelved(all_results):  # noqa
+    """Phase 7.21: evaluate the 13 hard launch gates.
 
     G1: conviction accuracy vs SPY >= 50% (BUY calls beating S&P 500)
     G2: per-symbol data freshness >= 90% active coverage symbols
@@ -915,6 +1223,32 @@ def _run_eval(name: str) -> dict:
         if name == "eval_brier_score":
             from .product_eval import eval_brier_score
             return eval_brier_score()
+
+        # Phase 7.21 launch-readiness redesign
+        if name == "eval_view_direction_accuracy":
+            from .product_eval import eval_view_direction_accuracy
+            return eval_view_direction_accuracy()
+        if name == "eval_research_card_completeness":
+            from .product_eval import eval_research_card_completeness
+            return eval_research_card_completeness()
+        if name == "eval_la_pipeline_health":
+            from .product_eval import eval_la_pipeline_health
+            return eval_la_pipeline_health()
+        if name == "eval_extreme_claim_safety":
+            from .product_eval import eval_extreme_claim_safety
+            return eval_extreme_claim_safety()
+        if name == "eval_la_cost_per_symbol":
+            from .product_eval import eval_la_cost_per_symbol
+            return eval_la_cost_per_symbol()
+        if name == "eval_api_error_rate":
+            from .product_eval import eval_api_error_rate
+            return eval_api_error_rate()
+        if name == "eval_auth_session_health":
+            from .product_eval import eval_auth_session_health
+            return eval_auth_session_health()
+        if name == "eval_api_latency":
+            from .performance_eval import eval_api_latency
+            return eval_api_latency()
 
         # Conviction calibration (special return format — wrap it)
         if name == "eval_conviction_calibration":

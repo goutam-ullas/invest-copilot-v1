@@ -102,10 +102,10 @@ export default function FounderDashboard() {
   const [coveredUniverse, setCoveredUniverse] = useState<any>(null);
   const [universeExpanded, setUniverseExpanded] = useState(false);
   const [running, setRunning] = useState<Record<string, boolean>>({});
-  // Phase 7.20c: which launch-readiness gate's detail panel is expanded.
-  // Defaults to "G2" so the existing rich G2 freshness detail shows on
-  // first load (preserves pre-7.20c UX). Clicking the active pill collapses.
-  const [expandedGate, setExpandedGate] = useState<string | null>("G2");
+  // Phase 7.21: defaults to "G1" (held data freshness) — the gate that
+  // previously held the G2 slot. Clicking a different pill swaps; clicking
+  // the active pill collapses.
+  const [expandedGate, setExpandedGate] = useState<string | null>("G1");
 
   useEffect(() => {
     opsHealth().then(setHealth).catch(() => {});
@@ -657,53 +657,96 @@ type GateMetaEntry = {
   keyMetricFormat?: "percent" | "decimal" | "duration_s";
 };
 
+// Phase 7.21: 13 launch-readiness gates, each tied to a user-visible failure
+// mode. Retired: old G1 (conviction vs SPY — legacy BUY/SELL taxonomy),
+// old G5 (scheduler stability — observational only now), old G6 (ops data
+// freshness — redundant with G1), old G7 (strategy alpha — no product).
 const GATE_META: Record<string, GateMetaEntry> = {
   G1: {
-    display: "Conviction accuracy",
-    threshold: "≥0.50 vs SPY",
-    evalName: "eval_conviction_calibration",
-    keyMetric: "hit_rate",
-    keyMetricFormat: "decimal",
-  },
-  G2: {
-    display: "Data freshness",
-    threshold: "held critical ≥95%, overall ≥0.85",
+    display: "Held data freshness",
+    threshold: "held critical ≥95%, overall ≥0.85, insider cron alive",
     evalName: "eval_data_freshness",
   },
+  G2: {
+    display: "View-direction accuracy",
+    threshold: "≥55% hit rate vs SPY (30d)",
+    evalName: "eval_view_direction_accuracy",
+    keyMetric: "hit_rate",
+    keyMetricFormat: "percent",
+  },
   G3: {
+    display: "Target-price accuracy",
+    threshold: "≥55% directional",
+    evalName: "eval_valuation_accuracy",
+    keyMetric: "directional_accuracy",
+    keyMetricFormat: "percent",
+  },
+  G4: {
     display: "Narrative grounding",
     threshold: "≥80%",
     evalName: "eval_narrative_grounding",
     keyMetric: "grounding_rate",
     keyMetricFormat: "percent",
   },
-  G4: {
+  G5: {
     display: "API latency (p95)",
     threshold: "<3.0s",
-    evalName: null,
-  },
-  G5: {
-    display: "Scheduler stability",
-    threshold: "0 failures / 24h",
-    evalName: "eval_scheduler_stability",
+    evalName: "eval_api_latency",
   },
   G6: {
-    display: "Ops data freshness",
-    threshold: "analyst_rankings <25h",
-    evalName: null,
+    display: "Research card completeness",
+    threshold: "≥95% of covered symbols",
+    evalName: "eval_research_card_completeness",
+    keyMetric: "completeness_rate",
+    keyMetricFormat: "percent",
   },
   G7: {
-    display: "Strategy alpha",
-    threshold: "≥0",
-    evalName: "eval_strategy_outcomes",
-    keyMetric: "strategy_alpha",
+    display: "Thesis consistency",
+    threshold: "≥90% of active theses",
+    evalName: "eval_thesis_consistency",
+    keyMetric: "consistency_rate",
     keyMetricFormat: "percent",
   },
   G8: {
-    display: "Valuation accuracy",
-    threshold: "≥55% directional",
-    evalName: "eval_valuation_accuracy",
-    keyMetric: "directional_accuracy",
+    display: "Scenario coherence",
+    threshold: "≥80% of LA scenarios",
+    evalName: "eval_scenario_coherence",
+    keyMetric: "pass_rate",
+    keyMetricFormat: "percent",
+  },
+  G9: {
+    display: "API error rate",
+    threshold: "<1% 5xx over 24h",
+    evalName: "eval_api_error_rate",
+    keyMetric: "error_rate",
+    keyMetricFormat: "percent",
+  },
+  G10: {
+    display: "LA pipeline success",
+    threshold: "≥95% of covered symbols refreshed <7d",
+    evalName: "eval_la_pipeline_health",
+    keyMetric: "fresh_rate",
+    keyMetricFormat: "percent",
+  },
+  G11: {
+    display: "Extreme-claim safety",
+    threshold: "0 extreme-claim rows / 7d",
+    evalName: "eval_extreme_claim_safety",
+    keyMetric: "extreme_count",
+    keyMetricFormat: "decimal",
+  },
+  G12: {
+    display: "Cost per symbol",
+    threshold: "avg ≤ $3",
+    evalName: "eval_la_cost_per_symbol",
+    keyMetric: "avg_cost_usd",
+    keyMetricFormat: "decimal",
+  },
+  G13: {
+    display: "Auth / session health",
+    threshold: "≥99% success / 24h",
+    evalName: "eval_auth_session_health",
+    keyMetric: "success_rate",
     keyMetricFormat: "percent",
   },
 };
@@ -736,11 +779,14 @@ function GateDetailPanel({
   freshnessEval: any;
   insiderHealthEval: any;
 }) {
-  if (gate === "G2") {
+  // Phase 7.21: G1 is now the held-data-freshness gate (was G2 pre-7.21).
+  // G1 uses the rich G2FreshnessDetail component (name kept for historical
+  // reasons; component renders a held-vs-opps freshness breakdown).
+  if (gate === "G1") {
     if (!freshnessEval?.metrics) {
       return (
         <GateNoticePanel
-          gate="G2"
+          gate="G1"
           holistic={holistic}
           note="eval_data_freshness metrics not yet loaded"
         />
@@ -799,17 +845,31 @@ function keyMetricTone(
   value: number | null,
 ): "ok" | "warn" | "bad" | "neutral" {
   if (value == null) return "neutral";
-  // Per-gate thresholds. Keep in sync with _check_launch_gates in
-  // services/api/app/evals/eval_runner.py.
+  // Phase 7.21 — per-gate thresholds. Keep in sync with _check_launch_gates
+  // in services/api/app/evals/eval_runner.py.
   switch (gate) {
-    case "G1": // hit_rate ≥ 0.50
-      return value >= 0.5 ? "ok" : value >= 0.45 ? "warn" : "bad";
-    case "G3": // grounding_rate ≥ 0.80
-      return value >= 0.8 ? "ok" : value >= 0.7 ? "warn" : "bad";
-    case "G7": // strategy_alpha ≥ 0
-      return value >= 0 ? "ok" : value >= -0.02 ? "warn" : "bad";
-    case "G8": // directional_accuracy ≥ 0.55
+    case "G2": // view-direction hit_rate ≥ 0.55
       return value >= 0.55 ? "ok" : value >= 0.5 ? "warn" : "bad";
+    case "G3": // directional_accuracy ≥ 0.55
+      return value >= 0.55 ? "ok" : value >= 0.5 ? "warn" : "bad";
+    case "G4": // grounding_rate ≥ 0.80
+      return value >= 0.8 ? "ok" : value >= 0.7 ? "warn" : "bad";
+    case "G6": // completeness_rate ≥ 0.95
+      return value >= 0.95 ? "ok" : value >= 0.90 ? "warn" : "bad";
+    case "G7": // consistency_rate ≥ 0.90
+      return value >= 0.9 ? "ok" : value >= 0.8 ? "warn" : "bad";
+    case "G8": // scenario pass_rate ≥ 0.80
+      return value >= 0.8 ? "ok" : value >= 0.7 ? "warn" : "bad";
+    case "G9": // error_rate < 0.01 (LOWER is better)
+      return value < 0.01 ? "ok" : value < 0.02 ? "warn" : "bad";
+    case "G10": // fresh_rate ≥ 0.95
+      return value >= 0.95 ? "ok" : value >= 0.90 ? "warn" : "bad";
+    case "G11": // extreme_count == 0 (LOWER is better)
+      return value === 0 ? "ok" : value <= 2 ? "warn" : "bad";
+    case "G12": // avg_cost_usd ≤ $3 (LOWER is better)
+      return value <= 3 ? "ok" : value <= 5 ? "warn" : "bad";
+    case "G13": // success_rate ≥ 0.99
+      return value >= 0.99 ? "ok" : value >= 0.97 ? "warn" : "bad";
     default:
       return "neutral";
   }
