@@ -439,12 +439,25 @@ export default function FounderDashboard() {
             </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
               {Object.entries(holistic.gates ?? {}).map(([gate, info]: [string, any]) => {
-                const passed = typeof info === "object" ? info?.passed : info;
+                // Phase 7.21e: gates can be tri-state objects
+                // `{passed, status, reason}` where status ∈ pass|fail|skipped.
+                // Also handle legacy bool shape for backward compat.
+                const isObj = typeof info === "object" && info !== null;
+                const passed = isObj ? info?.passed : info;
+                const status: "pass" | "fail" | "skipped" = isObj
+                  ? (info?.status ?? (passed ? "pass" : "fail"))
+                  : (passed ? "pass" : "fail");
+                const reason: string = isObj ? (info?.reason ?? "") : "";
                 const active = expandedGate === gate;
                 const meta = GATE_META[gate];
                 const title = meta
-                  ? `${gate} — ${meta.display} (${meta.threshold}). Click for details.`
+                  ? `${gate} — ${meta.display} (${meta.threshold})${reason ? ` · ${reason}` : ""}. Click for details.`
                   : "Click for details";
+                // Color mapping: pass=green, fail=red, skipped=amber
+                const toneColor =
+                  status === "pass" ? "var(--tone-good)"
+                  : status === "fail" ? "var(--tone-bad)"
+                  : "var(--tone-warn)";
                 return (
                   <button
                     key={gate}
@@ -464,7 +477,7 @@ export default function FounderDashboard() {
                         ? "1px solid var(--accent)"
                         : "1px solid var(--border-soft)",
                       fontSize: "0.74rem",
-                      color: passed ? "var(--tone-good)" : "var(--tone-bad)",
+                      color: toneColor,
                       cursor: "pointer",
                       background: active
                         ? "color-mix(in srgb, var(--accent) 8%, transparent)"
@@ -478,10 +491,15 @@ export default function FounderDashboard() {
                         width: 6,
                         height: 6,
                         borderRadius: "50%",
-                        background: passed ? "var(--tone-good)" : "var(--tone-bad)",
+                        background: toneColor,
                       }}
                     />
                     {gate}
+                    {status === "skipped" && (
+                      <span style={{ fontSize: "0.62rem", fontStyle: "italic", color: "var(--muted)" }}>
+                        skipped
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -897,6 +915,12 @@ function GenericGateDetail({
 }) {
   const passed = evalRow?.passed ?? false;
   const skipped = evalRow?.skipped === true;
+  // Phase 7.21e: read the gate's tri-state status for the badge
+  const gateInfo = (holistic?.gates ?? {})[gate];
+  const gateStatus: "pass" | "fail" | "skipped" =
+    typeof gateInfo === "object" && gateInfo !== null
+      ? (gateInfo.status ?? (gateInfo.passed ? "pass" : "fail"))
+      : (gateInfo ? "pass" : "fail");
   const m = (evalRow?.metrics ?? {}) as Record<string, any>;
   const failures: string[] = Array.isArray(evalRow?.failures) ? evalRow.failures : [];
   const gateBlocker = findBlockerForGate(holistic, gate);
@@ -948,15 +972,14 @@ function GenericGateDetail({
         <span
           style={{
             fontSize: "0.72rem",
-            color: skipped
-              ? "var(--muted)"
-              : passed
-              ? "var(--tone-good)"
+            color:
+              gateStatus === "skipped" ? "var(--tone-warn)"
+              : gateStatus === "pass" ? "var(--tone-good)"
               : "var(--tone-bad)",
             fontWeight: 600,
           }}
         >
-          {skipped ? "SKIPPED" : passed ? "PASS" : "FAIL"}
+          {gateStatus === "skipped" ? "SKIPPED" : gateStatus === "pass" ? "PASS" : "FAIL"}
         </span>
         <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
           threshold {meta.threshold}
@@ -1051,8 +1074,11 @@ function GateNoticePanel({
   note: string;
 }) {
   const meta = GATE_META[gate];
-  const gateStatus = (holistic?.gates ?? {})[gate];
-  const passed = typeof gateStatus === "object" ? gateStatus?.passed : gateStatus;
+  const gateInfo = (holistic?.gates ?? {})[gate];
+  const status: "pass" | "fail" | "skipped" =
+    typeof gateInfo === "object" && gateInfo !== null
+      ? (gateInfo.status ?? (gateInfo.passed ? "pass" : "fail"))
+      : (gateInfo ? "pass" : "fail");
   const blocker = findBlockerForGate(holistic, gate);
 
   return (
@@ -1073,11 +1099,14 @@ function GateNoticePanel({
         <span
           style={{
             fontSize: "0.72rem",
-            color: passed ? "var(--tone-good)" : "var(--tone-bad)",
+            color:
+              status === "skipped" ? "var(--tone-warn)"
+              : status === "pass" ? "var(--tone-good)"
+              : "var(--tone-bad)",
             fontWeight: 600,
           }}
         >
-          {passed ? "PASS" : "FAIL"}
+          {status === "skipped" ? "SKIPPED" : status === "pass" ? "PASS" : "FAIL"}
         </span>
         {meta && (
           <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>

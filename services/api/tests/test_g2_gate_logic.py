@@ -82,7 +82,7 @@ def test_g2_passes_when_held_critical_and_overall_above_thresholds():
     raw["eval_data_freshness"] = _new_shape_freshness(held_c=0.96, held_o=0.87)
     raw["eval_insider_pipeline_health"] = _insider(passed=True)
     _, gates, blockers = _check_launch_gates(raw)
-    assert gates["G1"] is True
+    assert gates["G1"]["passed"] is True
     assert not any("G1" in b for b in blockers)
 
 
@@ -92,7 +92,7 @@ def test_g2_fails_when_held_critical_below_95():
     raw["eval_data_freshness"] = _new_shape_freshness(held_c=0.94, held_o=0.87)
     raw["eval_insider_pipeline_health"] = _insider(passed=True)
     _, gates, blockers = _check_launch_gates(raw)
-    assert gates["G1"] is False
+    assert gates["G1"]["passed"] is False
     g1_blocker = next((b for b in blockers if "G1" in b), None)
     assert g1_blocker is not None
     assert "94%" in g1_blocker
@@ -105,7 +105,7 @@ def test_g2_fails_when_held_overall_below_0_85():
     raw["eval_data_freshness"] = _new_shape_freshness(held_c=0.96, held_o=0.80)
     raw["eval_insider_pipeline_health"] = _insider(passed=True)
     _, gates, blockers = _check_launch_gates(raw)
-    assert gates["G1"] is False
+    assert gates["G1"]["passed"] is False
     g1_blocker = next((b for b in blockers if "G1" in b), None)
     # Phase 7.21 blocker text: "Held overall score 0.80 (need ≥0.85)"
     assert "Held overall score 0.80" in g1_blocker
@@ -118,7 +118,7 @@ def test_g2_fails_when_insider_pipeline_dead():
     raw["eval_data_freshness"] = _new_shape_freshness(held_c=1.0, held_o=1.0)
     raw["eval_insider_pipeline_health"] = _insider(passed=False)
     _, gates, blockers = _check_launch_gates(raw)
-    assert gates["G1"] is False
+    assert gates["G1"]["passed"] is False
     g1_blocker = next((b for b in blockers if "G1" in b), None)
     assert "insider_signals pipeline dead" in g1_blocker
 
@@ -133,7 +133,7 @@ def test_g2_passes_when_early_stage_floor_skipped():
     raw["eval_insider_pipeline_health"] = _insider(passed=False)  # would block
     _, gates, blockers = _check_launch_gates(raw)
     # Floor skip path: gate passes regardless of held metrics OR insider
-    assert gates["G1"] is True
+    assert gates["G1"]["passed"] is True
 
 
 def test_g2_passes_when_no_active_coverage():
@@ -147,7 +147,7 @@ def test_g2_passes_when_no_active_coverage():
     }
     raw["eval_insider_pipeline_health"] = _insider(passed=True)
     _, gates, _ = _check_launch_gates(raw)
-    assert gates["G1"] is True
+    assert gates["G1"]["passed"] is True
 
 
 def test_g2_legacy_shape_backward_compat():
@@ -162,12 +162,12 @@ def test_g2_legacy_shape_backward_compat():
     }
     raw["eval_insider_pipeline_health"] = _insider(passed=True)
     _, gates, _ = _check_launch_gates(raw)
-    assert gates["G1"] is True
+    assert gates["G1"]["passed"] is True
 
     # Same shape but failing legacy threshold
     raw["eval_data_freshness"]["metrics"]["overall_freshness_rate"] = 0.72
     _, gates, blockers = _check_launch_gates(raw)
-    assert gates["G1"] is False
+    assert gates["G1"]["passed"] is False
     assert any("G1" in b for b in blockers)
 
 
@@ -181,7 +181,7 @@ def test_g1_blocker_cites_specific_failing_held_symbols():
     )
     raw["eval_insider_pipeline_health"] = _insider(passed=True)
     _, gates, blockers = _check_launch_gates(raw)
-    assert gates["G1"] is False
+    assert gates["G1"]["passed"] is False
     g2 = next(b for b in blockers if "G1" in b)
     assert "AAPL" in g2 and "NVDA" in g2 and "TSLA" in g2
     assert "actively failing refresh" in g2

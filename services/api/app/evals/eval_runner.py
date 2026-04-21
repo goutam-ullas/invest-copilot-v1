@@ -584,9 +584,38 @@ def _gate_skip_or_error_returns_pass(result: dict) -> bool:
     return bool(result.get("skipped") or not result.get("ok", True))
 
 
+def _gate_pass(reason: str = "") -> dict:
+    """Phase 7.21e: tri-state gate builder. Status separates 'pass' from
+    'skipped' so the dashboard can render amber for skipped gates instead
+    of misleading green. `passed=True` for both because skipped doesn't
+    block launch-readiness — just communicates 'insufficient data to
+    evaluate'."""
+    return {"passed": True, "status": "pass", "reason": reason}
+
+
+def _gate_skip(reason: str) -> dict:
+    return {"passed": True, "status": "skipped", "reason": reason}
+
+
+def _gate_fail(reason: str) -> dict:
+    return {"passed": False, "status": "fail", "reason": reason}
+
+
+def _gate_skip_reason(result: dict) -> str:
+    """Extract a human-readable reason from a skipped/errored eval result."""
+    if result.get("skipped"):
+        m = result.get("metrics") or {}
+        return str(m.get("reason") or "skipped")
+    if not result.get("ok", True):
+        m = result.get("metrics") or {}
+        err = m.get("error") or "eval_errored"
+        return str(err)[:80]
+    return "unknown"
+
+
 def _check_launch_gates(
     all_results: dict[str, dict],
-) -> tuple[bool, dict[str, bool], list[str]]:
+) -> tuple[bool, dict[str, dict], list[str]]:
     """Phase 7.21: evaluate the 13 hard launch gates.
 
     Each gate routes to exactly one eval result in `all_results`. Skipped
@@ -609,24 +638,29 @@ def _check_launch_gates(
     G12  Cost per symbol              (eval_la_cost_per_symbol)
     G13  Auth / session health        (eval_auth_session_health)
     """
-    gates: dict[str, bool] = {}
+    gates: dict[str, dict] = {}
     blockers: list[str] = []
 
     def _gate_from_eval(
         gate_id: str, eval_name: str, blocker_title: str,
         check_fn,  # (metrics) -> Optional[blocker_str]
     ) -> None:
-        """Boilerplate: look up eval, apply benefit-of-doubt, call check_fn."""
+        """Phase 7.21e: emit tri-state gate object.
+        - pass    → green
+        - fail    → red (with blocker text)
+        - skipped → amber (benefit of doubt; doesn't block launch_ready
+                    but shown distinctly on the dashboard)
+        """
         result = all_results.get(eval_name, {})
         if _gate_skip_or_error_returns_pass(result):
-            gates[gate_id] = True
+            gates[gate_id] = _gate_skip(_gate_skip_reason(result))
             return
         m = result.get("metrics") or {}
         msg = check_fn(m)
         if msg is None:
-            gates[gate_id] = True
+            gates[gate_id] = _gate_pass()
         else:
-            gates[gate_id] = False
+            gates[gate_id] = _gate_fail(msg)
             blockers.append(f"{gate_id} FAIL ({blocker_title}): {msg}")
 
     # ── G1 Held data freshness (Phase 7.18) ────────────────────────────────
@@ -637,20 +671,19 @@ def _check_launch_gates(
     insider_alive = bool(insider.get("passed", True))
 
     if _gate_skip_or_error_returns_pass(fresh):
-        gates["G1"] = True
+        gates["G1"] = _gate_skip(_gate_skip_reason(fresh))
     elif fm.get("reason") == "no_active_coverage":
-        gates["G1"] = True
+        gates["G1"] = _gate_skip("no_active_coverage")
     elif fm.get("early_stage_floor_skipped"):
-        gates["G1"] = True
+        gates["G1"] = _gate_skip("early_stage_floor_skipped")
     else:
         held_c = fm.get("held_critical_fresh_pct")
         held_o = fm.get("held_overall_score")
         legacy_rate = _extract_key(fm, "overall_freshness_rate", "pass_rate")
         if held_c is not None and held_o is not None:
             if held_c >= 0.95 and held_o >= 0.85 and insider_alive:
-                gates["G1"] = True
+                gates["G1"] = _gate_pass()
             else:
-                gates["G1"] = False
                 lines = ["G1 FAIL (Held data freshness):"]
                 if held_c < 0.95:
                     lines.append(f"  · Held critical-signal freshness {held_c:.0%} (need ≥95%)")
@@ -670,18 +703,21 @@ def _check_launch_gates(
                     )
                 if not insider_alive:
                     lines.append("  · insider_signals pipeline dead (no run within 14d)")
-                blockers.append("\n".join(lines))
+                reason = "\n".join(lines)
+                gates["G1"] = _gate_fail(reason)
+                blockers.append(reason)
         elif legacy_rate is not None:
             if float(legacy_rate) >= 0.90 and insider_alive:
-                gates["G1"] = True
+                gates["G1"] = _gate_pass()
             else:
-                gates["G1"] = False
-                blockers.append(
+                reason = (
                     f"G1 FAIL (Held data freshness): rate {float(legacy_rate):.0%} < 90% "
                     f"or insider pipeline dead"
                 )
+                gates["G1"] = _gate_fail(reason)
+                blockers.append(reason)
         else:
-            gates["G1"] = True  # no metrics at all — benefit of doubt
+            gates["G1"] = _gate_skip("no_metrics")
 
     # ── G2 View-direction accuracy (POS/NEG calls vs SPY, 30d) ─────────────
     _gate_from_eval(
@@ -724,7 +760,7 @@ def _check_launch_gates(
     # ── G5 API latency p95 < 3s ────────────────────────────────────────────
     lat = all_results.get("eval_api_latency", {})
     if _gate_skip_or_error_returns_pass(lat):
-        gates["G5"] = True
+        gates["G5"] = _gate_skip(_gate_skip_reason(lat))
     else:
         lm = lat.get("metrics") or {}
         p95 = None
@@ -735,14 +771,15 @@ def _check_launch_gates(
         if p95 is None:
             p95 = _extract_key(lm, "p95_s", "p95")
         if p95 is None:
-            gates["G5"] = True
+            gates["G5"] = _gate_skip("no_p95_metric")
         elif float(p95) < 3.0:
-            gates["G5"] = True
+            gates["G5"] = _gate_pass()
         else:
-            gates["G5"] = False
-            blockers.append(
+            reason = (
                 f"G5 FAIL (API latency p95): {float(p95):.1f}s ≥ 3.0s — product will feel unresponsive"
             )
+            gates["G5"] = _gate_fail(reason)
+            blockers.append(reason)
 
     # ── G6 Research card completeness (≥95% of covered universe) ───────────
     _gate_from_eval(
@@ -799,8 +836,9 @@ def _check_launch_gates(
     # ── G10a LA coverage — held ≥95% ───────────────────────────────────────
     pipe = all_results.get("eval_la_pipeline_health", {})
     if _gate_skip_or_error_returns_pass(pipe):
-        gates["G10a"] = True
-        gates["G10b"] = True
+        reason = _gate_skip_reason(pipe)
+        gates["G10a"] = _gate_skip(reason)
+        gates["G10b"] = _gate_skip(reason)
     else:
         pm = pipe.get("metrics") or {}
         held_rate = pm.get("held_fresh_rate")
@@ -808,29 +846,35 @@ def _check_launch_gates(
         n_held = pm.get("n_held", 0)
         n_opps = pm.get("n_opportunities", 0)
         # G10a
-        if n_held == 0 or held_rate is None:
-            gates["G10a"] = True
+        if n_held == 0:
+            gates["G10a"] = _gate_skip("no_held_symbols")
+        elif held_rate is None:
+            gates["G10a"] = _gate_skip("no_held_fresh_rate_metric")
         elif held_rate >= 0.95:
-            gates["G10a"] = True
+            gates["G10a"] = _gate_pass()
         else:
-            gates["G10a"] = False
-            blockers.append(
+            reason = (
                 f"G10a FAIL (LA coverage — held): {held_rate:.0%} < 95% "
                 f"({pm.get('fresh_held')}/{n_held} held symbols have "
                 f"analyst_research within {pm.get('max_age_days', 7)}d)"
             )
+            gates["G10a"] = _gate_fail(reason)
+            blockers.append(reason)
         # G10b
-        if n_opps == 0 or opp_rate is None:
-            gates["G10b"] = True
+        if n_opps == 0:
+            gates["G10b"] = _gate_skip("no_opp_symbols")
+        elif opp_rate is None:
+            gates["G10b"] = _gate_skip("no_opp_fresh_rate_metric")
         elif opp_rate >= 0.70:
-            gates["G10b"] = True
+            gates["G10b"] = _gate_pass()
         else:
-            gates["G10b"] = False
-            blockers.append(
+            reason = (
                 f"G10b FAIL (LA coverage — opportunities): {opp_rate:.0%} < 70% "
                 f"({pm.get('fresh_opportunities')}/{n_opps} opp symbols have "
                 f"analyst_research within {pm.get('max_age_days', 7)}d)"
             )
+            gates["G10b"] = _gate_fail(reason)
+            blockers.append(reason)
 
     # ── G11 Extreme-claim safety (0 extreme-claim rows in last 7d) ─────────
     _gate_from_eval(
@@ -868,7 +912,9 @@ def _check_launch_gates(
         ) else None,
     )
 
-    launch_ready = all(gates.values())
+    # Phase 7.21e: gates are now tri-state objects. Skipped counts as
+    # passed=True (doesn't block launch) but dashboard renders amber.
+    launch_ready = all(g.get("passed", False) for g in gates.values())
     return launch_ready, gates, blockers
 
 
