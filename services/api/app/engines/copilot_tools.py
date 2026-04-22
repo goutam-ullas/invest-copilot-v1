@@ -1738,3 +1738,97 @@ _register(
     },
     handler=_get_opportunities_tool,
 )
+
+
+# ---------------------------------------------------------------------------
+# Tool: filing_evidence
+# Phase 7.24/Bug 8 follow-up — SEC citations in chat
+# ---------------------------------------------------------------------------
+
+def _filing_evidence(params: dict, user_id: str | None = None) -> dict:
+    """Return SEC filing-backed evidence for a single symbol — the same
+    structured items the Research-card BullBearEvidence component renders.
+    Lets the advisor chat cite real 10-K / 10-Q excerpts with accession
+    numbers + EDGAR URLs instead of hand-waving.
+
+    Reads the two nightly-extracted tables populated by the weekly
+    risk_factors_refresh / opportunities_refresh jobs:
+      - filing_risk_factors  → items framed as bear-side evidence (Item 1A)
+      - filing_opportunities → items framed as bull-side evidence (Item 7 MD&A)
+
+    Each item: {title, body, category, source_line (e.g. '10-K Item 1A —
+    Accession 0000320193-26-...'), source_url (live EDGAR link)}.
+    Empty payload is legitimate — many symbols aren't yet covered by the
+    weekly extraction. The advisor LLM must NOT fabricate citations when
+    the evidence block is empty; it should explicitly say so.
+    """
+    sym = (params or {}).get("symbol")
+    if not sym or not isinstance(sym, str):
+        return {"type": "filing_evidence", "ok": False, "error": "symbol required"}
+    sym = sym.strip().upper()
+
+    bull_items: list[dict] = []
+    bear_items: list[dict] = []
+
+    try:
+        from .risk_factors_engine import get_latest_risks
+        from .opportunities_engine import get_latest_opportunities
+        from .analyst_tools import _items_from_risks, _items_from_opportunities
+
+        risks = get_latest_risks(sym)
+        if risks:
+            bear_items = _items_from_risks(risks, sym) or []
+        opps = get_latest_opportunities(sym)
+        if opps:
+            bull_items = _items_from_opportunities(opps, sym) or []
+    except Exception as e:
+        log.warning("filing_evidence(%s) lookup failed: %s", sym, e)
+        return {
+            "type": "filing_evidence",
+            "ok": False,
+            "symbol": sym,
+            "error": "Lookup failed",
+            "bull_items": [],
+            "bear_items": [],
+        }
+
+    note = (
+        "Cite items by their source_line and include the source_url as a "
+        "Markdown link. If both bull_items and bear_items are empty, tell "
+        "the user no SEC extractions are on file for this symbol yet — "
+        "DO NOT fabricate accession numbers or page references."
+    )
+    return {
+        "type": "filing_evidence",
+        "ok": True,
+        "symbol": sym,
+        "bull_items": bull_items,
+        "bear_items": bear_items,
+        "citation_guidance": note,
+    }
+
+
+_register(
+    name="filing_evidence",
+    description=(
+        "Return SEC-filing-backed evidence (bull + bear items from Item 7 MD&A "
+        "and Item 1A Risk Factors) for a single stock symbol. Each item carries "
+        "a real EDGAR accession number and a direct SEC.gov URL. Use whenever "
+        "a user asks 'what does the 10-K say about X', 'why is X a risk', "
+        "'cite your sources for Y', or whenever you're about to assert a "
+        "fact about a specific stock and want to back it up. NEVER fabricate "
+        "citations — if this tool returns empty lists, tell the user so "
+        "explicitly."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {
+                "type": "string",
+                "description": "Stock ticker (e.g. 'NVDA', 'AAPL').",
+            },
+        },
+        "required": ["symbol"],
+    },
+    handler=_filing_evidence,
+)

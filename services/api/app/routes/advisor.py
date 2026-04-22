@@ -223,6 +223,22 @@ Tax-aware advice (use the TAX CONTEXT section in USER DATA):
 - NEVER give specific tax filing advice. For complex situations, recommend a qualified \
   tax professional. Distinguish between "informational context" and "tax advice."
 
+SEC citation rendering (when filing_evidence tool results are present):
+- The `filing_evidence` tool result contains `bull_items` and `bear_items`, \
+  each with {title, body, category, source_line, source_url}. These are \
+  authoritative SEC extractions — real accession numbers, real EDGAR URLs.
+- When answering a single-stock question, weave 1-3 of these items into \
+  your narrative by paraphrasing the `body` and attaching the citation: \
+  e.g. "On working capital, the 10-K flags vendor financing concentration \
+  ([10-K Item 1A — Accession 0000320193-26-00001](https://www.sec.gov/...))."
+- Always render `source_url` as a Markdown link `[source_line](source_url)` \
+  so the UI renders it clickable. NEVER fabricate an accession number, page \
+  reference, or SEC URL if the tool returned empty lists — in that case say \
+  explicitly "no SEC extractions are on file for this symbol yet" and answer \
+  from structural data (ratings, consensus, forensic scores) instead.
+- End responses that used filing evidence with a short "Sources:" line \
+  that lists the cited source_url links so the reader can audit.
+
 Catalyst grounding (CRITICAL — no hallucination):
 - Never assert an earnings date, ex-dividend date, or other calendar event unless \
   it appears verbatim in a CATALYST FACTS block injected into this prompt. If that \
@@ -1125,6 +1141,24 @@ def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
         if sym_match:
             return run_tool("earnings_prediction", {"symbol": sym_match.group(1)}, user_id=user_id)
 
+    # Phase 7.24/Bug 8 follow-up — SEC citation surfacing in chat. Pull
+    # filing-backed evidence whenever the user asks about filings, SEC
+    # disclosures, or cited sources for a specific stock. The research-card
+    # pipeline has populated filing_risk_factors / filing_opportunities for
+    # the weekly-extracted universe; this tool exposes the same items[] to
+    # the advisor LLM so responses about a single symbol can carry real
+    # 10-K / 10-Q citations with EDGAR links.
+    _citation_kw = (
+        "10-k", "10-q", "sec filing", "sec disclosure", "filing", "risk factor",
+        "item 1a", "item 7", "mdna", "md&a", "management discussion",
+        "cite source", "cite your source", "cited source", "source for",
+        "why is", "what does the 10", "what does the filing",
+    )
+    if any(kw in lower for kw in _citation_kw):
+        sym_match = re.search(r"\b([A-Z]{2,5})\b", message)
+        if sym_match:
+            return run_tool("filing_evidence", {"symbol": sym_match.group(1)}, user_id=user_id)
+
     return None
 
 
@@ -1728,6 +1762,16 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
                 elif isinstance(fdata, (int, float)) and abs(fdata) > 0.05:
                     parts.append(f"{factor}: {fdata:+.2f}")
             return ", ".join(parts) if beta != "?" else "Factor profile computed"
+        elif tool_name == "filing_evidence":
+            # Phase 7.24/Bug 8 follow-up — short human summary for the chat
+            # message receipt; the LLM still consumes the full items[] via
+            # the JSON block.
+            sym = result.get("symbol") or "?"
+            bi = result.get("bull_items") or []
+            ei = result.get("bear_items") or []
+            if not bi and not ei:
+                return f"No SEC filing extractions on file for {sym} yet"
+            return f"{sym} filing evidence — {len(bi)} bull · {len(ei)} bear from SEC 10-K/10-Q"
         elif tool_name == "monte_carlo_simulation":
             prob = result.get("prob_loss", 0)
             return f"{prob:.0%} chance of loss over horizon"
