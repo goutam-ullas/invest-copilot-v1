@@ -241,8 +241,31 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
     from .factor_exposure import run_factor_exposure, fetch_factor_exposure
     from .portfolio_performance import compute_portfolio_performance
     from ..core.config import settings
+    from ..db import get_engine
+    from sqlalchemy import text as _text
 
-    acct_id = settings.DEFAULT_ACCOUNT_ID
+    # Phase 7.24/Bug 4 hotfix — resolve the user's actual account_id. Demo
+    # users live under `DEMO-<uid8>`; CSV-uploaded users often have their
+    # own label. Hardcoding settings.DEFAULT_ACCOUNT_ID ("primary") meant
+    # `fetch_factor_exposure` and `run_factor_exposure` were reading
+    # whatever rows happened to be stored under "primary" — in the worst
+    # case, another user's data. For demo we'd silently serve stale
+    # cross-user results. Reproduces the "0.30× beta" contradiction users
+    # keep reporting: the 0.30 is not from their portfolio at all.
+    def _resolve_acct() -> str:
+        try:
+            eng = get_engine()
+            with eng.connect() as conn:
+                row = conn.execute(_text(
+                    "SELECT DISTINCT account_id FROM portfolio_positions "
+                    "WHERE user_id = :uid LIMIT 1"
+                ), {"uid": uid}).fetchone()
+                if row and row[0]:
+                    return str(row[0])
+        except Exception:
+            pass
+        return settings.DEFAULT_ACCOUNT_ID
+    acct_id = _resolve_acct()
 
     def _nav_beta() -> float | None:
         """Phase 7.24/Bug 4 hotfix — pass `account_id=None` (= "all accounts
