@@ -380,3 +380,226 @@ def test_generate_final_narrative_pinned_pypl_regression(
     assert "79-158" not in combined
     # And the reconciled target_base must be cited.
     assert "$49" in combined or "49.27" in combined or "49.33" in combined
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.26/D1+D3 — source pool + inline-citation validator tests
+# ---------------------------------------------------------------------------
+
+
+from app.engines.narrative_composer import (  # noqa: E402
+    _build_source_pool,
+    _extract_citation_ids,
+    _normalize_narrative,
+    _format_source_pool_block,
+)
+
+
+@pytest.fixture
+def verdict_with_evidence():
+    """Verdict shaped like a Phase 7.5+ LA output with every source
+    category populated. Used to prove _build_source_pool picks up each
+    kind exactly once (up to its cap)."""
+    return {
+        "target_low": 100.0,
+        "target_base": 120.0,
+        "target_high": 150.0,
+        "expected_price": 125.0,
+        "bull_champion": {
+            "items": [
+                {
+                    "title": "Data-center moat widening",
+                    "category": "technology_opportunity",
+                    "source_line": "10-K Item 7 · Accession 0001045810-25-000001",
+                    "source_url": "https://sec.gov/nvda-10k",
+                },
+            ],
+        },
+        "adversarial_challenge": {
+            "items": [
+                {
+                    "title": "Customer concentration in top 3 hyperscalers",
+                    "category": "competitive_risk",
+                    "source_line": "10-K Item 1A · Accession 0001045810-25-000001",
+                    "source_url": "https://sec.gov/nvda-10k",
+                },
+            ],
+        },
+        "transcript_meta": {
+            "call_date": "2025-11-07T14:30:00Z",
+            "quarter_label": "Q3 FY2026",
+        },
+        "sell_side_meta": {
+            "analyst_count": 38,
+            "fetched_at": "2026-04-15",
+            "provider": "FMP",
+        },
+        "segment_model": {"fy": 2025, "fp": "FY"},
+        "per_scenario_assumptions": {
+            "base": {"catalyst": "Stable hyperscaler spend", "growth_cagr": 0.15},
+            "bull": {"catalyst": "AI-compute accelerates", "growth_cagr": 0.22},
+        },
+    }
+
+
+def test_build_source_pool_picks_up_every_kind(verdict_with_evidence):
+    pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
+    kinds = {s["kind"] for s in pool}
+    # At minimum: one filing each, earnings call, consensus, segment,
+    # plus 1-2 scenario catalysts.
+    assert "filing_bull" in kinds
+    assert "filing_bear" in kinds
+    assert "earnings_call" in kinds
+    assert "sell_side_consensus" in kinds
+    assert "segment_filing" in kinds
+    assert any(k.startswith("scenario_") for k in kinds)
+    # Ids are dense 1-N with no gaps.
+    ids = [s["id"] for s in pool]
+    assert ids == list(range(1, len(ids) + 1))
+
+
+def test_build_source_pool_capped():
+    """When each category has more than 3 items, the pool is still
+    capped at _MAX_POOL_SIZE (10). Keeps the bibliography readable."""
+    verdict = {
+        "bull_champion": {
+            "items": [
+                {"title": f"Bull item {i}", "category": "x", "source_line": "line", "source_url": None}
+                for i in range(10)
+            ],
+        },
+        "adversarial_challenge": {
+            "items": [
+                {"title": f"Bear item {i}", "category": "y", "source_line": "line", "source_url": None}
+                for i in range(10)
+            ],
+        },
+        "transcript_meta": {"call_date": "2025-11-07", "quarter_label": "Q3 2025"},
+    }
+    pool = _build_source_pool(verdict, symbol="XYZ")
+    assert len(pool) <= 10
+
+
+def test_extract_citation_ids_single():
+    assert _extract_citation_ids("See [^1].") == [1]
+    assert _extract_citation_ids("Two sources [^1,^2].") == [1, 2]
+    assert _extract_citation_ids("Spacing tolerated [^1, ^3, ^5].") == [1, 3, 5]
+    assert _extract_citation_ids("No markers here.") == []
+
+
+def test_validator_rejects_fabricated_citation_ids(verdict_with_evidence):
+    """LLM emits [^99] when the pool only has ids up to 7 → validator
+    raises, composer falls back to canonical."""
+    pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
+    # Build a narrative that cites a fabricated id.
+    narrative = {
+        "thesis": (
+            "Our POSITIVE view anchors on $125 expected price vs $120 base "
+            "(+4%)[^99]. The data-center moat[^1] is widening while "
+            "hyperscaler concentration risk[^2] remains elevated. Street "
+            "consensus[^4] at $130 slightly above our expected."
+        ),
+        "explanation_short": "Short",
+        "why_now": "Upcoming catalysts",
+        "primary_risk": "Customer concentration",
+        "variant_perception": (
+            "Street undershoots AI-compute runway by 300 bps[^3] and "
+            "overweights cyclicality[^1]."
+        ),
+        "citations": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 99}],
+    }
+    with pytest.raises(NarrativeValidationError) as exc:
+        _validate_narrative(
+            narrative,
+            verdict_with_evidence,
+            symbol="NVDA",
+            current_price=120.0,
+            source_pool=pool,
+        )
+    assert "99" in str(exc.value)
+
+
+def test_validator_passes_well_formed_citations(verdict_with_evidence):
+    pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
+    # Use ids that exist in the pool.
+    valid_ids = [s["id"] for s in pool][:3]
+    a, b, c = valid_ids[0], valid_ids[1], valid_ids[2]
+    narrative = {
+        "thesis": (
+            f"Our POSITIVE view anchors on $125 expected vs $120 base (+4%)[^{a}]. "
+            f"The data-center moat[^{b}] widens while customer concentration "
+            f"tightens[^{c}]."
+        ),
+        "explanation_short": "Short",
+        "why_now": "Upcoming catalysts",
+        "primary_risk": "Customer concentration",
+        "variant_perception": (
+            f"Street undershoots the secular AI-compute runway[^{a}] by 300+ bps "
+            f"and overweights near-term cyclicality[^{c}], mis-pricing the "
+            f"hyperscaler capex cycle against the probability-weighted base."
+        ),
+        "citations": [{"id": a}, {"id": b}, {"id": c}],
+    }
+    # Should NOT raise.
+    _validate_narrative(
+        narrative,
+        verdict_with_evidence,
+        symbol="NVDA",
+        current_price=120.0,
+        source_pool=pool,
+    )
+
+
+def test_normalize_enriches_citations_with_pool_metadata(verdict_with_evidence):
+    pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
+    raw = {
+        "thesis": "A[^1] B[^2]",
+        "explanation_short": "x",
+        "why_now": "y",
+        "primary_risk": "z",
+        "variant_perception": "c" * 110,
+        # LLM returns just the ids; normalizer enriches from the pool.
+        "citations": [{"id": 1}, {"id": 2}],
+    }
+    out = _normalize_narrative(raw, source_pool=pool)
+    assert len(out["citations"]) == 2
+    # Each entry now carries label + source_line + source_url from the pool.
+    for entry in out["citations"]:
+        assert "label" in entry
+        assert "source_line" in entry
+        assert "kind" in entry
+
+
+def test_normalize_backfills_missing_declarations(verdict_with_evidence):
+    """LLM uses [^3] inline but forgets to include it in citations[].
+    Normalizer should backfill from the inline markers."""
+    pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
+    raw = {
+        "thesis": "Earnings moved up this quarter[^3].",
+        "explanation_short": "x",
+        "why_now": "y",
+        "primary_risk": "z",
+        "variant_perception": "c" * 110,
+        "citations": [],  # LLM forgot to declare
+    }
+    out = _normalize_narrative(raw, source_pool=pool)
+    assert any(c["id"] == 3 for c in out["citations"])
+
+
+def test_format_source_pool_block_is_readable(verdict_with_evidence):
+    pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
+    block = _format_source_pool_block(pool)
+    # Every id in the pool appears as [^N] in the block.
+    for s in pool:
+        assert f"[^{s['id']}]" in block
+    # Source URLs when present.
+    assert "sec.gov" in block
+
+
+def test_build_source_pool_empty_verdict():
+    """Legacy row with no structured evidence — pool is empty and the
+    prompt degrades to 'cite sparingly'."""
+    pool = _build_source_pool({}, symbol="LEGACY")
+    assert pool == []
+    block = _format_source_pool_block(pool)
+    assert "no structured sources" in block.lower()

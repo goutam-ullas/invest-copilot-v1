@@ -93,7 +93,7 @@ export function SymbolPage({
 
       {/* ───────────────── Tab content ───────────────── */}
       <div style={{ paddingTop: 12 }}>
-        {tab === "thesis" && <ThesisTab data={data} held={held} />}
+        {tab === "thesis" && <ThesisTab data={data} held={held} symbol={symbol} />}
         {tab === "valuation" && <ValuationTab data={data} />}
         {tab === "risks" && (
           <RisksTab

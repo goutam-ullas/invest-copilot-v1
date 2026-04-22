@@ -76,6 +76,20 @@ DOLLAR_DRIFT_TOLERANCE = 0.10
 # Matching case-sensitively eliminates false positives on common verbs.
 _FORBIDDEN_KEYWORDS = ("BUY", "SELL", "HOLD")
 
+# Phase 7.26/D3 — inline-citation marker regex. Matches:
+#   [^1]        → single cite
+#   [^1,^2]     → two adjacent cites in one marker
+#   [^1, ^3,^4] → three (spaces tolerated)
+# Captures the full body between the brackets; we then split on commas to
+# enumerate individual ids. Ids must be positive integers; a fabricated
+# "[^99]" with no pool entry triggers validator rejection.
+_CITE_MARKER_RE = re.compile(r"\[\^(\d+(?:\s*,\s*\^?\d+)*)\]")
+
+# Hard cap on source pool size. Enough for a 6-sentence thesis with 2-3
+# cites per sentence. Past this the model tends to cite everything and
+# nothing — brevity keeps the bibliography readable.
+_MAX_POOL_SIZE = 10
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -120,8 +134,14 @@ def generate_final_narrative(
 
     # Build the structured input payload. All numbers here are the
     # FINAL reconciled ones — the whole point of this module.
+    # Phase 7.26/D1 — build the source pool ONCE and pass to both the
+    # payload builder (so the LLM sees it as a numbered list) and the
+    # validator (so [^N] markers can be cross-checked against real ids).
     try:
-        payload = _build_prompt_payload(verdict, symbol, current_price, sector)
+        source_pool = _build_source_pool(verdict, symbol)
+        payload = _build_prompt_payload(
+            verdict, symbol, current_price, sector, source_pool=source_pool,
+        )
     except Exception as e:
         log.warning("narrative: payload build failed for %s: %s", symbol, e)
         return _fallback(f"payload_build_failed: {e}")
@@ -157,8 +177,14 @@ def generate_final_narrative(
 
     # Normalize + validate.
     try:
-        narrative = _normalize_narrative(raw)
-        _validate_narrative(narrative, verdict, symbol, current_price=current_price)
+        narrative = _normalize_narrative(raw, source_pool=source_pool)
+        _validate_narrative(
+            narrative,
+            verdict,
+            symbol,
+            current_price=current_price,
+            source_pool=source_pool,
+        )
     except NarrativeValidationError as e:
         log.warning("narrative: validation failed for %s: %s", symbol, e)
         return _fallback(f"validation_failed: {e}")
@@ -212,12 +238,174 @@ Return ONLY the structured JSON result via the json_result tool."""
 
 
 _SCHEMA_HINT = {
-    "thesis": "str: 4-6 sentence investment thesis; open with view + expected_price; cite target_base + upside vs current; name primary catalysts; close with key risk. No BUY/SELL/HOLD keywords.",
-    "explanation_short": "str: <=140 characters, one-liner summary",
-    "why_now": "str: <=200 characters, catalyst timing statement",
-    "primary_risk": "str: <=160 characters, single highest-impact risk",
-    "variant_perception": "str: >=100 characters, what the Street misses, references >=2 scenarios by catalyst name",
+    "thesis": (
+        "str: 4-6 sentence investment thesis; open with view + expected_price; "
+        "cite target_base + upside vs current; name primary catalysts; close with "
+        "key risk. No BUY/SELL/HOLD keywords. EVERY factual claim about the "
+        "real world (company disclosures, competitive positioning, regulatory "
+        "exposure, management track record, guidance, consensus) MUST carry a "
+        "`[^N]` citation where N is a source id from the SOURCES block. Pure "
+        "inference from the reconciled numbers (expected price, upside, "
+        "probabilities) does not need a citation. You MAY cite multiple "
+        "sources in one marker: `[^1,^3]`. You MAY NOT invent source "
+        "numbers that aren't in the pool."
+    ),
+    "explanation_short": "str: <=140 characters, one-liner summary. NO citations here (too short to be useful).",
+    "why_now": "str: <=200 characters, catalyst timing statement. Optional [^N] citations when referencing a specific filing or call.",
+    "primary_risk": "str: <=160 characters, single highest-impact risk. Optional [^N] citation when sourced from a specific risk-factor item.",
+    "variant_perception": (
+        "str: >=100 characters, what the Street misses, references >=2 scenarios "
+        "by catalyst name. EVERY claim about consensus blind-spots or competitive "
+        "mispricing MUST carry a `[^N]` citation."
+    ),
+    "citations": (
+        "list[dict]: the SUBSET of the SOURCES block actually referenced in the "
+        "thesis or variant_perception. Each entry: {id: int, kind: str}. "
+        "id MUST be one of the source ids emitted by the SOURCES block. Only "
+        "include entries that appear as `[^N]` markers above."
+    ),
 }
+
+
+def _build_source_pool(verdict: dict[str, Any], symbol: str) -> list[dict[str, Any]]:
+    """Phase 7.26/D1 — build a numbered citation pool from persisted
+    verdict data. Each entry is {id, kind, label, source_line, source_url}.
+
+    Priority order (most specific first, capped at _MAX_POOL_SIZE):
+    1. bull_champion.items[] — filing-backed Item 7 MD&A bullets
+    2. adversarial_challenge.items[] — filing-backed Item 1A bullets
+    3. transcript_meta — exact earnings-call date
+    4. sell_side_meta — analyst_count + fetched_at + provider
+    5. segment_model — FY/FP from the filing segment table
+    6. Per-scenario catalysts (LA-authored, no external URL)
+
+    Every entry carries enough context for the composer to reference it
+    specifically (e.g. "regulatory_risk" vs "filing_excerpt") and enough
+    for the UI bibliography (Phase 7.26/D5) to render a clickable pill."""
+    pool: list[dict[str, Any]] = []
+
+    def _append(entry: dict[str, Any]) -> None:
+        if len(pool) >= _MAX_POOL_SIZE:
+            return
+        entry["id"] = len(pool) + 1
+        pool.append(entry)
+
+    # 1 + 2: bull_champion + adversarial_challenge items. These already
+    # carry source_line + source_url + category from `_items_from_risks` /
+    # `_items_from_opportunities` (analyst_tools.py:73-157).
+    for side_key, side_label, side_section in (
+        ("bull_champion", "bull", "10-K Item 7 MD&A"),
+        ("adversarial_challenge", "bear", "10-K Item 1A Risk Factors"),
+    ):
+        block = verdict.get(side_key)
+        if not isinstance(block, dict):
+            continue
+        items = block.get("items") or []
+        if not isinstance(items, list):
+            continue
+        for item in items[:3]:  # top 3 per side → up to 6 filing pills
+            if not isinstance(item, dict):
+                continue
+            category = item.get("category") or "filing_excerpt"
+            title = item.get("title") or ""
+            source_line = item.get("source_line") or side_section
+            _append({
+                "kind": f"filing_{side_label}",
+                "label": str(category).replace("_", " ").title()
+                    + (f" — {title[:60]}" if title else ""),
+                "source_line": source_line,
+                "source_url": item.get("source_url") or None,
+            })
+
+    # 3. Transcript — exact earnings-call date when persisted.
+    tm = verdict.get("transcript_meta") or {}
+    if isinstance(tm, dict):
+        call_date = tm.get("call_date") or tm.get("event_date")
+        quarter = tm.get("quarter_label")
+        if call_date or quarter:
+            call_short = str(call_date)[:10] if call_date else None
+            label_bits = []
+            if quarter:
+                label_bits.append(f"{quarter} earnings call")
+            elif call_short:
+                label_bits.append(f"Earnings call {call_short}")
+            _append({
+                "kind": "earnings_call",
+                "label": " · ".join(label_bits) if label_bits else "Earnings call",
+                "source_line": (
+                    f"{quarter or 'Earnings'} call transcript"
+                    + (f", {call_short}" if call_short else "")
+                ),
+                "source_url": tm.get("url") or None,
+            })
+
+    # 4. Sell-side consensus meta.
+    sm = verdict.get("sell_side_meta") or verdict.get("sell_side") or {}
+    if isinstance(sm, dict):
+        ac = sm.get("analyst_count")
+        fa = sm.get("fetched_at") or sm.get("as_of")
+        provider = sm.get("provider") or "FMP"
+        if ac or fa:
+            bits = []
+            if isinstance(ac, (int, float)) and ac:
+                bits.append(f"{int(ac)} analysts")
+            if fa:
+                bits.append(f"as of {str(fa)[:10]}")
+            if provider:
+                bits.append(str(provider))
+            _append({
+                "kind": "sell_side_consensus",
+                "label": "Sell-side consensus · " + (" · ".join(bits[:2]) if bits else "Street"),
+                "source_line": "Sell-side consensus " + (" · ".join(bits) if bits else ""),
+                "source_url": None,
+            })
+
+    # 5. Segment data vintage.
+    seg = verdict.get("segment_model") or {}
+    if isinstance(seg, dict):
+        fy = seg.get("fy") or seg.get("fiscal_year")
+        fp = seg.get("fp") or seg.get("period")
+        if fy:
+            _append({
+                "kind": "segment_filing",
+                "label": f"Segments · {fp or 'FY'} {fy}",
+                "source_line": f"Revenue segmentation from the {fp or 'FY'} {fy} 10-K",
+                "source_url": None,
+            })
+
+    # 6. Per-scenario catalysts — LA-authored, non-external but citeable.
+    # These let the composer ground claims like "the base case depends on
+    # [^7]" where [^7] is the base-scenario catalyst.
+    per_scen = verdict.get("per_scenario_assumptions") or {}
+    if isinstance(per_scen, dict):
+        for name in ("base", "bull", "bear"):
+            bundle = per_scen.get(name)
+            if not isinstance(bundle, dict):
+                continue
+            catalyst = bundle.get("catalyst")
+            if not catalyst:
+                continue
+            _append({
+                "kind": f"scenario_{name}",
+                "label": f"{name.capitalize()} catalyst",
+                "source_line": f"{name.capitalize()}-case catalyst authored by the Lead Analyst: {str(catalyst)[:120]}",
+                "source_url": None,
+            })
+
+    return pool
+
+
+def _format_source_pool_block(pool: list[dict[str, Any]]) -> str:
+    """Render the SOURCES block that goes into the composer prompt."""
+    if not pool:
+        return "(no structured sources attached to this verdict — cite sparingly)"
+    lines: list[str] = []
+    for src in pool:
+        line = f"  [^{src['id']}] ({src['kind']}) {src['source_line']}"
+        if src.get("source_url"):
+            line += f" — {src['source_url']}"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _build_prompt_payload(
@@ -225,6 +413,7 @@ def _build_prompt_payload(
     symbol: str,
     current_price: float | None,
     sector: str | None,
+    source_pool: list[dict[str, Any]] | None = None,
 ) -> str:
     """Compose the user-message payload with every final reconciled field."""
     view = (verdict.get("view") or "NEUTRAL").upper()
@@ -312,6 +501,13 @@ def _build_prompt_payload(
     bull_str = "; ".join(str(b) for b in bull_cases[:4]) if bull_cases else "(none)"
     bear_str = "; ".join(str(b) for b in bear_cases[:4]) if bear_cases else "(none)"
 
+    # Phase 7.26/D1 — numbered source pool for inline citations. Empty on
+    # legacy rows where neither bull_champion items nor transcript_meta
+    # are persisted; the prompt degrades to "cite sparingly" in that case.
+    if source_pool is None:
+        source_pool = _build_source_pool(verdict, symbol)
+    sources_block = _format_source_pool_block(source_pool)
+
     payload = f"""## {symbol} — Final reconciled verdict
 Sector: {sector or 'n/a'}
 Current price: {_fmt_dollar(current_price)}
@@ -348,8 +544,20 @@ Time to next catalyst: {ttc_days} days
 ### AGENT'S ORIGINAL DRAFT (reference only — may contradict reconciled numbers; IGNORE if it does)
 {agent_draft_thesis[:1200]}
 
+### SOURCES (cite with [^N] inline; N must match an id below)
+{sources_block}
+
 ### YOUR TASK
-Compose the FINAL narrative set (thesis, explanation_short, why_now, primary_risk, variant_perception) grounded in the RECONCILED NUMBERS section above. Every dollar figure you write must match one of target_low/base/high/expected_price within ±2%. Never mention BUY/SELL/HOLD. Respect the per-field length limits in the schema.
+Compose the FINAL narrative set (thesis, explanation_short, why_now, primary_risk, variant_perception, citations) grounded in the RECONCILED NUMBERS section above.
+
+Rules:
+1. Every dollar figure you write must match one of target_low/base/high/expected_price within ±2%.
+2. Never mention BUY/SELL/HOLD.
+3. Respect the per-field length limits in the schema.
+4. **Every factual claim about the real world** (filings, competitive positioning, regulatory exposure, management track record, guidance direction, consensus) in the `thesis` and `variant_perception` fields MUST carry a `[^N]` citation marker where N is a source id from the SOURCES block above. Pure inference from the reconciled numbers (expected price, upside percentages, probabilities) does NOT need a citation.
+5. You MAY cite multiple sources in one marker: `[^1,^3]`.
+6. You MAY NOT invent source numbers that aren't in the SOURCES block. A fabricated `[^99]` when the pool has ids 1-5 triggers validation rejection.
+7. Return a `citations` array listing exactly the ids you cited, with their `kind`. The validator cross-checks this against your `[^N]` markers and the pool.
 """
     return payload
 
@@ -359,14 +567,79 @@ Compose the FINAL narrative set (thesis, explanation_short, why_now, primary_ris
 # ---------------------------------------------------------------------------
 
 
-def _normalize_narrative(raw: dict[str, Any]) -> dict[str, Any]:
-    """Coerce LLM output to str fields + strip whitespace."""
+def _normalize_narrative(
+    raw: dict[str, Any],
+    source_pool: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Coerce LLM output to str fields + strip whitespace.
+
+    Phase 7.26/D4 — also pass through a normalized `citations` list: each
+    entry is {id, kind, label, source_line, source_url}. The LLM returns
+    just {id, kind}; we enrich with the label + source_line + source_url
+    by looking up the pool so the frontend bibliography has everything
+    it needs to render a clickable pill without a second backend hop."""
     out = {}
     for key in ("thesis", "explanation_short", "why_now", "primary_risk", "variant_perception"):
         val = raw.get(key) or ""
         if not isinstance(val, str):
             val = str(val)
         out[key] = val.strip()
+
+    # Enrich citations with pool metadata the LLM doesn't need to repeat.
+    citations_raw = raw.get("citations") if isinstance(raw.get("citations"), list) else []
+    pool_by_id: dict[int, dict[str, Any]] = {}
+    if source_pool:
+        for src in source_pool:
+            if isinstance(src, dict) and isinstance(src.get("id"), int):
+                pool_by_id[src["id"]] = src
+    enriched: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+    # First: the LLM's declared citations[] (preferred — it's explicit intent).
+    for c in citations_raw:
+        if not isinstance(c, dict):
+            continue
+        try:
+            cid = int(c.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if cid in seen_ids:
+            continue
+        src = pool_by_id.get(cid)
+        if not src:
+            # LLM cited an id that wasn't in the pool — skip silently; the
+            # validator below will catch any [^N] marker referencing it.
+            continue
+        seen_ids.add(cid)
+        enriched.append({
+            "id": cid,
+            "kind": src.get("kind") or c.get("kind") or "source",
+            "label": src.get("label"),
+            "source_line": src.get("source_line"),
+            "source_url": src.get("source_url"),
+        })
+    # Second: backfill any [^N] inline markers the LLM used but forgot to
+    # include in the declared citations[]. Lenient — the validator logs
+    # but doesn't reject on this drift. Ensures the frontend bibliography
+    # always carries an entry for every visible superscript.
+    inline_ids: list[int] = []
+    for field in ("thesis", "variant_perception", "why_now", "primary_risk"):
+        inline_ids.extend(_extract_citation_ids(out.get(field, "")))
+    for cid in inline_ids:
+        if cid in seen_ids:
+            continue
+        src = pool_by_id.get(cid)
+        if not src:
+            continue
+        seen_ids.add(cid)
+        enriched.append({
+            "id": cid,
+            "kind": src.get("kind") or "source",
+            "label": src.get("label"),
+            "source_line": src.get("source_line"),
+            "source_url": src.get("source_url"),
+        })
+    enriched.sort(key=lambda e: e.get("id") or 0)
+    out["citations"] = enriched
     return out
 
 
@@ -390,11 +663,30 @@ def _extract_dollar_figures(text: str) -> list[float]:
     return figs
 
 
+def _extract_citation_ids(text: str) -> list[int]:
+    """Phase 7.26/D3 — pull every `[^N]` id out of a prose string.
+    Returns an ordered list including duplicates (so a claim citing
+    [^1] twice reports both occurrences)."""
+    ids: list[int] = []
+    for m in _CITE_MARKER_RE.finditer(text or ""):
+        body = m.group(1)
+        for part in body.split(","):
+            part = part.strip().lstrip("^").strip()
+            if not part:
+                continue
+            try:
+                ids.append(int(part))
+            except ValueError:
+                continue
+    return ids
+
+
 def _validate_narrative(
     narrative: dict[str, Any],
     verdict: dict[str, Any],
     symbol: str,
     current_price: float | None = None,
+    source_pool: list[dict[str, Any]] | None = None,
 ) -> None:
     """Raise NarrativeValidationError if prose contradicts reconciled numbers."""
     thesis = narrative.get("thesis") or ""
@@ -506,6 +798,69 @@ def _validate_narrative(
             raise NarrativeValidationError(
                 f"thesis cites ${f:.2f} which is not within ±{DOLLAR_DRIFT_TOLERANCE*100:.0f}% "
                 f"of any reconciled anchor {anchors}"
+            )
+
+    # Phase 7.26/D3 — citation validation. Every [^N] marker in thesis or
+    # variant_perception MUST point to a real source in the pool. A
+    # fabricated [^8] when the pool has ids 1-5 means the LLM is
+    # inventing references — exactly the credibility hole this phase is
+    # closing. Reject + fall through to canonical template on any miss.
+    if source_pool:
+        pool_ids = {
+            int(s["id"]) for s in source_pool
+            if isinstance(s, dict) and isinstance(s.get("id"), int)
+        }
+        # Only enforce on fields where citations are required by the schema
+        # (thesis + variant_perception). Other fields optionally carry
+        # them — we still validate if present.
+        for fname, ftext in (
+            ("thesis", thesis),
+            ("variant_perception", variant),
+            ("why_now", why_now),
+            ("primary_risk", primary_risk),
+        ):
+            cited = _extract_citation_ids(ftext)
+            for cid in cited:
+                if cid not in pool_ids:
+                    raise NarrativeValidationError(
+                        f"{fname} cites [^{cid}] which is not in the source pool "
+                        f"(valid ids: {sorted(pool_ids)})"
+                    )
+
+        # Also validate that the returned `citations[]` array is a subset
+        # of the pool — guards against the LLM emitting [^1,^2] inline
+        # but returning [{id: 1}, {id: 7}] in the citations block.
+        declared = narrative.get("citations") if isinstance(narrative.get("citations"), list) else []
+        declared_ids = {
+            int(c["id"]) for c in declared
+            if isinstance(c, dict) and isinstance(c.get("id"), int)
+        }
+        bogus = declared_ids - pool_ids
+        if bogus:
+            raise NarrativeValidationError(
+                f"citations[] declares ids {sorted(bogus)} not present in source pool "
+                f"(valid: {sorted(pool_ids)})"
+            )
+
+        # Finally, every inline [^N] should appear in citations[]. This
+        # catches the opposite drift — LLM cites [^3] but forgets to
+        # return it in the declared list. Lenient: we only warn here
+        # rather than fall back, since the enriched citations in
+        # _normalize_narrative already looked up pool metadata for any
+        # id the LLM emitted. The declared list is a sanity check, not
+        # a hard gate.
+        inline_all = set(
+            _extract_citation_ids(thesis)
+            + _extract_citation_ids(variant)
+            + _extract_citation_ids(why_now)
+            + _extract_citation_ids(primary_risk)
+        )
+        missing_declaration = inline_all - declared_ids
+        if missing_declaration:
+            log.info(
+                "narrative(%s): inline cites %s missing from citations[] — "
+                "pool enrichment will backfill",
+                symbol, sorted(missing_declaration),
             )
 
 
