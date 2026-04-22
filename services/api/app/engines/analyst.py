@@ -3817,6 +3817,56 @@ class AnalystRow:
 
 
 # -------------------------
+# -------------------------
+# Phase 7.23k/K2 helper — rebuild target_range + upside_pct from LA verdict
+# -------------------------
+def _la_target_range_from_verdict(
+    la_verdict: dict[str, Any],
+    current_price: float | None,
+) -> tuple[dict[str, Any] | None, float | None]:
+    """Extract target_range and upside_pct from a Lead Analyst verdict.
+
+    Phase 7.23k: the batch path's pre-analysis `target_range` (from
+    `prepare_symbol_inputs`) can be stale, missing, or clamped to
+    current when quant DCF fails or produces a bear-heavy result.
+    Once LA has authored per-scenario targets + a probability-weighted
+    expected_price, those are authoritative. This helper computes the
+    replacement from the verdict.
+
+    Returns (target_range_dict, upside_pct) — either or both may be None
+    when the verdict lacks target_base. `current_price` is used to
+    compute upside_pct against expected_price (preferred) or
+    target_base (fallback).
+    """
+    tb = la_verdict.get("target_base")
+    if tb is None:
+        return (None, None)
+    tl = la_verdict.get("target_low")
+    th = la_verdict.get("target_high")
+    exp = la_verdict.get("expected_price")
+    probs = la_verdict.get("scenario_probabilities")
+    tr = {
+        "available": True,
+        "target_low": tl,
+        "target_base": tb,
+        "target_high": th,
+        "expected": exp,
+        "probabilities": probs,
+        "methods": ["lead_analyst_scenarios"],
+    }
+    headline = exp if exp is not None else tb
+    up = None
+    if current_price and headline is not None:
+        try:
+            cp = float(current_price)
+            if cp > 0:
+                up = float(headline) / cp - 1.0
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
+    return (tr, up)
+
+
+# -------------------------
 # DB writers (LATEST SCHEMA ONLY)
 # -------------------------
 def _write_research(
@@ -4881,13 +4931,27 @@ def run_analyst_latest(
 
                         try:
                             from .lead_analyst import run_lead_analyst, map_verdict_to_debate_format
+                            # Phase 7.23k/K1 — `prepared` has `price_snapshot`
+                            # (dict with nested `price`) and `price_for_targets`
+                            # (dict with nested `price`), but no top-level
+                            # `price` key. The previous `prepared.get("price")`
+                            # read always returned None, which cascaded to
+                            # `current_price=None` at the reconciler, causing
+                            # `_derive_view` to return None → view defaulted to
+                            # 'NEUTRAL' regardless of the actual expected_price
+                            # magnitude (root cause of NFLX/AMD/MSFT/AVGO/TSLA
+                            # view=NEUTRAL on 2026-04-21).
+                            _ps = (prepared.get("price_snapshot") or {}) if isinstance(prepared, dict) else {}
+                            _pft = (prepared.get("price_for_targets") or {}) if isinstance(prepared, dict) else {}
+                            _la_price = _safe_float(_ps.get("price")) or _safe_float(_pft.get("price"))
+                            _la_market_cap = _safe_float(_ps.get("market_cap")) if isinstance(_ps, dict) else None
                             _la_verdict = run_lead_analyst(
                                 symbol=sym,
                                 quant_briefing_text=_quant_ctx,
                                 evidence_context=_evidence_ctx,
                                 sector=sector,
-                                price=prepared.get("price") if isinstance(prepared, dict) else None,
-                                market_cap=prepared.get("market_cap") if isinstance(prepared, dict) else None,
+                                price=_la_price,
+                                market_cap=_la_market_cap,
                                 calibration_context=_la_cal_ctx,
                                 upcoming_catalysts=_upcoming,
                                 guidance_track_record=_track_rec,
@@ -4896,7 +4960,29 @@ def run_analyst_latest(
                             if _la_verdict.get("ok") is not False:
                                 _verdict = map_verdict_to_debate_format(_la_verdict)
                                 _used_lead_analyst = True
-                                log.info("lead_analyst: completed for %s (view=%s)", sym, _la_verdict.get("view"))
+                                # Phase 7.23k/K2 — replace QUANT pre-analysis
+                                # `target_range` / `upside_pct` with LA verdict
+                                # values. The quant pipeline ran before LA (and
+                                # could produce stale / clamped-to-current /
+                                # missing targets for symbols where DCF failed
+                                # or produced a bear-heavy result). Now that LA
+                                # has authored per-scenario blended prices + a
+                                # probability-weighted expected_price, those
+                                # are the authoritative numbers.
+                                _la_tr, _la_up = _la_target_range_from_verdict(
+                                    _la_verdict, _la_price,
+                                )
+                                if _la_tr is not None:
+                                    target_range = _la_tr
+                                if _la_up is not None:
+                                    upside_pct = _la_up
+                                log.info(
+                                    "lead_analyst: completed for %s (view=%s, tb=%s, exp=%s, upside=%s)",
+                                    sym, _la_verdict.get("view"),
+                                    _la_verdict.get("target_base"),
+                                    _la_verdict.get("expected_price"),
+                                    upside_pct,
+                                )
                             else:
                                 log.warning("lead_analyst failed for %s: %s, falling back to debate",
                                             sym, _la_verdict.get("error"))
