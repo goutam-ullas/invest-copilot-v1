@@ -180,7 +180,7 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Dawo runs the same valuation, forensic, and risk checks an equity research team would — on every stock in your portfolio. Every view arrives with a price target, a conviction score, and a cited source for every claim. Not a chatbot. Research that shows its work.
+          Dawo runs the valuation, forensic, and risk checks of an equity research team &mdash; on every stock you own. Every verdict arrives with a price target, a conviction score, and a source for every claim. Not a chatbot. Research that shows its work.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
@@ -218,7 +218,7 @@ export function LandingPage() {
         <h2 className="landingSectionTitle">See what Dawo finds in a single stock</h2>
         <p className="landingSectionSub">Research any ticker. Get a valuation verdict, forensic accounting checks, and a conviction score — with every source cited. Not a summary. A deep analysis.</p>
         <DemoCycler stocks={DEMO_STOCKS} />
-        <p className="landingDemoDisclaimer">Illustrative analysis based on Q2 2026 prices. Numbers are for demonstration only \u2014 run Dawo on any ticker for live output. Not a recommendation.</p>
+        <p className="landingDemoDisclaimer">Illustrative analysis based on Q2 2026 prices. Numbers are for demonstration only &mdash; run Dawo on any ticker for live output. Not a recommendation.</p>
       </section>
 
       {/* ── Sample Portfolio Health ─────────────────────────────── */}
