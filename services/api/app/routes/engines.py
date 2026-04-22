@@ -6079,15 +6079,60 @@ def price_snapshot_endpoint(
     region: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Return fresh price snapshot (beta, 52w high/low, div_yield, market_cap)
-    without triggering a full analyst run."""
+    """Return a LIVE price snapshot (intraday quote + 52w rail + market_cap)
+    without triggering a full analyst run.
+
+    Phase 7.24/Bug 2 follow-up — this endpoint powers the research-hero price
+    cascade, so it MUST return an intraday-fresh quote. Previously it called
+    `_compute_price_bundle`, which in turn called `fetch_price_snapshot` with
+    the default `stale_hours=96` store fallback — so if there was a row in
+    `market_price_daily` from up to 4 days ago, it was served as the "live"
+    price. User-visible: NVDA showed $182 here while Google showed $200.
+
+    Now we call `fetch_price_snapshot(max_stored_age_hours=2)` so the store
+    short-circuit only fires inside a 2-hour freshness window; outside that
+    we fall through to live providers (Finnhub / Polygon / AlphaVantage /
+    Stooq). The 30s process-level quote cache still absorbs duplicate hits.
+    """
     sym = (symbol or "").strip().upper()
     if not sym:
         return {"ok": False, "error": "symbol required"}
     try:
-        from app.engines.analyst import _compute_price_bundle  # noqa: internal use
-        bundle = _compute_price_bundle(symbol=sym, currency=None, region=region or "us")
-        ps = bundle.get("price_snapshot", {})
+        from app.data import market_data
+        snap = market_data.fetch_price_snapshot(
+            sym, currency=None, region=region or "us", max_stored_age_hours=2,
+        )
+        if snap is None:
+            raise RuntimeError("no_live_quote")
+        ps: dict = {
+            "price": snap.price,
+            "currency": snap.currency,
+            "asof_ts": snap.asof_ts,
+            "source": snap.source,
+        }
+        # Enrich with 52w / beta / market_cap from FMP profile (primary) +
+        # Finnhub (fallback) — same fields `_compute_price_bundle` populates.
+        try:
+            from app.integrations.fmp import get_company_profile as _get_fmp_profile
+            prof = _get_fmp_profile(sym)
+            if prof:
+                def _sf(v):
+                    try:
+                        return float(v) if v is not None else None
+                    except Exception:
+                        return None
+                ps["beta"] = _sf(prof.get("beta"))
+                rng = prof.get("range", "")
+                if rng and "-" in rng:
+                    lo, hi = rng.split("-", 1)
+                    ps["52w_low"] = _sf(lo.strip())
+                    ps["52w_high"] = _sf(hi.strip())
+                ps["div_yield"] = _sf(prof.get("lastDiv"))
+                mktcap = _sf(prof.get("mktCap"))
+                if mktcap:
+                    ps["market_cap"] = mktcap
+        except Exception:
+            pass
         return {"ok": True, "symbol": sym, "price_snapshot": ps}
     except Exception as exc:
         # Fallback: try reading from existing analyst_research

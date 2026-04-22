@@ -1018,10 +1018,29 @@ def _snapshot_from_fmp_quote(sym: str, currency: str | None = None) -> PriceSnap
     return None
 
 
-def fetch_price_snapshot(symbol: str, *, currency: str | None = None, region: str | None = None) -> PriceSnapshot | None:
+def fetch_price_snapshot(
+    symbol: str,
+    *,
+    currency: str | None = None,
+    region: str | None = None,
+    max_stored_age_hours: int | None = None,
+) -> PriceSnapshot | None:
+    """Fetch a price snapshot for a US / international symbol.
+
+    Resolution order (US symbols):
+      1. process-level 30s quote cache
+      2. `market_price_daily` store — but ONLY if the stored row is
+         younger than `max_stored_age_hours` (default 96h / 4 days).
+         Callers that need an intraday-fresh quote (e.g. the
+         research-hero /engines/price-snapshot endpoint) should pass
+         a tight value like 1 or 2 so the function falls through to a
+         live provider instead of serving a stale EOD close.
+      3. live providers (Finnhub → Polygon → AlphaVantage → Stooq).
+    """
     sym = (symbol or "").strip().upper()
     if not sym:
         return None
+    store_age_cap = 96 if max_stored_age_hours is None else max(0, int(max_stored_age_hours))
 
     # International symbols bypass the US-only gate and use FMP directly
     if is_international(sym):
@@ -1061,7 +1080,7 @@ def fetch_price_snapshot(symbol: str, *, currency: str | None = None, region: st
         )
 
     stored = _snapshot_from_store(sym, region_key, currency)
-    if stored and not price_is_stale(stored.asof_ts, stale_hours=96):
+    if stored and not price_is_stale(stored.asof_ts, stale_hours=store_age_cap):
         _quote_cache_set(
             cache_key,
             {
