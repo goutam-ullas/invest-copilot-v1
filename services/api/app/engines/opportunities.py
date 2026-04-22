@@ -351,6 +351,12 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
             # During the Phase 7.23f re-run rollout the surface may be shorter
             # than usual — intentional. Only rows with the full Phase 7.23
             # contract surface as opportunities.
+            # Phase 7.23g gate accepts BOTH llm_post_reconcile (happy path)
+            # AND canonical_template (deterministic fallback). Both are
+            # LA-consistent by construction: the LLM path grounds prose in
+            # reconciled anchors; the template path is a formula from the
+            # same anchors. What we REJECT is agent_draft_fallback and
+            # error_fallback — those are potentially drifted prose.
             is_sqlite = conn.engine.dialect.name == "sqlite"
             if is_sqlite:
                 # SQLite test fixtures — JSON path syntax differs.
@@ -364,7 +370,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE_SQLITE}
-                          AND json_extract(checklist_json, '$._narrative_source') = 'llm_post_reconcile'
+                          AND json_extract(checklist_json, '$._narrative_source') IN ('llm_post_reconcile', 'canonical_template')
                           AND json_extract(checklist_json, '$.per_scenario_assumptions') IS NOT NULL
                     ) sub
                     WHERE _rn = 1
@@ -386,7 +392,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE}
-                          AND (checklist_json->>'_narrative_source') = 'llm_post_reconcile'
+                          AND (checklist_json->>'_narrative_source') IN ('llm_post_reconcile', 'canonical_template')
                           AND (checklist_json->'per_scenario_assumptions') IS NOT NULL
                         ORDER BY symbol, run_ts DESC
                     ) latest
