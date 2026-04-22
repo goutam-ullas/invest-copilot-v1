@@ -162,7 +162,6 @@ export function LandingPage() {
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="#sample" className="landingNavLink">Sample</a>
-          <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="#pricing" className="landingNavLink">Pricing</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
@@ -186,8 +185,6 @@ export function LandingPage() {
         </div>
         <div className="landingStats">
           <div className="landingStat">Built on SEC filings and institutional data</div>
-          <div className="landingStatDot" />
-          <a href="/accuracy" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>67 published benchmarks</a>
           <div className="landingStatDot" />
           <div className="landingStat">Sources cited on every result</div>
           <div className="landingStatDot" />
@@ -280,7 +277,11 @@ export function LandingPage() {
         </p>
       </section>
 
-      {/* ── Trust Banner ────────────────────────────────────────── */}
+      {/* ── Trust Banner ──────────────────────────────────────────
+          Phase 7.23n: accuracy page hidden from public; section
+          preserved but "View benchmarks" CTA removed. Numeric claims
+          are being revised in a follow-up (see plan) — kept for now
+          so the trust band isn't empty. */}
       <section className="landingSection">
         <div className="landingTrustSection">
           <h2 className="landingSectionTitle">Verified, not just claimed</h2>
@@ -290,7 +291,6 @@ export function LandingPage() {
             <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Metrics validated<br />against academic models</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">16</div><div className="landingTrustStatLabel">Academic references<br />backing our methods</div></div>
           </div>
-          <a href="/accuracy" style={{ fontSize: "0.92rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>View benchmarks &rarr;</a>
         </div>
       </section>
 
@@ -355,7 +355,6 @@ export function LandingPage() {
       <footer className="landingFooter">
         <div className="landingFooterLinks">
           <a href="#sample">Sample</a>
-          <a href="/accuracy">Accuracy</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>

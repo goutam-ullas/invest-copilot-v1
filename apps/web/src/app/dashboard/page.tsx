@@ -631,7 +631,7 @@ export default function FounderDashboard() {
       </section>
 
       <footer style={{ marginTop: 30, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
-        Phase 7.13 founder dashboard · replaces /evals + /ops · public benchmarks at{" "}
+        Phase 7.13 founder dashboard · replaces /evals + /ops · internal benchmarks at{" "}
         <a href="/accuracy" style={{ color: "var(--accent)" }}>/accuracy</a>
       </footer>
     </div>
