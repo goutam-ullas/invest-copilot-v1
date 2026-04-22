@@ -317,7 +317,11 @@ html { scroll-behavior: smooth; }
   font-weight: 400;
   color: var(--muted);
   line-height: 1.6;
-  max-width: 560px;
+  /* Phase 7.23n: widened from 560px so the hero subhead wraps to
+     three visual lines on desktop instead of four. Natural sentence
+     breaks land cleanly at this width; mobile (<720px viewport)
+     falls back to narrower wrap per viewport. */
+  max-width: 720px;
   margin: 0 auto 24px;
 }
 
