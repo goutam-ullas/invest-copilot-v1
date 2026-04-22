@@ -6073,7 +6073,12 @@ def stock_comps_endpoint(
 
 # ── Price snapshot (standalone, no full analyst run) ──────────────────────────
 
-@router.get("/engines/price-snapshot/{symbol}")
+# NOTE: the router already has `prefix="/engines"` — the decorator path must
+# NOT start with another `/engines/` or FastAPI registers the route at
+# `/engines/engines/price-snapshot/...` (which is what happened pre-Phase-7.24;
+# the frontend silently 404'd and the hero fell through to the stale research-
+# row price). Always single-segment the subpath here.
+@router.get("/price-snapshot/{symbol}")
 def price_snapshot_endpoint(
     symbol: str,
     region: str | None = None,
