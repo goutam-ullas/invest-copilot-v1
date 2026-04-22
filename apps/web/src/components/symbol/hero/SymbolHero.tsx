@@ -67,17 +67,21 @@ export function SymbolHero({
   const isEtf: boolean = Boolean(research?.is_etf || data?.is_etf);
 
   // Market state
-  // Phase 7.24/Bug 2 — live-price cascade. `holding?.mkt_price` (broker sync)
-  // wins when the symbol is held because that's the freshest wire we have.
-  // Otherwise, `price_snapshot.price` has already been patched in
-  // useSymbolData with a fresh quote; fall back to `close` only if the
-  // snapshot was totally empty.
+  // Phase 7.24/Bug 2 — live-price cascade. Prefer the quote injected by
+  // useSymbolData from /engines/price-snapshot (real-time Finnhub/FMP hit)
+  // over `holding.mkt_price` (populated by broker sync / portfolio ingestion
+  // and can lag by hours). If we picked `holding.mkt_price` first the
+  // displayed number would differ depending on whether the user entered
+  // this page from Portfolio (holding present) vs Research (holding null)
+  // — same URL, same stock, two numbers. Always show the live snapshot.
+  // `holding.mkt_price` stays available as a last-resort fallback for when
+  // the live endpoint is unreachable.
   const livePrice: number | null =
-    (typeof holding?.mkt_price === "number" ? holding.mkt_price : null) ??
     data?.price_snapshot?.price ??
     research?.price_snapshot?.price ??
     data?.price_snapshot?.close ??
     research?.price_snapshot?.close ??
+    (typeof holding?.mkt_price === "number" ? holding.mkt_price : null) ??
     null;
   const price: number | null = livePrice;
   // Analysis-time price (from when the LA ran) — preserved by useSymbolData so
