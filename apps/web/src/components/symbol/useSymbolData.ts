@@ -189,7 +189,14 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         // snapshot so downstream readers (SymbolHero, TargetStrip,
         // ScenarioBar) fall through to their missing-data placeholders
         // instead of publishing nonsense.
-        if (priceDrift !== null && priceDrift > 0.4) {
+        // Phase 7.24/Bug 10 — drift threshold is 5%, not 40%. The earlier
+        // threshold made the hero 'work' for splits but still published
+        // nonsense upsides at ±10-35% drift. 5% is roughly the band the
+        // LA itself uses to classify POSITIVE/NEGATIVE/NEUTRAL views —
+        // past that, the verdict's targets aren't comparable to today's
+        // price regardless of whether a split happened. The StaleVerdictBanner
+        // explains the suppression and offers a one-click re-analysis.
+        if (priceDrift !== null && priceDrift > 0.05) {
           if (shaped && typeof shaped === "object") {
             // Phase 7.24/Bug 10 hotfix — previous version only nulled the
             // top-level target_range + upside_pct. SymbolHero reads via a
