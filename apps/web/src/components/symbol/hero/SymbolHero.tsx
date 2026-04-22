@@ -67,11 +67,29 @@ export function SymbolHero({
   const isEtf: boolean = Boolean(research?.is_etf || data?.is_etf);
 
   // Market state
-  const price: number | null =
-    research?.price_snapshot?.price ??
+  // Phase 7.24/Bug 2 — live-price cascade. `holding?.mkt_price` (broker sync)
+  // wins when the symbol is held because that's the freshest wire we have.
+  // Otherwise, `price_snapshot.price` has already been patched in
+  // useSymbolData with a fresh quote; fall back to `close` only if the
+  // snapshot was totally empty.
+  const livePrice: number | null =
+    (typeof holding?.mkt_price === "number" ? holding.mkt_price : null) ??
     data?.price_snapshot?.price ??
-    research?.price_snapshot?.close ??
+    research?.price_snapshot?.price ??
     data?.price_snapshot?.close ??
+    research?.price_snapshot?.close ??
+    null;
+  const price: number | null = livePrice;
+  // Analysis-time price (from when the LA ran) — preserved by useSymbolData so
+  // we can show "Analyzed at $X (N hours ago)" microcopy when drift is material.
+  const analysisPrice: number | null =
+    data?.price_snapshot?.analysis_price ??
+    research?.price_snapshot?.analysis_price ??
+    null;
+  const analysisTs: string | null =
+    data?.price_snapshot?.analysis_ts ??
+    research?.price_snapshot?.analysis_ts ??
+    research?.as_of ??
     null;
   const dayChangePct: number | null =
     data?.price_snapshot?.change_pct_1d ??
@@ -126,8 +144,11 @@ export function SymbolHero({
   const headlineTarget: number | null = expectedPrice ?? targetBase;
   const headlineIsProbWeighted: boolean = expectedPrice != null;
 
-  // Upside — prefer server-provided, fall back to local compute.
-  // Server `upside_pct` is a fraction (0.14 = +14%); the local path returns percent.
+  // Upside — Phase 7.24/Bug 2: always recompute against LIVE `price` so the
+  // displayed upside stays consistent with the displayed price. Server
+  // `upside_pct` is computed against the analysis-time price and drifts once
+  // the stock moves — re-anchor it here. Falls back to server when live
+  // price is unavailable (e.g. zombie row with no snapshot).
   const serverUpside =
     typeof data?.upside_pct === "number"
       ? data.upside_pct
@@ -135,10 +156,10 @@ export function SymbolHero({
       ? research.upside_pct
       : null;
   const upsidePct: number | null =
-    serverUpside != null
-      ? serverUpside * 100
-      : typeof price === "number" && price > 0 && typeof headlineTarget === "number"
+    typeof price === "number" && price > 0 && typeof headlineTarget === "number"
       ? ((headlineTarget - price) / price) * 100
+      : serverUpside != null
+      ? serverUpside * 100
       : null;
 
   // Bear price for the target strip.
@@ -205,6 +226,8 @@ export function SymbolHero({
         high52={high52}
         low52={low52}
         marketCap={marketCap}
+        analysisPrice={analysisPrice}
+        analysisTs={analysisTs}
       />
 
       {/* Row 2b — held position (conditional) */}

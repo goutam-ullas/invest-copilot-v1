@@ -17,7 +17,30 @@ export type MarketStateRowProps = {
   high52?: number | null;
   low52?: number | null;
   marketCap?: number | null;
+  /** Phase 7.24/Bug 2 — price captured when the LA ran. Used to surface
+   *  an "analyzed at $X (Nh ago)" microcopy when the live price has
+   *  drifted >5% since the analysis. Null = no microcopy. */
+  analysisPrice?: number | null;
+  analysisTs?: string | null;
 };
+
+function humanAgo(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    const secs = (Date.now() - d.getTime()) / 1000;
+    if (secs < 60) return "just now";
+    const mins = Math.round(secs / 60);
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 48) return `${hrs}h ago`;
+    const days = Math.round(hrs / 24);
+    return `${days}d ago`;
+  } catch {
+    return null;
+  }
+}
 
 export function MarketStateRow({
   price,
@@ -25,8 +48,21 @@ export function MarketStateRow({
   high52,
   low52,
   marketCap,
+  analysisPrice,
+  analysisTs,
 }: MarketStateRowProps) {
   const { fmtCC } = useFormat();
+
+  // Show "analyzed at" microcopy when the live price has drifted >5% from
+  // the price at analysis time. At smaller drifts, the targets are still
+  // interpretable against today's price.
+  const showAnalysisDrift =
+    typeof price === "number" &&
+    price > 0 &&
+    typeof analysisPrice === "number" &&
+    analysisPrice > 0 &&
+    Math.abs((price - analysisPrice) / analysisPrice) > 0.05;
+  const analysisAgo = showAnalysisDrift ? humanAgo(analysisTs) : null;
 
   const in52wRange =
     typeof price === "number" &&
@@ -79,6 +115,20 @@ export function MarketStateRow({
             >
               {dayChangePct >= 0 ? "+" : ""}
               {dayChangePct.toFixed(2)}%
+            </span>
+          )}
+          {showAnalysisDrift && typeof analysisPrice === "number" && (
+            <span
+              style={{
+                fontSize: "0.66rem",
+                color: "var(--muted)",
+                fontVariantNumeric: "tabular-nums",
+                marginLeft: 6,
+              }}
+              title="Price captured when the deep-dive analysis ran. Targets and upside shown on this page are computed against the current live price."
+            >
+              Analyzed at ${analysisPrice.toFixed(2)}
+              {analysisAgo ? ` · ${analysisAgo}` : ""}
             </span>
           )}
         </div>

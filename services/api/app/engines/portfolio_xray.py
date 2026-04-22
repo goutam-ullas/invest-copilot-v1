@@ -17,6 +17,7 @@ from sqlalchemy import text
 from ..db import get_engine
 from ..core.config import settings
 from ..data.exchange_registry import is_international, get_country_for_symbol
+from ..data.sector_overrides import normalize_sector
 
 log = logging.getLogger(__name__)
 
@@ -476,7 +477,10 @@ def compute_portfolio_xray(
             etf_ac = str(p.get("etf_asset_class") or "").lower()
 
             if etf_ac in ("equity", "equities"):
-                fallback = str(p.get("sector") or "Unknown").strip()
+                # Phase 7.24/Bug 5 — normalize the ETF fallback so variants
+                # like "Health Care" roll up to "Healthcare" and don't leak
+                # a non-canonical sector into the rollup.
+                fallback = normalize_sector(p.get("sector"))
                 etf_sectors = resolve_etf_sector_weights(
                     sym, _constituent_sector_map, fallback_sector=fallback,
                 )
@@ -484,9 +488,21 @@ def compute_portfolio_xray(
                 if len(etf_sectors) > 1 or (len(etf_sectors) == 1 and fallback not in etf_sectors):
                     etfs_decomposed.append(sym)
                 for sector, frac in etf_sectors.items():
-                    sector_map[sector] = sector_map.get(sector, 0.0) + w * frac
+                    # Normalize every sector key coming out of ETF look-through
+                    # too — the constituent sector map is populated by
+                    # enrichment that may still carry FMP-raw labels.
+                    norm = normalize_sector(sector)
+                    sector_map[norm] = sector_map.get(norm, 0.0) + w * frac
             else:
-                sector = str(p.get("sector") or "Unknown").strip()
+                # Phase 7.24/Bug 5 — canonicalise per-symbol sectors before
+                # aggregating. `portfolio_positions.sector` can carry any of
+                # {"Healthcare", "Health Care", "Financial Services",
+                # "Financials", "Information Technology", …} depending on
+                # the provider that wrote it. Without normalization the
+                # GICS_SECTORS set-difference mislabels covered sectors as
+                # "missing" (user reported: 4 healthcare names held, but
+                # "missing Healthcare" still fired).
+                sector = normalize_sector(p.get("sector"))
                 sector_map[sector] = sector_map.get(sector, 0.0) + w
         # S&P 500 approximate sector weights (March 2026)
         SECTOR_BENCHMARK = {
@@ -512,20 +528,23 @@ def compute_portfolio_xray(
             etf_ac = str(p.get("etf_asset_class") or "").lower()
 
             if etf_ac in ("equity", "equities") and sym in etfs_decomposed:
-                fallback = str(p.get("sector") or "Unknown").strip()
+                # Phase 7.24/Bug 5 — normalize here too so sector_holdings
+                # keys match the canonical sector_map keys used above.
+                fallback = normalize_sector(p.get("sector"))
                 etf_sectors = resolve_etf_sector_weights(
                     sym, _constituent_sector_map, fallback_sector=fallback,
                 )
                 for sector, frac in etf_sectors.items():
-                    if sector not in sector_holdings:
-                        sector_holdings[sector] = []
-                    sector_holdings[sector].append({
+                    sec_norm = normalize_sector(sector)
+                    if sec_norm not in sector_holdings:
+                        sector_holdings[sec_norm] = []
+                    sector_holdings[sec_norm].append({
                         "symbol": sym,
                         "weight_pct": round(w * frac * 100, 1),
                         "via_etf": True,
                     })
             else:
-                sec = str(p.get("sector") or "Unknown").strip()
+                sec = normalize_sector(p.get("sector"))
                 if sec not in sector_holdings:
                     sector_holdings[sec] = []
                 sector_holdings[sec].append({

@@ -215,23 +215,82 @@ _register(
 # ---------------------------------------------------------------------------
 
 def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
-    """Compute portfolio factor exposure and attribution."""
+    """Compute portfolio factor exposure and attribution.
+
+    Phase 7.24/Bug 4 — there are two distinct "portfolio beta" numbers:
+
+      1. `market_factor_loading` = weighted average of per-symbol CAPM betas.
+         This is what `factor_exposure.run_factor_exposure` computes as the
+         `beta` field. It's a factor-tilt decomposition view — "how much of
+         my portfolio's market sensitivity comes from each holding". It can
+         diverge from (2) when the portfolio has correlated holdings,
+         because it ignores cross-position covariance.
+
+      2. `nav_capm_beta` = OLS regression of the portfolio's daily NAV
+         returns against SPY's daily returns. This is the number the
+         Portfolio Health card shows (via `portfolio_performance.py`) and
+         the industry-standard "CAPM beta" retail investors recognize.
+
+    Previously the tool returned only (1) and labeled it "beta", which
+    contradicted the Portfolio Health card. Now we return both with
+    unambiguous keys so the advisor LLM can cite either one without
+    the two numbers appearing to contradict each other.
+    """
     uid = user_id or "default"
 
     from .factor_exposure import run_factor_exposure, fetch_factor_exposure
+    from .portfolio_performance import compute_portfolio_performance
     from ..core.config import settings
 
     acct_id = settings.DEFAULT_ACCOUNT_ID
+
+    def _nav_beta() -> float | None:
+        try:
+            perf = compute_portfolio_performance(
+                account_id=acct_id,
+                user_id=uid,
+                window="year",
+                include_summary=False,
+            )
+            m = (perf or {}).get("metrics") or {}
+            b = m.get("beta")
+            return float(b) if b is not None else None
+        except Exception as _e:
+            log.warning("factor_attribution: nav beta compute failed: %s", _e)
+            return None
+
+    def _factor_loading_beta(factor_json: dict) -> float | None:
+        try:
+            v = factor_json.get("beta") if isinstance(factor_json, dict) else None
+            return float(v) if v is not None else None
+        except Exception:
+            return None
+
+    base_resp = {
+        "type": "factor_attribution",
+        "beta_methodology_note": (
+            "market_factor_loading is the weighted average of per-symbol CAPM "
+            "betas; nav_capm_beta is the OLS regression of portfolio NAV "
+            "returns vs SPY (same number as the Portfolio Health card). "
+            "The two can differ by 0.3+ on concentrated or highly-correlated "
+            "portfolios. Cite nav_capm_beta when the user asks about "
+            "'portfolio beta'; cite market_factor_loading only when "
+            "explaining factor decomposition."
+        ),
+    }
 
     # Try cached first
     try:
         existing = fetch_factor_exposure(acct_id)
         if existing and existing.get("tilts_json"):
+            fj = existing.get("factor_json", {}) or {}
             return {
-                "type": "factor_attribution",
+                **base_resp,
                 "ok": True,
                 "tilts_json": existing.get("tilts_json", {}),
-                "factor_json": existing.get("factor_json", {}),
+                "factor_json": fj,
+                "market_factor_loading": _factor_loading_beta(fj),
+                "nav_capm_beta": _nav_beta(),
                 "active_risk": existing.get("active_risk"),
                 "top_contributors_json": existing.get("top_contributors_json", []),
             }
@@ -242,11 +301,14 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
     try:
         result = run_factor_exposure(account_id=acct_id, user_id=uid)
         if result and result.get("ok") and not result.get("skipped"):
+            fj = result.get("factor_json", {}) or {}
             return {
-                "type": "factor_attribution",
+                **base_resp,
                 "ok": True,
                 "tilts_json": result.get("tilts_json", {}),
-                "factor_json": result.get("factor_json", {}),
+                "factor_json": fj,
+                "market_factor_loading": _factor_loading_beta(fj),
+                "nav_capm_beta": _nav_beta(),
                 "active_risk": result.get("active_risk"),
                 "top_contributors_json": result.get("top_contributors_json", []),
             }
@@ -258,7 +320,15 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
 
 _register(
     name="factor_attribution",
-    description="Decompose portfolio into factor exposures — beta, growth, value, momentum, quality, size. Shows what's driving returns and risk. Use when user asks 'what drove my returns', 'factor exposure', or 'am I tilted toward growth'.",
+    description=(
+        "Decompose portfolio into factor exposures (market loading, growth, "
+        "value, momentum, quality). Returns TWO beta numbers: "
+        "`nav_capm_beta` (portfolio NAV regressed against SPY — same as the "
+        "Portfolio Health card) and `market_factor_loading` (weighted avg of "
+        "per-symbol betas — factor-decomposition view). When the user asks "
+        "about 'my portfolio beta', cite `nav_capm_beta`. Use "
+        "`market_factor_loading` only for factor-attribution context."
+    ),
     parameters={"type": "object", "properties": {}, "required": []},
     handler=_factor_attribution,
 )
