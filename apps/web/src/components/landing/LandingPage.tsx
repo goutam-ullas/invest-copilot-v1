@@ -180,7 +180,7 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Dawo runs the valuation, forensic, and risk checks of an equity research team &mdash; on every stock you own. Every verdict arrives with a price target, a conviction score, and a source for every claim. Not a chatbot. Research that shows its work.
+          Dawo runs the valuation, forensic, and risk checks of an equity research team &mdash; on every stock you own. Every verdict arrives with a price target, a conviction score, and the evidence trail behind it. Not a chatbot. Research that shows its work.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
@@ -189,7 +189,7 @@ export function LandingPage() {
         <div className="landingStats">
           <div className="landingStat">Built on SEC filings and institutional data</div>
           <div className="landingStatDot" />
-          <div className="landingStat">Sources cited on every result</div>
+          <div className="landingStat">Transparent, traceable analysis</div>
           <div className="landingStatDot" />
           <div className="landingStat">Free to start</div>
         </div>
@@ -216,7 +216,7 @@ export function LandingPage() {
       {/* ── Sample Stock Research (animated cycling — client island) ── */}
       <section id="sample" className="landingSection">
         <h2 className="landingSectionTitle">See what Dawo finds in a single stock</h2>
-        <p className="landingSectionSub">Research any ticker. Get a valuation verdict, forensic accounting checks, and a conviction score — with every source cited. Not a summary. A deep analysis.</p>
+        <p className="landingSectionSub">Research any ticker. Get a valuation verdict, forensic accounting checks, and a conviction score &mdash; grounded in SEC filings and institutional data. Not a summary. A deep analysis.</p>
         <DemoCycler stocks={DEMO_STOCKS} />
         <p className="landingDemoDisclaimer">Illustrative analysis based on Q2 2026 prices. Numbers are for demonstration only &mdash; run Dawo on any ticker for live output. Not a recommendation.</p>
       </section>
@@ -256,7 +256,7 @@ export function LandingPage() {
       {/* ── Chat Preview ────────────────────────────────────────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">Ask Dawo anything</h2>
-        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that runs the numbers, checks its work against academic benchmarks, and cites every claim. Ask about your portfolio, any stock, or any market scenario.</p>
+        <p className="landingSectionSub">Not a chatbot with opinions &mdash; a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
         <div className="landingChatWrap">
           <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
           <div className="landingChatBubbleBot">
@@ -276,7 +276,7 @@ export function LandingPage() {
           <span className="landingChatPill">Monte Carlo</span>
         </div>
         <p style={{ textAlign: "center", fontSize: "0.88rem", color: "var(--muted)", marginTop: 20, lineHeight: 1.6 }}>
-          Every answer runs through the full engine stack — valuation models, forensic checks, stress tests — not a single generic AI prompt. That&apos;s why responses include sources, not disclaimers.
+          Every answer runs through the full engine stack &mdash; valuation models, forensic checks, stress tests &mdash; not a single generic AI prompt. That&apos;s why responses come with an evidence trail, not a disclaimer.
         </p>
       </section>
 
@@ -300,7 +300,7 @@ export function LandingPage() {
             <div className="landingTrustStat"><div className="landingTrustStatNum">100+</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Validation checks<br />run on every verdict</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">16</div><div className="landingTrustStatLabel">Academic frameworks<br />Beneish, Piotroski, DCF, CAPM&hellip;</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">Every</div><div className="landingTrustStatLabel">claim traced to an<br />SEC filing and date</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">SEC</div><div className="landingTrustStatLabel">filings + institutional<br />data on every verdict</div></div>
           </div>
         </div>
       </section>

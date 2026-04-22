@@ -1849,9 +1849,16 @@ export function streamAdvisorMessage(
         Accept: "text/event-stream",
         "Content-Type": "application/json",
       };
+      // Phase 7.24/Bug1: demo sessions use a demo token stored in
+      // localStorage; Supabase session is empty for demo users. Both
+      // must be checked so the demo chat on /demo doesn't 401.
       const { data: { session } } = await supabase.auth.getSession();
-      if (session?.access_token) {
-        headers["Authorization"] = `Bearer ${session.access_token}`;
+      const demoToken = typeof window !== "undefined"
+        ? localStorage.getItem("dawo_demo_token")
+        : null;
+      const bearer = session?.access_token ?? demoToken;
+      if (bearer) {
+        headers["Authorization"] = `Bearer ${bearer}`;
       }
       const body = JSON.stringify({
         message,
@@ -1951,9 +1958,14 @@ export function streamAnalysis(
         Accept: "text/event-stream",
         "Content-Type": "application/json",
       };
+      // Phase 7.24/Bug1: same demo-token fallback as streamAdvisor.
       const { data: { session } } = await supabase.auth.getSession();
-      if (session?.access_token) {
-        headers["Authorization"] = `Bearer ${session.access_token}`;
+      const demoToken = typeof window !== "undefined"
+        ? localStorage.getItem("dawo_demo_token")
+        : null;
+      const bearer = session?.access_token ?? demoToken;
+      if (bearer) {
+        headers["Authorization"] = `Bearer ${bearer}`;
       }
       const payload: any = {
         message,
