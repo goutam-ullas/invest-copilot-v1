@@ -5919,9 +5919,62 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
     decision_card = checklist.get("decision_card")
     data_quality = checklist.get("data_quality")
 
-    # Debate-enriched fields (adversarial pipeline)
-    probability_bull = row.get("probability_bull") or checklist.get("debate_probability_bull")
-    primary_risk = row.get("primary_risk")
+    # Debate-enriched fields (adversarial pipeline).
+    # Phase 7.23l — probability_bull was returning a 0.5 fallback from legacy
+    # debate rows, which drove a "1 vs 99" render bug on the card (frontend
+    # did Math.round(0.5) without × 100). The authoritative per-scenario
+    # probabilities are in checklist.scenario_probabilities AND target_range.
+    # probabilities. Pass those through directly and drop the legacy
+    # `probability_bull` default — card should read scenario_probabilities.
+    # When neither LA nor debate data is present, probability_bull is null
+    # (frontend suppresses the scenario bar rather than rendering a fake).
+    scenario_probs = None
+    tr_dict = target_range if isinstance(target_range, dict) else {}
+    ck_probs = checklist.get("scenario_probabilities")
+    tr_probs = tr_dict.get("probabilities") if isinstance(tr_dict, dict) else None
+    for candidate in (ck_probs, tr_probs):
+        if isinstance(candidate, dict) and all(
+            isinstance(candidate.get(k), (int, float))
+            for k in ("bull", "base", "bear")
+        ):
+            scenario_probs = {
+                "bull": float(candidate["bull"]),
+                "base": float(candidate["base"]),
+                "bear": float(candidate["bear"]),
+            }
+            break
+
+    # Per-scenario dollar targets. Prefer checklist's explicit map; fall back
+    # to target_range's triad (target_low=bear, target_base=base, target_high=bull).
+    per_scenario_blended_prices = None
+    ck_psbp = checklist.get("per_scenario_blended_prices")
+    if isinstance(ck_psbp, dict) and all(
+        isinstance(ck_psbp.get(k), (int, float)) for k in ("bull", "base", "bear")
+    ):
+        per_scenario_blended_prices = {
+            "bull": float(ck_psbp["bull"]),
+            "base": float(ck_psbp["base"]),
+            "bear": float(ck_psbp["bear"]),
+        }
+    elif isinstance(tr_dict, dict):
+        tl = tr_dict.get("target_low")
+        tb = tr_dict.get("target_base")
+        th = tr_dict.get("target_high")
+        if all(isinstance(v, (int, float)) for v in (tl, tb, th)):
+            per_scenario_blended_prices = {
+                "bull": float(th), "base": float(tb), "bear": float(tl),
+            }
+
+    # Back-compat: probability_bull for legacy components. Only surfaces
+    # when scenario_probs is populated; drops silent 0.5 default.
+    probability_bull = scenario_probs["bull"] if scenario_probs else None
+
+    # Phase 7.23l — surface the full narrative so the card can show
+    # primary risk + variant perception + thesis teaser. These were None
+    # on previous payloads; narrative composer (Phase 7.23) authors them.
+    primary_risk = row.get("primary_risk") or checklist.get("primary_risk")
+    variant_perception = checklist.get("variant_perception")
+
     _kd_raw = row.get("key_disagreements")
     if isinstance(_kd_raw, str):
         import json as _json_mod
@@ -5975,6 +6028,14 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
         "bull_cases": bull_cases if isinstance(bull_cases, list) else None,
         "bear_cases": bear_cases if isinstance(bear_cases, list) else None,
         "debate_used": debate_used,
+        # Phase 7.23l — authoritative per-scenario metadata for the card.
+        # Frontend's ScenarioBar reads scenario_probabilities +
+        # per_scenario_blended_prices together to show "Bull 30% $120 |
+        # Base 50% $100 | Bear 20% $80" instead of a bare probability bar.
+        "scenario_probabilities": scenario_probs,
+        "per_scenario_blended_prices": per_scenario_blended_prices,
+        "variant_perception": variant_perception,
+        "thesis": thesis,
     }
     return _json_safe(idea)
 
