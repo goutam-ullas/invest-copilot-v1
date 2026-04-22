@@ -230,6 +230,17 @@ def compute_portfolio_xray(
                 seen.add(sym)
                 positions.append(dict(r))
 
+        # Phase 7.24/Bug 3 hotfix — strip crypto tickers (BTC/ETH/ADA/…)
+        # at read time so x-ray never considers them. They leaked in from
+        # historical CSV uploads and the equity quote API prices them as
+        # ~$21 ETH / $32 BTC. Ingest guard blocks new rows; this closes
+        # the loop on any pre-existing pollution that survived cleanup.
+        try:
+            from ..integrations.csv_import import _is_crypto_symbol
+            positions = [p for p in positions if not _is_crypto_symbol(p.get("symbol") or "")]
+        except Exception:
+            pass
+
         # Batch enrichment: replaces screen_results JOIN + etf_reference JOIN
         # + sector fallback + GICS override + country fallback + div_yield fallback
         from .symbol_enrichment import get_enriched_symbols
