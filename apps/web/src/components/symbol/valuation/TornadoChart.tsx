@@ -41,9 +41,38 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
   }
 
   const baseline = sensitivity.baseline_price || 0;
+  // Phase 7.24/Bug 6 — display-time safety clamp. Rows persisted before
+  // the backend cap landed (or rows where the tornado wasn't suppressed
+  // despite a zeroed DCF) can carry ±6600% style explosions. Cap every
+  // per-assumption delta AND the derived span at ±500% for display only.
+  // The raw stored value is preserved in the tooltip so ops can still
+  // diagnose the underlying degeneracy.
+  const DISPLAY_CAP_PCT = 500;
+  const clampDelta = (v: unknown): number => {
+    if (typeof v !== "number" || !Number.isFinite(v)) return 0;
+    if (v > DISPLAY_CAP_PCT) return DISPLAY_CAP_PCT;
+    if (v < -DISPLAY_CAP_PCT) return -DISPLAY_CAP_PCT;
+    return v;
+  };
   // Sort by |span_pct| descending — most sensitive on top
   const rows = [...sensitivity.ranked]
     .filter((r): r is SensitivityVariable => !!r && typeof r.span_pct === "number")
+    .map((r) => {
+      const du = clampDelta(r.delta_up_pct);
+      const dd = clampDelta(r.delta_down_pct);
+      const rawSpan = typeof r.span_pct === "number" ? r.span_pct : 0;
+      const clampedSpan = Math.min(rawSpan, 2 * DISPLAY_CAP_PCT);
+      const wasClamped =
+        du !== r.delta_up_pct || dd !== r.delta_down_pct || clampedSpan !== rawSpan;
+      return {
+        ...r,
+        delta_up_pct: du,
+        delta_down_pct: dd,
+        span_pct: clampedSpan,
+        _display_clamped: wasClamped,
+        _raw_span_pct: rawSpan,
+      };
+    })
     .sort((a, b) => Math.abs(b.span_pct) - Math.abs(a.span_pct));
 
   if (rows.length === 0) {
@@ -175,13 +204,18 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
               <div
                 style={{
                   fontSize: "0.66rem",
-                  color: "var(--muted)",
+                  color: (row as any)._display_clamped ? "var(--tone-warn, #fbbf24)" : "var(--muted)",
                   textAlign: "right",
                   fontVariantNumeric: "tabular-nums",
                 }}
-                title={`down ${row.delta_down_pct.toFixed(1)}% · up ${row.delta_up_pct.toFixed(1)}%`}
+                title={
+                  (row as any)._display_clamped
+                    ? `Clamped for display — raw span ±${((row as any)._raw_span_pct / 2).toFixed(0)}% (DCF degenerate for this symbol)`
+                    : `down ${row.delta_down_pct.toFixed(1)}% · up ${row.delta_up_pct.toFixed(1)}%`
+                }
               >
                 ±{(row.span_pct / 2).toFixed(0)}%
+                {(row as any)._display_clamped ? "*" : ""}
               </div>
             </div>
           );

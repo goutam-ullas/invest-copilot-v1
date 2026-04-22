@@ -672,10 +672,34 @@ def blend_analyst_verdict(
     # extra `_project_scenario` call per shocked variable (5-6 total),
     # adds ~50ms per symbol. Frontend depends on this populating.
     if symbol and (not checklist.get("sensitivity_analysis")):
+        # Phase 7.24/Bug 6 follow-up — plumb the modeling frame through to
+        # the tornado handler so the handler can suppress itself when DCF
+        # is zeroed or flagged (the tornado is a DCF tornado; running it
+        # on a symbol where DCF is disabled produces divide-by-near-zero
+        # garbage like TSLA ±6600%).
+        mf = verdict.get("modeling_frame") if isinstance(verdict, dict) else None
+        if not isinstance(mf, dict):
+            mf = checklist.get("modeling_frame") or {}
+        _method_weights = (
+            mf.get("valuation_method_weights")
+            or mf.get("method_weights")
+            or {}
+        )
+        _method_limits = mf.get("method_limits") or []
         try:
             from ..analyst_tools import _handle_run_tornado_analysis
-            _tornado = _handle_run_tornado_analysis({}, symbol=symbol)
-            if isinstance(_tornado, dict) and not _tornado.get("error"):
+            _tornado = _handle_run_tornado_analysis(
+                {},
+                symbol=symbol,
+                method_weights=_method_weights,
+                method_limits=_method_limits,
+            )
+            if isinstance(_tornado, dict) and _tornado.get("tornado_suppressed"):
+                # Tornado deliberately skipped (DCF not applicable for this
+                # symbol) — leave `sensitivity_analysis` absent so the UI
+                # renders its DataGapBand placeholder instead of garbage.
+                pass
+            elif isinstance(_tornado, dict) and not _tornado.get("error"):
                 # Match the LA-tool-path shape stored in checklist (the
                 # _summarize_tool_results helper flattens the same way).
                 checklist["sensitivity_analysis"] = json_safe({
