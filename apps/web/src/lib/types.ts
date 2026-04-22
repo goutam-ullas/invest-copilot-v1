@@ -441,7 +441,34 @@ export type IdeasTodayResponse = {
 
 // ── Unified Opportunities ────────────────────────────────────────────────
 
-export type OpportunityChannel = "high_conviction" | "portfolio_fit" | "momentum" | "contrarian";
+// Phase 7.23g taxonomy: highest_upside / portfolio_fit / goal_alignment /
+// contrarian. high_conviction + momentum retained only as legacy aliases
+// so old response payloads don't crash the UI during rollout.
+export type OpportunityChannel =
+  | "highest_upside"
+  | "portfolio_fit"
+  | "goal_alignment"
+  | "contrarian"
+  | "high_conviction"   // legacy alias for highest_upside
+  | "momentum";         // retired bucket
+
+export type ScenarioProbabilities = {
+  bull: number;  // 0.0-1.0 fraction
+  base: number;
+  bear: number;
+};
+
+export type PerScenarioBlendedPrices = {
+  bull: number;  // dollar target for bull scenario
+  base: number;
+  bear: number;
+};
+
+export type GoalAlignment = {
+  score: number;
+  aligned: boolean;
+  rationale: string;
+};
 
 export type UnifiedOpportunity = AnalystIdea & {
   opportunity_score: number;
@@ -450,12 +477,22 @@ export type UnifiedOpportunity = AnalystIdea & {
   data_depth: "deep" | "enriched" | "quant";
   portfolio_tags: string[];
   portfolio_fit_score: number;
-  methodology_alignment: number;
+  methodology_alignment?: number;
   held: boolean;
-  source: "analyst_pipeline" | "universe_scorer";
+  source: "analyst_pipeline" | "universe_scorer" | "lead_analyst";
   industry?: string | null;
   market_cap?: number | null;
   forensic_flags?: string[] | null;
+  // Phase 7.23l — per-scenario fields for the card's ScenarioBar widget.
+  // Both must be present for the bar to render; otherwise suppressed.
+  scenario_probabilities?: ScenarioProbabilities | null;
+  per_scenario_blended_prices?: PerScenarioBlendedPrices | null;
+  // Phase 7.23g — goal alignment rationale (only present when channel
+  // is goal_alignment).
+  goal_alignment?: GoalAlignment;
+  // Phase 7.23l — surfaced narrative fields.
+  variant_perception?: string | null;
+  thesis?: string | null;
 };
 
 export type OpportunitiesResponse = {

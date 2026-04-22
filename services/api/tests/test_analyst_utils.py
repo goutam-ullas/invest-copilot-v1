@@ -57,6 +57,101 @@ def test_build_idea_payload_schema():
     assert "disclosure" in idea
 
 
+def test_build_idea_payload_surfaces_scenario_fields_phase_7_23l():
+    """Phase 7.23l — card needs scenario_probabilities +
+    per_scenario_blended_prices + primary_risk + variant_perception +
+    thesis on every opportunity payload. Prior bug: card read
+    `probability_bull=0.5` default fallback which Math.round()'d to "1 vs
+    99 Bear" on every card. Fix: surface the real LA-authored probs."""
+    row = {
+        "symbol": "NFLX",
+        "view": "POSITIVE",
+        "conviction": 66,
+        "thesis": "Streaming rebound with ad-tier monetization.",
+        "target_range": {
+            "available": True,
+            "target_low": 55.79,
+            "target_base": 89.05,
+            "target_high": 117.11,
+            "expected": 90.82,
+            "probabilities": {"bull": 0.3, "base": 0.5, "bear": 0.2},
+            "methods": ["lead_analyst_scenarios"],
+        },
+        "upside_pct": 0.181,
+        "primary_risk": "Subscriber saturation in mature markets.",
+        "checklist_json": {
+            "scenario_probabilities": {"bull": 0.3, "base": 0.5, "bear": 0.2},
+            "per_scenario_blended_prices": {
+                "bull": 117.11, "base": 89.05, "bear": 55.79,
+            },
+            "variant_perception": "Street underprices ad tier.",
+        },
+        "run_ts": "2026-04-22T03:00:00+00:00",
+    }
+    idea = _build_idea_payload(row)
+
+    # Scenario probabilities present at top level — the card reads here.
+    assert idea["scenario_probabilities"] == {
+        "bull": 0.3, "base": 0.5, "bear": 0.2,
+    }
+    # Dollar targets per scenario.
+    assert idea["per_scenario_blended_prices"] == {
+        "bull": 117.11, "base": 89.05, "bear": 55.79,
+    }
+    # Narrative surfacing.
+    assert idea["primary_risk"] == "Subscriber saturation in mature markets."
+    assert idea["variant_perception"] == "Street underprices ad tier."
+    assert idea["thesis"] == "Streaming rebound with ad-tier monetization."
+
+    # probability_bull is now derived from scenario_probabilities, NOT the
+    # legacy 0.5 default fallback. This closes the "1 vs 99" render bug.
+    assert idea["probability_bull"] == 0.3
+
+
+def test_build_idea_payload_suppresses_probability_bull_when_no_scenarios():
+    """Phase 7.23l — when no LA scenario data AND no debate data, the
+    payload MUST emit probability_bull=None so the frontend suppresses
+    the bar rather than rendering a fake ("1 vs 99 Bear")."""
+    row = {
+        "symbol": "FOO",
+        "view": "NEUTRAL",
+        "conviction": 50,
+        "target_range": {"available": False},  # no targets, no probs
+        "checklist_json": {},  # no scenario_probabilities either
+        "run_ts": "2026-04-22T03:00:00+00:00",
+    }
+    idea = _build_idea_payload(row)
+    assert idea["scenario_probabilities"] is None
+    assert idea["per_scenario_blended_prices"] is None
+    # Critical: no default 0.5 fallback — frontend suppresses the bar.
+    assert idea["probability_bull"] is None
+
+
+def test_build_idea_payload_derives_scenario_prices_from_target_range_triad():
+    """If checklist doesn't have per_scenario_blended_prices explicitly,
+    derive from target_range.target_low/base/high (bear/base/bull)."""
+    row = {
+        "symbol": "BAR",
+        "view": "POSITIVE",
+        "conviction": 70,
+        "target_range": {
+            "available": True,
+            "target_low": 80,
+            "target_base": 100,
+            "target_high": 130,
+            "probabilities": {"bull": 0.4, "base": 0.4, "bear": 0.2},
+        },
+        "checklist_json": {
+            # no per_scenario_blended_prices key — fallback to triad
+        },
+        "run_ts": "2026-04-22T03:00:00+00:00",
+    }
+    idea = _build_idea_payload(row)
+    assert idea["per_scenario_blended_prices"] == {
+        "bull": 130, "base": 100, "bear": 80,
+    }
+
+
 def test_merge_signals_unknown_behavior():
     llm = {"balance_sheet": {"label": "unknown", "confidence": 0.2}}
     facts = {"balance_sheet": {"label": "strong", "confidence": 0.7}}
