@@ -1986,6 +1986,24 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
         if not base_price:
             return {"error": "Could not compute baseline DCF"}
 
+        # Phase 7.24/Bug6: guard the sensitivity denominator. When the
+        # baseline DCF comes in near zero (sparse history, collapsed
+        # assumptions), `(p_shocked − base) / base` explodes — we saw
+        # TSLA Year-5 margin render as ±6600%. A near-zero base is
+        # itself an invalid DCF output; suppress the tornado rather
+        # than publish garbage. Also hard-cap the per-assumption delta
+        # to ±500% for defensive display safety.
+        _MIN_BASE_PRICE = 1.0  # below this the DCF is meaningless
+        if abs(base_price) < _MIN_BASE_PRICE:
+            return {
+                "error": (
+                    f"Baseline DCF ({base_price:.2f}) too close to zero "
+                    "for a meaningful sensitivity analysis; tornado suppressed."
+                ),
+                "baseline_price": round(base_price, 2),
+            }
+        _SENSITIVITY_CAP_PCT = 500.0  # ±500% max display
+
         def _shocked(assumption: str, direction: str) -> float | None:
             """Run a shocked DCF and return the resulting implied price,
             or None on failure."""
@@ -2023,6 +2041,7 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
 
         assumptions = ("base_growth", "margin_y5", "terminal_growth", "exit_multiple", "wacc")
         sensitivities: list[dict] = []
+        clamped_any = False
         for a in assumptions:
             p_up = _shocked(a, "up")
             p_dn = _shocked(a, "down")
@@ -2030,8 +2049,21 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
                 continue
             delta_up_pct = (p_up - base_price) / base_price
             delta_dn_pct = (p_dn - base_price) / base_price
+            # Phase 7.24/Bug6: hard-cap per-assumption deltas at ±500%
+            # (display safety). If a shocked scenario produces a
+            # sensitivity beyond the cap it means `_project_scenario`
+            # is in a degenerate regime (sparse history, unstable
+            # margin, etc.) — publish a clamped value and flag it.
+            cap = _SENSITIVITY_CAP_PCT / 100.0
+            clamped_here = False
+            if abs(delta_up_pct) > cap:
+                delta_up_pct = cap if delta_up_pct > 0 else -cap
+                clamped_here = True
+            if abs(delta_dn_pct) > cap:
+                delta_dn_pct = cap if delta_dn_pct > 0 else -cap
+                clamped_here = True
             span_pct = abs(delta_up_pct) + abs(delta_dn_pct)
-            sensitivities.append({
+            entry: dict[str, Any] = {
                 "assumption": a,
                 "shock_pct": shock_pct,
                 "price_up": round(p_up, 2),
@@ -2039,7 +2071,11 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
                 "delta_up_pct": round(delta_up_pct * 100, 2),
                 "delta_down_pct": round(delta_dn_pct * 100, 2),
                 "span_pct": round(span_pct * 100, 2),
-            })
+            }
+            if clamped_here:
+                entry["clamped"] = True
+                clamped_any = True
+            sensitivities.append(entry)
 
         # Rank by total sensitivity (span)
         sensitivities.sort(key=lambda x: x["span_pct"], reverse=True)
@@ -2050,7 +2086,7 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
         rss = math.sqrt(sum((s["span_pct"] / 200.0) ** 2 for s in sensitivities))
         confidence_band_pct = round(rss * 100, 2)
 
-        return {
+        result: dict[str, Any] = {
             "baseline_price": round(base_price, 2),
             "shock_pct": shock_pct,
             "sensitivities_ranked": sensitivities,
@@ -2064,6 +2100,15 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
                 if sensitivities else "No sensitivities computed"
             ),
         }
+        if clamped_any:
+            # Observability: surface when any per-assumption delta was
+            # clamped. Downstream UI can show a small "capped" indicator
+            # so the reader knows the underlying number blew past the
+            # ±500% cap (typically a near-zero baseline or unstable
+            # shocked price).
+            result["clamped"] = True
+            result["clamp_threshold_pct"] = _SENSITIVITY_CAP_PCT
+        return result
     finally:
         if owns_conn:
             conn.close()

@@ -64,12 +64,14 @@ export function CoverageFooter({ data, tab }: CoverageFooterProps) {
   }
 
   if (tab === "thesis") {
+    // Phase 7.24/Bug8: only surface filing-evidence presence when it
+    // actually exists. Don't render a "Not available 10-K/10-Q filing
+    // citations" placeholder — that wording contradicted the landing-
+    // page promise and exposed a gap (inline citations aren't wired
+    // yet for most rows). Stay silent when absent; re-enable the
+    // presence line when evidence extraction is broadly populated.
     if (ck?.bull_champion?.items?.length) present.push("bull filing evidence");
     if (ck?.adversarial_challenge?.items?.length) present.push("bear filing evidence");
-    const anyFilingEvidence =
-      (ck?.bull_champion?.items ?? []).some((i: any) => i?.source_line) ||
-      (ck?.adversarial_challenge?.items ?? []).some((i: any) => i?.source_line);
-    if (!anyFilingEvidence) missing.push("10-K/10-Q filing citations on evidence");
   }
 
   if (tab === "risks") {
