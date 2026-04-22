@@ -223,6 +223,18 @@ Tax-aware advice (use the TAX CONTEXT section in USER DATA):
 - NEVER give specific tax filing advice. For complex situations, recommend a qualified \
   tax professional. Distinguish between "informational context" and "tax advice."
 
+Catalyst grounding (CRITICAL — no hallucination):
+- Never assert an earnings date, ex-dividend date, or other calendar event unless \
+  it appears verbatim in a CATALYST FACTS block injected into this prompt. If that \
+  block is absent or says "no upcoming events in the next 90 days", tell the user \
+  you don't have a confirmed upcoming catalyst on record — DO NOT invent a date, \
+  DO NOT say "today" or "tomorrow", DO NOT extrapolate from historical quarterly \
+  cadence. Say plainly: "I don't have NVDA's next earnings date on file right now — \
+  let me know if you'd like me to look it up."
+- When the user asks "when is X earnings" and a CATALYST FACTS row is present, cite \
+  the exact date and the event type. When the block is absent, respond with the \
+  honest "no record" wording above rather than guessing.
+
 Topic boundary:
 - You are a portfolio analyst. You ONLY answer questions about investing, portfolios, \
   stocks, ETFs, markets, financial analysis, and related topics.
@@ -918,6 +930,93 @@ def _compact_for_llm(tool_name: str, result: dict) -> dict:
     return result
 
 
+def _build_catalyst_facts_block(message: str) -> str | None:
+    """Phase 7.24/Bug 7 — ground the advisor LLM on real catalyst data.
+
+    Extracts ticker-shaped tokens from the user message, queries
+    `earnings_calendar` for the next 90 days, and returns a tight
+    CATALYST FACTS block suitable for injection into the system prompt.
+    When there are no upcoming events for any detected symbol, returns an
+    explicit "no upcoming events" line so the LLM has something concrete
+    to cite instead of confabulating a date.
+
+    Triggered only when the message mentions a catalyst/earnings keyword AND
+    contains a ticker-shaped token. Returns None when neither is present.
+    """
+    import re as _re
+    lower = message.lower()
+    catalyst_kw = any(
+        kw in lower
+        for kw in (
+            "earnings", "catalyst", "ex-div", "ex dividend", "next event",
+            "when is", "upcoming", "next report", "next quarter", "reports on",
+        )
+    )
+    if not catalyst_kw:
+        return None
+    # Extract ticker-shaped tokens (1-5 uppercase letters). Drop common false
+    # positives (I, A, ME, SO, etc.) by requiring length >= 2.
+    tokens = set(_re.findall(r"\b[A-Z]{2,5}\b", message))
+    # Filter out obvious noise
+    _NOISE = {
+        "ETF", "LLC", "INC", "CEO", "CFO", "IPO", "GDP", "USA", "USD", "EUR",
+        "UK", "EU", "API", "UI", "UX", "SEC", "IRS", "AI", "ML", "DCF",
+        "ROE", "ROI", "EPS", "FY", "QE", "GAAP", "YTD", "RSU", "NLP",
+        "NYSE", "SP", "DJIA", "ATH", "ATL",
+    }
+    symbols = sorted(tokens - _NOISE)
+    if not symbols:
+        return None
+
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text as _text
+        eng = get_engine()
+        rows: list[dict] = []
+        with eng.connect() as conn:
+            for sym in symbols[:5]:
+                try:
+                    r = conn.execute(_text(
+                        """
+                        SELECT symbol, event_date, event_type, event_time, eps_est_mean
+                        FROM earnings_calendar
+                        WHERE UPPER(symbol) = :sym
+                          AND event_date >= CURRENT_DATE
+                          AND event_date <= CURRENT_DATE + INTERVAL '90 days'
+                        ORDER BY event_date ASC
+                        LIMIT 1
+                        """
+                    ), {"sym": sym}).mappings().first()
+                    if r:
+                        rows.append(dict(r))
+                    else:
+                        rows.append({"symbol": sym, "event_date": None})
+                except Exception:
+                    # Fall back gracefully if the schema drifts — omit rather
+                    # than leak a DB error into the system prompt.
+                    rows.append({"symbol": sym, "event_date": None})
+    except Exception:
+        return None
+
+    if not rows:
+        return None
+
+    lines = ["--- CATALYST FACTS (authoritative — do not contradict) ---"]
+    for r in rows:
+        sym = r.get("symbol")
+        ed = r.get("event_date")
+        if ed:
+            et = r.get("event_type") or "earnings"
+            tod = r.get("event_time") or "time TBC"
+            lines.append(f"{sym}: {et} scheduled {ed} ({tod})")
+        else:
+            lines.append(
+                f"{sym}: no upcoming earnings or catalyst in the next 90 days on file"
+            )
+    lines.append("--- END CATALYST FACTS ---")
+    return "\n".join(lines)
+
+
 def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
     """Detect if the user's message maps to an analytical tool and run it.
 
@@ -1082,6 +1181,16 @@ async def _stream_dawo_response(
         tool_name = tool_results.get("type", "")
         compacted = _compact_for_llm(tool_name, tool_results)
         system += f"\n\n--- ANALYTICAL TOOL RESULTS (computed just now for this query) ---\n{_json.dumps(compacted, default=str, indent=2)[:16000]}\n--- END TOOL RESULTS ---\nUse these computed results directly in your response. Present the key numbers and explain what they mean. Format tables and metrics clearly."
+    # Phase 7.24/Bug 7 — inject authoritative catalyst facts so the LLM can't
+    # confabulate a specific earnings date. Runs after the tool-results block
+    # so the LLM sees it near the top of its grounding context.
+    try:
+        catalyst_block = _build_catalyst_facts_block(message)
+    except Exception as _catalyst_err:
+        logger.warning("catalyst facts build failed (non-blocking): %s", _catalyst_err)
+        catalyst_block = None
+    if catalyst_block:
+        system += f"\n\n{catalyst_block}"
     if action_confirmation:
         system += f"\n\n--- ACTION COMPLETED ---\n{action_confirmation}\nAcknowledge this naturally in your response.\n--- END ACTION ---"
 

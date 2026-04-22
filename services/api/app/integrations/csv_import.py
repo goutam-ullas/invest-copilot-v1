@@ -18,6 +18,44 @@ MKT_VALUE_REFRESH_ENABLED = os.getenv("MKT_VALUE_REFRESH_ENABLED", "1").lower() 
 REQUIRED_POSITIONS_COLS = {"symbol", "qty"}
 REQUIRED_LOTS_COLS = {"symbol", "action", "qty", "price"}
 
+# Phase 7.24/Bug 3 — crypto symbols are silently broken in the equity pipeline.
+# They have no sector tagged, no consensus targets, no proper quote feed (equity
+# quote APIs return 0 or a stale number), and no LA coverage. Strip them at
+# ingest and surface a clear error until proper crypto support ships. Keep the
+# list broad: bare tickers (BTC), Yahoo-style pairs (BTC-USD), Coinbase-style
+# (BTC/USD). Extend as needed but only with user-facing crypto assets — ETF
+# wrappers (BITO, IBIT, FBTC) are equities and flow through the normal path.
+_CRYPTO_TICKERS: set[str] = {
+    "BTC", "ETH", "SOL", "ADA", "DOT", "DOGE", "XRP", "LTC", "AVAX", "MATIC",
+    "LINK", "UNI", "XLM", "ATOM", "ALGO", "NEAR", "FIL", "ETC", "BCH", "XTZ",
+    "SHIB", "PEPE", "TRX", "TON", "SUI", "APT", "ARB", "OP", "INJ", "TIA",
+    "USDT", "USDC", "DAI", "BUSD",
+}
+
+
+def _is_crypto_symbol(sym: str) -> bool:
+    """Return True if `sym` looks like a crypto asset that cannot be analyzed
+    through the equity pipeline. Matches bare tickers (BTC) + common pair
+    suffixes (BTC-USD, BTC/USD, BTCUSDT)."""
+    s = (sym or "").strip().upper()
+    if not s:
+        return False
+    # Strip common pair suffixes
+    for sep in ("-", "/", "_"):
+        if sep in s:
+            head = s.split(sep, 1)[0]
+            if head in _CRYPTO_TICKERS:
+                return True
+    if s in _CRYPTO_TICKERS:
+        return True
+    # Binance-style "BTCUSDT" / "ETHUSDT"
+    for quote in ("USDT", "USD", "USDC", "BUSD"):
+        if s.endswith(quote) and len(s) > len(quote):
+            head = s[:-len(quote)]
+            if head in _CRYPTO_TICKERS:
+                return True
+    return False
+
 # Column alias mapping: common CSV header variants → canonical names
 _POSITIONS_COL_ALIASES: dict[str, str] = {
     "ticker": "symbol",
@@ -67,6 +105,19 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
     missing = REQUIRED_POSITIONS_COLS - set(df.columns)
     if missing:
         return {"ok": False, "error": f"CSV missing columns: {sorted(list(missing))}"}
+
+    # Phase 7.24/Bug 3 — drop crypto rows before aggregation so they never
+    # reach portfolio_positions. Equity quote/sector pipelines can't price
+    # or classify them; silently keeping them produced "Financial Services —
+    # $32 BTC" artifacts across the analytics surface.
+    if "symbol" in df.columns:
+        sym_upper = df["symbol"].astype(str).str.strip().str.upper()
+        crypto_mask = sym_upper.map(_is_crypto_symbol)
+        skipped_crypto = sorted(set(sym_upper[crypto_mask].tolist()))
+        if len(skipped_crypto) > 0:
+            df = df.loc[~crypto_mask].reset_index(drop=True)
+    else:
+        skipped_crypto = []
 
     df["qty"] = pd.to_numeric(df["qty"], errors="coerce").fillna(0.0)
     if "avg_cost" not in df.columns:
@@ -144,6 +195,10 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
         "cost_basis_missing_rows": int(missing_avg_mask.sum()),
         "cost_basis_missing_symbols": missing_avg_symbols[:25],
         "international_symbols": intl_symbols[:50],
+        # Phase 7.24/Bug 3 — surface skipped crypto so the UI can show a
+        # "Crypto holdings not analyzed — X, Y, Z" chip rather than silently
+        # dropping them.
+        "skipped_crypto_symbols": skipped_crypto,
     }
 
 
@@ -161,6 +216,13 @@ def _import_lots(df: pd.DataFrame, account_id: str, user_id: str, engine) -> dic
     df["price"] = pd.to_numeric(df["price"], errors="coerce").fillna(0.0)
     df["action"] = df["action"].astype(str).str.strip().str.lower()
     df["symbol"] = df["symbol"].astype(str).str.strip().str.upper()
+
+    # Phase 7.24/Bug 3 — drop crypto lots up-front; same rationale as
+    # _import_positions. Surface the dropped set in the return payload.
+    crypto_mask_lots = df["symbol"].map(_is_crypto_symbol)
+    skipped_crypto_lots = sorted(set(df.loc[crypto_mask_lots, "symbol"].tolist()))
+    if len(skipped_crypto_lots) > 0:
+        df = df.loc[~crypto_mask_lots].reset_index(drop=True)
 
     if "notes" not in df.columns:
         df["notes"] = None
@@ -212,6 +274,7 @@ def _import_lots(df: pd.DataFrame, account_id: str, user_id: str, engine) -> dic
         "rows_inserted": rows_inserted,
         "cost_basis_missing_rows": 0,
         "cost_basis_missing_symbols": [],
+        "skipped_crypto_symbols": skipped_crypto_lots,
     }
 
 
