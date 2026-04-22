@@ -107,6 +107,17 @@ def generate_final_narrative(
     if not NARRATIVE_COMPOSER_ENABLED:
         return _fallback("composer_disabled")
 
+    # Defensive: pull current_price from the verdict itself when the
+    # caller passes None. Some batch-path callers resolve `price` from
+    # `prepare_symbol_inputs` which can return None for symbols missing
+    # a recent quote. Missing current_price → composer validator can't
+    # recognize prose references to spot price, triggers false-positive
+    # fallback (CCJ/LEU class). Check verdict.price_snapshot.price,
+    # verdict.price, verdict.current_price, and derive from
+    # target_base / upside_pct as a last resort.
+    if not (isinstance(current_price, (int, float)) and current_price > 0):
+        current_price = _derive_current_price_from_verdict(verdict)
+
     # Build the structured input payload. All numbers here are the
     # FINAL reconciled ones — the whole point of this module.
     try:
@@ -511,6 +522,40 @@ def _within_tolerance(value: float, anchors: list[float], tol: float) -> bool:
 # ---------------------------------------------------------------------------
 # Fallback helper
 # ---------------------------------------------------------------------------
+
+
+def _derive_current_price_from_verdict(verdict: dict[str, Any]) -> float | None:
+    """Best-effort current-price lookup from verdict fields.
+
+    Fallback order:
+      1. verdict.price_snapshot.price
+      2. verdict.current_price
+      3. verdict.price
+      4. derived: target_base / (1 + upside_pct)
+
+    Returns None when nothing resolves; the caller handles missing
+    current_price gracefully (just doesn't include it as a validator
+    anchor).
+    """
+    ps = verdict.get("price_snapshot")
+    if isinstance(ps, dict):
+        v = ps.get("price")
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    for k in ("current_price", "price"):
+        v = verdict.get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    # Derive from target_base / (1 + upside_pct). Approximate but good
+    # enough for validator anchoring (±10% tolerance absorbs rounding).
+    upside = verdict.get("upside_pct")
+    target_base = verdict.get("target_base")
+    if (isinstance(upside, (int, float))
+            and isinstance(target_base, (int, float))
+            and (1 + upside) > 0
+            and target_base > 0):
+        return target_base / (1 + upside)
+    return None
 
 
 def _fallback(reason: str) -> dict[str, Any]:
