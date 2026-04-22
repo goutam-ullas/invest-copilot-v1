@@ -6116,26 +6116,53 @@ def price_snapshot_endpoint(
             "source": snap.source,
         }
         # Enrich with 52w / beta / market_cap from FMP profile (primary) +
-        # Finnhub (fallback) — same fields `_compute_price_bundle` populates.
+        # Finnhub (fallback). Phase 7.24/Bug (split-related): FMP's profile
+        # JSON uses the key `marketCap` (lowercase c) — the prior reader
+        # used `mktCap` which never matched, so the endpoint returned no
+        # market_cap and the hero fell back to the STALE market_cap stored
+        # on the analyst_research row (written pre-split, drift-prone).
+        # Finnhub's basic_financials returns `marketCapitalization` in
+        # MILLIONS; convert to raw dollars.
+        def _sf(v):
+            try:
+                return float(v) if v is not None else None
+            except Exception:
+                return None
         try:
             from app.integrations.fmp import get_company_profile as _get_fmp_profile
-            prof = _get_fmp_profile(sym)
-            if prof:
-                def _sf(v):
-                    try:
-                        return float(v) if v is not None else None
-                    except Exception:
-                        return None
-                ps["beta"] = _sf(prof.get("beta"))
-                rng = prof.get("range", "")
-                if rng and "-" in rng:
-                    lo, hi = rng.split("-", 1)
-                    ps["52w_low"] = _sf(lo.strip())
-                    ps["52w_high"] = _sf(hi.strip())
-                ps["div_yield"] = _sf(prof.get("lastDiv"))
-                mktcap = _sf(prof.get("mktCap"))
-                if mktcap:
-                    ps["market_cap"] = mktcap
+            prof = _get_fmp_profile(sym) or {}
+            ps["beta"] = _sf(prof.get("beta"))
+            rng = prof.get("range", "")
+            if rng and "-" in rng:
+                lo, hi = rng.split("-", 1)
+                ps["52w_low"] = _sf(lo.strip())
+                ps["52w_high"] = _sf(hi.strip())
+            ps["div_yield"] = _sf(prof.get("lastDiv"))
+            # FMP uses `marketCap` (not `mktCap`); older callers read the
+            # wrong key. Accept both for defense.
+            mktcap = _sf(prof.get("marketCap")) or _sf(prof.get("mktCap"))
+            if mktcap:
+                ps["market_cap"] = mktcap
+        except Exception:
+            pass
+        # Finnhub fallback for fields FMP didn't supply (market_cap in
+        # particular — FMP free tier stopped returning it for many symbols).
+        try:
+            if ps.get("market_cap") is None or ps.get("beta") is None:
+                from app.integrations.finnhub import get_basic_financials as _get_bf
+                bf = _get_bf(sym) or {}
+                if ps.get("market_cap") is None:
+                    mc_mil = _sf(bf.get("marketCapitalization"))
+                    if mc_mil and mc_mil > 0:
+                        ps["market_cap"] = mc_mil * 1_000_000.0
+                if ps.get("beta") is None:
+                    ps["beta"] = _sf(bf.get("beta"))
+                if ps.get("52w_high") is None:
+                    ps["52w_high"] = _sf(bf.get("52WeekHigh"))
+                if ps.get("52w_low") is None:
+                    ps["52w_low"] = _sf(bf.get("52WeekLow"))
+                if ps.get("div_yield") is None:
+                    ps["div_yield"] = _sf(bf.get("dividendYieldIndicatedAnnual"))
         except Exception:
             pass
         return {"ok": True, "symbol": sym, "price_snapshot": ps}
