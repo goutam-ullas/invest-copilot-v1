@@ -1971,6 +1971,41 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
         conn = eng.connect()
         owns_conn = True
 
+    # Phase 7.24/Bug 6 follow-up — respect the modeling frame. When the
+    # Lead Analyst has zeroed DCF weight (dcf in method_limits, or the
+    # agent set valuation_method_weights.dcf=0), the tornado is running
+    # through a model the verdict doesn't trust. Shocking its near-zero
+    # baseline produces divide-by-~0 explosions (TSLA rendered ±6600%
+    # post Day-1 fix because the min-baseline guard at $1 was too
+    # lenient for this case). Suppress the tornado with a clear reason.
+    method_weights = (
+        kwargs.get("method_weights")
+        or params.get("method_weights")
+        or {}
+    )
+    method_limits = (
+        kwargs.get("method_limits")
+        or params.get("method_limits")
+        or []
+    )
+    _DCF_WEIGHT_MIN = 0.05  # below 5% weight, tornado isn't informative
+    dcf_weight = float(method_weights.get("dcf", 1.0)) if isinstance(method_weights, dict) else 1.0
+    dcf_flagged_limit = any(
+        (m.get("method") or "").strip().lower() == "dcf"
+        for m in method_limits
+        if isinstance(m, dict)
+    )
+    if dcf_weight < _DCF_WEIGHT_MIN or dcf_flagged_limit:
+        return {
+            "error": (
+                "Tornado suppressed: DCF is zeroed or flagged in method_limits "
+                "for this symbol. Sensitivity through a disabled method would "
+                "publish misleading numbers."
+            ),
+            "tornado_suppressed": True,
+            "reason": "dcf_zero_weight" if dcf_weight < _DCF_WEIGHT_MIN else "dcf_in_method_limits",
+        }
+
     try:
         historical = _extract_historical(symbol, conn)
         if historical is None:
