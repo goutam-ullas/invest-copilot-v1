@@ -644,6 +644,51 @@ def blend_analyst_verdict(
             checklist["stress_summary"] = json_safe(td["stress_summary"])
         if td.get("reverse_dcf") is not None:
             checklist["reverse_dcf"] = json_safe(td["reverse_dcf"])
+        # Phase 7.24/Bug 8 follow-up — surface filing-citation evidence to
+        # the Research-card BullBearEvidence component. These blocks now
+        # include `items: [{title, body, source_line, source_url, category}]`
+        # constructed from `filing_risk_factors` / `filing_opportunities`
+        # (real SEC accession numbers + category labels). The frontend
+        # renders clickable EDGAR pills when items are present; falls
+        # through to placeholder when the tool was skipped or no filings
+        # have been extracted for the symbol yet.
+        if td.get("bull_champion") is not None:
+            checklist["bull_champion"] = json_safe(td["bull_champion"])
+        if td.get("adversarial_challenge") is not None:
+            checklist["adversarial_challenge"] = json_safe(td["adversarial_challenge"])
+
+    # Phase 7.24/Bug 8 follow-up — post-step fallback. When the LA agent
+    # didn't invoke bull_champion / adversarial_challenge at all (they're
+    # recommended but not strictly mandatory), still populate the
+    # items[] directly from the filing tables so the UI can render
+    # SEC-cited evidence. Skips when the tool-path already wrote richer
+    # content (LLM prose + items).
+    if symbol:
+        try:
+            if not (checklist.get("bull_champion") or {}).get("items"):
+                from ..opportunities_engine import get_latest_opportunities
+                from ..analyst_tools import _items_from_opportunities
+                _opps = get_latest_opportunities(symbol)
+                _bc_items = _items_from_opportunities(_opps, symbol)
+                if _bc_items:
+                    existing = checklist.get("bull_champion") or {}
+                    if not isinstance(existing, dict):
+                        existing = {}
+                    existing["items"] = _bc_items
+                    checklist["bull_champion"] = json_safe(existing)
+            if not (checklist.get("adversarial_challenge") or {}).get("items"):
+                from ..risk_factors_engine import get_latest_risks
+                from ..analyst_tools import _items_from_risks
+                _risks = get_latest_risks(symbol)
+                _ac_items = _items_from_risks(_risks, symbol)
+                if _ac_items:
+                    existing = checklist.get("adversarial_challenge") or {}
+                    if not isinstance(existing, dict):
+                        existing = {}
+                    existing["items"] = _ac_items
+                    checklist["adversarial_challenge"] = json_safe(existing)
+        except Exception as _ev_err:
+            log.debug("bull/bear items fallback failed for %s: %s", symbol, _ev_err)
 
     # Phase 7.10c — reverse_dcf fallback attached directly on verdict by
     # `_handle_finalize_report` when the agent skipped the optional tool.
