@@ -28,11 +28,24 @@ def upsert_broker_positions(
     if not positions:
         return 0
 
+    # Phase 7.24/Bug 3 — guard against crypto leaking in via broker sync.
+    # Plaid + Schwab can both return crypto positions; they don't fit the
+    # equity analysis pipeline (no sector, no consensus, no proper quote
+    # feed). Import the check from csv_import so there's one source of truth.
+    try:
+        from .csv_import import _is_crypto_symbol
+    except Exception:
+        _is_crypto_symbol = lambda _s: False  # noqa: E731
+
     now = datetime.now(timezone.utc)
     count = 0
+    skipped_crypto: list[str] = []
     for pos in positions:
         sym = str(pos.get("symbol", "")).upper().strip()
         if not sym:
+            continue
+        if _is_crypto_symbol(sym):
+            skipped_crypto.append(sym)
             continue
         qty = float(pos.get("qty") or 0.0)
         avg_cost_raw = pos.get("avg_cost")
@@ -68,6 +81,12 @@ def upsert_broker_positions(
             "source": source,
         })
         count += 1
+
+    if skipped_crypto:
+        logger.info(
+            "broker_sync(%s): skipped %d crypto positions (%s) — not supported by equity pipeline",
+            source, len(skipped_crypto), ",".join(sorted(set(skipped_crypto))[:10]),
+        )
 
     return count
 
