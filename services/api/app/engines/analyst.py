@@ -4610,6 +4610,18 @@ def run_analyst_latest(
                         checklist["ntm_rev_est"] = consensus_signals.get("ntm_rev_est")
                         checklist["num_analysts"] = consensus_signals.get("num_analysts")
                         checklist["consensus"] = consensus_signals
+                        # Phase 7.25/B5 — surface the consensus provenance
+                        # bundle so TargetStrip's tooltip and the sources[]
+                        # aggregator can cite the analyst count + vendor
+                        # + as-of timestamp. Values are already derived
+                        # above; `sell_side_meta` is just a convenient
+                        # bundle for downstream readers.
+                        checklist["sell_side_meta"] = {
+                            "analyst_count": consensus_signals.get("num_analysts"),
+                            "fetched_at": consensus_signals.get("fetched_at")
+                                or consensus_signals.get("as_of"),
+                            "provider": consensus_signals.get("source") or "FMP",
+                        }
                         # Phase 2 consensus depth signals
                         if consensus_signals.get("revision_breadth_90d") is not None:
                             checklist["revision_breadth"] = consensus_signals["revision_breadth_90d"]

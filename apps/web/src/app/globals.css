@@ -3019,6 +3019,20 @@ html { scroll-behavior: smooth; }
   font-family: "SF Mono", "Fira Code", monospace;
 }
 
+/* Phase 7.25/A1 — Markdown links in chat responses. Subtle underline
+ * lets the eye find citations without dominating the prose. The ↗
+ * suffix is added inline by the renderer. */
+.chatInlineLink {
+  color: var(--accent, #4ea1d3);
+  text-decoration: underline;
+  text-decoration-color: rgba(78, 161, 211, 0.4);
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+.chatInlineLink:hover {
+  text-decoration-color: rgba(78, 161, 211, 0.9);
+}
+
 /* Tables in chat */
 .chatTable {
   overflow-x: auto;

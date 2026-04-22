@@ -322,7 +322,7 @@ export function LandingPage() {
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
         <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>Stop guessing. Start analyzing.</h2>
         <p style={{ fontSize: "0.92rem", color: "var(--muted)", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px", lineHeight: 1.6 }}>
-          Forensic checks. Conviction scores. Portfolio stress tests. All sourced — all free to start.
+          Forensic checks. Conviction scores. Portfolio stress tests. Each with its evidence trail — all free to start.
         </p>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
           <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Start 14-day free trial</a>
@@ -352,7 +352,7 @@ export function LandingPage() {
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
             <strong>Transparent by design</strong>
-            <span>Every analysis cites its sources. You can verify everything Dawo tells you.</span>
+            <span>Every analysis carries an evidence trail — filings, analyst consensus, earnings calls, forensic signals — visible alongside the verdict.</span>
           </div>
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>

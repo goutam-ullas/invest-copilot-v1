@@ -284,6 +284,10 @@ def catalysts_plus(
                 days_out = (date.fromisoformat(str(rd)) - today).days
             except Exception:
                 days_out = None
+            # Phase 7.25/B2 — citation metadata. Earnings dates come from
+            # Finnhub's earnings-calendar feed, which in turn scrapes the
+            # company's 8-K / press-release. Yahoo Finance provides a
+            # reliable public lookup for the event page.
             items.append({
                 "date": rd,
                 "type": "earnings",
@@ -291,6 +295,8 @@ def catalysts_plus(
                 "description": f"Period ending {pe}" if pe else None,
                 "days_out": days_out,
                 "source": "earnings_calendar",
+                "source_label": "Earnings calendar",
+                "source_url": f"https://finance.yahoo.com/calendar/earnings?symbol={sym}",
             })
     except Exception as e:
         log.debug("catalysts_plus earnings_calendar(%s) failed: %s", sym, e)
@@ -325,6 +331,11 @@ def catalysts_plus(
                     "description": c.get("description") or c.get("thesis_relevance"),
                     "days_out": days_out,
                     "source": "lead_analyst",
+                    # Phase 7.25/B2 — the LA surfaced this from its scenario
+                    # authoring; the source line points the reader at the
+                    # underlying verdict as the provenance.
+                    "source_label": "LA verdict",
+                    "source_url": None,
                 })
     except Exception as e:
         log.debug("catalysts_plus LA catalysts(%s) failed: %s", sym, e)

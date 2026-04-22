@@ -10,6 +10,7 @@
 
 import React, { useState } from "react";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
+import { CitationPill } from "../shared/CitationPill";
 
 export type CatalystTimelineItem = {
   date?: string | null;
@@ -18,6 +19,13 @@ export type CatalystTimelineItem = {
   description?: string | null;
   days_out?: number | null;
   source?: string | null;
+  /** Phase 7.25/B2 — human label for the provenance pill
+   *  (e.g. "Earnings calendar", "LA verdict"). */
+  source_label?: string | null;
+  /** Phase 7.25/B2 — clickable URL when the source has a public page
+   *  (Yahoo Finance earnings page for earnings events, press release
+   *  URL for 8-K-derived rows). Null = non-clickable cite. */
+  source_url?: string | null;
   thesis_relevance?: "high" | "medium" | "low" | string | null;
 };
 
@@ -187,6 +195,31 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
           {expanded.description && (
             <div style={{ fontSize: "0.78rem", color: "var(--text)", marginTop: 6, lineHeight: 1.5 }}>
               {expanded.description}
+            </div>
+          )}
+          {(expanded.source_label || expanded.source_url) && (
+            <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6 }}>
+              <span
+                style={{
+                  fontSize: "0.58rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                  color: "var(--muted)",
+                  fontWeight: 700,
+                }}
+              >
+                Source
+              </span>
+              <CitationPill
+                label={expanded.source_label || expanded.source || "calendar"}
+                tooltip={
+                  expanded.source_url
+                    ? `Opens ${expanded.source_label || "source"} in new tab`
+                    : `${expanded.source_label || expanded.source || "calendar"} (no public URL)`
+                }
+                url={expanded.source_url || undefined}
+                compact
+              />
             </div>
           )}
         </div>

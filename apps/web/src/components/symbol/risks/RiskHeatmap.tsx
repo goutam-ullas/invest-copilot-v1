@@ -23,6 +23,7 @@ import {
 } from "recharts";
 import type { FilingRiskItem, FilingOpportunityItem } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
+import { CitationPill } from "../shared/CitationPill";
 
 type Side = "risk" | "opportunity";
 
@@ -30,7 +31,22 @@ export type RiskHeatmapProps = {
   items: (FilingRiskItem | FilingOpportunityItem)[];
   side: Side;
   disruptionFlag?: boolean; // true for risk, or `disruption_winner` for opportunity
+  /** Phase 7.25/B1 — citation metadata from the response envelope. All
+   *  items in a given heatmap share one accession + filing as-of + item
+   *  section, so we pass them here instead of repeating on each item. */
+  accessionNo?: string | null;
+  asOf?: string | null;
+  filingSection?: string | null;
 };
+
+function edgarUrl(accession: string | null | undefined): string | null {
+  if (!accession) return null;
+  // https://www.sec.gov/cgi-bin/browse-edgar works with the accession
+  // number minus dashes; fall back to the canonical filing-search URL.
+  const clean = String(accession).replace(/-/g, "").trim();
+  if (!clean) return null;
+  return `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&filenum=&dateb=&owner=include&count=40&search_text=${encodeURIComponent(accession)}`;
+}
 
 // Category colors — greens for opportunities, reds/oranges for risks (tinted by category)
 const RISK_COLORS: Record<string, string> = {
@@ -52,8 +68,22 @@ const OPPORTUNITY_COLORS: Record<string, string> = {
 const BAND_MAP = { low: 0, medium: 1, high: 2 } as const;
 const MAG_MAP = { small: 0, medium: 1, large: 2 } as const;
 
-export function RiskHeatmap({ items, side, disruptionFlag }: RiskHeatmapProps) {
+export function RiskHeatmap({
+  items,
+  side,
+  disruptionFlag,
+  accessionNo,
+  asOf,
+  filingSection,
+}: RiskHeatmapProps) {
   const [selected, setSelected] = useState<FilingRiskItem | null>(null);
+  const citeUrl = edgarUrl(accessionNo);
+  const citeLabel = accessionNo
+    ? `${filingSection ?? "10-K"} · ${accessionNo}`
+    : filingSection ?? "10-K";
+  const citeTooltip = [filingSection, accessionNo ? `Accession ${accessionNo}` : null, asOf ? `Filed ${asOf.slice(0, 10)}` : null]
+    .filter(Boolean)
+    .join(" · ");
 
   if (!items || items.length === 0) {
     return (
@@ -106,6 +136,17 @@ export function RiskHeatmap({ items, side, disruptionFlag }: RiskHeatmapProps) {
         title={side === "risk" ? "Risk landscape" : "Opportunity landscape"}
         hint="Probability × Magnitude; dot size = severity"
       />
+
+      {/* Phase 7.25/B1 — filing citation row. Every item in this heatmap
+          is extracted from the accession noted here; backed by filing_risk_factors /
+          filing_opportunities tables written nightly by the weekly
+          refresh jobs. */}
+      {accessionNo && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.66rem", color: "var(--muted)" }}>
+          <span>Extracted from:</span>
+          <CitationPill label={citeLabel} tooltip={citeTooltip} url={citeUrl} compact />
+        </div>
+      )}
 
       {/* Category legend + counts */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: "0.66rem" }}>
@@ -253,7 +294,16 @@ export function RiskHeatmap({ items, side, disruptionFlag }: RiskHeatmapProps) {
           ))}
       </div>
 
-      {selected && <EvidenceDrawer item={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <EvidenceDrawer
+          item={selected}
+          onClose={() => setSelected(null)}
+          accessionNo={accessionNo}
+          asOf={asOf}
+          filingSection={filingSection}
+          citeUrl={citeUrl}
+        />
+      )}
     </div>
   );
 }
@@ -383,9 +433,17 @@ function MutedPill({ label }: { label: string }) {
 function EvidenceDrawer({
   item,
   onClose,
+  accessionNo,
+  asOf,
+  filingSection,
+  citeUrl,
 }: {
   item: FilingRiskItem | FilingOpportunityItem;
   onClose: () => void;
+  accessionNo?: string | null;
+  asOf?: string | null;
+  filingSection?: string | null;
+  citeUrl?: string | null;
 }) {
   return (
     <div
@@ -472,6 +530,31 @@ function EvidenceDrawer({
               Source
             </div>
             “{item.source_line}”
+          </div>
+        )}
+
+        {/* Phase 7.25/B1 — filing citation footer. Always shown when an
+            accession is present, even if source_line isn't populated for
+            this specific item. Gives the user an auditable pointer to
+            the raw 10-K section the extraction came from. */}
+        {accessionNo && (
+          <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span
+              style={{
+                fontSize: "0.58rem",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+                color: "var(--muted)",
+                fontWeight: 700,
+              }}
+            >
+              Filing
+            </span>
+            <CitationPill
+              label={`${filingSection ?? "10-K"} · ${accessionNo}`}
+              tooltip={asOf ? `Filed ${asOf.slice(0, 10)} · Accession ${accessionNo}` : `Accession ${accessionNo}`}
+              url={citeUrl}
+            />
           </div>
         )}
       </div>

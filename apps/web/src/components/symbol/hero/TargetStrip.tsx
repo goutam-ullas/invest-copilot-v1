@@ -37,6 +37,13 @@ export type TargetStripProps = {
   streetLowPrice?: number | null;
   /** Street-high target. */
   streetHighPrice?: number | null;
+  /** Phase 7.25/B5 — consensus provenance. When populated, shown as a
+   *  hover tooltip on the consensus marker ("17 analysts · 2026-04-15 · FMP"). */
+  consensusMeta?: {
+    analyst_count?: number | null;
+    as_of?: string | null;
+    provider?: string | null;
+  } | null;
   /** View color — Target marker uses this tone. */
   viewColor?: string;
   /** Override width. Defaults to 100% of parent via SVG viewBox. */
@@ -87,6 +94,8 @@ type Marker = {
    * still render with readable labels.
    */
   tier?: 0 | 1;
+  /** Phase 7.25/B5 — optional hover tooltip for provenance etc. */
+  tooltip?: string;
 };
 
 export function TargetStrip(props: TargetStripProps) {
@@ -98,10 +107,30 @@ export function TargetStrip(props: TargetStripProps) {
     consensusPrice,
     streetLowPrice,
     streetHighPrice,
+    consensusMeta,
     viewColor = "var(--tone-warn, #fbbf24)",
     width = DEFAULT_W,
     height = DEFAULT_H,
   } = props;
+
+  // Phase 7.25/B5 — build the consensus provenance tooltip from the
+  // meta bundle. Each part is optional; any that are populated show up,
+  // separated by dots. Default tooltip stays empty so the existing
+  // styling doesn't render a no-op title attribute.
+  const consensusTooltip = (() => {
+    if (!consensusMeta) return undefined;
+    const parts: string[] = [];
+    if (typeof consensusMeta.analyst_count === "number" && consensusMeta.analyst_count > 0) {
+      parts.push(`${consensusMeta.analyst_count} analysts`);
+    }
+    if (typeof consensusMeta.as_of === "string" && consensusMeta.as_of) {
+      parts.push(`as of ${consensusMeta.as_of.slice(0, 10)}`);
+    }
+    if (typeof consensusMeta.provider === "string" && consensusMeta.provider) {
+      parts.push(consensusMeta.provider);
+    }
+    return parts.length ? parts.join(" · ") : undefined;
+  })();
 
   const pricePoints = [
     bearPrice,
@@ -152,11 +181,18 @@ export function TargetStrip(props: TargetStripProps) {
     markers.push({
       key: "consensus",
       price: consensusPrice,
-      label: "Consensus",
+      // Phase 7.25/B5 — enrich the label when analyst_count is present:
+      // "Consensus (17)" communicates the sample size at a glance; the
+      // full provenance string is in the tooltip below.
+      label:
+        consensusMeta?.analyst_count && consensusMeta.analyst_count > 0
+          ? `Consensus (${consensusMeta.analyst_count})`
+          : "Consensus",
       color: "var(--muted, #9ca3af)",
       style: "target",
       above: true,
       pct: pctVs(consensusPrice),
+      tooltip: consensusTooltip,
     });
   }
   if (typeof streetHighPrice === "number") {
@@ -322,6 +358,7 @@ export function TargetStrip(props: TargetStripProps) {
           above={m.above ?? true}
           pct={m.pct ?? null}
           tier={m.tier ?? 0}
+          tooltip={m.tooltip}
         />
       ))}
     </svg>
@@ -337,6 +374,7 @@ function TargetMarker({
   above,
   pct,
   tier,
+  tooltip,
 }: {
   x: number;
   price: number;
@@ -348,6 +386,8 @@ function TargetMarker({
   pct: number | null;
   /** 0 = adjacent to rail, 1 = one row further out (collision fallback). */
   tier: 0 | 1;
+  /** Phase 7.25/B5 — provenance tooltip (e.g. "17 analysts · 2026-04-15 · FMP"). */
+  tooltip?: string;
 }) {
   const railMid = RAIL_Y + RAIL_H / 2;
   const tickUp = style === "current" ? 13 : style === "target" ? 10 : 7;
@@ -381,7 +421,7 @@ function TargetMarker({
 
   return (
     <g>
-      <title>{`${label}: $${price.toFixed(2)}${pct !== null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}% vs current)` : ""}`}</title>
+      <title>{`${label}: $${price.toFixed(2)}${pct !== null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}% vs current)` : ""}${tooltip ? ` — ${tooltip}` : ""}`}</title>
 
       {style === "current" ? (
         <>
