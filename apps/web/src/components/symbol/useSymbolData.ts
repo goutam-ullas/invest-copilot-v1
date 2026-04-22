@@ -191,7 +191,32 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         // instead of publishing nonsense.
         if (priceDrift !== null && priceDrift > 0.4) {
           if (shaped && typeof shaped === "object") {
-            shaped = { ...shaped, target_range: null, upside_pct: null };
+            // Phase 7.24/Bug 10 hotfix — previous version only nulled the
+            // top-level target_range + upside_pct. SymbolHero reads via a
+            // cascade (scenarios.bear.price ?? tr.target_low ?? ck.target_low)
+            // so stale checklist_json targets and scenario blended prices
+            // both leaked through when target_range was nulled. Blanket-null
+            // every target field on every path the hero reads from.
+            const scrub = (ck: any) => {
+              if (!ck || typeof ck !== "object") return ck;
+              const out: any = { ...ck };
+              for (const key of [
+                "target_low", "target_base", "target_high", "expected_price",
+                "per_scenario_blended_prices", "per_scenario_method_prices",
+                "sell_side_pt", "sell_side_pt_low", "sell_side_pt_high",
+                "canonical_targets",
+              ]) {
+                if (key in out) out[key] = null;
+              }
+              return out;
+            };
+            shaped = {
+              ...shaped,
+              target_range: null,
+              upside_pct: null,
+              scenarios: null,
+              scenario_detail: null,
+            };
             if (shaped.research && typeof shaped.research === "object") {
               shaped = {
                 ...shaped,
@@ -199,10 +224,14 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
                   ...shaped.research,
                   target_range: null,
                   upside_pct: null,
+                  checklist_json: scrub(shaped.research.checklist_json),
                   _stale_verdict: true,
                   _stale_reason: `price drifted ${(priceDrift * 100).toFixed(0)}% since analysis`,
                 },
+                checklist_json: scrub(shaped.checklist_json),
               };
+            } else {
+              shaped = { ...shaped, checklist_json: scrub(shaped.checklist_json) };
             }
           }
         }
