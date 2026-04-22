@@ -967,6 +967,34 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             rating_mom = compute_rating_momentum(sym, conn)
             guidance_gap = compute_guidance_vs_consensus_gap(sym, conn)
 
+            # Phase 7.27/I3 — bucket distribution from sell_side_ratings.
+            # Aggregates the strong_buy + buy / hold / sell + strong_sell
+            # counts from the most recent rating row. The data is already
+            # persisted by _persist_sell_side_ratings_fmp; previously only
+            # consumed internally (for consensus_rating). Surfacing it here
+            # lets the TargetStrip consensus tooltip say "17 analysts:
+            # 12 Buy · 3 Hold · 2 Sell".
+            buy_count = hold_count = sell_count = 0
+            ratings_fetched_at: str | None = None
+            try:
+                rating_row = conn.execute(text(
+                    "SELECT buy_count, hold_count, sell_count, "
+                    "       strong_buy_count, strong_sell_count, fetched_at "
+                    "FROM sell_side_ratings "
+                    "WHERE UPPER(symbol) = UPPER(:sym) "
+                    "  AND COALESCE(region, 'us') = COALESCE(:reg, 'us') "
+                    "ORDER BY fetched_at DESC NULLS LAST LIMIT 1"
+                ), {"sym": sym, "reg": _region}).mappings().first()
+                if rating_row:
+                    buy_count = int(rating_row.get("buy_count") or 0) + int(rating_row.get("strong_buy_count") or 0)
+                    hold_count = int(rating_row.get("hold_count") or 0)
+                    sell_count = int(rating_row.get("sell_count") or 0) + int(rating_row.get("strong_sell_count") or 0)
+                    fa = rating_row.get("fetched_at")
+                    if fa:
+                        ratings_fetched_at = fa.isoformat() if hasattr(fa, "isoformat") else str(fa)
+            except Exception as _e:
+                log.debug("fetch_consensus_signals(%s): bucket count read failed: %s", sym, _e)
+
         return {
             "symbol": sym,
             "ntm_eps_est": ntm_eps_est,
@@ -991,6 +1019,11 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             "rating_momentum_60d": rating_mom.get("rating_momentum_60d"),
             "rating_momentum_90d": rating_mom.get("rating_momentum_90d"),
             "guidance_vs_consensus_gap": guidance_gap,
+            # Phase 7.27/I3 — bucket distribution for TargetStrip tooltip.
+            "buy_count": buy_count,
+            "hold_count": hold_count,
+            "sell_count": sell_count,
+            "ratings_fetched_at": ratings_fetched_at,
         }
     except Exception as e:
         log.warning("fetch_consensus_signals(%s) failed: %s", sym, e)

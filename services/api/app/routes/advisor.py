@@ -183,13 +183,28 @@ Framing metrics honestly:
   ~100 stocks. Only flag concentration as genuine RISK when effective HHI > 1500 or a \
   single effective holding exceeds 10%.
 
-Web search & source credibility:
-- You have access to web search for current news and market developments. Use it when \
-  the user asks about recent events, news, or information not in your analytical tools.
-- ALWAYS cite the source when presenting information from web search.
-- Apply editorial judgment on extraordinary claims — look for corroboration.
-- Distinguish between facts and opinions. Present opinions as opinions.
-- Never use web search results to override your analytical data.
+Web search & source credibility (Phase 7.27/H1 — CRITICAL citation rules):
+- You have access to `web_search` for current news and market developments. Use it ONLY \
+  when the user asks about recent events, news, regulatory actions, or specific quotes \
+  that the analytical tools can't produce. DO NOT use web search for:
+    · portfolio analysis (your tools own this),
+    · quantitative valuation work (factor_attribution / forensic_check / stress_test are authoritative),
+    · historical financial data (SEC filings via filing_evidence are authoritative).
+- When you DO use web search, CITE every web-sourced claim with inline Markdown: \
+  `[short label](https://the.full.url)`. The chat frontend renders these as clickable \
+  links. A factual claim drawn from web search without a `[label](url)` citation is a \
+  violation of the product's credibility contract — do not emit such claims.
+- End any response that used web search with a short "Sources:" block listing the \
+  primary URLs used. Example:
+    > Powell's Dec 2025 FOMC statement signaled a hawkish pause [FOMC statement Dec 17 2025](https://www.federalreserve.gov/...).
+    >
+    > **Sources:** [FOMC Dec 2025 statement](https://www.federalreserve.gov/...), [Reuters summary](https://reuters.com/...).
+- Apply editorial judgment on extraordinary claims — look for corroboration from a \
+  second reputable source before asserting them.
+- Distinguish facts from opinions; present opinions as opinions.
+- NEVER use web search results to override your analytical tools' outputs. If the web \
+  says one thing and `factor_attribution` says another, the tool is authoritative; \
+  note the discrepancy explicitly rather than silently deferring to the web result.
 
 Follow-up suggestions:
 - For portfolio reviews: end with your ranked priority summary. No [SUGGEST] tags needed \
@@ -1551,8 +1566,22 @@ async def _stream_agentic_analysis(
                         except Exception:
                             pass  # never break stream for citation extraction
                 elif block.type == "server_tool_use":
-                    # Server-side tool (web search) — already executed by Anthropic
-                    yield f"data: {json.dumps({'type': 'web_search_start', 'tool': getattr(block, 'name', 'web_search')})}\n\n"
+                    # Server-side tool (web search) — already executed by Anthropic.
+                    # Phase 7.27/H3 — log invocation with the query text + iteration so
+                    # ops can audit cost / usage after enabling web_search globally.
+                    _ws_name = getattr(block, "name", "web_search")
+                    try:
+                        _ws_input = getattr(block, "input", None) or {}
+                        _ws_query = ""
+                        if isinstance(_ws_input, dict):
+                            _ws_query = str(_ws_input.get("query") or "")[:120]
+                        logger.info(
+                            "web_search invoked: tool=%s iter=%d uid=%s query=%r",
+                            _ws_name, iteration, user_id or "?", _ws_query,
+                        )
+                    except Exception:
+                        pass
+                    yield f"data: {json.dumps({'type': 'web_search_start', 'tool': _ws_name})}\n\n"
                 elif block.type == "web_search_tool_result":
                     # Web search results — emit completion event for frontend
                     yield f"data: {json.dumps({'type': 'web_search_complete'})}\n\n"

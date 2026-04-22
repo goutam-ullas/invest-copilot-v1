@@ -197,6 +197,12 @@ export function SymbolHero({
       analyst_count: meta.analyst_count ?? null,
       as_of: meta.fetched_at ?? meta.as_of ?? null,
       provider: meta.provider ?? null,
+      // Phase 7.27/I3 — bucket distribution (buy/hold/sell counts).
+      // Optional on legacy rows; TargetStrip tooltip silently drops
+      // this section when all counts are zero or missing.
+      buy_count: meta.buy_count ?? null,
+      hold_count: meta.hold_count ?? null,
+      sell_count: meta.sell_count ?? null,
     };
   })();
 

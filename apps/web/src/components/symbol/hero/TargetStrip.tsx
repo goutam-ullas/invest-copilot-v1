@@ -37,12 +37,16 @@ export type TargetStripProps = {
   streetLowPrice?: number | null;
   /** Street-high target. */
   streetHighPrice?: number | null;
-  /** Phase 7.25/B5 — consensus provenance. When populated, shown as a
-   *  hover tooltip on the consensus marker ("17 analysts · 2026-04-15 · FMP"). */
+  /** Phase 7.25/B5 + 7.27/I3 — consensus provenance + bucket distribution.
+   *  When populated, shown as a hover tooltip on the consensus marker
+   *  ("17 analysts · 12 Buy · 3 Hold · 2 Sell · 2026-04-15 · FMP"). */
   consensusMeta?: {
     analyst_count?: number | null;
     as_of?: string | null;
     provider?: string | null;
+    buy_count?: number | null;
+    hold_count?: number | null;
+    sell_count?: number | null;
   } | null;
   /** View color — Target marker uses this tone. */
   viewColor?: string;
@@ -113,15 +117,28 @@ export function TargetStrip(props: TargetStripProps) {
     height = DEFAULT_H,
   } = props;
 
-  // Phase 7.25/B5 — build the consensus provenance tooltip from the
-  // meta bundle. Each part is optional; any that are populated show up,
-  // separated by dots. Default tooltip stays empty so the existing
-  // styling doesn't render a no-op title attribute.
+  // Phase 7.25/B5 + 7.27/I3 — build the consensus provenance tooltip
+  // from the meta bundle. Includes analyst count + bucket distribution
+  // (Buy/Hold/Sell counts) + as-of + provider. Any part absent is
+  // elided; default stays empty so the existing styling doesn't
+  // render a no-op title attribute.
   const consensusTooltip = (() => {
     if (!consensusMeta) return undefined;
     const parts: string[] = [];
-    if (typeof consensusMeta.analyst_count === "number" && consensusMeta.analyst_count > 0) {
-      parts.push(`${consensusMeta.analyst_count} analysts`);
+    const ac = consensusMeta.analyst_count;
+    if (typeof ac === "number" && ac > 0) {
+      parts.push(`${ac} analysts`);
+    }
+    // Bucket distribution: "12 Buy · 3 Hold · 2 Sell" when any count > 0.
+    const bc = typeof consensusMeta.buy_count === "number" ? consensusMeta.buy_count : 0;
+    const hc = typeof consensusMeta.hold_count === "number" ? consensusMeta.hold_count : 0;
+    const sc = typeof consensusMeta.sell_count === "number" ? consensusMeta.sell_count : 0;
+    if (bc + hc + sc > 0) {
+      const bucketBits: string[] = [];
+      if (bc > 0) bucketBits.push(`${bc} Buy`);
+      if (hc > 0) bucketBits.push(`${hc} Hold`);
+      if (sc > 0) bucketBits.push(`${sc} Sell`);
+      parts.push(bucketBits.join(" · "));
     }
     if (typeof consensusMeta.as_of === "string" && consensusMeta.as_of) {
       parts.push(`as of ${consensusMeta.as_of.slice(0, 10)}`);

@@ -4619,8 +4619,16 @@ def run_analyst_latest(
                         checklist["sell_side_meta"] = {
                             "analyst_count": consensus_signals.get("num_analysts"),
                             "fetched_at": consensus_signals.get("fetched_at")
-                                or consensus_signals.get("as_of"),
+                                or consensus_signals.get("as_of")
+                                or consensus_signals.get("ratings_fetched_at"),
                             "provider": consensus_signals.get("source") or "FMP",
+                            # Phase 7.27/I3 — bucket distribution so the
+                            # TargetStrip tooltip can show "17 analysts:
+                            # 12 Buy · 3 Hold · 2 Sell" without a second
+                            # DB read client-side.
+                            "buy_count": consensus_signals.get("buy_count"),
+                            "hold_count": consensus_signals.get("hold_count"),
+                            "sell_count": consensus_signals.get("sell_count"),
                         }
                         # Phase 2 consensus depth signals
                         if consensus_signals.get("revision_breadth_90d") is not None:
