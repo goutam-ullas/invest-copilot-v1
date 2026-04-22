@@ -1830,13 +1830,30 @@ def _compute_price_bundle(
                     price_snapshot["52w_low"] = _safe_float(parts[0].strip())
                     price_snapshot["52w_high"] = _safe_float(parts[1].strip())
                 price_snapshot["div_yield"] = _safe_float(prof.get("lastDiv"))
-                mktcap = _safe_float(prof.get("mktCap"))
+                # Phase 7.24/Bug (split-related) — FMP profile uses key
+                # `marketCap`; legacy code read `mktCap` and always got
+                # None. Accept both so upgraded rows populate correctly.
+                mktcap = _safe_float(prof.get("marketCap")) or _safe_float(prof.get("mktCap"))
                 if mktcap:
                     price_snapshot["market_cap"] = mktcap
         except Exception:
             pass
-        # Finnhub fallback for any still-missing fields
-        if not price_snapshot.get("beta"):
+        # Finnhub fallback for any still-missing fields.
+        # Phase 7.24/Bug (split-related): was previously gated on
+        # `if not beta`, which meant market_cap enrichment was skipped
+        # whenever beta was present. That left high-priced symbols
+        # (NFLX/NOW/BKNG) with a stale cached market_cap on refreshed
+        # snapshots. Gate each field independently now, and pull
+        # market_cap from Finnhub's `marketCapitalization` (in MILLIONS
+        # — multiply by 1e6 to get raw dollars).
+        needs_any = (
+            not price_snapshot.get("beta")
+            or price_snapshot.get("market_cap") is None
+            or not price_snapshot.get("52w_high")
+            or not price_snapshot.get("52w_low")
+            or not price_snapshot.get("div_yield")
+        )
+        if needs_any:
             try:
                 from ..integrations.finnhub import get_basic_financials as _get_bf
                 bf = _get_bf(symbol)
@@ -1849,6 +1866,10 @@ def _compute_price_bundle(
                         price_snapshot["52w_low"] = _safe_float(bf.get("52WeekLow"))
                     if not price_snapshot.get("div_yield"):
                         price_snapshot["div_yield"] = _safe_float(bf.get("dividendYieldIndicatedAnnual"))
+                    if price_snapshot.get("market_cap") is None:
+                        mc_mil = _safe_float(bf.get("marketCapitalization"))
+                        if mc_mil and mc_mil > 0:
+                            price_snapshot["market_cap"] = mc_mil * 1_000_000.0
             except Exception:
                 pass
 
