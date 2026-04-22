@@ -1,0 +1,144 @@
+"use client";
+
+/**
+ * StaleVerdictBanner — Phase 7.24/Bug 10
+ *
+ * Shown at the top of the research hero when live price has drifted
+ * materially from the price the Lead Analyst used when it last ran. At
+ * that point the verdict's targets / upside aren't comparable to today's
+ * quote (common cause: stock split, large drawdown, material news). The
+ * frontend already scrubs the numeric fields; this banner makes the state
+ * explicit and lets the user trigger a fresh analysis.
+ *
+ * Not a hard block — the user can still read the thesis, risks, etc. —
+ * but the price-anchored parts of the card are hidden until re-analysis.
+ */
+
+import React, { useState } from "react";
+import { triggerSymbolReanalysis } from "@/lib/client";
+
+export type StaleVerdictBannerProps = {
+  symbol: string;
+  livePrice: number;
+  analysisPrice: number;
+  analysisTs?: string | null;
+};
+
+function humanDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toISOString().slice(0, 10);
+  } catch {
+    return null;
+  }
+}
+
+export function StaleVerdictBanner({
+  symbol,
+  livePrice,
+  analysisPrice,
+  analysisTs,
+}: StaleVerdictBannerProps) {
+  const [status, setStatus] = useState<"idle" | "submitting" | "queued" | "error">("idle");
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const driftPct =
+    analysisPrice > 0 ? ((livePrice - analysisPrice) / analysisPrice) * 100 : null;
+  const driftLabel = driftPct == null ? "" : `${driftPct >= 0 ? "+" : ""}${driftPct.toFixed(0)}%`;
+  const asOfLabel = humanDate(analysisTs);
+
+  const onRefresh = async () => {
+    if (status === "submitting" || status === "queued") return;
+    setStatus("submitting");
+    setErrMsg(null);
+    try {
+      const resp = await triggerSymbolReanalysis(symbol);
+      if ((resp as any)?.ok) {
+        setStatus("queued");
+      } else {
+        setStatus("error");
+        setErrMsg("Could not queue the refresh. Try again in a moment.");
+      }
+    } catch (e: any) {
+      setStatus("error");
+      setErrMsg(e?.message || "Refresh request failed.");
+    }
+  };
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        padding: "10px 14px",
+        background: "rgba(251, 191, 36, 0.08)",
+        border: "1px solid rgba(251, 191, 36, 0.35)",
+        borderRadius: 8,
+        flexWrap: "wrap",
+      }}
+    >
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div
+          style={{
+            fontSize: "0.62rem",
+            textTransform: "uppercase",
+            letterSpacing: "0.08em",
+            color: "var(--tone-warn, #fbbf24)",
+            fontWeight: 700,
+            marginBottom: 2,
+          }}
+        >
+          Verdict outdated
+        </div>
+        <div style={{ fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.5 }}>
+          The last analysis ran when {symbol} was at{" "}
+          <strong>${analysisPrice.toFixed(2)}</strong>
+          {asOfLabel ? ` (${asOfLabel})` : ""}. Price has moved{" "}
+          <strong>{driftLabel}</strong> since — targets and upside are hidden until
+          a fresh run catches up.
+        </div>
+      </div>
+      <button
+        onClick={onRefresh}
+        disabled={status === "submitting" || status === "queued"}
+        style={{
+          padding: "7px 14px",
+          fontSize: "0.76rem",
+          fontWeight: 600,
+          borderRadius: 6,
+          border: "1px solid rgba(251, 191, 36, 0.5)",
+          background:
+            status === "queued"
+              ? "rgba(74, 222, 128, 0.14)"
+              : "rgba(251, 191, 36, 0.15)",
+          color:
+            status === "queued"
+              ? "var(--tone-good, #4ade80)"
+              : "var(--tone-warn, #fbbf24)",
+          cursor:
+            status === "submitting" || status === "queued" ? "default" : "pointer",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {status === "submitting" && "Queuing…"}
+        {status === "queued" && "Refresh queued ✓"}
+        {status === "idle" && "Re-analyze now"}
+        {status === "error" && "Retry"}
+      </button>
+      {errMsg && (
+        <div
+          style={{
+            width: "100%",
+            fontSize: "0.7rem",
+            color: "var(--tone-bad, #f87171)",
+          }}
+        >
+          {errMsg}
+        </div>
+      )}
+    </div>
+  );
+}

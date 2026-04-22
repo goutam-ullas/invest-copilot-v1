@@ -530,6 +530,24 @@ export async function runAnalyst(topN: number | null = null, region?: string | n
   );
 }
 
+/**
+ * Phase 7.24/Bug 10 — on-demand re-analysis for a single symbol. Used when
+ * the hero detects the verdict is stale (live price drifted >5% from
+ * analysis-time). Submits a deep-dive job; frontend polls or refetches
+ * research on completion.
+ */
+export async function triggerSymbolReanalysis(symbol: string, region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<{ ok: boolean; job_id?: string; run_ref?: string; [k: string]: any }>(
+    `/engines/analyst/deep-dive/run${qs}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbols: [symbol.toUpperCase()] }),
+    }
+  );
+}
+
 export async function runAnalystWithIdeas(
   topN: number | null = null,
   ideasLimit: number | null = 10,

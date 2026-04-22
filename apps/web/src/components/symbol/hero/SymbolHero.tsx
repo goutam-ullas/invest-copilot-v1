@@ -23,6 +23,7 @@ import { MarketStateRow } from "./MarketStateRow";
 import { PositionStrip } from "./PositionStrip";
 import { ViewPanel } from "./ViewPanel";
 import { TargetStrip } from "./TargetStrip";
+import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import type { HoldingSnapshot } from "@/lib/signals";
 
 export type SymbolHeroProps = {
@@ -200,6 +201,14 @@ export function SymbolHero({
 
   const viewColor = toneForView(view);
 
+  // Phase 7.24/Bug 10 — drive the stale banner from the flag useSymbolData
+  // sets when price has drifted materially since the LA last ran. When
+  // _stale_verdict is true, the target_range / upside / scenarios fields
+  // on the research payload have been nulled by the merge step so the
+  // downstream components render missing-data placeholders. The banner
+  // surfaces the REASON explicitly so users don't stare at an empty card.
+  const staleVerdict: boolean = Boolean(research?._stale_verdict);
+
   return (
     <div
       style={{
@@ -210,6 +219,15 @@ export function SymbolHero({
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
       }}
     >
+      {staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && (
+        <StaleVerdictBanner
+          symbol={symbol}
+          livePrice={price}
+          analysisPrice={analysisPrice}
+          analysisTs={analysisTs}
+        />
+      )}
+
       {/* Row 1 — identity */}
       <IdentityRow
         symbol={symbol}
