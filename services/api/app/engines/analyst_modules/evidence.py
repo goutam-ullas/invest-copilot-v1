@@ -627,6 +627,12 @@ def blend_analyst_verdict(
     for _fld in (
         "_narrative_source", "_narrative_model", "_narrative_fallback_reason",
         "_thesis_draft_agent", "_thesis_finalize_draft",
+        # Phase 7.26/D4 — citation pool used by the narrative composer.
+        # Shaped as a list of {id, kind, label, source_line, source_url}.
+        # The frontend CitedProse component reads it directly; on legacy
+        # rows where the composer didn't produce citations the field is
+        # absent and prose renders without superscripts (no regression).
+        "citations",
     ):
         _val = verdict.get(_fld)
         if _val is not None:

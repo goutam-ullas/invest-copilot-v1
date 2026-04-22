@@ -10,6 +10,7 @@
 
 import React from "react";
 import { JargonTerm } from "../shared/JargonTerm";
+import { CitedProse, type Citation } from "./CitedProse";
 
 export type VariantPerceptionBannerProps = {
   variantPerception?: string | null;
@@ -29,6 +30,12 @@ export type VariantPerceptionBannerProps = {
     base?: string | null;
     bull?: string | null;
   } | null;
+  /** Phase 7.26/D5 — inline citations referenced by [^N] markers in
+   *  variant_perception prose. Shares the same pool as the thesis. */
+  citations?: Citation[] | null;
+  /** Phase 7.26/D5 — symbol for anchor-hash scoping. Optional; if
+   *  absent CitedProse still renders but anchor links target "cite-N-". */
+  symbol?: string;
 };
 
 export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
@@ -39,8 +46,11 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
     riskRewardRatio,
     timeToCatalystDays,
     scenarioCatalysts,
+    citations,
+    symbol,
   } = props;
   if (!variantPerception) return null;
+  const hasMarkers = /\[\^\d/.test(variantPerception);
 
   const catalystEntries = (["bull", "base", "bear"] as const)
     .map((k) => ({ scen: k, text: scenarioCatalysts?.[k] ?? null }))
@@ -114,15 +124,24 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
           >
             What consensus is missing
           </div>
-          <div
-            style={{
-              fontSize: "0.88rem",
-              color: "var(--text)",
-              lineHeight: 1.5,
-            }}
-          >
-            {variantPerception}
-          </div>
+          {hasMarkers && Array.isArray(citations) && citations.length > 0 ? (
+            <CitedProse
+              prose={variantPerception}
+              citations={citations}
+              symbol={symbol || ""}
+              bibliographyHeading="Variant perception sources"
+            />
+          ) : (
+            <div
+              style={{
+                fontSize: "0.88rem",
+                color: "var(--text)",
+                lineHeight: 1.5,
+              }}
+            >
+              {variantPerception}
+            </div>
+          )}
           {catalystEntries.length > 0 && (
             <div
               style={{

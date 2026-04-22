@@ -733,6 +733,14 @@ def run_lead_analyst(
                 # in the final scenarios by catalyst name.
                 if narrative.get("variant_perception"):
                     verdict["variant_perception"] = narrative["variant_perception"]
+                # Phase 7.26/D4 — persist the citation pool actually used
+                # by the composer so the frontend CitedProse can render
+                # superscript links + a bibliography without re-computing
+                # anything. `citations` carries {id, kind, label,
+                # source_line, source_url} enriched from the pool.
+                cits = narrative.get("citations")
+                if isinstance(cits, list) and cits:
+                    verdict["citations"] = cits
                 verdict["_narrative_source"] = "llm_post_reconcile"
                 verdict["_narrative_model"] = narrative.get("_narrative_model")
                 log.info(
@@ -889,6 +897,11 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         "_narrative_fallback_reason": verdict.get("_narrative_fallback_reason"),
         "_thesis_draft_agent": verdict.get("_thesis_draft_agent"),
         "_thesis_finalize_draft": verdict.get("_thesis_finalize_draft"),
+        # Phase 7.26/D4 — inline-citation pool used by the composer. Each
+        # entry carries {id, kind, label, source_line, source_url} so the
+        # frontend CitedProse can render a numbered bibliography. Empty
+        # on legacy rows; the UI degrades to plain prose when missing.
+        "citations": verdict.get("citations"),
         "debate": {
             "type": "lead_analyst",
             "iterations": None,  # Could be tracked if needed
@@ -1073,6 +1086,11 @@ def persist_verdict(
         "_narrative_fallback_reason": verdict.get("_narrative_fallback_reason"),
         "_thesis_draft_agent": verdict.get("_thesis_draft_agent"),
         "_thesis_finalize_draft": verdict.get("_thesis_finalize_draft"),
+        # Phase 7.26/D4 — inline-citation pool used by the composer. Each
+        # entry carries {id, kind, label, source_line, source_url} so the
+        # frontend CitedProse can render a numbered bibliography. Empty
+        # on legacy rows; the UI degrades to plain prose when missing.
+        "citations": verdict.get("citations"),
         # Phase 7.10c/d — deterministic finalize-time fallbacks. The LA's
         # direct persist path bypasses blend_analyst_verdict, so we
         # surface these directly from the verdict (attached by

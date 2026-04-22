@@ -515,6 +515,23 @@ def job_risk_factors_refresh():
         log.exception("scheduler: risk_factors_refresh failed: %s", e)
 
 
+def job_citation_health():
+    """Phase 7.26/F1 — nightly citation URL health check.
+
+    Samples source_url entries from bull_champion + adversarial_challenge
+    items and HEAD-checks them. Alerts when >5% of the sample fails (which
+    typically means the EDGAR URL format changed or our accession-to-URL
+    builder is wrong). Never blocks other jobs.
+    """
+    log.info("scheduler: starting citation_health")
+    try:
+        from ..evals.citation_health_eval import run_citation_health_eval
+        result = run_citation_health_eval()
+        log.info("scheduler: citation_health done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: citation_health failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1650,6 +1667,19 @@ def start_scheduler():
         job_opportunities_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=40),
         id="opportunities_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 7.26/F1 — citation URL health check. Sun 04:10 UTC, runs
+    # right after risk_factors (03:30) + opportunities (03:40) have
+    # refreshed the source_url pool so we're validating the freshest
+    # citations. HEAD-checks a 50-URL sample; alerts on >5% failure.
+    sched.add_job(
+        job_citation_health,
+        CronTrigger(day_of_week="sun", hour=4, minute=10),
+        id="citation_health",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

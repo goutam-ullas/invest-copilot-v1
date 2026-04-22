@@ -1777,6 +1777,11 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
             "red_flags": red_flags,
             "bull_cases": bull_cases,
             "bear_cases": bear_cases,
+            # Phase 7.26/D4 — inline citation bibliography used by
+            # CitedProse (D5) to render numbered superscripts + a
+            # "Sources" bibliography under the thesis paragraph. Empty
+            # list on legacy rows / ETFs.
+            "citations": checklist.get("citations") or [],
         },
         "signals": signals_best,
         "price_snapshot": out.get("price_snapshot"),
