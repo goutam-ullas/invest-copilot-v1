@@ -136,6 +136,8 @@ export function ValuationTab({ data }: ValuationTabProps) {
         high52={research?.price_snapshot?.["52w_high"]}
         low52={research?.price_snapshot?.["52w_low"]}
         divYield={research?.price_snapshot?.div_yield ?? valMetrics?.div_yield}
+        asOf={research?.as_of ?? research?.price_snapshot?.asof_ts}
+        source={research?.price_snapshot?.source || "FMP / Finnhub"}
       />
 
       <CoverageFooter data={data} tab="valuation" />

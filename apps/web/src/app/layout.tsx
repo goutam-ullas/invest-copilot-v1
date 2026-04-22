@@ -10,7 +10,7 @@ const inter = Inter({
 });
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Institutional-grade stock research and portfolio analysis. Valuation models, forensic accounting, and scenario stress tests run on every holding \u2014 with every claim traced to an SEC filing. Not a chatbot. Research that shows its work.";
+const DESCRIPTION = "Institutional-grade stock research and portfolio analysis \u2014 with an evidence trail. SEC filings, sell-side consensus, earnings-call signals, and forensic checks on every verdict. Not a chatbot. Research that shows its work.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

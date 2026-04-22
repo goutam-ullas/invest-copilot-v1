@@ -9,6 +9,7 @@
 import React from "react";
 import type { TranscriptSignals } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
+import { CitationPill } from "../shared/CitationPill";
 
 export type TranscriptSignalsPanelProps = {
   signals?: TranscriptSignals | null;
@@ -30,12 +31,36 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
   const qna = signals.qna_concerns || [];
   const raised = signals.raised_topics || [];
 
+  // Phase 7.25/B3 — earnings-call citation row. `call_date` (exact
+  // transcript date) is already persisted by transcript_extraction.py
+  // but the UI only exposed `quarter_label`. Surface both: the
+  // quarter header for browsing + an exact-date pill the user can
+  // anchor on.
+  const callDateShort =
+    typeof signals.call_date === "string" ? signals.call_date.slice(0, 10) : null;
+  const hintParts: string[] = [];
+  if (signals.quarter_label) hintParts.push(`${signals.quarter_label} earnings call`);
+  else hintParts.push("Latest call");
+  if (callDateShort) hintParts.push(callDateShort);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader
-        title="Transcript signals"
-        hint={signals.quarter_label ? `${signals.quarter_label} earnings call` : "Latest call"}
-      />
+      <SectionHeader title="Transcript signals" hint={hintParts.join(" · ")} />
+
+      {callDateShort && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.66rem", color: "var(--muted)" }}>
+          <span>Source:</span>
+          <CitationPill
+            label={`Earnings call · ${callDateShort}`}
+            tooltip={
+              signals.quarter_label
+                ? `${signals.quarter_label} earnings call transcript, ${callDateShort}`
+                : `Earnings call transcript, ${callDateShort}`
+            }
+            compact
+          />
+        </div>
+      )}
 
       <div
         style={{

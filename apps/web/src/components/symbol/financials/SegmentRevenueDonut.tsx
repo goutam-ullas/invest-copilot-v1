@@ -9,6 +9,7 @@ import React from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { CompanySegmentRow } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
+import { CitationPill } from "../shared/CitationPill";
 
 export type SegmentRevenueDonutProps = {
   segments: CompanySegmentRow[];
@@ -50,6 +51,16 @@ export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
         title="Segment revenue mix"
         hint={fy ? `${fp || "FY"} ${fy}` : undefined}
       />
+      {fy && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.66rem", color: "var(--muted)" }}>
+          <span>Source:</span>
+          <CitationPill
+            label={`10-K · ${fp || "FY"} ${fy}`}
+            tooltip={`Revenue segmentation as reported in the ${fp || "FY"} ${fy} 10-K. Pulled via FMP segmentation feed.`}
+            compact
+          />
+        </div>
+      )}
       <div
         style={{
           padding: "14px 16px",

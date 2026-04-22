@@ -1626,6 +1626,139 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         if _v:
             scenario_detail[_key] = _v
 
+    # Phase 7.25/B8 — aggregate every provenance pointer the research row
+    # carries into a single top-level `sources[]` array. The Research-card
+    # Sources strip (apps/web/src/components/symbol/shared/CoverageFooter)
+    # renders one CitationPill per entry. Each entry is {label, tooltip,
+    # url?} so the frontend can treat them uniformly regardless of where
+    # in the checklist the upstream data came from.
+    #
+    # Fall back silently on any missing input — the strip degrades
+    # gracefully on legacy rows and ETFs. The aggregator takes the first
+    # populated source in each category, so there's one pill per source
+    # kind (filing, earnings call, segment FY, consensus, live quote).
+    sources: list[dict[str, Any]] = []
+    _ps = out.get("price_snapshot") if isinstance(out.get("price_snapshot"), dict) else {}
+
+    # (a) 10-K filing evidence — grab accession from bull/adversarial items
+    try:
+        _champs = []
+        for _coll in (checklist.get("bull_champion"), checklist.get("adversarial_challenge")):
+            if isinstance(_coll, dict):
+                _items = _coll.get("items") or []
+                if isinstance(_items, list):
+                    _champs.extend(_items)
+        _acc = None
+        _src_line = None
+        _src_url = None
+        for _it in _champs:
+            if not isinstance(_it, dict):
+                continue
+            if _it.get("source_line") and _it.get("source_url"):
+                _src_line = _it.get("source_line")
+                _src_url = _it.get("source_url")
+                # source_line looks like "10-K Item 1A · Accession 0000320193-25-..."
+                import re as _re
+                _m = _re.search(r"Accession\s+([\w-]+)", str(_src_line))
+                if _m:
+                    _acc = _m.group(1)
+                break
+        if _acc:
+            sources.append({
+                "label": f"10-K · {_acc}",
+                "tooltip": _src_line or f"Accession {_acc}",
+                "url": _src_url,
+                "kind": "filing",
+            })
+    except Exception as _e:
+        log.debug("sources[] filing aggregate failed: %s", _e)
+
+    # (b) Sell-side consensus — analyst_count + fetched_at from
+    # sell_side_meta (populated by consensus_engine when the ratings
+    # pull succeeded). `ck.sell_side_pt` alone is enough to emit a
+    # pill even without meta.
+    try:
+        _sm = (
+            checklist.get("sell_side_meta")
+            or checklist.get("sell_side")
+            or {}
+        )
+        if isinstance(_sm, dict) and (_sm.get("analyst_count") or _sm.get("fetched_at")):
+            _ac = _sm.get("analyst_count")
+            _fa = _sm.get("fetched_at") or _sm.get("as_of")
+            _provider = _sm.get("provider") or "FMP"
+            _bits: list[str] = []
+            if isinstance(_ac, (int, float)) and _ac:
+                _bits.append(f"{int(_ac)} analysts")
+            if _fa:
+                _bits.append(str(_fa)[:10])
+            if _provider:
+                _bits.append(str(_provider))
+            sources.append({
+                "label": f"Street · {' · '.join(_bits[:2])}" if _bits else "Street consensus",
+                "tooltip": f"Sell-side consensus from {_provider}, {_ac or '?'} analysts, as of {str(_fa or '')[:10]}",
+                "url": None,
+                "kind": "consensus",
+            })
+        elif isinstance(checklist.get("sell_side_pt"), (int, float)):
+            sources.append({
+                "label": "Street consensus",
+                "tooltip": "Sell-side consensus target (no analyst count / as-of on record)",
+                "url": None,
+                "kind": "consensus",
+            })
+    except Exception as _e:
+        log.debug("sources[] consensus aggregate failed: %s", _e)
+
+    # (c) Transcript / earnings call — exact call_date when persisted.
+    try:
+        _tm = checklist.get("transcript_meta") or {}
+        _call_date = _tm.get("call_date") or _tm.get("event_date")
+        _quarter = _tm.get("quarter_label") or checklist.get("transcript_quarter")
+        _turl = _tm.get("url")
+        if _call_date or _quarter:
+            _label = (
+                f"Earnings call · {str(_call_date)[:10]}"
+                if _call_date
+                else f"Earnings call · {_quarter}"
+            )
+            sources.append({
+                "label": _label,
+                "tooltip": f"Earnings call signals extracted from the {_quarter or str(_call_date)[:10]} transcript",
+                "url": _turl,
+                "kind": "transcript",
+            })
+    except Exception as _e:
+        log.debug("sources[] transcript aggregate failed: %s", _e)
+
+    # (d) Segment data vintage — first segment_model entry's fy/fp.
+    try:
+        _seg = checklist.get("segment_model") or {}
+        _seg_fy = _seg.get("fy") or _seg.get("fiscal_year") if isinstance(_seg, dict) else None
+        _seg_fp = _seg.get("fp") or _seg.get("period") if isinstance(_seg, dict) else None
+        if _seg_fy:
+            sources.append({
+                "label": f"Segments · {_seg_fp or 'FY'} {_seg_fy}",
+                "tooltip": f"Revenue segmentation from the {_seg_fp or 'FY'} {_seg_fy} 10-K (via FMP segmentation feed)",
+                "url": None,
+                "kind": "segment",
+            })
+    except Exception as _e:
+        log.debug("sources[] segment aggregate failed: %s", _e)
+
+    # (e) Live-quote provider — from the price_snapshot written at read time.
+    try:
+        _src = _ps.get("source") if isinstance(_ps, dict) else None
+        if isinstance(_src, str) and _src:
+            sources.append({
+                "label": f"Quote · {_src}",
+                "tooltip": f"Live intraday price via {_src}",
+                "url": None,
+                "kind": "quote",
+            })
+    except Exception as _e:
+        log.debug("sources[] quote aggregate failed: %s", _e)
+
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
         "research": out,  # keep your existing shape expectation compatible
@@ -1657,6 +1790,7 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "forensic": forensic,
         "valuation": valuation,
         "debate": debate,
+        "sources": sources,
     }
 
 

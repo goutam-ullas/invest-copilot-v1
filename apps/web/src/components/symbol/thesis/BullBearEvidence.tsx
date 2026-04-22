@@ -15,6 +15,7 @@
  */
 
 import React from "react";
+import { CitationPill } from "../shared/CitationPill";
 
 export type BullBearCase = {
   title?: string | null;
@@ -223,46 +224,21 @@ function CaseBullet({
               ≈ {truncate(bullet.peer_analog, 60)}
             </span>
           )}
-          {bullet.source_line && (() => {
-            // Phase 7.24/Bug 8 follow-up — when we have a real EDGAR URL,
-            // render the pill as a clickable link (opens in new tab); else
-            // fall back to the tooltip-only span. Category tag goes into
-            // the visible label so readers see WHICH disclosure section.
-            const label = bullet.category
-              ? bullet.category.replace(/_/g, " ")
-              : "filing excerpt";
-            const tooltip = `${bullet.source_line}${bullet.source_url ? " · click to open on SEC.gov" : ""}`;
-            const style: React.CSSProperties = {
-              fontSize: "0.66rem",
-              padding: "2px 8px",
-              background: "var(--card2, #1a1c20)",
-              color: "var(--muted)",
-              borderRadius: 999,
-              border: "1px dashed var(--border, rgba(255,255,255,0.12))",
-              fontWeight: 600,
-              textDecoration: "none",
-              whiteSpace: "nowrap",
-              textTransform: "capitalize",
-            };
-            if (bullet.source_url) {
-              return (
-                <a
-                  href={bullet.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={tooltip}
-                  style={{ ...style, cursor: "pointer" }}
-                >
-                  {label} ↗
-                </a>
-              );
-            }
-            return (
-              <span title={tooltip} style={{ ...style, cursor: "help" }}>
-                {label}
-              </span>
-            );
-          })()}
+          {bullet.source_line && (
+            // Phase 7.25/A2 — unified through CitationPill. Category tag
+            // lives in the visible label so readers see WHICH disclosure
+            // section. Keeps default tone (muted) regardless of sideColor
+            // so citation styling is consistent with other tabs.
+            <CitationPill
+              label={
+                bullet.category
+                  ? bullet.category.replace(/_/g, " ")
+                  : "filing excerpt"
+              }
+              tooltip={bullet.source_line}
+              url={bullet.source_url || undefined}
+            />
+          )}
         </div>
       )}
     </div>

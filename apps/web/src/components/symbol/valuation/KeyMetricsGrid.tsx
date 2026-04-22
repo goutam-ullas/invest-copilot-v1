@@ -8,6 +8,7 @@
 
 import React from "react";
 import { SectionHeader } from "./ScenarioBars";
+import { CitationPill } from "../shared/CitationPill";
 
 export type KeyMetricsGridProps = {
   peFwd?: number | null;
@@ -19,6 +20,13 @@ export type KeyMetricsGridProps = {
   low52?: number | null;
   divYield?: number | null;
   pegRatio?: number | null;
+  /** Phase 7.25/B4 — when the metrics bundle was last refreshed by the
+   *  nightly enrichment job. Shown as a pill next to the section header
+   *  so readers know how fresh the multiples are. */
+  asOf?: string | null;
+  /** Phase 7.25/B4 — primary vendor for these multiples (FMP by default,
+   *  Finnhub fallback). Shown in the pill tooltip. */
+  source?: string | null;
 };
 
 export function KeyMetricsGrid(props: KeyMetricsGridProps) {
@@ -44,9 +52,28 @@ export function KeyMetricsGrid(props: KeyMetricsGridProps) {
 
   if (tiles.length === 0) return null;
 
+  const asOfShort =
+    typeof props.asOf === "string" && props.asOf ? props.asOf.slice(0, 10) : null;
+  const srcLabel = props.source || "fundamentals";
+  const sourcePillLabel = asOfShort
+    ? `${srcLabel} · ${asOfShort}`
+    : srcLabel;
+  const sourcePillTooltip = asOfShort
+    ? `All multiples in this grid reflect the ${srcLabel} pull as of ${asOfShort}. Live price tiles (52w, market cap, beta) are re-fetched per session.`
+    : `Multiples sourced from ${srcLabel}.`;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader title="Key metrics" />
+      <SectionHeader
+        title="Key metrics"
+        hint={asOfShort ? `as of ${asOfShort}` : undefined}
+      />
+      {asOfShort && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.66rem", color: "var(--muted)" }}>
+          <span>Source:</span>
+          <CitationPill label={sourcePillLabel} tooltip={sourcePillTooltip} compact />
+        </div>
+      )}
       <div
         style={{
           display: "grid",

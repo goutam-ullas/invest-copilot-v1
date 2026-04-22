@@ -64,25 +64,78 @@ function parseContent(text: string): React.ReactNode[] {
   return result;
 }
 
+// Phase 7.25/A1 — Markdown link renderer. The chat transcript already
+// renders **bold** + `code` + tables. Without link parsing, every
+// Markdown link the advisor LLM emits (filing_evidence tool output,
+// web-search URLs, SEC citations) shows as literal "[label](url)"
+// text. Adding link support here lights up every existing citation
+// path end-to-end with no backend change.
+//
+// Supported forms:
+//   [text](https://example.com)
+//   [text](https://example.com "tooltip title")
+// The regex also allows a link label to contain a trailing **bold**
+// or `code` span, which the inner formatter handles recursively.
+const MARKDOWN_LINK_RE =
+  /\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+?)(?:\s+"([^"\n]*)")?\)/;
+
+function renderLinkContent(inner: string, baseKey: string): React.ReactNode {
+  // Recursive-but-shallow: let **bold** + `code` render inside the
+  // label so "[**NVDA 10-K**](edgar)" looks right. Tables are excluded
+  // by construction (tables live on their own lines).
+  const child = renderInlineFormatting(inner);
+  return <span key={`${baseKey}-inner`}>{child}</span>;
+}
+
 function renderInlineFormatting(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
-  // Split on **bold** and `code` patterns
-  const regex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  // Combined regex — order matters: links first so "**label**" inside
+  // a link's label doesn't get pre-consumed by the bold branch.
+  const regex = new RegExp(
+    MARKDOWN_LINK_RE.source + "|(\\*\\*[^*]+\\*\\*|`[^`]+`)",
+    "g",
+  );
   let lastIndex = 0;
   let match;
 
   while ((match = regex.exec(text)) !== null) {
-    // Text before the match
     if (match.index > lastIndex) {
       parts.push(text.slice(lastIndex, match.index));
     }
-    const m = match[0];
-    if (m.startsWith("**") && m.endsWith("**")) {
-      parts.push(<strong key={`b${match.index}`}>{m.slice(2, -2)}</strong>);
-    } else if (m.startsWith("`") && m.endsWith("`")) {
-      parts.push(<code key={`c${match.index}`} className="chatInlineCode">{m.slice(1, -1)}</code>);
+    // Groups: 1=link text, 2=link url, 3=link title, 4=bold-or-code
+    if (match[2]) {
+      const label = match[1] || match[2];
+      const url = match[2];
+      const title = match[3] || undefined;
+      const key = `l${match.index}`;
+      parts.push(
+        <a
+          key={key}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={title}
+          className="chatInlineLink"
+        >
+          {renderLinkContent(label, key)}
+          <span aria-hidden="true" style={{ marginLeft: 2, opacity: 0.7 }}>
+            ↗
+          </span>
+        </a>,
+      );
+    } else {
+      const m = match[4] || match[0];
+      if (m.startsWith("**") && m.endsWith("**")) {
+        parts.push(<strong key={`b${match.index}`}>{m.slice(2, -2)}</strong>);
+      } else if (m.startsWith("`") && m.endsWith("`")) {
+        parts.push(
+          <code key={`c${match.index}`} className="chatInlineCode">
+            {m.slice(1, -1)}
+          </code>,
+        );
+      }
     }
-    lastIndex = match.index + m.length;
+    lastIndex = match.index + match[0].length;
   }
 
   if (lastIndex < text.length) {

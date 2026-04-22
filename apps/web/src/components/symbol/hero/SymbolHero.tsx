@@ -186,6 +186,20 @@ export function SymbolHero({
   // the target spine along with bear/base/now.
   const sellSidePtLow: number | null = ck?.sell_side_pt_low ?? null;
 
+  // Phase 7.25/B5 — consensus provenance. `sell_side_meta` is the
+  // canonical shape once B8 aggregates; `ck.sell_side` is the legacy
+  // field some rows carry. analyst_count + fetched_at make the
+  // Consensus marker on the strip auditable ("17 analysts as of 2026-04-15").
+  const consensusMeta = (() => {
+    const meta = ck?.sell_side_meta || ck?.sell_side || null;
+    if (!meta || typeof meta !== "object") return null;
+    return {
+      analyst_count: meta.analyst_count ?? null,
+      as_of: meta.fetched_at ?? meta.as_of ?? null,
+      provider: meta.provider ?? null,
+    };
+  })();
+
   // Next catalyst — treat placeholder strings ("Upcoming", "TBD", empty) as null
   // so the ViewPanel falls through to its date-only label.
   const timeToCatalystDays: number | null = ck?.time_to_catalyst_days ?? null;
@@ -314,6 +328,7 @@ export function SymbolHero({
         consensusPrice={sellSidePt}
         streetLowPrice={sellSidePtLow}
         streetHighPrice={sellSidePtHigh}
+        consensusMeta={consensusMeta}
         viewColor={viewColor}
       />
     </div>

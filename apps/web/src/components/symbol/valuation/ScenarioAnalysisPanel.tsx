@@ -550,27 +550,75 @@ function ScenarioCard({
 
       {optAdded > 0 && opt?.evidence && opt.evidence.length > 0 && (
         <Section title={`Optionality +$${optAdded.toFixed(0)}`}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {opt.evidence.map((ev, i) => (
-              <div
-                key={i}
-                style={{
-                  fontSize: "0.7rem",
-                  color: "var(--muted)",
-                  lineHeight: 1.35,
-                  paddingLeft: 8,
-                  borderLeft: "2px solid var(--border, rgba(255,255,255,0.12))",
-                }}
-                title={ev.conditional_on || undefined}
-              >
-                {ev.mechanism ? truncate(ev.mechanism, 50) : "—"}
-                {typeof ev.value_per_share === "number" && (
-                  <span style={{ color: "var(--text)", marginLeft: 6, fontVariantNumeric: "tabular-nums" }}>
-                    ${ev.value_per_share.toFixed(0)}
-                  </span>
-                )}
-              </div>
-            ))}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {opt.evidence.map((ev, i) => {
+              // Phase 7.25/B7 — magnitude_source enum tells WHERE the
+              // option value came from: a TAM study, an analog-deal
+              // comparison, option-pricing math, or a direct consensus
+              // citation. Surface it as a small provenance pill next to
+              // each mechanism + dollar so readers can assess the logic
+              // chain instead of just seeing a number.
+              const srcLabel = magnitudeSourceLabel(ev.magnitude_source);
+              const tooltipLines: string[] = [];
+              if (ev.conditional_on) tooltipLines.push(`If: ${ev.conditional_on}`);
+              if (ev.probability_caveat)
+                tooltipLines.push(`Caveat: ${ev.probability_caveat}`);
+              const tooltip =
+                tooltipLines.length > 0 ? tooltipLines.join("\n") : undefined;
+              return (
+                <div
+                  key={i}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 2,
+                    paddingLeft: 8,
+                    borderLeft: "2px solid var(--border, rgba(255,255,255,0.12))",
+                  }}
+                  title={tooltip}
+                >
+                  <div
+                    style={{
+                      fontSize: "0.72rem",
+                      color: "var(--text)",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {ev.mechanism ? truncate(ev.mechanism, 90) : "—"}
+                    {typeof ev.value_per_share === "number" && (
+                      <span
+                        style={{
+                          color: tone,
+                          marginLeft: 6,
+                          fontVariantNumeric: "tabular-nums",
+                          fontWeight: 700,
+                        }}
+                      >
+                        +${ev.value_per_share.toFixed(0)}
+                      </span>
+                    )}
+                  </div>
+                  {srcLabel && (
+                    <span
+                      style={{
+                        fontSize: "0.58rem",
+                        color: "var(--muted)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                        padding: "1px 6px",
+                        background: "var(--card2, #1a1c20)",
+                        border: "1px dashed var(--border, rgba(255,255,255,0.12))",
+                        borderRadius: 999,
+                        alignSelf: "flex-start",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {srcLabel}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </Section>
       )}
@@ -727,4 +775,20 @@ function formatPrice(p: number | null | undefined): string {
 function truncate(s: string, n: number): string {
   if (s.length <= n) return s;
   return s.slice(0, n - 1) + "…";
+}
+
+/**
+ * Phase 7.25/B7 — map the magnitude_source enum onto a readable label.
+ * Falls back to the raw string when a new enum value ships before the
+ * frontend is updated.
+ */
+function magnitudeSourceLabel(s: string | null | undefined): string | null {
+  if (!s) return null;
+  const map: Record<string, string> = {
+    tam_study: "TAM study",
+    analog_deal: "analog deal",
+    option_pricing: "option pricing",
+    consensus_cite: "consensus cite",
+  };
+  return map[s] || s.replace(/_/g, " ");
 }

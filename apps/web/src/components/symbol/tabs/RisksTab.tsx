@@ -75,11 +75,17 @@ export function RisksTab({ filingRisks, filingOpportunities, lazyLoad }: RisksTa
         items={riskItems}
         side="risk"
         disruptionFlag={!!filingRisks?.disruption_flag}
+        accessionNo={filingRisks?.accession_no ?? null}
+        asOf={filingRisks?.as_of ?? null}
+        filingSection="10-K Item 1A"
       />
       <RiskHeatmap
         items={oppItems}
         side="opportunity"
         disruptionFlag={!!filingOpportunities?.disruption_winner}
+        accessionNo={filingOpportunities?.accession_no ?? null}
+        asOf={filingOpportunities?.as_of ?? null}
+        filingSection="10-K Item 7 (MD&A)"
       />
     </div>
   );
