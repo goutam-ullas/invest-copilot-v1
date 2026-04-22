@@ -171,10 +171,39 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         // mkt_cap rather than show a value the user can't square with the
         // price (NFLX $76 + $326B → implied 4.2B shares vs real 430M).
         const liveHasMktCap = typeof liveSnap.market_cap === "number" && liveSnap.market_cap > 0;
-        if (!liveHasMktCap && typeof analysisPrice === "number" && analysisPrice > 0) {
-          const drift = Math.abs((liveSnap.price - analysisPrice) / analysisPrice);
-          if (drift > 0.15) {
-            mergedPs.market_cap = null;
+        let priceDrift: number | null = null;
+        if (typeof analysisPrice === "number" && analysisPrice > 0 && typeof liveSnap.price === "number") {
+          priceDrift = Math.abs((liveSnap.price - analysisPrice) / analysisPrice);
+        }
+        if (!liveHasMktCap && priceDrift !== null && priceDrift > 0.15) {
+          mergedPs.market_cap = null;
+        }
+        // Phase 7.24 sub-bug — target_range reconciliation. BKNG's latest
+        // analyst_research row has target_base=$4206 from pre-split
+        // analysis, but live price is now $186 (post-split / data
+        // correction). Recomputing upside_pct = $4206 / $186 yields 2145%,
+        // which then lights up the hero as a "strong buy" against reality.
+        // When price drift is extreme (>40%), the whole verdict was
+        // composed against a different price regime and its target/upside
+        // are not comparable to today's quote. Null them out on the
+        // snapshot so downstream readers (SymbolHero, TargetStrip,
+        // ScenarioBar) fall through to their missing-data placeholders
+        // instead of publishing nonsense.
+        if (priceDrift !== null && priceDrift > 0.4) {
+          if (shaped && typeof shaped === "object") {
+            shaped = { ...shaped, target_range: null, upside_pct: null };
+            if (shaped.research && typeof shaped.research === "object") {
+              shaped = {
+                ...shaped,
+                research: {
+                  ...shaped.research,
+                  target_range: null,
+                  upside_pct: null,
+                  _stale_verdict: true,
+                  _stale_reason: `price drifted ${(priceDrift * 100).toFixed(0)}% since analysis`,
+                },
+              };
+            }
           }
         }
         shaped = { ...shaped, price_snapshot: mergedPs };
