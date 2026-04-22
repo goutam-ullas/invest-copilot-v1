@@ -567,7 +567,18 @@ def compute_portfolio_performance(
     benchmarks: list[str] | None = None,
     include_summary: bool = True,
 ) -> dict:
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    # Phase 7.24/Bug 4 hotfix #3 — do NOT coerce None → DEFAULT_ACCOUNT_ID
+    # here. Downstream (_fetch_positions, portfolio_lots filter, etc.)
+    # already treats None / "" / "all" as "aggregate across all accounts
+    # for this user". The prior coalesce silently converted a caller's
+    # intent of "use all my accounts" into "use the 'primary' account",
+    # which for demo/CSV users returned an empty position set and broke
+    # NAV beta downstream. Callers that explicitly want the legacy
+    # fallback behavior should pass the string "primary" themselves.
+    if account_id is None or account_id == "" or account_id == "all":
+        acct: str | None = None
+    else:
+        acct = account_id
     uid = user_id or ""
     reg = str(region or "us").strip().lower() or "us"
     n_days = _window_days(window)
@@ -575,7 +586,7 @@ def compute_portfolio_performance(
 
     # ── TTL cache check ──────────────────────────────────────────────────
     bench_key = ",".join(sorted(benchmarks or BENCHMARK_SYMBOLS))
-    cache_key = f"{uid}:{acct}:{reg}:{window}:{bench_key}"
+    cache_key = f"{uid}:{acct or 'all'}:{reg}:{window}:{bench_key}"
     cached = _perf_cache_get(cache_key)
     if cached is not None:
         logger.info("perf cache hit for %s", cache_key)
@@ -747,7 +758,13 @@ def portfolio_chat_response(
     LLM-driven analytics: interpret a plain-English query about the portfolio
     and return the relevant metric, chart focus, and explanation.
     """
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    # Phase 7.24/Bug 4 hotfix #3 — mirror of compute_portfolio_performance: do
+    # NOT coerce None → DEFAULT_ACCOUNT_ID here. Aggregate-all is the correct
+    # default for a user-scoped question.
+    if account_id is None or account_id == "" or account_id == "all":
+        acct: str | None = None
+    else:
+        acct = account_id
     uid = user_id or ""
     reg = str(region or "us").strip().lower() or "us"
 
