@@ -179,11 +179,16 @@ function extractCases(
   fallback: any,
 ): BullBearCase[] {
   if (enriched && Array.isArray(enriched.items) && enriched.items.length > 0) {
+    // Phase 7.24/Bug 8 follow-up — pass through source_url + category so
+    // BullBearEvidence can render the pill as a clickable EDGAR link with
+    // a category label ("technology risk" vs generic "filing excerpt").
     return enriched.items.map((it: any) => ({
       title: it.title || null,
       body: it.body || it.description || null,
       peer_analog: it.peer_analog || null,
       source_line: it.source_line || it.filing_evidence || null,
+      source_url: it.source_url || null,
+      category: it.category || null,
     }));
   }
   if (Array.isArray(fallback)) {

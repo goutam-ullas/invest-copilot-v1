@@ -20,6 +20,143 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
+
+# ---------------------------------------------------------------------------
+# Phase 7.24/Bug 8 follow-up — filing-citation builders
+#
+# `bull_champion` and `adversarial_challenge` already fetch structured Item 1A
+# risks and filing opportunities from `filing_risk_factors` /
+# `filing_opportunities` (both carry `accession_no`). Prior to this, the tools
+# fed those into the LLM prompt but discarded the structured data and returned
+# only LLM prose (`rebuttals[]` / `reinforcements[]`) — the frontend
+# BullBearEvidence component expects `items: [{title, body, peer_analog,
+# source_line, category}]` and rendered nothing.
+#
+# These helpers transform the structured filing data into FilingEvidenceItem
+# shape so the research card renders clickable SEC citations.
+# ---------------------------------------------------------------------------
+
+
+def _sec_search_url(accession: str | None, symbol: str | None) -> str | None:
+    """Best-effort EDGAR link. Accession-first (unique identifier). Falls back
+    to ticker-based 10-K listing when accession is unknown."""
+    if accession:
+        # EDGAR full-text search by accession number — resolves to the
+        # exact filing without needing the CIK.
+        acc_nodash = str(accession).replace("-", "")
+        return f"https://efts.sec.gov/LATEST/search-index?q=%22{acc_nodash}%22"
+    if symbol:
+        return (
+            "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+            f"&CIK={symbol.upper()}&type=10-K&dateb=&owner=include&count=40"
+        )
+    return None
+
+
+_RISK_CATEGORY_LABEL = {
+    "technology_risk": "Technology",
+    "regulatory_risk": "Regulatory",
+    "competitive_risk": "Competitive",
+    "supply_chain_risk": "Supply chain",
+    "macro_risk": "Macro",
+    "operational_risk": "Operational",
+}
+_OPP_CATEGORY_LABEL = {
+    "technology_opportunity": "Technology",
+    "regulatory_tailwind": "Regulatory",
+    "market_expansion": "Market expansion",
+    "demand_tailwind": "Demand",
+    "competitive_advantage": "Competitive",
+}
+
+
+def _items_from_risks(
+    risks: dict | None,
+    symbol: str | None,
+    *,
+    limit: int = 4,
+) -> list[dict]:
+    """Build FilingEvidenceItem list from `filing_risk_factors` rows. Prefers
+    HIGH-severity items across all six categories, then medium. Limit keeps
+    the Thesis-tab strip compact; the LLM narrative still sits alongside."""
+    if not isinstance(risks, dict):
+        return []
+    accession = risks.get("accession_no")
+    source_line = f"10-K Item 1A" + (f" · Accession {accession}" if accession else "")
+    source_url = _sec_search_url(accession, symbol)
+
+    def _sev_rank(item: dict) -> int:
+        return {"HIGH": 0, "MEDIUM": 1, "LOW": 2}.get(
+            str(item.get("severity") or "").upper(), 3,
+        )
+
+    ranked: list[dict] = []
+    for cat, label in _RISK_CATEGORY_LABEL.items():
+        for item in risks.get(cat) or []:
+            if not isinstance(item, dict):
+                continue
+            title = item.get("title") or item.get("name")
+            body = item.get("description") or item.get("detail") or ""
+            if not title or not body:
+                continue
+            ranked.append({
+                "title": str(title).strip(),
+                "body": str(body).strip(),
+                "category": cat,
+                "source_line": f"{source_line} · {label}",
+                "source_url": source_url,
+                "peer_analog": item.get("peer_analog") or None,
+                "_severity": _sev_rank(item),
+            })
+    ranked.sort(key=lambda it: it["_severity"])
+    for it in ranked:
+        it.pop("_severity", None)
+    return ranked[:limit]
+
+
+def _items_from_opportunities(
+    opps: dict | None,
+    symbol: str | None,
+    *,
+    limit: int = 4,
+) -> list[dict]:
+    """Build FilingEvidenceItem list from `filing_opportunities` rows. Mirrors
+    `_items_from_risks`. Source section is Item 7 (MD&A) rather than 1A."""
+    if not isinstance(opps, dict):
+        return []
+    accession = opps.get("accession_no")
+    source_line = f"10-K Item 7 (MD&A)" + (f" · Accession {accession}" if accession else "")
+    source_url = _sec_search_url(accession, symbol)
+
+    def _sev_rank(item: dict) -> int:
+        return {"HIGH": 0, "MEDIUM": 1, "LOW": 2}.get(
+            str(item.get("severity") or "").upper(), 3,
+        )
+
+    ranked: list[dict] = []
+    for cat, label in _OPP_CATEGORY_LABEL.items():
+        for item in opps.get(cat) or []:
+            if not isinstance(item, dict):
+                continue
+            title = item.get("title") or item.get("name")
+            body = item.get("description") or item.get("detail") or ""
+            if not title or not body:
+                continue
+            ranked.append({
+                "title": str(title).strip(),
+                "body": str(body).strip(),
+                "category": cat,
+                "source_line": f"{source_line} · {label}",
+                "source_url": source_url,
+                "peer_analog": item.get("peer_analog") or None,
+                "_severity": _sev_rank(item),
+            })
+    ranked.sort(key=lambda it: it["_severity"])
+    for it in ranked:
+        it.pop("_severity", None)
+    return ranked[:limit]
+
+
 # ---------------------------------------------------------------------------
 # Feature flags (re-read at call-time so tests can monkeypatch env vars)
 # ---------------------------------------------------------------------------
@@ -3054,6 +3191,23 @@ supplement with your own world knowledge only if the disclosed set is thin."""
             schema_hint=_BEAR_CHALLENGER_SCHEMA,
             model=bear_model,
         )
+        # Phase 7.24/Bug 8 follow-up — attach filing-citation items so the
+        # Research card can render clickable SEC pills alongside the LLM
+        # rebuttal narrative. Items come straight from filing_risk_factors
+        # (structured HIGH-severity entries extracted by risk_factors_engine)
+        # rather than the LLM — so they carry real accession numbers and
+        # category labels the UI can link to EDGAR.
+        try:
+            _risks_for_items = None
+            if symbol:
+                from .risk_factors_engine import get_latest_risks
+                _risks_for_items = get_latest_risks(symbol)
+            items = _items_from_risks(_risks_for_items, symbol)
+            if items:
+                result = dict(result) if isinstance(result, dict) else {}
+                result["items"] = items
+        except Exception as _items_err:
+            log.debug("adversarial_challenge: items build failed: %s", _items_err)
         return result
     except Exception as e:
         log.warning("adversarial_challenge failed: %s", e)
@@ -3063,6 +3217,7 @@ supplement with your own world knowledge only if the disclosed set is thin."""
             "secular_shifts": [],
             "strongest_bear_case": "Unable to generate challenge",
             "suggested_stress_test": "Run bear-case scenario with lower growth and margins",
+            "items": [],
             "error": str(e),
         }
 
@@ -3299,6 +3454,22 @@ your own world knowledge only if the disclosed set is thin."""
             schema_hint=_BULL_CHAMPION_SCHEMA,
             model=bull_model,
         )
+        # Phase 7.24/Bug 8 follow-up — mirror of the adversarial_challenge
+        # enrichment. Pull structured HIGH-severity opportunities from
+        # `filing_opportunities` (populated by opportunities_engine from
+        # Item 7 MD&A) and attach as `items[]` so BullBearEvidence renders
+        # SEC-citation pills. Keeps LLM prose at the top for narrative.
+        try:
+            _opps_for_items = None
+            if symbol:
+                from .opportunities_engine import get_latest_opportunities
+                _opps_for_items = get_latest_opportunities(symbol)
+            items = _items_from_opportunities(_opps_for_items, symbol)
+            if items:
+                result = dict(result) if isinstance(result, dict) else {}
+                result["items"] = items
+        except Exception as _items_err:
+            log.debug("bull_champion: items build failed: %s", _items_err)
         return result
     except Exception as e:
         log.warning("bull_champion failed: %s", e)
@@ -3308,6 +3479,7 @@ your own world knowledge only if the disclosed set is thin."""
             "secular_tailwinds": [],
             "strongest_bull_case": "Unable to generate champion view",
             "suggested_upside_test": "Run bull-case scenario with higher growth and margin expansion",
+            "items": [],
             "error": str(e),
         }
 

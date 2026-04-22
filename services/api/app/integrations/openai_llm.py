@@ -563,6 +563,30 @@ def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
             "interpretation": rdcf.get("interpretation"),
         }
 
+    # Phase 7.24/Bug 8 follow-up — capture bull_champion + adversarial_challenge
+    # results (including the filing-citation `items[]` the tools now attach).
+    # Without this, the tool results stay in `all_tool_results` but never flow
+    # to `_tool_derived` / checklist_json, so the frontend BullBearEvidence
+    # component renders nothing despite backend having the data.
+    bc = tool_results.get("bull_champion") or {}
+    if isinstance(bc, dict) and (bc.get("items") or bc.get("reinforcements")):
+        summary["bull_champion"] = {
+            "items": bc.get("items") or [],
+            "reinforcements": bc.get("reinforcements") or [],
+            "secular_tailwinds": bc.get("secular_tailwinds") or [],
+            "strongest_bull_case": bc.get("strongest_bull_case"),
+            "thesis_reinforcement": bc.get("thesis_reinforcement"),
+        }
+    ac = tool_results.get("adversarial_challenge") or {}
+    if isinstance(ac, dict) and (ac.get("items") or ac.get("rebuttals")):
+        summary["adversarial_challenge"] = {
+            "items": ac.get("items") or [],
+            "rebuttals": ac.get("rebuttals") or [],
+            "secular_shifts": ac.get("secular_shifts") or [],
+            "strongest_bear_case": ac.get("strongest_bear_case"),
+            "thesis_challenge": ac.get("thesis_challenge"),
+        }
+
     return summary
 
 

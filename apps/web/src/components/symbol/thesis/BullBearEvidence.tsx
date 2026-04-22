@@ -21,6 +21,16 @@ export type BullBearCase = {
   body?: string | null;
   peer_analog?: string | null;
   source_line?: string | null;
+  /** Phase 7.24/Bug 8 follow-up — direct EDGAR link built from the
+   *  filing's accession_no in the backend. When present, the "filing
+   *  excerpt" pill becomes a clickable <a> that opens in a new tab;
+   *  otherwise it stays as a tooltip-only span. */
+  source_url?: string | null;
+  /** Phase 7.24/Bug 8 follow-up — Item 1A / Item 7 category tag
+   *  (technology_risk, regulatory_tailwind, …). Rendered as a small
+   *  prefix on the filing-excerpt pill so readers see WHAT kind of
+   *  disclosure they're looking at without opening EDGAR. */
+  category?: string | null;
 };
 
 export type BullBearEvidenceProps = {
@@ -213,23 +223,46 @@ function CaseBullet({
               ≈ {truncate(bullet.peer_analog, 60)}
             </span>
           )}
-          {bullet.source_line && (
-            <span
-              title={`Filing excerpt: ${bullet.source_line}`}
-              style={{
-                fontSize: "0.66rem",
-                padding: "2px 8px",
-                background: "var(--card2, #1a1c20)",
-                color: "var(--muted)",
-                borderRadius: 999,
-                border: "1px dashed var(--border, rgba(255,255,255,0.12))",
-                cursor: "help",
-                fontWeight: 600,
-              }}
-            >
-              filing excerpt
-            </span>
-          )}
+          {bullet.source_line && (() => {
+            // Phase 7.24/Bug 8 follow-up — when we have a real EDGAR URL,
+            // render the pill as a clickable link (opens in new tab); else
+            // fall back to the tooltip-only span. Category tag goes into
+            // the visible label so readers see WHICH disclosure section.
+            const label = bullet.category
+              ? bullet.category.replace(/_/g, " ")
+              : "filing excerpt";
+            const tooltip = `${bullet.source_line}${bullet.source_url ? " · click to open on SEC.gov" : ""}`;
+            const style: React.CSSProperties = {
+              fontSize: "0.66rem",
+              padding: "2px 8px",
+              background: "var(--card2, #1a1c20)",
+              color: "var(--muted)",
+              borderRadius: 999,
+              border: "1px dashed var(--border, rgba(255,255,255,0.12))",
+              fontWeight: 600,
+              textDecoration: "none",
+              whiteSpace: "nowrap",
+              textTransform: "capitalize",
+            };
+            if (bullet.source_url) {
+              return (
+                <a
+                  href={bullet.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={tooltip}
+                  style={{ ...style, cursor: "pointer" }}
+                >
+                  {label} ↗
+                </a>
+              );
+            }
+            return (
+              <span title={tooltip} style={{ ...style, cursor: "help" }}>
+                {label}
+              </span>
+            );
+          })()}
         </div>
       )}
     </div>
