@@ -27,7 +27,6 @@ export default function LegalNav() {
         {authed ? (
           <>
             <a href="/" className="legalNavLink">Portfolio</a>
-            <a href="/accuracy" className="legalNavLink">Accuracy</a>
             <a href="/" className="legalNavCta">Go to app</a>
           </>
         ) : (

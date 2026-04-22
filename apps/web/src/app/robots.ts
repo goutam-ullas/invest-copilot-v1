@@ -8,7 +8,10 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/api/", "/_next/"],
+        // Phase 7.23n: /accuracy and /accuracy/internal are internal-only.
+        // noindex meta on the layout handles already-rendered SEO signals;
+        // the robots disallow adds belt-and-suspenders protection.
+        disallow: ["/api/", "/_next/", "/accuracy", "/accuracy/internal"],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,
