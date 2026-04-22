@@ -226,6 +226,29 @@ def enrich_holdings(
             if mkt_price > 0:
                 p["mkt_value"] = round(qty * mkt_price, 2)
 
+        # Phase 7.24/Bug 2 follow-up — overlay an intraday-fresh quote on top
+        # of the broker-sync mkt_price so Holdings and Research can't show
+        # different numbers for the same symbol. Uses the same 2h store cap
+        # as /engines/price-snapshot; the in-process 30s quote cache absorbs
+        # repeat calls so we don't hammer the provider APIs per render.
+        try:
+            from ..data.market_data import fetch_price_snapshot as _fetch_ps
+            for p in positions:
+                sym = str(p.get("symbol") or "").upper().strip()
+                if not sym:
+                    continue
+                try:
+                    snap = _fetch_ps(sym, region=region, max_stored_age_hours=2)
+                except Exception:
+                    snap = None
+                if snap and snap.price and snap.price > 0:
+                    qty = _safe_float(p.get("qty"))
+                    p["mkt_price"] = float(snap.price)
+                    if qty > 0:
+                        p["mkt_value"] = round(qty * float(snap.price), 2)
+        except Exception as _live_err:
+            log.info("enrich_holdings: live quote overlay failed (non-blocking): %s", _live_err)
+
         total_value = sum(_safe_float(r["mkt_value"]) for r in positions)
 
         # Compute current weight
