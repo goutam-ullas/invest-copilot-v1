@@ -221,11 +221,31 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
           );
         })}
       </div>
-      {sensitivity.interpretation && (
-        <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
-          {sensitivity.interpretation}
-        </div>
-      )}
+      {(() => {
+        // Phase 7.24/Bug 6 follow-up — the interpretation string is baked at
+        // write time and carries the pre-clamp numbers (e.g. "compound
+        // confidence band of ±6600%"). If any row was display-clamped, or
+        // the raw interpretation text itself contains a >300% figure, swap
+        // the stored prose for a truthful replacement that matches what
+        // the bars actually show.
+        const anyClamped = rows.some((r) => (r as any)._display_clamped);
+        const interp = sensitivity.interpretation || "";
+        const interpHasExtreme = /±\s*(?:[3-9]\d{2}|\d{4,})(?:\.\d+)?%/.test(interp);
+        if (anyClamped || interpHasExtreme) {
+          return (
+            <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
+              Sensitivity through the DCF was extreme for this symbol (baseline
+              near zero or a method-weight mismatch). Values capped at ±500% —
+              treat the bar widths as ordinal, not as a calibrated range.
+            </div>
+          );
+        }
+        return interp ? (
+          <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
+            {interp}
+          </div>
+        ) : null;
+      })()}
       {sensitivity.source === "deterministic_fallback" && (
         <div style={{ fontSize: "0.64rem", color: "var(--muted)", opacity: 0.7, fontStyle: "italic" }}>
           Computed post-run by shocking each input ±10% through the DCF.
