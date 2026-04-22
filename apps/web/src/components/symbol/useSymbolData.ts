@@ -156,12 +156,27 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         const analysisPrice: number | null = typeof stalePs.price === "number" ? stalePs.price : null;
         const analysisTs: string | null =
           stalePs.asof_ts || shaped.research?.as_of || shaped.as_of || null;
-        const mergedPs = {
+        const mergedPs: any = {
           ...stalePs,
           ...liveSnap,
           analysis_price: analysisPrice,
           analysis_ts: analysisTs,
         };
+        // Phase 7.24/Bug 9 — market_cap reconciliation. The research row's
+        // stored market_cap was captured when the LA ran; if the live quote
+        // has moved materially since (stock split, large drawdown, big
+        // rally), the stale mkt_cap no longer reconciles with the displayed
+        // price. If the live endpoint didn't supply its own market_cap and
+        // the price has drifted >15% from the analysis-time price, drop
+        // mkt_cap rather than show a value the user can't square with the
+        // price (NFLX $76 + $326B → implied 4.2B shares vs real 430M).
+        const liveHasMktCap = typeof liveSnap.market_cap === "number" && liveSnap.market_cap > 0;
+        if (!liveHasMktCap && typeof analysisPrice === "number" && analysisPrice > 0) {
+          const drift = Math.abs((liveSnap.price - analysisPrice) / analysisPrice);
+          if (drift > 0.15) {
+            mergedPs.market_cap = null;
+          }
+        }
         shaped = { ...shaped, price_snapshot: mergedPs };
         if (shaped.research) {
           shaped = { ...shaped, research: { ...shaped.research, price_snapshot: mergedPs } };
