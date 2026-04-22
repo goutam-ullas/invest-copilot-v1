@@ -245,9 +245,17 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
     acct_id = settings.DEFAULT_ACCOUNT_ID
 
     def _nav_beta() -> float | None:
+        """Phase 7.24/Bug 4 hotfix — pass `account_id=None` (= "all accounts
+        for this user") rather than the global DEFAULT_ACCOUNT_ID. Demo
+        users have a per-user `DEMO-<uid8>` account; CSV-uploaded users
+        may have their own account_id too. The default "MAIN" rarely
+        matches, so the prior code silently returned None and the chat
+        fell back to the weighted factor loading (0.3 for the tech-heavy
+        demo — the number the user kept reporting as inconsistent with
+        the Health card)."""
         try:
             perf = compute_portfolio_performance(
-                account_id=acct_id,
+                account_id=None,
                 user_id=uid,
                 window="year",
                 include_summary=False,
