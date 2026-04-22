@@ -205,6 +205,15 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
                 "per_scenario_blended_prices", "per_scenario_method_prices",
                 "sell_side_pt", "sell_side_pt_low", "sell_side_pt_high",
                 "canonical_targets",
+                // Phase 7.24/Bug 10 hotfix #2 — SymbolHero also reads
+                //   scenariosRaw = data.scenarios || ck.scenarios
+                //   targetBase = scenariosRaw?.base?.price ?? ...
+                //   rawBear = scenariosRaw?.bear?.price ?? ck.stress_summary?.min_price
+                // The previous scrub missed both — BKNG showed
+                //   base $5377.98 / bull $5871 / bear $2421 / +2795.9%
+                // because ck.scenarios still carried those values. Null them
+                // everywhere the cascade can pick them up.
+                "scenarios", "scenario_detail", "stress_summary",
               ]) {
                 if (key in out) out[key] = null;
               }
