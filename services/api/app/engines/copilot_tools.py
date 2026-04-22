@@ -266,31 +266,68 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
         except Exception:
             return None
 
+    def _reconcile_beta(factor_json: dict, tilts_json: dict, nav_beta: float | None) -> tuple[dict, dict, float | None]:
+        """Phase 7.24/Bug 4 follow-up — the prior fix left both numbers in the
+        tool response and trusted the tool-description prose to tell the LLM
+        which to cite. The LLM still picked the wrong one ("low beta 0.3"
+        while the Portfolio Health card showed 1.62×). Close the hole by
+        REWRITING factor_json.beta and tilts_json.beta.portfolio to the NAV
+        CAPM beta when we have it — the factor-loading number moves to
+        market_factor_loading so callers that need it can still find it.
+        After this, there is NO path by which the LLM can read a `beta`
+        field that disagrees with the Portfolio Health card."""
+        fj = dict(factor_json) if isinstance(factor_json, dict) else {}
+        tj = {k: (dict(v) if isinstance(v, dict) else v) for k, v in (tilts_json or {}).items()}
+        loading = _factor_loading_beta(fj)
+        if nav_beta is not None:
+            fj["beta"] = round(nav_beta, 4)
+            # tilts_json.beta is a dict {portfolio, benchmark, tilt, label}
+            # — update portfolio + tilt, keep benchmark, recompute label.
+            beta_entry = tj.get("beta") if isinstance(tj.get("beta"), dict) else {"benchmark": 1.0}
+            beta_entry = dict(beta_entry)
+            beta_entry["portfolio"] = round(nav_beta, 4)
+            bench = float(beta_entry.get("benchmark", 1.0) or 1.0)
+            tilt = round(nav_beta - bench, 4)
+            beta_entry["tilt"] = tilt
+            abs_tilt = abs(tilt)
+            if abs_tilt < 0.2:
+                beta_entry["label"] = "neutral"
+            elif abs_tilt < 0.5:
+                beta_entry["label"] = "mild_overweight" if tilt > 0 else "mild_underweight"
+            else:
+                beta_entry["label"] = "significant_overweight" if tilt > 0 else "significant_underweight"
+            tj["beta"] = beta_entry
+        return fj, tj, loading
+
     base_resp = {
         "type": "factor_attribution",
         "beta_methodology_note": (
-            "market_factor_loading is the weighted average of per-symbol CAPM "
-            "betas; nav_capm_beta is the OLS regression of portfolio NAV "
-            "returns vs SPY (same number as the Portfolio Health card). "
-            "The two can differ by 0.3+ on concentrated or highly-correlated "
-            "portfolios. Cite nav_capm_beta when the user asks about "
-            "'portfolio beta'; cite market_factor_loading only when "
-            "explaining factor decomposition."
+            "The `beta` value in factor_json / tilts_json / nav_capm_beta is the "
+            "industry-standard CAPM beta: OLS regression of portfolio NAV returns "
+            "against SPY (same number as the Portfolio Health card). "
+            "`market_factor_loading` is a separate diagnostic — the weighted "
+            "average of per-symbol CAPM betas, useful only when explaining which "
+            "holdings drive the market-factor tilt. NEVER describe "
+            "market_factor_loading as the portfolio's beta."
         ),
     }
+
+    nav_beta = _nav_beta()
 
     # Try cached first
     try:
         existing = fetch_factor_exposure(acct_id)
         if existing and existing.get("tilts_json"):
-            fj = existing.get("factor_json", {}) or {}
+            fj0 = existing.get("factor_json", {}) or {}
+            tj0 = existing.get("tilts_json", {}) or {}
+            fj, tj, loading = _reconcile_beta(fj0, tj0, nav_beta)
             return {
                 **base_resp,
                 "ok": True,
-                "tilts_json": existing.get("tilts_json", {}),
+                "tilts_json": tj,
                 "factor_json": fj,
-                "market_factor_loading": _factor_loading_beta(fj),
-                "nav_capm_beta": _nav_beta(),
+                "market_factor_loading": loading,
+                "nav_capm_beta": nav_beta,
                 "active_risk": existing.get("active_risk"),
                 "top_contributors_json": existing.get("top_contributors_json", []),
             }
@@ -301,14 +338,16 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
     try:
         result = run_factor_exposure(account_id=acct_id, user_id=uid)
         if result and result.get("ok") and not result.get("skipped"):
-            fj = result.get("factor_json", {}) or {}
+            fj0 = result.get("factor_json", {}) or {}
+            tj0 = result.get("tilts_json", {}) or {}
+            fj, tj, loading = _reconcile_beta(fj0, tj0, nav_beta)
             return {
                 **base_resp,
                 "ok": True,
-                "tilts_json": result.get("tilts_json", {}),
+                "tilts_json": tj,
                 "factor_json": fj,
-                "market_factor_loading": _factor_loading_beta(fj),
-                "nav_capm_beta": _nav_beta(),
+                "market_factor_loading": loading,
+                "nav_capm_beta": nav_beta,
                 "active_risk": result.get("active_risk"),
                 "top_contributors_json": result.get("top_contributors_json", []),
             }
