@@ -116,15 +116,21 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     setSegments(null);
     setCatalystsPlus(null);
 
+    // Phase 7.24/Bug 2 — always fetch a FRESH price_snapshot in parallel
+    // with the research payload. The research row carries `price_snapshot.price`
+    // from when the LA ran (could be hours/days stale); the user sees a
+    // different number on Holdings (which reads live `mkt_price`). Fetching
+    // the live snapshot lets the hero display the current price while
+    // preserving the analysis-time price for "as-of" microcopy.
     Promise.allSettled([
       analystResearch(symbol),
       fetchEtfReference(symbol),
       stockPriceHistory(symbol),
-    ]).then(([rRes, eRes, pRes]) => {
+      fetchPriceSnapshot(symbol),
+    ]).then(([rRes, eRes, pRes, snapRes]) => {
       if (cancelled) return;
 
       const resData = rRes.status === "fulfilled" ? (rRes.value as any) : null;
-      setData(resData);
 
       const etfDetected = !!(eRes.status === "fulfilled" && eRes.value);
       setIsEtf(etfDetected);
@@ -136,25 +142,38 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         setPriceSeries(dates.map((d, i) => ({ date: d, close: prices[i] })));
       }
 
+      // Merge the live price_snapshot on top of the research row's stale copy
+      // so `research.price_snapshot.price` reflects CURRENT price everywhere
+      // it's read downstream. Preserve the stale value under
+      // `analysis_price` + `analysis_ts` so the hero can show a
+      // "price at analysis" microcopy when drift is material.
+      let shaped: any = resData;
+      const liveSnap = snapRes.status === "fulfilled" && (snapRes.value as any)?.ok
+        ? (snapRes.value as any).price_snapshot
+        : null;
+      if (shaped && liveSnap && typeof liveSnap.price === "number") {
+        const stalePs: any = shaped.price_snapshot || shaped.research?.price_snapshot || {};
+        const analysisPrice: number | null = typeof stalePs.price === "number" ? stalePs.price : null;
+        const analysisTs: string | null =
+          stalePs.asof_ts || shaped.research?.as_of || shaped.as_of || null;
+        const mergedPs = {
+          ...stalePs,
+          ...liveSnap,
+          analysis_price: analysisPrice,
+          analysis_ts: analysisTs,
+        };
+        shaped = { ...shaped, price_snapshot: mergedPs };
+        if (shaped.research) {
+          shaped = { ...shaped, research: { ...shaped.research, price_snapshot: mergedPs } };
+        }
+      }
+      setData(shaped);
       setLoading(false);
 
       // Auto-fetch ETF analysis when this is an ETF
       if (etfDetected && !fetched.current.has("etf_overview")) {
         fetched.current.add("etf_overview");
         etfAnalysis(symbol).then((e) => { if (!cancelled) setEtfData(e); }).catch(() => {});
-      }
-
-      // Fallback price snapshot if primary research is missing beta / 52w fields
-      const ps = resData?.price_snapshot || resData?.research?.price_snapshot || {};
-      if (resData?.research && ps.beta == null && ps["52w_high"] == null) {
-        fetchPriceSnapshot(symbol).then((snap) => {
-          if (cancelled) return;
-          if (snap?.ok && snap.price_snapshot) {
-            setData((prev: any) =>
-              prev ? { ...prev, price_snapshot: { ...ps, ...snap.price_snapshot } } : prev
-            );
-          }
-        }).catch(() => {});
       }
     });
 
