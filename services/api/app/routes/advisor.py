@@ -1733,26 +1733,17 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
             return f"{label}{suffix} (HHI: {hhi:,.0f})"
         elif tool_name == "factor_attribution":
             tilts = result.get("tilts_json") or result.get("tilts") or {}
-            # Phase 7.24/Bug 4 — prefer the NAV-regression beta (same number
-            # as Portfolio Health card) over the weighted factor loading.
-            # The loading is still useful for factor-attribution context but
-            # should not be surfaced to the user as "Portfolio beta".
+            # Phase 7.24/Bug 4 — ONLY cite nav_capm_beta (matches Health
+            # card). If it's null, say so — don't silently fall back to
+            # the weighted factor loading, which is a different metric
+            # with a different value. Past code fell back and reported
+            # "Portfolio beta: 0.30×" when the real number was 1.62×.
             nav_beta_val = result.get("nav_capm_beta")
-            beta: str
+            parts: list[str] = []
             if isinstance(nav_beta_val, (int, float)):
-                beta = f"{nav_beta_val:.2f}"
+                parts.append(f"Portfolio beta: {nav_beta_val:.2f}×")
             else:
-                beta_raw = tilts.get("beta", "?")
-                # beta may be a dict like {'tilt': 0.08, 'label': 'neutral', 'portfolio': 1.08, 'benchmark': 1.0}
-                if isinstance(beta_raw, dict):
-                    beta_val = beta_raw.get("portfolio", beta_raw.get("tilt", "?"))
-                    beta = f"{beta_val:.2f}" if isinstance(beta_val, (int, float)) else str(beta_val)
-                elif isinstance(beta_raw, (int, float)):
-                    beta = f"{beta_raw:.2f}"
-                else:
-                    beta = str(beta_raw)
-            # Build a richer summary with key tilts
-            parts = [f"Portfolio beta: {beta}×"]
+                parts.append("Portfolio beta: not yet computable")
             for factor in ("value", "growth", "momentum", "quality"):
                 fdata = tilts.get(factor)
                 if isinstance(fdata, dict):

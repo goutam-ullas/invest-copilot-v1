@@ -268,14 +268,19 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
     acct_id = _resolve_acct()
 
     def _nav_beta() -> float | None:
-        """Phase 7.24/Bug 4 hotfix — pass `account_id=None` (= "all accounts
-        for this user") rather than the global DEFAULT_ACCOUNT_ID. Demo
-        users have a per-user `DEMO-<uid8>` account; CSV-uploaded users
-        may have their own account_id too. The default "MAIN" rarely
-        matches, so the prior code silently returned None and the chat
-        fell back to the weighted factor loading (0.3 for the tech-heavy
-        demo — the number the user kept reporting as inconsistent with
-        the Health card)."""
+        """Phase 7.24/Bug 4 hotfix #3 — bust the TTL cache before computing.
+        Worker processes kept returning cached None results for this user
+        (the cache was poisoned by a pre-fix call where the wrong
+        account_id produced zero positions). TTL is 120s but the user was
+        hitting this repeatedly within that window. Invalidate before
+        each factor-attribution tool call so stale None never leaks,
+        and the newly-computed correct NAV beta is what reconcile_beta
+        sees."""
+        try:
+            from .portfolio_performance import invalidate_perf_cache
+            invalidate_perf_cache(uid)
+        except Exception:
+            pass
         try:
             perf = compute_portfolio_performance(
                 account_id=None,
@@ -298,15 +303,14 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
             return None
 
     def _reconcile_beta(factor_json: dict, tilts_json: dict, nav_beta: float | None) -> tuple[dict, dict, float | None]:
-        """Phase 7.24/Bug 4 follow-up — the prior fix left both numbers in the
-        tool response and trusted the tool-description prose to tell the LLM
-        which to cite. The LLM still picked the wrong one ("low beta 0.3"
-        while the Portfolio Health card showed 1.62×). Close the hole by
-        REWRITING factor_json.beta and tilts_json.beta.portfolio to the NAV
-        CAPM beta when we have it — the factor-loading number moves to
-        market_factor_loading so callers that need it can still find it.
-        After this, there is NO path by which the LLM can read a `beta`
-        field that disagrees with the Portfolio Health card."""
+        """Phase 7.24/Bug 4 follow-up — rewrite factor_json.beta and
+        tilts_json.beta.portfolio to the NAV CAPM beta. Hotfix #3: when
+        `nav_beta` is None (NAV compute failed for real reasons — brand-new
+        user, sparse price history), STRIP the beta fields entirely rather
+        than leaking the weighted factor loading under a 'beta' label. The
+        tool's beta_methodology_note tells the LLM what market_factor_loading
+        means; with beta stripped, the narrative degrades to 'factor
+        loading' language rather than contradicting the Health card."""
         fj = dict(factor_json) if isinstance(factor_json, dict) else {}
         tj = {k: (dict(v) if isinstance(v, dict) else v) for k, v in (tilts_json or {}).items()}
         loading = _factor_loading_beta(fj)
@@ -328,6 +332,11 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
             else:
                 beta_entry["label"] = "significant_overweight" if tilt > 0 else "significant_underweight"
             tj["beta"] = beta_entry
+        else:
+            # No NAV beta — remove the misleading 'beta' entries so the LLM
+            # can't read the weighted loading under that label.
+            fj.pop("beta", None)
+            tj.pop("beta", None)
         return fj, tj, loading
 
     base_resp = {
