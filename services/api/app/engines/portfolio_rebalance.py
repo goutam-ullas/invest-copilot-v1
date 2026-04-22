@@ -230,54 +230,58 @@ def enrich_holdings(
         # of the broker-sync mkt_price so Holdings and Research can't show
         # different numbers for the same symbol.
         #
-        # Parallelized + time-budgeted: a 20-symbol portfolio with all-stale
-        # stored rows would otherwise serialize ~20 provider calls and stall
-        # the Holdings load (observed as "stuck on Loading portfolio data").
-        # Fans out up to 8 workers with a per-symbol timeout and a 4s
-        # overall wall-clock budget; any position whose fetch times out
-        # silently keeps its existing mkt_price. The 30s in-process quote
-        # cache still absorbs repeat calls across renders.
+        # The earlier `with ThreadPoolExecutor(...)` shape was leaky: even
+        # though `wait(timeout=4.0)` returned after 4s, the implicit
+        # shutdown at `with`-block exit called `shutdown(wait=True)` which
+        # blocks until every already-RUNNING thread finishes. A single
+        # provider call timing out at its default 10s ceiling (× up to 30
+        # concurrent symbols) meant the Holdings load could stall for 30-
+        # 60s even though my "budget" said 4s.
+        #
+        # Fix: only look for already-cached quotes (the 30s in-process
+        # `_QUOTE_CACHE` + the 2h market_price_daily store). Any position
+        # whose quote is cold stays on its broker-sync mkt_price for this
+        # render and lazy-refreshes next time. No threading needed, no
+        # stall risk.
+        #
+        # The Research hero's `/engines/price-snapshot` endpoint fetches
+        # fresh on demand per-symbol (single request, fast), so single-
+        # symbol drill-downs always see a live quote even though the full
+        # Holdings overlay is cache-only.
         try:
-            from concurrent.futures import ThreadPoolExecutor, wait, FIRST_EXCEPTION
-            from ..data.market_data import fetch_price_snapshot as _fetch_ps
-            unique_syms: list[str] = []
-            seen_syms: set[str] = set()
-            for p in positions:
-                s = str(p.get("symbol") or "").upper().strip()
-                if s and s not in seen_syms:
-                    unique_syms.append(s)
-                    seen_syms.add(s)
-
-            def _fetch_one(sym: str):
-                try:
-                    return sym, _fetch_ps(sym, region=region, max_stored_age_hours=2)
-                except Exception:
-                    return sym, None
-
-            live_quotes: dict[str, float] = {}
-            if unique_syms:
-                with ThreadPoolExecutor(max_workers=min(8, len(unique_syms))) as ex:
-                    futs = [ex.submit(_fetch_one, s) for s in unique_syms]
-                    done, not_done = wait(futs, timeout=4.0)
-                    for f in done:
-                        try:
-                            sym, snap = f.result(timeout=0)
-                        except Exception:
-                            continue
-                        if snap and getattr(snap, "price", None) and snap.price > 0:
-                            live_quotes[sym] = float(snap.price)
-                    # Cancel any laggards so we don't pin threads after returning.
-                    for f in not_done:
-                        f.cancel()
-
+            from ..data.market_data import (
+                _quote_cache_get as _qcache_get,
+                _snapshot_from_store as _snap_store,
+                price_is_stale as _price_stale,
+                _normalize_region as _norm_region,
+            )
+            region_key = _norm_region(region)
             for p in positions:
                 sym = str(p.get("symbol") or "").upper().strip()
-                if not sym or sym not in live_quotes:
+                if not sym:
                     continue
-                qty = _safe_float(p.get("qty"))
-                p["mkt_price"] = live_quotes[sym]
-                if qty > 0:
-                    p["mkt_value"] = round(qty * live_quotes[sym], 2)
+                # Try the in-process quote cache first (freshest, ~30s TTL).
+                cached = _qcache_get(f"{region_key}:{sym}") or _qcache_get(f"intl:{sym}")
+                live_price: float | None = None
+                if cached and cached.get("price"):
+                    try:
+                        live_price = float(cached["price"])
+                    except Exception:
+                        live_price = None
+                # Fall back to the market_price_daily store when it's fresh
+                # (< 2h old so it tracks intraday, not yesterday's close).
+                if live_price is None:
+                    try:
+                        stored = _snap_store(sym, region_key, None)
+                        if stored and stored.price and not _price_stale(stored.asof_ts, stale_hours=2):
+                            live_price = float(stored.price)
+                    except Exception:
+                        pass
+                if live_price and live_price > 0:
+                    qty = _safe_float(p.get("qty"))
+                    p["mkt_price"] = live_price
+                    if qty > 0:
+                        p["mkt_value"] = round(qty * live_price, 2)
         except Exception as _live_err:
             log.info("enrich_holdings: live quote overlay failed (non-blocking): %s", _live_err)
 
