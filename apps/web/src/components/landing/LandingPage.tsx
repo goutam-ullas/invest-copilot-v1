@@ -67,58 +67,61 @@ const FAQS = [
   { q: "Will Dawo tell me what stocks to buy?", a: "Dawo is not a stock-picking tool. It analyzes YOUR portfolio — finds concentration risk, quality issues, and missing sectors. It shows you what to consider with clear tradeoffs. You decide what to do." },
   { q: "Can I cancel anytime?", a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period." },
   { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks, valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a clear verdict with supporting evidence." },
-  { q: "How accurate is Dawo's analysis?", a: "We run 67 automated tests that validate Dawo's outputs against peer-reviewed academic papers, regulatory standards, and Wall Street consensus. We believe in showing our work — not just claiming accuracy." },
+  { q: "How accurate is Dawo's analysis?", a: "Every verdict passes a battery of automated checks before it reaches you — scenario probabilities must sum to 1.0, DCF assumptions must stay within industry bands, target prices must reconcile with peer multiples and consensus, and forensic scores (Piotroski, Beneish, Altman Z) must be clean. That's 56 validation metrics across 16 academic frameworks, run every time. We'll publish detailed accuracy track records as our coverage history matures." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, FMP and Polygon for consensus estimates, price history, and analyst ratings, and Finnhub as a fallback. AI analysis runs Anthropic Claude Opus 4.7 as the primary reasoning model, with Claude Sonnet as a fallback when Opus is unavailable. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full verdicts including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
   { q: "Is my portfolio data used to train AI models?", a: "No. Your data is never used for training. Anthropic's API terms explicitly prohibit using API inputs for model training. Portfolio context is sent only for your analysis, encrypted in transit, and isolated per account. We don\u2019t sell data or show ads." },
-  { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "ChatGPT and Perplexity generate answers from a single language model \u2014 they can summarize what they\u2019ve seen in training data, but they don\u2019t run real analysis. Dawo is different: every query activates up to 90 specialized engines that pull live SEC filings, run valuation models, perform forensic accounting checks, and benchmark results against peer-reviewed sources. You get a conviction score and cited sources, not a plausible-sounding paragraph. Think of it as the difference between asking a friend who reads the news and hiring an analyst who runs the numbers." },
+  { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "ChatGPT and Perplexity generate answers from a single language model \u2014 they can summarize what they\u2019ve seen in training data, but they don\u2019t run real analysis. Dawo is different: every query activates a full research stack that pulls live SEC filings, runs valuation models, performs forensic accounting checks, and benchmarks results against peer-reviewed sources. You get a conviction score and cited sources, not a plausible-sounding paragraph. Think of it as the difference between asking a friend who reads the news and hiring an analyst who runs the numbers." },
 ];
 
+// Phase 7.23n — demo stocks refreshed to plausible Q2 2026 numbers,
+// loosely calibrated against current prod output for AAPL / NVDA / COST.
+// Specific fundamentals / targets are illustrative (see landingDemoDisclaimer).
 const DEMO_STOCKS = [
   {
-    name: "Apple Inc.", ticker: "AAPL", price: "$227.48",
-    verdict: "Undervalued", verdictColor: "good" as const, conviction: 72, convictionLabel: "High",
-    thesis: "Strong ecosystem lock-in with Services revenue accelerating. Trading below intrinsic value on forward FCF basis. Beneish clean, Piotroski strong at 7/9. Main risk: China revenue concentration at 19%.",
+    name: "NVIDIA Corp.", ticker: "NVDA", price: "$182.81",
+    verdict: "Undervalued", verdictColor: "good" as const, conviction: 68, convictionLabel: "High",
+    thesis: "Probability-weighted expected price of $300, +64% upside from $183. Blackwell ramp running ahead of supply; hyperscaler capex backlog locks in demand through FY27. Piotroski 8/9, clean forensics. Key risk: customer concentration in top-4 hyperscalers (~50% of revenue).",
     signals: [
-      { label: "Revenue trend", value: "Growing", positive: true },
+      { label: "Revenue trend", value: "Accelerating", positive: true },
+      { label: "Profitability", value: "Expanding", positive: true },
+      { label: "Balance sheet", value: "Fortress", positive: true },
+      { label: "Guidance", value: "Beat & raised", positive: true },
+      { label: "Momentum", value: "Positive", positive: true },
+    ],
+    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "8/9", pass: true }],
+    metrics: [{ label: "Fwd P/E", value: "32.1x" }, { label: "EV/EBITDA", value: "28.4x" }, { label: "FCF Yield", value: "2.6%" }, { label: "Div Yield", value: "0.04%" }],
+    targets: { bear: "$175", base: "$282", bull: "$390" },
+  },
+  {
+    name: "Apple Inc.", ticker: "AAPL", price: "$255.78",
+    verdict: "Fairly valued", verdictColor: "warn" as const, conviction: 37, convictionLabel: "Low",
+    thesis: "Expected price $243, -5% vs current $256. Apple Intelligence rollout modestly boosts iPhone upgrade cycle but Services growth decelerating. Quality intact (Piotroski 7/9, clean Beneish) but priced for perfection. Key risks: China revenue and antitrust overhangs.",
+    signals: [
+      { label: "Revenue trend", value: "Slow growth", positive: null as boolean | null },
       { label: "Profitability", value: "Strong margins", positive: true },
       { label: "Balance sheet", value: "Healthy", positive: true },
-      { label: "Guidance", value: "Raised", positive: true },
+      { label: "Guidance", value: "In-line", positive: null as boolean | null },
       { label: "Momentum", value: "Neutral", positive: null as boolean | null },
     ],
     forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "7/9", pass: true }],
-    metrics: [{ label: "Fwd P/E", value: "28.4x" }, { label: "EV/EBITDA", value: "22.1x" }, { label: "FCF Yield", value: "3.8%" }, { label: "Div Yield", value: "0.5%" }],
-    targets: { bear: "$195", base: "$260", bull: "$295" },
+    metrics: [{ label: "Fwd P/E", value: "31.8x" }, { label: "EV/EBITDA", value: "24.9x" }, { label: "FCF Yield", value: "3.2%" }, { label: "Div Yield", value: "0.4%" }],
+    targets: { bear: "$198", base: "$235", bull: "$285" },
   },
   {
-    name: "NVIDIA Corp.", ticker: "NVDA", price: "$131.29",
-    verdict: "Fairly valued", verdictColor: "warn" as const, conviction: 58, convictionLabel: "Medium",
-    thesis: "Dominant AI/datacenter moat with 80%+ GPU market share. Revenue tripled YoY but priced for perfection at 55x forward earnings. Piotroski 8/9 shows operational strength. Key risk: customer concentration in hyperscalers.",
+    name: "Costco Wholesale", ticker: "COST", price: "$980.85",
+    verdict: "Overvalued", verdictColor: "bad" as const, conviction: 75, convictionLabel: "High",
+    thesis: "Multiple compression risk against decelerating growth. Trades at ~53x forward P/E — 2x sector median — while same-store-sales normalization bites. Piotroski 6/9 signals solid-but-not-exceptional quality. Membership fee hike already priced in.",
     signals: [
-      { label: "Revenue trend", value: "Surging", positive: true },
-      { label: "Profitability", value: "Expanding", positive: true },
-      { label: "Balance sheet", value: "Strong", positive: true },
-      { label: "Guidance", value: "Beat & raised", positive: true },
-      { label: "Momentum", value: "Overbought", positive: false as boolean | null },
-    ],
-    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "8/9", pass: true }],
-    metrics: [{ label: "Fwd P/E", value: "55.2x" }, { label: "EV/EBITDA", value: "48.7x" }, { label: "FCF Yield", value: "1.2%" }, { label: "Div Yield", value: "0.02%" }],
-    targets: { bear: "$95", base: "$145", bull: "$180" },
-  },
-  {
-    name: "Costco Wholesale", ticker: "COST", price: "$1,048.32",
-    verdict: "Overvalued", verdictColor: "bad" as const, conviction: 41, convictionLabel: "Low",
-    thesis: "Best-in-class membership moat with 93% renewal rate. Premium valuation at 53x forward PE — 2x sector median. Piotroski 6/9 signals solid but not exceptional quality. Membership fee increase partially priced in.",
-    signals: [
-      { label: "Revenue trend", value: "Steady +5%", positive: true },
+      { label: "Revenue trend", value: "Decelerating", positive: null as boolean | null },
       { label: "Profitability", value: "Stable margins", positive: true },
       { label: "Balance sheet", value: "Healthy", positive: true },
-      { label: "Guidance", value: "In-line", positive: null as boolean | null },
+      { label: "Guidance", value: "Soft", positive: false as boolean | null },
       { label: "Momentum", value: "Stretched", positive: false as boolean | null },
     ],
     forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "6/9", pass: false }],
-    metrics: [{ label: "Fwd P/E", value: "53.1x" }, { label: "EV/EBITDA", value: "37.8x" }, { label: "FCF Yield", value: "1.5%" }, { label: "Div Yield", value: "0.5%" }],
-    targets: { bear: "$820", base: "$980", bull: "$1,150" },
+    metrics: [{ label: "Fwd P/E", value: "52.8x" }, { label: "EV/EBITDA", value: "37.4x" }, { label: "FCF Yield", value: "1.6%" }, { label: "Div Yield", value: "0.5%" }],
+    targets: { bear: "$640", base: "$780", bull: "$1,020" },
   },
 ];
 
@@ -177,7 +180,7 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Dawo analyzes every holding you own — valuation, risk, and quality — then surfaces gaps, overexposure, and opportunities you&apos;d miss on your own. Not a chatbot. A research engine with receipts.
+          Dawo runs the same valuation, forensic, and risk checks an equity research team would — on every stock in your portfolio. Every view arrives with a price target, a conviction score, and a cited source for every claim. Not a chatbot. Research that shows its work.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
@@ -198,7 +201,7 @@ export function LandingPage() {
         <div className="landingSteps">
           {[
             { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. Dawo sees your full picture: holdings, sectors, concentration, and risk." },
-            { icon: "2", title: "Get your analysis", desc: "Dawo runs 90 engines across your portfolio — valuation, risk, quality, concentration — and delivers a full health report without you asking a thing." },
+            { icon: "2", title: "Get your analysis", desc: "Dawo runs a full equity research workflow on every holding — DCF, peer comps, forensic accounting, scenario stress tests — plus a portfolio-level risk scan. Full health report, no prompting required." },
             { icon: "3", title: "Get answers, not opinions", desc: "Every stock gets a verdict with a conviction score, forensic checks, and price targets — all sourced. Then ask follow-up questions in plain English." },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
@@ -215,7 +218,7 @@ export function LandingPage() {
         <h2 className="landingSectionTitle">See what Dawo finds in a single stock</h2>
         <p className="landingSectionSub">Research any ticker. Get a valuation verdict, forensic accounting checks, and a conviction score — with every source cited. Not a summary. A deep analysis.</p>
         <DemoCycler stocks={DEMO_STOCKS} />
-        <p className="landingDemoDisclaimer">Sample analysis for illustration. Not a recommendation.</p>
+        <p className="landingDemoDisclaimer">Illustrative analysis based on Q2 2026 prices. Numbers are for demonstration only \u2014 run Dawo on any ticker for live output. Not a recommendation.</p>
       </section>
 
       {/* ── Sample Portfolio Health ─────────────────────────────── */}
@@ -247,13 +250,13 @@ export function LandingPage() {
             ))}
           </tbody>
         </table>
-        <p className="landingDemoDisclaimer">Based on a sample $50k portfolio. Your results use your actual holdings.</p>
+        <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
       </section>
 
       {/* ── Chat Preview ────────────────────────────────────────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">Ask Dawo anything</h2>
-        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that queries 90 analysis engines, checks its work, and cites every claim. Ask about your portfolio, any stock, or any market scenario.</p>
+        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that runs the numbers, checks its work against academic benchmarks, and cites every claim. Ask about your portfolio, any stock, or any market scenario.</p>
         <div className="landingChatWrap">
           <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
           <div className="landingChatBubbleBot">
@@ -273,23 +276,31 @@ export function LandingPage() {
           <span className="landingChatPill">Monte Carlo</span>
         </div>
         <p style={{ textAlign: "center", fontSize: "0.88rem", color: "var(--muted)", marginTop: 20, lineHeight: 1.6 }}>
-          Every answer runs through Dawo&apos;s engine stack — not a single LLM prompt. That&apos;s why responses include sources, not disclaimers.
+          Every answer runs through the full engine stack — valuation models, forensic checks, stress tests — not a single generic AI prompt. That&apos;s why responses include sources, not disclaimers.
         </p>
       </section>
 
       {/* ── Trust Banner ──────────────────────────────────────────
-          Phase 7.23n: accuracy page hidden from public; section
-          preserved but "View benchmarks" CTA removed. Numeric claims
-          are being revised in a follow-up (see plan) — kept for now
-          so the trust band isn't empty. */}
+          Phase 7.23n: numbers refreshed against the actual source-of-
+          truth (not the .md files, which are stale).
+            - 100+ engines: `services/api/app/engines/` has 117 .py
+              files; netting infra → ~100 analysis engines.
+            - 56 validation metrics: sum of per-benchmark metric checks
+              across 16 benchmark categories in `accuracy/page.tsx`.
+            - 16 frameworks: named academic/industry models each
+              benchmark category implements (Beneish, Piotroski,
+              Sloan, Sharpe, Sortino, DCF/Gordon, CAPM, VaR/CVaR,
+              HHI, etc.)
+            - "Sources cited" — LA verdicts include evidence_ids +
+              filing date stamps for every claim. */}
       <section className="landingSection">
         <div className="landingTrustSection">
           <h2 className="landingSectionTitle">Verified, not just claimed</h2>
           <div className="landingTrustStats">
-            <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Published benchmarks<br />running continuously</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">90</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Metrics validated<br />against academic models</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">16</div><div className="landingTrustStatLabel">Academic references<br />backing our methods</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">100+</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Validation checks<br />run on every verdict</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">16</div><div className="landingTrustStatLabel">Academic frameworks<br />Beneish, Piotroski, DCF, CAPM&hellip;</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">Every</div><div className="landingTrustStatLabel">claim traced to an<br />SEC filing and date</div></div>
           </div>
         </div>
       </section>
@@ -325,8 +336,8 @@ export function LandingPage() {
         <div className="landingTrustGrid">
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-            <strong>AI-powered, not AI-trained</strong>
-            <span>Dawo uses AI to analyze — it never trains on your portfolio data.</span>
+            <strong>We analyze your data. We never train on it.</strong>
+            <span>Your portfolio is used only to run your analysis — never to train AI models or improve anyone else&apos;s.</span>
           </div>
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>

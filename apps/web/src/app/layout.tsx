@@ -10,7 +10,7 @@ const inter = Inter({
 });
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Free AI stock research and portfolio analysis. 90 engines run valuation models, forensic checks, and stress tests on your holdings \u2014 with every source cited. Not a chatbot. A research engine with receipts.";
+const DESCRIPTION = "Institutional-grade stock research and portfolio analysis. Valuation models, forensic accounting, and scenario stress tests run on every holding \u2014 with every claim traced to an SEC filing. Not a chatbot. Research that shows its work.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -61,7 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 priceCurrency: "USD",
               },
               description:
-                "AI-powered portfolio intelligence platform",
+                "Institutional-grade portfolio research and stock analysis",
             }),
           }}
         />
