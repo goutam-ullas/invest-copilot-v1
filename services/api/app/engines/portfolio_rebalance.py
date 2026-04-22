@@ -201,6 +201,32 @@ def enrich_holdings(
         positions = deduped
         log.info("enrich_holdings: uid=%r %d positions after dedup", uid, len(positions))
 
+        # Phase 7.24/Bug 3 hotfix — defense-in-depth: strip crypto at READ
+        # time too, not just at CSV ingest. Historical DB rows seeded before
+        # the ingest guard landed (ETH $21.47 / BTC $32.45 / ADA $0 observed
+        # on 2026-04-15 primary account) were still polluting the Holdings
+        # table because the equity quote API returns bogus values for
+        # bare crypto tickers. Surface skipped crypto separately so the
+        # UI can chip them instead of just dropping them silently.
+        try:
+            from ..integrations.csv_import import _is_crypto_symbol
+            stripped_crypto: list[dict] = []
+            non_crypto: list[dict] = []
+            for p in positions:
+                if _is_crypto_symbol(str(p.get("symbol") or "")):
+                    stripped_crypto.append(p)
+                else:
+                    non_crypto.append(p)
+            if stripped_crypto:
+                log.info(
+                    "enrich_holdings: uid=%r stripped %d crypto positions: %s",
+                    uid, len(stripped_crypto),
+                    ",".join(p.get("symbol") or "?" for p in stripped_crypto),
+                )
+            positions = non_crypto
+        except Exception as _crypto_err:
+            log.info("enrich_holdings: crypto strip failed (non-blocking): %s", _crypto_err)
+
         # --- Market price fallback for CSV uploads with mkt_price=0 ---
         syms_needing_price = [
             str(p.get("symbol") or "").upper().strip()
