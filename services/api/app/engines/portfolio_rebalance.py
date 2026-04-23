@@ -172,10 +172,14 @@ def enrich_holdings(
         # account_id filter is intentionally absent — we load all accounts for the user
         # so the rebalance view is holistic across CSV imports, Plaid, and manual entries.
         with eng.connect() as conn:
+            # Phase 7.33 — `purchase_date` is nullable; legacy rows stay null
+            # and enrichment falls back to raw avg_cost (plus the Track D
+            # "looks pre-split" badge when the heuristic fires).
             positions = [
                 dict(r) for r in conn.execute(
                     text("""
-                        SELECT symbol, qty, avg_cost, mkt_value, mkt_price, account_id
+                        SELECT symbol, qty, avg_cost, mkt_value, mkt_price, account_id,
+                               purchase_date
                         FROM portfolio_positions
                         WHERE (user_id = :uid OR user_id IS NULL)
                           AND COALESCE(qty, 0) <> 0
@@ -392,13 +396,88 @@ def enrich_holdings(
                         p["analyst_view_raw"] = ar["analyst_view"]
                         p["conviction"] = ar["conviction"]
                         p["upside_pct"] = ar["upside_pct"]
-                    # Compute unrealized PNL
+                    # Phase 7.33 — split-aware cost basis.
+                    #
+                    # Cascade of sources for the adjusted avg_cost:
+                    #  1. If `purchase_date` is populated AND splits exist
+                    #     after that date → divide raw avg_cost by the
+                    #     cumulative factor. Truthful, no guessing.
+                    #  2. If `purchase_date` is null but the `avg_cost /
+                    #     mkt_price` ratio matches a known cumulative split
+                    #     factor within 15% → emit `avg_cost_looks_presplit`
+                    #     + candidate_splits so the UI renders the Track D
+                    #     opt-in badge. Raw avg_cost stays in `avg_cost`;
+                    #     `avg_cost_adj` is NOT set — we refuse to silently
+                    #     adjust without confirmation (a real-loss position
+                    #     would turn into a fake gain).
+                    #  3. Otherwise fall through — P&L uses raw avg_cost.
                     avg_cost = _safe_float(p.get("avg_cost"))
                     mkt_price = _safe_float(p.get("mkt_price"))
                     qty = _safe_float(p.get("qty"))
+                    avg_cost_for_pnl = avg_cost  # default: use raw
+
+                    try:
+                        from .splits_engine import (
+                            adjust_price_for_splits,
+                            detect_likely_presplit,
+                            get_splits_for_symbol,
+                        )
+                        pd_raw = p.get("purchase_date")
+                        # Batch-load all splits for this symbol once; both
+                        # the adjust and the heuristic read from the same
+                        # list to avoid duplicate DB hits.
+                        sym_splits = get_splits_for_symbol(sym) if avg_cost > 0 else []
+                        if sym_splits and pd_raw is not None and avg_cost > 0:
+                            adj, applied = adjust_price_for_splits(
+                                sym, avg_cost, pd_raw, splits=sym_splits,
+                            )
+                            if applied:
+                                p["avg_cost_adj"] = round(adj, 4)
+                                p["splits_applied"] = [
+                                    {
+                                        "ex_date": s.ex_date.isoformat(),
+                                        "numerator": s.numerator,
+                                        "denominator": s.denominator,
+                                    }
+                                    for s in applied
+                                ]
+                                avg_cost_for_pnl = adj
+                        elif sym_splits and pd_raw is None and avg_cost > 0 and mkt_price > 0:
+                            # No date — run the heuristic. Never mutates
+                            # avg_cost_for_pnl; UI decides.
+                            candidates = detect_likely_presplit(
+                                sym, avg_cost, mkt_price, splits=sym_splits,
+                            )
+                            if candidates:
+                                p["avg_cost_looks_presplit"] = True
+                                p["candidate_splits"] = [
+                                    {
+                                        "ex_date": s.ex_date.isoformat(),
+                                        "numerator": s.numerator,
+                                        "denominator": s.denominator,
+                                    }
+                                    for s in candidates
+                                ]
+                    except Exception as se:
+                        # Split enrichment is best-effort; never block P&L.
+                        log.debug("enrich_holdings: split enrichment skipped for %s: %s", sym, se)
+
+                    # Compute unrealized PNL — uses split-adjusted cost when
+                    # we had a confirmed purchase_date (else raw).
+                    if avg_cost_for_pnl > 0 and mkt_price > 0 and qty > 0:
+                        p["unrealized_pnl"] = round(
+                            (mkt_price - avg_cost_for_pnl) * qty, 2,
+                        )
+                        p["unrealized_pnl_pct"] = round(
+                            (mkt_price / avg_cost_for_pnl - 1) * 100, 2,
+                        )
+                    # Also expose raw numbers for debugging / before-after
+                    # toggles in the UI.
                     if avg_cost > 0 and mkt_price > 0 and qty > 0:
-                        p["unrealized_pnl"] = round((mkt_price - avg_cost) * qty, 2)
-                        p["unrealized_pnl_pct"] = round((mkt_price / avg_cost - 1) * 100, 2)
+                        p["unrealized_pnl_raw"] = round((mkt_price - avg_cost) * qty, 2)
+                        p["unrealized_pnl_pct_raw"] = round(
+                            (mkt_price / avg_cost - 1) * 100, 2,
+                        )
             enriched_count = sum(1 for p in positions if p.get("sector"))
             log.info("enrich_holdings: enriched %d/%d with sector", enriched_count, len(positions))
         except Exception as e:

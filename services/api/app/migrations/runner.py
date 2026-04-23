@@ -574,6 +574,17 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260421_0113",
         module="app.migrations.versions.v20260421_0114_cron_expected_cadence_phase7_17",
     ),
+    # Phase 7.33 — stock-split-aware cost basis.
+    Migration(
+        revision="20260424_0115",
+        down_revision="20260421_0114",
+        module="app.migrations.versions.v20260424_0115_stock_splits",
+    ),
+    Migration(
+        revision="20260424_0116",
+        down_revision="20260424_0115",
+        module="app.migrations.versions.v20260424_0116_portfolio_purchase_date",
+    ),
 ]
 
 

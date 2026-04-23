@@ -285,14 +285,19 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const maxCorrPair = risk?.max_correlated_pair?.pair;
   const maxCorrPairSet = maxCorrPair ? new Set([`${maxCorrPair[0]}-${maxCorrPair[1]}`, `${maxCorrPair[1]}-${maxCorrPair[0]}`]) : null;
 
-  // Sorted positions for tables
+  // Sorted positions for tables.
+  // Phase 7.33 — use `avg_cost_adj` when present (backend emits it
+  // when a purchase_date was known and splits applied) so sort matches
+  // what the user sees in the G/L column.
   const sortedPositions = [...positions].sort((a, b) => {
+    const aCost = (a as any).avg_cost_adj ?? a.avg_cost ?? 0;
+    const bCost = (b as any).avg_cost_adj ?? b.avg_cost ?? 0;
     const aVal = sortCol === "weight" ? (a.mkt_value || 0) / (totalValue || 1) :
-      sortCol === "pnl_pct" ? ((a.mkt_price || 0) - (a.avg_cost || 0)) / (a.avg_cost || 1) :
+      sortCol === "pnl_pct" ? ((a.mkt_price || 0) - aCost) / (aCost || 1) :
       sortCol === "mkt_value" ? (a.mkt_value || 0) :
       sortCol === "symbol" ? (a.symbol || "").localeCompare(b.symbol || "") : 0;
     const bVal = sortCol === "weight" ? (b.mkt_value || 0) / (totalValue || 1) :
-      sortCol === "pnl_pct" ? ((b.mkt_price || 0) - (b.avg_cost || 0)) / (b.avg_cost || 1) :
+      sortCol === "pnl_pct" ? ((b.mkt_price || 0) - bCost) / (bCost || 1) :
       sortCol === "mkt_value" ? (b.mkt_value || 0) :
       sortCol === "symbol" ? (b.symbol || "").localeCompare(a.symbol || "") : 0;
     if (sortCol === "symbol") return sortDir === "asc" ? (aVal as number) : -(aVal as number);

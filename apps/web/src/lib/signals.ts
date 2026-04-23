@@ -187,6 +187,27 @@ export type HoldingSnapshot = {
   day_change_pct: number | null;
   company_name: string | null;
   sector: string | null;
+  /**
+   * Phase 7.33 — split-adjusted cost basis and P&L.
+   * `avg_cost_adj` is present when the backend had a confirmed
+   * `purchase_date` AND splits were applied after that date. When
+   * null, the UI falls back to raw `avg_cost` and may render a
+   * "looks pre-split" opt-in badge (see avg_cost_looks_presplit).
+   * `avg_cost` itself is always the raw user-entered value (never
+   * mutated) so the tooltip can show "Adjusted from $850".
+   */
+  avg_cost_adj: number | null;
+  splits_applied: Array<{ ex_date: string; numerator: number; denominator: number }> | null;
+  avg_cost_looks_presplit: boolean | null;
+  candidate_splits: Array<{ ex_date: string; numerator: number; denominator: number }> | null;
+  /**
+   * Raw (un-adjusted) P&L kept alongside the adjusted numbers so a
+   * debug toggle or audit view can show the before/after.
+   */
+  unrealized_pnl_raw: number | null;
+  unrealized_pnl_pct_raw: number | null;
+  /** Optional: the lot-opening date when backend has it. ISO YYYY-MM-DD. */
+  purchase_date: string | null;
 };
 
 /**
@@ -205,6 +226,22 @@ export function normalizeHolding(raw: any): HoldingSnapshot | null {
     return Number.isFinite(x) ? x : null;
   };
   const s = (v: any): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+  const b = (v: any): boolean | null =>
+    typeof v === "boolean" ? v : v === 1 ? true : v === 0 ? false : null;
+  const splitArr = (v: any): HoldingSnapshot["splits_applied"] => {
+    if (!Array.isArray(v)) return null;
+    const out: NonNullable<HoldingSnapshot["splits_applied"]> = [];
+    for (const item of v) {
+      if (!item || typeof item !== "object") continue;
+      const ex = typeof item.ex_date === "string" ? item.ex_date : null;
+      const num = Number(item.numerator);
+      const den = Number(item.denominator);
+      if (ex && Number.isFinite(num) && Number.isFinite(den) && num > 0 && den > 0) {
+        out.push({ ex_date: ex, numerator: num, denominator: den });
+      }
+    }
+    return out.length > 0 ? out : null;
+  };
   const mkt_price = n(raw.mkt_price);
   return {
     qty: n(raw.qty),
@@ -218,5 +255,12 @@ export function normalizeHolding(raw: any): HoldingSnapshot | null {
     day_change_pct: n(raw.day_change_pct),
     company_name: s(raw.company_name),
     sector: s(raw.sector),
+    avg_cost_adj: n(raw.avg_cost_adj),
+    splits_applied: splitArr(raw.splits_applied),
+    avg_cost_looks_presplit: b(raw.avg_cost_looks_presplit),
+    candidate_splits: splitArr(raw.candidate_splits),
+    unrealized_pnl_raw: n(raw.unrealized_pnl_raw),
+    unrealized_pnl_pct_raw: n(raw.unrealized_pnl_pct_raw),
+    purchase_date: s(raw.purchase_date),
   };
 }

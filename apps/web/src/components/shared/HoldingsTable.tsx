@@ -2,6 +2,8 @@
 
 import { useState, useMemo } from "react";
 
+type SplitRef = { ex_date: string; numerator: number; denominator: number };
+
 type Holding = {
   symbol: string;
   sector?: string;
@@ -15,6 +17,12 @@ type Holding = {
   analyst_action?: string;
   analyst_view_raw?: string;
   forensic_flag?: boolean;
+  // Phase 7.33 — split-aware cost basis.
+  avg_cost_adj?: number | null;
+  splits_applied?: SplitRef[] | null;
+  avg_cost_looks_presplit?: boolean | null;
+  candidate_splits?: SplitRef[] | null;
+  unrealized_pnl_pct_raw?: number | null;
 };
 
 type SortKey = "symbol" | "weight" | "pnl" | "conviction" | "value";
@@ -111,11 +119,18 @@ export function HoldingsTable({ holdings, onOpenSymbol, onAddLot }: Props) {
             {sorted.map((h) => {
               const weight = (h.current_weight || 0) / 100;
               const pnl = h.unrealized_pnl || 0;
-              const pnlPct = h.avg_cost && h.qty
-                ? ((h.mkt_value || 0) / (h.avg_cost * h.qty) - 1) * 100
+              // Phase 7.33 — prefer split-adjusted cost for display.
+              // Raw avg_cost shown as a strike-through fine-print when
+              // an adjustment applies so audit is visible.
+              const displayCost = h.avg_cost_adj ?? h.avg_cost;
+              const costIsAdjusted =
+                typeof h.avg_cost_adj === "number" && h.avg_cost_adj !== h.avg_cost;
+              const pnlPct = displayCost && h.qty
+                ? ((h.mkt_value || 0) / (displayCost * h.qty) - 1) * 100
                 : null;
               const conv = h.conviction || 0;
               const action = actionLabel(h.analyst_action);
+              const presplitBadge = !costIsAdjusted && h.avg_cost_looks_presplit;
 
               return (
                 <tr
@@ -139,7 +154,58 @@ export function HoldingsTable({ holdings, onOpenSymbol, onAddLot }: Props) {
                     {h.qty != null ? h.qty.toLocaleString() : "—"}
                   </td>
                   <td className="htTd htTdRight">
-                    {h.avg_cost ? `$${h.avg_cost.toFixed(2)}` : "—"}
+                    {displayCost ? (
+                      <>
+                        <span
+                          title={
+                            costIsAdjusted && h.splits_applied
+                              ? `Split-adjusted from $${h.avg_cost?.toFixed(2)} after ${h.splits_applied
+                                  .map((s) => `${s.numerator}:${s.denominator} on ${s.ex_date}`)
+                                  .join(", ")}`
+                              : undefined
+                          }
+                        >
+                          ${displayCost.toFixed(2)}
+                        </span>
+                        {costIsAdjusted && (
+                          <span
+                            style={{
+                              marginLeft: 6,
+                              fontSize: "0.7em",
+                              color: "var(--muted)",
+                              textDecoration: "line-through",
+                            }}
+                          >
+                            ${h.avg_cost?.toFixed(2)}
+                          </span>
+                        )}
+                        {presplitBadge && (
+                          <span
+                            title={
+                              h.candidate_splits && h.candidate_splits.length > 0
+                                ? `Looks like pre-split cost. ${h.symbol} had a ${h.candidate_splits
+                                    .map((s) => `${s.numerator}:${s.denominator} split on ${s.ex_date}`)
+                                    .join(" and ")}. Open the position to confirm a purchase date.`
+                                : "Looks like pre-split cost — open position to adjust."
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              marginLeft: 6,
+                              fontSize: "0.65em",
+                              padding: "1px 5px",
+                              borderRadius: 4,
+                              background: "rgba(251, 191, 36, 0.14)",
+                              color: "var(--tone-warn, #fbbf24)",
+                              border: "1px solid rgba(251, 191, 36, 0.35)",
+                              cursor: "help",
+                              verticalAlign: "middle",
+                            }}
+                          >
+                            Split?
+                          </span>
+                        )}
+                      </>
+                    ) : "—"}
                   </td>
                   <td className="htTd htTdRight">
                     {h.mkt_value ? fmtDollar(h.mkt_value) : "—"}

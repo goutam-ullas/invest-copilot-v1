@@ -439,6 +439,25 @@ def job_transcripts_refresh():
         log.exception("scheduler: transcripts_refresh failed: %s", e)
 
 
+def job_splits_refresh():
+    """Phase 7.33 — pull the stock-split history for every ticker in
+    the user universe (portfolio_positions ∪ portfolio_lots ∪
+    coverage_universe) from FMP and upsert into `stock_splits`.
+    Drives the `avg_cost_adj` path in `enrich_holdings` so long-term
+    holders of NVDA/GOOG/AMZN/TSLA don't see fake catastrophic losses
+    from pre-split cost basis. Idempotent; cheap (1 FMP call per
+    symbol per night)."""
+    log.info("scheduler: starting splits_refresh")
+    try:
+        from ..engines.splits_engine import run_splits_refresh
+        result = run_splits_refresh()
+        nonzero = sum(1 for v in result.values() if v > 0)
+        log.info("scheduler: splits_refresh done: %d symbols scanned, %d with splits on record",
+                 len(result), nonzero)
+    except Exception as e:
+        log.exception("scheduler: splits_refresh failed: %s", e)
+
+
 def job_segments_refresh():
     """Phase 6.1a — pull product + geographic segment revenue from FMP
     for the analysis-eligible universe; upsert into `company_segments`.
@@ -1695,6 +1714,20 @@ def start_scheduler():
         job_segments_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=50),
         id="segments_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 7.33 — nightly split-history refresh. Daily cadence
+    # ensures we pick up new splits within 24h of the ex-date.
+    # Lands at 03:15 UTC — before segments (03:50) and well after
+    # the scheduled screener (02:00), so FMP rate budgets don't
+    # contend. Cost is trivial (~200 calls/night).
+    sched.add_job(
+        job_splits_refresh,
+        CronTrigger(hour=3, minute=15),
+        id="splits_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
