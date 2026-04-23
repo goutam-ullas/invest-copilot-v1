@@ -400,23 +400,29 @@ def get_forex_rate(from_currency: str, to_currency: str = "USD") -> float | None
 
 
 def get_stock_splits(symbol: str) -> list[dict[str, Any]] | None:
-    """Fetch the full split history for a symbol via FMP `/stable/stock-splits`.
+    """Fetch the full split history for a symbol via FMP `/stable/splits`.
 
     Phase 7.33 foundation. Returns list of dicts with keys:
         symbol   — ticker
         date     — ex-date (ISO YYYY-MM-DD)
         numerator, denominator — ratio components (10 / 1 for NVDA's 10:1)
+        splitType — always "stock-split" for this endpoint
 
     Starter-tier compatible (part of the free /stable/ surface). On
     free-tier rate exhaustion or unknown symbol, returns None;
     splits_engine treats None as "nothing known" (no-op) rather than
     "no splits" (an affirmative fact we'd only trust from a fresh call).
 
+    Endpoint path note: FMP uses `/stable/splits` (not
+    `/stable/stock-splits`, which 404s). The legacy
+    `/api/v3/historical-price-full/stock_split/SYMBOL` endpoint was
+    retired after Aug 31 2025.
+
     A symbol with no splits in history returns an empty list; callers
     should distinguish between `None` (call failed / unknown) and
     `[]` (vendor confirms no splits on record).
     """
-    data = _get("/stock-splits", {"symbol": symbol})
+    data = _get("/splits", {"symbol": symbol})
     if data is None:
         return None
     if isinstance(data, list):
