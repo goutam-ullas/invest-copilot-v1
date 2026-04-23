@@ -3,6 +3,7 @@
 import { GaugeChart } from "@/components/charts/GaugeChart";
 import { ConcentrationTreemap } from "@/components/charts/ConcentrationTreemap";
 import { MetricCard } from "@/components/charts/MetricCard";
+import { concentrationLabel } from "@/lib/format";
 
 export function ConcentrationInline({ data }: { data: any }) {
   if (!data) return <div className="inlineEmpty">No concentration data</div>;
@@ -16,7 +17,17 @@ export function ConcentrationInline({ data }: { data: any }) {
   const hasLookThrough = !!lt.effective_hhi;
   const posCount = lt.effective_position_count || conc.position_count || 0;
 
-  const hhiLabel = hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified";
+  // Phase 7.35 — single source of truth via concentrationLabel().
+  // Was: hardcoded 1000/1500/2500 with non-canonical wording. Now agrees
+  // with every other surface (PortfolioScreen Health card, AnalysisTerminal
+  // Risk card + Effective Concentration card, Strategy diagnosis,
+  // Holdings key facts, PortfolioSummaryCard chat artifact).
+  const _band = concentrationLabel(hhi);
+  const hhiLabel = _band.label === "very high" ? "Very concentrated"
+    : _band.label === "high" ? "Concentrated"
+    : _band.label === "moderate" ? "Moderate"
+    : _band.label === "low" ? "Well diversified"
+    : "—";
 
   // Build treemap data from sector weights
   const treemapData = sectors.map((s: any) => ({
@@ -36,7 +47,9 @@ export function ConcentrationInline({ data }: { data: any }) {
             label={hhiLabel}
             sublabel={hasLookThrough ? `${posCount} effective holdings` : `${posCount} positions`}
             height={130}
-            thresholds={{ green: 1000, amber: 1500, red: 2500 }}
+            // Phase 7.35 — match the canonical 1000/2000/3000 ladder so the
+            // gauge color matches the text label.
+            thresholds={{ green: 1000, amber: 2000, red: 3000 }}
           />
         </div>
 
