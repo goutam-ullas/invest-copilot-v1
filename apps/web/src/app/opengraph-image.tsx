@@ -68,7 +68,7 @@ export default function OGImage() {
 
         {/* Feature pills */}
         <div style={{ display: "flex", gap: 16, marginTop: 44 }}>
-          {["Forensic Checks", "Valuation Verdicts", "Risk Analytics", "Stress Tests"].map((label) => (
+          {["Forensic Checks", "Scenario Valuations", "Risk Analytics", "Stress Tests"].map((label) => (
             <div
               key={label}
               style={{

@@ -60,7 +60,10 @@ export function StaleVerdictBanner({
   const driftLabel = driftPct == null ? "" : `${driftPct >= 0 ? "+" : ""}${driftPct.toFixed(0)}%`;
   const asOfLabel = humanDate(analysisTs);
   const isSplit = reasonHint === "possible_split";
-  const eyebrow = isSplit ? "Price split detected" : "Verdict outdated";
+  // Phase 7.36 — softer wording: "Research outdated" vs "Verdict outdated".
+  // Verdict implies finality / judgment; research view is appropriately
+  // tentative when the data the analysis was built on has shifted.
+  const eyebrow = isSplit ? "Price split detected" : "Research outdated";
 
   const onRefresh = async () => {
     if (status === "submitting" || status === "queued") return;

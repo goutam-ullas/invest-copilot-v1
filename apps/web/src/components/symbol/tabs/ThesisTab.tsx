@@ -16,6 +16,7 @@ import { VariantPerceptionBanner } from "../thesis/VariantPerceptionBanner";
 import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence";
 import { CitedProse } from "../thesis/CitedProse";
 import { RisksToWatch } from "../thesis/RisksToWatch";
+import { ViewConditions } from "../thesis/ViewConditions";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { ResearchSection } from "@/components/research/ResearchSection";
 import type { Caveat } from "@/lib/symbolTypes";
@@ -159,6 +160,28 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
           the Dawo / Consensus / Street Hi dollar targets the hero's TargetStrip
           already renders, and the strip now carries Street Lo + percentages
           inline. One source of truth, less vertical space to scan. */}
+
+      {/* Phase 7.36 — falsifier panel: what conditions hold the current
+          view, what would shift it more constructive, what would shift
+          it cautious. Makes the call testable, not opinion. Composed
+          from existing data (per_scenario_assumptions + caveats +
+          primary_risk + variant_perception); degrades gracefully when
+          fields are absent. */}
+      <ViewConditions
+        view={view}
+        scenarioCatalysts={
+          data?.scenario_detail?.per_scenario_assumptions
+            ? {
+                bull: data.scenario_detail.per_scenario_assumptions.bull?.catalyst ?? null,
+                base: data.scenario_detail.per_scenario_assumptions.base?.catalyst ?? null,
+                bear: data.scenario_detail.per_scenario_assumptions.bear?.catalyst ?? null,
+              }
+            : null
+        }
+        caveats={caveats}
+        primaryRisk={adj?.primary_risk || ck?.primary_risk}
+        variantPerception={ck?.variant_perception}
+      />
 
       <BullBearEvidence
         bullCases={bullCases}

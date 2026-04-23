@@ -25,6 +25,7 @@ import { ViewPanel } from "./ViewPanel";
 import { TargetStrip } from "./TargetStrip";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
+import { FramingNote } from "./FramingNote";
 import type { HoldingSnapshot } from "@/lib/signals";
 
 export type SymbolHeroProps = {
@@ -268,6 +269,11 @@ export function SymbolHero({
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
       }}
     >
+      {/* Phase 7.36 — framing note above the hero. Sets expectations
+          (research, not predictions) before the directional view is
+          shown. Collapsed after first session-load via sessionStorage. */}
+      <FramingNote />
+
       {staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && (
         <StaleVerdictBanner
           symbol={symbol}

@@ -1004,11 +1004,11 @@ export default function BenchmarksPage() {
               },
               {
                 title: "Analyst Scenario Rigor",
-                desc: "Every stock is analyzed by our Lead Analyst (Claude Opus 4.7) with a 7-stage tool pipeline: bull/base/bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, peer multiples, sell-side consensus, and reverse-DCF before a canonical verdict is emitted.",
+                desc: "Every stock is analyzed by our Lead Analyst (Claude Opus 4.7) with a 7-stage tool pipeline: bull/base/bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, peer multiples, sell-side consensus, and reverse-DCF before the research view is published.",
               },
               {
-                title: "Every Verdict is Traceable",
-                desc: "Each Undervalued / Overvalued / Fair verdict persists its full reasoning chain — scenario assumptions, method prices, sensitivity tornadoes, and reverse-DCF implied-growth — so you can see exactly why the model reached its conclusion.",
+                title: "Every Research View is Traceable",
+                desc: "Each Undervalued / Overvalued / Fair view persists its full reasoning chain — scenario assumptions, method prices, sensitivity tornadoes, reverse-DCF implied-growth, plus the conditions that hold or change the view — so you can see exactly how the analysis was built.",
               },
             ].map((m) => (
               <div key={m.title}>
