@@ -24,6 +24,7 @@ import { PositionStrip } from "./PositionStrip";
 import { ViewPanel } from "./ViewPanel";
 import { TargetStrip } from "./TargetStrip";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
+import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import type { HoldingSnapshot } from "@/lib/signals";
 
 export type SymbolHeroProps = {
@@ -106,7 +107,7 @@ export function SymbolHero({
   const marketCap: number | null = research?.price_snapshot?.market_cap ?? null;
 
   // Dawo call
-  const view: string = research?.analyst_view || research?.view || "NEUTRAL";
+  const serverView: string = research?.analyst_view || research?.view || "NEUTRAL";
   const conviction: number | null = research?.conviction ?? null;
 
   // Targets — Dawo-first cascade.
@@ -166,6 +167,32 @@ export function SymbolHero({
       : serverUpside != null
       ? serverUpside * 100
       : null;
+
+  // Phase 7.30 — rebase the view label against live price when drift is
+  // material (5-40% tier). The underlying scenarios + thesis + targets all
+  // remain valid; only the POSITIVE/NEUTRAL/NEGATIVE classification needs
+  // to be re-anchored so it agrees with the upside the user sees on-screen.
+  // ±10% band mirrors the composer's original classification threshold.
+  //
+  // At rebase tier (5-40%), the server-side `view` was computed when the
+  // LA ran and has drifted out of sync with the live price. Example: LA
+  // ran at $100 with base target $120 → +20% → POSITIVE. Price rallied
+  // to $118 → live upside +1.7% → should now read NEUTRAL. Keeping the
+  // old POSITIVE label alongside a +1.7% upside reads as broken.
+  // Tier 3 (scrub) nulls `target_range` + `upside_pct`, so `upsidePct`
+  // is null there and no rebase fires.
+  const rebased: boolean = Boolean(research?._rebased);
+  const rebaseDrift: number | null =
+    typeof research?._rebase_drift === "number" ? research._rebase_drift : null;
+  const view: string = (() => {
+    if (!rebased || typeof upsidePct !== "number" || !Number.isFinite(upsidePct)) {
+      return serverView;
+    }
+    const frac = upsidePct / 100;
+    if (frac >= 0.10) return "POSITIVE";
+    if (frac <= -0.10) return "NEGATIVE";
+    return "NEUTRAL";
+  })();
 
   // Bear price for the target strip.
   // Floor: discard any value less than 10% of current price — stress_summary.min_price
@@ -228,6 +255,8 @@ export function SymbolHero({
   // downstream components render missing-data placeholders. The banner
   // surfaces the REASON explicitly so users don't stare at an empty card.
   const staleVerdict: boolean = Boolean(research?._stale_verdict);
+  const staleReasonHint: string | null = research?._stale_reason_hint ?? null;
+  const staleReasonText: string | null = research?._stale_reason ?? null;
 
   return (
     <div
@@ -245,6 +274,8 @@ export function SymbolHero({
           livePrice={price}
           analysisPrice={analysisPrice}
           analysisTs={analysisTs}
+          reasonHint={staleReasonHint}
+          reasonText={staleReasonText}
         />
       )}
 
@@ -271,6 +302,19 @@ export function SymbolHero({
         analysisPrice={analysisPrice}
         analysisTs={analysisTs}
       />
+
+      {/* Phase 7.30 — rebase caption (middle tier). Only renders when the
+          research row is marked _rebased (5-40% drift). Full-scrub tier
+          uses StaleVerdictBanner above instead; sub-5% drift stays silent. */}
+      {rebased && !staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && rebaseDrift !== null && (
+        <RebasedHeroCaption
+          symbol={symbol}
+          livePrice={price}
+          analysisPrice={analysisPrice}
+          analysisTs={analysisTs}
+          driftFrac={rebaseDrift}
+        />
+      )}
 
       {/* Row 2b — held position (conditional) */}
       {holding && holding.qty != null && <PositionStrip holding={holding} />}

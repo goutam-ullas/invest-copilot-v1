@@ -22,6 +22,15 @@ export type StaleVerdictBannerProps = {
   livePrice: number;
   analysisPrice: number;
   analysisTs?: string | null;
+  /** Phase 7.30 — "possible_split" when price ratio matches an integer
+   *  forward/reverse split. Banner wording becomes split-specific ("Looks
+   *  like a split: targets above reflect pre-split prices.") so users
+   *  aren't told an 8:1 split is a "~88% drawdown". */
+  reasonHint?: "possible_split" | "large_drift" | string | null;
+  /** Phase 7.30 — plain-English reason text from the scrub decision
+   *  (e.g. "possible 8:1 forward split; targets above may reflect pre-split
+   *  values"). When provided, displayed below the primary line. */
+  reasonText?: string | null;
 };
 
 function humanDate(iso: string | null | undefined): string | null {
@@ -40,6 +49,8 @@ export function StaleVerdictBanner({
   livePrice,
   analysisPrice,
   analysisTs,
+  reasonHint,
+  reasonText,
 }: StaleVerdictBannerProps) {
   const [status, setStatus] = useState<"idle" | "submitting" | "queued" | "error">("idle");
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -48,6 +59,8 @@ export function StaleVerdictBanner({
     analysisPrice > 0 ? ((livePrice - analysisPrice) / analysisPrice) * 100 : null;
   const driftLabel = driftPct == null ? "" : `${driftPct >= 0 ? "+" : ""}${driftPct.toFixed(0)}%`;
   const asOfLabel = humanDate(analysisTs);
+  const isSplit = reasonHint === "possible_split";
+  const eyebrow = isSplit ? "Price split detected" : "Verdict outdated";
 
   const onRefresh = async () => {
     if (status === "submitting" || status === "queued") return;
@@ -91,14 +104,27 @@ export function StaleVerdictBanner({
             marginBottom: 2,
           }}
         >
-          Verdict outdated
+          {eyebrow}
         </div>
         <div style={{ fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.5 }}>
-          The last analysis ran when {symbol} was at{" "}
-          <strong>${analysisPrice.toFixed(2)}</strong>
-          {asOfLabel ? ` (${asOfLabel})` : ""}. Price has moved{" "}
-          <strong>{driftLabel}</strong> since — targets and upside are hidden until
-          a fresh run catches up.
+          {isSplit ? (
+            <>
+              The last analysis ran at{" "}
+              <strong>${analysisPrice.toFixed(2)}</strong>
+              {asOfLabel ? ` (${asOfLabel})` : ""} and {symbol} now trades at{" "}
+              <strong>${livePrice.toFixed(2)}</strong>
+              {reasonText ? ` — ${reasonText.split(";")[0]}` : ""}. Targets are
+              hidden until a fresh run uses post-split prices.
+            </>
+          ) : (
+            <>
+              The last analysis ran when {symbol} was at{" "}
+              <strong>${analysisPrice.toFixed(2)}</strong>
+              {asOfLabel ? ` (${asOfLabel})` : ""}. Price has moved{" "}
+              <strong>{driftLabel}</strong> since — targets and upside are hidden until
+              a fresh run catches up.
+            </>
+          )}
         </div>
       </div>
       <button

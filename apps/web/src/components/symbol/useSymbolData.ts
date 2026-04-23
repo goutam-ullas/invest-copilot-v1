@@ -178,32 +178,59 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         if (!liveHasMktCap && priceDrift !== null && priceDrift > 0.15) {
           mergedPs.market_cap = null;
         }
-        // Phase 7.24 sub-bug — target_range reconciliation. BKNG's latest
-        // analyst_research row has target_base=$4206 from pre-split
-        // analysis, but live price is now $186 (post-split / data
-        // correction). Recomputing upside_pct = $4206 / $186 yields 2145%,
-        // which then lights up the hero as a "strong buy" against reality.
-        // When price drift is extreme (>40%), the whole verdict was
-        // composed against a different price regime and its target/upside
-        // are not comparable to today's quote. Null them out on the
-        // snapshot so downstream readers (SymbolHero, TargetStrip,
-        // ScenarioBar) fall through to their missing-data placeholders
-        // instead of publishing nonsense.
-        // Phase 7.24/Bug 10 — drift threshold is 5%, not 40%. The earlier
-        // threshold made the hero 'work' for splits but still published
-        // nonsense upsides at ±10-35% drift. 5% is roughly the band the
-        // LA itself uses to classify POSITIVE/NEGATIVE/NEUTRAL views —
-        // past that, the verdict's targets aren't comparable to today's
-        // price regardless of whether a split happened. The StaleVerdictBanner
-        // explains the suppression and offers a one-click re-analysis.
-        if (priceDrift !== null && priceDrift > 0.05) {
+        // Phase 7.30 — three-tier drift handling. Previous logic did a
+        // binary "drift > 5% → null everything + show alarm banner",
+        // which over-corrected for normal market volatility: a 6%
+        // intraday move shouldn't invalidate a week-old analysis whose
+        // fair-value estimates, scenario catalysts, and risk factors
+        // all remain valid. Only upside% and the view label need to be
+        // re-anchored against live price.
+        //
+        //   ≤ 5%   → do nothing. Hero already recomputes upside vs live.
+        //   5-40%  → REBASE. Keep targets/scenarios/thesis intact. Flag
+        //            `_rebased=true` so the hero recomputes the view
+        //            label against live price and shows a quiet caption
+        //            noting the rebase. No alarm banner.
+        //   > 40%  → SCRUB. At this magnitude a split/restatement/
+        //            structural break is likely; keeping targets would
+        //            publish nonsense (BKNG $4206 target on a $186
+        //            post-split price). Keeps the old StaleVerdictBanner
+        //            behavior. Split-ratio detection adds a reason hint.
+        const REBASE_MIN_DRIFT = 0.05;
+        const SCRUB_MIN_DRIFT = 0.40;
+
+        // Split-ratio detection: when live/analysis lands near 1/N or N
+        // for small-integer N in {2,3,5,10,20,30}, the drift is almost
+        // certainly a split (forward or reverse) rather than a market
+        // move. Surface the ratio so the banner can say "possible 10:1
+        // split" instead of the generic "price moved 95%".
+        let splitHint: string | null = null;
+        if (
+          priceDrift !== null && priceDrift > SCRUB_MIN_DRIFT &&
+          typeof analysisPrice === "number" && analysisPrice > 0 &&
+          typeof liveSnap.price === "number" && liveSnap.price > 0
+        ) {
+          const forwardRatio = analysisPrice / liveSnap.price; // pre/post for forward split
+          const reverseRatio = liveSnap.price / analysisPrice; // pre/post for reverse split
+          const CANDIDATES = [2, 3, 4, 5, 7, 10, 15, 20, 30];
+          const TOLERANCE = 0.15; // within 15% of an integer ratio
+          for (const n of CANDIDATES) {
+            if (Math.abs(forwardRatio - n) / n <= TOLERANCE) {
+              splitHint = `possible ${n}:1 forward split`;
+              break;
+            }
+            if (Math.abs(reverseRatio - n) / n <= TOLERANCE) {
+              splitHint = `possible 1:${n} reverse split`;
+              break;
+            }
+          }
+        }
+
+        if (priceDrift !== null && priceDrift > SCRUB_MIN_DRIFT) {
+          // ── Tier 3 — full scrub. Splits, restatements, or structural
+          // breaks. Targets really aren't comparable; publish nothing
+          // rather than something misleading.
           if (shaped && typeof shaped === "object") {
-            // Phase 7.24/Bug 10 hotfix — previous version only nulled the
-            // top-level target_range + upside_pct. SymbolHero reads via a
-            // cascade (scenarios.bear.price ?? tr.target_low ?? ck.target_low)
-            // so stale checklist_json targets and scenario blended prices
-            // both leaked through when target_range was nulled. Blanket-null
-            // every target field on every path the hero reads from.
             const scrub = (ck: any) => {
               if (!ck || typeof ck !== "object") return ck;
               const out: any = { ...ck };
@@ -212,14 +239,6 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
                 "per_scenario_blended_prices", "per_scenario_method_prices",
                 "sell_side_pt", "sell_side_pt_low", "sell_side_pt_high",
                 "canonical_targets",
-                // Phase 7.24/Bug 10 hotfix #2 — SymbolHero also reads
-                //   scenariosRaw = data.scenarios || ck.scenarios
-                //   targetBase = scenariosRaw?.base?.price ?? ...
-                //   rawBear = scenariosRaw?.bear?.price ?? ck.stress_summary?.min_price
-                // The previous scrub missed both — BKNG showed
-                //   base $5377.98 / bull $5871 / bear $2421 / +2795.9%
-                // because ck.scenarios still carried those values. Null them
-                // everywhere the cascade can pick them up.
                 "scenarios", "scenario_detail", "stress_summary",
               ]) {
                 if (key in out) out[key] = null;
@@ -242,7 +261,10 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
                   upside_pct: null,
                   checklist_json: scrub(shaped.research.checklist_json),
                   _stale_verdict: true,
-                  _stale_reason: `price drifted ${(priceDrift * 100).toFixed(0)}% since analysis`,
+                  _stale_reason: splitHint
+                    ? `${splitHint}; targets above may reflect pre-split values`
+                    : `price drifted ${(priceDrift * 100).toFixed(0)}% since analysis`,
+                  _stale_reason_hint: splitHint ? "possible_split" : "large_drift",
                 },
                 checklist_json: scrub(shaped.checklist_json),
               };
@@ -250,7 +272,23 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
               shaped = { ...shaped, checklist_json: scrub(shaped.checklist_json) };
             }
           }
+        } else if (priceDrift !== null && priceDrift > REBASE_MIN_DRIFT) {
+          // ── Tier 2 — rebase only. Targets/scenarios/thesis all stay.
+          // Hero will recompute upside + view label against live price;
+          // RebasedHeroCaption surfaces a subtle "rebased" microcopy.
+          if (shaped && typeof shaped === "object" && shaped.research) {
+            shaped = {
+              ...shaped,
+              research: {
+                ...shaped.research,
+                _rebased: true,
+                _rebase_drift: priceDrift,
+              },
+            };
+          }
         }
+        // Tier 1 (≤ 5%) — no flag, no change. Hero's existing
+        // upside-vs-live recomputation handles everything.
         shaped = { ...shaped, price_snapshot: mergedPs };
         if (shaped.research) {
           shaped = { ...shaped, research: { ...shaped.research, price_snapshot: mergedPs } };
