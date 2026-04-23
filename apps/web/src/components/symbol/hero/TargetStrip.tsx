@@ -18,7 +18,7 @@
  * Pure SVG, no chart library.
  */
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 export type TargetStripProps = {
   currentPrice?: number | null;
@@ -113,9 +113,41 @@ export function TargetStrip(props: TargetStripProps) {
     streetHighPrice,
     consensusMeta,
     viewColor = "var(--tone-warn, #fbbf24)",
-    width = DEFAULT_W,
+    width: widthProp,
     height = DEFAULT_H,
   } = props;
+
+  // Phase 7.31 — measure the container so the SVG viewBox matches actual
+  // pixel width. Prior behavior used a fixed viewBox=720 with
+  // preserveAspectRatio="none", which stretched ticks, triangles, circles,
+  // and text horizontally as the page widened — the strip "looked weird"
+  // at wide viewports (flat wedges, oval dots, squashed price text).
+  // With a 1:1 viewBox only marker x-positions scale; glyphs render at
+  // their intended pixel size at any width.
+  //
+  // When `width` prop is passed explicitly, honour it (tests / legacy
+  // callers). Otherwise measure.
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState<number>(DEFAULT_W);
+  useEffect(() => {
+    if (typeof widthProp === "number") return;
+    const el = wrapRef.current;
+    if (!el) return;
+    const apply = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setMeasured(Math.round(w));
+    };
+    apply();
+    if (typeof ResizeObserver === "undefined") {
+      // Older browsers: fall back to window resize events.
+      window.addEventListener("resize", apply);
+      return () => window.removeEventListener("resize", apply);
+    }
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [widthProp]);
+  const width = typeof widthProp === "number" ? widthProp : measured;
 
   // Phase 7.25/B5 + 7.27/I3 — build the consensus provenance tooltip
   // from the meta bundle. Includes analyst count + bucket distribution
@@ -339,11 +371,12 @@ export function TargetStrip(props: TargetStripProps) {
   });
 
   return (
+    <div ref={wrapRef} style={{ width: "100%" }}>
     <svg
       width="100%"
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
+      preserveAspectRatio="xMidYMid meet"
       style={{ overflow: "visible", display: "block" }}
     >
       <defs>
@@ -379,6 +412,7 @@ export function TargetStrip(props: TargetStripProps) {
         />
       ))}
     </svg>
+    </div>
   );
 }
 
