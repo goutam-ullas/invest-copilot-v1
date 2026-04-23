@@ -64,16 +64,17 @@ export async function generateMetadata({
 
   return {
     title: `${sym} Stock Research — ${verdict}${sector} | Dawo`,
-    description: `Free AI-powered research for ${sym}. Get institutional-grade valuation analysis, forensic checks, and actionable insights. Current verdict: ${verdict}.`,
+    // Phase 7.36 — research-not-predictions framing in metadata too.
+    description: `Scenario-anchored research for ${sym} with explicit assumptions. Valuation analysis, forensic checks, and the conditions that hold or change the view. Current research view: ${verdict}.`,
     openGraph: {
       title: `${sym} Stock Research | Dawo`,
-      description: `AI-powered analysis for ${sym}. Verdict: ${verdict}.`,
+      description: `Scenario-anchored analysis for ${sym}. Research view: ${verdict}.`,
       type: "article",
     },
     twitter: {
       card: "summary",
       title: `${sym} Stock Research | Dawo`,
-      description: `AI-powered analysis for ${sym}. Verdict: ${verdict}.`,
+      description: `Scenario-anchored analysis for ${sym}. Research view: ${verdict}.`,
     },
   };
 }
@@ -195,7 +196,7 @@ export default async function PublicResearchPage({
                   marginBottom: 8,
                 }}
               >
-                AI Verdict
+                Research view
               </div>
               <div
                 style={{

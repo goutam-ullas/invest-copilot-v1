@@ -1213,7 +1213,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("weight")}>
               Weight{sortIndicator("weight")}
             </button>
-            <div className="htHeaderCell htCellVerdict">Verdict</div>
+            <div className="htHeaderCell htCellVerdict">View</div>
             <div className="htHeaderCell htCellActions"></div>
           </div>
 

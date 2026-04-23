@@ -126,7 +126,9 @@ describe("CitedProse — inline [^N] markers", () => {
         symbol={SYM}
       />,
     );
-    const edgarLink = screen.getByRole("link", { name: /filing bull/i });
+    // Phase 7.34/Bug 3c — kindLabel maps `filing_bull` → "SEC filing"
+    // (was raw "filing bull" enum text). Test follows the rename.
+    const edgarLink = screen.getByRole("link", { name: /sec filing/i });
     expect(edgarLink).toHaveAttribute("href", "https://www.sec.gov/nvda-10k");
     expect(edgarLink).toHaveAttribute("target", "_blank");
   });

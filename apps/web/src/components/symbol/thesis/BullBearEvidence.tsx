@@ -78,7 +78,7 @@ export function BullBearEvidence(props: BullBearEvidenceProps) {
           </div>
           <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.5 }}>
             Limited coverage — no bull or bear cases have been authored for this name yet.
-            The verdict above reflects the scenario triad and reconciled valuation; thesis
+            The research view above reflects the scenario triad and reconciled valuation; thesis
             details are pending the next refresh.
           </div>
         </div>
