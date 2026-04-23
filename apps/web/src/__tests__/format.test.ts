@@ -68,25 +68,40 @@ describe('fmtCurrencyCompact — Phase 7.34/Bug 4', () => {
   })
 })
 
-describe('concentrationLabel — Phase 7.34/Bug 1', () => {
-  it('hhi=1185 (Berkshire-style) returns low/good (was: 3 contradictory labels)', () => {
-    expect(concentrationLabel(1185)).toEqual({ label: 'low', tone: 'good' })
+describe('concentrationLabel — Phase 7.35 retail-portfolio bands', () => {
+  // Phase 7.35 — recalibrated 1500/2500 → 1000/2000/3000.
+  it('Berkshire (HHI=1185) returns moderate/amber (was: low/good in Phase 7.34)', () => {
+    // Real Berkshire: AAPL ~25%, BAC ~13%, AXP ~10%, KO ~7%, CVX ~5% =
+    // top 5 ≈ 60% of capital. The user's intuition is "concentrated";
+    // 1185 must NOT read as "well-diversified".
+    expect(concentrationLabel(1185)).toEqual({ label: 'moderate', tone: 'amber' })
   })
 
-  it('hhi=1800 returns moderate/amber', () => {
-    expect(concentrationLabel(1800)).toEqual({ label: 'moderate', tone: 'amber' })
+  it('hhi=950 returns low/good (truly diversified portfolio, ~25+ even-ish positions)', () => {
+    expect(concentrationLabel(950)).toEqual({ label: 'low', tone: 'good' })
   })
 
-  it('hhi=2700 returns high/red', () => {
-    expect(concentrationLabel(2700)).toEqual({ label: 'high', tone: 'red' })
+  it('hhi=2200 returns high/red (equal-weight 5 stocks ~ 2000)', () => {
+    expect(concentrationLabel(2200)).toEqual({ label: 'high', tone: 'red' })
   })
 
-  it('boundary 1500 enters moderate', () => {
-    expect(concentrationLabel(1500).label).toBe('moderate')
+  it('hhi=3500 returns very high/red (one ~50% holding)', () => {
+    expect(concentrationLabel(3500)).toEqual({ label: 'very high', tone: 'red' })
   })
 
-  it('boundary 2500 enters high', () => {
-    expect(concentrationLabel(2500).label).toBe('high')
+  it('boundary 1000 enters moderate', () => {
+    expect(concentrationLabel(1000).label).toBe('moderate')
+    expect(concentrationLabel(999).label).toBe('low')
+  })
+
+  it('boundary 2000 enters high', () => {
+    expect(concentrationLabel(2000).label).toBe('high')
+    expect(concentrationLabel(1999).label).toBe('moderate')
+  })
+
+  it('boundary 3000 enters very high', () => {
+    expect(concentrationLabel(3000).label).toBe('very high')
+    expect(concentrationLabel(2999).label).toBe('high')
   })
 
   it('handles null / 0 / non-finite gracefully', () => {

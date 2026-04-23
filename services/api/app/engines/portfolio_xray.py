@@ -397,9 +397,16 @@ def compute_portfolio_xray(
         top_10_weight = round(sum(weights_sorted[:10]) * 100, 1)
         hhi = round(sum(w ** 2 for w in weights_sorted) * 10000)
         max_pos = positions[0]  # sorted by weight desc after fallback
+        # Phase 7.35 — match the canonical retail-portfolio ladder used
+        # by the frontend `concentrationLabel()` helper. Was 1000/1500/2500
+        # ("Very High / High / Moderate / Low") which disagreed with the
+        # frontend (Phase 7.34's 1500/2500). Now both sides use the
+        # 1000/2000/3000 ladder so Berkshire (HHI ≈ 1185) reads
+        # "Moderate" everywhere — not "low" on one card and "moderately
+        # concentrated" on another.
         def _hhi_label(h: int) -> str:
-            return ("Very High" if h > 2500 else "High" if h > 1500
-                    else "Moderate" if h > 1000 else "Low")
+            return ("Very High" if h >= 3000 else "High" if h >= 2000
+                    else "Moderate" if h >= 1000 else "Low")
 
         concentration = {
             "hhi": hhi,

@@ -6,6 +6,7 @@ import {
   portfolioHealthCheck, portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioPerformance,
 } from "@/lib/client";
+import { concentrationLabel } from "@/lib/format";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -120,11 +121,19 @@ export function HoldingsView({ onOpenResearch }: Props) {
               : String(concentration.max_single)}
           </strong></span>
         )}
-        {concentration.hhi && (
-          <span className={`holdingsKeyFact ${concentration.hhi > 2000 ? "holdingsKeyFactWarn" : ""}`}>
-            Effective concentration: <strong>{concentration.hhi > 2500 ? "Very high" : concentration.hhi > 1500 ? "High" : "Moderate"}</strong>
-          </span>
-        )}
+        {concentration.hhi && (() => {
+          // Phase 7.35 — single source of truth via concentrationLabel().
+          // Was: hardcoded 1500/2500 thresholds with capitalized labels.
+          // Capitalize the helper output for the existing visual style.
+          const band = concentrationLabel(concentration.hhi);
+          if (band.label === "—") return null;
+          const labelTitle = band.label.charAt(0).toUpperCase() + band.label.slice(1);
+          return (
+            <span className={`holdingsKeyFact ${band.tone === "red" ? "holdingsKeyFactWarn" : ""}`}>
+              Effective concentration: <strong>{labelTitle}</strong>
+            </span>
+          );
+        })()}
         {missingSectors.length > 0 && (
           <span className="holdingsKeyFact">Missing {missingSectors.length} sectors</span>
         )}

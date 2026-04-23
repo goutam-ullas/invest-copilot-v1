@@ -667,11 +667,33 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Effective Concentration</span>
-          <span className={`rptMetricValue ${hhi > 2500 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}</span>
-          <span className="rptMetricInterp">{hhi > 2500 ? `HHI ${hhi.toLocaleString()} (look-through) — top-heavy, consider diversifying`
-            : hhi > 1500 ? `HHI ${hhi.toLocaleString()} (look-through) — concentrated, consider diversifying`
-            : hhi > 1000 ? `HHI ${hhi.toLocaleString()} (look-through) — moderately concentrated`
-            : `HHI ${hhi.toLocaleString()} (look-through) — well-diversified across underlying holdings`}</span>
+          {(() => {
+            // Phase 7.35 — was the user-visible bug: this orphaned block
+            // (above the Risk card that Phase 7.34 already fixed) used
+            // its own hardcoded 1000/1500/2500 ladder + "moderately
+            // concentrated" wording. Now uses the canonical helper so
+            // the same HHI value reads identically here, in the Risk
+            // card below, in the Health card, and in the overview prose.
+            const band = concentrationLabel(hhi);
+            const cls = band.tone === "red" ? "anRed" : band.tone === "amber" ? "rptAmber" : "anGreen";
+            const headline = band.label === "very high" ? "Very concentrated"
+              : band.label === "high" ? "Concentrated"
+              : band.label === "moderate" ? "Moderate"
+              : band.label === "low" ? "Well diversified"
+              : "—";
+            const tail = band.label === "very high" ? "top-heavy, consider diversifying"
+              : band.label === "high" ? "concentrated, consider diversifying"
+              : band.label === "moderate" ? "moderately concentrated"
+              : band.label === "low" ? "well-diversified across underlying holdings"
+              : "no concentration data";
+            const hhiTxt = hhi > 0 ? `HHI ${hhi.toLocaleString()} (look-through) — ${tail}` : tail;
+            return (
+              <>
+                <span className={`rptMetricValue ${cls}`}>{headline}</span>
+                <span className="rptMetricInterp">{hhiTxt}</span>
+              </>
+            );
+          })()}
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Sharpe</span>

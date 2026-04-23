@@ -106,14 +106,25 @@ export function fmtDateTime(date: Date | string, locale = "en-US"): string {
 export type ConcentrationTone = "good" | "amber" | "red";
 
 /**
- * Canonical industry HHI bands (matches DOJ/FTC merger-guideline thresholds
- * for portfolio-vs-benchmark concentration). Single source of truth so the
- * Portfolio Health card, Analysis overview prose, and Risk card never
- * disagree again.
+ * Canonical retail-portfolio HHI bands. Phase 7.35 recalibration —
+ * the original Phase 7.34 ladder of 1500/2500 was inherited from
+ * DOJ/FTC merger guidelines (a different domain) and labelled
+ * Berkshire Hathaway (HHI ≈ 1185, top 5 ≈ 60% of capital) as
+ * "low / well-diversified", which contradicts every investor's
+ * intuition. New ladder is calibrated to retail expectation.
  *
- *   < 1500  → low / "good"   (well-diversified)
- *   1500..2499 → moderate / "amber" (caution)
- *   ≥ 2500  → high / "red"   (concentrated)
+ *   < 1000        → low       / "good"  (S&P 500 ≈ 60; broad funds)
+ *   1000..1999    → moderate  / "amber" (Berkshire 1185 lands here)
+ *   2000..2999    → high      / "red"   (equal-weight 5 stocks ≈ 2000)
+ *   ≥ 3000        → very high / "red"   (one ~50% holding ≈ 2500+)
+ *
+ * Single source of truth — every render site (Portfolio Health card,
+ * Analysis overview prose, Effective Concentration cards, Strategy
+ * diagnosis, Holdings key facts, ConcentrationInline gauge,
+ * PortfolioSummaryCard chat artifact) calls this helper.
+ *
+ * Tone collapses "high" and "very high" into red so the existing
+ * 3-tone color contract stays intact; the label string differs.
  */
 export function concentrationLabel(hhi: number | null | undefined): {
   label: string;
@@ -122,8 +133,9 @@ export function concentrationLabel(hhi: number | null | undefined): {
   if (typeof hhi !== "number" || !Number.isFinite(hhi) || hhi <= 0) {
     return { label: "—", tone: "good" };
   }
-  if (hhi >= 2500) return { label: "high", tone: "red" };
-  if (hhi >= 1500) return { label: "moderate", tone: "amber" };
+  if (hhi >= 3000) return { label: "very high", tone: "red" };
+  if (hhi >= 2000) return { label: "high", tone: "red" };
+  if (hhi >= 1000) return { label: "moderate", tone: "amber" };
   return { label: "low", tone: "good" };
 }
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { useFormat } from "@/lib/useFormat";
+import { concentrationLabel } from "@/lib/format";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import {
   portfolioMetrics,
@@ -424,18 +425,24 @@ export function PortfolioSummaryCard() {
               </div>
             );
           })()}
-          {/* Concentration (HHI) */}
-          {xray?.xray?.concentration && (
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
-              <span style={{ color: "var(--muted)" }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-2,500 = moderate, above 2,500 = concentrated." /></span>
-              <span style={{
-                fontWeight: 600,
-                color: xray.xray.concentration.hhi > 2500 ? "var(--tone-bad)" : xray.xray.concentration.hhi > 1500 ? "var(--tone-warn)" : "var(--text)",
-              }}>
-                {xray.xray.concentration.hhi_label} (HHI {xray.xray.concentration.hhi})
-              </span>
-            </div>
-          )}
+          {/* Concentration (HHI) — Phase 7.35 single source of truth */}
+          {xray?.xray?.concentration && (() => {
+            const hhi = xray.xray.concentration.hhi;
+            const band = concentrationLabel(hhi);
+            const labelTitle = band.label === "—" ? "—"
+              : band.label.charAt(0).toUpperCase() + band.label.slice(1);
+            const color = band.tone === "red" ? "var(--tone-bad)"
+              : band.tone === "amber" ? "var(--tone-warn)"
+              : "var(--text)";
+            return (
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
+                <span style={{ color: "var(--muted)" }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-1,999 = moderate, 2,000-2,999 = high, 3,000+ = very high." /></span>
+                <span style={{ fontWeight: 600, color }}>
+                  {labelTitle} (HHI {hhi})
+                </span>
+              </div>
+            );
+          })()}
           {/* Dividend yield */}
           {xray?.xray?.income?.div_yield != null && xray.xray.income.div_yield > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
@@ -821,13 +828,24 @@ export function PortfolioSummaryCard() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                 {/* Concentration */}
                 <div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-2,500 = moderate, above 2,500 = concentrated." /></div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-1,999 = moderate, 2,000-2,999 = high, 3,000+ = very high." /></div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
                       <span style={{ color: "var(--muted)" }}>HHI</span>
-                      <span style={{ fontWeight: 600, color: x.concentration.hhi > 2500 ? "var(--tone-bad)" : x.concentration.hhi > 1500 ? "var(--tone-warn)" : "var(--text)" }}>
-                        {x.concentration.hhi} <span style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--muted)" }}>{x.concentration.hhi_label}</span>
-                      </span>
+                      {(() => {
+                        // Phase 7.35 — single source of truth.
+                        const _band = concentrationLabel(x.concentration.hhi);
+                        const _labelTitle = _band.label === "—" ? "—"
+                          : _band.label.charAt(0).toUpperCase() + _band.label.slice(1);
+                        const _color = _band.tone === "red" ? "var(--tone-bad)"
+                          : _band.tone === "amber" ? "var(--tone-warn)"
+                          : "var(--text)";
+                        return (
+                          <span style={{ fontWeight: 600, color: _color }}>
+                            {x.concentration.hhi} <span style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--muted)" }}>{_labelTitle}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
                       <span style={{ color: "var(--muted)" }}>Top 5</span>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { concentrationLabel } from "@/lib/format";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -64,9 +65,17 @@ export function StrategyView({ onOpenResearch }: Props) {
               <> Your largest position ({topHolding.symbol}) is <strong>{topHolding.current_weight_pct}%</strong> of your portfolio —
               that&apos;s significant single-stock exposure.</>
             )}
-            {hhi > 1500 && (
-              <> Effective concentration is <strong>{hhi > 2500 ? "very high" : "high"}</strong> (look-through), meaning a few underlying holdings dominate your returns.</>
-            )}
+            {(() => {
+              // Phase 7.35 — single source of truth via concentrationLabel().
+              // Was: hhi>1500 fired the prose with hardcoded "very high / high"
+              // labels; "moderate" portfolios (Berkshire 1,185) showed nothing.
+              // Now: only emits the prose when the band is moderate or worse.
+              const band = concentrationLabel(hhi);
+              if (band.tone === "good") return null;
+              return (
+                <> Effective concentration is <strong>{band.label}</strong> (look-through), meaning a few underlying holdings dominate your returns.</>
+              );
+            })()}
             {sectorGaps.length > 0 && (
               <> You have <strong>no exposure</strong> to {sectorGaps.slice(0, 3).join(", ")}{sectorGaps.length > 3 ? ` and ${sectorGaps.length - 3} other sectors` : ""}.</>
             )}
