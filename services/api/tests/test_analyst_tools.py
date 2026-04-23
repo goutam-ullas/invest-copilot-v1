@@ -2205,3 +2205,58 @@ def test_segment_aware_stress_no_segment_unchanged(monkeypatch):
     )
     # No segment_attribution emitted when no segment field present
     assert "segment_attribution" not in result["scenarios"][0]
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.29 — _sec_search_url emits browsable EDGAR URLs, never JSON APIs
+# ---------------------------------------------------------------------------
+#
+# Regression: previous implementation pointed at
+# `https://efts.sec.gov/LATEST/search-index?q=...`, which is EDGAR's
+# internal JSON API. Users clicking citation pills on the Research
+# card saw raw JSON hits-aggregations objects. New implementation
+# builds a direct Archives filing-index URL (browsable HTML) from the
+# accession number's embedded CIK.
+
+
+def test_sec_search_url_from_dashed_accession_builds_archives_link():
+    from app.engines.analyst_tools import _sec_search_url
+    # ADBE 10-K accession shape: 10-digit CIK + 2-digit year + 6-digit seq
+    url = _sec_search_url("0000796343-26-000003", "ADBE")
+    assert url is not None
+    assert "efts.sec.gov" not in url, "must not point at the JSON API"
+    assert "/Archives/edgar/data/796343/" in url, "CIK stripped of leading zeros"
+    assert "/000079634326000003/" in url, "folder uses no-dash accession"
+    assert url.endswith("0000796343-26-000003-index.htm"), "browsable index page"
+
+
+def test_sec_search_url_from_no_dash_accession_matches_dashed_form():
+    from app.engines.analyst_tools import _sec_search_url
+    # Same accession, no dashes — should yield the same URL.
+    u1 = _sec_search_url("0000796343-26-000003", "ADBE")
+    u2 = _sec_search_url("000079634326000003", "ADBE")
+    assert u1 == u2
+
+
+def test_sec_search_url_falls_back_to_ticker_listing_on_bad_accession():
+    from app.engines.analyst_tools import _sec_search_url
+    # Garbage accession → must not emit a broken Archives URL; drop to
+    # the ticker-based browse-edgar listing, which IS browsable.
+    url = _sec_search_url("not-a-real-accession", "ADBE")
+    assert url is not None
+    assert "efts.sec.gov" not in url
+    assert "cgi-bin/browse-edgar" in url
+    assert "CIK=ADBE" in url
+
+
+def test_sec_search_url_ticker_only_without_accession():
+    from app.engines.analyst_tools import _sec_search_url
+    url = _sec_search_url(None, "ADBE")
+    assert url is not None
+    assert "cgi-bin/browse-edgar" in url
+    assert "CIK=ADBE" in url
+
+
+def test_sec_search_url_returns_none_on_empty_inputs():
+    from app.engines.analyst_tools import _sec_search_url
+    assert _sec_search_url(None, None) is None

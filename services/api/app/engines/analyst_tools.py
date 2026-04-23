@@ -38,13 +38,46 @@ log = logging.getLogger(__name__)
 
 
 def _sec_search_url(accession: str | None, symbol: str | None) -> str | None:
-    """Best-effort EDGAR link. Accession-first (unique identifier). Falls back
-    to ticker-based 10-K listing when accession is unknown."""
+    """Best-effort browsable EDGAR link.
+
+    Phase 7.29 — previous implementation pointed at
+    `https://efts.sec.gov/LATEST/search-index?q=...`, which is EDGAR's
+    internal JSON API backend. Opening it in a browser dumped raw JSON
+    (`{"hits":{"total":{"value":0}…}`) — exact inverse of a credibility
+    pill. User report: ADBE technology_opportunity link went to the
+    JSON endpoint.
+
+    Fix: build a direct Archives filing-index URL. The first 10 digits
+    of an accession number ARE the filer's CIK (SEC convention), so we
+    can construct the canonical browse URL without a second lookup:
+
+        https://www.sec.gov/Archives/edgar/data/{cik_int}/{acc_nodash}/{acc_dashed}-index.htm
+
+    This resolves to an HTML index page listing every document in the
+    filing (10-K itself, exhibits, XBRL schemas, etc.) — the page an
+    analyst actually wants.
+
+    Falls back to the ticker-based browse-edgar listing when accession
+    is absent; that URL works because browse-edgar accepts ticker
+    symbols in the `CIK` param as a convenience. Never returns the
+    JSON-API URL.
+    """
     if accession:
-        # EDGAR full-text search by accession number — resolves to the
-        # exact filing without needing the CIK.
-        acc_nodash = str(accession).replace("-", "")
-        return f"https://efts.sec.gov/LATEST/search-index?q=%22{acc_nodash}%22"
+        acc_raw = str(accession).strip()
+        acc_nodash = acc_raw.replace("-", "")
+        # Restore canonical dashed form: first 10 digits, then 2, then 6.
+        if len(acc_nodash) == 18 and acc_nodash.isdigit():
+            acc_dashed = f"{acc_nodash[:10]}-{acc_nodash[10:12]}-{acc_nodash[12:]}"
+            try:
+                cik_int = int(acc_nodash[:10])  # strip leading zeros
+                return (
+                    f"https://www.sec.gov/Archives/edgar/data/{cik_int}"
+                    f"/{acc_nodash}/{acc_dashed}-index.htm"
+                )
+            except ValueError:
+                pass
+        # Accession doesn't match expected shape — drop to ticker fallback
+        # below rather than emit a broken URL.
     if symbol:
         return (
             "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
