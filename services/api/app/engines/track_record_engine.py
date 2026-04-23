@@ -270,6 +270,10 @@ def _fetch_predictions(
             LIMIT 5000
         """
     else:
+        # Postgres: use make_interval(days => N) — the bind-param + ::int
+        # cast in an interval-string-concat form ("(:cal_days::int || ' days')")
+        # confuses the SQLAlchemy text parser ("syntax error at or near :").
+        # make_interval takes the int directly and is unambiguous.
         query = f"""
             SELECT
                 p.symbol, p.sector, p.run_ts, p.predicted_view,
@@ -290,7 +294,7 @@ def _fetch_predictions(
                 (
                   SELECT close FROM market_price_daily
                   WHERE symbol = 'SPY' AND region = 'us'
-                    AND ts <= (p.run_ts::timestamp + (:cal_days::int || ' days')::interval)
+                    AND ts <= (p.run_ts + make_interval(days => :cal_days))
                   ORDER BY ts DESC LIMIT 1
                 ) AS sp_actual_price
             FROM analyst_predictions p
