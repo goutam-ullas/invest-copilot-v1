@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import React from "react";
 
@@ -129,6 +129,75 @@ describe("CitedProse — inline [^N] markers", () => {
     const edgarLink = screen.getByRole("link", { name: /filing bull/i });
     expect(edgarLink).toHaveAttribute("href", "https://www.sec.gov/nvda-10k");
     expect(edgarLink).toHaveAttribute("target", "_blank");
+  });
+
+  describe("Phase 7.32 — anchor click stays on page", () => {
+    it("superscript click scrolls the bibliography entry into view", () => {
+      render(
+        <CitedProse prose="Claim[^1]." citations={CITS} symbol={SYM} />,
+      );
+      const bibEntry = document.getElementById("cite-1-NVDA");
+      expect(bibEntry).not.toBeNull();
+      const scrollSpy = vi.fn();
+      (bibEntry as HTMLElement).scrollIntoView = scrollSpy;
+
+      const link = screen.getByRole("link", { name: "1" });
+      fireEvent.click(link);
+      expect(scrollSpy).toHaveBeenCalledOnce();
+    });
+
+    it("click updates window.location.hash via pushState (no hashchange event)", () => {
+      render(
+        <CitedProse prose="Claim[^2]." citations={CITS} symbol={SYM} />,
+      );
+      // Mock scrollIntoView so the click handler doesn't error in jsdom.
+      const bib = document.getElementById("cite-2-NVDA");
+      if (bib) (bib as HTMLElement).scrollIntoView = vi.fn();
+
+      // Any hashchange firing here would signal the app-router would
+      // mis-route the user back to portfolio.
+      const hashChangeSpy = vi.fn();
+      window.addEventListener("hashchange", hashChangeSpy);
+
+      const link = screen.getByRole("link", { name: "2" });
+      fireEvent.click(link);
+
+      expect(window.location.hash).toBe("#cite-2-NVDA");
+      expect(hashChangeSpy).not.toHaveBeenCalled();
+      window.removeEventListener("hashchange", hashChangeSpy);
+    });
+
+    it("preventDefault blocks native hash navigation on primary click", () => {
+      render(
+        <CitedProse prose="Claim[^1]." citations={CITS} symbol={SYM} />,
+      );
+      const bib = document.getElementById("cite-1-NVDA");
+      if (bib) (bib as HTMLElement).scrollIntoView = vi.fn();
+
+      const link = screen.getByRole("link", { name: "1" });
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+      link.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+    });
+
+    it("modified clicks (meta/ctrl) fall through to native behaviour", () => {
+      render(
+        <CitedProse prose="Claim[^1]." citations={CITS} symbol={SYM} />,
+      );
+      const bib = document.getElementById("cite-1-NVDA");
+      if (bib) (bib as HTMLElement).scrollIntoView = vi.fn();
+
+      const link = screen.getByRole("link", { name: "1" });
+      // metaKey simulates cmd-click — browser opens in new tab; handler
+      // must not call preventDefault so the browser default runs.
+      const ev = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        metaKey: true,
+      });
+      link.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    });
   });
 
   it("bibliography shows non-url citations without a link", () => {

@@ -8,11 +8,22 @@ import {
 } from '@/lib/hashRoute'
 
 describe('parseHash', () => {
-  it('defaults unknown / empty hashes to portfolio screen', () => {
+  it('defaults empty hashes to portfolio screen', () => {
     expect(parseHash('')).toEqual({ screen: 'portfolio', symbol: null })
     expect(parseHash('#')).toEqual({ screen: 'portfolio', symbol: null })
     expect(parseHash('portfolio')).toEqual({ screen: 'portfolio', symbol: null })
-    expect(parseHash('#garbage')).toEqual({ screen: 'portfolio', symbol: null })
+  })
+
+  it('signals unknown non-empty hashes as unroutable (screen+symbol both null)', () => {
+    // Phase 7.32 — previously `#garbage` or `#cite-3-ADBE` silently
+    // mapped to portfolio, which closed the symbol overlay every time
+    // a user clicked a footnote number. Now the router signals
+    // "unroutable" so AppLayout's hashchange listener can no-op and
+    // let in-page anchors (browser scroll-to-id) behave naturally.
+    expect(parseHash('#garbage')).toEqual({ screen: null, symbol: null })
+    expect(parseHash('cite-3-ADBE')).toEqual({ screen: null, symbol: null })
+    expect(parseHash('#cite-3-ADBE')).toEqual({ screen: null, symbol: null })
+    expect(parseHash('#thesis')).toEqual({ screen: null, symbol: null })
   })
 
   it('recognises analysis and research screens (with or without leading #)', () => {
@@ -57,6 +68,15 @@ describe('screenFromHash', () => {
     expect(screenFromHash('analysis')).toBe('analysis')
     expect(screenFromHash('research')).toBe('research')
     expect(screenFromHash('portfolio')).toBe('portfolio')
+  })
+
+  it('unroutable hashes still fall back to portfolio via the ?? default', () => {
+    // Phase 7.32 — `parseHash` now returns `{screen:null}` for unknown
+    // hashes, but the public `screenFromHash` helper keeps its older
+    // portfolio fallback so existing screen-selection callers are
+    // unaffected by the router change.
+    expect(screenFromHash('#cite-3-ADBE')).toBe('portfolio')
+    expect(screenFromHash('#garbage')).toBe('portfolio')
   })
 })
 
