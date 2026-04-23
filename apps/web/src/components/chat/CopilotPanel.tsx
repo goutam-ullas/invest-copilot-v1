@@ -117,7 +117,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
-    sessions, currentSessionId, newSession, switchSession, deleteSession,
+    sessions, currentSessionId, sessionLoading, newSession, switchSession, deleteSession,
   } = useChat();
   const { planTier, isDemoSession } = useAuth();
   const isStarter = !planTier || planTier === "starter";
@@ -453,7 +453,23 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             <div className="copilotDropOverlayInner">Drop a CSV or screenshot of your portfolio</div>
           </div>
         )}
-        {messages.length === 0 && (
+        {/* Phase 7.28 — distinguish three empty states:
+            (a) switchSession fired a backend fetch because local cache
+                was empty: show "Loading conversation…" so users know
+                history is coming rather than staring at a blank panel.
+            (b) Session exists but has never had a message (freshly
+                created via newSession): show the default "Ask Dawo"
+                prompt.
+            (c) Session had messages but switchSession's fetch came
+                back empty (shouldn't happen in practice — backend
+                always carries at least the user turn): treat as (b). */}
+        {messages.length === 0 && sessionLoading && (
+          <div className="copilotEmpty">
+            <div className="copilotSpinner" aria-hidden />
+            Loading conversation…
+          </div>
+        )}
+        {messages.length === 0 && !sessionLoading && (
           <div className="copilotEmpty">
             Ask Dawo anything about your portfolio, strategy, or any stock.
             <div className="copilotEmptyHint">

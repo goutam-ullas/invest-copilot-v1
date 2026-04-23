@@ -16,6 +16,40 @@ function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
+/**
+ * Phase 7.28 — normalize a backend `chat_messages` row into a client
+ * UnifiedMessage. Extracted from the initial-hydration block so
+ * `switchSession` can reuse it when backfilling messages from the
+ * server. Matches the shape `upsertChatMessages` writes, so round-trips
+ * are symmetric.
+ */
+function normalizeServerMessage(m: any): UnifiedMessage {
+  const base: any = { id: m.id, ts: m.ts };
+  if (m.type === "user") return { ...base, type: "user", content: m.content || "" };
+  if (m.type === "assistant")
+    return { ...base, type: "assistant", content: m.content || "", streaming: false };
+  if (m.type === "tool_start")
+    return { ...base, type: "tool_start", tool: m.tool || "", toolId: m.tool_id || "" };
+  if (m.type === "tool_complete")
+    return {
+      ...base,
+      type: "tool_complete",
+      tool: m.tool || "",
+      toolId: m.tool_id || "",
+      result: m.result_json,
+      summary: m.summary || "",
+    };
+  if (m.type === "tool_error")
+    return {
+      ...base,
+      type: "tool_error",
+      tool: m.tool || "",
+      toolId: m.tool_id || "",
+      error: m.content || "",
+    };
+  return { ...base, type: "user" as const, content: m.content || "" };
+}
+
 // ── Parse [SUGGEST: ...] markers from text ───────────────────────────────
 function extractSuggestions(text: string): { cleanText: string; suggestions: string[] } {
   const suggestions: string[] = [];
@@ -30,6 +64,10 @@ type ChatContextValue = {
   messages: UnifiedMessage[];
   sessions: ChatSession[];
   currentSessionId: string;
+  /** Phase 7.28 — true while backfilling messages from the server
+   *  on a session switch. UI can render a "Loading conversation…"
+   *  placeholder instead of the silent empty panel. */
+  sessionLoading: boolean;
   streaming: boolean;
   thinking: boolean;
   thinkingSlow: boolean;
@@ -102,6 +140,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<UnifiedMessage[]>([]);
+  // Phase 7.28 — true when a session switch fired a backend fetch and
+  // the local cache was empty. Cleared when the fetch resolves.
+  const [sessionLoading, setSessionLoading] = useState(false);
+  // Phase 7.28 — race-protection counter. Incremented on every
+  // switchSession call. An in-flight fetch checks its captured seq
+  // against this ref when it resolves; if the user has clicked
+  // another session since, the result is dropped.
+  const switchSeqRef = useRef<number>(0);
   const [streaming, setStreaming] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [thinkingSlow, setThinkingSlow] = useState(false);
@@ -264,22 +310,41 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       merged.sort((a, b) => b.updatedAt - a.updatedAt);
       setSessions(merged);
       saveSessions(merged);
-      // If current session has no local messages, try loading from backend
+      // If current session has no local messages, try loading from backend.
+      // Phase 7.28 — shares the normalizeServerMessage helper with
+      // switchSession so the two paths can't drift.
       if (currentSessionId && messages.length === 0) {
         getChatMessages(currentSessionId).then((msgRes) => {
           if (msgRes?.ok && msgRes.messages?.length) {
-            const restored: UnifiedMessage[] = msgRes.messages.map((m: any) => {
-              if (m.type === "user") return { id: m.id, type: "user", content: m.content || "", ts: m.ts };
-              if (m.type === "assistant") return { id: m.id, type: "assistant", content: m.content || "", streaming: false, ts: m.ts };
-              if (m.type === "tool_start") return { id: m.id, type: "tool_start", tool: m.tool || "", toolId: m.tool_id || "", ts: m.ts };
-              if (m.type === "tool_complete") return { id: m.id, type: "tool_complete", tool: m.tool || "", toolId: m.tool_id || "", result: m.result_json, summary: m.summary || "", ts: m.ts };
-              if (m.type === "tool_error") return { id: m.id, type: "tool_error", tool: m.tool || "", toolId: m.tool_id || "", error: m.content || "", ts: m.ts };
-              return { id: m.id, type: "user" as const, content: m.content || "", ts: m.ts };
-            });
+            const restored = msgRes.messages.map(normalizeServerMessage);
             setMessages(restored);
             saveMessages(currentSessionId, restored);
           }
         }).catch(() => {});
+      }
+
+      // Phase 7.28/Track D — opportunistic prefetch of the 4 most
+      // recent sessions' messages. Warms localStorage so that when the
+      // user clicks one of them, switchSession paints instantly from
+      // cache and the backend fetch is basically a no-op sanity check.
+      // Debounced so we don't spawn dozens of requests for power users
+      // with long session lists.
+      try {
+        const topRecent = merged
+          .filter((s) => s.id !== currentSessionId)
+          .slice(0, 4);
+        for (const s of topRecent) {
+          const cached = loadMessages(s.id);
+          if (cached.length > 0) continue;
+          getChatMessages(s.id).then((msgRes) => {
+            if (msgRes?.ok && Array.isArray(msgRes.messages) && msgRes.messages.length > 0) {
+              const restored = msgRes.messages.map(normalizeServerMessage);
+              saveMessages(s.id, restored);
+            }
+          }).catch(() => {});
+        }
+      } catch {
+        // Prefetch is best-effort; never block login on it.
       }
     }).catch(() => {});
   }, [authEmail]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -492,10 +557,52 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const switchSession = useCallback((id: string) => {
+    // Phase 7.28 — fetch-on-switch with optimistic paint.
+    //
+    // Before: this only read from localStorage, which returned [] on any
+    // device / browser / post-demo-cleanup where the cache was empty.
+    // Sessions would show their titles (pulled once via listChatSessions)
+    // but their bodies were silently blank — the "my chat history is
+    // gone" bug.
+    //
+    // Now: paint whatever's in localStorage instantly (so users with
+    // warm cache see zero flicker), then hit /advisor/chat/sessions/
+    // {id}/messages in the background. When the fetch lands (and the
+    // user hasn't switched to ANOTHER session in the meantime), replace
+    // state with the server's copy and warm the local cache.
     setCurrentSessionId(id);
-    setMessages(loadMessages(id));
-    // Session switched
-  }, []);
+    const cached = loadMessages(id);
+    setMessages(cached);
+    // Increment race counter so any in-flight fetch for a PRIOR session
+    // is abandoned when it resolves.
+    const seq = ++switchSeqRef.current;
+    // Only show "Loading…" when there was no local cache to paint —
+    // keeps the UI quiet on warm switches.
+    setSessionLoading(cached.length === 0);
+    if (!authEmail) {
+      // Unauthenticated (demo) sessions live entirely in localStorage.
+      setSessionLoading(false);
+      return;
+    }
+    getChatMessages(id)
+      .then((res) => {
+        // User switched to a different session while we were fetching.
+        if (seq !== switchSeqRef.current) return;
+        if (res?.ok && Array.isArray(res.messages) && res.messages.length > 0) {
+          const restored = res.messages.map(normalizeServerMessage);
+          setMessages(restored);
+          saveMessages(id, restored);
+        }
+      })
+      .catch((e) => {
+        // Network blip / auth expired — don't clobber whatever local
+        // cache gave us. Logging only.
+        console.warn("[chat-switch] fetch failed:", (e && e.message) || e);
+      })
+      .finally(() => {
+        if (seq === switchSeqRef.current) setSessionLoading(false);
+      });
+  }, [authEmail]);
 
   const deleteSession = useCallback((id: string) => {
     try { localStorage.removeItem(MESSAGES_PREFIX + id); } catch {}
@@ -523,7 +630,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   return (
     <ChatContext.Provider
       value={{
-        messages, sessions, currentSessionId, streaming, thinking, thinkingSlow, thinkingText, streamError,
+        messages, sessions, currentSessionId, sessionLoading, streaming, thinking, thinkingSlow, thinkingText, streamError,
         chatLimitReached, artifact, recentArtifacts, vizPanelOpen, chatDrawerOpen, investigationId,
         sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
         newSession, switchSession, deleteSession, removeArtifact,

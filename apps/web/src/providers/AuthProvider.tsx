@@ -58,11 +58,22 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       if (!res.ok) return false;
       const data = await res.json();
       if (data.access_token) {
-        // Clear stale chat state from any previous demo session
+        // Clear stale chat state from any previous demo session.
+        // Phase 7.28 — gate the wipe: only nuke the dawo_chat_* cache
+        // when the current state is NOT an authenticated real user.
+        // Without this, a real user accidentally hitting "try demo"
+        // would lose their chat-history localStorage cache. The backend
+        // copy survives (switchSession's fetch-on-switch restores it)
+        // but the eviction forces a backend roundtrip on every session
+        // click for the rest of the session — user-visible lag.
+        const hadRealSession =
+          !!email && !isDemoSession; // email set + not already demo
         try {
-          Object.keys(localStorage)
-            .filter((k) => k.startsWith("dawo_chat_"))
-            .forEach((k) => localStorage.removeItem(k));
+          if (!hadRealSession) {
+            Object.keys(localStorage)
+              .filter((k) => k.startsWith("dawo_chat_"))
+              .forEach((k) => localStorage.removeItem(k));
+          }
           sessionStorage.removeItem("dawo_demo_welcomed");
         } catch {}
         // Store demo token for API calls
