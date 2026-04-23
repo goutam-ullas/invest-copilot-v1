@@ -12,6 +12,10 @@ type ParsedRow = {
   symbol: string;
   qty: number | null;
   avg_cost: number | null;
+  // Phase 7.33 — optional purchase date (ISO YYYY-MM-DD). Used by the
+  // backend to split-adjust cost basis. Column name aliases handled by
+  // the parser: `purchase_date`, `acquired_at`, `date_acquired`, etc.
+  purchase_date: string | null;
   raw: string;
   error: string | null;
 };
@@ -92,6 +96,12 @@ function getTaxInfo(accountType: string) {
 const SYMBOL_KEYS = ["symbol", "ticker", "stock"];
 const QTY_KEYS = ["qty", "quantity", "shares", "units"];
 const COST_KEYS = ["avg_cost", "cost", "price", "avg_price", "cost_basis", "average_cost"];
+// Phase 7.33 — purchase date column aliases (must match the backend
+// parser's _POSITIONS_COL_ALIASES to stay consistent).
+const PURCHASE_DATE_KEYS = [
+  "purchase_date", "acquired_at", "acquired_on", "acquired",
+  "date_acquired", "date", "trade_date", "buy_date", "open_date",
+];
 
 function parseCsvText(text: string): ParseResult {
   const lines = text.trim().split(/\r?\n/).filter((l) => l.trim());
@@ -102,6 +112,7 @@ function parseCsvText(text: string): ParseResult {
   const symbolIdx = rawHeader.findIndex((h) => SYMBOL_KEYS.includes(h));
   const qtyIdx = rawHeader.findIndex((h) => QTY_KEYS.includes(h));
   const costIdx = rawHeader.findIndex((h) => COST_KEYS.includes(h));
+  const purchaseDateIdx = rawHeader.findIndex((h) => PURCHASE_DATE_KEYS.includes(h));
 
   // If no recognisable header, try treating row 0 as data with positional columns (symbol,qty,avg_cost)
   const hasHeader = symbolIdx >= 0 || qtyIdx >= 0 || costIdx >= 0;
@@ -125,22 +136,26 @@ function parseCsvText(text: string): ParseResult {
     const rawSymbol = (cols[resolvedSymbolIdx] ?? "").toUpperCase().replace(/[^A-Z0-9.^-]/g, "");
     const rawQty = cols[resolvedQtyIdx] ?? "";
     const rawCost = cols[resolvedCostIdx] ?? "";
+    // Phase 7.33 — purchase_date is always header-detected (never
+    // positional), so it's only populated when the CSV has an
+    // explicit column. Legacy 3-column files stay null.
+    const rawPurchaseDate = hasHeader && purchaseDateIdx >= 0 ? (cols[purchaseDateIdx] ?? "") : "";
 
     if (!rawSymbol) {
-      return { line: lineNum, symbol: "", qty: null, avg_cost: null, raw: line, error: "Missing symbol" };
+      return { line: lineNum, symbol: "", qty: null, avg_cost: null, purchase_date: null, raw: line, error: "Missing symbol" };
     }
 
     const qty = rawQty ? parseFloat(rawQty.replace(/[$,]/g, "")) : null;
     const avg_cost = rawCost ? parseFloat(rawCost.replace(/[$,]/g, "")) : null;
 
     if (rawQty && (isNaN(qty!) || qty! <= 0)) {
-      return { line: lineNum, symbol: rawSymbol, qty: null, avg_cost: null, raw: line, error: `Invalid quantity "${rawQty}"` };
+      return { line: lineNum, symbol: rawSymbol, qty: null, avg_cost: null, purchase_date: null, raw: line, error: `Invalid quantity "${rawQty}"` };
     }
     if (rawCost && (isNaN(avg_cost!) || avg_cost! < 0)) {
-      return { line: lineNum, symbol: rawSymbol, qty, avg_cost: null, raw: line, error: `Invalid avg_cost "${rawCost}"` };
+      return { line: lineNum, symbol: rawSymbol, qty, avg_cost: null, purchase_date: null, raw: line, error: `Invalid avg_cost "${rawCost}"` };
     }
 
-    return { line: lineNum, symbol: rawSymbol, qty: qty ?? null, avg_cost: avg_cost ?? null, raw: line, error: null };
+    return { line: lineNum, symbol: rawSymbol, qty: qty ?? null, avg_cost: avg_cost ?? null, purchase_date: rawPurchaseDate || null, raw: line, error: null };
   }).filter((r) => r.symbol || r.error); // drop fully blank rows
 
   return { rows, headerError: null, format: "positions" };
@@ -209,7 +224,10 @@ interface Props {
 
 type ImportTab = "holdings" | "transactions";
 
-const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nHSBA.L,200,6.45\n";
+// Phase 7.33 — template now demonstrates the optional `purchase_date`
+// column. Legacy 3-column CSVs still import cleanly (the parser
+// detects the header and skips purchase_date when absent).
+const TEMPLATE_CSV = "symbol,qty,avg_cost,purchase_date\nAAPL,10,180.50,2020-01-15\nMSFT,5,340.00,\nNVDA,8,780.25,2022-03-10\nGOOGL,15,155.00,\nHSBA.L,200,6.45,\n";
 const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50,2024-01-15\nMSFT,buy,5,340.00,2024-02-10\nAAPL,sell,3,195.00,2024-06-20\n";
 
 export default function CsvUploadModal({ busy, onUpload, onClose, planTier, accounts, isDemoSession }: Props) {
@@ -360,6 +378,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
             symbol: r.symbol || "",
             qty: r.qty ?? null,
             avg_cost: r.avg_cost ?? null,
+            purchase_date: r.purchase_date || null,
             raw: `${r.symbol},${r.qty},${r.avg_cost ?? 0}`,
             error: !r.symbol ? "Missing symbol" : r.qty == null ? "Missing qty" : null,
           }));
@@ -395,7 +414,19 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
       } else if (preview) {
         const validRows = preview.rows.filter((r) => !r.error);
         if (validRows.length === 0) { setError("No valid rows to import."); return; }
-        const csv = "symbol,qty,avg_cost\n" + validRows.map((r) => `${r.symbol},${r.qty ?? 0},${r.avg_cost ?? 0}`).join("\n");
+        // Phase 7.33 — only include purchase_date in the re-emitted
+        // CSV when at least one row carries a date. Preserves the
+        // 3-column schema for screenshot imports that don't capture
+        // dates; adds the 4th column when the user explicitly filled
+        // it in the preview grid.
+        const hasDates = validRows.some((r) => r.purchase_date);
+        const header = hasDates
+          ? "symbol,qty,avg_cost,purchase_date\n"
+          : "symbol,qty,avg_cost\n";
+        const csv = header + validRows.map((r) => {
+          const base = `${r.symbol},${r.qty ?? 0},${r.avg_cost ?? 0}`;
+          return hasDates ? `${base},${r.purchase_date ?? ""}` : base;
+        }).join("\n");
         file = new File([csv], "screenshot_import.csv", { type: "text/csv" });
       } else {
         setError("No extracted data. Upload a screenshot first."); return;
@@ -913,7 +944,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           <div className="csvUploadTemplateHint">
             {isTransactions
               ? <>We also accept headers like <code>type</code>, <code>side</code>, <code>settlement_date</code> — or no headers (columns in order: symbol, action, qty, price, trade_date).</>
-              : <>We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code> — or no headers at all (columns in order: symbol, qty, avg_cost).</>
+              : <>We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code>, <code>purchase_date</code> (or <code>acquired_at</code> / <code>date</code>) — or no headers at all (columns in order: symbol, qty, avg_cost). A purchase date is optional but unlocks accurate split-adjusted cost basis for long holds like NVDA, AAPL, AMZN.</>
             }
           </div>
         )}

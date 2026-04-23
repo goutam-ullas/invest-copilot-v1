@@ -68,6 +68,16 @@ _POSITIONS_COL_ALIASES: dict[str, str] = {
     "avg_price": "avg_cost",
     "cost_basis": "avg_cost",
     "average_cost": "avg_cost",
+    # Phase 7.33 — accept common names for the lot-opening date so
+    # split-aware adjustment has a source of truth per position.
+    "acquired_at": "purchase_date",
+    "acquired_on": "purchase_date",
+    "acquired": "purchase_date",
+    "date_acquired": "purchase_date",
+    "date": "purchase_date",
+    "trade_date": "purchase_date",
+    "buy_date": "purchase_date",
+    "open_date": "purchase_date",
 }
 
 
@@ -134,6 +144,16 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
         df["mkt_value"] = pd.NA
     if "currency" not in df.columns:
         df["currency"] = "USD"
+    # Phase 7.33 — optional `purchase_date` column. Accepts any shape
+    # pandas can coerce to datetime (ISO, US, dayfirst handled by the
+    # default tolerant parser). Missing / unparseable → NaT → stored
+    # as SQL NULL; legacy imports keep working.
+    if "purchase_date" in df.columns:
+        df["purchase_date"] = pd.to_datetime(
+            df["purchase_date"], errors="coerce", format="mixed"
+        ).dt.date
+    else:
+        df["purchase_date"] = None
 
     symbols = df["symbol"].astype(str).str.strip().str.upper()
     missing_avg_mask = df["avg_cost"].isna() | (pd.to_numeric(df["avg_cost"], errors="coerce").fillna(0.0) <= 0)
@@ -154,13 +174,22 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
             region = get_region_for_symbol(sym)
             if suffix:
                 intl_symbols.append(sym)
+            pd_val = r.get("purchase_date")
+            # pandas NaT is falsy but needs explicit handling.
+            try:
+                if pd_val is None or pd.isna(pd_val):
+                    pd_val = None
+            except Exception:
+                pass
             conn.execute(text("""
                 INSERT INTO portfolio_positions (
                     account_id, symbol, user_id, qty, avg_cost, mkt_price, mkt_value,
-                    currency, updated_at, exchange_suffix, region, local_currency
+                    currency, updated_at, exchange_suffix, region, local_currency,
+                    purchase_date
                 ) VALUES (
                     :account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_price, :mkt_value,
-                    :currency, :updated_at, :exchange_suffix, :region, :local_currency
+                    :currency, :updated_at, :exchange_suffix, :region, :local_currency,
+                    :purchase_date
                 )
                 ON CONFLICT (account_id, symbol) DO UPDATE SET
                     user_id          = EXCLUDED.user_id,
@@ -172,7 +201,8 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
                     updated_at       = EXCLUDED.updated_at,
                     exchange_suffix  = EXCLUDED.exchange_suffix,
                     region           = EXCLUDED.region,
-                    local_currency   = EXCLUDED.local_currency;
+                    local_currency   = EXCLUDED.local_currency,
+                    purchase_date    = COALESCE(EXCLUDED.purchase_date, portfolio_positions.purchase_date);
             """), {
                 "account_id": account_id,
                 "symbol": sym,
@@ -186,6 +216,7 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
                 "exchange_suffix": suffix,
                 "region": region,
                 "local_currency": local_ccy,
+                "purchase_date": pd_val,
             })
 
     return {

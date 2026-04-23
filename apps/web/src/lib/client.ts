@@ -1020,7 +1020,13 @@ export async function addPosition(symbol: string, qty: number, avgCost: number, 
   }, { directBackend: true });
 }
 
-export async function updatePosition(symbol: string, updates: { qty?: number; avg_cost?: number }, accountId?: string) {
+export async function updatePosition(
+  symbol: string,
+  // Phase 7.33 — purchase_date is optional; null clears it, string
+  // sets it (YYYY-MM-DD), omission leaves it untouched.
+  updates: { qty?: number; avg_cost?: number; purchase_date?: string | null },
+  accountId?: string,
+) {
   const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   return fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
     method: "PATCH",

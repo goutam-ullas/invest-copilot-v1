@@ -4,8 +4,8 @@ import io
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import date, datetime, timezone
+from typing import Any, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel
@@ -27,6 +27,29 @@ import os
 log = logging.getLogger(__name__)
 
 POST_IMPORT_ANALYST_ENABLED = os.getenv("POST_IMPORT_ANALYST_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _coerce_iso_date(value: Any) -> date | None:
+    """Phase 7.33 — tolerant coercion for `purchase_date` in request
+    bodies. Accepts date/datetime/string (YYYY-MM-DD, YYYY/MM/DD,
+    MM/DD/YYYY, ISO8601). Returns None when nothing parses, letting
+    callers omit the field without an explicit error."""
+    if value is None:
+        return None
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return None
+        for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%Y-%m-%dT%H:%M:%S"):
+            try:
+                return datetime.strptime(s[: len(fmt) + 4], fmt).date()
+            except ValueError:
+                continue
+    return None
 
 
 def _resolve_account_id(user_id: str, account_id: str | None) -> str:
@@ -866,7 +889,13 @@ def add_position(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Add a single position. Upserts if symbol already exists."""
+    """Add a single position. Upserts if symbol already exists.
+
+    Phase 7.33 — accepts optional `purchase_date` (ISO YYYY-MM-DD).
+    When present, the enrichment layer can split-adjust the cost basis
+    for any splits that occurred after that date. Nullable for
+    backwards-compat; legacy and aggregate-only imports still work.
+    """
     sym = str(body.get("symbol", "")).strip().upper()
     if not sym:
         raise HTTPException(status_code=422, detail="symbol is required")
@@ -876,16 +905,29 @@ def add_position(
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
+
+    purchase_date_raw = body.get("purchase_date") or body.get("acquired_at") or body.get("trade_date")
+    purchase_date = _coerce_iso_date(purchase_date_raw) if purchase_date_raw else None
+
     now = datetime.now(timezone.utc)
     engine = get_engine()
     with engine.begin() as conn:
         conn.execute(text("""
-            INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
-            VALUES (:acct, :sym, :uid, :qty, :cost, :ts)
+            INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, purchase_date, updated_at)
+            VALUES (:acct, :sym, :uid, :qty, :cost, :pd, :ts)
             ON CONFLICT (account_id, symbol) DO UPDATE SET
-                qty = EXCLUDED.qty, avg_cost = EXCLUDED.avg_cost, updated_at = EXCLUDED.updated_at
-        """), {"acct": acct, "sym": sym, "uid": uid, "qty": qty, "cost": avg_cost, "ts": now})
-    return {"ok": True, "symbol": sym, "qty": qty, "avg_cost": avg_cost}
+                qty = EXCLUDED.qty,
+                avg_cost = EXCLUDED.avg_cost,
+                purchase_date = COALESCE(EXCLUDED.purchase_date, portfolio_positions.purchase_date),
+                updated_at = EXCLUDED.updated_at
+        """), {
+            "acct": acct, "sym": sym, "uid": uid, "qty": qty, "cost": avg_cost,
+            "pd": purchase_date, "ts": now,
+        })
+    return {
+        "ok": True, "symbol": sym, "qty": qty, "avg_cost": avg_cost,
+        "purchase_date": purchase_date.isoformat() if purchase_date else None,
+    }
 
 
 @router.patch("/positions/{symbol}")
@@ -911,8 +953,17 @@ def update_position(
     if "avg_cost" in body:
         updates.append("avg_cost = :cost")
         params["cost"] = float(body["avg_cost"])
+    # Phase 7.33 — accept purchase_date PATCH so the pre-split adjust
+    # UX can backfill a date without touching qty / cost. Explicit null
+    # ("purchase_date": null) clears the date; omitting the key leaves
+    # it unchanged.
+    if "purchase_date" in body:
+        pd_raw = body["purchase_date"]
+        pd = _coerce_iso_date(pd_raw) if pd_raw else None
+        updates.append("purchase_date = :pd")
+        params["pd"] = pd
     if not updates:
-        raise HTTPException(status_code=422, detail="nothing to update (provide qty and/or avg_cost)")
+        raise HTTPException(status_code=422, detail="nothing to update (provide qty, avg_cost, and/or purchase_date)")
     updates.append("updated_at = :ts")
 
     engine = get_engine()

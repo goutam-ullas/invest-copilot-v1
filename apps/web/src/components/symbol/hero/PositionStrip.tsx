@@ -72,8 +72,31 @@ export function PositionStrip({ holding }: PositionStripProps) {
         <strong style={{ color: "var(--text)", fontWeight: 700 }}>
           {holding.qty} {holding.qty === 1 ? "share" : "shares"}
         </strong>
-        {holding.avg_cost != null && (
-          <span style={{ marginLeft: 4 }}>@ {fmtMoney(holding.avg_cost, 2)}</span>
+        {(holding.avg_cost_adj ?? holding.avg_cost) != null && (
+          <span
+            style={{ marginLeft: 4 }}
+            title={
+              holding.avg_cost_adj != null && holding.splits_applied
+                ? `Split-adjusted from $${holding.avg_cost?.toFixed(2)} after ${holding.splits_applied
+                    .map((s) => `${s.numerator}:${s.denominator} on ${s.ex_date}`)
+                    .join(", ")}`
+                : undefined
+            }
+          >
+            @ {fmtMoney(holding.avg_cost_adj ?? holding.avg_cost, 2)}
+            {holding.avg_cost_adj != null && holding.avg_cost != null && (
+              <span
+                style={{
+                  marginLeft: 4,
+                  fontSize: "0.78em",
+                  color: "var(--muted)",
+                  textDecoration: "line-through",
+                }}
+              >
+                ${holding.avg_cost.toFixed(2)}
+              </span>
+            )}
+          </span>
         )}
       </span>
 
@@ -101,6 +124,36 @@ export function PositionStrip({ holding }: PositionStripProps) {
 
       {holding.weight_pct != null && (
         <span>{holding.weight_pct.toFixed(1)}% of portfolio</span>
+      )}
+
+      {/* Phase 7.33 — "looks pre-split" hint. Only renders when the
+          backend heuristic matched but no date is confirmed (no
+          avg_cost_adj set). Clickable hint points the user at Edit so
+          they can set purchase_date and auto-adjust. */}
+      {holding.avg_cost_looks_presplit && holding.avg_cost_adj == null && (
+        <span
+          title={
+            holding.candidate_splits && holding.candidate_splits.length > 0
+              ? `Looks like pre-split cost. ${holding.candidate_splits
+                  .map((s) => `${s.numerator}:${s.denominator} on ${s.ex_date}`)
+                  .join(", ")}. Click Edit to set the purchase date and auto-adjust.`
+              : "Looks like pre-split cost — click Edit to set a purchase date."
+          }
+          style={{
+            fontSize: "0.62rem",
+            fontWeight: 700,
+            padding: "2px 8px",
+            borderRadius: 4,
+            background: "rgba(251, 191, 36, 0.14)",
+            color: "var(--tone-warn, #fbbf24)",
+            border: "1px solid rgba(251, 191, 36, 0.35)",
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+            cursor: "help",
+          }}
+        >
+          Possible split
+        </span>
       )}
     </div>
   );
