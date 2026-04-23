@@ -207,6 +207,14 @@ export function AppLayout() {
         return;
       }
       const { screen: s, symbol: sym } = parseHash();
+      // Phase 7.32 — unknown hash (e.g. `#cite-3-ADBE` from a citation
+      // footnote click, or any other in-page anchor): `parseHash`
+      // signals unroutable via `screen:null + symbol:null`. Do nothing —
+      // the user's current screen / symbol-detail state stays intact
+      // and the browser's native scroll-to-id behaviour handles the
+      // anchor. Prior behaviour fell through to portfolio and closed
+      // the symbol overlay on every citation click.
+      if (s === null && sym === null) return;
       if (sym) {
         // Deep-link or browser-forward into a symbol — no holdingData/context
         // available (those live in memory only); the detail screen will still

@@ -24,11 +24,26 @@ export const SYMBOL_HASH_PREFIX = "symbol/";
 
 /**
  * Parse an arbitrary hash string (with or without leading `#`) into a
- * `HashState`. Returns `screen: "portfolio"` for unknown/empty hashes so the
- * app has a safe fallback.
+ * `HashState`.
+ *
+ * Return contract (Phase 7.32 refined):
+ *  - Empty hash  → `{ screen: "portfolio", symbol: null }` — initial-load
+ *    fallback, keeps the app landing on the portfolio screen.
+ *  - Known hash (`symbol/…`, `analysis`, `research`, `strategy`, `portfolio`)
+ *    → the matching state.
+ *  - **Unknown non-empty hash** (e.g. `cite-3-ADBE` from CitedProse, or
+ *    any future in-page anchor) → `{ screen: null, symbol: null }`, a
+ *    signal to callers that the hash is unroutable. `AppLayout`'s
+ *    hashchange listener treats this as a no-op (preserves current view).
+ *    The older behaviour (falling through to `portfolio`) would close
+ *    the symbol overlay on every footnote click.
+ *
+ * `screenFromHash()` absorbs the `null` via its existing `?? "portfolio"`
+ * fallback, so the public API is unchanged for current callers.
  *
  * When called without an argument in the browser, reads from
- * `window.location.hash`. In SSR contexts with no window, returns the default.
+ * `window.location.hash`. In SSR contexts with no window, returns the
+ * portfolio default.
  */
 export function parseHash(raw?: string): HashState {
   let h: string;
@@ -40,17 +55,24 @@ export function parseHash(raw?: string): HashState {
     h = window.location.hash.replace("#", "");
   }
 
+  if (h === "") {
+    return { screen: "portfolio", symbol: null };
+  }
   if (h.startsWith(SYMBOL_HASH_PREFIX)) {
     const sym = h.slice(SYMBOL_HASH_PREFIX.length).trim().toUpperCase();
     return { screen: null, symbol: sym || null };
   }
-  if (h === "analysis" || h === "research") {
+  if (h === "portfolio" || h === "analysis" || h === "research") {
     return { screen: h as Screen, symbol: null };
   }
   if (h === "strategy") {
     return { screen: "analysis", symbol: null };
   }
-  return { screen: "portfolio", symbol: null };
+  // Unknown non-empty hash — caller decides whether to fall back or
+  // treat it as a no-op. AppLayout's onHash listener uses this as a
+  // signal to leave view state untouched (so in-page anchors like
+  // `#cite-3-ADBE` don't unmount the symbol overlay).
+  return { screen: null, symbol: null };
 }
 
 /** Convenience: just the screen, with "portfolio" fallback for symbol hashes. */

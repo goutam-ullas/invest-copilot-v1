@@ -159,7 +159,13 @@ export function CitedProse({
               <li
                 key={c.id}
                 id={anchorId(symbol, c.id)}
-                style={{ display: "flex", flexDirection: "column", gap: 3 }}
+                // Phase 7.32 — tabIndex lets the superscript click handler
+                // focus the bibliography entry for keyboard / screen-reader
+                // users. `preventScroll:true` is set at focus-time so the
+                // focus call doesn't fight smooth-scroll. Outline removed
+                // because the card's own border is the visual affordance.
+                tabIndex={-1}
+                style={{ display: "flex", flexDirection: "column", gap: 3, outline: "none" }}
               >
                 <span style={{ color: "var(--text)" }}>
                   {c.label || c.source_line || "Source"}
@@ -206,6 +212,39 @@ function CiteMarker({
     })
     .filter((s): s is string => !!s);
   const tooltip = tooltipLines.join("\n");
+  // Phase 7.32 — intercept the anchor navigation so the app-level hash
+  // router doesn't see a hashchange event and dump the user back to
+  // portfolio. We still keep `href` so middle-/cmd-click preserve the
+  // native "open in new tab" + copy-link behaviors. On primary click we
+  // manually scroll + pushState (pushState does NOT fire hashchange).
+  const onCiteClick = (e: React.MouseEvent<HTMLAnchorElement>, id: number) => {
+    // Let browsers handle modified clicks (new tab/window, etc).
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    if (typeof document === "undefined") return;
+    const hash = anchorId(symbol, id);
+    const el = document.getElementById(hash);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      // focus() with preventScroll avoids racing the smooth-scroll above.
+      try {
+        (el as HTMLElement).focus({ preventScroll: true });
+      } catch {
+        // Older browsers without FocusOptions — silent fallback.
+      }
+    }
+    if (typeof window !== "undefined" && window.history?.pushState) {
+      // pushState keeps the hash in the URL (shareable / Back works) but
+      // deliberately does NOT fire hashchange, so AppLayout.onHash never
+      // runs — symbol overlay stays open.
+      try {
+        window.history.pushState(null, "", `#${hash}`);
+      } catch {
+        // cross-origin / opaque — not fatal.
+      }
+    }
+  };
+
   return (
     <sup style={{ margin: "0 1px", fontSize: "0.7em", fontWeight: 600 }}>
       {ids.map((id, i) => (
@@ -214,6 +253,7 @@ function CiteMarker({
           <a
             href={`#${anchorId(symbol, id)}`}
             title={tooltip}
+            onClick={(e) => onCiteClick(e, id)}
             style={{
               color: "var(--accent, #4ea1d3)",
               textDecoration: "none",
