@@ -146,6 +146,54 @@ def _fetch_etf_country_weights_batch(conn, etf_symbols: list[str]) -> dict[str, 
         return {}
 
 
+# Phase 7.34/Bug 5 — Geographic exposure showed both "US" and
+# "United States" as separate buckets because vendors return
+# inconsistent country naming (FMP ETF holdings use "US", individual
+# position country fields use "United States"). Normalize at the
+# bucketing seam so the same place is one entry, not two.
+_COUNTRY_ALIASES: dict[str, str] = {
+    "US": "United States",
+    "USA": "United States",
+    "U.S.": "United States",
+    "U.S.A.": "United States",
+    "UNITED STATES": "United States",
+    "UNITED STATES OF AMERICA": "United States",
+    "AMERICA": "United States",
+    "UK": "United Kingdom",
+    "U.K.": "United Kingdom",
+    "GREAT BRITAIN": "United Kingdom",
+    "BRITAIN": "United Kingdom",
+    "UNITED KINGDOM": "United Kingdom",
+    "HK": "Hong Kong",
+    "HONG KONG": "Hong Kong",
+    "PRC": "China",
+    "MAINLAND CHINA": "China",
+    "CHINA": "China",
+    "ROC": "Taiwan",
+    "TAIWAN": "Taiwan",
+    "REPUBLIC OF KOREA": "South Korea",
+    "SOUTH KOREA": "South Korea",
+    "KOREA": "South Korea",
+    "RUSSIAN FEDERATION": "Russia",
+    "UAE": "United Arab Emirates",
+    "U.A.E.": "United Arab Emirates",
+}
+
+
+def _normalize_country(c: str | None) -> str:
+    """Canonicalise a country label so "US", "USA", "U.S.", and
+    "United States" all bucket together. Unknown / empty → "Unknown"."""
+    if not c:
+        return "Unknown"
+    s = str(c).strip()
+    if not s:
+        return "Unknown"
+    canonical = _COUNTRY_ALIASES.get(s.upper())
+    if canonical:
+        return canonical
+    return s
+
+
 def _safe_float(v, default: float = 0.0) -> float:
     if v is None:
         return default
@@ -618,15 +666,17 @@ def compute_portfolio_xray(
                 total_pct = sum(_safe_float(c.get("weight_pct")) for c in cw)
                 if total_pct > 0:
                     for c in cw:
-                        ctry = str(c.get("country") or "Unknown").strip()
+                        # Phase 7.34/Bug 5 — normalize aliases (US/USA/U.S./
+                        # United States) to one canonical bucket per country.
+                        ctry = _normalize_country(c.get("country"))
                         frac = _safe_float(c["weight_pct"]) / total_pct
                         country_map[ctry] = country_map.get(ctry, 0.0) + w * frac
                 else:
-                    country = str(p.get("country") or "Unknown").strip()
+                    country = _normalize_country(p.get("country"))
                     country_map[country] = country_map.get(country, 0.0) + w
             else:
                 # Stock or ETF without country data — use position-level country
-                country = str(p.get("country") or "Unknown").strip()
+                country = _normalize_country(p.get("country"))
                 country_map[country] = country_map.get(country, 0.0) + w
         geography_weights = sorted(
             [{"country": c, "weight_pct": round(w * 100, 1)} for c, w in country_map.items()],

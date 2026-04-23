@@ -45,6 +45,74 @@ export function BullBearEvidence(props: BullBearEvidenceProps) {
   const bull = props.bullCases || [];
   const bear = props.bearCases || [];
 
+  // Phase 7.34/Bug 3b — when BOTH columns are empty, the panel
+  // previously rendered "No bull cases articulated." × 2 with no
+  // explanation, which read as broken UI. Replace with a single
+  // explicit limited-coverage caveat for low-coverage names like
+  // LCID where the LA pipeline didn't produce evidence bundles.
+  const allEmpty = bull.length === 0 && bear.length === 0;
+  if (allEmpty) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div
+          style={{
+            padding: "14px 16px",
+            background: "var(--card2, #1a1c20)",
+            border: "1px dashed var(--border, rgba(255,255,255,0.12))",
+            borderRadius: 8,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div
+            style={{
+              fontSize: "0.6rem",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+              color: "var(--muted)",
+              fontWeight: 700,
+            }}
+          >
+            Bull / bear evidence
+          </div>
+          <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.5 }}>
+            Limited coverage — no bull or bear cases have been authored for this name yet.
+            The verdict above reflects the scenario triad and reconciled valuation; thesis
+            details are pending the next refresh.
+          </div>
+        </div>
+
+        {props.primaryRisk && (
+          <div
+            style={{
+              padding: "12px 14px",
+              background: "rgba(248, 113, 113, 0.08)",
+              border: "1px solid rgba(248, 113, 113, 0.25)",
+              borderRadius: 8,
+            }}
+          >
+            <div
+              style={{
+                fontSize: "0.58rem",
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+                color: "var(--tone-bad, #f87171)",
+                fontWeight: 700,
+                marginBottom: 4,
+              }}
+            >
+              Primary risk
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.5 }}>
+              {props.primaryRisk}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div

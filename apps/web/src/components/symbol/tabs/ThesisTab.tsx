@@ -36,7 +36,7 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   const adj = debate?.adjudication || {};
 
   // Identity derivations
-  const view: string = research?.analyst_view || research?.view || "NEUTRAL";
+  const serverView: string = research?.analyst_view || research?.view || "NEUTRAL";
   const price: number | null =
     research?.price_snapshot?.price ?? data?.price_snapshot?.price ?? null;
   const targetBase: number | null = research?.target_range?.target_base ?? null;
@@ -80,6 +80,55 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   // fall back to plain narrative.bull_cases / bear_cases
   const bullCases: BullBearCase[] = extractCases(ck?.bull_champion, narrative?.bull_cases);
   const bearCases: BullBearCase[] = extractCases(ck?.adversarial_challenge, narrative?.bear_cases);
+
+  // Phase 7.34/Bug 3a — recompute the view label client-side when the
+  // hero rebased it. The narrative composer baked the persisted
+  // (analysis-time) view into the thesis prose's leading clause; if
+  // the hero now shows a rebased view because price drifted, the
+  // prose contradicts it (LCID hero says POSITIVE +85%; prose says
+  // NEUTRAL — fairly valued). Mirror the SymbolHero rebase logic
+  // (Phase 7.30) so prose and hero agree.
+  const rebased: boolean = Boolean(research?._rebased);
+  const view: string = (() => {
+    if (!rebased || typeof dawoUpsidePct !== "number" || !Number.isFinite(dawoUpsidePct)) {
+      return serverView;
+    }
+    const frac = dawoUpsidePct / 100;
+    if (frac >= 0.10) return "POSITIVE";
+    if (frac <= -0.10) return "NEGATIVE";
+    return "NEUTRAL";
+  })();
+
+  // Strip the leading "VIEW — ..." sentiment clause from the persisted
+  // thesis when we just rebased the view. Replaces it with a fresh
+  // leader that uses the live view classification + a note that the
+  // assessment was rebased to live price. Pure regex on the prose;
+  // narrative.thesis remains unchanged downstream of this component.
+  const rebasedThesisProse: string = (() => {
+    const raw = narrative?.thesis || research?.thesis || "";
+    if (!rebased || typeof dawoUpsidePct !== "number" || !Number.isFinite(dawoUpsidePct)) {
+      return raw;
+    }
+    if (!raw) return raw;
+    // Match an opening "POSITIVE — ..." / "NEUTRAL — ..." / "NEGATIVE — ..."
+    // (en/em dash and ASCII hyphen all OK) up to the end of that sentence.
+    // Replace with a rebased leader that says the assessment is live-rebased.
+    const upsideTxt =
+      dawoUpsidePct >= 0 ? `+${dawoUpsidePct.toFixed(1)}% upside` : `${dawoUpsidePct.toFixed(1)}% downside`;
+    const verb =
+      view === "POSITIVE" ? "now screens as POSITIVE" :
+      view === "NEGATIVE" ? "now screens as NEGATIVE" :
+      "now screens as NEUTRAL";
+    const newLeader = `${view} — at the current price our scenario triad ${verb} (${upsideTxt} vs the probability-weighted expected price), rebased to live price.`;
+    // Replace any leading "WORD — ..." up to the first sentence boundary.
+    const replaced = raw.replace(
+      /^\s*(?:POSITIVE|NEUTRAL|NEGATIVE|BUY|HOLD|SELL)\s*[—–-]\s*[^.!?]*[.!?]/i,
+      newLeader,
+    );
+    return replaced === raw
+      ? `${newLeader} ${raw}`
+      : replaced;
+  })();
 
   // Phase 7.2 — caveats surface headwinds that couldn't be priced into
   // the DCF. Legacy (pre-7.2) rows have no caveats array.
@@ -134,7 +183,7 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
               the paragraph. Degrades to plain rendering when `citations`
               is empty (legacy rows). */}
           <CitedProse
-            prose={narrative?.thesis || research?.thesis || ""}
+            prose={rebasedThesisProse}
             citations={narrative?.citations || []}
             symbol={symbol}
           />

@@ -19,6 +19,7 @@ import AccountCards, { type AccountSummary } from "@/components/portfolio/Accoun
 import { useAuth } from "@/providers/AuthProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { ChannelBadge } from "@/components/opportunities/ChannelBadge";
+import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -555,7 +556,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const lookThrough = (concentration as any).look_through || {};
   const hhi = lookThrough.effective_hhi || concentration.hhi || 0;
   const hhiDataAvailable = !!(lookThrough.effective_hhi || concentration.hhi);
-  const hhiStatus = !hhiDataAvailable ? "caution" as const : hhi < 1000 ? "good" as const : hhi < 2000 ? "caution" as const : "concern" as const;
+  // Phase 7.34/Bug 1 — single source of truth for the HHI band. Three
+  // surfaces previously labeled the same value three different ways
+  // (here, AnalysisTerminal overview prose, AnalysisTerminal risk card).
+  // `concentrationLabel` from lib/format uses the canonical 1500/2500
+  // thresholds (DOJ/FTC merger guidelines mapped to portfolio space).
+  const hhiBand = concentrationLabel(hhi);
+  const hhiStatus: "good" | "caution" | "concern" = !hhiDataAvailable
+    ? "caution"
+    : hhiBand.tone === "good"
+    ? "good"
+    : hhiBand.tone === "amber"
+    ? "caution"
+    : "concern";
   const ltTop = lookThrough.effective_top_holdings;
   const maxSingle = ltTop?.length
     ? { symbol: ltTop[0].symbol, weight: ltTop[0].weight_pct }
@@ -564,7 +577,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     ? `${maxSingle.symbol} at ${maxSingle.weight > 1 ? maxSingle.weight.toFixed(1) : (maxSingle.weight * 100).toFixed(1)}%`
     : "";
 
-  const missCount = missingSectors.length;
+  // Phase 7.34/Bug 2 — single source of truth for sector counts. Helper
+  // also filters Unknown from the missing list defensively (backend
+  // already does, but the safety net protects against shape drift).
+  const sectorAgg = computeSectorCount({
+    sector_weights: xray?.sector_weights as any,
+    missing_sectors: xray?.missing_sectors as any,
+  });
+  const missCount = sectorAgg.missing.length;
   const missStatus = missCount <= 1 ? "good" as const : missCount <= 3 ? "caution" as const : "concern" as const;
 
   const portfolioPe = xray?.valuation?.pe;
@@ -947,7 +967,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             label="Effective Concentration"
             value={hhi ? `HHI: ${hhi.toLocaleString()}` : "—"}
             status={hhiStatus}
-            statusLabel={!hhiDataAvailable ? "Pending" : hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}
+            // Phase 7.34/Bug 1 — single source of truth for the band label.
+            // Was: hhi>2500 "very concentrated" / >1500 "concentrated" / >1000 "moderate" / else "well diversified".
+            statusLabel={!hhiDataAvailable
+              ? "Pending"
+              : hhiBand.label === "high"
+              ? "Concentrated"
+              : hhiBand.label === "moderate"
+              ? "Moderate"
+              : "Well diversified"}
             benchmark={`S&P 500: ~50`}
             explanation={maxSingleStr
               ? `Top underlying holding: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}${ltTop ? " Look-through: ETFs decomposed into underlying constituents." : ""}`
@@ -956,11 +984,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           />
           <MetricTile
             label="Sector coverage"
-            value={`${11 - missCount}/11 sectors`}
+            value={`${sectorAgg.present}/${sectorAgg.total} sectors`}
             status={missStatus}
             statusLabel={missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
             explanation={missCount > 0
-              ? `No exposure to: ${missingSectors.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}. Sector diversification reduces impact when one industry faces headwinds.`
+              ? `No exposure to: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}. Sector diversification reduces impact when one industry faces headwinds.`
               : "You have exposure across all major sectors — good diversification."}
           />
           <MetricTile
