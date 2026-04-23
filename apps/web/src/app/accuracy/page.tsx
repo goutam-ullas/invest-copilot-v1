@@ -608,6 +608,30 @@ export default function BenchmarksPage() {
             academic papers, regulatory standards, and mathematical identities, running continuously.
           </p>
 
+          {/* Phase 7.37 — surface the live track-record page right at the top
+              of the accuracy story. The deepest trust signal is a real hit
+              rate; everything else on this page supports it. */}
+          <div style={{ marginBottom: 32 }}>
+            <a
+              href="/track-record"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "10px 18px",
+                borderRadius: 8,
+                background: "rgba(78, 161, 211, 0.12)",
+                border: "1px solid rgba(78, 161, 211, 0.4)",
+                color: "var(--accent-text, #4ea1d3)",
+                fontSize: "0.88rem",
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              View Dawo&apos;s live track record →
+            </a>
+          </div>
+
           {/* Summary stats */}
           <div style={{ display: "flex", justifyContent: "center", gap: 32, flexWrap: "wrap" }}>
             {[
@@ -1042,6 +1066,7 @@ export default function BenchmarksPage() {
           <div className="landingFooterLinks">
             <a href="/">Home</a>
             <a href="/accuracy">Accuracy</a>
+            <a href="/track-record">Track record</a>
             <a href="/terms">Terms</a>
             <a href="/privacy">Privacy</a>
           </div>

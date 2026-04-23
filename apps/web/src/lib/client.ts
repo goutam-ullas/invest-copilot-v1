@@ -2283,6 +2283,20 @@ export async function getPublicTrackRecord(region = "us") {
   return fetchJsonNoAuth<any>(`/engines/accuracy/track-record?region=${region}`, undefined, { timeoutMs: 60_000 });
 }
 
+/**
+ * Phase 7.37 — public hit-rate aggregation for the /track-record page.
+ * Returns bucketed hit rate, median return, beat-S&P rate, best/worst
+ * calls, and the threshold methodology so the page can render the
+ * methodology box from the same source of truth.
+ */
+export async function getTrackRecordSummary(horizon: "3mo" | "6mo" | "12mo" = "12mo", region = "us") {
+  return fetchJsonNoAuth<any>(
+    `/track-record/summary?horizon=${horizon}&region=${region}`,
+    undefined,
+    { timeoutMs: 30_000 },
+  );
+}
+
 // Phase 7.13 — `opsEvalDataReadiness` + `opsEvalFillGaps` removed (only
 // the retired /evals page consumed them).
 
