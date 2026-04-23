@@ -27,6 +27,7 @@
 
 import React from "react";
 import { CitationPill } from "../shared/CitationPill";
+import { kindLabel } from "@/lib/format";
 
 export type Citation = {
   id: number;
@@ -177,8 +178,12 @@ export function CitedProse({
                 )}
                 {(c.source_url || c.kind) && (
                   <span>
+                    {/* Phase 7.34/Bug 3c — kindLabel maps internal enums
+                        ("filing_bull", "scenario_base", etc.) to public
+                        names ("SEC filing", "Internal scenario") so the
+                        UI never leaks raw enum text. */}
                     <CitationPill
-                      label={c.kind ? c.kind.replace(/_/g, " ") : "source"}
+                      label={kindLabel(c.kind)}
                       tooltip={c.source_line || c.label || undefined}
                       url={c.source_url || undefined}
                       compact

@@ -18,6 +18,7 @@ import {
 } from "recharts";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useFormat } from "@/lib/useFormat";
+import { fmtCurrencyCompact, concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 // Inline chart components moved to CopilotPanel
 
 type Props = {
@@ -309,7 +310,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     else { setSortCol(col); setSortDir("desc"); }
   };
 
-  const fmtMoney = (v: number) => v >= 1e6 ? `$${(v/1e6).toFixed(1)}M` : v >= 1e3 ? `$${(v/1e3).toFixed(1)}K` : `$${v.toFixed(0)}`;
+  // Phase 7.34/Bug 4 — use the shared compact-currency formatter so big
+  // portfolios render as "$279.0B" not "$279022.7M". Was a local fmtMoney
+  // that maxed out at the millions tier and forgot grouping in the
+  // < $1K branch.
+  const fmtMoney = (v: number) => fmtCurrencyCompact(v);
   const fmtPct = (v: number) => `${(v * 100).toFixed(1)}%`;
   const fmtPctDelta = (v: number) => { const p = (v * 100).toFixed(2); return v >= 0 ? `+${p}%` : `${p}%`; };
 
@@ -318,8 +323,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // SECTION RENDERERS (one per section of the scrollable report)
   // ═══════════════════════════════════════════════════════════════════
 
-  // Shared computed data for sections
-  const sectorCount = sectorWeights.length;
+  // Shared computed data for sections.
+  // Phase 7.34/Bug 2 — single source of truth for sector counts. Old
+  // logic counted `sector_weights.length` which inflated by 1 because
+  // the array contains "Unknown" — so a 7/11 portfolio displayed as
+  // 11/11. computeSectorCount uses the same `11 − missing.length`
+  // formula PortfolioScreen uses, so the three surfaces (this overview
+  // sentence, the donut centroid, the donut tooltip) all agree.
+  const sectorAgg = computeSectorCount({ sector_weights: sectorWeights, missing_sectors: missingSectors });
+  const sectorCount = sectorAgg.present;
   const totalReturn = perfData?.metrics?.total_return;
   const sharpe = perfData?.metrics?.sharpe_ratio;
   const maxDD = perfData?.metrics?.max_drawdown;
@@ -550,7 +562,18 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           ? ` Your portfolio is up ${(totalReturn * 100).toFixed(1)}%${spReturn != null ? ` ${totalReturn > spReturn ? "ahead of" : "trailing"} the S&P 500's ${(spReturn * 100).toFixed(1)}%` : ""}.`
           : totalReturn != null ? ` Returns are roughly flat at ${fmtPctDelta(totalReturn)}.` : ""}
         {beta != null && beta > 1.2 ? ` Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market on average, which amplifies both gains and losses.` : ""}
-        {hhi > 2000 ? ` Concentration is elevated — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${hasEtfs ? " (including through ETFs)" : ""}.` : hhi > 0 ? ` Concentration is low — your portfolio is well-diversified across underlying holdings.` : ""}
+        {/* Phase 7.34/Bug 1 — single source of truth for HHI bands */}
+        {(() => {
+          const band = concentrationLabel(hhi);
+          if (band.label === "—") return "";
+          if (band.label === "high") {
+            return ` Concentration is high — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${hasEtfs ? " (including through ETFs)" : ""}.`;
+          }
+          if (band.label === "moderate") {
+            return ` Concentration is moderate — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${hasEtfs ? " (including through ETFs)" : ""}.`;
+          }
+          return ` Concentration is low — your portfolio is well-diversified across underlying holdings.`;
+        })()}
       </p>
 
       {/* Donut + Benchmark side-by-side */}
@@ -1269,10 +1292,24 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Effective Concentration</div>
-          <div className={`riskMetricCardValue ${hhi > 2500 ? "anRed" : hhi > 2000 ? "rptAmber" : "anGreen"}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
-          <div className="riskMetricCardExplain">
-            {hhi > 2500 ? "Highly concentrated — a few holdings dominate your exposure. Consider diversifying." : hhi > 2000 ? "Moderately concentrated — your largest holdings carry meaningful weight." : `Well-diversified — no single stock dominates.${hasEtfs ? " ETFs are decomposed into constituents." : ""}`}
-          </div>
+          {(() => {
+            // Phase 7.34/Bug 1 — single source of truth for HHI bands.
+            // Was: hhi>2500 red, >2000 amber, else green ("moderate" word
+            // paired with green badge for hhi=1185 — incoherent).
+            const band = concentrationLabel(hhi);
+            const cls = band.tone === "red" ? "anRed" : band.tone === "amber" ? "rptAmber" : "anGreen";
+            const explainTxt = band.label === "high"
+              ? "Highly concentrated — a few holdings dominate your exposure. Consider diversifying."
+              : band.label === "moderate"
+              ? "Moderately concentrated — your largest holdings carry meaningful weight."
+              : `Well-diversified — no single stock dominates.${hasEtfs ? " ETFs are decomposed into constituents." : ""}`;
+            return (
+              <>
+                <div className={`riskMetricCardValue ${cls}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
+                <div className="riskMetricCardExplain">{explainTxt}</div>
+              </>
+            );
+          })()}
         </div>
       </div>
       {/* Diversification Ratio */}

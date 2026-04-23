@@ -385,10 +385,14 @@ def _build_source_pool(verdict: dict[str, Any], symbol: str) -> list[dict[str, A
             catalyst = bundle.get("catalyst")
             if not catalyst:
                 continue
+            # Phase 7.34/Bug 3c — strip internal jargon ("Lead Analyst") so
+            # the public-facing source_line reads like a real evidence
+            # citation. The kind enum is also remapped to a public label
+            # by the frontend kindLabel() helper.
             _append({
                 "kind": f"scenario_{name}",
                 "label": f"{name.capitalize()} catalyst",
-                "source_line": f"{name.capitalize()}-case catalyst authored by the Lead Analyst: {str(catalyst)[:120]}",
+                "source_line": f"{name.capitalize()}-case scenario catalyst (internal valuation analysis): {str(catalyst)[:120]}",
                 "source_url": None,
             })
 

@@ -35,10 +35,20 @@ export function fmtCurrency(
 
 /** Compact currency for large values.
  *  fmtCurrencyCompact(1_500_000, "USD", "en-US") → "$1.5M"
+ *  fmtCurrencyCompact(279_022_700_000) → "$279.0B"  (Phase 7.34 — was the
+ *      missing tier that made AnalysisTerminal render "$279022.7M").
+ *  fmtCurrencyCompact(875.5) → "$876"  (small values: rounded, grouped).
+ *  fmtCurrencyCompact(12_500_000_000_000) → "$12.50T"  (trillions for
+ *      the rare global-cap aggregate display).
+ *
+ * Grouping (commas) is applied to the < 1K branch so a raw dollar amount
+ * like 9,876 reads "$9,876" not "$9876". Compact tiers above 1K already
+ * have at most 1–2 digits before the suffix so grouping there is moot.
  */
 export function fmtCurrencyCompact(value: number, currency = "USD", locale = "en-US"): string {
-  const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
+  const v = Number.isFinite(value) ? value : 0;
+  const abs = Math.abs(v);
+  const sign = v < 0 ? "-" : "";
   const sym = new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 0 })
     .formatToParts(0)
     .find((p) => p.type === "currency")?.value ?? "$";
@@ -47,7 +57,9 @@ export function fmtCurrencyCompact(value: number, currency = "USD", locale = "en
   if (abs >= 1e9)  return `${sign}${sym}${(abs / 1e9).toFixed(1)}B`;
   if (abs >= 1e6)  return `${sign}${sym}${(abs / 1e6).toFixed(1)}M`;
   if (abs >= 1e3)  return `${sign}${sym}${(abs / 1e3).toFixed(1)}K`;
-  return `${sign}${sym}${abs.toFixed(0)}`;
+  // Apply locale grouping in the < 1K branch so $9,876 doesn't render as
+  // a bare "$9876". Round to 0 decimals to stay compact.
+  return `${sign}${sym}${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(abs)}`;
 }
 
 /** Format a percentage. Always uses ± sign for non-zero.
@@ -86,4 +98,91 @@ export function fmtDateTime(date: Date | string, locale = "en-US"): string {
     month: "short", day: "numeric", year: "numeric",
     hour: "numeric", minute: "2-digit",
   }).format(d);
+}
+
+
+// ── Phase 7.34 — single source of truth for concentration & sector labels ──
+
+export type ConcentrationTone = "good" | "amber" | "red";
+
+/**
+ * Canonical industry HHI bands (matches DOJ/FTC merger-guideline thresholds
+ * for portfolio-vs-benchmark concentration). Single source of truth so the
+ * Portfolio Health card, Analysis overview prose, and Risk card never
+ * disagree again.
+ *
+ *   < 1500  → low / "good"   (well-diversified)
+ *   1500..2499 → moderate / "amber" (caution)
+ *   ≥ 2500  → high / "red"   (concentrated)
+ */
+export function concentrationLabel(hhi: number | null | undefined): {
+  label: string;
+  tone: ConcentrationTone;
+} {
+  if (typeof hhi !== "number" || !Number.isFinite(hhi) || hhi <= 0) {
+    return { label: "—", tone: "good" };
+  }
+  if (hhi >= 2500) return { label: "high", tone: "red" };
+  if (hhi >= 1500) return { label: "moderate", tone: "amber" };
+  return { label: "low", tone: "good" };
+}
+
+/**
+ * Sector-coverage helper. Backend xray emits a `sector_weights` array that
+ * may include an "Unknown" bucket plus a `missing_sectors` array that
+ * already excludes Unknown from the GICS-11 reference set. Three different
+ * UI surfaces previously computed the count three different ways
+ * (PortfolioScreen used `11 - missing.length` correctly; AnalysisTerminal
+ * counted `sector_weights.length` and inflated by Unknown). This helper
+ * returns one canonical answer.
+ */
+export function sectorCount(xray: {
+  sector_weights?: Array<{ sector?: string | null; weight?: number | null }> | null;
+  missing_sectors?: string[] | null;
+} | null | undefined): {
+  present: number;
+  total: number;
+  missing: string[];
+} {
+  const TOTAL = 11; // GICS standard sector set
+  if (!xray) return { present: 0, total: TOTAL, missing: [] };
+  const missing = Array.isArray(xray.missing_sectors)
+    ? xray.missing_sectors.filter((s): s is string => typeof s === "string" && s.length > 0 && s !== "Unknown")
+    : [];
+  // Prefer 11 − missing.length when missing is present (server-side truth).
+  // Fall back to filtered array length when missing is absent (legacy rows).
+  if (missing.length > 0 || (Array.isArray(xray.sector_weights) && xray.sector_weights.length > 0)) {
+    if (Array.isArray(xray.missing_sectors)) {
+      return { present: TOTAL - missing.length, total: TOTAL, missing };
+    }
+    const present = (xray.sector_weights ?? []).filter(
+      (s) => s && typeof s.sector === "string" && s.sector !== "Unknown",
+    ).length;
+    return { present, total: TOTAL, missing };
+  }
+  return { present: 0, total: TOTAL, missing: [] };
+}
+
+/**
+ * Map an internal citation `kind` enum to a public-facing label. The
+ * narrative composer emits values like `filing_bull`, `scenario_base`,
+ * `earnings_call` — those are internal vocabulary that should never
+ * surface to end users as "filing bull" or "scenario base".
+ *
+ * Used by CitedProse + CoverageFooter to render citation pills.
+ * Falls through to "Source" for unknown / future kinds rather than
+ * leaking the raw enum.
+ */
+export function kindLabel(kind: string | null | undefined): string {
+  if (!kind || typeof kind !== "string") return "Source";
+  const k = kind.toLowerCase().trim();
+  if (k === "filing_bull" || k === "filing_bear" || k.startsWith("filing")) return "SEC filing";
+  if (k === "earnings_call" || k === "transcript") return "Earnings call";
+  if (k === "sell_side_consensus" || k === "consensus") return "Analyst consensus";
+  if (k === "segment_filing" || k === "segments") return "10-K segment data";
+  if (k.startsWith("scenario")) return "Internal scenario";
+  if (k === "tornado" || k === "stress") return "Stress test";
+  if (k === "peer_regression" || k === "peer") return "Peer regression";
+  if (k === "web" || k === "web_search") return "Web source";
+  return "Source";
 }
