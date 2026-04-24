@@ -251,7 +251,7 @@ export function ViewPanel(props: ViewPanelProps) {
           }}
         >
           {typeof timeToCatalystDays === "number"
-            ? `Next in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"}`
+            ? `Next catalyst in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"}`
             : "Next catalyst"}
         </div>
         <div
@@ -266,8 +266,13 @@ export function ViewPanel(props: ViewPanelProps) {
             overflow: "hidden",
           }}
         >
+          {/* Phase 7.39 — "Upcoming" was useless fallback copy.
+              Guide the user to the Catalysts tab when no title
+              was authored. */}
           {nextCatalystTitle ||
-            (typeof timeToCatalystDays === "number" ? "Upcoming" : "None scheduled")}
+            (typeof timeToCatalystDays === "number"
+              ? "Event details pending — see Catalysts tab"
+              : "No scheduled events identified")}
           {onCatalystClick && nextCatalystTitle && (
             <span style={{ color: "var(--accent-text, #1A8FD4)", marginLeft: 4 }}>
               →

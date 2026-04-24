@@ -23,11 +23,19 @@ export function NextCatalystChip({
   nextCatalystTitle,
   onCatalystClick,
 }: NextCatalystChipProps) {
+  // Phase 7.39 — tighten the vague "Next in 7 days / Upcoming"
+  // rendering. The eyebrow now reads as a full sentence prefix
+  // ("Next catalyst in 7 days") and the body is the event label
+  // itself ("Q3 2026 earnings release"). When no event is known
+  // the body is an honest "No scheduled events identified" rather
+  // than the old meaningless "Upcoming".
   const eyebrow = typeof timeToCatalystDays === "number"
-    ? `Next in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"}`
+    ? `Next catalyst in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"}`
     : "Next catalyst";
   const body = nextCatalystTitle ||
-    (typeof timeToCatalystDays === "number" ? "Upcoming" : "None scheduled");
+    (typeof timeToCatalystDays === "number"
+      ? "Event details pending — see Catalysts tab"
+      : "No scheduled events identified");
   const clickable = Boolean(onCatalystClick && nextCatalystTitle);
 
   return (

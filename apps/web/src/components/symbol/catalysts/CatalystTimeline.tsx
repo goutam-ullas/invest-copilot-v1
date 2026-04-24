@@ -37,11 +37,47 @@ export type CatalystTimelineProps = {
 const TYPE_COLOR: Record<string, string> = {
   earnings: "#1A8FD4",
   regulatory: "#fb923c",
+  regulatory_decision: "#fb923c",
   product: "#a78bfa",
   product_launch: "#a78bfa",
+  analyst_day: "#4ade80",
+  investor_day: "#4ade80",
+  guidance: "#fbbf24",
   event: "#4ade80",
   other: "#9ca3af",
 };
+
+// Phase 7.39 — human labels for the timeline legend + dot tooltip. A
+// dot at "6d" is meaningless without what it *is*; the legend shows
+// the color→type mapping and the tooltip names the individual event.
+const TYPE_LABEL: Record<string, string> = {
+  earnings: "Earnings",
+  regulatory: "Regulatory",
+  regulatory_decision: "Regulatory",
+  product: "Product",
+  product_launch: "Product",
+  analyst_day: "Analyst day",
+  investor_day: "Investor day",
+  guidance: "Guidance",
+  event: "Event",
+  other: "Other",
+};
+
+function typeLabel(t: string | null | undefined): string {
+  const k = String(t || "").toLowerCase();
+  return TYPE_LABEL[k] || "Event";
+}
+
+function formatDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  try {
+    const d = new Date(String(iso).slice(0, 10));
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return null;
+  }
+}
 
 const WIDTH = 780;
 const HEIGHT = 140;
@@ -72,9 +108,15 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
   // Quarter boundary ticks (every ~90 days)
   const qBoundaries = [90, 180].filter((d) => d <= daysSpan);
 
+  // Phase 7.39 — derive the legend from the actual event types in the
+  // visible set so we don't advertise colors the user isn't seeing.
+  const seenTypes = Array.from(
+    new Set(visible.map((c) => String(c.type || "other").toLowerCase())),
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader title="Catalyst timeline" hint={`Next ${daysSpan} days`} />
+      <SectionHeader title="Catalyst timeline" hint={`Next ${daysSpan} days · hover a dot for details`} />
       <div
         style={{
           padding: "14px 8px",
@@ -84,6 +126,28 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
           overflowX: "auto",
         }}
       >
+        {/* Phase 7.39 — legend so users know what each color means.
+            Only types actually present in the current 180-day window
+            are shown; no trivia swatches. */}
+        {seenTypes.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, padding: "0 8px 10px", fontSize: "0.7rem", color: "var(--muted)" }}>
+            {seenTypes.map((t) => (
+              <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    display: "inline-block",
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    background: TYPE_COLOR[t] || "#9ca3af",
+                  }}
+                />
+                {typeLabel(t)}
+              </span>
+            ))}
+          </div>
+        )}
         <svg width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
           {/* Rail */}
           <line
@@ -123,10 +187,19 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
             </g>
           ))}
 
-          {/* Catalyst dots */}
+          {/* Catalyst dots
+              Phase 7.39 — add a native SVG <title> tooltip that names
+              the event, its type, and the exact date so hovering any
+              dot reveals "Q3 2026 earnings · Earnings · Aug 5, 2026
+              (6 days away)" rather than leaving users staring at an
+              unlabelled circle. The visible text above the dot now
+              leads with the event type (e.g. "Earnings · 6d") so the
+              timeline is self-explanatory without hover. */}
           {visible.map((c, i) => {
             const x = dayToX(c.days_out as number);
-            const color = TYPE_COLOR[String(c.type || "other").toLowerCase()] || "#9ca3af";
+            const typeKey = String(c.type || "other").toLowerCase();
+            const color = TYPE_COLOR[typeKey] || "#9ca3af";
+            const tLabel = typeLabel(c.type);
             const r =
               c.thesis_relevance === "high"
                 ? 9
@@ -134,8 +207,15 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
                 ? 5
                 : 7;
             const isActive = expanded?.date === c.date && expanded?.title === c.title;
+            const title = c.title || tLabel;
+            const dateStr = formatDate(c.date);
+            const daysPhrase = typeof c.days_out === "number"
+              ? ` (${c.days_out} day${c.days_out === 1 ? "" : "s"} away)`
+              : "";
+            const tooltipText = `${title} · ${tLabel}${dateStr ? " · " + dateStr : ""}${daysPhrase}. Click for details.`;
             return (
               <g key={i} style={{ cursor: "pointer" }} onClick={() => setExpanded(isActive ? null : c)}>
+                <title>{tooltipText}</title>
                 <circle
                   cx={x}
                   cy={RAIL_Y}
@@ -145,6 +225,17 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
                   strokeWidth={2}
                   opacity={isActive ? 1 : 0.9}
                 />
+                <text
+                  x={x}
+                  y={RAIL_Y - r - 20}
+                  textAnchor="middle"
+                  fontSize={9}
+                  fill={color}
+                  fontWeight={700}
+                  style={{ textTransform: "uppercase", letterSpacing: "0.04em" }}
+                >
+                  {tLabel}
+                </text>
                 <text
                   x={x}
                   y={RAIL_Y - r - 8}
