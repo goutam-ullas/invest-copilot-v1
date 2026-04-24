@@ -1,30 +1,117 @@
 "use client";
 
 /**
- * /track-record — Phase 7.37 public hit-rate page.
+ * /track-record — Phase 7.37 + Phase 7.42.
  *
- * The single most important trust signal we publish. Honesty by
- * construction:
- *   - Hit definitions are stated upfront in the methodology box.
- *   - Best-calls AND worst-calls are both shown (no cherry-picking).
- *   - Predictions too recent to evaluate are surfaced as a separate
- *     count rather than silently dropped.
- *   - Server-enforced minimum window (≥12mo) prevents narrowing the
- *     time range to flatter the numbers.
+ * The single home for everything forward-return-dependent — hit rate,
+ * Information Coefficient, Profit Factor, Brier, Quintile Spread,
+ * Win/Loss, alpha-vs-S&P, conviction calibration. Before Phase 7.42
+ * this data was fragmented across three accuracy-page sections, each
+ * showing "Pending" / "Accumulating" / "Building" placeholders that
+ * made the platform look like it had no real data. Now: one page,
+ * one honest maturation story, everything in one place.
  *
- * Renders the aggregation from /track-record/summary into:
- *   1. Top-line hit-rate banner
- *   2. Three big tiles by view bucket (POSITIVE / NEUTRAL / NEGATIVE)
- *   3. Methodology box with explicit thresholds
- *   4. Best-calls + worst-calls transparency tables
- *   5. (Optional) conviction + sector breakdowns
+ * Renders three backend endpoints:
+ *   - /track-record/summary (Phase 7.37)  — directional hit rate by
+ *                                            view bucket + best/worst
+ *   - /engines/ops/eval/predictive-accuracy — IC, profit factor,
+ *                                            Brier, quintile spread,
+ *                                            win/loss, short book alpha
+ *   - /engines/accuracy/track-record       — alpha-vs-S&P + conviction
+ *                                            calibration table
+ *
+ * When a metric hasn't met its sample-size threshold yet, the card
+ * shows "N of M samples — maturing" with a progress bar, not a bare
+ * "Pending" placeholder. Users see exactly where we are in the wait.
  */
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { getTrackRecordSummary } from "@/lib/client";
+import {
+  getTrackRecordSummary,
+  opsEvalPredictiveAccuracy,
+  getPublicTrackRecord,
+} from "@/lib/client";
 import { HitRateTile, type Bucket } from "@/components/track-record/HitRateTile";
 import { CallsTable, type Call } from "@/components/track-record/CallsTable";
+
+// Phase 7.42 — predictive-accuracy metric definitions moved from /accuracy.
+// Backend /engines/ops/eval/predictive-accuracy populates these with live
+// values + publishable flags once sample-size thresholds are hit.
+const PRED_ACC_METRICS = [
+  {
+    key: "information_coefficient",
+    title: "Information Coefficient",
+    desc: "Spearman rank correlation between predicted upside and realized returns. Measures whether our ordering of stocks matches how they actually performed.",
+    industry: "Good: >0.05, Excellent: >0.10",
+    threshold: 30,
+    format: (v: number) => v.toFixed(3),
+    color: (v: number) => v >= 0.10 ? "#22c55e" : v >= 0.05 ? "#7dd87d" : v >= 0.02 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "hit_rate_90d",
+    title: "Hit Rate (90-day)",
+    desc: "Percentage of POSITIVE (undervalued) calls that outperformed the S&P over 90 days.",
+    industry: "Good: >55%, Excellent: >60%",
+    threshold: 20,
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= 0.60 ? "#22c55e" : v >= 0.55 ? "#7dd87d" : v >= 0.50 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "profit_factor",
+    title: "Profit Factor",
+    desc: "Total gains on winning calls divided by total losses on losing calls.",
+    industry: "Good: >1.5, Excellent: >2.0",
+    threshold: 15,
+    format: (v: number) => v.toFixed(2),
+    color: (v: number) => v >= 2.0 ? "#22c55e" : v >= 1.5 ? "#7dd87d" : v >= 1.0 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "brier_score",
+    title: "Brier Score",
+    desc: "Calibration quality of conviction scores interpreted as probabilities. Lower is better.",
+    industry: "Good: <0.20, Acceptable: <0.25",
+    threshold: 20,
+    format: (v: number) => v.toFixed(3),
+    color: (v: number) => v <= 0.15 ? "#22c55e" : v <= 0.20 ? "#7dd87d" : v <= 0.25 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "quintile_spread",
+    title: "Quintile Spread",
+    desc: "Return gap between the top-ranked quintile of calls and the bottom quintile.",
+    industry: "Good: >8%, Excellent: >12%",
+    threshold: 30,
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= 0.12 ? "#22c55e" : v >= 0.08 ? "#7dd87d" : v >= 0.04 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "win_loss_ratio",
+    title: "Win/Loss Ratio",
+    desc: "Average return on winning calls divided by average loss on losers (absolute value).",
+    industry: "Good: >1.2, Excellent: >1.5",
+    threshold: 20,
+    format: (v: number) => v.toFixed(2),
+    color: (v: number) => v >= 1.5 ? "#22c55e" : v >= 1.2 ? "#7dd87d" : v >= 1.0 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "max_drawdown",
+    title: "Max Drawdown",
+    desc: "Worst peak-to-trough decline on the cumulative recommendation portfolio.",
+    industry: "Acceptable: >-25%, Good: >-15%",
+    threshold: 0,
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= -0.15 ? "#22c55e" : v >= -0.25 ? "#7dd87d" : v >= -0.30 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "short_book_alpha",
+    title: "Overvalued Accuracy",
+    desc: "Percentage of NEGATIVE (overvalued) calls where the stock actually declined.",
+    industry: "Good: >55%, Excellent: >65%",
+    threshold: 20,
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= 0.65 ? "#22c55e" : v >= 0.55 ? "#7dd87d" : v >= 0.50 ? "#eab308" : "#ef4444",
+  },
+];
 
 type Summary = {
   horizon: string;
@@ -74,6 +161,13 @@ export default function TrackRecordPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Phase 7.42 — predictive-accuracy + conviction-calibration +
+  // alpha-vs-S&P data (previously lived on /accuracy). All three read
+  // from the same analyst_predictions ledger; we fetch them once per
+  // page load (not per-horizon — these endpoints don't accept horizon).
+  const [predAcc, setPredAcc] = useState<any>(null);
+  const [legacyTR, setLegacyTR] = useState<any>(null);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -92,6 +186,18 @@ export default function TrackRecordPage() {
       });
     return () => { cancelled = true; };
   }, [horizon]);
+
+  // Phase 7.42 — separate effect so horizon changes don't re-fire these.
+  useEffect(() => {
+    let cancelled = false;
+    opsEvalPredictiveAccuracy()
+      .then((d) => { if (!cancelled) setPredAcc(d); })
+      .catch(() => {});
+    getPublicTrackRecord()
+      .then((d) => { if (!cancelled) setLegacyTR(d); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const overall = data?.overall;
   const empty = !data || data.predictions_evaluated === 0;
@@ -228,6 +334,214 @@ export default function TrackRecordPage() {
             </section>
           )}
 
+          {/* Phase 7.42 — Predictive Accuracy grid (moved from /accuracy).
+              Each metric shows its value when the sample-size threshold is
+              hit, or "N of M samples — maturing" with a progress bar when
+              it isn't yet. No "Pending" placeholder copy. */}
+          <section style={{ marginBottom: 36 }}>
+            <h2 style={{ fontSize: "1.1rem", fontWeight: 700, margin: "0 0 6px", color: "var(--text)" }}>
+              Predictive accuracy
+            </h2>
+            <p style={{ fontSize: "0.82rem", color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.55 }}>
+              How well our forward-return predictions track real outcomes — Information Coefficient,
+              hit rates, profit factor, Brier calibration. Each metric publishes once sample size
+              reaches a statistical significance threshold.
+            </p>
+            <div style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: 12,
+            }}>
+              {PRED_ACC_METRICS.map((m) => {
+                const metric = predAcc?.metrics?.[m.key];
+                const value = metric?.value;
+                const publishable = metric?.publishable;
+                const sampleSize = metric?.sample_size ?? 0;
+                const threshold = m.threshold || 0;
+                const isReady = publishable && value != null;
+                return (
+                  <div key={m.key} style={{
+                    background: "var(--card, #15171a)",
+                    border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                    borderRadius: 8,
+                    padding: "14px 16px",
+                  }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                      <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.82rem" }}>{m.title}</span>
+                      <div style={{
+                        width: 7, height: 7, borderRadius: "50%",
+                        background: isReady ? "#22c55e" : "var(--muted)",
+                      }} />
+                    </div>
+                    {isReady ? (
+                      <>
+                        <div style={{
+                          fontSize: "1.4rem", fontWeight: 800, letterSpacing: "-0.02em",
+                          color: m.color(value), marginBottom: 4,
+                        }}>
+                          {m.format(value)}
+                        </div>
+                        {sampleSize > 0 && (
+                          <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 2 }}>
+                            Based on {sampleSize} predictions
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginBottom: 6 }}>
+                          {threshold > 0
+                            ? `${sampleSize} of ${threshold} samples`
+                            : `${sampleSize} samples`}
+                        </div>
+                        {threshold > 0 && (
+                          <div style={{
+                            height: 4, borderRadius: 2,
+                            background: "rgba(255,255,255,0.06)",
+                            overflow: "hidden", marginBottom: 6,
+                          }}>
+                            <div style={{
+                              width: `${Math.min(100, (sampleSize / threshold) * 100)}%`,
+                              height: "100%",
+                              background: "var(--accent, #4ea1d3)",
+                              borderRadius: 2,
+                            }} />
+                          </div>
+                        )}
+                        <div style={{ fontSize: "0.68rem", color: "var(--muted)", fontStyle: "italic" }}>
+                          Maturing — publishes at {threshold} samples
+                        </div>
+                      </>
+                    )}
+                    <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 6, lineHeight: 1.45 }}>
+                      {m.desc}
+                    </div>
+                    <div style={{ fontSize: "0.66rem", color: "var(--muted)", marginTop: 4 }}>
+                      {m.industry}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Phase 7.42 — Alpha vs S&P + conviction calibration
+              (moved from /accuracy's legacy Track Record section).
+              Both come from /engines/accuracy/track-record — the
+              "legacyTR" endpoint — which reads the same analyst_predictions
+              ledger but aggregates differently from /track-record/summary. */}
+          {legacyTR?.track_record && (
+            <section style={{ marginBottom: 36 }}>
+              <h2 style={{ fontSize: "1.1rem", fontWeight: 700, margin: "0 0 14px", color: "var(--text)" }}>
+                Alpha vs S&amp;P 500
+              </h2>
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                gap: 12,
+              }}>
+                <div style={{
+                  background: "var(--card, #15171a)",
+                  border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                  borderRadius: 8,
+                  padding: "16px 18px",
+                }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4, fontWeight: 600 }}>Hit Rate (90-day)</div>
+                  <div style={{
+                    fontSize: "1.8rem", fontWeight: 800, letterSpacing: "-0.02em",
+                    color: (legacyTR.track_record.hit_rate_90d ?? 0) >= 0.55 ? "#22c55e"
+                      : (legacyTR.track_record.hit_rate_90d ?? 0) >= 0.50 ? "#eab308" : "var(--muted)",
+                  }}>
+                    {legacyTR.track_record.hit_rate_90d != null
+                      ? `${(legacyTR.track_record.hit_rate_90d * 100).toFixed(1)}%`
+                      : "—"}
+                  </div>
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
+                    POSITIVE views that outperformed the S&amp;P
+                  </div>
+                </div>
+                <div style={{
+                  background: "var(--card, #15171a)",
+                  border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                  borderRadius: 8,
+                  padding: "16px 18px",
+                }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4, fontWeight: 600 }}>Average Alpha</div>
+                  <div style={{
+                    fontSize: "1.8rem", fontWeight: 800, letterSpacing: "-0.02em",
+                    color: (legacyTR.track_record.avg_alpha ?? 0) > 0 ? "#22c55e" : "var(--muted)",
+                  }}>
+                    {legacyTR.track_record.avg_alpha != null
+                      ? `${legacyTR.track_record.avg_alpha > 0 ? "+" : ""}${(legacyTR.track_record.avg_alpha * 100).toFixed(1)}%`
+                      : "—"}
+                  </div>
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
+                    Excess return vs S&amp;P over 90 days
+                  </div>
+                </div>
+                <div style={{
+                  background: "var(--card, #15171a)",
+                  border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                  borderRadius: 8,
+                  padding: "16px 18px",
+                }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4, fontWeight: 600 }}>Evaluated</div>
+                  <div style={{ fontSize: "1.8rem", fontWeight: 800, letterSpacing: "-0.02em", color: "var(--text)" }}>
+                    {legacyTR.track_record.evaluated ?? "—"}
+                  </div>
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
+                    Matured predictions assessed
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Conviction calibration — when Dawo is more confident, hit rate should rise. */}
+          {legacyTR?.calibration && Object.keys(legacyTR.calibration).length >= 2 && (
+            <section style={{ marginBottom: 36 }}>
+              <h2 style={{ fontSize: "1.1rem", fontWeight: 700, margin: "0 0 6px", color: "var(--text)" }}>
+                Conviction calibration
+              </h2>
+              <p style={{ fontSize: "0.82rem", color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.55 }}>
+                When Dawo is more confident, the hit rate should be higher. Each bucket shows the
+                conviction-score range and how often those calls outperformed.
+              </p>
+              <div style={{
+                background: "var(--card, #15171a)",
+                border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                borderRadius: 8,
+                padding: "16px 18px",
+              }}>
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                  {Object.entries(legacyTR.calibration)
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([bucket, row]: [string, any]) => {
+                      const hr = row?.hit_rate ?? 0;
+                      const calls = row?.calls ?? 0;
+                      const barColor = hr >= 0.60 ? "#22c55e" : hr >= 0.50 ? "#eab308" : "#ef4444";
+                      return (
+                        <div key={bucket} style={{ flex: "1 1 110px", minWidth: 100, textAlign: "center" }}>
+                          <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{bucket}</div>
+                          <div style={{
+                            height: 5, borderRadius: 3,
+                            background: "rgba(255,255,255,0.06)",
+                            overflow: "hidden", marginBottom: 4,
+                          }}>
+                            <div style={{ width: `${Math.min(100, hr * 100)}%`, height: "100%", background: barColor }} />
+                          </div>
+                          <div style={{ fontSize: "0.82rem", fontWeight: 700, color: barColor }}>
+                            {(hr * 100).toFixed(0)}%
+                          </div>
+                          <div style={{ fontSize: "0.62rem", color: "var(--muted)" }}>{calls} calls</div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* Methodology */}
           <section style={{ marginBottom: 36 }}>
             <details style={{
@@ -266,6 +580,21 @@ export default function TrackRecordPage() {
                   Window enforcement: the public view always reports ≥ {Math.round(data.thresholds.min_since_days / 30)} months of history. No
                   cherry-picked short windows.
                 </p>
+                {/* Phase 7.42 — include predictive-accuracy metric
+                    definitions + sample-size thresholds so the whole
+                    forward-return story is documented on one page. */}
+                <p style={{ marginTop: 12 }}>
+                  <strong>Predictive-accuracy sample thresholds:</strong>
+                </p>
+                <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
+                  {PRED_ACC_METRICS.map((m) => (
+                    <li key={m.key}>
+                      <strong>{m.title}</strong>
+                      {m.threshold > 0 ? ` — publishes at ${m.threshold} evaluated predictions. ` : " — always publishable. "}
+                      {m.industry}.
+                    </li>
+                  ))}
+                </ul>
               </div>
             </details>
           </section>
@@ -354,9 +683,8 @@ export default function TrackRecordPage() {
           <footer style={{ marginTop: 48, fontSize: "0.78rem", color: "var(--muted)", textAlign: "center" }}>
             See also{" "}
             <Link href="/accuracy" style={{ color: "var(--accent-text, #4ea1d3)" }}>
-              the calibration framework
-            </Link>{" "}
-            for the full validation pipeline behind every research view.
+              methodology and computational validation →
+            </Link>
           </footer>
         </>
       )}
