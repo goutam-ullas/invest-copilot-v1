@@ -366,6 +366,13 @@ async function _fetchJsonInner<T>(
       return null as T;
     }
     const text = await res.text().catch(() => "");
+
+    // Wallet 402: throw a typed error so UI can render TopUpModal.
+    if (res.status === 402) {
+      const detail = _extractDetailObject(text);
+      throw new InsufficientBalanceError(detail);
+    }
+
     const msg = userFacingHttpError(res.status, res.statusText, text);
     // Plan-limit 403s are expected for Starter/demo users — swallow silently.
     // The UpgradeGate component already handles the UI for gated features.
@@ -376,6 +383,40 @@ async function _fetchJsonInner<T>(
   }
 
   return (await res.json()) as T;
+}
+
+/**
+ * Thrown when the backend returns 402 (insufficient wallet balance).
+ * Carries the structured detail so TopUpModal can render required/balance/shortfall.
+ */
+export class InsufficientBalanceError extends Error {
+  code = "insufficient_balance";
+  detail: {
+    required_cents?: number;
+    balance_cents?: number;
+    free_runs_remaining?: number;
+    topup_url?: string;
+    message?: string;
+  };
+  constructor(detail: any) {
+    super(detail?.message || "Insufficient wallet balance");
+    this.name = "InsufficientBalanceError";
+    this.detail = detail || {};
+  }
+}
+
+function _extractDetailObject(bodyText: string): any {
+  try {
+    const parsed = JSON.parse(bodyText);
+    const d = parsed?.detail;
+    if (d && typeof d === "object") return d;
+    if (typeof d === "string") {
+      try { return JSON.parse(d); } catch { return { message: d }; }
+    }
+    return parsed;
+  } catch {
+    return { message: bodyText };
+  }
 }
 
 async function fetchJsonNoAuth<T>(
@@ -2471,4 +2512,59 @@ export async function upsertChatMessages(sessionId: string, messages: any[]) {
 
 export async function fetchPriceSnapshot(symbol: string) {
   return fetchJson<{ ok: boolean; symbol: string; price_snapshot: any }>(`/engines/price-snapshot/${symbol}`);
+}
+
+/* Wallet (Phase 7.45 — pay-per-use) */
+export type WalletSnapshot = {
+  balance_cents: number;
+  balance_usd: number;
+  monthly_free_runs: number;
+  last_refill_ts: string | null;
+  lifetime_topped_up_cents: number;
+  lifetime_spent_cents: number;
+  analysis_cost_cents: number;
+  enforcement_enabled: boolean;
+};
+
+export type WalletLedgerEntry = {
+  id: number;
+  ts: string;
+  delta_cents: number;
+  free_runs_delta: number;
+  balance_cents_after: number;
+  free_runs_after: number;
+  reason: string;
+  ref_type: string | null;
+  ref_id: string | null;
+  metadata: Record<string, any> | null;
+};
+
+export type WalletConfig = {
+  analysis_cost_cents: number;
+  min_topup_cents: number;
+  max_topup_cents: number;
+  enforcement_enabled: boolean;
+};
+
+export async function getWalletBalance() {
+  return fetchJson<WalletSnapshot>("/wallet/balance");
+}
+
+export async function getWalletHistory(limit = 50) {
+  return fetchJson<{ count: number; entries: WalletLedgerEntry[] }>(`/wallet/history?limit=${limit}`);
+}
+
+export async function getWalletConfig() {
+  return fetchJson<WalletConfig>("/wallet/config");
+}
+
+export async function createWalletTopup(amountCents: number, successUrl: string, cancelUrl: string) {
+  return fetchJson<{ url: string }>("/wallet/topup", {
+    method: "POST",
+    body: JSON.stringify({
+      amount_cents: Math.round(amountCents),
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+    }),
+  });
 }

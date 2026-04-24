@@ -3421,8 +3421,39 @@ def analyst_deep_dive_run(
     region: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
+    """
+    On-demand Lead Analyst run — metered at $5 per symbol (Phase 7.45).
+
+    Debit precedence per-symbol: consume a Pro monthly free run if available,
+    else $5 from the user's wallet. Returns HTTP 402 when the user has
+    insufficient credit. Per-symbol debits are independent so the user can
+    still pay for the first N symbols if the (N+1)th would exceed balance.
+    """
     symbols = [str(s or "").upper().strip() for s in (req.symbols or []) if str(s or "").strip()]
     symbols = list(dict.fromkeys(symbols))
+
+    # Guard against ops-style "analyze the whole universe" coming through the
+    # user-facing route. Batch paths live under /ops/analyst/*.
+    if not symbols:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one symbol is required. Multi-symbol batch runs go through /ops/analyst/deep-dive/run.",
+        )
+
+    # Debit wallet up-front. Each successful debit writes a ledger row keyed
+    # by `analysis:{run_ref}:{symbol}` so the worker can refund on failure.
+    from ..engines.wallet import debit_analysis_or_402  # local import avoids circulars at module load
+    run_ref = req.run_ref or f"rr_{int(datetime.now(timezone.utc).timestamp())}"
+    charged: list[dict] = []
+    for sym in symbols:
+        ref_id = f"analysis:{run_ref}:{sym}"
+        debit = debit_analysis_or_402(
+            user_id=user_id,
+            ref_id=ref_id,
+            metadata={"symbol": sym, "region": region, "run_ref": run_ref},
+        )
+        charged.append({"symbol": sym, "ref_id": ref_id, **{k: v for k, v in debit.items() if k != "balance_cents"}})
+
     state = queue.submit(
         job_name="analyst.deep_dive",
         payload={
@@ -3430,10 +3461,12 @@ def analyst_deep_dive_run(
             "user_id": user_id,
             "symbols": symbols if symbols else None,
             "top_n": req.top_n,
-            "run_ref": req.run_ref,
+            "run_ref": run_ref,
             "changed_only": req.changed_only,
             "max_symbols": req.max_symbols,
             "runtime_budget_seconds": req.runtime_budget_seconds,
+            # ref_ids for per-symbol refund on failure.
+            "wallet_debit_refs": [c["ref_id"] for c in charged],
         },
         max_attempts=2,
         fn=lambda: run_analyst_deep_dive(
@@ -3441,7 +3474,7 @@ def analyst_deep_dive_run(
             region=region,
             symbols=symbols if symbols else None,
             top_n=req.top_n,
-            run_ref=req.run_ref,
+            run_ref=run_ref,
             changed_only=req.changed_only,
             max_symbols=req.max_symbols,
             runtime_budget_seconds=req.runtime_budget_seconds,
@@ -3453,12 +3486,13 @@ def analyst_deep_dive_run(
         "region": region or "us",
         "symbols": symbols if symbols else None,
         "top_n": req.top_n,
-        "run_ref": req.run_ref,
+        "run_ref": run_ref,
         "changed_only": req.changed_only,
         "max_symbols": req.max_symbols,
         "runtime_budget_seconds": req.runtime_budget_seconds,
         "run_id": state.run_id,
         "run_status": state.status,
+        "wallet_charges": charged,
     }
 
 
