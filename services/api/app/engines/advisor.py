@@ -2420,12 +2420,16 @@ def _sc_load_research_row(symbol: str) -> dict[str, Any] | None:
     try:
         eng = get_engine()
         with eng.connect() as conn:
+            # Real analyst_research schema uses `view` (not analyst_view)
+            # and `thesis` (not explanation_short). The helper normalizes
+            # to analyst_view/explanation_short downstream so callers
+            # don't have to care.
             row = conn.execute(
                 text(
                     """
-                    SELECT symbol, analyst_view, conviction, upside_pct,
+                    SELECT symbol, view, conviction, upside_pct,
                            target_range, price_snapshot, checklist_json,
-                           explanation_short, run_ts
+                           thesis, run_ts
                     FROM analyst_research
                     WHERE UPPER(symbol) = UPPER(:sym)
                     ORDER BY run_ts DESC
@@ -2441,6 +2445,12 @@ def _sc_load_research_row(symbol: str) -> dict[str, Any] | None:
     if not row:
         return None
     d = dict(row)
+    # Normalize `view` → `analyst_view` and `thesis` → `explanation_short`
+    # so the builder reads a consistent shape regardless of column naming.
+    if "view" in d and "analyst_view" not in d:
+        d["analyst_view"] = d.get("view")
+    if "thesis" in d and "explanation_short" not in d:
+        d["explanation_short"] = d.get("thesis")
     # checklist_json may arrive as text on some dialects.
     ck = d.get("checklist_json")
     if isinstance(ck, str):

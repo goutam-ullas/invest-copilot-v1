@@ -19,17 +19,20 @@ from app.engines.advisor import build_symbol_context_block
 
 
 def _insert_research_row(db_engine, symbol: str, checklist: dict, **row_overrides) -> None:
-    """Insert a canned analyst_research row so the builder can read it."""
+    """Insert a canned analyst_research row so the builder can read it.
+
+    Real schema uses `view` + `thesis` (not analyst_view + explanation_short).
+    """
     row = {
         "symbol": symbol,
         "region": "us",
-        "analyst_view": "POSITIVE",
+        "view": "POSITIVE",
         "conviction": 78,
         "upside_pct": 0.12,
         "target_range": json.dumps({"expected": 182.0, "target_base": 178.0}),
         "price_snapshot": json.dumps({"price": 163.0}),
         "checklist_json": json.dumps(checklist),
-        "explanation_short": "Sample thesis summary used when narrative.thesis absent.",
+        "thesis": "Sample thesis summary used when narrative.thesis absent.",
     }
     row.update(row_overrides)
     with db_engine.begin() as conn:
