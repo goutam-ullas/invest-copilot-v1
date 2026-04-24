@@ -274,25 +274,33 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
 
         eng = get_engine()
         with eng.connect() as conn:
-            # Get latest run_ts to anchor the lookback window
+            # Phase 7.44 — union the user's own research WITH the
+            # 'default' covered-universe pool.
+            #
+            # Previous behavior: the query scoped to `user_id = :uid`
+            # and only fell back to 'default' if the user had ZERO
+            # rows. That created a silent bug: as soon as a user
+            # triggered even a handful of their own analyses, the
+            # pool collapsed to just those rows (observed: a user
+            # with 4 personal rows saw "Analyzed 4 of ~2,500 stocks
+            # — no strong opportunities"), excluding the ~150 covered-
+            # universe rows the nightly cron writes under
+            # user_id='default'.
+            #
+            # New behavior: the latest-run probe checks BOTH uids; if
+            # either has rows we proceed. The main SELECT below uses
+            # `user_id IN (:uid, 'default')` so users always get the
+            # full covered universe plus any additional stocks they
+            # personally analyzed. DISTINCT ON (symbol) + ORDER BY
+            # run_ts DESC correctly picks the freshest of the two
+            # when both exist.
             latest = conn.execute(text(
                 "SELECT MAX(run_ts) FROM analyst_research "
-                "WHERE user_id = :uid AND region = :region"
+                "WHERE user_id IN (:uid, 'default') AND region = :region"
             ), {"uid": user_id, "region": region}).fetchone()
 
             if not latest or not latest[0]:
-                # Fallback: try "default" user
-                if user_id != "default":
-                    latest = conn.execute(text(
-                        "SELECT MAX(run_ts) FROM analyst_research "
-                        "WHERE user_id = 'default' AND region = :region"
-                    ), {"region": region}).fetchone()
-                    if latest and latest[0]:
-                        user_id = "default"
-                    else:
-                        return []
-                else:
-                    return []
+                return []
 
             cutoff = datetime.now(timezone.utc) - timedelta(
                 days=LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS)
@@ -366,7 +374,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY run_ts DESC) AS _rn
                         FROM analyst_research
                         WHERE run_ts >= :cutoff
-                          AND user_id = :uid AND region = :region
+                          AND user_id IN (:uid, 'default') AND region = :region
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE_SQLITE}
@@ -388,7 +396,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                         SELECT DISTINCT ON (symbol) *
                         FROM analyst_research
                         WHERE run_ts >= :cutoff
-                          AND user_id = :uid AND region = :region
+                          AND user_id IN (:uid, 'default') AND region = :region
                           AND model_version = 'lead_analyst:v1'
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE}
