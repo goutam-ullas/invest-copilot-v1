@@ -51,8 +51,14 @@ LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS = int(os.getenv(
 # ranking at 0.15 weight; removed in Phase 7.23g. Goal-alignment is a
 # separate LLM-scored layer (see goal_alignment.py) used for channel
 # assignment, NOT for ranking.
-W_CONVICTION = 0.40
-W_EXPECTED_RETURN = 0.30
+# Phase 7.46 (2026-04-24) — conviction-first rebalance. Previous weights
+# (0.40 / 0.30 / 0.15 / 0.10 / 0.05) let a 60%-upside / conviction-42 name
+# (LCID) outrank a 20%-upside / conviction-70 name in highest_upside because
+# the expected-return term saturated at +50% upside. Shifting 0.10 of weight
+# from expected_return → conviction makes the final ranking confidence-
+# adjusted while still upside-sensitive. All five weights still sum to 1.0.
+W_CONVICTION = 0.50
+W_EXPECTED_RETURN = 0.20
 W_FIT = 0.15
 W_RECENCY = 0.10
 W_DEPTH = 0.05
@@ -727,12 +733,19 @@ def _assign_channel(
     c: dict[str, Any],
     portfolio: dict[str, Any],
     goal_alignment: dict[str, Any] | None = None,
-) -> tuple[str, str]:
-    """Assign an LA-POSITIVE candidate to one of four channels.
+) -> tuple[str, str] | None:
+    """Assign an LA-POSITIVE candidate to one of four channels, or None to drop.
 
     Priority: goal_alignment > portfolio_fit > contrarian > highest_upside.
-    No silent fallback — if none of the four conditions match crisply,
-    returns ("highest_upside", reason) with a neutral label.
+
+    Phase 7.46 (2026-04-24) — returns `None` when a candidate falls through
+    all three narrow channels AND fails the highest_upside floors (conviction
+    < 55 OR |upside| < 10%). Caller must filter None results out of the final
+    opportunity list. Before this fix, highest_upside was a silent default
+    bucket that surfaced low-conviction picks like LCID (conv=42, upside=60%)
+    at the top of the list, contradicting the "POSITIVE with confidence"
+    promise. The existing `_HIGHEST_UPSIDE_CONV_FLOOR`/`_RETURN_FLOOR`
+    constants (defined in Phase 7.23g) are now wired in.
     """
     conviction = float(c.get("conviction") or 0)
     upside_pct = float(c.get("upside_pct") or 0)
@@ -778,13 +791,20 @@ def _assign_channel(
             parts.append("negative momentum")
         return ("contrarian", f"POSITIVE despite {', '.join(parts)}")
 
-    # 4. HIGHEST_UPSIDE — the default for POSITIVE LA rows that don't
-    #    match the three sharper buckets. Reason-line emphasizes the
-    #    expected return magnitude, which is what "highest upside" means
-    #    to the user. Conviction is cited secondarily.
-    upside_str = f"{upside_pct*100:+.0f}%" if upside_pct else "positive"
-    return ("highest_upside",
-            f"Expected {upside_str} upside, conviction {conviction:.0f}")
+    # 4. HIGHEST_UPSIDE — POSITIVE LA rows that don't match the three
+    #    sharper buckets, gated by BOTH the conviction and return floors.
+    #    Phase 7.46: the unused _HIGHEST_UPSIDE_CONV_FLOOR and _RETURN_FLOOR
+    #    constants are now enforced. Candidates that fail either floor are
+    #    dropped from the opportunity set (return None) rather than silently
+    #    surfaced as "best upside" with insufficient confidence behind them.
+    upside_pct_abs = abs(upside_pct)
+    if conviction >= _HIGHEST_UPSIDE_CONV_FLOOR and upside_pct_abs >= _HIGHEST_UPSIDE_RETURN_FLOOR:
+        upside_str = f"{upside_pct*100:+.0f}%" if upside_pct else "positive"
+        return ("highest_upside",
+                f"Expected {upside_str} upside, conviction {conviction:.0f}")
+
+    # Below the floors on all four channels — don't surface.
+    return None
 
 
 # ── Portfolio tags ───────────────────────────────────────────────────────────
@@ -924,6 +944,12 @@ def get_unified_opportunities(
             log.warning("opportunities: goal_alignment batch failed: %s", _ga_e)
 
     # 8. Channel assignment with goal_alignment input.
+    #    Phase 7.46 — _assign_channel can now return None when a candidate
+    #    fails both the conviction and return floors for highest_upside.
+    #    Mark dropped candidates with _dropped=True so the sort step filters
+    #    them out. We don't delete in-place because we also want the count
+    #    of dropped vs surfaced for telemetry.
+    dropped_below_floor = 0
     for sym, c in candidates.items():
         ga = goal_scores.get(sym)
         if ga and ga.get("_ok"):
@@ -932,13 +958,19 @@ def get_unified_opportunities(
                 "aligned": ga.get("aligned"),
                 "rationale": ga.get("rationale"),
             }
-        channel, reason = _assign_channel(c, portfolio, goal_alignment=ga)
+        result = _assign_channel(c, portfolio, goal_alignment=ga)
+        if result is None:
+            c["_dropped"] = True
+            dropped_below_floor += 1
+            continue
+        channel, reason = result
         c["channel"] = channel
         c["channel_reason"] = reason
 
-    # 9. Sort by opportunity_score DESC, exclude held, take top N
+    # 9. Sort by opportunity_score DESC, exclude held + dropped, take top N
     ranked = sorted(
-        [c for c in candidates.values() if not c.get("held")],
+        [c for c in candidates.values()
+         if not c.get("held") and not c.get("_dropped")],
         key=lambda x: x.get("opportunity_score", 0),
         reverse=True,
     )[:limit]
@@ -961,6 +993,7 @@ def get_unified_opportunities(
         "channels": channels,
         "meta": {
             "deep_analyzed_count": len(candidates),
+            "dropped_below_floor": dropped_below_floor,  # Phase 7.46
             "user_methodology": methodology,
             "has_portfolio": portfolio.get("has_portfolio", False),
         },

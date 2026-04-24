@@ -292,9 +292,11 @@ def test_channel_assignment():
 
 
 def test_momentum_channel_retired():
-    """Phase 7.23g — momentum bucket removed. Rows that used to qualify
-    for momentum (strong technical signal, low conviction) now fall
-    through to highest_upside."""
+    """Phase 7.23g — momentum bucket removed. Phase 7.46 — a row with low
+    conviction (50) and weak upside (8%) that previously would have
+    surfaced in either 'momentum' (retired) or 'highest_upside' (silent
+    fallback) now fails both highest_upside floors and is dropped entirely
+    (_assign_channel returns None). The momentum bucket is still gone."""
     from app.engines.opportunities import _assign_channel
     portfolio = {"missing_sectors": [], "held_sectors": {}}
     c = {
@@ -304,9 +306,105 @@ def test_momentum_channel_retired():
         "_short_interest_pct": 0,
         "signals": {"price_momentum_signal": {"label": "strong"}},
     }
-    ch, _ = _assign_channel(c, portfolio, goal_alignment=None)
+    result = _assign_channel(c, portfolio, goal_alignment=None)
+    assert result is None  # dropped: fails both conviction and return floors
+
+
+# ── Phase 7.46: highest_upside floors ──────────────────────────────────────
+
+def test_highest_upside_conviction_floor_drops_lcid_pattern():
+    """Phase 7.46 — the motivating fix. LCID-pattern candidate (conviction=42,
+    upside=60%) must NOT surface in highest_upside. The unused constant
+    `_HIGHEST_UPSIDE_CONV_FLOOR = 55.0` is now enforced."""
+    from app.engines.opportunities import _assign_channel
+    portfolio = {"missing_sectors": [], "held_sectors": {}}
+    c = {
+        "conviction": 42, "upside_pct": 0.60,
+        "portfolio_fit_score": 10, "_short_interest_pct": 0,
+    }
+    assert _assign_channel(c, portfolio) is None
+
+
+def test_highest_upside_return_floor_drops_thin_upside():
+    """Phase 7.46 — high conviction (70) with thin upside (8%) fails the
+    return floor. A pick that isn't worth surfacing as 'highest upside'
+    shouldn't get there just because conviction is strong. If it fits
+    elsewhere (goal_alignment, portfolio_fit, contrarian) it still surfaces
+    there; this test explicitly proves the highest_upside default is gated."""
+    from app.engines.opportunities import _assign_channel
+    portfolio = {"missing_sectors": [], "held_sectors": {}}
+    c = {
+        "conviction": 70, "upside_pct": 0.08,
+        "portfolio_fit_score": 10, "_short_interest_pct": 0,
+    }
+    assert _assign_channel(c, portfolio) is None
+
+
+def test_highest_upside_qualifies_at_boundary():
+    """Phase 7.46 — a candidate exactly at the floor (conviction=55,
+    upside=10%) must pass. Off-by-one regression guard."""
+    from app.engines.opportunities import _assign_channel
+    portfolio = {"missing_sectors": [], "held_sectors": {}}
+    c = {
+        "conviction": 55, "upside_pct": 0.10,
+        "portfolio_fit_score": 10, "_short_interest_pct": 0,
+    }
+    result = _assign_channel(c, portfolio)
+    assert result is not None
+    ch, _reason = result
     assert ch == "highest_upside"
-    assert ch != "momentum"
+
+
+def test_highest_upside_comfortable_qualifier():
+    """Phase 7.46 — clearly-qualifying pick (conviction=70, upside=25%)
+    surfaces as highest_upside with expected reason text."""
+    from app.engines.opportunities import _assign_channel
+    portfolio = {"missing_sectors": [], "held_sectors": {}}
+    c = {
+        "conviction": 70, "upside_pct": 0.25,
+        "portfolio_fit_score": 10, "_short_interest_pct": 0,
+    }
+    result = _assign_channel(c, portfolio)
+    assert result is not None
+    ch, reason = result
+    assert ch == "highest_upside"
+    assert "upside" in reason.lower()
+    assert "conviction 70" in reason
+
+
+def test_scoring_weights_sum_to_one_and_favor_conviction():
+    """Phase 7.46 — invariant: the five score weights must sum to 1.0
+    and W_CONVICTION >= W_EXPECTED_RETURN. If a future change rebalances
+    toward upside magnitude again, this test will block it."""
+    from app.engines.opportunities import (
+        W_CONVICTION, W_EXPECTED_RETURN, W_FIT, W_RECENCY, W_DEPTH,
+    )
+    total = W_CONVICTION + W_EXPECTED_RETURN + W_FIT + W_RECENCY + W_DEPTH
+    assert abs(total - 1.0) < 1e-9, f"weights sum to {total}, expected 1.0"
+    assert W_CONVICTION >= W_EXPECTED_RETURN, (
+        f"conviction weight ({W_CONVICTION}) must be >= expected return ({W_EXPECTED_RETURN}); "
+        "this is the Phase 7.46 invariant"
+    )
+
+
+def test_rebalance_drops_lcid_pattern_below_strong_pick():
+    """Phase 7.46 motivating regression — the LCID case. Before the rebalance,
+    a conviction=42 / upside=60% pick scored 64 and outranked a conviction=70
+    / upside=20% pick at 59. After the weight shift (W_CONVICTION 0.40→0.50,
+    W_EXPECTED_RETURN 0.30→0.20), the strong-conviction pick ranks higher
+    even though the weak pick has 3× the upside magnitude."""
+    from app.engines.opportunities import _score_opportunity
+    portfolio = {
+        "held_symbols": set(), "held_sectors": {}, "missing_sectors": [],
+        "underweight_sectors": [], "concentration_hhi": 0, "has_portfolio": False,
+    }
+    lcid_pattern = {"conviction": 42, "upside_pct": 0.60, "data_depth": "deep",
+                    "last_updated": None, "sector": "Technology"}
+    strong_pick = {"conviction": 70, "upside_pct": 0.20, "data_depth": "deep",
+                   "last_updated": None, "sector": "Technology"}
+    # (Both pass _score_opportunity unconditionally — the channel-level
+    # drop happens in _assign_channel. This test isolates the scoring shift.)
+    assert _score_opportunity(strong_pick, portfolio) > _score_opportunity(lcid_pattern, portfolio)
 
 
 def test_portfolio_tags():
