@@ -560,7 +560,12 @@ export default function BenchmarksPage() {
               Pillars of Analytical Integrity
             </h2>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
+          {/* Phase 7.42 note: minmax lowered from 240px → 200px so all four
+              pillars fit on one row at the 960px container width (per-card
+              ≈ 217px after gaps). Previously the 4th "Published conditions"
+              tile wrapped to a second row at desktop widths. Auto-fit still
+              gracefully collapses to 2 cols on tablets and 1 on mobile. */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
             {[
               {
                 title: "Methodology",
