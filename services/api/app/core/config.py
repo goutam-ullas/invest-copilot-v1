@@ -174,6 +174,14 @@ class Settings:
     TRIAL_DAYS_PRO: int = int(os.getenv("TRIAL_DAYS_PRO", os.getenv("TRIAL_DAYS_INVESTOR", "14")))
     PLAN_GATING_ENABLED: bool = os.getenv("PLAN_GATING_ENABLED", "1").lower() in {"1", "true", "yes"}
 
+    # Pay-per-use wallet (Phase 7.45). Kill switch: set to 0 to skip all debit
+    # enforcement — analyses run free (infra still writes ledger entries at 0).
+    WALLET_ENFORCEMENT_ENABLED: bool = os.getenv("WALLET_ENFORCEMENT_ENABLED", "1").lower() in {"1", "true", "yes"}
+    # $ per on-demand analysis (exposed for future tuning; debit logic in wallet.py).
+    WALLET_ANALYSIS_COST_CENTS: int = int(os.getenv("WALLET_ANALYSIS_COST_CENTS", "500"))
+    # Pro monthly included analyses.
+    WALLET_PRO_FREE_RUNS: int = int(os.getenv("WALLET_PRO_FREE_RUNS", "10"))
+
     # Starter tier usage limits
     STARTER_CHAT_LIMIT_PER_DAY: int = int(os.getenv("STARTER_CHAT_LIMIT_PER_DAY", "3"))
     STARTER_RESEARCH_LIMIT_PER_DAY: int = int(os.getenv("STARTER_RESEARCH_LIMIT_PER_DAY", "1"))

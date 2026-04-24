@@ -4,6 +4,7 @@ import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
+import { WalletChip } from "@/components/shared/WalletChip";
 
 type TopBarProps = {
   onToggleSidebar: () => void;
@@ -83,6 +84,7 @@ export function TopBar({ onToggleSidebar, onToggleViz, vizOpen, onToggleChat, ch
         )}
       </div>
       <div className="topBarActions" ref={menuRef}>
+        <WalletChip />
         {onToggleChat && (
           <button
             className="topBarChatBtn"

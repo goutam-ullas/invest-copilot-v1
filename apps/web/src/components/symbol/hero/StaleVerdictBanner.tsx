@@ -15,7 +15,9 @@
  */
 
 import React, { useState } from "react";
-import { triggerSymbolReanalysis } from "@/lib/client";
+import { triggerSymbolReanalysis, InsufficientBalanceError } from "@/lib/client";
+import { TopUpModal } from "@/components/shared/TopUpModal";
+import { refreshWallet } from "@/components/shared/WalletChip";
 
 export type StaleVerdictBannerProps = {
   symbol: string;
@@ -54,6 +56,7 @@ export function StaleVerdictBanner({
 }: StaleVerdictBannerProps) {
   const [status, setStatus] = useState<"idle" | "submitting" | "queued" | "error">("idle");
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [topUpDetail, setTopUpDetail] = useState<any | null>(null);
 
   const driftPct =
     analysisPrice > 0 ? ((livePrice - analysisPrice) / analysisPrice) * 100 : null;
@@ -73,17 +76,29 @@ export function StaleVerdictBanner({
       const resp = await triggerSymbolReanalysis(symbol);
       if ((resp as any)?.ok) {
         setStatus("queued");
+        refreshWallet(); // balance changed; update header chip
       } else {
         setStatus("error");
         setErrMsg("Could not queue the refresh. Try again in a moment.");
       }
     } catch (e: any) {
+      if (e instanceof InsufficientBalanceError) {
+        setStatus("idle");
+        setTopUpDetail(e.detail);
+        return;
+      }
       setStatus("error");
       setErrMsg(e?.message || "Refresh request failed.");
     }
   };
 
   return (
+    <>
+    <TopUpModal
+      open={!!topUpDetail}
+      detail={topUpDetail}
+      onClose={() => setTopUpDetail(null)}
+    />
     <div
       style={{
         display: "flex",
@@ -169,5 +184,6 @@ export function StaleVerdictBanner({
         </div>
       )}
     </div>
+    </>
   );
 }

@@ -585,6 +585,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260424_0115",
         module="app.migrations.versions.v20260424_0116_portfolio_purchase_date",
     ),
+    # Phase 7.45 — USD-denominated wallet + ledger for pay-per-use analysis.
+    Migration(
+        revision="20260425_0117",
+        down_revision="20260424_0116",
+        module="app.migrations.versions.v20260425_0117_user_wallet",
+    ),
 ]
 
 

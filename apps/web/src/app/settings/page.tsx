@@ -562,6 +562,13 @@ function SettingsPageInner() {
                     Manage billing
                   </button>
                 )}
+                <button
+                  className="btn"
+                  onClick={() => router.push("/settings/wallet")}
+                  style={{ fontSize: "0.82rem" }}
+                >
+                  Wallet & analyses →
+                </button>
                 {(plan.status === "past_due" || isCancelled) && (
                   <button className="btn btnPrimary" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
                     Reactivate

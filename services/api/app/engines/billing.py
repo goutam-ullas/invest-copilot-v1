@@ -22,7 +22,7 @@ from typing import Optional
 from sqlalchemy import text
 
 from ..db import get_engine
-from ..core.config import settings
+from ..core.config import settings  # noqa: F401  (used for STRIPE keys)
 
 log = logging.getLogger(__name__)
 
@@ -285,10 +285,117 @@ def handle_stripe_webhook(event_type: str, event_data: dict) -> dict:
         if event_type == "customer.subscription.deleted":
             return _cancel_subscription_from_stripe(obj)
 
-        # checkout.session.completed → subscription already created; handled above
+        if event_type == "checkout.session.completed":
+            # Wallet top-up flow — crediting the user's USD balance.
+            metadata = obj.get("metadata") or {}
+            if metadata.get("product_type") == "wallet_topup":
+                return _handle_wallet_topup_completed(obj)
+            # Subscription-mode checkouts are handled via subscription.created above.
+            return {"ok": True, "action": "ignored_checkout_session"}
+
+        if event_type == "invoice.paid":
+            # Monthly Pro free-run refill (Phase 7.45d) — will be wired here.
+            return _handle_invoice_paid(obj)
+
         return {"ok": True, "action": "ignored", "event_type": event_type}
     except Exception as e:
         log.exception("handle_stripe_webhook(%s) failed: %s", event_type, e)
+        return {"ok": False, "error": str(e)}
+
+
+def _handle_wallet_topup_completed(obj: dict) -> dict:
+    """
+    Credit the user's wallet after a successful wallet_topup Checkout session.
+    Idempotent via payment_intent id.
+    """
+    try:
+        metadata = obj.get("metadata") or {}
+        user_id = metadata.get("user_id")
+        if not user_id:
+            log.warning("wallet_topup webhook missing user_id in metadata")
+            return {"ok": False, "action": "missing_user_id"}
+
+        # Prefer Stripe's authoritative amount_total over metadata (user could tamper).
+        amount_cents = int(obj.get("amount_total") or metadata.get("amount_cents") or 0)
+        if amount_cents <= 0:
+            return {"ok": False, "action": "zero_amount"}
+
+        payment_intent = obj.get("payment_intent") or obj.get("id")
+
+        from .wallet import credit_wallet as _credit  # local import to avoid cycle
+        result = _credit(
+            user_id=user_id,
+            cents=amount_cents,
+            reason="topup",
+            ref_type="stripe_payment_intent",
+            ref_id=str(payment_intent) if payment_intent else None,
+            metadata={
+                "session_id": obj.get("id"),
+                "currency": obj.get("currency"),
+                "amount_total": obj.get("amount_total"),
+            },
+        )
+        return {"ok": True, "action": "wallet_topup", **result}
+    except Exception as e:
+        log.exception("_handle_wallet_topup_completed failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def _handle_invoice_paid(obj: dict) -> dict:
+    """
+    On `invoice.paid`, refill the user's monthly Pro free-run allotment.
+    Non-stacking — see wallet.grant_monthly_free_runs.
+    """
+    try:
+        # Stripe invoice → subscription → metadata.user_id
+        sub_id = obj.get("subscription")
+        customer_id = obj.get("customer")
+        user_id = None
+
+        # Prefer pulling user_id off the subscription metadata if available.
+        if sub_id and settings.STRIPE_SECRET_KEY:
+            try:
+                import stripe  # type: ignore
+                stripe.api_key = settings.STRIPE_SECRET_KEY
+                sub = stripe.Subscription.retrieve(sub_id)
+                user_id = (sub.get("metadata") or {}).get("user_id")
+            except Exception as e:
+                log.warning("invoice.paid: failed to retrieve subscription %s: %s", sub_id, e)
+
+        # Fallback: look up user by stripe_customer_id locally.
+        if not user_id and customer_id:
+            try:
+                eng = get_engine()
+                with eng.connect() as conn:
+                    row = conn.execute(
+                        text("SELECT user_id FROM user_subscriptions WHERE stripe_customer_id = :c LIMIT 1"),
+                        {"c": customer_id},
+                    ).fetchone()
+                if row is not None:
+                    user_id = dict(row._mapping)["user_id"]
+            except Exception as e:
+                log.warning("invoice.paid: local customer lookup failed: %s", e)
+
+        if not user_id:
+            return {"ok": False, "action": "no_user_id_on_invoice"}
+
+        # Determine free-run cap from the user's current plan tier.
+        plan = get_user_plan(user_id)
+        tier = _normalize_tier(plan.get("tier", "starter"))
+        free_runs_cap = int(os.getenv("WALLET_PRO_FREE_RUNS", "10")) if tier in ("pro", "advisor") else 0
+        if free_runs_cap <= 0:
+            return {"ok": True, "action": "no_free_runs_for_tier", "tier": tier}
+
+        from .wallet import grant_monthly_free_runs as _grant
+        result = _grant(
+            user_id=user_id,
+            count=free_runs_cap,
+            ref_id=str(obj.get("id")) if obj.get("id") else None,
+            metadata={"invoice": obj.get("id"), "subscription": sub_id, "tier": tier},
+        )
+        return {"ok": True, "action": "invoice_paid_refill", "tier": tier, **result}
+    except Exception as e:
+        log.exception("_handle_invoice_paid failed: %s", e)
         return {"ok": False, "error": str(e)}
 
 
@@ -542,6 +649,24 @@ def _upsert_subscription_from_stripe(obj: dict) -> dict:
                      "cid": stripe_customer_id, "sid": stripe_sub_id, "pend": period_end},
                 )
             conn.commit()
+
+        # Phase 7.45d — on active/trialing subscriptions, top up Pro monthly
+        # free runs. Non-stacking: if user already has ≥ cap free runs, noop.
+        # We do this here in addition to invoice.paid so new subscribers get
+        # their allotment immediately (invoice.paid can lag by seconds).
+        try:
+            if status in ("active", "trialing") and tier in ("pro", "advisor"):
+                cap = int(os.getenv("WALLET_PRO_FREE_RUNS", "10"))
+                if cap > 0:
+                    from .wallet import grant_monthly_free_runs as _grant
+                    _grant(
+                        user_id=user_id,
+                        count=cap,
+                        ref_id=stripe_sub_id,
+                        metadata={"event": "subscription_upsert", "tier": tier, "status": status},
+                    )
+        except Exception as e:
+            log.warning("subscription free-run grant failed for user %s: %s", user_id, e)
 
         return {"ok": True, "action": "upserted", "user_id": user_id, "tier": tier, "status": status}
     except Exception as e:
