@@ -2369,3 +2369,417 @@ def _get_grounded_context(
         "key_points": key_points,
         "insight": insight,
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.40 — per-symbol research context for chat
+# ---------------------------------------------------------------------------
+
+_SYMBOL_CONTEXT_MAX_BULLETS = 3  # top N bull/bear bullets to include
+_SYMBOL_CONTEXT_BODY_CHARS = 260  # truncate bullet body text at this length
+_SYMBOL_CONTEXT_MAX_CAVEATS = 4
+
+
+def _sc_fmt_money(v: Any) -> str:
+    """Format a dollar value; falls through to '—' on non-numeric."""
+    try:
+        f = float(v)
+        if not (f == f):  # NaN check
+            return "—"
+        if abs(f) >= 1000:
+            return f"${f:,.0f}"
+        return f"${f:.2f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _sc_fmt_pct(v: Any, decimals: int = 1) -> str:
+    try:
+        f = float(v)
+        sign = "+" if f >= 0 else ""
+        return f"{sign}{f * 100:.{decimals}f}%" if abs(f) < 1 else f"{sign}{f:.{decimals}f}%"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _sc_short(s: Any, n: int = _SYMBOL_CONTEXT_BODY_CHARS) -> str:
+    if not isinstance(s, str):
+        return ""
+    s = s.strip()
+    if len(s) <= n:
+        return s
+    return s[: n - 1].rstrip() + "…"
+
+
+def _sc_load_research_row(symbol: str) -> dict[str, Any] | None:
+    """Fetch the freshest analyst_research row for one symbol.
+
+    Reuses the existing analyst_research shape (the same row that
+    powers the research card). Returns None when nothing published yet.
+    """
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text(
+                    """
+                    SELECT symbol, analyst_view, conviction, upside_pct,
+                           target_range, price_snapshot, checklist_json,
+                           explanation_short, run_ts
+                    FROM analyst_research
+                    WHERE UPPER(symbol) = UPPER(:sym)
+                    ORDER BY run_ts DESC
+                    LIMIT 1
+                    """
+                ),
+                {"sym": symbol},
+            ).mappings().first()
+    except Exception as exc:
+        logger = logging.getLogger(__name__)
+        logger.debug("_sc_load_research_row(%s) failed: %s", symbol, exc)
+        return None
+    if not row:
+        return None
+    d = dict(row)
+    # checklist_json may arrive as text on some dialects.
+    ck = d.get("checklist_json")
+    if isinstance(ck, str):
+        try:
+            d["checklist_json"] = json.loads(ck)
+        except Exception:
+            d["checklist_json"] = {}
+    for field in ("target_range", "price_snapshot"):
+        v = d.get(field)
+        if isinstance(v, str):
+            try:
+                d[field] = json.loads(v)
+            except Exception:
+                d[field] = {}
+    return d
+
+
+def build_symbol_context_block(symbol: str, is_pro: bool = True) -> str | None:
+    """Phase 7.40 — build a rich per-symbol research digest for the chat
+    system prompt. Covers every Phase 7.5+ field that the research card
+    surfaces (scenarios, view-holds-while conditions, variant perception,
+    bull/bear bullets, caveats, consensus) so the advisor has ground
+    truth when the user asks any stock-level question — not only when
+    they happen to trigger a specific keyword tool.
+
+    Returns None when no research row exists for the symbol (the caller
+    omits the block rather than rendering an empty section).
+
+    is_pro gates forensic-score disclosure (Starter plans see the rest
+    of the block but no Piotroski / Beneish / Altman Z lines).
+    """
+    sym = str(symbol or "").strip().upper()
+    if not sym:
+        return None
+    row = _sc_load_research_row(sym)
+    if not row:
+        return None
+
+    ck = row.get("checklist_json") or {}
+    if not isinstance(ck, dict):
+        ck = {}
+    tr = row.get("target_range") or {}
+    if not isinstance(tr, dict):
+        tr = {}
+    ps = row.get("price_snapshot") or {}
+    if not isinstance(ps, dict):
+        ps = {}
+
+    parts: list[str] = []
+
+    # ── Header ───────────────────────────────────────────────────────
+    view = str(row.get("analyst_view") or ck.get("view") or "NEUTRAL").upper()
+    conviction = row.get("conviction") or ck.get("conviction")
+    run_ts = row.get("run_ts")
+    run_ts_str = ""
+    if run_ts:
+        try:
+            run_ts_str = str(run_ts)[:10]
+        except Exception:
+            run_ts_str = ""
+    header = f"## SYMBOL CONTEXT — {sym}"
+    meta_bits: list[str] = []
+    if run_ts_str:
+        meta_bits.append(f"as of {run_ts_str}")
+    if isinstance(conviction, (int, float)):
+        meta_bits.append(f"conviction {int(conviction)}")
+    if meta_bits:
+        header += f" ({', '.join(meta_bits)})"
+    parts.append(header)
+
+    # ── View + expected price + methodology ─────────────────────────
+    expected = tr.get("expected") or ck.get("expected_price") or tr.get("target_base")
+    live_price = ps.get("price")
+    upside = row.get("upside_pct") or ck.get("upside_pct")
+    view_line_parts = [f"Research view: {view}"]
+    if expected is not None:
+        piece = f"expected price {_sc_fmt_money(expected)}"
+        if live_price is not None:
+            piece += f" vs live {_sc_fmt_money(live_price)}"
+        if upside is not None:
+            try:
+                upv = float(upside)
+                piece += f" ({_sc_fmt_pct(upv, 1)})"
+            except (TypeError, ValueError):
+                pass
+        view_line_parts.append(piece)
+    parts.append(" — ".join(view_line_parts))
+
+    triad_source = ck.get("triad_source")
+    if triad_source:
+        parts.append(f"Methodology: {triad_source}")
+
+    # ── Scenario triad (bear / base / bull) ─────────────────────────
+    scenarios = ck.get("scenarios") or {}
+    per_scen = ck.get("per_scenario_assumptions") or {}
+    blended = (ck.get("scenario_detail") or {}).get("per_scenario_blended_prices") or {}
+    probs = ck.get("scenario_probabilities") or {}
+    scenario_lines: list[str] = []
+    for name in ("bear", "base", "bull"):
+        s = scenarios.get(name) if isinstance(scenarios, dict) else None
+        a = per_scen.get(name) if isinstance(per_scen, dict) else None
+        b = blended.get(name) if isinstance(blended, dict) else None
+        price = None
+        if isinstance(s, dict):
+            price = s.get("price")
+        if price is None and b is not None:
+            price = b
+        if price is None and isinstance(a, dict):
+            price = a.get("price")
+        if price is None:
+            continue
+        prob = None
+        if isinstance(probs, dict):
+            prob = probs.get(name) or probs.get(f"p_{name}")
+        catalyst = None
+        if isinstance(a, dict):
+            catalyst = a.get("catalyst")
+        line = f"  {name.capitalize():4s} ({_sc_fmt_money(price)})"
+        if prob is not None:
+            try:
+                line += f"  p={float(prob) * 100:.0f}%"
+            except (TypeError, ValueError):
+                pass
+        if catalyst:
+            line += f"  · catalyst: {_sc_short(str(catalyst), 140)}"
+        scenario_lines.append(line)
+    if scenario_lines:
+        parts.append("Scenarios (probability-weighted):")
+        parts.extend(scenario_lines)
+
+    # ── View holds / would shift — reuse the Phase 7.36 composition ──
+    # Base catalyst + variant_perception anchor the current view;
+    # bear catalyst + primary_risk describe what would flip it.
+    base_catalyst = None
+    bull_catalyst = None
+    bear_catalyst = None
+    if isinstance(per_scen, dict):
+        for k, dest in (("base", "base_catalyst"), ("bull", "bull_catalyst"), ("bear", "bear_catalyst")):
+            bundle = per_scen.get(k)
+            if isinstance(bundle, dict) and bundle.get("catalyst"):
+                locals()[dest] = str(bundle["catalyst"])
+        # locals() trick doesn't set outside; do explicit assignment:
+        base_catalyst = (per_scen.get("base") or {}).get("catalyst") if isinstance(per_scen.get("base"), dict) else None
+        bull_catalyst = (per_scen.get("bull") or {}).get("catalyst") if isinstance(per_scen.get("bull"), dict) else None
+        bear_catalyst = (per_scen.get("bear") or {}).get("catalyst") if isinstance(per_scen.get("bear"), dict) else None
+    variant = ck.get("variant_perception")
+    primary_risk = (
+        ck.get("primary_risk")
+        or ((ck.get("debate") or {}).get("adjudication") or {}).get("primary_risk")
+    )
+
+    holds_items: list[str] = []
+    if base_catalyst:
+        holds_items.append(_sc_short(str(base_catalyst)))
+    if variant and isinstance(variant, str):
+        holds_items.append(_sc_short(variant, 320))
+    if holds_items:
+        parts.append("View holds while:")
+        for item in holds_items:
+            parts.append(f"  - {item}")
+
+    bull_items: list[str] = []
+    if bull_catalyst:
+        bull_items.append(_sc_short(str(bull_catalyst)))
+    if bull_items:
+        parts.append("Would shift more constructive if:")
+        for item in bull_items:
+            parts.append(f"  - {item}")
+
+    bear_items: list[str] = []
+    if bear_catalyst:
+        bear_items.append(_sc_short(str(bear_catalyst)))
+    if primary_risk:
+        bear_items.append(_sc_short(str(primary_risk)))
+    if bear_items:
+        parts.append("Would shift cautious if:")
+        for item in bear_items:
+            parts.append(f"  - {item}")
+
+    # ── Bull / bear filing-backed bullets ────────────────────────────
+    def _fmt_bullet(item: dict[str, Any]) -> str | None:
+        if not isinstance(item, dict):
+            return None
+        title = str(item.get("title") or "").strip()
+        body = str(item.get("body") or item.get("description") or "").strip()
+        if not title and not body:
+            return None
+        src_line = str(item.get("source_line") or "").strip()
+        head = title or _sc_short(body, 80)
+        tail = _sc_short(body, _SYMBOL_CONTEXT_BODY_CHARS) if title else ""
+        out = f"  - {head}"
+        if tail and tail != head:
+            out += f": {tail}"
+        if src_line:
+            out += f" [{_sc_short(src_line, 120)}]"
+        return out
+
+    bull_champ = (ck.get("bull_champion") or {}).get("items") or []
+    bear_champ = (ck.get("adversarial_challenge") or {}).get("items") or []
+    if isinstance(bull_champ, list) and bull_champ:
+        lines = [_fmt_bullet(it) for it in bull_champ[:_SYMBOL_CONTEXT_MAX_BULLETS]]
+        lines = [l for l in lines if l]
+        if lines:
+            parts.append("Bull bullets (filing-backed):")
+            parts.extend(lines)
+    if isinstance(bear_champ, list) and bear_champ:
+        lines = [_fmt_bullet(it) for it in bear_champ[:_SYMBOL_CONTEXT_MAX_BULLETS]]
+        lines = [l for l in lines if l]
+        if lines:
+            parts.append("Bear bullets (filing-backed):")
+            parts.extend(lines)
+
+    # Fallback when champion/challenger items aren't there — use the
+    # plain bull_cases / bear_cases the old row always persists.
+    if not bull_champ and isinstance(ck.get("bull_cases"), list):
+        lines = []
+        for b in ck["bull_cases"][:_SYMBOL_CONTEXT_MAX_BULLETS]:
+            if isinstance(b, dict) and (b.get("title") or b.get("body")):
+                lines.append(_fmt_bullet(b))
+            elif isinstance(b, str):
+                lines.append(f"  - {_sc_short(b, _SYMBOL_CONTEXT_BODY_CHARS)}")
+        lines = [l for l in lines if l]
+        if lines:
+            parts.append("Bull cases:")
+            parts.extend(lines)
+    if not bear_champ and isinstance(ck.get("bear_cases"), list):
+        lines = []
+        for b in ck["bear_cases"][:_SYMBOL_CONTEXT_MAX_BULLETS]:
+            if isinstance(b, dict) and (b.get("title") or b.get("body")):
+                lines.append(_fmt_bullet(b))
+            elif isinstance(b, str):
+                lines.append(f"  - {_sc_short(b, _SYMBOL_CONTEXT_BODY_CHARS)}")
+        lines = [l for l in lines if l]
+        if lines:
+            parts.append("Bear cases:")
+            parts.extend(lines)
+
+    # ── Caveats the model didn't price in ───────────────────────────
+    caveats = ck.get("caveats")
+    if isinstance(caveats, list) and caveats:
+        lines: list[str] = []
+        for c in caveats[:_SYMBOL_CONTEXT_MAX_CAVEATS]:
+            if isinstance(c, dict):
+                txt = c.get("description") or c.get("note") or c.get("text") or c.get("body")
+                if isinstance(txt, str) and txt.strip():
+                    sev = c.get("severity")
+                    sev_prefix = f"[{sev}] " if isinstance(sev, str) and sev else ""
+                    lines.append(f"  - {sev_prefix}{_sc_short(txt)}")
+            elif isinstance(c, str) and c.strip():
+                lines.append(f"  - {_sc_short(c)}")
+        if lines:
+            parts.append("Caveats not priced into DCF:")
+            parts.extend(lines)
+
+    # ── Sell-side consensus ─────────────────────────────────────────
+    sell_meta = ck.get("sell_side_meta") or ck.get("sell_side") or {}
+    if isinstance(sell_meta, dict):
+        ac = sell_meta.get("analyst_count")
+        pt = ck.get("sell_side_pt")
+        buy = sell_meta.get("buy_count")
+        hold = sell_meta.get("hold_count")
+        sell = sell_meta.get("sell_count")
+        bits: list[str] = []
+        if isinstance(ac, (int, float)) and ac > 0:
+            bits.append(f"{int(ac)} analysts")
+        if pt is not None:
+            bits.append(f"median {_sc_fmt_money(pt)}")
+        if isinstance(buy, (int, float)) or isinstance(hold, (int, float)) or isinstance(sell, (int, float)):
+            b = int(buy or 0)
+            h = int(hold or 0)
+            s = int(sell or 0)
+            if b + h + s > 0:
+                bits.append(f"buy/hold/sell {b}/{h}/{s}")
+        fetched = sell_meta.get("fetched_at") or sell_meta.get("as_of")
+        if isinstance(fetched, str) and fetched:
+            bits.append(f"as of {fetched[:10]}")
+        if bits:
+            parts.append("Sell-side consensus: " + " · ".join(bits))
+
+    # ── Transcript signal ───────────────────────────────────────────
+    tsig = ck.get("transcript_meta") or ck.get("transcript_signals")
+    if isinstance(tsig, dict):
+        q = tsig.get("quarter_label") or tsig.get("quarter")
+        d = tsig.get("call_date") or tsig.get("event_date") or tsig.get("date")
+        direction = tsig.get("guidance_direction") or tsig.get("direction")
+        bits = []
+        if q:
+            bits.append(str(q))
+        if d:
+            bits.append(f"call {str(d)[:10]}")
+        if direction:
+            bits.append(f"guidance direction: {direction}")
+        if bits:
+            parts.append("Latest earnings signal: " + " · ".join(bits))
+
+    # ── Forensic scores (Pro-gated) ─────────────────────────────────
+    forensic = ck.get("forensic_scores") or ck.get("forensic") or {}
+    if isinstance(forensic, dict) and forensic:
+        if is_pro:
+            bits = []
+            for key, label in (("piotroski", "Piotroski"), ("beneish", "Beneish"),
+                               ("altman_z", "Altman Z"), ("altman", "Altman Z"),
+                               ("m_score", "Beneish M"), ("f_score", "Piotroski F")):
+                v = forensic.get(key)
+                if v is None:
+                    continue
+                try:
+                    if isinstance(v, bool):
+                        bits.append(f"{label} {'pass' if v else 'fail'}")
+                    elif isinstance(v, (int, float)):
+                        bits.append(f"{label} {v}")
+                    elif isinstance(v, str):
+                        bits.append(f"{label} {v}")
+                except Exception:
+                    continue
+            if bits:
+                parts.append("Forensic: " + ", ".join(bits))
+        else:
+            parts.append("Forensic scores: available on Pro (Piotroski, Beneish, Altman Z).")
+
+    # ── Narrative thesis snippet (composed post-reconciliation) ─────
+    # Keep this last so it doesn't crowd the structured fields above.
+    thesis = None
+    if isinstance(ck.get("narrative"), dict):
+        thesis = ck["narrative"].get("thesis")
+    if not thesis:
+        thesis = row.get("explanation_short")
+    if isinstance(thesis, str) and thesis.strip():
+        parts.append(f"Thesis summary: {_sc_short(thesis, 420)}")
+
+    # Phase 7.30 drift marker — warn the advisor when the research row
+    # has been rebased to a new live price (so it knows to lean on the
+    # rebased upside rather than the stored scenarios).
+    rebased_flag = ck.get("_rebased") or row.get("_rebased")
+    if rebased_flag:
+        parts.append("Note: research was rebased to live price (price drifted since analysis). "
+                     "Upside and view label were recomputed client-side.")
+
+    # Need more than just the header to be useful.
+    if len(parts) <= 2:
+        return None
+    return "\n".join(parts)
