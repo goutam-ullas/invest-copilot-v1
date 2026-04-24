@@ -28,12 +28,20 @@ MC_T_DIST_DF = int(os.getenv("MC_T_DIST_DF", "5"))  # Student-t degrees of freed
 MC_DEFAULT_HORIZON = int(os.getenv("MC_DEFAULT_HORIZON", "126"))  # ~6 months
 MC_LOOKBACK_DAYS = int(os.getenv("MC_LOOKBACK_DAYS", "252"))
 
+# Phase 7.41 — blend historical-mean drift with scenario-weighted drift
+# from analyst_research (when available). 0.0 = pure historical (legacy
+# behavior); 1.0 = pure research; 0.7 biases toward research but lets
+# history anchor the simulation when scenarios are extreme. Configurable
+# via env so we can A/B without a redeploy.
+MC_RESEARCH_WEIGHT = float(os.getenv("MC_RESEARCH_WEIGHT", "0.7"))
+
 
 def run_monte_carlo(
     user_id: str,
     horizon_days: int = MC_DEFAULT_HORIZON,
     num_simulations: int = MC_DEFAULT_SIMS,
     confidence_level: float = 0.95,
+    use_research: bool = True,
 ) -> dict[str, Any]:
     """
     Run Monte Carlo simulation on the user's portfolio.
@@ -92,7 +100,61 @@ def run_monte_carlo(
         # Align returns to same length (most recent days)
         aligned = [r[-min_len:] for r in valid_returns]
 
-        means = [sum(r) / len(r) for r in aligned]
+        # Historical means (per-symbol daily avg return).
+        hist_means = [sum(r) / len(r) for r in aligned]
+
+        # Phase 7.41 — fold in scenario-weighted research drift. When a
+        # holding has a probability-weighted expected annual return from
+        # research, blend it with the historical mean via MC_RESEARCH_WEIGHT.
+        # Rationale: pure historical drift is backward-looking and ignores
+        # Dawo's own forward view on the holding; 100% research drift
+        # is too aggressive when a single research run is wrong. A
+        # 70/30 research/historical blend preserves the forward signal
+        # while anchoring on realized volatility.
+        research_drifts: list[dict[str, Any]] = []
+        if use_research:
+            try:
+                from .portfolio_research_signals import fetch_research_signals
+                signals = fetch_research_signals(valid_symbols)
+            except Exception as rs_err:
+                log.warning("MC: research signal load failed (non-blocking): %s", rs_err)
+                signals = {}
+            means = []
+            for sym, hist_mu in zip(valid_symbols, hist_means):
+                sig = signals.get(sym.upper())
+                drift_source = "historical"
+                effective_mu = hist_mu
+                research_mu_daily: float | None = None
+                if sig and sig.has_research and sig.scenario_expected_return_annual is not None:
+                    # Convert annualized return → daily log-normal drift.
+                    # 252 trading days/year. Use continuous compounding:
+                    # daily_mu = ln(1 + annual) / 252 when annual > -1.
+                    annual = sig.scenario_expected_return_annual
+                    try:
+                        if annual > -1:
+                            research_mu_daily = math.log(1.0 + annual) / 252.0
+                    except (ValueError, OverflowError):
+                        research_mu_daily = None
+                    if research_mu_daily is not None and math.isfinite(research_mu_daily):
+                        blended = (
+                            MC_RESEARCH_WEIGHT * research_mu_daily
+                            + (1.0 - MC_RESEARCH_WEIGHT) * hist_mu
+                        )
+                        effective_mu = blended
+                        drift_source = "scenario_weighted"
+                means.append(effective_mu)
+                research_drifts.append({
+                    "symbol": sym,
+                    "historical_daily_mu": round(hist_mu, 6),
+                    "research_daily_mu": (
+                        round(research_mu_daily, 6) if research_mu_daily is not None else None
+                    ),
+                    "effective_daily_mu": round(effective_mu, 6),
+                    "drift_source": drift_source,
+                })
+        else:
+            means = hist_means
+
         cov = _compute_covariance(aligned)
 
         # 4. Cholesky decomposition for correlated random generation
@@ -189,6 +251,14 @@ def run_monte_carlo(
             "max_drawdown_p5": round(all_max_drawdowns[p5_idx] * 100, 1),  # worst 5%
             # Sample paths for charting
             "sample_paths": percentile_paths[:5],
+            # Phase 7.41 — per-symbol drift provenance. When scenario-weighted
+            # research drift is available it blends at MC_RESEARCH_WEIGHT
+            # (default 70% research / 30% historical). Surfaces whether a
+            # given holding's forward mean comes from research or from
+            # pure historical averaging; helpful for debugging distribution
+            # asymmetry and for the advisor's narrative.
+            "drift_provenance": research_drifts if use_research else [],
+            "research_weight": MC_RESEARCH_WEIGHT if use_research else 0.0,
             "run_ts": datetime.now(timezone.utc).isoformat(),
         }
 
