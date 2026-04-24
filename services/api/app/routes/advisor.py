@@ -11,7 +11,12 @@ from pydantic import BaseModel, Field
 from ..core.auth import require_api_key
 from ..core.config import settings
 from ..core.user_scope import get_authenticated_user_id
-from ..engines.advisor import answer_question, set_screener_from_prompt
+from ..engines.advisor import (
+    answer_question,
+    set_screener_from_prompt,
+    _extract_question_symbols,
+    build_symbol_context_block,
+)
 
 from ..core.rate_limit import rate_limit
 
@@ -265,6 +270,20 @@ Catalyst grounding (CRITICAL — no hallucination):
 - When the user asks "when is X earnings" and a CATALYST FACTS row is present, cite \
   the exact date and the event type. When the block is absent, respond with the \
   honest "no record" wording above rather than guessing.
+
+Stock research grounding:
+- When a "STOCK RESEARCH CONTEXT" block is present for the stock the user is asking \
+  about, use it as ground truth. That block carries the exact scenarios (bear / base / \
+  bull prices + catalysts + probabilities), the "View holds while" conditions that \
+  currently support the view, and the "Would shift cautious if" bullets that would \
+  flip it — plus filing-backed bull/bear bullets and caveats the DCF didn't price in. \
+  Quote these conditions verbatim when the user asks whether to buy, hold, or trim, \
+  and name specific catalysts by the text in the block rather than inventing new ones. \
+  Never contradict the scenario prices or blended target in that block; if the user \
+  asks "why is this POSITIVE" the answer must cite the actual conditions listed.
+- Do NOT produce a hedged both-sides recap when this block is present — the user \
+  already has bull/bear columns on the research card. Lead with the directional \
+  conclusion and the 1-2 conditions that matter most.
 
 Topic boundary:
 - You are a portfolio analyst. You ONLY answer questions about investing, portfolios, \
@@ -1224,6 +1243,46 @@ async def _stream_dawo_response(
 
     if user_ctx:
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
+
+    # --- Phase 7.40 — per-symbol research context ---
+    # For any stock the user mentions, build a comprehensive digest of
+    # the Phase 7.5+ research (scenarios + catalysts, view-holds-while
+    # conditions, variant perception, bull/bear filing-backed bullets,
+    # caveats, consensus). Previously this data was only surfaced when
+    # the user happened to trigger a specific tool via keyword — so
+    # "should I trim NVDA?" got a generic answer while "valuation of
+    # NVDA?" got the full depth. The block runs for every stock-
+    # mention turn so the advisor always has ground truth.
+    try:
+        asked_syms = _extract_question_symbols(message, user_id=user_id) or []
+    except Exception as sym_err:
+        logger.warning("symbol extraction failed (non-blocking): %s", sym_err)
+        asked_syms = []
+    if asked_syms:
+        is_pro_for_ctx = True
+        try:
+            if settings.PLAN_GATING_ENABLED:
+                from ..engines.billing import is_plan_at_least
+                is_pro_for_ctx = is_plan_at_least(user_id, "pro")
+        except Exception:
+            pass
+        symbol_blocks: list[str] = []
+        # Cap at 2 symbols per turn to bound token cost.
+        for _sym in asked_syms[:2]:
+            try:
+                block = build_symbol_context_block(_sym, is_pro=is_pro_for_ctx)
+            except Exception as sc_err:
+                logger.warning("symbol context (%s) failed: %s", _sym, sc_err)
+                block = None
+            if block:
+                symbol_blocks.append(block)
+        if symbol_blocks:
+            system += (
+                "\n\n--- STOCK RESEARCH CONTEXT (pre-computed; use as ground truth) ---\n"
+                + "\n\n".join(symbol_blocks)
+                + "\n--- END STOCK RESEARCH CONTEXT ---"
+            )
+
     if tool_results:
         import json as _json
         # Apply compaction to strip large structures the LLM doesn't need
