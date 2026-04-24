@@ -1074,8 +1074,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
           if (opps.length === 0 && !loading) return (
             <div style={{ textAlign: "center", padding: "24px 0", opacity: 0.6, fontSize: "0.85rem" }}>
+              {/* Phase 7.44 — dropped the hardcoded "~2,500" fallback. We
+                  don't run deep analysis on 2,500 stocks; the covered
+                  universe is ~150-200. Show the actual analyzed count
+                  without a misleading denominator. */}
               {oppsMeta.deep_analyzed_count
-                ? `Analyzed ${oppsMeta.deep_analyzed_count} of ${oppsMeta.universe_count || "~2,500"} stocks — no strong opportunities right now. Check back soon.`
+                ? `Scanned ${oppsMeta.deep_analyzed_count} deeply-analyzed stocks — no strong opportunities surface right now. Check back as new analyses land.`
                 : "Scanning the market for opportunities..."}
             </div>
           );
