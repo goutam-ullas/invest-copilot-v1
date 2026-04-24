@@ -501,11 +501,15 @@ export default function BenchmarksPage() {
           <div style={{ fontSize: "0.82rem", color: "var(--accent)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
             Analytical Integrity
           </div>
-          <h1 style={{ fontSize: "clamp(2rem, 4vw, 3rem)", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
+          {/* Phase 7.42+ — reuse landing typography classes so hero matches
+              landing fonts/sizes/weights verbatim (clamp(2rem, 5vw, 3.2rem)
+              H1, clamp(0.95rem, 2vw, 1.12rem) sub). Central margin + max-width
+              preserved via the classes. */}
+          <h1 className="landingH1">
             Every number validated<br />
             <span style={{ color: "var(--accent)" }}>before it reaches you</span>
           </h1>
-          <p style={{ fontSize: "clamp(0.95rem, 2vw, 1.12rem)", color: "var(--muted)", lineHeight: 1.6, maxWidth: 680, margin: "0 auto 32px" }}>
+          <p className="landingSub">
             Analytical integrity means showing our work. Every financial metric on this platform is
             validated against its original academic paper or regulatory standard —
             {" "}{totalTests} tests across {BENCHMARKS.length} benchmark categories running
@@ -547,7 +551,7 @@ export default function BenchmarksPage() {
         <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
             <div style={{ width: 3, height: 24, background: "#22c55e", borderRadius: 2 }} />
-            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
+            <h2 className="landingSectionTitle" style={{ textAlign: "left", margin: 0, fontSize: "clamp(1.3rem, 2.5vw, 1.7rem)" }}>
               Pillars of Analytical Integrity
             </h2>
           </div>
@@ -599,7 +603,7 @@ export default function BenchmarksPage() {
         {extVal && !extVal.skipped && (extVal.metrics?.universe_size ?? 0) > 0 && <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
             <div style={{ width: 3, height: 24, background: "#1A8FD4", borderRadius: 2 }} />
-            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
+            <h2 className="landingSectionTitle" style={{ textAlign: "left", margin: 0, fontSize: "clamp(1.3rem, 2.5vw, 1.7rem)" }}>
               Valuation Quality
             </h2>
             <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
@@ -754,7 +758,7 @@ export default function BenchmarksPage() {
         <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
             <div style={{ width: 3, height: 24, background: "#a855f7", borderRadius: 2 }} />
-            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
+            <h2 className="landingSectionTitle" style={{ textAlign: "left", margin: 0, fontSize: "clamp(1.3rem, 2.5vw, 1.7rem)" }}>
               Forward-looking evaluation
             </h2>
             <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#a855f718", color: "#a855f7", fontWeight: 600 }}>
@@ -789,7 +793,7 @@ export default function BenchmarksPage() {
         <div style={{ marginBottom: 40 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
             <div style={{ width: 3, height: 24, background: "#22c55e", borderRadius: 2 }} />
-            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
+            <h2 className="landingSectionTitle" style={{ textAlign: "left", margin: 0, fontSize: "clamp(1.3rem, 2.5vw, 1.7rem)" }}>
               Computational Accuracy
             </h2>
             <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#22c55e18", color: "#22c55e", fontWeight: 600 }}>
@@ -861,7 +865,7 @@ export default function BenchmarksPage() {
 
         {/* Methodology section */}
         <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "28px 24px", marginBottom: 40 }}>
-          <h2 style={{ fontSize: "1.15rem", fontWeight: 600, color: "var(--text)", marginBottom: 16 }}>Our Methodology</h2>
+          <h2 className="landingSectionTitle" style={{ textAlign: "left", margin: "0 0 16px", fontSize: "clamp(1.3rem, 2.5vw, 1.7rem)" }}>Our Methodology</h2>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
             {[
               {
@@ -897,12 +901,13 @@ export default function BenchmarksPage() {
           </div>
         </div>
 
-        {/* CTA */}
+        {/* CTA — uses landingSectionTitle + landingSectionSub so tone
+            matches landing page CTAs. */}
         <div style={{ textAlign: "center", padding: "32px 0 48px" }}>
-          <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", marginBottom: 12 }}>
+          <h2 className="landingSectionTitle">
             Analysis you can trust
           </h2>
-          <p style={{ fontSize: "0.92rem", color: "var(--muted)", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px" }}>
+          <p className="landingSectionSub">
             Every number is validated against the original academic paper. See the difference yourself.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
