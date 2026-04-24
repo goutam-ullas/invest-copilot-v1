@@ -72,11 +72,20 @@ export type HeroPriceChartProps = {
   targetHigh?: number | null;
   /** View drives accent color for target band tinting. */
   view?: "POSITIVE" | "NEUTRAL" | "NEGATIVE" | string | null;
+  /**
+   * Phase 7.38 — chart becomes the dominant visual in the range-first
+   * hero. Tall variant adds vertical breathing room (260px) and
+   * slightly more prominent scenario-band tints so the bear/base/bull
+   * zones read as a primary affordance, not a faint wash.
+   */
+  variant?: "default" | "primary";
 };
 
 export function HeroPriceChart(props: HeroPriceChartProps) {
-  const { priceSeries, targetLow, targetBase, targetHigh, view } = props;
+  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default" } = props;
   const [range, setRange] = useState<Range>("1y");
+  const isPrimary = variant === "primary";
+  const chartHeight = isPrimary ? 260 : 200;
 
   const filtered = useMemo(() => {
     const cutoff = cutoffForRange(range);
@@ -110,9 +119,11 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     typeof targetHigh === "number";
 
   // Tints for the 3 target zones. Subtle so the price line stays the focus.
-  const redTint = "rgba(248, 113, 113, 0.07)";
-  const amberTint = "rgba(251, 191, 36, 0.07)";
-  const greenTint = "rgba(74, 222, 128, 0.08)";
+  // Primary variant bumps opacity ~2x so the scenario envelope reads as
+  // a meaningful affordance rather than a faint wash (Phase 7.38).
+  const redTint = isPrimary ? "rgba(248, 113, 113, 0.14)" : "rgba(248, 113, 113, 0.07)";
+  const amberTint = isPrimary ? "rgba(251, 191, 36, 0.14)" : "rgba(251, 191, 36, 0.07)";
+  const greenTint = isPrimary ? "rgba(74, 222, 128, 0.16)" : "rgba(74, 222, 128, 0.08)";
 
   const xMin = filtered[0]?.date;
   const xMax = filtered[filtered.length - 1]?.date;
@@ -162,7 +173,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
         </div>
       </div>
 
-      <div style={{ width: "100%", height: 200 }}>
+      <div style={{ width: "100%", height: chartHeight }}>
         {filtered.length > 1 ? (
           <ResponsiveContainer>
             <ComposedChart

@@ -16,12 +16,14 @@
  * strip + ViewGauge carry the signature-visual load per Phase 7.1.
  */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { HeroPriceChart, type PriceRow } from "./HeroPriceChart";
 import { IdentityRow } from "./IdentityRow";
 import { MarketStateRow } from "./MarketStateRow";
 import { PositionStrip } from "./PositionStrip";
 import { ViewPanel } from "./ViewPanel";
+import { ViewRibbon } from "./ViewRibbon";
+import { NextCatalystChip } from "./NextCatalystChip";
 import { TargetStrip } from "./TargetStrip";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
@@ -43,6 +45,26 @@ export type SymbolHeroProps = {
   /** Dismiss the slide-over after delete (PositionActions). */
   onClose?: () => void;
 };
+
+// Phase 7.38 — the range-first hero is a desktop-only experience. On
+// narrow screens the full-width chart + TargetStrip + ViewRibbon stack
+// would dominate at the cost of the mobile user's thumb-reach real
+// estate. Keep the 1.6fr|1fr grid (chart + ViewPanel) on mobile as a
+// proven fallback until we've validated a small-screen redesign.
+const DESKTOP_BREAKPOINT_PX = 768;
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT_PX}px)`);
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return isDesktop;
+}
 
 function toneForView(view?: string | null): string {
   const v = String(view || "").toUpperCase();
@@ -259,6 +281,10 @@ export function SymbolHero({
   const staleReasonHint: string | null = research?._stale_reason_hint ?? null;
   const staleReasonText: string | null = research?._stale_reason ?? null;
 
+  // Phase 7.38 — gate the range-first desktop hero via viewport width.
+  // Mobile falls through to the Phase 7 chart+ViewPanel grid.
+  const isDesktop = useIsDesktop();
+
   return (
     <div
       style={{
@@ -325,68 +351,129 @@ export function SymbolHero({
       {/* Row 2b — held position (conditional) */}
       {holding && holding.qty != null && <PositionStrip holding={holding} />}
 
-      {/* Row 3 — price chart │ view panel */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1.6fr) minmax(260px, 1fr)",
-          gap: 16,
-          alignItems: "stretch",
-        }}
-      >
-        <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+      {/*
+        Phase 7.38 — RANGE-FIRST hero (desktop).
+
+        The old layout led with the ViewPanel pill ("POSITIVE +85%
+        upside") as the dominant visual on Row 3 and buried the
+        scenario range (TargetStrip) on Row 4 as a secondary spine.
+        That ordering trains users to read the point estimate as the
+        headline and reinforces a crystal-ball framing.
+
+        New ordering (desktop, ≥ 768px):
+          • Row 3 — chart FULL WIDTH with stronger scenario-band tints
+          • Row 4 — TargetStrip (unchanged, but now the visual hero
+                     below the chart)
+          • Row 5 — ViewRibbon: compact single-row directional call
+                     + conviction + target + methodology. Click
+                     opens methodology popover so depth isn't lost.
+          • Row 6 — NextCatalystChip
+
+        Mobile (< 768px) keeps the proven 2-column grid (chart + old
+        ViewPanel) — gated until we validate a small-screen redesign.
+      */}
+      {isDesktop ? (
+        <>
+          {/* Row 3 (desktop) — chart full-width, scenario bands prominent */}
           <HeroPriceChart
             priceSeries={priceSeries}
             targetLow={targetLow}
             targetBase={targetBase}
             targetHigh={targetHigh}
             view={view}
+            variant="primary"
           />
-        </div>
-        {/* Phase 7.7m — pin the ViewPanel card to the TOP of the grid
-            row so its top edge aligns with the chart's "PRICE · TARGET
-            BAND" header. Card still uses natural content height; the
-            wrapper just decides which end of the shared row the card
-            hugs (previously flex-end for bottom alignment, now
-            flex-start for top). */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "flex-start",
-            alignSelf: "stretch",
-            minWidth: 0,
-          }}
-        >
-          <ViewPanel
+
+          {/* Row 4 — target strip spine. Promoted to primary visual. */}
+          <TargetStrip
+            currentPrice={price}
+            bearPrice={bearPrice}
+            targetPrice={headlineTarget}
+            bullPrice={targetHigh}
+            consensusPrice={sellSidePt}
+            streetLowPrice={sellSidePtLow}
+            streetHighPrice={sellSidePtHigh}
+            consensusMeta={consensusMeta}
+            viewColor={viewColor}
+          />
+
+          {/* Row 5 — compact research-view ribbon (view + conviction +
+              target + upside + methodology, single row, click for
+              popover with the full ViewPanel methodology breakdown). */}
+          <ViewRibbon
             view={view}
             conviction={conviction}
             baseTargetPrice={headlineTarget}
+            upsidePct={upsidePct}
             targetIsProbWeighted={headlineIsProbWeighted}
             triadSource={triadSource}
-            upsidePct={upsidePct}
+          />
+
+          {/* Row 6 — next catalyst (extracted from ViewPanel so it
+              doesn't compete with the directional call for attention). */}
+          <NextCatalystChip
             timeToCatalystDays={timeToCatalystDays}
             nextCatalystTitle={nextCatalystTitle}
             onCatalystClick={onCatalystClick}
           />
-        </div>
-      </div>
+        </>
+      ) : (
+        <>
+          {/* Row 3 (mobile) — legacy 2-col grid: chart │ full ViewPanel. */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 1.6fr) minmax(260px, 1fr)",
+              gap: 16,
+              alignItems: "stretch",
+            }}
+          >
+            <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+              <HeroPriceChart
+                priceSeries={priceSeries}
+                targetLow={targetLow}
+                targetBase={targetBase}
+                targetHigh={targetHigh}
+                view={view}
+              />
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "flex-start",
+                alignSelf: "stretch",
+                minWidth: 0,
+              }}
+            >
+              <ViewPanel
+                view={view}
+                conviction={conviction}
+                baseTargetPrice={headlineTarget}
+                targetIsProbWeighted={headlineIsProbWeighted}
+                triadSource={triadSource}
+                upsidePct={upsidePct}
+                timeToCatalystDays={timeToCatalystDays}
+                nextCatalystTitle={nextCatalystTitle}
+                onCatalystClick={onCatalystClick}
+              />
+            </div>
+          </div>
 
-      {/* Row 4 — target strip spine.
-          Strip always shows the DCF scenario prices (low/base/high) — NOT
-          the prob-weighted expected price. The expected lives in the ViewPanel
-          as the single headline number; the strip is a scenario distribution. */}
-      <TargetStrip
-        currentPrice={price}
-        bearPrice={bearPrice}
-        targetPrice={headlineTarget}
-        bullPrice={targetHigh}
-        consensusPrice={sellSidePt}
-        streetLowPrice={sellSidePtLow}
-        streetHighPrice={sellSidePtHigh}
-        consensusMeta={consensusMeta}
-        viewColor={viewColor}
-      />
+          {/* Row 4 — target strip (mobile keeps secondary spine position). */}
+          <TargetStrip
+            currentPrice={price}
+            bearPrice={bearPrice}
+            targetPrice={headlineTarget}
+            bullPrice={targetHigh}
+            consensusPrice={sellSidePt}
+            streetLowPrice={sellSidePtLow}
+            streetHighPrice={sellSidePtHigh}
+            consensusMeta={consensusMeta}
+            viewColor={viewColor}
+          />
+        </>
+      )}
     </div>
   );
 }
