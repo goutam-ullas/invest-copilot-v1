@@ -490,9 +490,21 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
         "rate_spike": {"label": "Rate spike (+200bp)", "market_shock": -0.15},
         "tech_crash": {"label": "Tech sector crash (-40%)", "market_shock": -0.20, "sector_multiplier": {"Technology": 2.0}},
         "recession": {"label": "Recession (-25%)", "market_shock": -0.25},
+        # Phase 7.41 — research-driven scenario: apply each holding's
+        # ACTUAL bear-case return from analyst_research (simulate bear-case
+        # catalysts materializing across the portfolio simultaneously).
+        # This is qualitatively different from a market-beta shock:
+        # idiosyncratic bear cases are symbol-specific (Cybercab delay,
+        # Stelara LOE, regulatory decision, etc.), not a broad market
+        # move. Falls back to -25% × beta when research is missing.
+        "bear_case_realized": {
+            "label": "Research bear-case realized",
+            "market_shock": -0.25,
+            "research_driven": True,
+        },
     }
 
-    # Support "all" scenario — runs all 4 and returns combined results
+    # Support "all" scenario — runs all 5 and returns combined results.
     if scenario == "all":
         all_results = {}
         for key, sc_data in scenarios.items():
@@ -508,21 +520,69 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     sc = scenarios.get(scenario, scenarios["market_crash"])
     market_shock = sc["market_shock"]
     sector_mult = sc.get("sector_multiplier", {})
+    research_driven = bool(sc.get("research_driven"))
+
+    # Phase 7.41 — batch-load research signals once per stress run.
+    # Used for two purposes:
+    #   (1) bear_case_realized — use each holding's bear_return directly
+    #   (2) other scenarios — amplify shocks on holdings with HIGH-severity
+    #       caveats, LOW conviction, or already-wide bear_return. A
+    #       holding the researcher flagged as risky deserves a bigger
+    #       shock even in a generic market stress.
+    try:
+        from .portfolio_research_signals import fetch_research_signals, research_stress_amplifier
+        research_sigs = fetch_research_signals([h.get("symbol") for h in holdings])
+    except Exception as rs_err:
+        log.warning("stress_test: research signal load failed (non-blocking): %s", rs_err)
+        research_sigs = {}
+
+        def research_stress_amplifier(_):  # type: ignore[no-redef]
+            return 1.0
 
     position_impacts = []
     total_loss = 0.0
+    research_coverage_count = 0
     for h in holdings:
         beta = h.get("beta", 1.0) or 1.0
         sector = h.get("sector", "")
         mult = sector_mult.get(sector, 1.0)
-        shock = max(-1.0, market_shock * beta * mult)  # CAP at -100%
+        sym = h.get("symbol") or ""
+        sig = research_sigs.get(str(sym).upper())
+
+        # Research amplifier (adverse scenarios only — never amplifies a
+        # rally). Default 1.0 when research is missing.
+        amp = research_stress_amplifier(sig) if sig else 1.0
+
+        if research_driven and sig and sig.has_research and sig.bear_return is not None:
+            # Use each holding's own bear return directly. This is the
+            # symbol-specific "bear catalyst materializes" shock rather
+            # than a generic market-beta shock.
+            shock = max(-1.0, sig.bear_return)
+            research_coverage_count += 1
+        else:
+            shock = max(-1.0, market_shock * beta * mult * amp)
         value = h.get("mkt_value", 0)
         loss = value * shock
         total_loss += loss
 
         # Driver note for interpretation
         driver = ""
-        if beta > 1.5:
+        if research_driven and sig and sig.has_research and sig.bear_return is not None:
+            if sig.bear_catalyst:
+                driver = f"Bear catalyst: {sig.bear_catalyst[:120]}"
+            else:
+                driver = f"Research bear case: {shock * 100:.0f}% return"
+        elif amp > 1.15 and sig and sig.has_research:
+            reasons = []
+            if sig.caveat_high_count:
+                reasons.append(f"{sig.caveat_high_count} HIGH-severity caveat(s)")
+            if sig.conviction is not None and sig.conviction < 50:
+                reasons.append(f"low conviction ({sig.conviction})")
+            if reasons:
+                driver = f"Shock amplified {amp:.2f}× — " + ", ".join(reasons)
+            else:
+                driver = f"Research risk amplifier {amp:.2f}×"
+        elif beta > 1.5:
             driver = f"High volatility (beta {beta:.1f}×) amplifies the decline"
         elif mult > 1.0:
             driver = f"{sector} sector faces outsized impact in this scenario"
@@ -539,6 +599,7 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             "estimated_loss": loss,
             "estimated_loss_pct": round(shock * 100, 1),
             "driver_note": driver,
+            "research_amplifier": round(amp, 2) if not research_driven else None,
         })
 
     position_impacts.sort(key=lambda x: x["estimated_loss"])
@@ -559,19 +620,38 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             f"high-beta or concentrated positions."
         )
 
+    # Phase 7.41 — adapt methodology copy based on which mode ran.
+    if research_driven:
+        methodology = (
+            "Research-driven bear-case realization. For each holding with an analyst "
+            "research row, the bear-scenario target price is applied directly as the "
+            f"shock (no market-beta multiplier). {research_coverage_count} of "
+            f"{len(holdings)} holdings had research coverage; the rest fell back to "
+            "beta-shock with the default -25% market move."
+        )
+    else:
+        methodology = (
+            "Beta-shock model using 1-year trailing volatility, amplified by research "
+            "risk signals. Position impact = value × beta × scenario shock × research "
+            "amplifier, capped at -100%. The amplifier raises shocks on holdings with "
+            "HIGH-severity caveats, low conviction, or already-wide bear-case returns."
+        )
+
     return {
         "type": "stress_test",
         "scenario": sc["label"],
+        "research_driven": research_driven,
+        "research_coverage": (
+            f"{research_coverage_count}/{len(holdings)}"
+            if research_driven
+            else f"{sum(1 for h in holdings if research_sigs.get(str(h.get('symbol') or '').upper()) and research_sigs[str(h.get('symbol') or '').upper()].has_research)}/{len(holdings)}"
+        ),
         "total_value": total_value,
         "estimated_total_loss": total_loss,
         "estimated_total_loss_pct": portfolio_impact_pct,
         "benchmark_impact_pct": benchmark_impact_pct,
         "interpretation": interpretation,
-        "methodology": (
-            "Beta-shock model using 1-year trailing volatility. "
-            "Position impact = value × beta × scenario shock, capped at -100%. "
-            "Sector multipliers applied for sector-specific scenarios."
-        ),
+        "methodology": methodology,
         "worst_positions": position_impacts[:5],
         "best_positions": position_impacts[-3:] if len(position_impacts) > 3 else [],
         "next_actions": [
@@ -583,14 +663,14 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
 
 _register(
     name="stress_test",
-    description="Stress test portfolio against historical scenarios. Use scenario='all' to run ALL 4 scenarios at once (recommended for comprehensive analysis). Individual scenarios: market_crash, rate_spike, tech_crash, recession. Use when user asks 'what if market drops', 'stress test', 'worst case scenario', or 'how risky is my portfolio'.",
+    description="Stress test portfolio against historical or research-driven scenarios. Use scenario='all' to run ALL 5 at once. Individual scenarios: market_crash, rate_spike, tech_crash, recession, bear_case_realized (applies each holding's research bear-case return directly — useful when user asks 'what if the bear cases come true'). All beta-driven scenarios are amplified by research risk signals (HIGH-severity caveats + low conviction). Use when user asks 'what if market drops', 'stress test', 'worst case scenario', or 'bear case plays out'.",
     parameters={
         "type": "object",
         "properties": {
             "scenario": {
                 "type": "string",
-                "enum": ["all", "market_crash", "rate_spike", "tech_crash", "recession"],
-                "description": "Scenario type. Use 'all' to run all 4 scenarios at once.",
+                "enum": ["all", "market_crash", "rate_spike", "tech_crash", "recession", "bear_case_realized"],
+                "description": "Scenario type. Use 'all' to run all 5 scenarios.",
             },
         },
         "required": [],
@@ -604,7 +684,32 @@ _register(
 # ---------------------------------------------------------------------------
 
 def _estimate_momentum(params: dict, user_id: str | None = None) -> dict:
-    """Check estimate revision momentum for portfolio holdings."""
+    """Estimate momentum + dispersion signal for portfolio holdings.
+
+    Phase 7.41 rewrite. The previous version sorted holdings by NTM
+    EPS magnitude and called that "revision momentum" — which is
+    structurally wrong (magnitude ≠ momentum; the real signal is
+    week-over-week delta in the mean estimate). Since
+    `consensus_estimates` is upserted rather than snapshotted
+    (fetched_at is overwritten on each refresh), we can't compute
+    true revision delta historically today.
+
+    Instead, this version surfaces three signals per holding that ARE
+    computable from the current data:
+      1. Street dispersion — (high - low) / mean on the NTM estimate.
+         Wide dispersion = analysts disagree = more uncertainty.
+      2. Number of analysts — coverage breadth; thin coverage (≤3) is
+         itself a risk flag.
+      3. Research-vs-Street gap — agent's implied base-case EPS
+         (from per_scenario_assumptions.base.forward_pe.multiple ×
+         scenario price) vs Street's eps_est_mean. Material gaps
+         (|Δ| > 15%) flag where Dawo's view diverges from consensus,
+         which is the meaningful "who's right" signal for a user
+         trying to decide whether to trim or add.
+
+    Returns the holdings ranked by |research-street gap| when available,
+    else by dispersion (widest first). ETFs filtered out.
+    """
     uid = user_id or "default"
 
     from ..db import get_engine
@@ -625,37 +730,156 @@ def _estimate_momentum(params: dict, user_id: str | None = None) -> dict:
         # Filter out ETFs — they don't have earnings estimates
         from .etf_constituents_engine import is_etf
         stock_symbols = [s for s in symbols if not is_etf(s)]
-        etf_symbols = [s for s in symbols if s not in stock_symbols]
 
-        # Get consensus estimates for stock holdings only
-        symbols = stock_symbols
-        results = []
-        for sym in symbols[:20]:
+        if not stock_symbols:
+            return {
+                "type": "estimate_momentum",
+                "holdings": [],
+                "note": "All holdings are ETFs; estimate momentum applies to individual stocks.",
+            }
+
+    # Batch-load research signals once for agent-vs-street comparison.
+    try:
+        from .portfolio_research_signals import fetch_research_signals
+        research_sigs = fetch_research_signals(stock_symbols)
+    except Exception as rs_err:
+        log.warning("estimate_momentum: research signal load failed (non-blocking): %s", rs_err)
+        research_sigs = {}
+
+    results: list[dict[str, Any]] = []
+    with eng.connect() as conn:
+        for sym in stock_symbols[:30]:
+            # Pull NTM (earliest future) + a couple of outer years.
             rows = conn.execute(
-                text("SELECT eps_est_mean, period_end FROM consensus_estimates WHERE symbol = :s ORDER BY period_end ASC LIMIT 3"),
-                {"s": sym}
+                text(
+                    """
+                    SELECT period_end, eps_est_mean, eps_est_high, eps_est_low,
+                           rev_est_mean, num_analysts
+                    FROM consensus_estimates
+                    WHERE symbol = :s AND period_end >= CURRENT_DATE
+                    ORDER BY period_end ASC
+                    LIMIT 4
+                    """
+                ),
+                {"s": sym},
             ).fetchall()
-            if rows:
-                ntm_eps = rows[0][1]
-                results.append({
-                    "symbol": sym,
-                    "ntm_eps": rows[0][0],
-                    "ntm_period": str(rows[0][1]),
-                    "periods": len(rows),
-                })
+            if not rows:
+                continue
+            ntm = rows[0]
+            eps_mean = _safe_float_cell(ntm[1])
+            eps_high = _safe_float_cell(ntm[2])
+            eps_low = _safe_float_cell(ntm[3])
+            num_an = int(ntm[5]) if ntm[5] is not None else None
 
-        # Sort by NTM EPS (descending) as a proxy for revision strength
-        results.sort(key=lambda x: x.get("ntm_eps") or 0, reverse=True)
+            # Street dispersion (coefficient of variation proxy).
+            dispersion: float | None = None
+            if eps_mean and eps_mean > 0 and eps_high is not None and eps_low is not None:
+                dispersion = (eps_high - eps_low) / eps_mean
 
-        return {
-            "type": "estimate_momentum",
-            "holdings": results,
-        }
+            # Agent-vs-street gap. Derive agent's implied base EPS from
+            # research: base_price / agent_forward_pe_multiple. Compare
+            # to Street's eps_est_mean.
+            agent_eps: float | None = None
+            agent_vs_street: float | None = None
+            sig = research_sigs.get(str(sym).upper())
+            if (
+                sig and sig.has_research
+                and sig.agent_base_eps is not None
+                and eps_mean and eps_mean > 0
+            ):
+                agent_eps = sig.agent_base_eps
+                agent_vs_street = (agent_eps - eps_mean) / eps_mean
+
+            coverage_flag = None
+            if num_an is not None and num_an <= 3:
+                coverage_flag = "thin_coverage"
+
+            dispersion_flag = None
+            if dispersion is not None:
+                if dispersion >= 0.40:
+                    dispersion_flag = "wide_disagreement"
+                elif dispersion >= 0.20:
+                    dispersion_flag = "moderate_disagreement"
+
+            gap_flag = None
+            if agent_vs_street is not None:
+                if agent_vs_street > 0.15:
+                    gap_flag = "agent_above_street"
+                elif agent_vs_street < -0.15:
+                    gap_flag = "agent_below_street"
+
+            results.append({
+                "symbol": sym,
+                "ntm_period": str(ntm[0]),
+                "ntm_eps_mean": eps_mean,
+                "ntm_eps_high": eps_high,
+                "ntm_eps_low": eps_low,
+                "num_analysts": num_an,
+                "street_dispersion": round(dispersion, 3) if dispersion is not None else None,
+                "agent_implied_eps": round(agent_eps, 3) if agent_eps is not None else None,
+                "agent_vs_street_gap": round(agent_vs_street, 3) if agent_vs_street is not None else None,
+                "flags": [f for f in (coverage_flag, dispersion_flag, gap_flag) if f],
+                "view": sig.view if sig and sig.has_research else None,
+                "conviction": sig.conviction if sig and sig.has_research else None,
+            })
+
+    # Sort: prefer by |agent_vs_street_gap| (biggest divergences first).
+    # Holdings without a gap fall back to dispersion (widest first).
+    def _sort_key(r: dict[str, Any]) -> tuple[int, float]:
+        gap = r.get("agent_vs_street_gap")
+        disp = r.get("street_dispersion")
+        # Tuple: (0 when gap exists else 1, negative magnitude)
+        if gap is not None:
+            return (0, -abs(gap))
+        if disp is not None:
+            return (1, -disp)
+        return (2, 0.0)
+
+    results.sort(key=_sort_key)
+
+    # Summary stats for advisor narrative
+    total = len(results)
+    n_wide = sum(1 for r in results if "wide_disagreement" in r.get("flags", []))
+    n_thin = sum(1 for r in results if "thin_coverage" in r.get("flags", []))
+    n_above = sum(1 for r in results if "agent_above_street" in r.get("flags", []))
+    n_below = sum(1 for r in results if "agent_below_street" in r.get("flags", []))
+
+    return {
+        "type": "estimate_momentum",
+        "holdings": results,
+        "summary": {
+            "total_stocks_with_estimates": total,
+            "wide_street_disagreement": n_wide,
+            "thin_coverage": n_thin,
+            "agent_above_street": n_above,
+            "agent_below_street": n_below,
+        },
+        "methodology": (
+            "For each stock holding: Street dispersion = (high - low) / mean on the "
+            "nearest forward EPS estimate. Agent-vs-Street gap = (agent implied "
+            "base-case EPS from research scenarios − Street mean) / Street mean. "
+            "Gaps > ±15% are flagged as meaningful divergence. Revision-delta "
+            "(week-over-week) is not yet available because consensus_estimates is "
+            "upserted rather than snapshotted; dispersion + agent-vs-street is the "
+            "reliable signal today."
+        ),
+    }
+
+
+def _safe_float_cell(v: Any) -> float | None:
+    """Cell-level float coercion that returns None rather than raising."""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+        return f if f == f else None  # NaN check
+    except (TypeError, ValueError):
+        return None
 
 
 _register(
     name="estimate_momentum",
-    description="Check which holdings have the strongest/weakest forward earnings estimate momentum. Use when user asks about 'estimate revisions', 'earnings momentum', or 'which holdings have strongest estimates'.",
+    description="Forward earnings estimate signals for portfolio stock holdings. Reports three signals per holding: (1) Street dispersion — how much analysts disagree on NTM EPS; (2) thin-coverage flag when ≤3 analysts; (3) agent-vs-Street gap — where Dawo's research implies a materially different EPS from consensus. Sorted by biggest agent-vs-Street divergence first. Use when user asks about 'estimate revisions', 'earnings momentum', 'where does Dawo disagree with Street', or 'which holdings have the most uncertainty'.",
     parameters={"type": "object", "properties": {}, "required": []},
     handler=_estimate_momentum,
 )
@@ -1091,16 +1315,24 @@ _register(
 # ---------------------------------------------------------------------------
 
 def _monte_carlo_simulation(params: dict, user_id: str | None = None) -> dict:
-    """Run Monte Carlo simulation on the portfolio."""
+    """Run Monte Carlo simulation on the portfolio.
+
+    Phase 7.41 — scenario-weighted drift is ON by default. Pass
+    `use_research=false` to fall back to pure historical-mean drift
+    (useful when comparing vs legacy output, or when research coverage
+    is thin on the portfolio).
+    """
     from .monte_carlo import run_monte_carlo
 
     horizon = int(params.get("horizon_days", 126))
     sims = int(params.get("num_simulations", 1000))
+    use_research = bool(params.get("use_research", True))
 
     return run_monte_carlo(
         user_id=user_id or "default",
         horizon_days=min(horizon, 504),  # cap at 2 years
         num_simulations=min(sims, 5000),  # cap at 5000
+        use_research=use_research,
     )
 
 
