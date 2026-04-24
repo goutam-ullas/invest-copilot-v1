@@ -1,7 +1,17 @@
 "use client";
 
+/**
+ * /accuracy — Phase 7.42 rework.
+ *
+ * Always-available analytical integrity content: methodology, data
+ * provenance, computational validation, coverage, valuation cross-checks.
+ * Forward-return-dependent content (hit rate, IC, profit factor, etc.)
+ * lives on /track-record with a narrow link-out here, so this page
+ * never advertises "Pending" sections. The maturation wait is
+ * acknowledged once, on the page that's actually about it.
+ */
+
 import { useEffect, useState } from "react";
-import { opsEvalPredictiveAccuracy, getPublicTrackRecord } from "@/lib/client";
 
 // ── Benchmark catalog: matches backend BENCHMARK_CATALOG exactly ──────────
 
@@ -411,135 +421,14 @@ const PRED_ACC_METRICS = [
   },
 ];
 
-function PredictiveAccuracySection({ data, loading }: { data: any; loading: boolean }) {
-  const isSkipped = !data || data.skipped || !data.metrics || Object.keys(data.metrics).length === 0;
-  const publishableCount = data?.publishable_count ?? 0;
-
-  return (
-    <div style={{ marginBottom: 56 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-        <div style={{ width: 3, height: 24, background: "#a855f7", borderRadius: 2 }} />
-        <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
-          Predictive Accuracy
-        </h2>
-        <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#a855f718", color: "#a855f7", fontWeight: 600 }}>
-          Real-World Outcomes
-        </span>
-      </div>
-      <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
-        Are Dawo&apos;s valuation assessments predictive? These metrics track real forward returns
-        after each Undervalued / Overvalued / Fair assessment, measured against industry benchmarks.
-      </p>
-
-      {loading ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <div key={i} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px", height: 110 }}>
-              <div style={{ width: "50%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
-              <div style={{ width: "40%", height: 28, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
-              <div style={{ width: "70%", height: 10, background: "#1e1e2e", borderRadius: 4 }} />
-            </div>
-          ))}
-        </div>
-      ) : isSkipped ? (
-        <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
-          <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#128202;</div>
-          <div style={{ fontWeight: 700, color: "var(--text)", fontSize: "1.05rem", marginBottom: 8 }}>
-            Accumulating Assessment History
-          </div>
-          <p style={{ fontSize: "0.88rem", color: "var(--muted)", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
-            Predictive accuracy metrics require 60-90 days of forward returns after each recommendation.
-            Metrics will appear here automatically as predictions mature.
-          </p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginTop: 24, textAlign: "left" }}>
-            {PRED_ACC_METRICS.map((m) => (
-              <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, padding: "14px 16px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#3f3f46" }} />
-                  <span style={{ fontWeight: 600, color: "var(--muted)", fontSize: "0.85rem" }}>{m.title}</span>
-                </div>
-                <p style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5, margin: "0 0 4px" }}>{m.desc}</p>
-                <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{m.industry}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <>
-          <div style={{ background: publishableCount > 0 ? "var(--card)" : "var(--card)", border: `1px solid ${publishableCount > 0 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ width: 8, height: 8, borderRadius: "50%", background: publishableCount > 0 ? "#22c55e" : "#eab308", boxShadow: `0 0 6px ${publishableCount > 0 ? "#22c55e44" : "#eab30844"}` }} />
-            <span style={{ fontWeight: 600, color: publishableCount > 0 ? "#4ade80" : "#facc15", fontSize: "0.88rem" }}>
-              {publishableCount} of {PRED_ACC_METRICS.length} metrics ready
-            </span>
-            <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>
-              {data?.generated_at ? `Updated ${new Date(data.generated_at).toLocaleDateString()}` : ""}
-            </span>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-            {PRED_ACC_METRICS.map((m) => {
-              const metric = data?.metrics?.[m.key];
-              const value = metric?.value;
-              const publishable = metric?.publishable;
-              const sampleSize = metric?.sample_size;
-
-              if (!metric || !publishable || value == null) {
-                return (
-                  <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "16px 18px" }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                      <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.85rem" }}>{m.title}</span>
-                      <div style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--muted)" }} />
-                    </div>
-                    <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--muted)", marginBottom: 4 }}>Pending</div>
-                    <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{m.desc}</div>
-                    <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
-                      {metric ? `${sampleSize ?? 0} samples (need more)` : "Awaiting matured data"}
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "16px 18px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                    <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.85rem" }}>{m.title}</span>
-                    <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#22c55e" }} />
-                  </div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 800, color: m.color(value), marginBottom: 4, letterSpacing: "-0.02em" }}>
-                    {m.format(value)}
-                  </div>
-                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 2 }}>{m.desc}</div>
-                  {sampleSize != null && (
-                    <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
-                      Based on {sampleSize} recommendations
-                    </div>
-                  )}
-                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2 }}>{m.industry}</div>
-                </div>
-              );
-            })}
-          </div>
-          <div style={{ marginTop: 16, padding: "12px 18px", background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.6 }}>
-            <strong style={{ color: "var(--muted)" }}>Note: </strong>
-            Predictive accuracy metrics use real forward returns after each recommendation. Only statistically
-            significant results are shown. Metrics update daily as new predictions mature.
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
 
 // ── Component ─────────────────────────────────────────────────────────────
 
 export default function BenchmarksPage() {
   const [result, setResult] = useState<BenchmarkResult | null>(null);
   const [extVal, setExtVal] = useState<ExtValResult | null>(null);
-  const [predAcc, setPredAcc] = useState<any>(null);
-  const [trackRecord, setTrackRecord] = useState<any>(null);
-  const [trLoading, setTrLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [evLoading, setEvLoading] = useState(true);
-  const [paLoading, setPaLoading] = useState(true);
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_API_BASE || "/api";
@@ -551,12 +440,11 @@ export default function BenchmarksPage() {
       .then((r) => r.json())
       .then((d) => { setExtVal(d); setEvLoading(false); })
       .catch(() => setEvLoading(false));
-    opsEvalPredictiveAccuracy()
-      .then((d) => { setPredAcc(d); setPaLoading(false); })
-      .catch(() => setPaLoading(false));
-    getPublicTrackRecord()
-      .then((d) => { setTrackRecord(d); setTrLoading(false); })
-      .catch(() => setTrLoading(false));
+    // Phase 7.42 — predictive-accuracy + track-record fetches moved to
+    // /track-record. This page no longer renders forward-return metrics
+    // so the "Pending" sections are gone. Keep the hero + methodology +
+    // computational validation + valuation cross-checks; link out for
+    // maturing data.
   }, []);
 
   const totalMetrics = BENCHMARKS.reduce((s, b) => s + b.metrics, 0);
@@ -571,6 +459,25 @@ export default function BenchmarksPage() {
       resultMap.set(c.id, { passed: c.passed, total: c.total });
     }
   }
+
+  // Phase 7.42 — catalog drift guard. The frontend BENCHMARKS array is
+  // hardcoded (descriptive metadata per benchmark) while the backend runs
+  // from BENCHMARK_CATALOG. Today they match (16 items / 57 metrics); if
+  // the backend ships a new benchmark without a matching frontend entry,
+  // this flag surfaces a visible drift chip + a console warning so we
+  // catch it before users do.
+  const liveCategoryCount = result?.summary?.categories;
+  const catalogDrift =
+    liveCategoryCount != null && liveCategoryCount !== BENCHMARKS.length;
+  useEffect(() => {
+    if (catalogDrift) {
+      // Cheap observability. Raises in devtools without blocking the UI.
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[accuracy] benchmark catalog drift: backend has ${liveCategoryCount} categories, frontend hardcodes ${BENCHMARKS.length}. Refresh frontend BENCHMARKS array.`,
+      );
+    }
+  }, [catalogDrift, liveCategoryCount]);
 
   return (
     <div className="landing">
@@ -595,42 +502,22 @@ export default function BenchmarksPage() {
             Analytical Integrity
           </div>
           <h1 style={{ fontSize: "clamp(2rem, 4vw, 3rem)", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
-            Every metric validated against<br />
-            <span style={{ color: "var(--accent)" }}>published academic research</span>
+            Every number validated<br />
+            <span style={{ color: "var(--accent)" }}>before it reaches you</span>
           </h1>
           <p style={{ fontSize: "clamp(0.95rem, 2vw, 1.12rem)", color: "var(--muted)", lineHeight: 1.6, maxWidth: 680, margin: "0 auto 32px" }}>
-            Analytical integrity means showing our work. Dawo is validated in four layers:
-            a live <strong style={{ color: "var(--text)" }}>track record</strong> vs the S&amp;P 500,
-            <strong style={{ color: "var(--text)" }}> valuation cross-checks</strong> against sell-side consensus,
-            <strong style={{ color: "var(--text)" }}> predictive accuracy</strong> on real forward returns, and
-            <strong style={{ color: "var(--text)" }}> computational accuracy</strong> —
-            {" "}{totalTests} tests across {BENCHMARKS.length} benchmark categories against peer-reviewed
-            academic papers, regulatory standards, and mathematical identities, running continuously.
+            Analytical integrity means showing our work. Every financial metric on this platform is
+            validated against its original academic paper or regulatory standard —
+            {" "}{totalTests} tests across {BENCHMARKS.length} benchmark categories running
+            continuously. Every research view ships with its reasoning chain intact: scenarios,
+            assumptions, caveats, citations, and the conditions that hold or flip the view.
           </p>
 
-          {/* Phase 7.37 — surface the live track-record page right at the top
-              of the accuracy story. The deepest trust signal is a real hit
-              rate; everything else on this page supports it. */}
-          <div style={{ marginBottom: 32 }}>
-            <a
-              href="/track-record"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "10px 18px",
-                borderRadius: 8,
-                background: "rgba(78, 161, 211, 0.12)",
-                border: "1px solid rgba(78, 161, 211, 0.4)",
-                color: "var(--accent-text, #4ea1d3)",
-                fontSize: "0.88rem",
-                fontWeight: 700,
-                textDecoration: "none",
-              }}
-            >
-              View Dawo&apos;s live track record →
-            </a>
-          </div>
+          {catalogDrift && (
+            <div style={{ marginBottom: 16, display: "inline-block", fontSize: "0.72rem", color: "#eab308", padding: "4px 10px", border: "1px solid #854d0e", borderRadius: 6 }}>
+              catalog drift detected — {liveCategoryCount} backend vs {BENCHMARKS.length} frontend
+            </div>
+          )}
 
           {/* Summary stats */}
           <div style={{ display: "flex", justifyContent: "center", gap: 32, flexWrap: "wrap" }}>
@@ -649,128 +536,61 @@ export default function BenchmarksPage() {
         </div>
 
         {/* ═══════════════════════════════════════════════════════════════════
-            SECTION 0: Track Record — Public conviction accuracy
+            SECTION 0: Pillars of Analytical Integrity (Phase 7.42)
+
+            Replaces the former "Track Record" section. Track record +
+            predictive accuracy live on /track-record as a single
+            forward-return evaluation page; here we lead with what's
+            always verifiable — methodology, data provenance,
+            computational validation, published conditions.
            ═══════════════════════════════════════════════════════════════════ */}
         <div style={{ marginBottom: 56 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <div style={{ width: 3, height: 24, background: "#1A8FD4", borderRadius: 2 }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
+            <div style={{ width: 3, height: 24, background: "#22c55e", borderRadius: 2 }} />
             <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
-              Track Record
+              Pillars of Analytical Integrity
             </h2>
-            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
-              Live Performance
-            </span>
           </div>
-          <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
-            How often do Dawo&apos;s POSITIVE (undervalued) assessments actually outperform the market?
-            We measure every assessment against the S&amp;P 500 over 90-day windows and publish the results here.
-          </p>
-
-          {trLoading ? (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-              {[1, 2, 3].map((i) => (
-                <div key={i} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px", height: 100 }}>
-                  <div style={{ width: "50%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
-                  <div style={{ width: "40%", height: 28, background: "#1e1e2e", borderRadius: 4 }} />
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
+            {[
+              {
+                title: "Methodology",
+                badge: "7-stage pipeline",
+                desc: "Every stock runs through a Lead Analyst agentic loop (Claude Opus 4.7). Bull / base / bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, Forward P/E, peer multiples, and sell-side consensus before the research view publishes.",
+                color: "#a855f7",
+              },
+              {
+                title: "Data provenance",
+                badge: "4 primary sources",
+                desc: "SEC EDGAR for filings and insider activity. FMP for analyst consensus, earnings, and segmentation. Polygon for intraday prices. Finnhub for earnings calendar and fallback quotes. Every data point is traceable to its source in the UI.",
+                color: "#1A8FD4",
+              },
+              {
+                title: "Computational validation",
+                badge: loading ? "Loading…" : `${passed}/${totalTests} passing`,
+                desc: `${totalMetrics}+ financial metrics continuously validated against their original published papers and regulatory standards. Deployment is blocked on any regression. Below: the full benchmark catalog with references to Beneish (1999), Piotroski (2000), Sharpe (1964), Damodaran Ch 12, Altman Z, and more.`,
+                color: "#22c55e",
+              },
+              {
+                title: "Published conditions",
+                badge: "Every view",
+                desc: "Every research view ships with its falsifier attached: the conditions that hold the call (scenario catalysts + variant perception) and the conditions that would flip it (primary risk + bear-case catalysts). Testable, not opinion.",
+                color: "#eab308",
+              },
+            ].map((p) => (
+              <div key={p.title} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "18px 20px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.95rem" }}>{p.title}</span>
+                  <span style={{ fontSize: "0.68rem", padding: "2px 8px", borderRadius: 10, background: `${p.color}18`, color: p.color, fontWeight: 600 }}>
+                    {p.badge}
+                  </span>
                 </div>
-              ))}
-            </div>
-          ) : trackRecord?.track_record ? (
-            <>
-              {/* Headline metrics */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginBottom: 20 }}>
-                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px" }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6, fontWeight: 600 }}>Hit Rate (90-day)</div>
-                  <div style={{
-                    fontSize: "2.2rem", fontWeight: 800, letterSpacing: "-0.03em",
-                    color: (trackRecord.track_record.hit_rate_90d ?? 0) >= 0.55 ? "#22c55e" : (trackRecord.track_record.hit_rate_90d ?? 0) >= 0.50 ? "#eab308" : "#ef4444",
-                  }}>
-                    {trackRecord.track_record.hit_rate_90d != null
-                      ? `${(trackRecord.track_record.hit_rate_90d * 100).toFixed(1)}%`
-                      : "--"}
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
-                    POSITIVE assessments that outperformed S&amp;P 500
-                  </div>
-                </div>
-                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px" }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6, fontWeight: 600 }}>Average Alpha</div>
-                  <div style={{
-                    fontSize: "2.2rem", fontWeight: 800, letterSpacing: "-0.03em",
-                    color: (trackRecord.track_record.avg_alpha ?? 0) > 0 ? "#22c55e" : "#ef4444",
-                  }}>
-                    {trackRecord.track_record.avg_alpha != null
-                      ? `${trackRecord.track_record.avg_alpha > 0 ? "+" : ""}${(trackRecord.track_record.avg_alpha * 100).toFixed(1)}%`
-                      : "--"}
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
-                    Excess return vs S&amp;P 500 over 90 days
-                  </div>
-                </div>
-                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px" }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6, fontWeight: 600 }}>Evaluated</div>
-                  <div style={{ fontSize: "2.2rem", fontWeight: 800, letterSpacing: "-0.03em", color: "var(--text)" }}>
-                    {trackRecord.track_record.evaluated}
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
-                    Matured predictions assessed
-                  </div>
-                </div>
+                <p style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.6, margin: 0 }}>{p.desc}</p>
               </div>
-
-              {/* Conviction calibration table */}
-              {trackRecord.calibration && Object.keys(trackRecord.calibration).length >= 2 && (
-                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px", marginBottom: 20 }}>
-                  <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>
-                    Conviction Calibration
-                  </div>
-                  <p style={{ fontSize: "0.8rem", color: "var(--muted)", marginBottom: 16, lineHeight: 1.5 }}>
-                    When Dawo is more confident, the hit rate should be higher. Each bucket shows the
-                    conviction score range and how often those assessments outperformed.
-                  </p>
-                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    {Object.entries(trackRecord.calibration)
-                      .sort(([a], [b]) => a.localeCompare(b))
-                      .map(([bucket, data]: [string, any]) => {
-                        const hr = data.hit_rate ?? 0;
-                        const barColor = hr >= 0.60 ? "#22c55e" : hr >= 0.50 ? "#eab308" : "#ef4444";
-                        return (
-                          <div key={bucket} style={{ flex: "1 1 100px", minWidth: 90, textAlign: "center" }}>
-                            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>{bucket}</div>
-                            <div style={{ height: 6, borderRadius: 3, background: "#1e1e2e", overflow: "hidden", marginBottom: 4 }}>
-                              <div style={{ width: `${hr * 100}%`, height: "100%", background: barColor, borderRadius: 3 }} />
-                            </div>
-                            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: barColor }}>{(hr * 100).toFixed(0)}%</div>
-                            <div style={{ fontSize: "0.65rem", color: "var(--muted)" }}>{data.calls} calls</div>
-                          </div>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
-              <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#9201;</div>
-              <div style={{ fontWeight: 700, color: "var(--text)", fontSize: "1.05rem", marginBottom: 8 }}>
-                Building Track Record
-              </div>
-              <p style={{ fontSize: "0.88rem", color: "var(--muted)", lineHeight: 1.7, maxWidth: 560, margin: "0 auto" }}>
-                Track record statistics will be published once we have sufficient evaluation data
-                (minimum 30 assessed predictions with 90 days of forward returns).
-                Our assessment history begins March 2026.
-              </p>
-            </div>
-          )}
-
-          {/* Limitations disclaimer — always visible */}
-          <div style={{ marginTop: 16, padding: "12px 18px", background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.6 }}>
-            <strong style={{ color: "var(--text)" }}>Important: </strong>
-            {trackRecord?.limitations?.disclaimer
-              ?? "Past performance does not predict future results. Statistics reflect a limited operating history."}
-            {" "}Live since {trackRecord?.limitations?.live_since ?? "March 2026"}.
+            ))}
           </div>
         </div>
+
 
         {/* ═══════════════════════════════════════════════════════════════════
             SECTION 1: Valuation Quality — External Validation
@@ -826,36 +646,34 @@ export default function BenchmarksPage() {
             </div>
           ) : (
             <>
-              {(extVal?.metrics?.universe_size ?? 0) > 0 ? (
-                <div style={{ background: "var(--card)", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e44" }} />
-                  <span style={{ fontWeight: 600, color: "#4ade80", fontSize: "0.88rem" }}>
-                    Validated on {extVal?.metrics?.universe_size} analyst assessments
-                  </span>
-                  <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Live from production</span>
-                </div>
-              ) : (
-                <div style={{ background: "var(--card)", border: "1px solid #854d0e", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#eab308", boxShadow: "0 0 6px #eab30844" }} />
-                  <span style={{ fontWeight: 600, color: "#facc15", fontSize: "0.88rem" }}>
-                    Validation pending
-                  </span>
-                  <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Analyst pipeline building coverage — metrics appear after 10+ assessments</span>
-                </div>
-              )}
+              {/* Phase 7.42 — outer guard already requires universe_size > 0;
+                  the previous "Validation pending" yellow branch was dead
+                  code. Always show the green "validated on N" banner here. */}
+              <div style={{ background: "var(--card)", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e44" }} />
+                <span style={{ fontWeight: 600, color: "#4ade80", fontSize: "0.88rem" }}>
+                  Validated on {extVal?.metrics?.universe_size} analyst assessments
+                </span>
+                <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Live from production</span>
+              </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
                 {EXT_VAL_METRICS.map((m) => {
                   const metric = extVal?.metrics?.[m.key as keyof typeof extVal.metrics] as ExtValMetric | undefined;
                   if (!metric || metric.skipped) {
+                    // Phase 7.42 — methodology-first card (no "Pending"
+                    // placeholder). Shows what this check validates + the
+                    // published threshold, so the card has substance even
+                    // before individual aggregate numbers publish.
                     return (
                       <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "18px 20px" }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                           <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.9rem" }}>{m.title}</span>
-                          <div style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--muted)" }} />
+                          <span style={{ fontSize: "0.62rem", padding: "2px 7px", borderRadius: 4, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
+                            Methodology
+                          </span>
                         </div>
-                        <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--muted)", marginBottom: 4 }}>Pending</div>
-                        <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>{m.desc}</div>
-                        <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 6 }}>Requires 10+ analyst assessments</div>
+                        <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.5, marginBottom: 6 }}>{m.desc}</div>
+                        <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Reference: {m.industry}</div>
                       </div>
                     );
                   }
@@ -925,9 +743,45 @@ export default function BenchmarksPage() {
         </div>}
 
         {/* ═══════════════════════════════════════════════════════════════════
-            SECTION 2: Predictive Accuracy — Real-World Outcomes
+            SECTION 2: Forward-looking evaluation — link-out (Phase 7.42)
+
+            The former in-page Predictive Accuracy grid (8 "Pending"
+            cards) is now on /track-record where it belongs. Maturation
+            wait is acknowledged once, on the page that's actually
+            about forward returns, instead of overshadowing the
+            always-available content here.
            ═══════════════════════════════════════════════════════════════════ */}
-        <PredictiveAccuracySection data={predAcc} loading={paLoading} />
+        <div style={{ marginBottom: 56 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+            <div style={{ width: 3, height: 24, background: "#a855f7", borderRadius: 2 }} />
+            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
+              Forward-looking evaluation
+            </h2>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#a855f718", color: "#a855f7", fontWeight: 600 }}>
+              Maturing on /track-record
+            </span>
+          </div>
+          <a
+            href="/track-record"
+            style={{
+              display: "block",
+              padding: "20px 22px",
+              background: "var(--card)",
+              border: "1px solid var(--border)",
+              borderRadius: 8,
+              textDecoration: "none",
+              color: "inherit",
+            }}
+          >
+            <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.65, margin: "0 0 12px" }}>
+              Hit rate, Information Coefficient, Profit Factor, Brier Score, Quintile Spread,
+              Win/Loss Ratio, alpha-vs-S&amp;P, and conviction calibration all require forward
+              returns to accumulate after each prediction. Our assessment history starts March 2026;
+              metrics publish as they reach statistical significance. Live results at
+              {" "}<span style={{ color: "var(--accent-text, #4ea1d3)", fontWeight: 700 }}>/track-record →</span>
+            </p>
+          </a>
+        </div>
 
         {/* ═══════════════════════════════════════════════════════════════════
             SECTION 3: Computational Accuracy — Academic References
