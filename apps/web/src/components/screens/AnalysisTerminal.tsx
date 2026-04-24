@@ -482,9 +482,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         <div className="anInsightsHeader">
           <h3 className="anInsightsTitle">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-            Today&apos;s Insights
+            {/* Phase 7.43 — renamed "Today's Insights" → "Today's Updates".
+                The content is news-style alerts (earnings, rating
+                changes, price moves) with urgency levels + dismiss
+                buttons — closer to an "updates feed" than strategic
+                insights. The anInsights* CSS class names are left
+                alone (internal styling hooks, not user-visible). */}
+            Today&apos;s Updates
           </h3>
-          <span className="anInsightsCount">{insightsTotalCount} insight{insightsTotalCount !== 1 ? "s" : ""}</span>
+          <span className="anInsightsCount">{insightsTotalCount} update{insightsTotalCount !== 1 ? "s" : ""}</span>
         </div>
         <div className="anInsightsList">
           {sorted.map((ins) => (
@@ -535,7 +541,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         {insightsGated && (
           <div className="anInsightsGated">
-            <span>{insightsTotalCount - insights.length} more insights available</span>
+            <span>{insightsTotalCount - insights.length} more update{insightsTotalCount - insights.length !== 1 ? "s" : ""} available</span>
             <a href="/pricing" className="anInsightsUpgrade">Upgrade to Pro →</a>
           </div>
         )}
