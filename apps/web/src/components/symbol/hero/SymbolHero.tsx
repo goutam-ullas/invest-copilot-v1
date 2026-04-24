@@ -256,18 +256,45 @@ export function SymbolHero({
     };
   })();
 
-  // Next catalyst — treat placeholder strings ("Upcoming", "TBD", empty) as null
-  // so the ViewPanel falls through to its date-only label.
+  // Next catalyst — the chip previously showed "Upcoming" as a
+  // fallback when the LA-authored title was empty, which left the
+  // user staring at "Next in 7 days / Upcoming" with no idea what.
+  // Phase 7.39 — richer fallback cascade:
+  //   1. ck.catalysts[0].title  (explicit LA-authored)
+  //   2. ck.catalysts[0].description
+  //   3. Synthesized from ck.catalysts[0].type enum
+  //      ("earnings" → "Earnings release", etc.)
+  //   4. "Scheduled event" — generic but not gibberish
   const timeToCatalystDays: number | null = ck?.time_to_catalyst_days ?? null;
   const PLACEHOLDER_TITLES = new Set(["upcoming", "tbd", "pending", "n/a", "—", ""]);
+  const firstCat = Array.isArray(ck?.catalysts) && ck.catalysts.length > 0
+    ? ck.catalysts[0]
+    : null;
   const rawCatalystTitle: string | null =
-    Array.isArray(ck?.catalysts) && ck.catalysts.length > 0
-      ? ck.catalysts[0]?.title ?? ck.catalysts[0]?.description ?? null
-      : null;
+    firstCat?.title ?? firstCat?.description ?? null;
+  const catalystType: string = String(firstCat?.type || "").toLowerCase();
+  const TYPE_TO_LABEL: Record<string, string> = {
+    earnings: "Earnings release",
+    analyst_day: "Analyst day",
+    investor_day: "Investor day",
+    product_launch: "Product launch",
+    product: "Product launch",
+    regulatory: "Regulatory decision",
+    regulatory_decision: "Regulatory decision",
+    contract_renewal: "Contract renewal",
+    capital_raise: "Capital raise",
+    guidance: "Guidance update",
+    management: "Management update",
+    event: "Scheduled event",
+    other: "Scheduled event",
+  };
+  const synthesizedTitle: string | null = catalystType
+    ? TYPE_TO_LABEL[catalystType] || null
+    : null;
   const nextCatalystTitle: string | null =
     rawCatalystTitle && !PLACEHOLDER_TITLES.has(rawCatalystTitle.trim().toLowerCase())
       ? rawCatalystTitle
-      : null;
+      : synthesizedTitle;
 
   const viewColor = toneForView(view);
 
