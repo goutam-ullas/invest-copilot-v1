@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
 // ── Benchmark catalog: matches backend BENCHMARK_CATALOG exactly ──────────
 
@@ -481,18 +482,22 @@ export default function BenchmarksPage() {
 
   return (
     <div className="landing">
-      {/* Nav — uses landing page CSS classes for visual consistency */}
+      {/* Nav — identical structure + ordering to LandingPage.tsx so the
+          sticky header (brand placement, link spacing via flex
+          space-between, mobile hamburger) looks the same across pages.
+          Any landing-nav tweak should be mirrored here (and vice versa). */}
       <nav className="landingNav">
         <a href="/" className="landingBrand">Dawo</a>
         <div className="landingNavLinks">
           <a href="/#how" className="landingNavLink">How it works</a>
           <a href="/#sample" className="landingNavLink">Sample</a>
-          <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="/#pricing" className="landingNavLink">Pricing</a>
+          <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="/#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
           <a href="/login" className="landingNavCta">Get started</a>
         </div>
+        <MobileMenuToggle />
       </nav>
 
       <div style={{ maxWidth: 960, margin: "0 auto", padding: "56px 24px" }}>
