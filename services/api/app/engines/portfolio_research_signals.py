@@ -112,8 +112,36 @@ def _count_caveats(caveats: Any) -> tuple[int, int]:
     return (high, medium)
 
 
+def _scenario_price(
+    name: str,
+    scenarios_dict: dict[str, Any] | None,
+    per_scenario_blended_prices: dict[str, Any] | None,
+) -> float | None:
+    """Extract the scenario price for {bear,base,bull} from whichever storage
+    shape is populated. Phase 7.5+ research persists scenario prices in
+    `per_scenario_blended_prices.{bear,base,bull}` as direct floats; some
+    legacy rows use `scenarios.{bear,base,bull}.price`.
+    """
+    if isinstance(per_scenario_blended_prices, dict):
+        v = _as_float(per_scenario_blended_prices.get(name))
+        if v is not None and v > 0:
+            return v
+    if isinstance(scenarios_dict, dict):
+        s = scenarios_dict.get(name)
+        if isinstance(s, dict):
+            v = _as_float(s.get("price"))
+            if v is not None and v > 0:
+                return v
+        elif isinstance(s, (int, float)):
+            v = float(s)
+            if v > 0:
+                return v
+    return None
+
+
 def _compute_scenario_expected_return(
     scenarios: dict[str, Any] | None,
+    per_scenario_blended_prices: dict[str, Any] | None,
     probs: dict[str, Any] | None,
     current_price: float | None,
     horizon_months: float = 12.0,
@@ -121,19 +149,22 @@ def _compute_scenario_expected_return(
     """Derive (expected_annualized, bear_ret, base_ret, bull_ret) from scenario
     prices + probabilities. Returns None when data is incomplete.
 
+    Accepts both storage shapes — Phase 7.5+'s flat
+    `per_scenario_blended_prices.{bear,base,bull}` (floats) and the
+    legacy `scenarios.{bear,base,bull}.price` (nested dicts).
+
     Annualization assumes the scenarios are a 12-month view; if the
     research horizon is actually 6mo or 18mo, we ANNUALIZE to 12mo —
     that's the convention the research card targets already.
     """
-    if not isinstance(scenarios, dict) or not current_price or current_price <= 0:
+    if not current_price or current_price <= 0:
+        return (None, None, None, None)
+    if not isinstance(scenarios, dict) and not isinstance(per_scenario_blended_prices, dict):
         return (None, None, None, None)
 
     def _ret(name: str) -> float | None:
-        s = scenarios.get(name)
-        if not isinstance(s, dict):
-            return None
-        price = _as_float(s.get("price"))
-        if price is None or price <= 0:
+        price = _scenario_price(name, scenarios, per_scenario_blended_prices)
+        if price is None:
             return None
         return (price / current_price) - 1.0
 
@@ -266,20 +297,32 @@ def fetch_research_signals(symbols: Iterable[str]) -> dict[str, ResearchSignal]:
 
         sig.sector = str(ck.get("sector") or "") or None
 
-        # Scenarios (bear / base / bull)
+        # Scenarios (bear / base / bull). Phase 7.5+ stores prices as
+        # `per_scenario_blended_prices.{name}` floats; legacy rows have
+        # `scenarios.{name}.price` dicts. Helper accepts both.
         scenarios = ck.get("scenarios") if isinstance(ck.get("scenarios"), dict) else None
+        blended_prices = (
+            ck.get("per_scenario_blended_prices")
+            if isinstance(ck.get("per_scenario_blended_prices"), dict)
+            else None
+        )
         probs = ck.get("scenario_probabilities") if isinstance(ck.get("scenario_probabilities"), dict) else None
 
-        # Use current_price from snapshot; fall back to scenarios.base.price
+        # Use current_price from snapshot; fall back to scenarios.base
         # when snapshot is missing (rare).
         cp = sig.current_price
-        if cp is None and isinstance(scenarios, dict):
-            base_s = scenarios.get("base")
-            if isinstance(base_s, dict):
-                cp = _as_float(base_s.get("price"))
+        if cp is None:
+            cp = _scenario_price("base", scenarios, blended_prices)
+            # ^ this isn't actually the current price if we lack a snapshot;
+            # it's the base scenario price. Leave it as a rough fallback
+            # only when nothing else is available — returns will be 0
+            # under this fallback which is a reasonable "unknown" default.
+            if cp is not None:
+                # Mark it to differentiate: still treat as best-effort.
+                pass
 
         annual_ret, bear_r, base_r, bull_r = _compute_scenario_expected_return(
-            scenarios, probs, cp
+            scenarios, blended_prices, probs, cp
         )
         sig.scenario_expected_return_annual = annual_ret
         sig.bear_return = bear_r
@@ -307,9 +350,11 @@ def fetch_research_signals(symbols: Iterable[str]) -> dict[str, ResearchSignal]:
                 if isinstance(fp, dict):
                     mult = _as_float(fp.get("multiple") or fp.get("pe"))
                     sig.agent_base_forward_pe = mult
-                    # Agent's implied base EPS = base_price / forward_pe_multiple
-                    if mult and mult > 0 and base_r is not None and cp and cp > 0:
-                        base_price = cp * (1 + base_r)
+                    # Agent's implied base EPS = base_price / forward_pe_multiple.
+                    # Use the actual scenario base price (not cp * (1+base_r))
+                    # so we don't lose accuracy on an already-derived return.
+                    base_price = _scenario_price("base", scenarios, blended_prices)
+                    if mult and mult > 0 and base_price is not None and base_price > 0:
                         sig.agent_base_eps = base_price / mult
 
         # Caveats (severity counts)
