@@ -156,9 +156,28 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       // dominates the global ranking.
       opportunities(25).then((d) => {
         if (!mounted || !d) return;
-        setIdeas((d.opportunities || []) as UnifiedOpportunity[]);
-        setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
-        if (d.meta) setOppsMeta(d.meta);
+        const newOpps = (d.opportunities || []) as UnifiedOpportunity[];
+        const newMeta = d.meta || {};
+        // Phase 7.47-followup-2 — sticky state on suspicious-empty fetches.
+        // Bug: a re-fetch during a rolling deploy (or a transient API
+        // hiccup) can return `{ok:true, opportunities:[], meta:null}` —
+        // technically a valid response, but actually an artifact of a
+        // server still warming up. The previous code overwrote real
+        // ideas with that empty array, making a 25-pick portfolio show
+        // "no opportunities" until the next successful fetch.
+        //
+        // New rule: only commit a zero-opportunities response when the
+        // server included a meaningful `meta.deep_analyzed_count` (the
+        // honest "we scanned N stocks and none qualified" signal). If
+        // count is 0 OR missing AND opportunities is empty, treat the
+        // fetch as transient and preserve whatever ideas/meta we had.
+        const isHonestEmpty = newOpps.length === 0 && (newMeta as any).deep_analyzed_count > 0;
+        const hasContent = newOpps.length > 0;
+        if (hasContent || isHonestEmpty) {
+          setIdeas(newOpps);
+          setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
+          setOppsMeta(newMeta);
+        }
         setIdeasLoaded(true);
       }).catch(() => { if (mounted) setIdeasLoaded(true); });
       getAdvisorInsights().then((d) => {
@@ -1077,16 +1096,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           ? `Deep analysis in progress${oppsMeta.deep_analyzed_count ? ` — ${oppsMeta.deep_analyzed_count} stocks analyzed so far` : ""}...`
           : oppsMeta.deep_analyzed_count
             ? `Scanned ${oppsMeta.deep_analyzed_count} stocks — no strong opportunities right now.`
-            // Phase 7.47-followup — once `ideasLoaded` is true we've completed
-            // at least one fetch round-trip. Even if `oppsMeta.deep_analyzed_count`
-            // is missing (transient empty response, e.g., during a rolling
-            // deploy when a re-fetch hits a machine mid-restart), the honest
-            // state is "no opportunities to surface" — not "still scanning"
-            // which implied something is loading. The "Scanning…" copy is
-            // reserved for the truly-pre-first-fetch state.
-            : ideasLoaded
-              ? "No strong opportunities right now. Try refreshing in a moment."
-              : "Scanning for opportunities..."}
+            : "Scanning for opportunities..."}
       </div>
     );
 
