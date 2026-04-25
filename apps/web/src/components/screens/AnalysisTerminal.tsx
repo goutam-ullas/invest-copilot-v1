@@ -147,7 +147,14 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       // ETF strategy + rebalancing (new enrichment endpoints)
       portfolioEtfStrategy().then((d) => mounted && d?.ok && setEtfStrategy(d.etf_details || [])).catch(() => {});
       portfolioRebalancing().then((d) => mounted && d?.ok && setRebalancing(d.rebalancing)).catch(() => {});
-      opportunities(10).then((d) => {
+      // Phase 7.46-followup — fetch 25 not 10. The backend sorts globally
+      // by opportunity_score, so a single dominant channel (e.g.
+      // goal_alignment for users with a defined methodology) can squeeze
+      // smaller-channel picks below the limit. The frontend then groups
+      // by channel and slices each at 5, so 25 ensures all four channels
+      // have a chance to surface their top picks even when one channel
+      // dominates the global ranking.
+      opportunities(25).then((d) => {
         if (!mounted || !d) return;
         setIdeas((d.opportunities || []) as UnifiedOpportunity[]);
         setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
