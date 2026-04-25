@@ -29,15 +29,23 @@ from ..db import get_engine
 log = logging.getLogger(__name__)
 
 # ── Canonical enrichment fields ──────────────────────────────────────────────
+# Phase 7.47 — added fcf_yield, earnings_yield, fwd_eps_growth. These were
+# being parsed out of analyst_rankings.checklist_json (line ~276) but never
+# made it into the merged output because the merger at _fetch_and_merge only
+# iterates ENRICHMENT_FIELDS. The silent drop meant downstream consumers
+# (factor_exposure Value composite, portfolio analytics) couldn't see FCF
+# yield even when the data was present, leaving the Value factor stuck on
+# single-axis P/E.
 ENRICHMENT_FIELDS = (
     # Identification
     "sector", "industry", "country", "asset_class",
     # Valuation
     "pe_fwd", "ps_fwd", "ev_ebitda", "market_cap", "price",
+    "fcf_yield", "earnings_yield",
     # Quality / Income
     "roe", "ebitda_margin", "div_yield", "expense_ratio",
     # Growth
-    "rev_cagr_3y",
+    "rev_cagr_3y", "fwd_eps_growth",
     # Technicals
     "mom_12m", "vol_1y", "drawdown_1y", "beta",
     # Factor scores

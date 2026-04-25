@@ -5,6 +5,7 @@ import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from "recharts";
 import { getTooltipStyle } from "../charts/theme";
+import { InfoTooltip } from "@/components/shared/InfoTooltip";
 
 /* ═══════════════════════════════════════════════
    SECTOR DONUT
@@ -341,25 +342,31 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
     );
   }
 
-  // Find dominant factor
-  const dominant = data.reduce((max, d) => Math.abs(d.raw) > Math.abs(max.raw) ? d : max, data[0]);
-  const tiltDirection = dominant.raw > 0 ? "toward" : "away from";
-
-  // Build explanation
+  // Phase 7.47 — copy rewrite. The previous "Strong in X. Weak in Y." was
+  // ambiguous: it implied a moralized verdict on absolute valuation, but
+  // factor tilts are relative to the S&P 500 benchmark. A negative Value
+  // tilt means "your portfolio's holdings have higher multiples than the
+  // market average" — common for quality/growth strategies, not a problem.
+  // The new copy names the direction of tilt without judging strength.
   const positive = data.filter((d) => d.raw > 0.05).sort((a, b) => b.raw - a.raw);
   const negative = data.filter((d) => d.raw < -0.05).sort((a, b) => a.raw - b.raw);
   let explanation = "";
   if (positive.length > 0 && negative.length > 0) {
-    explanation = `Strong in ${positive.map((d) => d.factor.toLowerCase()).join(", ")}. Weak in ${negative.map((d) => d.factor.toLowerCase()).join(", ")}.`;
+    explanation =
+      `Tilts toward ${positive.map((d) => d.factor.toLowerCase()).join(", ")}` +
+      ` — below benchmark on ${negative.map((d) => d.factor.toLowerCase()).join(", ")}.`;
   } else if (positive.length > 0) {
     explanation = `Tilts toward ${positive.map((d) => d.factor.toLowerCase()).join(" and ")}.`;
   } else if (negative.length > 0) {
-    explanation = `Underweight ${negative.map((d) => d.factor.toLowerCase()).join(" and ")}.`;
+    explanation = `Below benchmark on ${negative.map((d) => d.factor.toLowerCase()).join(" and ")}.`;
   }
 
   return (
     <div className="allocationChart">
-      <h3 className="allocationChartTitle">Factor profile</h3>
+      <h3 className="allocationChartTitle" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Factor profile</span>
+        <InfoTooltip text="Factor tilts compare your portfolio to the S&P 500 baseline. A negative Value tilt means your holdings carry higher multiples than the market average — common for quality or growth strategies, not necessarily a problem. For absolute valuation health (P/E, P/B), see the portfolio summary." />
+      </h3>
       <div className="radarWithLegend">
         <div className="radarChartWrap">
           {/* Container height stays at 140 (preserves tile size). Radar
