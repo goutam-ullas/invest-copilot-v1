@@ -1077,7 +1077,16 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           ? `Deep analysis in progress${oppsMeta.deep_analyzed_count ? ` — ${oppsMeta.deep_analyzed_count} stocks analyzed so far` : ""}...`
           : oppsMeta.deep_analyzed_count
             ? `Scanned ${oppsMeta.deep_analyzed_count} stocks — no strong opportunities right now.`
-            : "Scanning for opportunities..."}
+            // Phase 7.47-followup — once `ideasLoaded` is true we've completed
+            // at least one fetch round-trip. Even if `oppsMeta.deep_analyzed_count`
+            // is missing (transient empty response, e.g., during a rolling
+            // deploy when a re-fetch hits a machine mid-restart), the honest
+            // state is "no opportunities to surface" — not "still scanning"
+            // which implied something is loading. The "Scanning…" copy is
+            // reserved for the truly-pre-first-fetch state.
+            : ideasLoaded
+              ? "No strong opportunities right now. Try refreshing in a moment."
+              : "Scanning for opportunities..."}
       </div>
     );
 

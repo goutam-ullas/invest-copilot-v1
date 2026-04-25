@@ -37,7 +37,19 @@ export function ScenarioWaterfall({ data, height = CHART_HEIGHTS.medium }: Props
       <BarChart data={data} layout="vertical" margin={{ ...CHART_MARGIN, left: isMobile ? 4 : 90 }}>
         <XAxis
           type="number"
-          domain={["dataMin", 0]}
+          // Phase 7.47-followup — pin the right edge to 0 (no-loss baseline)
+          // and round the left edge to a nice 5% below the worst data point.
+          // The previous `["dataMin", 0]` form let recharts auto-tighten the
+          // domain to the data range when no values reached 0, which made
+          // bars look like "drawdown beyond -15%" instead of total drawdown
+          // from zero. With this fix the axis always shows the full
+          // [worst-loss, 0] band so a flat -15% bar still reads as a 15%
+          // drawdown, not as zero-length at the right edge.
+          domain={[
+            (dataMin: number) => Math.floor(Math.min(dataMin, -5) / 5) * 5,
+            0,
+          ]}
+          allowDataOverflow={false}
           tick={{ fontSize: isMobile ? 10 : 11, fill: CHART_COLORS.axis }}
           axisLine={{ stroke: CHART_COLORS.grid }}
           tickLine={false}
