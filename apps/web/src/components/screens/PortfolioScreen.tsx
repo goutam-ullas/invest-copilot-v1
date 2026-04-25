@@ -192,8 +192,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           );
         }
 
-        // Non-blocking: load opportunities for the full Opportunities tab
-        opportunities(12).then(d => {
+        // Non-blocking: load opportunities for the full Opportunities tab.
+        // Phase 7.46-followup — bumped 12 → 25 so when a single channel
+        // dominates the global score ranking (e.g. goal_alignment for
+        // methodology users), the others still have visible picks after
+        // frontend per-channel slicing.
+        opportunities(25).then(d => {
           if (cancelled) return;
           if (d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]);
           if (d?.meta) setOppsMeta(d.meta);
