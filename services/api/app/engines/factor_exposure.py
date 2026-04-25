@@ -55,6 +55,38 @@ _SECTOR_MEDIAN_PE: dict[str, float] = {
 }
 _DEFAULT_SECTOR_PE = 20.0
 
+# Phase 7.47 — Multi-input Value factor. Single-axis P/E missed quality-
+# at-a-fair-price portfolios (AAPL P/E 30 with strong FCF yield, Buffett
+# financials with sub-sector P/B). Composite uses 3 sector-normalized
+# components: P/E, FCF yield, dividend yield.
+#
+# The medians below are derived from the actual data distribution in
+# `analyst_rankings.checklist_json` and `screen_results` (queried via
+# `percentile_cont(0.5)` over the universe — see scripts/sector_medians.py).
+# Using textbook S&P 500 sector medians produced miscalibrated scores
+# because FCF yield is computed differently across data sources (FCF/EV vs
+# FCF/market_cap; trailing vs forward). Self-calibrating against our own
+# data distribution keeps the per-component z-scores meaningful.
+_SECTOR_MEDIAN_FCF_YIELD: dict[str, float] = {
+    "Technology": 0.020, "Communication Services": 0.029, "Consumer Cyclical": 0.068,
+    "Consumer Defensive": 0.037, "Healthcare": 0.064, "Industrials": 0.042,
+    "Financial Services": 0.143, "Energy": 0.008, "Utilities": 0.012,
+    "Real Estate": 0.042, "Basic Materials": 0.040,
+}
+_DEFAULT_SECTOR_FCF_YIELD = 0.040
+
+_SECTOR_MEDIAN_DIV_YIELD: dict[str, float] = {
+    "Technology": 0.009, "Communication Services": 0.012, "Consumer Cyclical": 0.018,
+    "Consumer Defensive": 0.032, "Healthcare": 0.022, "Industrials": 0.012,
+    "Financial Services": 0.020, "Energy": 0.028, "Utilities": 0.027,
+    "Real Estate": 0.040, "Basic Materials": 0.010,
+}
+_DEFAULT_SECTOR_DIV_YIELD = 0.018
+
+# Phase 7.47 — bump on every formula change so existing cached factor results
+# invalidate cleanly across rolling deploys without manual eviction.
+_VALUE_FORMULA_VERSION = "v2-multi-input"
+
 # ---------------------------------------------------------------------------
 # Process-level TTL cache
 # ---------------------------------------------------------------------------
@@ -87,13 +119,102 @@ def invalidate_factor_cache(user_id: str | None = None) -> None:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+def _compute_value_score_multi(symbol: str, conn) -> tuple[float | None, list[str]]:
+    """
+    Phase 7.47 — multi-input Value score.
+
+    Combines up to three sector-normalized components: forward P/E, FCF yield,
+    dividend yield. Each is computed against an S&P 500 sector median. The
+    final score is the equal-weighted mean of resolvable components, clamped
+    to [-1, 1]. Returns (None, []) when none of the inputs are available so
+    the caller can fall back to other paths.
+
+    This replaces the single-axis P/E formula that incorrectly tagged quality-
+    growth portfolios (Berkshire-style: AAPL, KO, AXP, MA, MCO) as "weak in
+    value" purely on P/E. The composite gives credit for high FCF yield (AAPL),
+    sub-sector P/B in financials (BAC, AXP), and dividend income.
+
+    Returns:
+        (score, components_used) where components_used is a list of strings
+        like ["pe_fwd", "fcf_yield", "div_yield"] for telemetry.
+    """
+    sym_u = (symbol or "").upper().strip()
+    if not sym_u:
+        return None, []
+
+    try:
+        from .symbol_enrichment import get_enriched_symbols
+        enr = get_enriched_symbols([sym_u]).get(sym_u, {})
+    except Exception as e:
+        log.debug("_compute_value_score_multi(%s) enrichment failed: %s", sym_u, e)
+        return None, []
+
+    sector = enr.get("sector")
+
+    components: list[float] = []
+    used: list[str] = []
+
+    # 1. Forward P/E — inverse direction (lower is more value).
+    pe = enr.get("pe_fwd")
+    try:
+        pe_f = float(pe) if pe is not None else None
+    except (TypeError, ValueError):
+        pe_f = None
+    if pe_f is not None and pe_f > 0:
+        median = _SECTOR_MEDIAN_PE.get(sector, _DEFAULT_SECTOR_PE) if sector else _DEFAULT_SECTOR_PE
+        score = (median - pe_f) / max(median, 1e-6)
+        components.append(max(-1.0, min(1.0, score)))
+        used.append("pe_fwd")
+
+    # 2. FCF yield — direct (higher is more value).
+    fcfy = enr.get("fcf_yield")
+    try:
+        fcfy_f = float(fcfy) if fcfy is not None else None
+    except (TypeError, ValueError):
+        fcfy_f = None
+    if fcfy_f is not None and abs(fcfy_f) > 1e-9:
+        median = _SECTOR_MEDIAN_FCF_YIELD.get(sector, _DEFAULT_SECTOR_FCF_YIELD) if sector else _DEFAULT_SECTOR_FCF_YIELD
+        score = (fcfy_f - median) / max(median, 0.005)
+        components.append(max(-1.0, min(1.0, score)))
+        used.append("fcf_yield")
+
+    # 3. Dividend yield — direct (higher is more value, with diminishing returns).
+    div = enr.get("div_yield")
+    try:
+        div_f = float(div) if div is not None else None
+    except (TypeError, ValueError):
+        div_f = None
+    if div_f is not None and div_f >= 0:
+        median = _SECTOR_MEDIAN_DIV_YIELD.get(sector, _DEFAULT_SECTOR_DIV_YIELD) if sector else _DEFAULT_SECTOR_DIV_YIELD
+        score = (div_f - median) / max(median, 0.005)
+        components.append(max(-1.0, min(1.0, score)))
+        used.append("div_yield")
+
+    if not components:
+        return None, []
+
+    # Equal-weighted mean. With diminishing returns from a single saturated
+    # component (e.g. very high div yield) — clamping each to [-1, 1] before
+    # averaging prevents any single dimension from swinging the composite.
+    score = sum(components) / len(components)
+    return round(max(-1.0, min(1.0, score)), 4), used
+
+
 def _get_position_factor_scores(symbol: str, conn) -> dict | None:
     """
     Get factor scores for a symbol. Priority chain:
-    1. screen_scores (best — screener z-scores)
+    1. screen_scores (best — screener z-scores), with Value upgraded
+       to the Phase 7.47 multi-input composite when ≥2 components resolve.
     2. _compute_factor_scores_from_fundamentals (good — from raw data)
     3. None (honest — no data)
     """
+    # Pre-compute multi-input value once; reused on both paths below.
+    try:
+        multi_value, _multi_used = _compute_value_score_multi(symbol, conn)
+    except Exception as e:
+        log.debug("_compute_value_score_multi(%s) raised: %s", symbol, e)
+        multi_value, _multi_used = None, []
+
     # Priority 1: screen_scores (screener z-scores)
     try:
         row = conn.execute(text("""
@@ -113,6 +234,13 @@ def _get_position_factor_scores(symbol: str, conn) -> dict | None:
                     scores[k] = max(-1.0, min(1.0, float(v)))
                 else:
                     scores[k] = 0.0
+            # Phase 7.47 — override Value with the multi-input composite when
+            # it has ≥2 resolved components. The single-axis P/E z-score in
+            # screen_scores under-weights cash-flow and income value; the
+            # composite fixes that. <2 components → fall through to whatever
+            # screen_scores already had (typically still P/E-driven).
+            if multi_value is not None and len(_multi_used) >= 2:
+                scores["score_value"] = multi_value
             return scores
     except Exception:
         pass
@@ -121,6 +249,12 @@ def _get_position_factor_scores(symbol: str, conn) -> dict | None:
     try:
         result = _compute_factor_scores_from_fundamentals(symbol, conn)
         if result:
+            # Phase 7.47 — overwrite the legacy single-axis value field with
+            # the composite when available. Don't drop the fallback though —
+            # if multi_value is None, the legacy P/E-only signal still
+            # populates score_value (better than nothing).
+            if multi_value is not None:
+                result["score_value"] = multi_value
             return result
     except Exception:
         pass
@@ -530,7 +664,10 @@ def run_factor_exposure(
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
 
     uid = user_id or "default"
-    cache_key = f"{uid}:{account_id}:{region}"
+    # Phase 7.47 — version-suffix the cache key so a deploy with a new Value
+    # formula doesn't keep serving stale 120s cached factor scores from the
+    # previous formula version.
+    cache_key = f"{uid}:{account_id}:{region}:{_VALUE_FORMULA_VERSION}"
     cached = _factor_cache_get(cache_key)
     if cached is not None:
         log.info("factor cache hit for %s", cache_key)

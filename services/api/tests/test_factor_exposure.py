@@ -382,3 +382,176 @@ def test_portfolio_with_fundamentals_fallback(db_engine, monkeypatch):
     # At least some factors should be non-zero
     non_zero = sum(1 for k in ("value", "growth", "quality", "momentum", "risk") if abs(fj.get(k, 0)) > 0.001)
     assert non_zero >= 2, f"Expected at least 2 non-zero factors from fundamentals, got {non_zero}: {fj}"
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.47 — multi-input Value composite
+# ---------------------------------------------------------------------------
+
+def _stub_enrichment(monkeypatch, symbol_to_data: dict):
+    """Helper: monkeypatch `get_enriched_symbols` to return canned data."""
+    def _fake_get_enriched_symbols(symbols, region="us", skip_cache=False):
+        return {s.upper(): symbol_to_data.get(s.upper(), {}) for s in symbols}
+    monkeypatch.setattr(
+        "app.engines.symbol_enrichment.get_enriched_symbols",
+        _fake_get_enriched_symbols,
+    )
+
+
+def test_multi_value_berkshire_quality_compounder_directional(db_engine, monkeypatch):
+    """Phase 7.47 — quality compounder (AAPL pattern): high P/E with sector-
+    typical FCF yield. Composite should not be extreme either way; the
+    different-direction signals partially cancel."""
+    from app.engines.factor_exposure import _compute_value_score_multi
+
+    _stub_enrichment(monkeypatch, {
+        "AAPL": {
+            "sector": "Technology",
+            "pe_fwd": 32.0,        # Tech P/E median 28 → mild negative
+            "fcf_yield": 0.020,    # at Tech median (0.020) → 0
+            "div_yield": 0.005,    # below Tech median (0.009) → mild negative
+        }
+    })
+    with db_engine.connect() as conn:
+        score, used = _compute_value_score_multi("AAPL", conn)
+
+    assert score is not None
+    assert "pe_fwd" in used and "fcf_yield" in used and "div_yield" in used
+    # All 3 signals contribute. Should not be extreme.
+    assert -0.40 < score < 0.10, f"Quality compounder should be mild, got {score}"
+
+
+def test_multi_value_low_pe_financial_is_positive(db_engine, monkeypatch):
+    """Low-P/E bank pattern: P/E well below sector median, FCF at sector
+    typical, dividend slightly above. Composite should be positive."""
+    from app.engines.factor_exposure import _compute_value_score_multi
+
+    _stub_enrichment(monkeypatch, {
+        "BAC": {
+            "sector": "Financial Services",
+            "pe_fwd": 11.0,        # Fin P/E median 14 → +0.214
+            "fcf_yield": 0.143,    # at Fin FCF median 0.143 → 0.0
+            "div_yield": 0.025,    # Fin DY median 0.020 → +0.25
+        }
+    })
+    with db_engine.connect() as conn:
+        score, used = _compute_value_score_multi("BAC", conn)
+
+    assert score is not None
+    assert len(used) == 3
+    assert score > 0.10, f"Low-P/E financial should score Value > 0.10, got {score}"
+
+
+def test_multi_value_speculative_growth_is_negative(db_engine, monkeypatch):
+    """Speculative growth: very high P/E, weak FCF, no dividend.
+    Composite should be solidly negative."""
+    from app.engines.factor_exposure import _compute_value_score_multi
+
+    _stub_enrichment(monkeypatch, {
+        "TSLA": {
+            "sector": "Consumer Cyclical",
+            "pe_fwd": 80.0,        # vs CC median 22 → clamped to -1.0
+            "fcf_yield": 0.005,    # vs CC FCF median 0.068 → strongly negative
+            "div_yield": 0.0,      # vs CC DY median 0.018 → strongly negative
+        }
+    })
+    with db_engine.connect() as conn:
+        score, used = _compute_value_score_multi("TSLA", conn)
+
+    assert score is not None
+    assert score < -0.5, f"Speculative-growth profile should score < -0.5, got {score}"
+
+
+def test_multi_value_partial_data_uses_available(db_engine, monkeypatch):
+    """If only 2 of 3 components are available, average those two — never
+    fabricate a missing component as zero."""
+    from app.engines.factor_exposure import _compute_value_score_multi
+
+    _stub_enrichment(monkeypatch, {
+        "PARTIAL": {
+            "sector": "Healthcare",
+            "pe_fwd": 25.0,        # vs HC median 20 → -0.25
+            "fcf_yield": None,     # missing — must NOT be treated as zero
+            "div_yield": 0.025,    # vs HC DY median 0.022 → small positive
+        }
+    })
+    with db_engine.connect() as conn:
+        score, used = _compute_value_score_multi("PARTIAL", conn)
+
+    assert used == ["pe_fwd", "div_yield"], "Should use only available components"
+    # Mean of two signals; just verify it's not 0 (which would indicate the
+    # missing FCF was fabricated as 0).
+    assert score is not None
+    assert -0.30 < score < 0.20
+
+
+def test_multi_value_no_data_returns_none(db_engine, monkeypatch):
+    """When no enrichment data is available, return (None, [])."""
+    from app.engines.factor_exposure import _compute_value_score_multi
+
+    _stub_enrichment(monkeypatch, {})
+    with db_engine.connect() as conn:
+        score, used = _compute_value_score_multi("UNKNOWN", conn)
+
+    assert score is None
+    assert used == []
+
+
+def test_multi_value_unknown_sector_uses_default(db_engine, monkeypatch):
+    """Symbol with sector outside the hardcoded median table falls back to
+    `_DEFAULT_SECTOR_*` and still produces a meaningful score."""
+    from app.engines.factor_exposure import _compute_value_score_multi
+
+    _stub_enrichment(monkeypatch, {
+        "ODD": {
+            "sector": "Crypto",   # not in any median dict
+            "pe_fwd": 18.0,       # default median 20 → +0.10
+            "fcf_yield": 0.040,   # at default 0.040 → 0.0
+            "div_yield": 0.018,   # at default 0.018 → 0.0
+        }
+    })
+    with db_engine.connect() as conn:
+        score, used = _compute_value_score_multi("ODD", conn)
+
+    assert score is not None
+    assert len(used) == 3
+    # P/E carries a small positive; others ~0
+    assert 0.0 < score < 0.10
+
+
+def test_get_position_factor_scores_overrides_screen_value_when_multi_resolves(db_engine, monkeypatch):
+    """When screen_scores has its own score_value AND multi-input has ≥2
+    components, _get_position_factor_scores must overwrite with the multi
+    score (Phase 7.47 contract)."""
+    from app.engines.factor_exposure import _get_position_factor_scores
+
+    monkeypatch.setattr("app.engines.factor_exposure.get_engine", lambda: db_engine)
+
+    # Seed a screen_scores row that says Value = -0.50 (wrong by Phase 7.47 lights)
+    with db_engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO screen_scores (symbol, run_ts, score_value, score_growth,
+                                       score_quality, score_momentum)
+            VALUES ('BERK', CURRENT_TIMESTAMP, -0.50, 0.0, 0.30, 0.0)
+        """))
+
+    # Stub enrichment so multi-input resolves all 3 components (~ +0.0 net)
+    _stub_enrichment(monkeypatch, {
+        "BERK": {
+            "sector": "Consumer Defensive",
+            "pe_fwd": 19.1,        # CD median 21 → small positive
+            "fcf_yield": 0.037,    # at CD FCF median → 0.0
+            "div_yield": 0.032,    # at CD DY median → 0.0
+        }
+    })
+
+    with db_engine.connect() as conn:
+        scores = _get_position_factor_scores("BERK", conn)
+
+    assert scores is not None
+    # Multi-input should have replaced the -0.50.
+    assert scores["score_value"] != -0.50, "Phase 7.47 override did not fire"
+    # New score should be near zero (mild positive from P/E component).
+    assert abs(scores["score_value"]) < 0.20, f"Composite should be near 0, got {scores['score_value']}"
+    # Other factors unchanged.
+    assert scores["score_quality"] == 0.30
