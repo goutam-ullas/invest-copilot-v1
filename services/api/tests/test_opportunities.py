@@ -565,3 +565,89 @@ def test_excludes_lead_analyst_v2_after_unification(db_engine, monkeypatch):
     result = get_unified_opportunities(user_id="default", region="us", limit=20)
     syms = {o["symbol"] for o in result["opportunities"]}
     assert "V2SYM" not in syms
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.47-followup-3 — live upside refresh
+# ---------------------------------------------------------------------------
+
+def test_refresh_live_prices_recomputes_upside(db_engine, monkeypatch):
+    """If live price moved since the analysis ran, opportunity cards must
+    show upside relative to the live price (matching what the symbol page
+    shows), not the stale snapshot. Verifies the NVDA scenario the user
+    flagged: analyzed at $182, target $298 → stored upside +63.7%; live
+    price $208 → recomputed upside +43.3%."""
+    monkeypatch.setattr("app.engines.opportunities.get_engine", lambda: db_engine)
+    from app.engines.opportunities import _refresh_live_prices_and_upside
+
+    # Seed a recent close for NVDA at the live price.
+    with db_engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO market_price_daily (symbol, region, ts, close, volume)
+            VALUES ('NVDA', 'us', date('now'), 208.0, 50000000)
+        """))
+
+    candidates = {
+        "NVDA": {
+            "symbol": "NVDA",
+            "upside_pct": 0.637,                        # stale: analysis @ $182
+            "target_range": {"target_base": 298.0},
+        },
+        # Sanity: a candidate without target_base must be left untouched.
+        "NOTARGET": {
+            "symbol": "NOTARGET",
+            "upside_pct": 0.20,
+            "target_range": {},
+        },
+    }
+    updated = _refresh_live_prices_and_upside(candidates, region="us")
+    assert updated == 1
+    nvda = candidates["NVDA"]
+    # New upside ≈ (298 - 208) / 208 = 0.4327
+    assert abs(nvda["upside_pct"] - 0.4327) < 0.005
+    # Original snapshot preserved
+    assert abs(nvda["upside_pct_at_analysis"] - 0.637) < 0.001
+    assert nvda["live_price"] == 208.0
+    # Untouched candidate
+    assert candidates["NOTARGET"]["upside_pct"] == 0.20
+    assert "live_price" not in candidates["NOTARGET"]
+
+
+def test_refresh_skips_when_no_market_data(db_engine, monkeypatch):
+    """Symbols absent from market_price_daily keep their stored upside."""
+    monkeypatch.setattr("app.engines.opportunities.get_engine", lambda: db_engine)
+    from app.engines.opportunities import _refresh_live_prices_and_upside
+
+    candidates = {
+        "GHOST": {
+            "symbol": "GHOST",
+            "upside_pct": 0.30,
+            "target_range": {"target_base": 100.0},
+        },
+    }
+    updated = _refresh_live_prices_and_upside(candidates, region="us")
+    assert updated == 0
+    assert candidates["GHOST"]["upside_pct"] == 0.30
+    assert "upside_pct_at_analysis" not in candidates["GHOST"]
+
+
+def test_refresh_handles_zero_target_base(db_engine, monkeypatch):
+    """Negative or zero target_base must not produce nonsense upside."""
+    monkeypatch.setattr("app.engines.opportunities.get_engine", lambda: db_engine)
+    from app.engines.opportunities import _refresh_live_prices_and_upside
+
+    with db_engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO market_price_daily (symbol, region, ts, close, volume)
+            VALUES ('ZEROTARG', 'us', date('now'), 50.0, 1000)
+        """))
+    candidates = {
+        "ZEROTARG": {
+            "symbol": "ZEROTARG",
+            "upside_pct": 0.10,
+            "target_range": {"target_base": 0.0},
+        },
+    }
+    updated = _refresh_live_prices_and_upside(candidates, region="us")
+    assert updated == 0
+    assert candidates["ZEROTARG"]["upside_pct"] == 0.10

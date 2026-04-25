@@ -207,6 +207,92 @@ def _load_methodology_context(user_id: str, symbols: list[str], region: str) -> 
     return methodology, alignment
 
 
+# ── Live price refresh ──────────────────────────────────────────────────────
+
+def _refresh_live_prices_and_upside(
+    candidates: dict[str, dict[str, Any]],
+    region: str = "us",
+) -> int:
+    """Phase 7.47-followup-3 — re-compute upside_pct against live prices.
+
+    The stored `upside_pct` on each candidate is computed at analysis time:
+    `(target_base - analysis_price) / analysis_price`. If the live price
+    has drifted since the analysis ran, the surfaced "upside" on
+    opportunity cards diverges from what the symbol page shows (which
+    recomputes against the live price). User-reported example: NVDA
+    analysed at $182 → stored upside +64%; live price $208 → symbol
+    page shows +44%. Same target_base ($298), different denominator.
+
+    This function batch-pulls the latest `market_price_daily` close per
+    candidate and replaces `upside_pct` with `(target_base - live_price) /
+    live_price`. The original snapshot is preserved as
+    `upside_pct_at_analysis` for audit / drift telemetry. Mutates
+    `candidates` in place. Never raises — leaves the stored value
+    untouched when the live price is unavailable.
+
+    Returns the number of candidates whose upside was refreshed.
+    """
+    if not candidates:
+        return 0
+    syms = list(candidates.keys())
+    try:
+        eng = get_engine()
+        is_pg = eng.dialect.name != "sqlite"
+        with eng.connect() as conn:
+            if is_pg:
+                rows = conn.execute(text("""
+                    SELECT DISTINCT ON (symbol) symbol, close
+                    FROM market_price_daily
+                    WHERE symbol = ANY(:syms) AND region = :reg
+                    ORDER BY symbol, ts DESC
+                """), {"syms": syms, "reg": region}).fetchall()
+            else:
+                ph = ", ".join(f":s{i}" for i in range(len(syms)))
+                params: dict[str, Any] = {f"s{i}": s for i, s in enumerate(syms)}
+                params["reg"] = region
+                # SQLite path used in tests — last close per symbol.
+                rows = conn.execute(text(
+                    f"SELECT symbol, close FROM market_price_daily "
+                    f"WHERE symbol IN ({ph}) AND region = :reg "
+                    f"GROUP BY symbol HAVING ts = MAX(ts)"
+                ), params).fetchall()
+    except Exception as e:
+        log.warning("opportunities: live-price refresh query failed: %s", e)
+        return 0
+
+    updated = 0
+    for r in rows:
+        sym = r[0]
+        close = r[1]
+        if close is None:
+            continue
+        try:
+            live = float(close)
+        except (TypeError, ValueError):
+            continue
+        if live <= 0:
+            continue
+        c = candidates.get(sym)
+        if c is None:
+            continue
+        tr = c.get("target_range") or {}
+        target_base = tr.get("target_base") if isinstance(tr, dict) else None
+        try:
+            tb = float(target_base) if target_base is not None else None
+        except (TypeError, ValueError):
+            tb = None
+        if tb is None or tb <= 0:
+            continue
+        new_upside = (tb - live) / live
+        # Preserve original snapshot for tracking & accuracy audits.
+        if "upside_pct_at_analysis" not in c:
+            c["upside_pct_at_analysis"] = c.get("upside_pct")
+        c["upside_pct"] = round(new_upside, 4)
+        c["live_price"] = round(live, 2)
+        updated += 1
+    return updated
+
+
 # ── Sector/industry lookup for symbols missing metadata ─────────────────────
 
 def _batch_lookup_sectors(eng: Any, symbols: list[str], region: str) -> dict[str, dict]:
@@ -876,6 +962,16 @@ def get_unified_opportunities(
                 candidates[sym]["asset_type"] = at
     except Exception as e:
         log.debug("opportunities: etf tagging failed (non-fatal): %s", e)
+
+    # 2c. Phase 7.47-followup-3 — refresh upside_pct against live prices.
+    # Stored values are from analysis time; without this, opportunity
+    # cards show stale "upside" that drifts from what the symbol page
+    # displays once price moves materially. Mutates candidates in-place;
+    # original snapshot preserved as `upside_pct_at_analysis`.
+    refreshed = _refresh_live_prices_and_upside(candidates, region=region)
+    if refreshed:
+        log.info("opportunities: refreshed live upside for %d/%d candidates",
+                 refreshed, len(candidates))
 
     # 3. Load portfolio context
     portfolio = _load_portfolio_context(uid)
