@@ -13,8 +13,8 @@
  */
 
 import "@/app/app.css";
-import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   getWalletBalance,
@@ -32,8 +32,21 @@ function fmtUsd(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
+/**
+ * Wrap the inner component in <Suspense> because Next.js 15 requires
+ * useSearchParams() to live under a suspense boundary for static prerender
+ * to succeed. Without this, `vercel build` fails with:
+ *   "useSearchParams() should be wrapped in a suspense boundary at page /wallet/topup"
+ */
 export default function WalletTopupPage() {
-  const router = useRouter();
+  return (
+    <Suspense fallback={<div style={{ padding: 48, color: "var(--muted)" }}>Loading…</div>}>
+      <WalletTopupInner />
+    </Suspense>
+  );
+}
+
+function WalletTopupInner() {
   const searchParams = useSearchParams();
 
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
