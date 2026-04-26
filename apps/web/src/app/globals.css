@@ -584,82 +584,80 @@ html { scroll-behavior: smooth; }
   margin: 0 auto;
 }
 
-/* Phase 7.49 (#1) — Sample-stock section 2-column layout.
-   Left column is the cycling DemoCycler card; right column is a
-   static "What's in every research view" annotation that uses the
-   previously-wasted gutter space and gives readers a stable
-   labelling reference while the card cycles. Collapses to one
-   column at <880px (mobile + small tablets). */
+/* Phase 7.49 — Sample section 2-column layout. LHS shows the
+   per-stock cycling demo card; RHS shows the per-portfolio health
+   tiles + stress test. Each column carries its own heading. The
+   two views are roughly equal weight, so the columns are 1:1.
+   Collapses to a single column at <880px. */
 .landingSampleGrid {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 32px;
   align-items: start;
-  max-width: 1080px;
+  max-width: 1180px;
   margin: 0 auto;
 }
 
-/* Inside the grid, let the card column expand instead of being
-   pinned to 680px. The card itself remains visually bounded by
-   the grid track. */
+.landingSampleCol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0; /* allow tables/cards to shrink properly inside the column */
+}
+
+.landingSampleColTitle {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0 0 10px;
+  line-height: 1.25;
+}
+
+.landingSampleColSub {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin: 0 0 18px;
+  line-height: 1.55;
+}
+
+/* Inside the grid, the demo card fills its column; on mobile the
+   card re-pins to 680px so it doesn't go edge-to-edge on phones. */
 .landingSampleGrid .landingDemoCard {
   max-width: none;
   margin: 0;
 }
 
-.landingSampleAnnotation {
-  background: rgba(var(--overlay-rgb), 0.03);
-  border: 1px solid rgba(var(--overlay-rgb), 0.08);
-  border-radius: 14px;
-  padding: 20px 22px;
-  font-size: 0.86rem;
-  color: var(--muted);
-  line-height: 1.55;
+/* Tighten the health-tile grid + stress table inside the narrower
+   right column so 6 tiles render as 2x3 instead of 3x2 (which would
+   crowd at the column's ~520px width). */
+.landingSampleCol .landingHealthGrid {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: none;
+  margin: 0 0 16px;
 }
 
-.landingSampleAnnotationTitle {
-  font-size: 0.74rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text);
-  margin-bottom: 12px;
-}
-
-.landingSampleAnnotationList {
-  list-style: none;
-  padding: 0;
+.landingSampleCol .landingStressTable {
+  max-width: none;
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.landingSampleAnnotationList li {
-  position: relative;
-  padding-left: 14px;
-}
-
-.landingSampleAnnotationList li::before {
-  content: "—";
-  position: absolute;
-  left: 0;
-  color: rgba(var(--overlay-rgb), 0.4);
-}
-
-.landingSampleAnnotationList li strong {
-  color: var(--text);
-  font-weight: 600;
 }
 
 @media (max-width: 880px) {
   .landingSampleGrid {
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: 28px;
+    max-width: 720px;
   }
   .landingSampleGrid .landingDemoCard {
     max-width: 680px;
     margin: 0 auto;
+  }
+  .landingSampleCol .landingHealthGrid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .landingSampleCol .landingHealthGrid {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 
