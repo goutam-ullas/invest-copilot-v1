@@ -428,7 +428,10 @@ export function AppLayout() {
                   <div className="headerCollapsedRow">
                     <span className="headerCollapsedValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
                     <span className={dp >= 0 ? "positive" : "negative"} style={{ fontSize: "0.82rem" }}>
-                      {headerLoading ? "" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(1)}%)</>}
+                      {/* Phase 7.52 — match fmtPct dynamic precision: bump to 2
+                          decimals when |pct| < 0.1 so a meaningful loss like
+                          -$98M on $276B doesn't read as "-0.0%". */}
+                      {headerLoading ? "" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(dpPct !== 0 && Math.abs(dpPct) < 0.1 ? 2 : 1)}%)</>}
                     </span>
                   </div>
                 ) : (
@@ -440,7 +443,8 @@ export function AppLayout() {
                     <div className="holdingsMetric">
                       <span className="holdingsMetricLabel">Day Change</span>
                       <span className={`holdingsMetricValue ${dp >= 0 ? "positive" : "negative"}`}>
-                        {headerLoading ? "—" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(1)}%)</>}
+                        {/* Phase 7.52 — see precision comment in collapsed view above. */}
+                        {headerLoading ? "—" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(dpPct !== 0 && Math.abs(dpPct) < 0.1 ? 2 : 1)}%)</>}
                       </span>
                     </div>
                     <div className="holdingsMetric">
