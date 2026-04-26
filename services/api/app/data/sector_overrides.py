@@ -258,7 +258,56 @@ SP500_GICS: dict[str, str] = {
     "PKG": "Basic Materials", "AVY": "Basic Materials",
     "BALL": "Basic Materials", "CTVA": "Basic Materials",
     "FMC": "Basic Materials",
+
+    # ── Phase 7.48 (C4) Share-class secondaries + ADRs ─────────────────
+    # These were resolving to "Unknown" because the parent ticker is in
+    # the map but the share-class variant is a distinct symbol. Direct
+    # entries are the fast path; the `_strip_share_class_suffix` helper
+    # below catches future ones generically (e.g. random `XYZ.B`).
+    "BRK.A": "Financial Services", "BRK.B": "Financial Services",
+    "BF.A": "Consumer Defensive",  "BF.B": "Consumer Defensive",
+    "LEN.B": "Consumer Cyclical",
+    # Liberty Latin America class A/C (LILA / LILAK) — telecom infrastructure
+    "LILA": "Communication Services", "LILAK": "Communication Services",
+    # Liberty Live (LLYVK / LLYVA) — live entertainment / Formula One holdings
+    "LLYVK": "Communication Services", "LLYVA": "Communication Services",
+    # Liberty Media Formula One (FWONK / FWONA)
+    "FWONK": "Communication Services", "FWONA": "Communication Services",
+    # Atlanta Braves Holdings (BATRK / BATRA / BATRB)
+    "BATRK": "Communication Services", "BATRA": "Communication Services",
+    "BATRB": "Communication Services",
+    # Heineken NV ADR (Consumer Defensive — beverages)
+    "HEIA": "Consumer Defensive",
 }
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.48 (C4) — share-class fallback helper.
+# When a ticker like XYZ.B isn't in SP500_GICS but XYZ is, treat them as
+# the same business for sector classification. Lennar A and Lennar B
+# differ only in voting rights, not in line of business.
+# ---------------------------------------------------------------------------
+
+def _strip_share_class_suffix(symbol: str) -> str | None:
+    """Return the candidate primary ticker for a share-class secondary,
+    or None when no transformation applies.
+
+    Examples:
+        LEN.B → LEN, BRK.B → BRK, BF.B → BF, RDS-A → RDS
+
+    Note: this only generates a *candidate* — caller still has to look
+    up that candidate in SP500_GICS / SECTOR_OVERRIDES to confirm the
+    primary class is known.
+    """
+    sym = (symbol or "").upper().strip()
+    if not sym:
+        return None
+    for sep in (".", "-"):
+        if sep in sym:
+            base = sym.split(sep, 1)[0]
+            if base and base != sym and len(base) >= 2:
+                return base
+    return None
 
 # ---------------------------------------------------------------------------
 # Tier 3: FMP sector label normalization
@@ -359,6 +408,19 @@ def apply_sector_override(
     gics = SP500_GICS.get(sym)
     if gics:
         return gics, ind
+
+    # Tier 2b (Phase 7.48 C4): Share-class fallback.
+    # If the symbol is an unknown share-class secondary (LEN.B, RDS-A,
+    # etc.), try the primary class. Voting-rights variants share the
+    # underlying business so they share the sector.
+    primary = _strip_share_class_suffix(sym)
+    if primary:
+        primary_override = SECTOR_OVERRIDES.get(primary)
+        if primary_override:
+            return primary_override["sector"], primary_override.get("industry", ind)
+        primary_gics = SP500_GICS.get(primary)
+        if primary_gics:
+            return primary_gics, ind
 
     # Tier 3: Normalize the FMP label
     normalized = normalize_sector(sector)

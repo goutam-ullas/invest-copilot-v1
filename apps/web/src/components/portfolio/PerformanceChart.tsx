@@ -35,7 +35,7 @@ interface Props {
 }
 
 export function PerformanceChart({ onUploadCSV }: Props) {
-  const { fmtC, fmtD, fmtDS } = useFormat();
+  const { fmtC, fmtCC, fmtD, fmtDS } = useFormat();
   const { isDemoSession } = useAuth();
   const [window, setWindow] = useState<WindowKey>("ytd");
   const [chartMode, setChartMode] = useState<ChartMode>("value");
@@ -305,13 +305,18 @@ export function PerformanceChart({ onUploadCSV }: Props) {
               />
               <YAxis
                 tick={{ fontSize: 11, fill: "#6b7280" }}
+                // Phase 7.48 (C1) — use compact currency on the value-mode
+                // axis so $276B doesn't render as "$276,000,000,000"
+                // (which got truncated in the 55px-wide axis to "$0,000,000"
+                // for large 13F-style portfolios). fmtCC produces $276.0B.
+                // Tooltip still shows full precision for the hover state.
                 tickFormatter={chartMode === "value"
-                  ? (v: number) => fmtC(v, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })
+                  ? (v: number) => fmtCC(v)
                   : (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
                 }
                 axisLine={false}
                 tickLine={false}
-                width={55}
+                width={64}
                 domain={["auto", "auto"]}
               />
               <Tooltip

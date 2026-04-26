@@ -65,11 +65,18 @@ export function fmtCurrencyCompact(value: number, currency = "USD", locale = "en
 /** Format a percentage. Always uses ± sign for non-zero.
  *  fmtPct(0.0325) → "+3.3%"
  *  fmtPct(-0.12, 1) → "-12.0%"
+ *
+ * Phase 7.48 (C2) — when |pct| < 0.1 (i.e. would round to "0.0%" at 1
+ * decimal) but the value is non-zero, automatically bump to 2 decimals
+ * so a meaningful loss like −$98M on a $276B portfolio shows as
+ * "-0.04%" instead of misleadingly reading as "-0.0%".
  */
 export function fmtPct(value: number, decimals = 1): string {
   const pct = value * (Math.abs(value) < 1 ? 100 : 1); // handle both 0.03 and 3.0
+  const useDecimals =
+    pct !== 0 && Math.abs(pct) < 0.1 ? Math.max(decimals, 2) : decimals;
   const sign = pct > 0 ? "+" : "";
-  return `${sign}${pct.toFixed(decimals)}%`;
+  return `${sign}${pct.toFixed(useDecimals)}%`;
 }
 
 /** Format a plain number with locale grouping.

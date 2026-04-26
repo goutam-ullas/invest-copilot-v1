@@ -55,8 +55,12 @@ function fmtDollars(v: number | null | undefined): string {
 function fmtPct(v: number | null | undefined): string {
   if (v == null) return "—";
   const pct = v * 100;
+  // Phase 7.48 (C2) — bump to 2 decimals when value would round to 0.0
+  // but is non-zero. Prevents the misleading "-0.0%" we saw on a $276B
+  // portfolio with a meaningful −$98M day loss (true value: -0.04%).
+  const decimals = pct !== 0 && Math.abs(pct) < 0.1 ? 2 : 1;
   const sign = pct >= 0 ? "+" : "";
-  return `${sign}${pct.toFixed(1)}%`;
+  return `${sign}${pct.toFixed(decimals)}%`;
 }
 
 function pnlColor(v: number | null | undefined): string {
