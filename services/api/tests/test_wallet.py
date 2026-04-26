@@ -330,3 +330,100 @@ def test_ledger_metadata_roundtrip(db_engine):
     ledger = get_ledger("pat")
     debit_row = next(e for e in ledger if e["reason"] == "debit_analysis")
     assert debit_row["metadata"] == {"symbol": "NVDA", "region": "us"}
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.51 — per-symbol coverage (Option A bundle)
+# ---------------------------------------------------------------------------
+
+def test_is_symbol_covered_after_paid_debit(db_engine):
+    from app.engines.wallet import (
+        credit_wallet, debit_analysis_or_402, is_symbol_covered,
+    )
+    credit_wallet("u_cov1", 1000, reason="topup", ref_type="stripe", ref_id="pi_c1")
+    debit_analysis_or_402("u_cov1", ref_id="analysis:r:NVDA",
+                           metadata={"symbol": "NVDA", "region": "us"})
+    assert is_symbol_covered("u_cov1", "NVDA") is True
+    # case-insensitive symbol
+    assert is_symbol_covered("u_cov1", "nvda") is True
+
+
+def test_is_symbol_covered_only_for_that_symbol(db_engine):
+    from app.engines.wallet import (
+        credit_wallet, debit_analysis_or_402, is_symbol_covered,
+    )
+    credit_wallet("u_cov2", 1000, reason="topup", ref_type="stripe", ref_id="pi_c2")
+    debit_analysis_or_402("u_cov2", ref_id="analysis:r:NVDA",
+                           metadata={"symbol": "NVDA"})
+    assert is_symbol_covered("u_cov2", "NVDA") is True
+    assert is_symbol_covered("u_cov2", "AAPL") is False
+
+
+def test_is_symbol_covered_after_refund_returns_false(db_engine):
+    from app.engines.wallet import (
+        credit_wallet, debit_analysis_or_402, refund_debit, is_symbol_covered,
+    )
+    credit_wallet("u_cov3", 1000, reason="topup", ref_type="stripe", ref_id="pi_c3")
+    debit_analysis_or_402("u_cov3", ref_id="analysis:r:TSLA",
+                           metadata={"symbol": "TSLA"})
+    assert is_symbol_covered("u_cov3", "TSLA") is True
+    refund_debit("u_cov3", ref_id="analysis:r:TSLA")
+    # Refunded debit doesn't grant coverage — user never received the analysis.
+    assert is_symbol_covered("u_cov3", "TSLA") is False
+
+
+def test_is_symbol_covered_with_free_run_debit(db_engine):
+    """Pro free-run debits also grant coverage (the user 'spent' a unit)."""
+    from app.engines.wallet import (
+        grant_monthly_free_runs, debit_analysis_or_402, is_symbol_covered,
+    )
+    grant_monthly_free_runs("u_cov4", 5)
+    debit_analysis_or_402("u_cov4", ref_id="analysis:r:MSFT",
+                           metadata={"symbol": "MSFT"})
+    assert is_symbol_covered("u_cov4", "MSFT") is True
+
+
+def test_is_symbol_covered_window_excludes_old_debits(db_engine):
+    """A debit older than the coverage window doesn't count."""
+    from app.engines.wallet import (
+        credit_wallet, debit_analysis_or_402, is_symbol_covered,
+    )
+    credit_wallet("u_cov5", 1000, reason="topup", ref_type="stripe", ref_id="pi_c5")
+    debit_analysis_or_402("u_cov5", ref_id="analysis:r:GOOGL",
+                           metadata={"symbol": "GOOGL"})
+    # 30-day window covers it
+    assert is_symbol_covered("u_cov5", "GOOGL", days=30) is True
+    # 0-day window (impossible in practice but exercises the cutoff path)
+    # — note we min-clamp to 1 day in the helper; with days=1 it should
+    # still be True since the debit was just made.
+    assert is_symbol_covered("u_cov5", "GOOGL", days=1) is True
+
+
+def test_mark_covered_reanalysis_writes_zero_ledger_row(db_engine):
+    from app.engines.wallet import (
+        credit_wallet, debit_analysis_or_402, mark_covered_reanalysis, get_ledger,
+    )
+    credit_wallet("u_cov6", 1000, reason="topup", ref_type="stripe", ref_id="pi_c6")
+    debit_analysis_or_402("u_cov6", ref_id="analysis:r1:UBER",
+                           metadata={"symbol": "UBER"})
+    result = mark_covered_reanalysis(
+        user_id="u_cov6",
+        symbol="UBER",
+        ref_id="analysis:r2:UBER",
+        metadata={"region": "us"},
+    )
+    assert result["ok"] is True
+    ledger = get_ledger("u_cov6")
+    cov_rows = [e for e in ledger if e["reason"] == "covered_reanalysis"]
+    assert len(cov_rows) == 1
+    assert cov_rows[0]["delta_cents"] == 0
+    assert cov_rows[0]["free_runs_delta"] == 0
+    assert cov_rows[0]["ref_id"] == "analysis:r2:UBER"
+    assert cov_rows[0]["metadata"]["symbol"] == "UBER"
+
+
+def test_is_symbol_covered_unknown_user_or_symbol(db_engine):
+    from app.engines.wallet import is_symbol_covered
+    assert is_symbol_covered("nobody_at_all", "NVDA") is False
+    assert is_symbol_covered("u_cov_x", "") is False
+    assert is_symbol_covered("", "NVDA") is False

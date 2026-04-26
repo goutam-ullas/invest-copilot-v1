@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import HTTPException
@@ -336,6 +336,121 @@ def debit_analysis_or_402(
             "topup_url": "/wallet/topup",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.51 — per-symbol coverage (Option A bundle)
+# ---------------------------------------------------------------------------
+#
+# Once a user has paid for analysis on a symbol (debit_analysis or
+# debit_analysis_free), they get *coverage* on that symbol for COVERAGE_DAYS.
+# During the coverage window:
+#   - Re-running deep-analysis on the symbol is FREE (no second debit)
+#   - Tools that drill into the symbol (forensic, peer, valuation) are FREE
+#   - Chat about the symbol is FREE (chat is unmetered today anyway)
+#
+# A debit that was subsequently REFUNDED does NOT count as coverage —
+# the user never received the analysis they paid for.
+#
+# This is the "$5 buys 30 days of NVDA" bundle model. It avoids the trap
+# of nickel-and-diming users for tool drill-downs after they've already
+# paid for the symbol.
+
+COVERAGE_DAYS_DEFAULT = 30
+
+
+def is_symbol_covered(user_id: str, symbol: str, days: int = COVERAGE_DAYS_DEFAULT) -> bool:
+    """True if the user has an active (un-refunded) analysis debit on this
+    symbol within the last `days` days.
+
+    Used by:
+      - /analyst/deep-dive/run to skip per-symbol debit on re-analyses
+      - copilot_tools.py forensic/peer/valuation to skip the tool gate
+    """
+    sym = (symbol or "").upper().strip()
+    uid = (user_id or "").strip()
+    if not sym or not uid:
+        return False
+
+    try:
+        eng = get_engine()
+        is_pg = eng.dialect.name != "sqlite"
+        cutoff = datetime.now(timezone.utc) - timedelta(days=int(max(1, days)))
+        with eng.connect() as conn:
+            if is_pg:
+                row = conn.execute(text("""
+                    SELECT 1 FROM wallet_ledger d
+                    WHERE d.user_id = :uid
+                      AND d.reason IN ('debit_analysis', 'debit_analysis_free')
+                      AND d.ts >= :cutoff
+                      AND d.metadata->>'symbol' = :sym
+                      AND NOT EXISTS (
+                        SELECT 1 FROM wallet_ledger r
+                        WHERE r.user_id = d.user_id
+                          AND r.ref_id = d.ref_id
+                          AND r.reason LIKE 'refund_%'
+                      )
+                    LIMIT 1
+                """), {"uid": uid, "cutoff": cutoff, "sym": sym}).fetchone()
+            else:
+                row = conn.execute(text("""
+                    SELECT 1 FROM wallet_ledger d
+                    WHERE d.user_id = :uid
+                      AND d.reason IN ('debit_analysis', 'debit_analysis_free')
+                      AND d.ts >= :cutoff
+                      AND json_extract(d.metadata, '$.symbol') = :sym
+                      AND NOT EXISTS (
+                        SELECT 1 FROM wallet_ledger r
+                        WHERE r.user_id = d.user_id
+                          AND r.ref_id = d.ref_id
+                          AND r.reason LIKE 'refund_%'
+                      )
+                    LIMIT 1
+                """), {"uid": uid, "cutoff": cutoff.isoformat(), "sym": sym}).fetchone()
+        return row is not None
+    except Exception as e:
+        log.warning("is_symbol_covered(%s, %s) failed: %s", uid, sym, e)
+        # Fail-closed: when the coverage check itself errors, treat as uncovered.
+        # Better to over-bill once than to over-debit ten times due to a stale
+        # ledger query. The user can dispute.
+        return False
+
+
+def mark_covered_reanalysis(
+    user_id: str,
+    symbol: str,
+    ref_id: str,
+    metadata: dict | None = None,
+) -> dict:
+    """Write a $0 ledger row marking a free re-analysis under the symbol's
+    active coverage window. Used for telemetry / wallet-history transparency
+    so the user can see in /settings/wallet that NVDA re-ran for free."""
+    ensure_wallet_row(user_id)
+    eng = get_engine()
+    try:
+        with eng.begin() as conn:
+            row = conn.execute(
+                text("SELECT balance_cents, monthly_free_runs FROM user_wallet WHERE user_id = :uid"),
+                {"uid": user_id},
+            ).fetchone()
+            if row is None:
+                return {"ok": False, "error": "wallet row missing"}
+            d = dict(row._mapping)
+            balance = int(d["balance_cents"])
+            free_runs = int(d["monthly_free_runs"])
+            _write_ledger(
+                conn, user_id,
+                delta_cents=0, free_runs_delta=0,
+                balance_after=balance, free_runs_after=free_runs,
+                reason="covered_reanalysis",
+                ref_type="analysis",
+                ref_id=ref_id,
+                metadata={**(metadata or {}), "symbol": (symbol or "").upper()},
+            )
+        return {"ok": True}
+    except Exception as e:
+        log.warning("mark_covered_reanalysis(%s, %s) failed: %s", user_id, symbol, e)
+        return {"ok": False, "error": str(e)}
 
 
 # ---------------------------------------------------------------------------
