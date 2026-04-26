@@ -4,7 +4,7 @@ Wallet engine — pay-per-use USD wallet + monthly Pro free-run bundle.
 
 Model (Phase 7.45):
   - Every on-demand Lead Analyst analysis costs $5 (500 cents).
-  - Pro subscribers get 10 free analyses/month (non-stacking; resets on each
+  - Pro subscribers get 20 free analyses/month (non-stacking; resets on each
     Stripe invoice.paid). Free runs consumed before wallet balance.
   - Starter has no free runs — must top up.
   - Wallet balance is denominated in USD cents (integer). Any $ amount
@@ -44,13 +44,13 @@ log = logging.getLogger(__name__)
 ANALYSIS_COST_CENTS = 500
 
 # Subscription tier → free-runs-per-month cap.
-# Pro gets 10 analyses/month included. Starter gets 0. Legacy "investor" maps to pro.
+# Pro gets 20 analyses/month included. Starter gets 0. Legacy "investor" maps to pro.
 # Pro Plus is parked for now (plan mentions it as future tier).
 TIER_FREE_RUNS = {
     "starter": 0,
-    "pro": 10,
-    "investor": 10,  # legacy alias for pro
-    "advisor": 10,   # current advisor tier maps to Pro allotment until Pro Plus ships
+    "pro": 20,
+    "investor": 20,  # legacy alias for pro
+    "advisor": 20,   # current advisor tier maps to Pro allotment until Pro Plus ships
 }
 
 # Minimum / maximum wallet top-up per Stripe Checkout session.

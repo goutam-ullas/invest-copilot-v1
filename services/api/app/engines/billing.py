@@ -382,7 +382,7 @@ def _handle_invoice_paid(obj: dict) -> dict:
         # Determine free-run cap from the user's current plan tier.
         plan = get_user_plan(user_id)
         tier = _normalize_tier(plan.get("tier", "starter"))
-        free_runs_cap = int(os.getenv("WALLET_PRO_FREE_RUNS", "10")) if tier in ("pro", "advisor") else 0
+        free_runs_cap = int(os.getenv("WALLET_PRO_FREE_RUNS", "20")) if tier in ("pro", "advisor") else 0
         if free_runs_cap <= 0:
             return {"ok": True, "action": "no_free_runs_for_tier", "tier": tier}
 
@@ -656,7 +656,7 @@ def _upsert_subscription_from_stripe(obj: dict) -> dict:
         # their allotment immediately (invoice.paid can lag by seconds).
         try:
             if status in ("active", "trialing") and tier in ("pro", "advisor"):
-                cap = int(os.getenv("WALLET_PRO_FREE_RUNS", "10"))
+                cap = int(os.getenv("WALLET_PRO_FREE_RUNS", "20"))
                 if cap > 0:
                     from .wallet import grant_monthly_free_runs as _grant
                     _grant(
