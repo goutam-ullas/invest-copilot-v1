@@ -612,10 +612,12 @@ html { scroll-behavior: smooth; }
    so the demo card on the LHS and the tile grid on the RHS start at
    the same vertical baseline regardless of subtitle line count.
    Without this, a 3-line LHS sub vs a 2-line RHS sub left the columns
-   visibly misaligned. */
+   visibly misaligned. Center-aligned to match the rest of the
+   landing page's centered section heads. */
 .landingSampleColHeader {
   min-height: 100px;
   margin-bottom: 18px;
+  text-align: center;
 }
 
 .landingSampleColTitle {
