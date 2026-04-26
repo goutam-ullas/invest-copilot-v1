@@ -32,7 +32,7 @@ const PLANS = [
       { text: "ETF X-Ray (see-through holdings)", included: true },
       { text: "Portfolio review + action recommendations", included: true, group: "Analyze your portfolio" },
       { text: "Performance attribution", included: true },
-      { text: "10 deep analyses included per month ($50 value)", included: true, group: "Research stocks" },
+      { text: "10 deep analyses included per month", included: true, group: "Research stocks" },
       { text: "Extra analyses: $5 each from wallet", included: true },
       { text: "Forensics, valuation, sell-side, sentiment", included: true },
       { text: "Living thesis on every holding", included: true },
@@ -63,7 +63,7 @@ const PLANS = [
 const FAQS = [
   { q: "Is the free trial really free?", a: "Yes. The Pro trial runs for 14 days with full access — no credit card required. We'll remind you before it ends." },
   { q: "What can I do on the Starter plan?", a: "Track your full portfolio with holdings, P&L, sectors, performance charts, and risk analytics — all free. When you want a deep research run on a specific stock, you pay $5 per analysis from your Dawo wallet. Wallet balances never expire and you can top up any amount. Upgrade to Pro for 10 included analyses per month plus portfolio review, tax intelligence, and action recommendations." },
-  { q: "How does pay-per-use pricing work?", a: "Every Dawo user has a USD wallet. On-demand deep analyses cost $5 each and are debited from your wallet when you trigger them. Pro subscribers get 10 analyses included per month ($50 value) — these are consumed before your wallet is charged. You can top up any amount from $5 to $500 at a time, and balances never expire. Everything else — portfolio tracking, chat, stress tests, cached research — is unmetered." },
+  { q: "How does pay-per-use pricing work?", a: "Every Dawo user has a USD wallet. On-demand deep analyses cost $5 each and are debited from your wallet when you trigger them. Pro subscribers get 10 analyses included per month — these are consumed before your wallet is charged. You can top up any amount from $5 to $500 at a time, and balances never expire. Everything else — portfolio tracking, chat, stress tests, cached research — is unmetered." },
   { q: "Can I import my existing portfolio?", a: "Yes — connect via Plaid (10,000+ brokers including Fidelity, Vanguard, Schwab), direct Schwab OAuth, or upload a CSV. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
   { q: "Will Dawo tell me what stocks to buy?", a: "Dawo is not a stock-picking tool. It analyzes YOUR portfolio — finds concentration risk, quality issues, and missing sectors. It shows you what to consider with clear tradeoffs. You decide what to do." },
   { q: "Can I cancel anytime?", a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period." },
