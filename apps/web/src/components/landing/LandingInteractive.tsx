@@ -53,21 +53,27 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
   const vc = VERDICT_COLORS[demoStock.verdictColor] || VERDICT_COLORS.good;
   const convColor = demoStock.conviction >= 65 ? "var(--tone-good)" : demoStock.conviction >= 45 ? "var(--tone-warn)" : "var(--tone-bad)";
 
+  // Phase 7.49-followup — render the demo card FIRST and the ticker
+  // pills BELOW it. This keeps the card's top edge aligned with the
+  // adjacent column's first tile when the section is laid out as a
+  // 2-column grid; the pills act as a switcher footer rather than a
+  // header label.
+  const pills = (
+    <div className="landingDemoPills">
+      {stocks.map((s, i) => (
+        <button
+          key={s.ticker}
+          className={`landingDemoPill${i === demoIdx ? " landingDemoPillActive" : ""}`}
+          onClick={() => { if (reducedMotion) { setDemoIdx(i); } else { setDemoFade(false); setTimeout(() => { setDemoIdx(i); setDemoFade(true); }, 200); } }}
+        >
+          {s.ticker}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <>
-      {/* Stock ticker pills */}
-      <div className="landingDemoPills">
-        {stocks.map((s, i) => (
-          <button
-            key={s.ticker}
-            className={`landingDemoPill${i === demoIdx ? " landingDemoPillActive" : ""}`}
-            onClick={() => { if (reducedMotion) { setDemoIdx(i); } else { setDemoFade(false); setTimeout(() => { setDemoIdx(i); setDemoFade(true); }, 200); } }}
-          >
-            {s.ticker}
-          </button>
-        ))}
-      </div>
-
       <div className="landingDemoCard" style={{ opacity: reducedMotion ? 1 : (demoFade ? 1 : 0), transition: reducedMotion ? "none" : "opacity 0.4s ease" }}>
         {/* Header */}
         <div className="landingDemoHeader">
@@ -151,6 +157,10 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
           </div>
         </div>
       </div>
+
+      {/* Phase 7.49-followup — pills moved below the card so the LHS
+          card body and the RHS first-tile row start at the same y. */}
+      {pills}
     </>
   );
 }
