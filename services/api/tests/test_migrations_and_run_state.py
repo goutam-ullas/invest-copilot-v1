@@ -135,3 +135,160 @@ def test_record_skipped_writes_terminal_row(tmp_path, monkeypatch):
     assert row["status"] == "skipped"
     assert row["finished_at"] is not None
     assert row["last_error"] == "doc_ingestion_disabled"
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.50 — auto-refund wallet debits on terminal failure
+# ---------------------------------------------------------------------------
+
+def test_mark_error_auto_refunds_wallet_on_terminal_failure(tmp_path, monkeypatch):
+    """When a job exhausts retries, every wallet_debit_ref in its payload
+    must be refunded automatically. Manual refund was the v1 behaviour;
+    Phase 7.50 closes that gap so a user who triggers a stock analysis
+    that the engine fails to complete gets their $5 back without support
+    intervention."""
+    from app.engines import wallet as wallet_mod
+
+    eng = _sqlite_engine(tmp_path)
+    monkeypatch.setattr(runner, "get_engine", lambda: eng)
+    runner.run_migrations(engine=eng)
+    monkeypatch.setattr(durable_jobs, "get_engine", lambda: eng)
+    monkeypatch.setattr(wallet_mod, "get_engine", lambda: eng)
+    monkeypatch.setenv("WALLET_ENFORCEMENT_ENABLED", "1")
+
+    USER = "u_refund_terminal"
+
+    # Seed wallet with $20, then debit twice ($5 + $5) to simulate two
+    # symbols charged before the job ran.
+    wallet_mod.credit_wallet(USER, 2000, reason="topup", ref_type="stripe", ref_id="pi_seed")
+    wallet_mod.debit_analysis_or_402(USER, ref_id="analysis:r1:NVDA")
+    wallet_mod.debit_analysis_or_402(USER, ref_id="analysis:r1:AAPL")
+    assert wallet_mod.get_balance_cents(USER) == 1000  # $20 - $5 - $5
+
+    # Submit a job with the same payload shape `/analyst/deep-dive/run`
+    # uses, with max_attempts=1 so first failure is terminal.
+    q = durable_jobs.DurableJobQueue()
+
+    def always_fails():
+        raise RuntimeError("simulated permanent llm failure")
+
+    state = q.submit(
+        job_name="analyst.deep_dive",
+        fn=always_fails,
+        payload={
+            "user_id": USER,
+            "wallet_debit_refs": ["analysis:r1:NVDA", "analysis:r1:AAPL"],
+        },
+        max_attempts=1,
+    )
+
+    deadline = time.time() + 3
+    latest = state
+    while time.time() < deadline:
+        latest = q.get(state.run_id)
+        if latest and latest.status in {"success", "error"}:
+            break
+        time.sleep(0.05)
+
+    assert latest is not None
+    assert latest.status == "error", f"expected terminal error, got {latest.status}"
+
+    # Both debits should now be refunded → balance back to $20.
+    assert wallet_mod.get_balance_cents(USER) == 2000
+
+    # Ledger should have two refund_error rows referencing the original ref_ids.
+    ledger = wallet_mod.get_ledger(USER, limit=20)
+    refund_rows = [e for e in ledger if e["reason"] == "refund_error"]
+    refund_refs = {e["ref_id"] for e in refund_rows}
+    assert refund_refs == {"analysis:r1:NVDA", "analysis:r1:AAPL"}
+
+
+def test_mark_error_does_not_refund_on_non_terminal_attempts(tmp_path, monkeypatch):
+    """If a job fails on attempt 1 but max_attempts=2, the run is requeued —
+    no refund should fire (the next attempt might succeed, and the user
+    should not be silently re-charged or double-refunded)."""
+    from app.engines import wallet as wallet_mod
+
+    eng = _sqlite_engine(tmp_path)
+    monkeypatch.setattr(runner, "get_engine", lambda: eng)
+    runner.run_migrations(engine=eng)
+    monkeypatch.setattr(durable_jobs, "get_engine", lambda: eng)
+    monkeypatch.setattr(wallet_mod, "get_engine", lambda: eng)
+    monkeypatch.setenv("WALLET_ENFORCEMENT_ENABLED", "1")
+
+    USER = "u_refund_retry"
+
+    wallet_mod.credit_wallet(USER, 1000, reason="topup", ref_type="stripe", ref_id="pi_retry")
+    wallet_mod.debit_analysis_or_402(USER, ref_id="analysis:r2:MSFT")
+    assert wallet_mod.get_balance_cents(USER) == 500
+
+    q = durable_jobs.DurableJobQueue()
+    attempts = {"n": 0}
+
+    def fails_then_succeeds():
+        attempts["n"] += 1
+        if attempts["n"] < 2:
+            raise RuntimeError("transient")
+        return {"ok": True}
+
+    state = q.submit(
+        job_name="analyst.deep_dive",
+        fn=fails_then_succeeds,
+        payload={
+            "user_id": USER,
+            "wallet_debit_refs": ["analysis:r2:MSFT"],
+        },
+        max_attempts=2,
+    )
+
+    deadline = time.time() + 3
+    latest = state
+    while time.time() < deadline:
+        latest = q.get(state.run_id)
+        if latest and latest.status in {"success", "error"}:
+            break
+        time.sleep(0.05)
+
+    # Final state: success on attempt 2; balance unchanged (still debited).
+    assert latest is not None
+    assert latest.status == "success"
+    assert wallet_mod.get_balance_cents(USER) == 500  # debit stands
+
+    # No refund_error ledger row should exist.
+    ledger = wallet_mod.get_ledger(USER, limit=20)
+    refund_rows = [e for e in ledger if e["reason"] == "refund_error"]
+    assert refund_rows == [], f"unexpected refund on transient failure: {refund_rows}"
+
+
+def test_mark_error_no_op_when_payload_lacks_debit_refs(tmp_path, monkeypatch):
+    """Job failures without wallet_debit_refs in payload (e.g. the nightly
+    cron, or any non-metered job) must not crash mark_error or attempt
+    spurious refunds."""
+    eng = _sqlite_engine(tmp_path)
+    monkeypatch.setattr(runner, "get_engine", lambda: eng)
+    runner.run_migrations(engine=eng)
+    monkeypatch.setattr(durable_jobs, "get_engine", lambda: eng)
+
+    q = durable_jobs.DurableJobQueue()
+
+    def always_fails():
+        raise RuntimeError("not metered")
+
+    state = q.submit(
+        job_name="docloader.scheduled",
+        fn=always_fails,
+        payload={"region": "us"},  # no wallet_debit_refs
+        max_attempts=1,
+    )
+
+    deadline = time.time() + 3
+    latest = state
+    while time.time() < deadline:
+        latest = q.get(state.run_id)
+        if latest and latest.status in {"success", "error"}:
+            break
+        time.sleep(0.05)
+
+    # Job terminates with error; no exception bubbles up from mark_error.
+    assert latest is not None
+    assert latest.status == "error"

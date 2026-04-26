@@ -541,14 +541,28 @@ class DurableJobQueue:
         now_iso = _now_iso()
         _, ts_tpl, bool_true, bool_false = self._sql_fragments()
 
+        # Phase 7.50 — pull payload_json so we can auto-refund wallet
+        # debits when retries exhaust. Refund logic runs after the
+        # status-update commits so a refund failure can't corrupt the
+        # job-state transition.
+        payload_for_refund: dict | None = None
         with get_engine().begin() as conn:
             row = conn.execute(
-                text("SELECT attempt_count, max_attempts FROM engine_run_state WHERE run_id=:run_id"),
+                text("SELECT attempt_count, max_attempts, payload_json FROM engine_run_state WHERE run_id=:run_id"),
                 {"run_id": run_id},
             ).mappings().first()
             attempts = int((row or {}).get("attempt_count") or 0)
             max_attempts = int((row or {}).get("max_attempts") or 1)
             exhausted = attempts >= max_attempts
+            if exhausted and row:
+                payload_raw = row.get("payload_json")
+                if isinstance(payload_raw, str):
+                    try:
+                        payload_for_refund = json.loads(payload_raw)
+                    except Exception:
+                        payload_for_refund = None
+                elif isinstance(payload_raw, dict):
+                    payload_for_refund = payload_raw
 
             sets = [
                 "status=:status",
@@ -581,6 +595,40 @@ class DurableJobQueue:
 
             sql = f"UPDATE engine_run_state SET {', '.join(sets)} WHERE {' AND '.join(where)}"
             conn.execute(text(sql), params)
+
+        # Phase 7.50 — auto-refund wallet debits when retries exhaust.
+        # Runs AFTER the status update commits, so a refund-side error
+        # can't leave the job stuck in some inconsistent state. The
+        # underlying refund_debit() is idempotent (matches existing
+        # refund_error ledger row by ref_id) so even if mark_error gets
+        # called twice via a race, refunds don't double.
+        if exhausted and payload_for_refund:
+            user_id = payload_for_refund.get("user_id")
+            debit_refs = payload_for_refund.get("wallet_debit_refs") or []
+            if user_id and debit_refs:
+                try:
+                    from ..engines.wallet import refund_debit
+                except Exception as _imp_e:
+                    log.warning("auto-refund import failed: %s", _imp_e)
+                    refund_debit = None  # type: ignore
+                if refund_debit:
+                    for ref_id in debit_refs:
+                        try:
+                            result = refund_debit(
+                                user_id=user_id,
+                                ref_id=str(ref_id),
+                                reason="refund_error",
+                                metadata={"run_id": run_id, "error": err},
+                            )
+                            log.info(
+                                "auto-refund run_id=%s ref=%s result=%s",
+                                run_id, ref_id, result,
+                            )
+                        except Exception as _re:
+                            log.exception(
+                                "auto-refund failed run_id=%s ref=%s: %s",
+                                run_id, ref_id, _re,
+                            )
 
     def claim_next(
         self,
