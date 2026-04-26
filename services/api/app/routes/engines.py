@@ -3442,11 +3442,36 @@ def analyst_deep_dive_run(
 
     # Debit wallet up-front. Each successful debit writes a ledger row keyed
     # by `analysis:{run_ref}:{symbol}` so the worker can refund on failure.
-    from ..engines.wallet import debit_analysis_or_402  # local import avoids circulars at module load
+    #
+    # Phase 7.51 (Option A bundle) — symbols already covered by a recent
+    # paid analysis (within COVERAGE_DAYS_DEFAULT, default 30) skip the
+    # debit entirely. This makes "$5 buys 30 days of NVDA" honest: a user
+    # re-running NVDA after earnings doesn't pay twice. We still write a
+    # $0 `covered_reanalysis` ledger row so the user sees in
+    # /settings/wallet that this symbol's refresh ran free under the bundle.
+    from ..engines.wallet import (
+        debit_analysis_or_402,
+        is_symbol_covered,
+        mark_covered_reanalysis,
+    )
     run_ref = req.run_ref or f"rr_{int(datetime.now(timezone.utc).timestamp())}"
     charged: list[dict] = []
     for sym in symbols:
         ref_id = f"analysis:{run_ref}:{sym}"
+        if is_symbol_covered(user_id, sym):
+            mark_covered_reanalysis(
+                user_id=user_id,
+                symbol=sym,
+                ref_id=ref_id,
+                metadata={"region": region, "run_ref": run_ref},
+            )
+            charged.append({
+                "symbol": sym,
+                "ref_id": None,
+                "charged": "covered",
+                "cost_cents": 0,
+            })
+            continue
         debit = debit_analysis_or_402(
             user_id=user_id,
             ref_id=ref_id,

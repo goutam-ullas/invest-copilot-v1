@@ -66,6 +66,62 @@ def run_tool(name: str, params: dict, user_id: str | None = None) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Phase 7.51b — per-symbol coverage gate for deep-research tools.
+# ---------------------------------------------------------------------------
+#
+# Forensic, peer-comparison, and valuation-deep-dive tools drill into
+# data that's part of the "deep analysis" bundle. Under the Phase 7.51
+# Option A pricing model, these tools are FREE on symbols the user has
+# already paid to analyze (within the 30-day coverage window) and require
+# a $5 unlock on uncovered symbols.
+#
+# When uncovered, the helper returns a structured `unlock_required`
+# response. The chat agent surfaces this as plain English (e.g.
+# "I tried to look at MSFT — you'd need to spend $5 to unlock it for
+# 30 days. Want me to go ahead?") and the frontend chat UI can also
+# render an inline button if it's wired to the unlock_required type.
+
+def _symbol_coverage_gate(tool_name: str, symbol: str, user_id: str | None) -> dict | None:
+    """Return None when the tool may run free; return a structured
+    `unlock_required` response when the user must pay to unlock the
+    symbol's bundle first.
+
+    Skips the check when:
+      - user_id is missing (legacy/internal call paths)
+      - WALLET_ENFORCEMENT_ENABLED is off (kill switch for the whole
+        wallet system; treat as "everything free")
+    """
+    import os
+    if not user_id:
+        return None
+    if os.getenv("WALLET_ENFORCEMENT_ENABLED", "1").lower() in {"0", "false", "no"}:
+        return None
+    try:
+        from .wallet import is_symbol_covered, ANALYSIS_COST_CENTS
+    except Exception:
+        return None
+    try:
+        if is_symbol_covered(user_id, symbol):
+            return None
+    except Exception:
+        return None
+
+    cost_dollars = ANALYSIS_COST_CENTS / 100
+    return {
+        "type": "unlock_required",
+        "tool": tool_name,
+        "symbol": symbol,
+        "cost_cents": ANALYSIS_COST_CENTS,
+        "user_message": (
+            f"To run {tool_name.replace('_', ' ')} on {symbol} I need to "
+            f"unlock the symbol — that's a one-time ${cost_dollars:.0f} that "
+            "covers all deep-research tools (forensic, peer comparison, "
+            "valuation, re-analysis) on this symbol for 30 days. Confirm?"
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Tool: concentration_analysis
 # ---------------------------------------------------------------------------
 
@@ -125,6 +181,16 @@ def _peer_comparison(params: dict, user_id: str | None = None) -> dict:
             "type": "peer_comparison", "symbol": symbol, "is_etf": True,
             "message": f"{symbol} is an ETF — use etf_analysis tool instead for holdings, expenses, performance, and quality metrics.",
         }
+
+    # Phase 7.51b — Option A bundle: tool-level access requires symbol
+    # coverage. Users who haven't paid for a deep analysis on this symbol
+    # in the last 30 days can't run drill-down tools on it. Returns a
+    # structured `unlock_required` error the chat agent surfaces to the
+    # user as: "I tried to compare {sym} to peers, but you'll need to
+    # spend $5 to unlock {sym} for 30 days. Want me to do that?"
+    gate = _symbol_coverage_gate("peer_comparison", symbol, user_id)
+    if gate is not None:
+        return gate
 
     from .comps_engine import fetch_comps_analysis
     from ..db import get_engine
@@ -187,6 +253,11 @@ def _forensic_check(params: dict, user_id: str | None = None) -> dict:
             "type": "forensic_check", "symbol": symbol, "is_etf": True,
             "message": f"{symbol} is an ETF — use etf_analysis tool instead for holdings, expenses, performance, and quality metrics.",
         }
+
+    # Phase 7.51b — see comment in _peer_comparison.
+    gate = _symbol_coverage_gate("forensic_check", symbol, user_id)
+    if gate is not None:
+        return gate
 
     from .forensic_signals import fetch_forensic_signals
 
@@ -901,6 +972,11 @@ def _valuation_deep_dive(params: dict, user_id: str | None = None) -> dict:
             "type": "valuation_deep_dive", "symbol": symbol, "is_etf": True,
             "message": f"{symbol} is an ETF — use etf_analysis tool instead for holdings, expenses, performance, and quality metrics.",
         }
+
+    # Phase 7.51b — see comment in _peer_comparison.
+    gate = _symbol_coverage_gate("valuation_deep_dive", symbol, user_id)
+    if gate is not None:
+        return gate
 
     from ..db import get_engine
     from sqlalchemy import text

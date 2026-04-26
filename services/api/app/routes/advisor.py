@@ -1077,46 +1077,30 @@ def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
 
     from ..engines.copilot_tools import run_tool
 
-    # --- Pro-only deep research tools ---
-    # These tools expose deep analysis data (forensic, valuation, peer comps).
-    # Starter users get a friendly upgrade nudge instead.
-    def _is_pro() -> bool:
-        if not settings.PLAN_GATING_ENABLED:
-            return True
-        try:
-            from ..engines.billing import is_plan_at_least
-            return is_plan_at_least(user_id, "pro")
-        except Exception:
-            return True  # fail open
-
-    _PRO_GATE_MSG = {
-        "tool_result": None,
-        "gated": True,
-        "upgrade_feature": "deep_research_tools",
-        "message": "Deep research tools like forensic checks, valuations, and peer comparisons "
-                   "are available on Pro. Upgrade to unlock full analytical depth.",
-    }
+    # Phase 7.51b — Pro-only feature gate retired in favour of per-symbol
+    # coverage gating inside the tool functions themselves. Forensic,
+    # peer comparison, and valuation deep-dive are now available to ALL
+    # users (not just Pro), but only on symbols they've paid to analyze.
+    # The tool itself returns an `unlock_required` response when the
+    # symbol isn't covered; the chat agent surfaces that to the user.
+    # See `_symbol_coverage_gate` in `engines/copilot_tools.py`.
 
     # Concentration / diversification
     if any(kw in lower for kw in ["concentration", "diversif", "spread out", "too heavy", "overweight", "hhi", "correlated", "independent bet"]):
         return run_tool("concentration_analysis", {}, user_id=user_id)
 
-    # Peer comparison (Pro only)
+    # Peer comparison — symbol coverage gated inside the tool.
     import re
     peer_match = re.search(r"compare\s+([A-Za-z]{1,5})\b|([A-Za-z]{1,5})\s+(?:vs|versus|compared to)\s+(?:its\s+)?peers", lower)
     if peer_match:
         symbol = (peer_match.group(1) or peer_match.group(2) or "").upper()
         if symbol and len(symbol) <= 5:
-            if not _is_pro():
-                return _PRO_GATE_MSG
             return run_tool("peer_comparison", {"symbol": symbol}, user_id=user_id)
 
-    # Forensic / accounting quality (Pro only)
+    # Forensic / accounting quality — symbol coverage gated inside the tool.
     if any(kw in lower for kw in ["forensic", "accounting", "sketchy", "manipulat", "beneish", "piotroski", "red flag", "quality check"]):
         sym_match = re.search(r"\b([A-Z]{1,5})\b", message)
         if sym_match:
-            if not _is_pro():
-                return _PRO_GATE_MSG
             return run_tool("forensic_check", {"symbol": sym_match.group(1)}, user_id=user_id)
 
     # Factor attribution
@@ -1135,7 +1119,7 @@ def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
     if any(kw in lower for kw in ["estimate", "revision", "earnings momentum", "strongest estimate", "consensus momentum"]):
         return run_tool("estimate_momentum", {}, user_id=user_id)
 
-    # Valuation deep dive (Pro only)
+    # Valuation deep dive — symbol coverage gated inside the tool (Phase 7.51b).
     val_match = re.search(r"(?:valuation|fair value|what.*worth|is\s+(\w{1,5})\s+(?:expensive|cheap|overvalued|undervalued))", lower)
     if val_match:
         sym = (val_match.group(1) or "").upper()
@@ -1143,8 +1127,6 @@ def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
             sym_match = re.search(r"\b([A-Z]{1,5})\b", message)
             sym = sym_match.group(1) if sym_match else ""
         if sym:
-            if not _is_pro():
-                return _PRO_GATE_MSG
             return run_tool("valuation_deep_dive", {"symbol": sym}, user_id=user_id)
 
     # Portfolio summary
