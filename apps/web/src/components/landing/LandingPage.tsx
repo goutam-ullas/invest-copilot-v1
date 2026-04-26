@@ -231,16 +231,20 @@ export function LandingPage() {
         <div className="landingSampleGrid">
           {/* LHS — every stock, fully analysed */}
           <div className="landingSampleCol">
-            <h2 className="landingSampleColTitle">Every stock, fully analysed</h2>
-            <p className="landingSampleColSub">Pick any ticker. The output is a valuation verdict, forensic accounting checks, and a conviction score — grounded in SEC filings and institutional data. Not a summary.</p>
+            <div className="landingSampleColHeader">
+              <h2 className="landingSampleColTitle">Every stock, fully analysed</h2>
+              <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score — grounded in SEC filings.</p>
+            </div>
             <DemoCycler stocks={DEMO_STOCKS} />
             <p className="landingDemoDisclaimer">Illustrative Q2 2026 prices. Run it on any ticker for live output. Not a recommendation.</p>
           </div>
 
           {/* RHS — every portfolio, scored across six dimensions */}
           <div className="landingSampleCol">
-            <h2 className="landingSampleColTitle">Every portfolio, scored across six dimensions</h2>
-            <p className="landingSampleColSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk — plus stress tests for real scenarios.</p>
+            <div className="landingSampleColHeader">
+              <h2 className="landingSampleColTitle">Every portfolio, scored across six dimensions</h2>
+              <p className="landingSampleColSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk — plus stress tests for real scenarios.</p>
+            </div>
             <div className="landingHealthGrid">
               {DEMO_HEALTH_TILES.map((tile) => (
                 <div key={tile.label} className="landingHealthTile">
