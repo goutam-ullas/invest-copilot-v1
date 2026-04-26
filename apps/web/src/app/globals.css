@@ -1093,6 +1093,48 @@ html { scroll-behavior: smooth; }
   color: rgba(166,176,192,0.4);
 }
 
+/* Phase 7.53 — beta tag adjacent to the FAQ section heading. */
+.landingFaqBetaTag {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  color: var(--accent-text);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Phase 7.53 — beta indicator on the marketing-site footer. */
+.landingFooterBeta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.landingFooterBetaTag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.landingFooterBetaLink {
+  color: var(--accent-text);
+  text-decoration: none;
+  font-weight: 600;
+}
+.landingFooterBetaLink:hover { text-decoration: underline; }
+
 /* Mobile menu — hamburger button hidden on desktop */
 .landingMobileMenuBtn {
   display: none;
@@ -4980,6 +5022,44 @@ html { scroll-behavior: smooth; }
   transition: all 0.15s;
 }
 .demoBannerExit:hover { color: #fff; border-color: rgba(var(--overlay-rgb),0.3); }
+/* ── Beta banner (Phase 7.53) ──────────────────────────────────
+   Persistent slim ribbon under the top nav for every signed-in user
+   while the product is in beta. Quieter than the demo banner; not
+   meant to push action, just to set the right expectation. */
+.betaBanner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 16px;
+  background: rgba(var(--overlay-rgb), 0.04);
+  border-bottom: 1px solid rgba(var(--overlay-rgb), 0.08);
+  font-size: 0.78rem;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.betaBannerTag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.betaBannerText { color: var(--text); opacity: 0.85; }
+.betaBannerLink {
+  color: var(--accent-text);
+  text-decoration: none;
+  font-weight: 600;
+}
+.betaBannerLink:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .betaBanner { font-size: 0.72rem; gap: 8px; padding: 5px 10px; }
+  .betaBannerTag { font-size: 0.6rem; padding: 2px 6px; }
+}
+
 @media (max-width: 600px) {
   .demoBannerText { font-size: 0.75rem; }
   .demoBannerBtn, .demoBannerBtnPro, .demoBannerExit { padding: 3px 10px; font-size: 0.72rem; }

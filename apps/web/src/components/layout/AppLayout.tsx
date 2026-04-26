@@ -358,6 +358,17 @@ export function AppLayout() {
         </div>
       )}
 
+      {/* Phase 7.53 — beta banner. Shown to every signed-in user (suppressed
+          in demo mode where the demo banner already takes the slot). Thin
+          ribbon under the top nav, sticks until the product exits beta. */}
+      {!isDemoSession && (
+        <div className="betaBanner">
+          <span className="betaBannerTag">BETA</span>
+          <span className="betaBannerText">Feedback shapes the roadmap.</span>
+          <a href="/contact" className="betaBannerLink">Send feedback →</a>
+        </div>
+      )}
+
       <div className="appLayoutBody">
         {/* Ask Dawo Panel — LEFT side on all tabs */}
         {copilotOpen ? (

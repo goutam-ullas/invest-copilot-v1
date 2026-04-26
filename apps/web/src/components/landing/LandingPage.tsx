@@ -170,7 +170,7 @@ export function LandingPage() {
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/login" className="landingNavCta">Get started</a>
+          <a href="/login" className="landingNavCta">Beta access</a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -401,7 +401,13 @@ export function LandingPage() {
           because FAQ links into it ("Is my portfolio data used to
           train AI models?"). */}
       <section id="faq" className="landingSection">
-        <h2 className="landingSectionTitle">Frequently asked questions</h2>
+        {/* Phase 7.53 — beta tag next to the FAQ heading. Reinforces the
+            "feedback shapes the roadmap" frame at the bottom of the page,
+            where users actually scroll for answers. */}
+        <h2 className="landingSectionTitle" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+          <span>Frequently asked questions</span>
+          <span className="landingFaqBetaTag">BETA — feedback shapes the roadmap</span>
+        </h2>
         <FaqAccordion faqs={FAQS} />
       </section>
 
@@ -417,6 +423,12 @@ export function LandingPage() {
         </div>
         {/* Social links — add back when profiles are created */}
         <div className="landingFooterCopy">&copy; 2026 Dawo</div>
+        {/* Phase 7.53 — beta indicator on the marketing footer. */}
+        <div className="landingFooterBeta">
+          <span className="landingFooterBetaTag">BETA</span>
+          <span>Feedback shapes the roadmap.</span>
+          <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
+        </div>
         <p className="landingDisclaimer">
           Dawo provides data-driven portfolio analysis for informational and educational purposes only.
           Nothing on this site constitutes investment advice, financial advice, or any form of professional guidance.
