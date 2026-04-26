@@ -202,9 +202,13 @@ export function LandingPage() {
         <h2 className="landingSectionTitle">How it works</h2>
         <div className="landingSteps">
           {[
-            { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. Dawo sees your full picture: holdings, sectors, concentration, and risk." },
-            { icon: "2", title: "Get your analysis", desc: "Dawo runs a full equity research workflow on every holding — DCF, peer comps, forensic accounting, scenario stress tests — plus a portfolio-level risk scan. Full health report, no prompting required." },
-            { icon: "3", title: "Get answers, not opinions", desc: "Every stock gets a research view with a conviction score, scenario range, the conditions that hold or change it, and forensic checks — all sourced. Then ask follow-up questions in plain English." },
+            // Phase 7.49 — body copy rewrite. Brand name dropped (#10),
+            // pronouns instead. "No prompting required" removed (#11).
+            // Step 3 title: "Get answers" → "Answers, not opinions" (#12).
+            // "All sourced" preserved as a standalone phrase (#13).
+            { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. We analyse the full picture — holdings, sectors, concentration, and risk." },
+            { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report — nothing to ask for." },
+            { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks. All sourced. Follow up in plain English." },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
               <div className="landingStepIcon">{step.icon}</div>
@@ -215,18 +219,36 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── Sample Stock Research (animated cycling — client island) ── */}
+      {/* ── Sample Stock Research (animated cycling — client island) ──
+          Phase 7.49 (#1) — wrap in a 2-column grid on desktop so the
+          card has a stable annotation panel next to it instead of
+          empty gutters. Collapses to single-column at <880px. */}
       <section id="sample" className="landingSection">
-        <h2 className="landingSectionTitle">See what Dawo finds in a single stock</h2>
-        <p className="landingSectionSub">Research any ticker. Get a valuation verdict, forensic accounting checks, and a conviction score &mdash; grounded in SEC filings and institutional data. Not a summary. A deep analysis.</p>
-        <DemoCycler stocks={DEMO_STOCKS} />
-        <p className="landingDemoDisclaimer">Illustrative analysis based on Q2 2026 prices. Numbers are for demonstration only &mdash; run Dawo on any ticker for live output. Not a recommendation.</p>
+        <h2 className="landingSectionTitle">Every stock, fully analysed</h2>
+        <p className="landingSectionSub">Pick any ticker. The output is a valuation verdict, forensic accounting checks, and a conviction score — grounded in SEC filings and institutional data. Not a summary.</p>
+        <div className="landingSampleGrid">
+          <div className="landingSampleCardCol">
+            <DemoCycler stocks={DEMO_STOCKS} />
+          </div>
+          <aside className="landingSampleAnnotation">
+            <div className="landingSampleAnnotationTitle">What's in every research view</div>
+            <ul className="landingSampleAnnotationList">
+              <li><strong>Verdict</strong> — Undervalued / Fair / Overvalued, blended across valuation methods</li>
+              <li><strong>Conviction</strong> — 0&ndash;100, how strongly the signals agree</li>
+              <li><strong>Signals</strong> — revenue trend, profitability, balance sheet, guidance, momentum</li>
+              <li><strong>Forensics</strong> — Beneish &amp; Piotroski quality screens</li>
+              <li><strong>Scenario range</strong> — bear, base, and bull targets with the conditions for each</li>
+              <li><strong>Source trail</strong> — every claim ties to an SEC filing or institutional source</li>
+            </ul>
+          </aside>
+        </div>
+        <p className="landingDemoDisclaimer">Illustrative analysis based on Q2 2026 prices. Numbers are for demonstration only — run it on any ticker for live output. Not a recommendation.</p>
       </section>
 
       {/* ── Sample Portfolio Health ─────────────────────────────── */}
       <section className="landingSection">
-        <h2 className="landingSectionTitle">See how Dawo analyzes a portfolio</h2>
-        <p className="landingSectionSub">Every portfolio gets a health score across six dimensions — concentration, sector coverage, valuation, volatility, quality, and downside risk. Plus stress tests for real scenarios.</p>
+        <h2 className="landingSectionTitle">Every portfolio, scored across six dimensions</h2>
+        <p className="landingSectionSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk — plus stress tests for real scenarios.</p>
         <div className="landingHealthGrid">
           {DEMO_HEALTH_TILES.map((tile) => (
             <div key={tile.label} className="landingHealthTile">
@@ -257,8 +279,8 @@ export function LandingPage() {
 
       {/* ── Chat Preview ────────────────────────────────────────── */}
       <section className="landingSection">
-        <h2 className="landingSectionTitle">Ask Dawo anything</h2>
-        <p className="landingSectionSub">Not a chatbot with opinions &mdash; a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
+        <h2 className="landingSectionTitle">Ask in plain English</h2>
+        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
         <div className="landingChatWrap">
           <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
           <div className="landingChatBubbleBot">
@@ -297,7 +319,7 @@ export function LandingPage() {
               filing date stamps for every claim. */}
       <section className="landingSection">
         <div className="landingTrustSection">
-          <h2 className="landingSectionTitle">Verified, not just claimed</h2>
+          <h2 className="landingSectionTitle">Verified by construction</h2>
           <div className="landingTrustStats">
             <div className="landingTrustStat"><div className="landingTrustStatNum">100+</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Validation checks<br />run on every verdict</div></div>
@@ -309,32 +331,35 @@ export function LandingPage() {
 
       {/* ── Pricing (client island) ─────────────────────────────── */}
       <section id="pricing" className="landingSection">
-        <h2 className="landingSectionTitle">Simple, transparent pricing</h2>
+        <h2 className="landingSectionTitle">Pricing</h2>
         <p className="landingSectionSub">Start free. Upgrade when you want full portfolio intelligence — reviews, actions, and deep research on every holding.</p>
         <PricingSection plans={PLANS} />
       </section>
 
-      {/* ── FAQ (client island) ─────────────────────────────────── */}
-      <section id="faq" className="landingSection">
-        <h2 className="landingSectionTitle">Frequently asked questions</h2>
-        <FaqAccordion faqs={FAQS} />
-      </section>
-
-      {/* ── Final CTA ───────────────────────────────────────────── */}
+      {/* ── Final CTA ─────────────────────────────────────────────
+          Phase 7.49 (#2, #3) — title rewritten to be less salesy;
+          collapsed two confusing CTAs ("Start 14-day free trial" +
+          "or start free") into one primary `Get started` + secondary
+          anchor jump back to the sample. The 14-day Pro trial CTA
+          stays in the pricing section where the framing is in context. */}
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
-        <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>Stop guessing. Start analyzing.</h2>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>See it on your portfolio.</h2>
         <p style={{ fontSize: "0.92rem", color: "var(--muted)", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px", lineHeight: 1.6 }}>
-          Forensic checks. Conviction scores. Portfolio stress tests. Each with its evidence trail — all free to start.
+          Free to start. No card. Pay $5 per analysis or subscribe for 10 included a month.
         </p>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-          <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Start 14-day free trial</a>
-          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>or start free</a>
+          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started</a>
+          <a href="#sample" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>See sample</a>
         </div>
       </section>
 
-      {/* ── Trust & Privacy ────────────────────────────────────── */}
+      {/* ── Trust & Privacy ────────────────────────────────────────
+          Phase 7.49 (#4) — section title rewritten from "Your portfolio,
+          your data" (incomplete-sounding) to "What we do with your data".
+          (#5) Added "Read-only broker access" as a 6th tile, broken out
+          from the previous "Secure by design" bundle so it stands alone. */}
       <section className="landingTrust">
-        <h3 className="landingTrustTitle">Your portfolio, your data</h3>
+        <h3 className="landingTrustTitle">What we do with your data</h3>
         <div className="landingTrustGrid">
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
@@ -359,9 +384,27 @@ export function LandingPage() {
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
             <strong>Secure by design</strong>
-            <span>Enterprise-grade encryption. Read-only broker connections. No trading access.</span>
+            <span>Enterprise-grade encryption, isolated per-account storage, and routine security audits.</span>
+          </div>
+          {/* Phase 7.49 (#5) — sixth tile: read-only broker access. */}
+          <div className="landingTrustItem">
+            <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7"/><path d="M12 5v14"/><path d="M2 12s3 7 10 7 10-7 10-7"/></svg></div>
+            <strong>Read-only broker access</strong>
+            <span>We can see balances and positions. We can&apos;t place trades or move money — ever.</span>
           </div>
         </div>
+      </section>
+
+      {/* ── FAQ (client island) ───────────────────────────────────
+          Phase 7.49 (#6) — moved to the last content section before
+          the footer. The page's longest read sits at the bottom so
+          anyone scrolling past pricing without converting still has
+          the answers right there. Trust & Privacy precedes FAQ
+          because FAQ links into it ("Is my portfolio data used to
+          train AI models?"). */}
+      <section id="faq" className="landingSection">
+        <h2 className="landingSectionTitle">Frequently asked questions</h2>
+        <FaqAccordion faqs={FAQS} />
       </section>
 
       {/* ── Footer ──────────────────────────────────────────────── */}

@@ -577,8 +577,90 @@ html { scroll-behavior: smooth; }
   border: 1px solid var(--border-soft);
   border-radius: 14px;
   padding: 24px;
+  /* Phase 7.49 (#1) — when wrapped in `.landingSampleGrid`, the grid
+     column controls the width; on standalone pages the inherited
+     max-width still applies. */
   max-width: 680px;
   margin: 0 auto;
+}
+
+/* Phase 7.49 (#1) — Sample-stock section 2-column layout.
+   Left column is the cycling DemoCycler card; right column is a
+   static "What's in every research view" annotation that uses the
+   previously-wasted gutter space and gives readers a stable
+   labelling reference while the card cycles. Collapses to one
+   column at <880px (mobile + small tablets). */
+.landingSampleGrid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 32px;
+  align-items: start;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+/* Inside the grid, let the card column expand instead of being
+   pinned to 680px. The card itself remains visually bounded by
+   the grid track. */
+.landingSampleGrid .landingDemoCard {
+  max-width: none;
+  margin: 0;
+}
+
+.landingSampleAnnotation {
+  background: rgba(var(--overlay-rgb), 0.03);
+  border: 1px solid rgba(var(--overlay-rgb), 0.08);
+  border-radius: 14px;
+  padding: 20px 22px;
+  font-size: 0.86rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.landingSampleAnnotationTitle {
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+
+.landingSampleAnnotationList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.landingSampleAnnotationList li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.landingSampleAnnotationList li::before {
+  content: "—";
+  position: absolute;
+  left: 0;
+  color: rgba(var(--overlay-rgb), 0.4);
+}
+
+.landingSampleAnnotationList li strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+@media (max-width: 880px) {
+  .landingSampleGrid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .landingSampleGrid .landingDemoCard {
+    max-width: 680px;
+    margin: 0 auto;
+  }
 }
 
 .landingDemoHeader {
