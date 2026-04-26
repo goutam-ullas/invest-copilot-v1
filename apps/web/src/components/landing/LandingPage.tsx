@@ -178,8 +178,8 @@ export function LandingPage() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Your portfolio, <span style={{ color: "var(--accent)" }}>deeply analyzed.</span><br />
-          Not just tracked.
+          Your portfolio, examined.<br />
+          <span style={{ color: "var(--accent)" }}>By an analyst that shows the math.</span>
         </h1>
         <p className="landingSub">
           Dawo runs the valuation, forensic, and risk checks of an equity research team &mdash; on every stock you own. Every research view arrives with a scenario range, the conditions that hold or change it, and the evidence trail behind it. Scenario-anchored research, not predictions.
