@@ -292,7 +292,10 @@ html { scroll-behavior: smooth; }
 .landingNavCta:hover { opacity: 0.88; }
 
 .landingSection {
-  max-width: 960px;
+  /* Phase 7.49-followup — bumped from 960 → 1180 so wide screens use
+     more horizontal real estate. Inner blocks (FAQ, chat, hero sub)
+     still constrain themselves to narrower max-widths for readability. */
+  max-width: 1180px;
   margin: 0 auto;
   padding: 56px 24px;
   scroll-margin-top: 56px;
@@ -494,7 +497,8 @@ html { scroll-behavior: smooth; }
   grid-template-rows: repeat(6, auto);
   column-gap: 20px;
   row-gap: 0;
-  max-width: 960px;
+  /* Phase 7.49-followup — match the page-level wider container. */
+  max-width: 1180px;
 }
 
 /* FAQ */
@@ -604,6 +608,16 @@ html { scroll-behavior: smooth; }
   min-width: 0; /* allow tables/cards to shrink properly inside the column */
 }
 
+/* Phase 7.49-followup — wraps title + sub in a fixed-min-height block
+   so the demo card on the LHS and the tile grid on the RHS start at
+   the same vertical baseline regardless of subtitle line count.
+   Without this, a 3-line LHS sub vs a 2-line RHS sub left the columns
+   visibly misaligned. */
+.landingSampleColHeader {
+  min-height: 100px;
+  margin-bottom: 18px;
+}
+
 .landingSampleColTitle {
   font-size: 1.25rem;
   font-weight: 700;
@@ -615,8 +629,16 @@ html { scroll-behavior: smooth; }
 .landingSampleColSub {
   font-size: 0.9rem;
   color: var(--muted);
-  margin: 0 0 18px;
+  margin: 0;
   line-height: 1.55;
+}
+
+/* Pin the per-column disclaimer to the bottom of the column so the
+   two columns have a consistent lower edge even when LHS and RHS
+   bodies have different natural heights. */
+.landingSampleCol .landingDemoDisclaimer {
+  margin-top: auto;
+  padding-top: 16px;
 }
 
 /* Inside the grid, the demo card fills its column; on mobile the
@@ -995,7 +1017,8 @@ html { scroll-behavior: smooth; }
 
 /* ── Trust & Privacy section ──────────────────────────────────── */
 .landingTrust {
-  max-width: 900px;
+  /* Phase 7.49-followup — match landingSection wider container. */
+  max-width: 1180px;
   margin: 0 auto;
   padding: 60px 24px 48px;
   text-align: center;
