@@ -552,36 +552,113 @@ def enrich_holdings(
             import traceback
             traceback.print_exc()
 
-        # --- Day change % from previous close ---
+        # --- Day change % from previous close (Phase 7.52 rewrite) ---
+        # Old logic compared `mkt_price` (broker-synced; staleness varies
+        # per symbol) against the most recent EOD daily close strictly
+        # before CURRENT_DATE. This produced two failure modes:
+        #   1. On weekends, mkt_price ≈ Friday's close and "yesterday" =
+        #      Friday → day_change ≈ 0 for most symbols.
+        #   2. When mkt_price was a few days stale (broker-sync hiccup),
+        #      day_change came out as a junk multi-day return labelled
+        #      as a single day move (the GOOGL -1.60% case).
+        # New logic: pull the TWO most recent daily closes per symbol and
+        # report the change between them. That's the prior-session change
+        # — honest on weekends, after hours, and during market hours
+        # (where the existing intraday overlay above can still update
+        # mkt_price; we then use that fresher mkt_price as today's price
+        # and compare to the LATEST daily close as the prior reference).
         try:
             syms_for_dc = [str(p.get("symbol") or "").upper().strip() for p in positions if p.get("symbol")]
             if syms_for_dc:
                 is_pg = eng.dialect.name != "sqlite"
                 with eng.connect() as conn:
                     if is_pg:
-                        ph_dc = ", ".join(f":d{i}" for i in range(len(syms_for_dc)))
-                        dp = {f"d{i}": s for i, s in enumerate(syms_for_dc)}
-                        dc_rows = conn.execute(text(f"""
-                            SELECT DISTINCT ON (symbol) symbol, close
-                            FROM market_price_daily
-                            WHERE symbol IN ({ph_dc}) AND ts < CURRENT_DATE
-                            ORDER BY symbol, ts DESC
-                        """), dp).fetchall()
+                        # Pull each symbol's two most-recent closes.
+                        rows = conn.execute(text("""
+                            SELECT symbol, close, ts FROM (
+                                SELECT symbol, close, ts,
+                                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ts DESC) AS rn
+                                FROM market_price_daily
+                                WHERE symbol = ANY(:syms) AND region = :region
+                            ) t WHERE rn <= 2
+                        """), {"syms": syms_for_dc, "region": region}).fetchall()
                     else:
                         ph_dc = ", ".join(f":d{i}" for i in range(len(syms_for_dc)))
-                        dp = {f"d{i}": s for i, s in enumerate(syms_for_dc)}
-                        dc_rows = conn.execute(text(f"""
-                            SELECT symbol, close FROM market_price_daily
-                            WHERE symbol IN ({ph_dc}) AND ts < date('now')
-                            GROUP BY symbol HAVING ts = MAX(ts)
-                        """), dp).fetchall()
-                prev_map = {r[0]: r[1] for r in dc_rows if r[1]}
+                        params = {f"d{i}": s for i, s in enumerate(syms_for_dc)}
+                        params["region"] = region
+                        rows = conn.execute(text(f"""
+                            SELECT symbol, close, ts FROM (
+                                SELECT symbol, close, ts,
+                                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ts DESC) AS rn
+                                FROM market_price_daily
+                                WHERE symbol IN ({ph_dc}) AND region = :region
+                            ) t WHERE rn <= 2
+                        """), params).fetchall()
+                # Group by symbol → [latest_close, prev_close]
+                by_sym: dict[str, list[tuple]] = {}
+                for r in rows:
+                    by_sym.setdefault(r[0], []).append((r[2], r[1]))
+                # Each list is sorted DESC by ts already (ROW_NUMBER ordering).
+                latest_close_map: dict[str, tuple[float, object]] = {}
+                prev_close_map: dict[str, float] = {}
+                for sym, hist in by_sym.items():
+                    if len(hist) >= 1 and hist[0][1] is not None:
+                        latest_close_map[sym] = (float(hist[0][1]), hist[0][0])
+                    if len(hist) >= 2 and hist[1][1] is not None:
+                        prev_close_map[sym] = float(hist[1][1])
+                # Per-symbol mkt_price freshness from portfolio_positions.updated_at.
+                # We only trust mkt_price as "today's price" if it was updated
+                # AFTER the latest daily-close timestamp — that's the signal
+                # for "intraday/post-close broker sync" vs "stale Wednesday data".
+                fresh_mkt_map: dict[str, float] = {}
+                try:
+                    if syms_for_dc:
+                        with eng.connect() as conn_mp:
+                            if is_pg:
+                                pp_rows = conn_mp.execute(text("""
+                                    SELECT symbol, mkt_price, updated_at
+                                    FROM portfolio_positions
+                                    WHERE symbol = ANY(:syms) AND user_id = :uid
+                                """), {"syms": syms_for_dc, "uid": uid}).fetchall()
+                            else:
+                                ph_pp = ", ".join(f":m{i}" for i in range(len(syms_for_dc)))
+                                pp_params = {f"m{i}": s for i, s in enumerate(syms_for_dc)}
+                                pp_params["uid"] = uid
+                                pp_rows = conn_mp.execute(text(
+                                    f"SELECT symbol, mkt_price, updated_at FROM portfolio_positions "
+                                    f"WHERE symbol IN ({ph_pp}) AND user_id = :uid"
+                                ), pp_params).fetchall()
+                        for r in pp_rows:
+                            sym_pp = str(r[0] or "").upper().strip()
+                            mp_pp = _safe_float(r[1])
+                            updated_at = r[2]
+                            lc_entry = latest_close_map.get(sym_pp)
+                            if not (mp_pp and lc_entry and updated_at):
+                                continue
+                            latest_ts = lc_entry[1]
+                            try:
+                                if updated_at >= latest_ts:
+                                    fresh_mkt_map[sym_pp] = mp_pp
+                            except TypeError:
+                                # Mixed naive/aware datetime — skip the freshness check
+                                # rather than crash the whole day-change enrichment.
+                                pass
+                except Exception as _pp_err:
+                    log.debug("day_change: mkt_price freshness lookup failed: %s", _pp_err)
+
                 for p in positions:
                     sym_dc = str(p.get("symbol") or "").upper().strip()
-                    prev = prev_map.get(sym_dc)
-                    mp = _safe_float(p.get("mkt_price"))
-                    if prev and mp and prev > 0:
-                        p["day_change_pct"] = round((mp - prev) / prev * 100, 2)
+                    prev = prev_close_map.get(sym_dc)
+                    lc_entry = latest_close_map.get(sym_dc)
+                    latest_close = lc_entry[0] if lc_entry else None
+                    # Today's reference: fresh mkt_price (broker-synced post-
+                    # latest-close, i.e. intraday/today's open) wins. Otherwise
+                    # fall back to the latest daily close so weekends + after-
+                    # hours show the real prior-session move, not a junk number
+                    # built from a stale broker quote.
+                    today = fresh_mkt_map.get(sym_dc) or latest_close
+                    if prev and today and prev > 0:
+                        p["day_change_pct"] = round((today - prev) / prev * 100, 2)
         except Exception as e:
             log.debug("day_change enrichment failed: %s", e)
 
