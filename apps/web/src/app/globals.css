@@ -548,12 +548,15 @@ html { scroll-behavior: smooth; }
   padding-right: 32px;
 }
 
-/* Demo stock ticker pills */
+/* Demo stock ticker pills.
+   Phase 7.49-followup — pills moved below the card to align card-body
+   start with adjacent column's first tile. Margin therefore flips
+   from `margin-bottom` (when above card) to `margin-top` (now below). */
 .landingDemoPills {
   display: flex;
   justify-content: center;
   gap: 8px;
-  margin-bottom: 20px;
+  margin-top: 16px;
 }
 .landingDemoPill {
   padding: 6px 18px;
