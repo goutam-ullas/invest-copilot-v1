@@ -180,7 +180,10 @@ class Settings:
     # $ per on-demand analysis (exposed for future tuning; debit logic in wallet.py).
     WALLET_ANALYSIS_COST_CENTS: int = int(os.getenv("WALLET_ANALYSIS_COST_CENTS", "500"))
     # Pro monthly included analyses.
-    WALLET_PRO_FREE_RUNS: int = int(os.getenv("WALLET_PRO_FREE_RUNS", "10"))
+    # Phase 7.49-followup — bumped 10 → 20 so Pro doesn't feel restrictive.
+    # See `WALLET_PRO_FREE_RUNS` env var on Fly which overrides this default
+    # for prod. Subscribers get the new cap on next monthly invoice.paid.
+    WALLET_PRO_FREE_RUNS: int = int(os.getenv("WALLET_PRO_FREE_RUNS", "20"))
 
     # Starter tier usage limits
     STARTER_CHAT_LIMIT_PER_DAY: int = int(os.getenv("STARTER_CHAT_LIMIT_PER_DAY", "3"))
