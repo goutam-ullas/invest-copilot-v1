@@ -495,7 +495,7 @@ export default function BenchmarksPage() {
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="/#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/login" className="landingNavCta">Get started</a>
+          <a href="/login" className="landingNavCta">Beta access</a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -940,6 +940,12 @@ export default function BenchmarksPage() {
             <a href="/privacy">Privacy</a>
           </div>
           <div className="landingFooterCopy">&copy; 2026 Dawo</div>
+          {/* Phase 7.53 — beta indicator. */}
+          <div className="landingFooterBeta">
+            <span className="landingFooterBetaTag">BETA</span>
+            <span>Feedback shapes the roadmap.</span>
+            <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
+          </div>
           <p className="landingDisclaimer">
             Dawo provides data-driven portfolio analysis for informational and educational purposes only.
             Nothing on this page constitutes investment advice. Past performance does not guarantee future results.
