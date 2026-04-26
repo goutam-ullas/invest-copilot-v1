@@ -7,7 +7,7 @@ const PLANS = [
     id: "starter", name: "Starter", monthlyPrice: 0, annualPrice: 0,
     badge: null as string | null,
     desc: "Track your portfolio, chat with Dawo, and pay $5 per analysis only when you want a deep research run.",
-    cta: "Start for free", ctaHref: "/login", featured: false, comingSoon: false,
+    cta: "Beta access", ctaHref: "/login", featured: false, comingSoon: false,
     features: [
       { text: "Unified portfolio (CSV + broker sync)", included: true, group: "Track your portfolio" },
       { text: "Holdings, P&L, sector breakdown", included: true },
@@ -26,7 +26,7 @@ const PLANS = [
     id: "pro", name: "Pro", monthlyPrice: 19, annualPrice: 149, annualMonthly: 12,
     badge: "Best value" as string | null,
     desc: "20 deep analyses included every month — plus portfolio review, tax intelligence, and unlimited Dawo tools.",
-    cta: "Start 14-day free trial", ctaHref: "/login?plan=pro", featured: true, comingSoon: false,
+    cta: "Start 14-day Pro trial", ctaHref: "/login?plan=pro", featured: true, comingSoon: false,
     features: [
       { text: "Everything in Starter", included: true, group: "Track your portfolio" },
       { text: "ETF X-Ray (see-through holdings)", included: true },
@@ -185,7 +185,7 @@ export function LandingPage() {
           Dawo runs the valuation, forensic, and risk checks of an equity research team &mdash; on every stock you own. Every research view arrives with a scenario range, the conditions that hold or change it, and the evidence trail behind it. Scenario-anchored research, not predictions.
         </p>
         <div className="landingCtas">
-          <a href="/login" className="landingCtaPrimary">Start free</a>
+          <a href="/login" className="landingCtaPrimary">Beta access</a>
           <a href="/demo" className="landingCtaSecondary">Try demo</a>
         </div>
         <div className="landingStats">
@@ -346,7 +346,7 @@ export function LandingPage() {
           Free to start. No card. Pay $5 per analysis or subscribe for 20 included a month.
         </p>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started</a>
+          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Beta access</a>
           <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Try demo</a>
         </div>
       </section>
@@ -401,13 +401,7 @@ export function LandingPage() {
           because FAQ links into it ("Is my portfolio data used to
           train AI models?"). */}
       <section id="faq" className="landingSection">
-        {/* Phase 7.53 — beta tag next to the FAQ heading. Reinforces the
-            "feedback shapes the roadmap" frame at the bottom of the page,
-            where users actually scroll for answers. */}
-        <h2 className="landingSectionTitle" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-          <span>Frequently asked questions</span>
-          <span className="landingFaqBetaTag">BETA — feedback shapes the roadmap</span>
-        </h2>
+        <h2 className="landingSectionTitle">Frequently asked questions</h2>
         <FaqAccordion faqs={FAQS} />
       </section>
 
