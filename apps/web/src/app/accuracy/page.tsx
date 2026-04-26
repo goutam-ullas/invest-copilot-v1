@@ -515,8 +515,8 @@ export default function BenchmarksPage() {
             <span style={{ color: "var(--accent)" }}>before it reaches you</span>
           </h1>
           <p className="landingSub">
-            Analytical integrity means showing our work. Every financial metric on this platform is
-            validated against its original academic paper or regulatory standard —
+            Analytical integrity means showing our work. Every financial metric is validated
+            against its original academic paper or regulatory standard —
             {" "}{totalTests} tests across {BENCHMARKS.length} benchmark categories running
             continuously. Every research view ships with its reasoning chain intact: scenarios,
             assumptions, caveats, citations, and the conditions that hold or flip the view.
