@@ -12,6 +12,7 @@
 import "@/app/app.css";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   getWalletBalance,
   getWalletHistory,
@@ -55,6 +56,7 @@ function fmtDate(iso: string): string {
 }
 
 export default function WalletSettingsPage() {
+  const router = useRouter();
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
   const [entries, setEntries] = useState<WalletLedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,7 +79,20 @@ export default function WalletSettingsPage() {
   return (
     <main style={{ maxWidth: 760, margin: "48px auto", padding: "0 20px" }}>
       <div style={{ marginBottom: 24 }}>
-        <Link href="/settings" style={{ color: "var(--muted)", fontSize: 13, textDecoration: "none" }}>← Settings</Link>
+        {/* Phase 7.50 — back to wherever the user came from. Users can
+            land on /settings/wallet from /settings, from the wallet
+            chip in the top bar (anywhere in the app), or from a deep
+            link, so a hardcoded "← Settings" was wrong outside the
+            settings flow. */}
+        <button
+          onClick={() => router.back()}
+          style={{
+            color: "var(--muted)", fontSize: 13, background: "transparent",
+            border: "none", padding: 0, cursor: "pointer",
+          }}
+        >
+          ← Back
+        </button>
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 24, gap: 12, flexWrap: "wrap" }}>

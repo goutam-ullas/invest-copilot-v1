@@ -14,7 +14,7 @@
 
 import "@/app/app.css";
 import { useEffect, useState, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   getWalletBalance,
@@ -48,6 +48,7 @@ export default function WalletTopupPage() {
 
 function WalletTopupInner() {
   const searchParams = useSearchParams();
+  const router = useRouter();
 
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
   const [config, setConfig] = useState<WalletConfig | null>(null);
@@ -112,7 +113,17 @@ function WalletTopupInner() {
   return (
     <main style={{ maxWidth: 560, margin: "48px auto", padding: "0 20px" }}>
       <div style={{ marginBottom: 24 }}>
-        <Link href="/dashboard" style={{ color: "var(--muted)", fontSize: 13, textDecoration: "none" }}>← Back</Link>
+        {/* Phase 7.50 — back to wherever the user came from (analysis,
+            portfolio, settings, etc.), not hardcoded /dashboard. */}
+        <button
+          onClick={() => router.back()}
+          style={{
+            color: "var(--muted)", fontSize: 13, background: "transparent",
+            border: "none", padding: 0, cursor: "pointer",
+          }}
+        >
+          ← Back
+        </button>
       </div>
 
       <h1 style={{ fontSize: "1.9rem", marginBottom: 8 }}>Top up your wallet</h1>
