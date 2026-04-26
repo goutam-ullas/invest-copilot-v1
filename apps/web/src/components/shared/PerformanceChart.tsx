@@ -6,6 +6,7 @@ import {
 } from "recharts";
 import { portfolioPerformance } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
+import { fmtCurrencyCompact } from "@/lib/format";
 import { getTooltipStyle } from "../charts/theme";
 
 const WINDOWS = [
@@ -103,8 +104,9 @@ export function PerformanceChart({ accountId, region }: Props) {
                 tick={{ fill: "#6b7280", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(v: number) => v >= 1000 ? `$${(v / 1000).toFixed(0)}K` : `$${v.toFixed(0)}`}
-                width={55}
+                // Phase 7.48 (C1) — compact billions/millions for portfolio-scale.
+                tickFormatter={(v: number) => fmtCurrencyCompact(v)}
+                width={64}
                 domain={["auto", "auto"]}
               />
               <Tooltip

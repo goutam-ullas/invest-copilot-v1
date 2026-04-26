@@ -4,6 +4,7 @@ import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, Line,
 } from "recharts";
 import { CHART_COLORS, getTooltipStyle, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
+import { fmtCurrencyCompact } from "@/lib/format";
 
 type FanPoint = {
   day: number;
@@ -47,8 +48,10 @@ export function FanChart({ data, currentValue, height = CHART_HEIGHTS.full }: Pr
           tick={{ fontSize: 11, fill: CHART_COLORS.axis }}
           axisLine={false}
           tickLine={false}
-          tickFormatter={(v: number) => v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v.toFixed(0)}`}
-          width={55}
+          // Phase 7.48 (C1) — compact billions/millions for portfolio-scale
+          // Monte Carlo fan charts (was $K-only, broke for >$1M portfolios).
+          tickFormatter={(v: number) => fmtCurrencyCompact(v)}
+          width={64}
         />
         <Tooltip
           {...getTooltipStyle()}

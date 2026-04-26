@@ -286,6 +286,54 @@ def enrich_holdings(
                 _normalize_region as _norm_region,
             )
             region_key = _norm_region(region)
+
+            # Phase 7.48 (C3) — pre-batch the latest market_price_intraday
+            # tick per symbol. The intraday poll job writes to this table
+            # every 15 min during US market hours; pre-7.48, the holdings
+            # endpoint never read from it, so most positions reverted to
+            # 2h+-stale daily snapshots and showed +0.00% day change even
+            # while individual symbols (e.g. GOOGL on a fresh quote-cache
+            # hit) refreshed correctly. Cutoff at 30 min so a momentary
+            # poll skip doesn't blank out the overlay.
+            intraday_prices: dict[str, float] = {}
+            try:
+                syms_for_intraday = [
+                    str(p.get("symbol") or "").upper().strip()
+                    for p in positions
+                    if p.get("symbol")
+                ]
+                if syms_for_intraday:
+                    is_pg_intraday = eng.dialect.name != "sqlite"
+                    with eng.connect() as conn_intraday:
+                        if is_pg_intraday:
+                            rows = conn_intraday.execute(text("""
+                                SELECT DISTINCT ON (symbol) symbol, price
+                                FROM market_price_intraday
+                                WHERE symbol = ANY(:syms) AND region = :reg
+                                  AND ts >= now() - interval '30 minutes'
+                                ORDER BY symbol, ts DESC
+                            """), {"syms": syms_for_intraday, "reg": region_key}).fetchall()
+                        else:
+                            ph_i = ", ".join(f":i{i}" for i in range(len(syms_for_intraday)))
+                            ip = {f"i{i}": s for i, s in enumerate(syms_for_intraday)}
+                            ip["reg"] = region_key
+                            rows = conn_intraday.execute(text(
+                                f"SELECT symbol, price FROM market_price_intraday "
+                                f"WHERE symbol IN ({ph_i}) AND region = :reg "
+                                f"AND ts >= datetime('now', '-30 minutes') "
+                                f"GROUP BY symbol HAVING ts = MAX(ts)"
+                            ), ip).fetchall()
+                    for r in rows:
+                        sym_i = r[0]
+                        try:
+                            price_i = float(r[1]) if r[1] is not None else None
+                        except (TypeError, ValueError):
+                            price_i = None
+                        if sym_i and price_i and price_i > 0:
+                            intraday_prices[sym_i] = price_i
+            except Exception as _intra_err:
+                log.info("enrich_holdings: intraday batch query failed (non-blocking): %s", _intra_err)
+
             for p in positions:
                 sym = str(p.get("symbol") or "").upper().strip()
                 if not sym:
@@ -298,6 +346,10 @@ def enrich_holdings(
                         live_price = float(cached["price"])
                     except Exception:
                         live_price = None
+                # Phase 7.48 (C3) — try latest intraday DB tick (≤30 min old)
+                # before falling back to the 2h-stale daily snapshot store.
+                if live_price is None and sym in intraday_prices:
+                    live_price = intraday_prices[sym]
                 # Fall back to the market_price_daily store when it's fresh
                 # (< 2h old so it tracks intraday, not yesterday's close).
                 if live_price is None:
