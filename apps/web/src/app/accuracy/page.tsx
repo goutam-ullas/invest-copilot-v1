@@ -922,7 +922,7 @@ export default function BenchmarksPage() {
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
             <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
-              Get started
+              Beta access
             </a>
             <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
               Try demo
