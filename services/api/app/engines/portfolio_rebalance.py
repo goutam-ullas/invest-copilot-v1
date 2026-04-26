@@ -446,8 +446,23 @@ def enrich_holdings(
                     ar = ar_map2.get(sym)
                     if ar:
                         p["analyst_view_raw"] = ar["analyst_view"]
-                        p["conviction"] = ar["conviction"]
+                        # Phase 7.52 — tag the basis so the frontend can
+                        # hide the conviction badge for under-covered
+                        # symbols where `conviction` is NULL in the
+                        # source table. Without the flag we'd silently
+                        # render the value as 0/undefined and the user
+                        # would see a misleading "0% conviction" bar.
+                        if ar["conviction"] is not None:
+                            p["conviction"] = ar["conviction"]
+                            p["conviction_basis"] = "analyst"
+                        else:
+                            p["conviction"] = None
+                            p["conviction_basis"] = "missing"
                         p["upside_pct"] = ar["upside_pct"]
+                    else:
+                        # No analyst_rankings row → symbol hasn't been
+                        # touched by the Lead Analyst yet (under-covered).
+                        p["conviction_basis"] = "missing"
                     # Phase 7.33 — split-aware cost basis.
                     #
                     # Cascade of sources for the adjusted avg_cost:

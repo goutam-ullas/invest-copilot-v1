@@ -242,9 +242,10 @@ def _compute_target_weights(
     for h in holdings:
         sym = h.get("symbol", "")
         vol = vols.get(sym) or _safe_float(h.get("volatility")) or 0.30
-        conviction = _safe_float(h.get("conviction")) or 50.0
         h["volatility"] = vol
-        h["conviction"] = conviction
+        # Phase 7.52 — keep h["conviction"] as-is (may be None for
+        # under-covered symbols, which signals the UI to hide the badge).
+        # Internal weight math uses a local fallback below.
 
         # Inverse vol: lower vol → higher base weight
         h["raw_weight"] = 1.0 / max(vol, 0.05)
@@ -252,7 +253,9 @@ def _compute_target_weights(
     # ── Step 3: Conviction tilt ──────────────────────────────────────
     CONVICTION_ALPHA = 0.5  # 0 = pure risk parity, 1 = strong conviction tilt
     for h in holdings:
-        conv = h.get("conviction", 50)
+        # Local fallback to 50 for the tilt math; doesn't overwrite
+        # h["conviction"] which the UI reads to decide badge visibility.
+        conv = _safe_float(h.get("conviction")) or 50.0
         tilt = (conv / 50.0) ** CONVICTION_ALPHA
         h["raw_weight"] *= tilt
 
@@ -1195,10 +1198,25 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                 ar = ar_map.get(sym)
                 if ar:
                     h["analyst_view"] = ar[1]
-                    h["conviction"] = ar[2] or 50
+                    # Phase 7.52 — drop the silent `or 50` fallback that
+                    # made under-covered symbols indistinguishable from
+                    # real Lead Analyst verdicts. When the source row
+                    # has no conviction, we now leave it as None and
+                    # tag `conviction_basis = "missing"` so the frontend
+                    # can hide the badge instead of displaying a fake 50.
+                    raw_conv = ar[2]
+                    if raw_conv is not None:
+                        h["conviction"] = raw_conv
+                        h["conviction_basis"] = "analyst"
+                    else:
+                        h["conviction"] = None
+                        h["conviction_basis"] = "missing"
                     h["upside_pct"] = ar[3]
                 else:
-                    h["conviction"] = 50
+                    # No analyst_rankings row at all — symbol hasn't been
+                    # touched by the Lead Analyst yet (under-covered).
+                    h["conviction"] = None
+                    h["conviction_basis"] = "missing"
         except Exception as e:
             log.warning("strategy: batch enrich failed: %s", e)
 

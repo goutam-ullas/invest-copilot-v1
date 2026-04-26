@@ -13,7 +13,11 @@ type Holding = {
   avg_cost?: number;
   mkt_value?: number;
   unrealized_pnl?: number;
-  conviction?: number;
+  conviction?: number | null;
+  // Phase 7.52 — backend tags this when no real LA verdict exists for
+  // the symbol so the UI can hide the conviction badge instead of
+  // rendering a misleading default. Values: "analyst" | "missing".
+  conviction_basis?: string;
   analyst_action?: string;
   analyst_view_raw?: string;
   forensic_flag?: boolean;
@@ -128,7 +132,16 @@ export function HoldingsTable({ holdings, onOpenSymbol, onAddLot }: Props) {
               const pnlPct = displayCost && h.qty
                 ? ((h.mkt_value || 0) / (displayCost * h.qty) - 1) * 100
                 : null;
-              const conv = h.conviction || 0;
+              // Phase 7.52 — only render the conviction badge when the
+              // backend confirms it came from a real Lead Analyst run.
+              // Symbols where conviction is null OR conviction_basis is
+              // "missing" (under-covered) get a blank cell instead of a
+              // misleading 50-ish default value.
+              const hasRealConviction =
+                h.conviction != null &&
+                h.conviction > 0 &&
+                h.conviction_basis !== "missing";
+              const conv = hasRealConviction ? (h.conviction as number) : 0;
               const action = actionLabel(h.analyst_action);
               const presplitBadge = !costIsAdjusted && h.avg_cost_looks_presplit;
 
