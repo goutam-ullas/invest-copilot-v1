@@ -26,7 +26,7 @@ const PLANS = [
     id: "pro", name: "Pro", monthlyPrice: 19, annualPrice: 149, annualMonthly: 12,
     badge: "Best value" as string | null,
     desc: "20 deep analyses included every month — plus portfolio review, tax intelligence, and unlimited Dawo tools.",
-    cta: "Start 14-day Pro trial", ctaHref: "/login?plan=pro", featured: true, comingSoon: false,
+    cta: "Beta access", ctaHref: "/login?plan=pro", featured: true, comingSoon: false,
     features: [
       { text: "Everything in Starter", included: true, group: "Track your portfolio" },
       { text: "ETF X-Ray (see-through holdings)", included: true },
