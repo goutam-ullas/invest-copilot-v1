@@ -14,12 +14,12 @@ const DESCRIPTION = "Institutional-grade stock research and portfolio analysis \
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Dawo — AI Portfolio Intelligence", template: "%s — Dawo" },
+  title: { default: "Dawo - AI Portfolio Intelligence", template: "%s - Dawo" },
   description: DESCRIPTION,
   robots: { index: true, follow: true },
   alternates: { canonical: "/" },
   openGraph: {
-    title: "Dawo — AI Portfolio Intelligence",
+    title: "Dawo - AI Portfolio Intelligence",
     description: DESCRIPTION,
     type: "website",
     siteName: "Dawo",
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dawo — AI Portfolio Intelligence",
+    title: "Dawo - AI Portfolio Intelligence",
     description: DESCRIPTION,
   },
 };
