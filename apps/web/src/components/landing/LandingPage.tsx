@@ -297,9 +297,6 @@ export function LandingPage() {
           <span className="landingChatPill">Compare peers</span>
           <span className="landingChatPill">Monte Carlo</span>
         </div>
-        <p style={{ textAlign: "center", fontSize: "0.88rem", color: "var(--muted)", marginTop: 20, lineHeight: 1.6 }}>
-          Every answer runs through the full engine stack &mdash; valuation models, forensic checks, stress tests &mdash; not a single generic AI prompt. That&apos;s why responses come with an evidence trail, not a disclaimer.
-        </p>
       </section>
 
       {/* ── Trust Banner ──────────────────────────────────────────
