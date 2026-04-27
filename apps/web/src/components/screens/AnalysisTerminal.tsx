@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { getTooltipStyle, getChartColors } from "../charts/theme";
 import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
@@ -37,6 +38,7 @@ const SECTION_LABELS: Record<Section, string> = {
 export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const { streaming, sendMessage, clearSuggestions } = useChat();
   const { fmtDS } = useFormat();
+  const { ready: authReady } = useAuth();
 
   const [activeSection, setActiveSection] = useState<Section>("snapshot");
   const [reviewData, setReviewData] = useState<any>(null);
@@ -72,8 +74,13 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [dataWarming, setDataWarming] = useState(false);
 
 
-  // Load portfolio data progressively — show UI as soon as core data arrives
+  // Load portfolio data progressively — show UI as soon as core data arrives.
+  // Gated on authReady: on a fresh-login flow the Supabase client cache is
+  // primed asynchronously after the React `ready` flag flips, so firing
+  // these fetches on bare mount races the auth bootstrap and the
+  // opportunities call ends up returning empty (stuck "Scanning…" state).
   useEffect(() => {
+    if (!authReady) return;
     let mounted = true;
 
     // Core data: positions + metrics + xray (fast DB reads, needed for initial render)
@@ -191,7 +198,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     loadCore().then(() => loadSecondary());
 
     return () => { mounted = false; };
-  }, []);
+  }, [authReady]);
 
   // Notify parent about loaded data (for Actions panel)
   useEffect(() => {
@@ -1092,11 +1099,13 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
     if (newIdeas.length === 0) return (
       <div style={{ textAlign: "center", padding: "18px 0", opacity: 0.6, fontSize: "0.84rem" }}>
-        {dataWarming
-          ? `Deep analysis in progress${oppsMeta.deep_analyzed_count ? ` — ${oppsMeta.deep_analyzed_count} stocks analyzed so far` : ""}...`
-          : oppsMeta.deep_analyzed_count
-            ? `Scanned ${oppsMeta.deep_analyzed_count} stocks — no strong opportunities right now.`
-            : "Scanning for opportunities..."}
+        {!ideasLoaded
+          ? "Scanning for opportunities..."
+          : dataWarming
+            ? `Deep analysis in progress${oppsMeta.deep_analyzed_count ? ` - ${oppsMeta.deep_analyzed_count} stocks analyzed so far` : ""}...`
+            : oppsMeta.deep_analyzed_count
+              ? `Scanned ${oppsMeta.deep_analyzed_count} stocks - no strong opportunities right now.`
+              : "No opportunities right now."}
       </div>
     );
 
