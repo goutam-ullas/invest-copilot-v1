@@ -207,7 +207,7 @@ export function LandingPage() {
             // Step 3 title: "Get answers" → "Answers, not opinions" (#12).
             // "All sourced" preserved as a standalone phrase (#13).
             { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. We analyse the full picture — holdings, sectors, concentration, and risk." },
-            { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report — nothing to ask for." },
+            { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report." },
             { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks — each with the evidence trail behind it. Follow up in plain English." },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
