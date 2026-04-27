@@ -1,5 +1,4 @@
 import { DemoCycler, FaqAccordion, PricingSection, HashScroller, MobileMenuToggle } from "./LandingInteractive";
-import { ProductScreenshot } from "./ProductScreenshot";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 
@@ -246,12 +245,6 @@ export function LandingPage() {
           </div>
         </div>
       </section>
-
-      {/* ── Product screenshot divider ─────────────────────────── */}
-      <ProductScreenshot
-        alt="Research page with falsifier panel"
-        caption="Every research view shows what holds the call - and what would flip it."
-      />
 
       {/* ── How it works ────────────────────────────────────────── */}
       <section id="how" className="landingSection">
