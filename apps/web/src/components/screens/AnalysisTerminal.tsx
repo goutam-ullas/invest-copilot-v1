@@ -161,32 +161,46 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       // by channel and slices each at 5, so 25 ensures all four channels
       // have a chance to surface their top picks even when one channel
       // dominates the global ranking.
-      opportunities(25).then((d) => {
-        if (!mounted || !d) return;
-        const newOpps = (d.opportunities || []) as UnifiedOpportunity[];
-        const newMeta = d.meta || {};
-        // Phase 7.47-followup-2 — sticky state on suspicious-empty fetches.
-        // Bug: a re-fetch during a rolling deploy (or a transient API
-        // hiccup) can return `{ok:true, opportunities:[], meta:null}` —
-        // technically a valid response, but actually an artifact of a
-        // server still warming up. The previous code overwrote real
-        // ideas with that empty array, making a 25-pick portfolio show
-        // "no opportunities" until the next successful fetch.
-        //
-        // New rule: only commit a zero-opportunities response when the
-        // server included a meaningful `meta.deep_analyzed_count` (the
-        // honest "we scanned N stocks and none qualified" signal). If
-        // count is 0 OR missing AND opportunities is empty, treat the
-        // fetch as transient and preserve whatever ideas/meta we had.
-        const isHonestEmpty = newOpps.length === 0 && (newMeta as any).deep_analyzed_count > 0;
-        const hasContent = newOpps.length > 0;
-        if (hasContent || isHonestEmpty) {
-          setIdeas(newOpps);
-          setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
-          setOppsMeta(newMeta);
+      //
+      // Phase 7.54c — retry on suspicious-empty. The Phase 7.47-followup-2
+      // sticky guard correctly refuses to commit `{opportunities:[], meta:null}`
+      // (rolling deploy / cold-cache artifact), but without a retry the
+      // section is permanently stuck on the settled-empty state until the
+      // user hard-refreshes. Up to 3 retries × 2s; honest-empty and success
+      // settle immediately; errors retry too.
+      const SUSPICIOUS_EMPTY_RETRIES = 3;
+      const SUSPICIOUS_EMPTY_BACKOFF_MS = 2000;
+      const fetchOpps = async (attempt: number): Promise<void> => {
+        if (!mounted) return;
+        try {
+          const d = await opportunities(25);
+          if (!mounted || !d) return;
+          const newOpps = (d.opportunities || []) as UnifiedOpportunity[];
+          const newMeta = d.meta || {};
+          const isHonestEmpty = newOpps.length === 0 && (newMeta as any).deep_analyzed_count > 0;
+          const hasContent = newOpps.length > 0;
+          if (hasContent || isHonestEmpty) {
+            setIdeas(newOpps);
+            setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
+            setOppsMeta(newMeta);
+            setIdeasLoaded(true);
+            return;
+          }
+          if (attempt < SUSPICIOUS_EMPTY_RETRIES) {
+            setTimeout(() => { void fetchOpps(attempt + 1); }, SUSPICIOUS_EMPTY_BACKOFF_MS);
+            return;
+          }
+          setIdeasLoaded(true);
+        } catch {
+          if (!mounted) return;
+          if (attempt < SUSPICIOUS_EMPTY_RETRIES) {
+            setTimeout(() => { void fetchOpps(attempt + 1); }, SUSPICIOUS_EMPTY_BACKOFF_MS);
+            return;
+          }
+          setIdeasLoaded(true);
         }
-        setIdeasLoaded(true);
-      }).catch(() => { if (mounted) setIdeasLoaded(true); });
+      };
+      void fetchOpps(0);
       getAdvisorInsights().then((d) => {
         if (!mounted || !d) return;
         setInsights(d.insights || []);
