@@ -177,9 +177,9 @@ export function LandingPage() {
       </nav>
 
       {/* ── Hero ──────────────────────────────────────────────────
-          Phase 7.54 — product-as-hero. Hero compacted (one CTA,
-          short subline, stats row dropped) so the live demo card
-          sits within the first viewport. */}
+          Phase 7.54b — text-only hero (no embedded demo). Compact
+          enough that the 2-col Sample section directly underneath
+          falls within the first viewport. */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
           Your portfolio, examined.<br />
@@ -190,12 +190,68 @@ export function LandingPage() {
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Beta access</a>
-        </div>
-        <div className="landingHeroDemo">
-          <DemoCycler stocks={DEMO_STOCKS} />
-          <p className="landingDemoDisclaimer">Illustrative Q2 2026 prices. Run it on any ticker for live output. Not a recommendation.</p>
+          <a href="/demo" className="landingCtaSecondary">Try demo</a>
         </div>
       </section>
+
+      {/* ── Sample (stock + portfolio side-by-side) ──────────────
+          Phase 7.54b — restored 2-col layout: LHS cycler (per-stock
+          view), RHS health tiles + stress table (portfolio view).
+          Moved above "How it works" so the product sits in the
+          first viewport without bloating the hero. */}
+      <section id="sample" className="landingSection">
+        <div className="landingSampleGrid">
+          {/* LHS — every stock, fully analysed */}
+          <div className="landingSampleCol">
+            <div className="landingSampleColHeader">
+              <h2 className="landingSampleColTitle">Every stock, fully analysed</h2>
+              <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score - grounded in SEC filings.</p>
+            </div>
+            <DemoCycler stocks={DEMO_STOCKS} />
+            <p className="landingDemoDisclaimer">Illustrative Q2 2026 prices. Run it on any ticker for live output. Not a recommendation.</p>
+          </div>
+
+          {/* RHS — every portfolio, scored across six dimensions */}
+          <div className="landingSampleCol">
+            <div className="landingSampleColHeader">
+              <h2 className="landingSampleColTitle">Every portfolio, scored across six dimensions</h2>
+              <p className="landingSampleColSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk - plus stress tests for real scenarios.</p>
+            </div>
+            <div className="landingHealthGrid">
+              {DEMO_HEALTH_TILES.map((tile) => (
+                <div key={tile.label} className="landingHealthTile">
+                  <div className="landingHealthTileLabel">{tile.label}</div>
+                  <div className="landingHealthTileValue">{tile.value}</div>
+                  <div className="landingHealthTileStatus" style={{ color: statusColor(tile.status) }}>{statusLabel(tile.status)}</div>
+                  <div className="landingHealthTileDetail">{tile.detail}</div>
+                </div>
+              ))}
+            </div>
+            <table className="landingStressTable">
+              <thead>
+                <tr><th>Scenario</th><th>Impact</th><th>Dollar Loss</th><th>vs S&amp;P</th></tr>
+              </thead>
+              <tbody>
+                {DEMO_STRESS_ROWS.map((row) => (
+                  <tr key={row.scenario}>
+                    <td style={{ fontWeight: 500 }}>{row.scenario}</td>
+                    <td style={{ color: "var(--tone-bad)", fontWeight: 600 }}>{row.impact}</td>
+                    <td style={{ color: "var(--tone-bad)" }}>{row.loss}</td>
+                    <td style={{ color: vsSpColor(row.vsSp), fontWeight: 500 }}>{row.vsSp}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Product screenshot divider ─────────────────────────── */}
+      <ProductScreenshot
+        alt="Research page with falsifier panel"
+        caption="Every research view shows what holds the call - and what would flip it."
+      />
 
       {/* ── How it works ────────────────────────────────────────── */}
       <section id="how" className="landingSection">
@@ -217,52 +273,6 @@ export function LandingPage() {
             </div>
           ))}
         </div>
-      </section>
-
-      {/* ── Product screenshot divider ───────────────────────────
-          Phase 7.54 — product proof between How-it-works and the
-          portfolio sample. TODO(screenshot): replace `src` once
-          /public/screenshots/research-falsifier.png is captured. */}
-      <ProductScreenshot
-        alt="Research page with falsifier panel"
-        caption="Every research view shows what holds the call - and what would flip it."
-      />
-
-      {/* ── Sample (portfolio view) ──────────────────────────────
-          Phase 7.54 — single-column portfolio view. The per-stock
-          demo card moved up into the hero; this section now focuses
-          on the portfolio-level scorecard + stress table. */}
-      <section id="sample" className="landingSection">
-        <div className="landingSampleColHeader" style={{ textAlign: "center", marginBottom: 24 }}>
-          <h2 className="landingSectionTitle">Every portfolio, scored across six dimensions</h2>
-          <p className="landingSectionSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk - plus stress tests for real scenarios.</p>
-        </div>
-        <div className="landingHealthGrid">
-          {DEMO_HEALTH_TILES.map((tile) => (
-            <div key={tile.label} className="landingHealthTile">
-              <div className="landingHealthTileLabel">{tile.label}</div>
-              <div className="landingHealthTileValue">{tile.value}</div>
-              <div className="landingHealthTileStatus" style={{ color: statusColor(tile.status) }}>{statusLabel(tile.status)}</div>
-              <div className="landingHealthTileDetail">{tile.detail}</div>
-            </div>
-          ))}
-        </div>
-        <table className="landingStressTable">
-          <thead>
-            <tr><th>Scenario</th><th>Impact</th><th>Dollar Loss</th><th>vs S&amp;P</th></tr>
-          </thead>
-          <tbody>
-            {DEMO_STRESS_ROWS.map((row) => (
-              <tr key={row.scenario}>
-                <td style={{ fontWeight: 500 }}>{row.scenario}</td>
-                <td style={{ color: "var(--tone-bad)", fontWeight: 600 }}>{row.impact}</td>
-                <td style={{ color: "var(--tone-bad)" }}>{row.loss}</td>
-                <td style={{ color: vsSpColor(row.vsSp), fontWeight: 500 }}>{row.vsSp}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="landingDemoDisclaimer" style={{ textAlign: "center" }}>Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
       </section>
 
       {/* ── Chat Preview ────────────────────────────────────────── */}
