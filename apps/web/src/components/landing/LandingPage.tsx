@@ -164,8 +164,8 @@ export function LandingPage() {
       <nav className="landingNav">
         <a href="/" className="landingBrand">Dawo</a>
         <div className="landingNavLinks">
-          <a href="#how" className="landingNavLink">How it works</a>
           <a href="#sample" className="landingNavLink">Sample</a>
+          <a href="#how" className="landingNavLink">How it works</a>
           <a href="#pricing" className="landingNavLink">Pricing</a>
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
@@ -244,6 +244,30 @@ export function LandingPage() {
             <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
           </div>
         </div>
+
+        {/* Chat preview — third sample, the conversational interface. */}
+        <div style={{ marginTop: 56 }}>
+          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>Ask in plain English</h3>
+          <p className="landingSectionSub">Not a chatbot with opinions - a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
+          <div className="landingChatWrap">
+            <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
+            <div className="landingChatBubbleBot">
+              I ran a stress test across your 12 holdings. Here&apos;s what I found:
+              <ul>
+                <li><strong>Portfolio impact:</strong> -26.4% (-$13,200 on $50k)</li>
+                <li><strong>Worst hit:</strong> NVDA (-42%), AAPL (-31%), MSFT (-28%)</li>
+                <li><strong>vs S&amp;P 500:</strong> Your portfolio drops more than S&amp;P (-22%) due to 48% tech weight</li>
+                <li><strong>Actionable:</strong> Trimming NVDA to 10% would reduce tech-crash exposure by 8 points</li>
+              </ul>
+            </div>
+          </div>
+          <div className="landingChatPills">
+            <span className="landingChatPill">Run forensics</span>
+            <span className="landingChatPill">Stress test</span>
+            <span className="landingChatPill">Compare peers</span>
+            <span className="landingChatPill">Monte Carlo</span>
+          </div>
+        </div>
       </section>
 
       {/* ── How it works ────────────────────────────────────────── */}
@@ -265,30 +289,6 @@ export function LandingPage() {
               <div className="landingStepDesc">{step.desc}</div>
             </div>
           ))}
-        </div>
-      </section>
-
-      {/* ── Chat Preview ────────────────────────────────────────── */}
-      <section className="landingSection">
-        <h2 className="landingSectionTitle">Ask in plain English</h2>
-        <p className="landingSectionSub">Not a chatbot with opinions - a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
-        <div className="landingChatWrap">
-          <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
-          <div className="landingChatBubbleBot">
-            I ran a stress test across your 12 holdings. Here&apos;s what I found:
-            <ul>
-              <li><strong>Portfolio impact:</strong> -26.4% (-$13,200 on $50k)</li>
-              <li><strong>Worst hit:</strong> NVDA (-42%), AAPL (-31%), MSFT (-28%)</li>
-              <li><strong>vs S&amp;P 500:</strong> Your portfolio drops more than S&amp;P (-22%) due to 48% tech weight</li>
-              <li><strong>Actionable:</strong> Trimming NVDA to 10% would reduce tech-crash exposure by 8 points</li>
-            </ul>
-          </div>
-        </div>
-        <div className="landingChatPills">
-          <span className="landingChatPill">Run forensics</span>
-          <span className="landingChatPill">Stress test</span>
-          <span className="landingChatPill">Compare peers</span>
-          <span className="landingChatPill">Monte Carlo</span>
         </div>
       </section>
 
