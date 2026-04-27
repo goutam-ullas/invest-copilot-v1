@@ -27,11 +27,19 @@ type Props = {
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
-type Section = "snapshot" | "exposure" | "attention" | "opportunities" | "performance" | "risk" | "next_steps";
+type Section = "snapshot" | "performance" | "exposure" | "risk" | "attention" | "opportunities" | "next_steps";
 
+// Phase 7.54d — diagnose-first, prescribe-second flow:
+// Overview -> Performance -> Exposure -> Risk -> Attention -> Opportunities -> Next Steps.
+// Drives both the jump-to tabs and the page render order via Object.keys ordering.
 const SECTION_LABELS: Record<Section, string> = {
-  snapshot: "Overview", exposure: "Exposure", attention: "Attention", opportunities: "Opportunities",
-  performance: "Performance", risk: "Risk", next_steps: "Next Steps",
+  snapshot: "Overview",
+  performance: "Performance",
+  exposure: "Exposure",
+  risk: "Risk",
+  attention: "Attention",
+  opportunities: "Opportunities",
+  next_steps: "Next Steps",
 };
 
 
@@ -1681,11 +1689,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             {renderInsights()}
             {/* These render functions return JSX for each section */}
             <div id="snapshot" ref={setSectionRef("snapshot")}>{renderSnapshot()}</div>
+            <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
             <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
+            <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
             <div id="attention" ref={setSectionRef("attention")}>{renderAttention()}</div>
             <div id="opportunities" ref={setSectionRef("opportunities")}>{renderOpportunities()}</div>
-            <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
-            <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
             <div id="next_steps" ref={setSectionRef("next_steps")}>{renderNextSteps()}</div>
           </div>
         )}
