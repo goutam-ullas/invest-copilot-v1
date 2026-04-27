@@ -15,7 +15,7 @@ const PLANS = [
       { text: "Concentration alerts", included: true },
       { text: "Risk analytics & stress tests", included: true, group: "Analyze your portfolio" },
       { text: "Top 3 daily stock ideas", included: true, group: "Research stocks" },
-      { text: "Deep research — $5 per analysis (pay-as-you-go)", included: true },
+      { text: "Deep research - $5 per analysis (pay-as-you-go)", included: true },
       { text: "Chat with Dawo", included: true, group: "Ask Dawo" },
       { text: "Included monthly analyses", included: false, group: "Upgrade to unlock" },
       { text: "Action recommendations & portfolio review", included: false },
@@ -25,7 +25,7 @@ const PLANS = [
   {
     id: "pro", name: "Pro", monthlyPrice: 19, annualPrice: 149, annualMonthly: 12,
     badge: "Best value" as string | null,
-    desc: "20 deep analyses included every month — plus portfolio review, tax intelligence, and unlimited Dawo tools.",
+    desc: "20 deep analyses included every month - plus portfolio review, tax intelligence, and unlimited Dawo tools.",
     cta: "Beta access", ctaHref: "/login?plan=pro", featured: true, comingSoon: false,
     features: [
       { text: "Everything in Starter", included: true, group: "Track your portfolio" },
@@ -61,14 +61,14 @@ const PLANS = [
 ];
 
 const FAQS = [
-  { q: "Is the free trial really free?", a: "Yes. The Pro trial runs for 14 days with full access — no credit card required. We'll remind you before it ends." },
-  { q: "What can I do on the Starter plan?", a: "Track your full portfolio with holdings, P&L, sectors, performance charts, and risk analytics — all free. When you want a deep research run on a specific stock, you pay $5 per analysis from your Dawo wallet. Wallet balances never expire and you can top up any amount. Upgrade to Pro for 20 included analyses per month plus portfolio review, tax intelligence, and action recommendations." },
-  { q: "How does pay-per-use pricing work?", a: "Every Dawo user has a USD wallet. On-demand deep analyses cost $5 each and are debited from your wallet when you trigger them. Pro subscribers get 20 analyses included per month — these are consumed before your wallet is charged. You can top up any amount from $5 to $500 at a time, and balances never expire. Everything else — portfolio tracking, chat, stress tests, cached research — is unmetered." },
-  { q: "Can I import my existing portfolio?", a: "Yes — connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
-  { q: "Will Dawo tell me what stocks to buy?", a: "Dawo is not a stock-picking tool. It analyzes YOUR portfolio — finds concentration risk, quality issues, and missing sectors. It shows you what to consider with clear tradeoffs. You decide what to do." },
+  { q: "Is the free trial really free?", a: "Yes. The Pro trial runs for 14 days with full access - no credit card required. We'll remind you before it ends." },
+  { q: "What can I do on the Starter plan?", a: "Track your full portfolio with holdings, P&L, sectors, performance charts, and risk analytics - all free. When you want a deep research run on a specific stock, you pay $5 per analysis from your Dawo wallet. Wallet balances never expire and you can top up any amount. Upgrade to Pro for 20 included analyses per month plus portfolio review, tax intelligence, and action recommendations." },
+  { q: "How does pay-per-use pricing work?", a: "Every Dawo user has a USD wallet. On-demand deep analyses cost $5 each and are debited from your wallet when you trigger them. Pro subscribers get 20 analyses included per month - these are consumed before your wallet is charged. You can top up any amount from $5 to $500 at a time, and balances never expire. Everything else - portfolio tracking, chat, stress tests, cached research - is unmetered." },
+  { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
+  { q: "Will Dawo tell me what stocks to buy?", a: "Dawo is not a stock-picking tool. It analyzes YOUR portfolio - finds concentration risk, quality issues, and missing sectors. It shows you what to consider with clear tradeoffs. You decide what to do." },
   { q: "Can I cancel anytime?", a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period." },
   { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks, valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
-  { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions. Every research view passes a battery of automated checks before it reaches you — scenario probabilities must sum to 1.0, DCF assumptions must stay within industry bands, target prices must reconcile with peer multiples and consensus, and forensic scores (Piotroski, Beneish, Altman Z) must be clean. That's 56 validation metrics across 16 academic frameworks, run every time. Markets are noisy; our targets are conditional on specific assumptions you can see and disagree with. We'll publish detailed accuracy track records as our coverage history matures." },
+  { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions. Every research view passes a battery of automated checks before it reaches you - scenario probabilities must sum to 1.0, DCF assumptions must stay within industry bands, target prices must reconcile with peer multiples and consensus, and forensic scores (Piotroski, Beneish, Altman Z) must be clean. That's 56 validation metrics across 16 academic frameworks, run every time. Markets are noisy; our targets are conditional on specific assumptions you can see and disagree with. We'll publish detailed accuracy track records as our coverage history matures." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, FMP and Polygon for consensus estimates, price history, and analyst ratings, and Finnhub as a fallback. AI analysis runs Anthropic Claude Opus 4.7 as the primary reasoning model, with Claude Sonnet as a fallback when Opus is unavailable. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full research views including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
   { q: "Is my portfolio data used to train AI models?", a: "No \u2014 and we contractually require the same of every model provider we use. Your portfolio data is sent only to produce your analysis, encrypted in transit, and isolated per account. We don\u2019t sell data or run ads." },
@@ -112,7 +112,7 @@ const DEMO_STOCKS = [
   {
     name: "Costco Wholesale", ticker: "COST", price: "$980.85",
     verdict: "Overvalued", verdictColor: "bad" as const, conviction: 75, convictionLabel: "High",
-    thesis: "Multiple compression risk against decelerating growth. Trades at ~53x forward P/E — 2x sector median — while same-store-sales normalization bites. Piotroski 6/9 signals solid-but-not-exceptional quality. Membership fee hike already priced in.",
+    thesis: "Multiple compression risk against decelerating growth. Trades at ~53x forward P/E - 2x sector median - while same-store-sales normalization bites. Piotroski 6/9 signals solid-but-not-exceptional quality. Membership fee hike already priced in.",
     signals: [
       { label: "Revenue trend", value: "Decelerating", positive: null as boolean | null },
       { label: "Profitability", value: "Stable margins", positive: true },
@@ -182,7 +182,7 @@ export function LandingPage() {
           <span style={{ color: "var(--accent)" }}>A research engine that shows you the math.</span>
         </h1>
         <p className="landingSub">
-          Dawo runs the valuation, forensic, and risk checks of an equity research team &mdash; on every stock you own. Every research view arrives with a scenario range, the conditions that hold or change it, and the evidence trail behind it. Scenario-anchored research, not predictions.
+          Dawo runs the valuation, forensic, and risk checks of an equity research team - on every stock you own. Every research view arrives with a scenario range, the conditions that hold or change it, and the evidence trail behind it. Scenario-anchored research, not predictions.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Beta access</a>
@@ -206,9 +206,9 @@ export function LandingPage() {
             // pronouns instead. "No prompting required" removed (#11).
             // Step 3 title: "Get answers" → "Answers, not opinions" (#12).
             // "All sourced" preserved as a standalone phrase (#13).
-            { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. We analyse the full picture — holdings, sectors, concentration, and risk." },
+            { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. We analyse the full picture - holdings, sectors, concentration, and risk." },
             { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report." },
-            { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks — each with the evidence trail behind it. Follow up in plain English." },
+            { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks - each with the evidence trail behind it. Follow up in plain English." },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
               <div className="landingStepIcon">{step.icon}</div>
@@ -233,7 +233,7 @@ export function LandingPage() {
           <div className="landingSampleCol">
             <div className="landingSampleColHeader">
               <h2 className="landingSampleColTitle">Every stock, fully analysed</h2>
-              <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score — grounded in SEC filings.</p>
+              <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score - grounded in SEC filings.</p>
             </div>
             <DemoCycler stocks={DEMO_STOCKS} />
             <p className="landingDemoDisclaimer">Illustrative Q2 2026 prices. Run it on any ticker for live output. Not a recommendation.</p>
@@ -243,7 +243,7 @@ export function LandingPage() {
           <div className="landingSampleCol">
             <div className="landingSampleColHeader">
               <h2 className="landingSampleColTitle">Every portfolio, scored across six dimensions</h2>
-              <p className="landingSampleColSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk — plus stress tests for real scenarios.</p>
+              <p className="landingSampleColSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk - plus stress tests for real scenarios.</p>
             </div>
             <div className="landingHealthGrid">
               {DEMO_HEALTH_TILES.map((tile) => (
@@ -278,7 +278,7 @@ export function LandingPage() {
       {/* ── Chat Preview ────────────────────────────────────────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">Ask in plain English</h2>
-        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
+        <p className="landingSectionSub">Not a chatbot with opinions - a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
         <div className="landingChatWrap">
           <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
           <div className="landingChatBubbleBot">
@@ -327,7 +327,7 @@ export function LandingPage() {
       {/* ── Pricing (client island) ─────────────────────────────── */}
       <section id="pricing" className="landingSection">
         <h2 className="landingSectionTitle">Pricing</h2>
-        <p className="landingSectionSub">Start free. Upgrade when you want full portfolio intelligence — reviews, actions, and deep research on every holding.</p>
+        <p className="landingSectionSub">Start free. Upgrade when you want full portfolio intelligence - reviews, actions, and deep research on every holding.</p>
         <PricingSection plans={PLANS} />
       </section>
 
@@ -356,7 +356,7 @@ export function LandingPage() {
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
             <strong>We analyze your data. We never train on it.</strong>
-            <span>Your portfolio is used only to run your analysis — never to train AI models or improve anyone else&apos;s.</span>
+            <span>Your portfolio is used only to run your analysis - never to train AI models or improve anyone else&apos;s.</span>
           </div>
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
@@ -371,7 +371,7 @@ export function LandingPage() {
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
             <strong>Transparent by design</strong>
-            <span>Every analysis carries an evidence trail — filings, analyst consensus, earnings calls, forensic signals — visible alongside the verdict.</span>
+            <span>Every analysis carries an evidence trail - filings, analyst consensus, earnings calls, forensic signals - visible alongside the verdict.</span>
           </div>
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
@@ -382,7 +382,7 @@ export function LandingPage() {
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7"/><path d="M12 5v14"/><path d="M2 12s3 7 10 7 10-7 10-7"/></svg></div>
             <strong>Read-only broker access</strong>
-            <span>We can see balances and positions. We can&apos;t place trades or move money — ever.</span>
+            <span>We can see balances and positions. We can&apos;t place trades or move money - ever.</span>
           </div>
         </div>
       </section>
