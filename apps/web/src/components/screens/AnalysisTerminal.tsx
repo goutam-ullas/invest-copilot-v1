@@ -180,9 +180,25 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       const SUSPICIOUS_EMPTY_BACKOFF_MS = 2000;
       const fetchOpps = async (attempt: number): Promise<void> => {
         if (!mounted) return;
+        const retryOrSettle = () => {
+          if (!mounted) return;
+          if (attempt < SUSPICIOUS_EMPTY_RETRIES) {
+            setTimeout(() => { void fetchOpps(attempt + 1); }, SUSPICIOUS_EMPTY_BACKOFF_MS);
+            return;
+          }
+          setIdeasLoaded(true);
+        };
         try {
           const d = await opportunities(25);
-          if (!mounted || !d) return;
+          if (!mounted) return;
+          // Phase 7.54e — null response (plan-limit sentinel, soft-404, etc.)
+          // is treated as suspicious-empty so the retry/settle path runs.
+          // Previously a null bypassed both branches, leaving ideasLoaded
+          // permanently false → "Scanning for opportunities..." forever.
+          if (!d) {
+            retryOrSettle();
+            return;
+          }
           const newOpps = (d.opportunities || []) as UnifiedOpportunity[];
           const newMeta = d.meta || {};
           const isHonestEmpty = newOpps.length === 0 && (newMeta as any).deep_analyzed_count > 0;
@@ -194,18 +210,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             setIdeasLoaded(true);
             return;
           }
-          if (attempt < SUSPICIOUS_EMPTY_RETRIES) {
-            setTimeout(() => { void fetchOpps(attempt + 1); }, SUSPICIOUS_EMPTY_BACKOFF_MS);
-            return;
-          }
-          setIdeasLoaded(true);
+          retryOrSettle();
         } catch {
-          if (!mounted) return;
-          if (attempt < SUSPICIOUS_EMPTY_RETRIES) {
-            setTimeout(() => { void fetchOpps(attempt + 1); }, SUSPICIOUS_EMPTY_BACKOFF_MS);
-            return;
-          }
-          setIdeasLoaded(true);
+          retryOrSettle();
         }
       };
       void fetchOpps(0);
