@@ -7,6 +7,18 @@
       "runtimeArgs": ["-c", "export PATH=/opt/homebrew/bin:$PATH && cd apps/web && npx next dev"],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "api-dev",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": ["-c", "cd services/api && .venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8080"],
+      "port": 8080,
+      "autoPort": true
+    },
+    {
+      "name": "worker-dev",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": ["-c", "cd services/api && .venv/bin/python -m app.workers.runner"]
     }
   ]
 }

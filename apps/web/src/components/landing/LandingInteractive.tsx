@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -12,6 +12,74 @@ function useReducedMotion() {
     return () => mq.removeEventListener("change", handler);
   }, []);
   return reduced;
+}
+
+// One-shot tick animation on first viewport entry. After the initial animation
+// completes, the hook becomes a pass-through (returns targetValue directly).
+// Subsequent ticker cycling snaps to the new value during the fade.
+function useTickOnFirstView(
+  targetValue: number,
+  observeRef: RefObject<HTMLElement | null>,
+  durationMs = 900,
+): number {
+  const reduced = useReducedMotion();
+  const [current, setCurrent] = useState(reduced ? targetValue : 0);
+  const hasAnimated = useRef(reduced);
+
+  // Pass-through after first animation completes (handles ticker cycling).
+  useEffect(() => {
+    if (hasAnimated.current) setCurrent(targetValue);
+  }, [targetValue]);
+
+  useEffect(() => {
+    if (reduced) {
+      hasAnimated.current = true;
+      setCurrent(targetValue);
+      return;
+    }
+    if (hasAnimated.current || !observeRef.current) return;
+
+    const el = observeRef.current;
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[0];
+      if (!entry?.isIntersecting || hasAnimated.current) return;
+      hasAnimated.current = true;
+      observer.disconnect();
+
+      const start = performance.now();
+      const startVal = 0;
+      const endVal = targetValue;
+      const tick = (now: number) => {
+        const elapsed = now - start;
+        const t = Math.min(elapsed / durationMs, 1);
+        const eased = 1 - (1 - t) * (1 - t); // easeOutQuad
+        setCurrent(startVal + (endVal - startVal) * eased);
+        if (t < 1) requestAnimationFrame(tick);
+        else setCurrent(endVal);
+      };
+      requestAnimationFrame(tick);
+    }, { threshold: 0.3 });
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [reduced, targetValue, observeRef, durationMs]);
+
+  return current;
+}
+
+function parsePrice(s: string): { value: number; decimals: number } {
+  const cleaned = s.replace(/[^0-9.-]/g, "");
+  const value = parseFloat(cleaned) || 0;
+  const dotIdx = cleaned.indexOf(".");
+  const decimals = dotIdx === -1 ? 0 : cleaned.length - dotIdx - 1;
+  return { value, decimals };
+}
+
+function fmtPrice(value: number, decimals: number): string {
+  return "$" + value.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
 }
 
 // ─── Demo stock cycling ────────────────────────────────────────────────────
@@ -36,6 +104,7 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
   const [demoIdx, setDemoIdx] = useState(0);
   const [demoFade, setDemoFade] = useState(true);
   const reducedMotion = useReducedMotion();
+  const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (reducedMotion) return;          // no auto-cycling when reduced motion
@@ -45,13 +114,26 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
         setDemoIdx((i) => (i + 1) % stocks.length);
         setDemoFade(true);
       }, 400);
-    }, 5000);
+    }, 7000);
     return () => clearInterval(timer);
   }, [stocks.length, reducedMotion]);
 
   const demoStock = stocks[demoIdx];
   const vc = VERDICT_COLORS[demoStock.verdictColor] || VERDICT_COLORS.good;
   const convColor = demoStock.conviction >= 65 ? "var(--tone-good)" : demoStock.conviction >= 45 ? "var(--tone-warn)" : "var(--tone-bad)";
+
+  // Phase 7.54 — one-shot tick animation on first viewport entry. Each animated
+  // value snaps to the new ticker's value during the fade transition once the
+  // initial animation completes.
+  const priceParsed = parsePrice(demoStock.price);
+  const animPrice = useTickOnFirstView(priceParsed.value, cardRef);
+  const animConviction = useTickOnFirstView(demoStock.conviction, cardRef);
+  const bearParsed = parsePrice(demoStock.targets.bear);
+  const baseParsed = parsePrice(demoStock.targets.base);
+  const bullParsed = parsePrice(demoStock.targets.bull);
+  const animBear = useTickOnFirstView(bearParsed.value, cardRef);
+  const animBase = useTickOnFirstView(baseParsed.value, cardRef);
+  const animBull = useTickOnFirstView(bullParsed.value, cardRef);
 
   // Phase 7.49-followup — render the demo card FIRST and the ticker
   // pills BELOW it. This keeps the card's top edge aligned with the
@@ -74,7 +156,7 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
 
   return (
     <>
-      <div className="landingDemoCard" style={{ opacity: reducedMotion ? 1 : (demoFade ? 1 : 0), transition: reducedMotion ? "none" : "opacity 0.4s ease" }}>
+      <div ref={cardRef} className="landingDemoCard" style={{ opacity: reducedMotion ? 1 : (demoFade ? 1 : 0), transition: reducedMotion ? "none" : "opacity 0.4s ease" }}>
         {/* Header */}
         <div className="landingDemoHeader">
           <div>
@@ -82,7 +164,7 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
             <div className="landingDemoTicker">{demoStock.ticker}</div>
           </div>
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
-            <div className="landingDemoPrice">{demoStock.price}</div>
+            <div className="landingDemoPrice">{fmtPrice(animPrice, priceParsed.decimals)}</div>
             <span className="landingDemoVerdictBadge" style={{ background: vc.bg, border: vc.border, color: vc.text }}>
               {demoStock.verdict}
             </span>
@@ -93,9 +175,9 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
           <span style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Conviction</span>
           <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
-            <div style={{ width: `${demoStock.conviction}%`, background: convColor, height: "100%", borderRadius: 6, transition: reducedMotion ? "none" : "width 0.6s ease, background 0.4s ease" }} />
+            <div style={{ width: `${animConviction}%`, background: convColor, height: "100%", borderRadius: 6, transition: reducedMotion ? "none" : "width 0.6s ease, background 0.4s ease" }} />
           </div>
-          <div style={{ fontSize: "1.1rem", fontWeight: 700, color: convColor, minWidth: 36, textAlign: "right" }}>{demoStock.conviction}</div>
+          <div style={{ fontSize: "1.1rem", fontWeight: 700, color: convColor, minWidth: 36, textAlign: "right" }}>{Math.round(animConviction)}</div>
           <div style={{ fontSize: "0.72rem", color: convColor, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", minWidth: 40 }}>{demoStock.convictionLabel}</div>
         </div>
 
@@ -143,17 +225,17 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
         <div className="landingDemoPriceTargets">
           <div className="landingDemoPtItem">
             <div className="landingDemoPtLabel">Bear</div>
-            <div className="landingDemoPtValue" style={{ color: "var(--tone-bad)" }}>{demoStock.targets.bear}</div>
+            <div className="landingDemoPtValue" style={{ color: "var(--tone-bad)" }}>{fmtPrice(animBear, bearParsed.decimals)}</div>
           </div>
           <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
           <div className="landingDemoPtItem">
             <div className="landingDemoPtLabel">Base</div>
-            <div className="landingDemoPtValue" style={{ color: "var(--accent)" }}>{demoStock.targets.base}</div>
+            <div className="landingDemoPtValue" style={{ color: "var(--accent)" }}>{fmtPrice(animBase, baseParsed.decimals)}</div>
           </div>
           <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
           <div className="landingDemoPtItem">
             <div className="landingDemoPtLabel">Bull</div>
-            <div className="landingDemoPtValue" style={{ color: "var(--tone-good)" }}>{demoStock.targets.bull}</div>
+            <div className="landingDemoPtValue" style={{ color: "var(--tone-good)" }}>{fmtPrice(animBull, bullParsed.decimals)}</div>
           </div>
         </div>
       </div>
