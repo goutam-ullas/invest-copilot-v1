@@ -338,10 +338,7 @@ export function LandingPage() {
           anchor jump back to the sample. The 14-day Pro trial CTA
           stays in the pricing section where the framing is in context. */}
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
-        <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>See it on your portfolio.</h2>
-        <p style={{ fontSize: "0.92rem", color: "var(--muted)", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px", lineHeight: 1.6 }}>
-          Free to start. No card. Pay $5 per analysis or subscribe for 20 included a month.
-        </p>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>See it on your portfolio.</h2>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
           <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Beta access</a>
           <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Try demo</a>
