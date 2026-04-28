@@ -40,9 +40,40 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
   const maxVal = p95Value * 1.05;
   const scale = (v: number) => ((v - minVal) / (maxVal - minVal)) * 100;
 
+  // Phase 7.55-C: methodology badge — surfaces which sampler the
+  // backend actually used. Helps users understand whether they're
+  // looking at the legacy Student-t or the upgraded GARCH+jumps /
+  // t-copula model. Empty array → don't render the badge.
+  const models: string[] = data?.models || [];
+  const MODEL_LABELS: Record<string, string> = {
+    student_t: "Student-t",
+    t_copula: "t-copula",
+    garch11: "GARCH(1,1)",
+    merton_jump: "Jumps",
+  };
+
   return (
     <div className="analysisResultPanel">
-      <h3 className="analysisResultTitle">Monte Carlo Simulation</h3>
+      <h3 className="analysisResultTitle">
+        Monte Carlo Simulation
+        {models.length > 0 && (
+          <span style={{
+            marginLeft: 10,
+            fontSize: "0.7rem",
+            fontWeight: 500,
+            color: "var(--muted)",
+            verticalAlign: "middle",
+            padding: "2px 8px",
+            background: "rgba(255,255,255,0.04)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: 4,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+          }}>
+            {models.map(m => MODEL_LABELS[m] || m).join(" + ")}
+          </span>
+        )}
+      </h3>
       <p className="analysisResultDesc">
         {simulations.toLocaleString()} simulated paths over {months} months based on historical return patterns and correlations.
       </p>
