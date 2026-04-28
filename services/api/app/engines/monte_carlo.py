@@ -189,15 +189,27 @@ def run_monte_carlo(
         # Phase 7.55-C1: per-asset GARCH(1,1) + Merton jump params.
         # Fit once per asset before the sim loop. Falls back to
         # constant-variance + no-jumps when fits don't converge.
+        # Phase 7.55-D-followup: per-asset jump drift compensator
+        # (Merton). Cancels the negative-skew bias jumps would
+        # otherwise inject when jump_mean is non-zero (jumps centered
+        # at the empirical bear-day mean would shift predicted P50
+        # below realized).
         garch_params: list[dict[str, Any]] = []
+        jump_drift_offsets: list[float] = []
         if MC_GARCH_ENABLED or MC_JUMP_ENABLED:
             try:
                 from .garch import fit_garch_jump_params
                 for ret_series in aligned:
-                    garch_params.append(fit_garch_jump_params(ret_series))
+                    p = fit_garch_jump_params(ret_series)
+                    garch_params.append(p)
+                    jump_drift_offsets.append(
+                        -p.get("lambda_per_day", 0.0) * p.get("jump_mean", 0.0)
+                        if MC_JUMP_ENABLED else 0.0
+                    )
             except Exception as g_err:
                 log.warning("garch fit failed (falling back to student-t): %s", g_err)
                 garch_params = []
+                jump_drift_offsets = []
 
         # 5. Run simulations
         random.seed(42)  # reproducible
@@ -255,7 +267,15 @@ def run_monte_carlo(
                         innovation = sigma_t * correlated[i]
                     else:
                         innovation = correlated[i]
-                    asset_return = means[i] + innovation
+                    # Merton compensator: when jumps are active, subtract
+                    # λ·E[J] from drift so unconditional expected return
+                    # stays at means[i] regardless of jump skew.
+                    drift_offset = (
+                        jump_drift_offsets[i]
+                        if jump_active and i < len(jump_drift_offsets)
+                        else 0.0
+                    )
+                    asset_return = means[i] + drift_offset + innovation
                     if jump_active:
                         gp = garch_params[i]
                         if random.random() < gp.get("lambda_per_day", 0.0):

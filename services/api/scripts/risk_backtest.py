@@ -25,7 +25,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.engines.risk_validation import backtest_mc_calibration  # noqa: E402
+from app.engines.risk_validation import (  # noqa: E402
+    backtest_mc_calibration,
+    backtest_mc_multivariate,
+)
 
 
 REFERENCE_PORTFOLIO = {
@@ -40,24 +43,38 @@ REFERENCE_PORTFOLIO = {
 
 def main() -> int:
     sampler = sys.argv[1] if len(sys.argv) > 1 else "student_t"
+    mode = sys.argv[2] if len(sys.argv) > 2 else "univariate"
     symbols = list(REFERENCE_PORTFOLIO.keys())
     weights = [REFERENCE_PORTFOLIO[s] for s in symbols]
 
-    print(f"Running calibration backtest with sampler={sampler}...")
+    print(f"Running calibration backtest with sampler={sampler} mode={mode}...")
     print(f"  Reference portfolio: {REFERENCE_PORTFOLIO}")
     print()
 
-    res = backtest_mc_calibration(
-        symbols=symbols,
-        weights=weights,
-        sampler=sampler,
-        in_sample_days=252,
-        out_sample_days=60,
-        from_date="2010-01-01",
-        to_date="2024-12-31",
-        step_days=21,
-        num_simulations=1000,
-    )
+    if mode == "multivariate":
+        res = backtest_mc_multivariate(
+            symbols=symbols,
+            weights=weights,
+            sampler=sampler,
+            in_sample_days=252,
+            out_sample_days=60,
+            from_date="2010-01-01",
+            to_date="2024-12-31",
+            step_days=21,
+            num_simulations=1000,
+        )
+    else:
+        res = backtest_mc_calibration(
+            symbols=symbols,
+            weights=weights,
+            sampler=sampler,
+            in_sample_days=252,
+            out_sample_days=60,
+            from_date="2010-01-01",
+            to_date="2024-12-31",
+            step_days=21,
+            num_simulations=1000,
+        )
 
     print(json.dumps(res, indent=2))
     if not res.get("ok"):
