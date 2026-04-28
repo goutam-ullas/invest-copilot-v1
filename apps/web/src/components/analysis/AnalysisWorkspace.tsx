@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import {
-  portfolioStressTestAll, portfolioMonteCarlo,
+  portfolioStressTestAll,
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioStrategy,
 } from "@/lib/client";
@@ -11,6 +11,7 @@ import { CorrelationResult } from "./CorrelationResult";
 import { MonteCarloResult } from "./MonteCarloResult";
 import { FactorProfileResult } from "./FactorProfileResult";
 import { HistoricalReplayPanel } from "./HistoricalReplayPanel";
+import { MonteCarloPanel } from "./MonteCarloPanel";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -113,12 +114,12 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
     setError(null);
     setModuleData(null);
 
-    // Phase 7.55-B1: historical_replay manages its own scenario state
-    // and fetch lifecycle inside HistoricalReplayPanel (the user picks
-    // an event from a dropdown). Skip the standard fetch + computing
-    // flow and jump straight to results — the panel renders its own
-    // loading state.
-    if (moduleId === "historical_replay") {
+    // Phase 7.55-B1 / item-5: historical_replay and monte_carlo each
+    // manage their own controls + fetch lifecycle inside their panels
+    // (scenario picker / horizon + sim count + drift toggle). Skip
+    // the standard fetch + computing flow and jump straight to
+    // results — each panel renders its own loading state.
+    if (moduleId === "historical_replay" || moduleId === "monte_carlo") {
       setState("results");
       return;
     }
@@ -135,9 +136,7 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
         case "correlation":
           data = await portfolioRiskAnalytics();
           break;
-        case "monte_carlo":
-          data = await portfolioMonteCarlo("us", 126);
-          break;
+        // monte_carlo handled by the early-return above (own panel).
         case "factor_profile":
           data = await portfolioFactorExposure();
           break;
@@ -288,8 +287,8 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
           {!error && activeModule === "correlation" && moduleData && (
             <CorrelationResult data={moduleData} onOpenResearch={onOpenResearch} onAskDawo={onAskDawo} />
           )}
-          {!error && activeModule === "monte_carlo" && moduleData && (
-            <MonteCarloResult data={moduleData} onAskDawo={onAskDawo} />
+          {!error && activeModule === "monte_carlo" && (
+            <MonteCarloPanel onAskDawo={onAskDawo} />
           )}
           {!error && activeModule === "factor_profile" && moduleData && (
             <FactorProfileResult data={moduleData} onAskDawo={onAskDawo} />
