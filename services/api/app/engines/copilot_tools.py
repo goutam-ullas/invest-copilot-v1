@@ -555,12 +555,38 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             })
     total_value = sum(h.get("mkt_value", 0) for h in holdings)
 
-    # Define scenario shocks
+    # Define scenario shocks.
+    #
+    # Phase 7.55-A3 — `crisis_beta_blend` parameter pulls per-position
+    # betas toward 1.0 inside the stress aggregation. In a real crash
+    # cross-asset correlations spike (ρ → 1) and even low-β names sell
+    # off ~with the market. Without this, a portfolio of β=0.5 defensives
+    # would model out at -15% in a -30% market — empirically too kind.
+    # blend=0.0 keeps prior behavior; blend=1.0 forces all positions to
+    # β=1.0 (full crisis collapse). Per-scenario defaults are calibrated
+    # against historical drawdown profiles and can be tuned downstream.
     scenarios = {
-        "market_crash": {"label": "Market crash (-30%)", "market_shock": -0.30},
-        "rate_spike": {"label": "Rate spike (+200bp)", "market_shock": -0.15},
-        "tech_crash": {"label": "Tech sector crash (-40%)", "market_shock": -0.20, "sector_multiplier": {"Technology": 2.0}},
-        "recession": {"label": "Recession (-25%)", "market_shock": -0.25},
+        "market_crash": {
+            "label": "Market crash (-30%)",
+            "market_shock": -0.30,
+            "crisis_beta_blend": 0.7,
+        },
+        "rate_spike": {
+            "label": "Rate spike (+200bp)",
+            "market_shock": -0.15,
+            "crisis_beta_blend": 0.3,
+        },
+        "tech_crash": {
+            "label": "Tech sector crash (-40%)",
+            "market_shock": -0.20,
+            "sector_multiplier": {"Technology": 2.0},
+            "crisis_beta_blend": 0.4,
+        },
+        "recession": {
+            "label": "Recession (-25%)",
+            "market_shock": -0.25,
+            "crisis_beta_blend": 0.5,
+        },
         # Phase 7.41 — research-driven scenario: apply each holding's
         # ACTUAL bear-case return from analyst_research (simulate bear-case
         # catalysts materializing across the portfolio simultaneously).
@@ -568,10 +594,12 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
         # idiosyncratic bear cases are symbol-specific (Cybercab delay,
         # Stelara LOE, regulatory decision, etc.), not a broad market
         # move. Falls back to -25% × beta when research is missing.
+        # crisis_beta_blend applies only to the fallback path.
         "bear_case_realized": {
             "label": "Research bear-case realized",
             "market_shock": -0.25,
             "research_driven": True,
+            "crisis_beta_blend": 0.5,
         },
     }
 
@@ -592,6 +620,10 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     market_shock = sc["market_shock"]
     sector_mult = sc.get("sector_multiplier", {})
     research_driven = bool(sc.get("research_driven"))
+    # Phase 7.55-A3: blend per-position beta toward 1.0 inside the stress
+    # aggregation so cross-asset correlation collapse during real crises
+    # is reflected. 0.0 = legacy behavior; 1.0 = all positions snap to β=1.
+    crisis_beta_blend = float(sc.get("crisis_beta_blend") or 0.0)
 
     # Phase 7.41 — batch-load research signals once per stress run.
     # Used for two purposes:
@@ -631,7 +663,12 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             shock = max(-1.0, sig.bear_return)
             research_coverage_count += 1
         else:
-            shock = max(-1.0, market_shock * beta * mult * amp)
+            # Phase 7.55-A3: in stress, betas regress toward 1.0 as
+            # cross-asset correlations collapse. effective_beta below
+            # equals beta when crisis_beta_blend=0 (legacy) and 1.0
+            # when crisis_beta_blend=1 (full crisis collapse).
+            effective_beta = beta * (1.0 - crisis_beta_blend) + 1.0 * crisis_beta_blend
+            shock = max(-1.0, market_shock * effective_beta * mult * amp)
         value = h.get("mkt_value", 0)
         loss = value * shock
         total_loss += loss
