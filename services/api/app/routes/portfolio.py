@@ -2354,6 +2354,8 @@ async def get_portfolio_historical_replay(
     start: str | None = None,
     end: str | None = None,
     label: str | None = None,
+    swap_pct: float | None = None,
+    target_symbol: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Replay a named historical event (or a custom date range) against
@@ -2362,18 +2364,32 @@ async def get_portfolio_historical_replay(
     When `start` AND `end` are both supplied, the named `scenario` is
     ignored and the engine runs a custom-window replay using the SPY
     series for the supplied dates. `label` is optional display text.
+
+    Phase 7.55-B2: when `swap_pct` (0..1) AND `target_symbol` are both
+    supplied, the engine applies a counterfactual rebalance: each
+    existing position is scaled to (1 - swap_pct), the freed weight
+    moves into a new synthetic position in `target_symbol`. Useful
+    for "what if I had shifted 30% to bonds" questions.
     """
     try:
         from ..engines.historical_replay import replay_scenario
         from ..db import get_engine
         eng = get_engine()
+        custom_window = (
+            {"start": start, "end": end, "label": label}
+            if start and end else None
+        )
+        overlay = None
+        if swap_pct is not None and target_symbol:
+            overlay = {"swap_pct": float(swap_pct), "target_symbol": target_symbol}
         with eng.connect() as conn:
-            if start and end:
-                custom_window = {"start": start, "end": end, "label": label}
-                return replay_scenario(
-                    conn, user_id, scenario, custom_window=custom_window
-                )
-            return replay_scenario(conn, user_id, scenario)
+            return replay_scenario(
+                conn,
+                user_id,
+                scenario,
+                custom_window=custom_window,
+                overlay=overlay,
+            )
     except Exception as e:
         log.warning("historical-replay failed: %s", e)
         log.exception("portfolio endpoint error: %s", e)

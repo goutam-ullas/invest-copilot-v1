@@ -25,6 +25,9 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
   const [mode, setMode] = useState<"named" | "custom">("named");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [overlayEnabled, setOverlayEnabled] = useState(false);
+  const [overlayPct, setOverlayPct] = useState(30);
+  const [overlaySymbol, setOverlaySymbol] = useState("AGG");
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,14 +53,19 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
     const fetch = async () => {
       try {
         let res: any;
+        const overlayOpts =
+          overlayEnabled && overlaySymbol && overlayPct > 0
+            ? { swap_pct: overlayPct / 100, target_symbol: overlaySymbol.toUpperCase() }
+            : {};
         if (mode === "custom" && customStart && customEnd) {
           res = await portfolioHistoricalReplay(selected, {
             start: customStart,
             end: customEnd,
             label: `${customStart} to ${customEnd}`,
+            ...overlayOpts,
           });
         } else if (mode === "named") {
-          res = await portfolioHistoricalReplay(selected);
+          res = await portfolioHistoricalReplay(selected, overlayOpts);
         } else {
           setLoading(false);
           return;
@@ -77,7 +85,7 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
 
     void fetch();
     return () => { cancelled = true; };
-  }, [selected, mode, customStart, customEnd]);
+  }, [selected, mode, customStart, customEnd, overlayEnabled, overlayPct, overlaySymbol]);
 
   return (
     <div className="analysisResultPanel">
@@ -171,6 +179,56 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
             />
           </div>
         )}
+      </div>
+
+      {/* Counterfactual rebalance overlay (Phase B2) */}
+      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 14, fontSize: "0.85rem" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: "var(--muted)" }}>
+          <input
+            type="checkbox"
+            checked={overlayEnabled}
+            onChange={(e) => setOverlayEnabled(e.target.checked)}
+          />
+          Test rebalance:
+        </label>
+        <input
+          type="number"
+          min={1}
+          max={99}
+          value={overlayPct}
+          disabled={!overlayEnabled}
+          onChange={(e) => setOverlayPct(Math.max(1, Math.min(99, Number(e.target.value) || 0)))}
+          style={{
+            width: 60,
+            background: "rgba(255,255,255,0.04)",
+            border: "1px solid rgba(255,255,255,0.1)",
+            color: overlayEnabled ? "var(--text)" : "var(--muted)",
+            borderRadius: 6,
+            padding: "4px 8px",
+            fontSize: "0.85rem",
+          }}
+        />
+        <span style={{ color: "var(--muted)" }}>% to</span>
+        <select
+          value={overlaySymbol}
+          disabled={!overlayEnabled}
+          onChange={(e) => setOverlaySymbol(e.target.value)}
+          style={{
+            background: "rgba(255,255,255,0.04)",
+            border: "1px solid rgba(255,255,255,0.1)",
+            color: overlayEnabled ? "var(--text)" : "var(--muted)",
+            borderRadius: 6,
+            padding: "4px 8px",
+            fontSize: "0.85rem",
+          }}
+        >
+          <option value="AGG">AGG (Bonds)</option>
+          <option value="SHY">SHY (Short Treasury)</option>
+          <option value="VXUS">VXUS (Intl Equity)</option>
+          <option value="GLD">GLD (Gold)</option>
+          <option value="TLT">TLT (Long Treasury)</option>
+          <option value="BIL">BIL (Cash)</option>
+        </select>
       </div>
 
       {loading && (
