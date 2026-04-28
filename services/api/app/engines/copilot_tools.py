@@ -1753,13 +1753,38 @@ def _historical_scenario_replay(params: dict, user_id: str | None = None) -> dic
 
 _register(
     name="historical_scenario_replay",
-    description="Replay a historical market crisis using actual returns — 2008 Financial Crisis, 2020 COVID Crash, 2022 Rate Hike, 2018 Q4 Selloff. Shows what the user's current portfolio would have done during that period. Use when user asks 'what would have happened in 2008', 'how would I have done in COVID crash', 'historical scenario', or 'backtest my portfolio'.",
+    description=(
+        "Replay a historical market crisis using actual daily returns. "
+        "Available events: 1987 Black Monday, 1997 Asian Crisis, 1998 LTCM, "
+        "Dot-com Bust (2000-2002), 2008 Financial Crisis, 2011 US Debt "
+        "Downgrade, 2013 Taper Tantrum, 2018 Q1 Volatility Shock, 2018 Q4 "
+        "Selloff, 2020 COVID Crash, 2022 Rate Hike Cycle, 2023 SVB Regional "
+        "Banking Crisis, 2024 Yen Carry Unwind. Returns daily NAV curve, "
+        "max drawdown, and time-to-recover for the user's current "
+        "portfolio. Use when user asks 'what would have happened in X', "
+        "'how would I have done in X', 'replay X', or 'backtest my "
+        "portfolio through X'."
+    ),
     parameters={
         "type": "object",
         "properties": {
             "scenario": {
                 "type": "string",
-                "enum": ["2008_financial", "2020_covid", "2022_rate_hike", "2018_q4"],
+                "enum": [
+                    "1987_black_monday",
+                    "1997_asian_crisis",
+                    "1998_ltcm",
+                    "2000_dotcom",
+                    "2008_financial",
+                    "2011_debt_downgrade",
+                    "2013_taper_tantrum",
+                    "2018_q1_vol_shock",
+                    "2018_q4",
+                    "2020_covid",
+                    "2022_rate_hike",
+                    "2023_svb",
+                    "2024_yen_carry",
+                ],
                 "description": "Which historical crisis to replay",
             },
         },

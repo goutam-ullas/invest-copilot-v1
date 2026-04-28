@@ -32,12 +32,64 @@ from sqlalchemy import bindparam, text as _text
 #                 fallback per-position return for symbols with no price
 #                 history during the window.
 SCENARIOS: dict[str, dict[str, Any]] = {
+    # ── Pre-2000 ─────────────────────────────────────────────────────
+    "1987_black_monday": {
+        "label": "1987 Black Monday",
+        "start": "1987-10-14",
+        "end": "1987-12-04",
+        "spy_return": -0.29,
+    },
+    "1997_asian_crisis": {
+        "label": "1997 Asian Financial Crisis",
+        "start": "1997-07-02",
+        "end": "1998-01-12",
+        "spy_return": -0.11,
+    },
+    "1998_ltcm": {
+        "label": "1998 LTCM / Russia Default",
+        "start": "1998-08-17",
+        "end": "1998-10-08",
+        "spy_return": -0.19,
+    },
+    # ── 2000s ────────────────────────────────────────────────────────
+    "2000_dotcom": {
+        "label": "Dot-com Bust (2000-2002)",
+        "start": "2000-03-24",
+        "end": "2002-10-09",
+        "spy_return": -0.49,
+    },
     "2008_financial": {
         "label": "2008 Financial Crisis",
         "start": "2008-09-01",
         "end": "2009-03-31",
         "spy_return": -0.51,
     },
+    # ── 2010s ────────────────────────────────────────────────────────
+    "2011_debt_downgrade": {
+        "label": "2011 US Debt Downgrade",
+        "start": "2011-07-22",
+        "end": "2011-10-03",
+        "spy_return": -0.18,
+    },
+    "2013_taper_tantrum": {
+        "label": "2013 Taper Tantrum",
+        "start": "2013-05-22",
+        "end": "2013-09-05",
+        "spy_return": -0.05,
+    },
+    "2018_q1_vol_shock": {
+        "label": "2018 Q1 Volatility Shock",
+        "start": "2018-01-26",
+        "end": "2018-04-02",
+        "spy_return": -0.10,
+    },
+    "2018_q4": {
+        "label": "2018 Q4 Selloff",
+        "start": "2018-10-01",
+        "end": "2018-12-24",
+        "spy_return": -0.20,
+    },
+    # ── 2020s ────────────────────────────────────────────────────────
     "2020_covid": {
         "label": "2020 COVID Crash",
         "start": "2020-02-19",
@@ -45,16 +97,22 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "spy_return": -0.34,
     },
     "2022_rate_hike": {
-        "label": "2022 Rate Hike",
+        "label": "2022 Rate Hike Cycle",
         "start": "2022-01-03",
         "end": "2022-10-12",
         "spy_return": -0.25,
     },
-    "2018_q4": {
-        "label": "2018 Q4 Selloff",
-        "start": "2018-10-01",
-        "end": "2018-12-24",
-        "spy_return": -0.20,
+    "2023_svb": {
+        "label": "2023 SVB Regional Banking Crisis",
+        "start": "2023-03-08",
+        "end": "2023-05-04",
+        "spy_return": 0.02,
+    },
+    "2024_yen_carry": {
+        "label": "2024 Yen Carry Unwind",
+        "start": "2024-07-31",
+        "end": "2024-08-08",
+        "spy_return": -0.06,
     },
 }
 
