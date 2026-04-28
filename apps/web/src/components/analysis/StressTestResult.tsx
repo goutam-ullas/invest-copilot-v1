@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { InfoTooltip, MethodologyCard, Interpretation } from "./RiskGlossary";
 
 type Props = {
   data: any;
@@ -44,6 +45,14 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
       <p className="analysisResultDesc">
         How your ${Math.round(totalValue).toLocaleString("en-US")} portfolio reacts under different scenarios.
       </p>
+
+      <MethodologyCard>
+        Each scenario applies a defined market shock plus per-position sensitivities.
+        Bond ETFs use <InfoTooltip term="duration" /> math
+        (not equity beta). International ETFs include an <InfoTooltip term="fx_beta" label="FX overlay" />.
+        In stress, betas blend toward 1.0 — see <InfoTooltip term="crisis_beta_blend" />. Shows what
+        WOULD happen if the scenario occurred, not how likely it is.
+      </MethodologyCard>
 
       {/* Scenario tabs */}
       <div className="stressScenarioTabs">
@@ -115,7 +124,9 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
                   marginBottom: 4,
                   fontSize: "0.7rem",
                   color: "var(--muted)",
+                  alignItems: "center",
                 }}>
+                  <InfoTooltip term="factor_attribution" label="Loss driven by:" />
                   <span>Market {attr.market_pct.toFixed(0)}%</span>
                   {attr.rates_pct > 0.5 && <span>· Rates {attr.rates_pct.toFixed(0)}%</span>}
                   {attr.credit_pct > 0.5 && <span>· Credit {attr.credit_pct.toFixed(0)}%</span>}

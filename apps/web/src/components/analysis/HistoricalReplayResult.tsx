@@ -7,6 +7,7 @@ import {
 } from "recharts";
 import { useFormat } from "@/lib/useFormat";
 import { getTooltipStyle } from "../charts/theme";
+import { InfoTooltip, MethodologyCard, Interpretation } from "./RiskGlossary";
 
 type DailyNavRow = { ts: string; value: number; drawdown_pct?: number };
 type Position = {
@@ -104,6 +105,14 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
         </p>
       )}
 
+      <MethodologyCard>
+        We replay your <em>current</em> holdings through the actual daily prices from this period.
+        The chart shows what your portfolio would have done day by day if you'd held it back then.
+        {coverage && coverage.fallback_count > 0 && (
+          <> Some positions didn't exist back then — those are modeled with the S&amp;P 500 (see coverage note below).</>
+        )}
+      </MethodologyCard>
+
       {/* Headline numbers */}
       <div style={{ display: "flex", gap: 24, flexWrap: "wrap", margin: "8px 0 20px" }}>
         <div>
@@ -127,13 +136,21 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
         </div>
         <div>
           <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
-            Path
+            <InfoTooltip term="max_drawdown" label="Path" />
           </div>
           <div style={{ fontSize: "0.92rem", color: "var(--text)", marginTop: 6 }}>
             {ddBadge}
           </div>
           {recoveryBadge && (
             <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{recoveryBadge}</div>
+          )}
+          {maxDD < -0.001 && (
+            <Interpretation>
+              Worst peak-to-trough drop along the path
+              {ttr != null && (
+                <> · {Math.round(ttr / 21)} {Math.round(ttr / 21) === 1 ? "month" : "months"} of trading to recover</>
+              )}
+            </Interpretation>
           )}
         </div>
       </div>

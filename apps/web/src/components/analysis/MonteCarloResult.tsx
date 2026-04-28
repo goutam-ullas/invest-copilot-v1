@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormat } from "@/lib/useFormat";
+import { InfoTooltip, MethodologyCard, Interpretation } from "./RiskGlossary";
 
 type Props = {
   data: any;
@@ -78,6 +79,22 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
         {simulations.toLocaleString()} simulated paths over {months} months based on historical return patterns and correlations.
       </p>
 
+      <MethodologyCard>
+        We project {simulations.toLocaleString()} possible {months}-month paths for your portfolio
+        using your holdings' actual price history. The shaded band shows the middle 90% of outcomes
+        ({" "}<InfoTooltip term="percentile" label="5th to 95th percentile" iconOnly />). Not a
+        prediction — a range of plausible futures.
+        {models.includes("garch11") && (
+          <>{" "}This run uses <InfoTooltip term="garch11" /> for volatility clustering</>
+        )}
+        {models.includes("merton_jump") && (
+          <> and <InfoTooltip term="merton_jump" label="Merton jumps" /> for rare gap moves</>
+        )}
+        {(models.includes("garch11") || models.includes("merton_jump")) && (
+          <> on top of the standard simulator.</>
+        )}
+      </MethodologyCard>
+
       {/* Probability cone */}
       <div className="mcCone">
         <div className="mcConeLabel" style={{ bottom: `${scale(p95Value)}%` }}>
@@ -101,28 +118,40 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
       {/* Stats grid */}
       <div className="mcStats">
         <div className="mcStatItem">
-          <span className="mcStatLabel">Probability of loss</span>
+          <span className="mcStatLabel">
+            <InfoTooltip term="prob_loss" label="Probability of loss" />
+          </span>
           <span className={`mcStatValue ${probLoss > 0.4 ? "negative" : ""}`}>
             {(probLoss * 100).toFixed(0)}%
           </span>
+          <Interpretation>
+            ~{(probLoss * 100).toFixed(0)} of 100 simulated paths end below today's value
+          </Interpretation>
         </div>
         <div className="mcStatItem">
           <span className="mcStatLabel">Median return</span>
           <span className={`mcStatValue ${medianReturn >= 0 ? "positive" : "negative"}`}>
             {medianReturn >= 0 ? "+" : ""}{medianReturn.toFixed(1)}%
           </span>
+          <Interpretation>Half of paths end better, half end worse</Interpretation>
         </div>
         <div className="mcStatItem">
-          <span className="mcStatLabel">Best case (95th)</span>
+          <span className="mcStatLabel">
+            <InfoTooltip term="percentile" label="Best case (95th)" />
+          </span>
           <span className="mcStatValue positive">
             +{p95Return.toFixed(1)}%
           </span>
+          <Interpretation>Better than 95% of paths</Interpretation>
         </div>
         <div className="mcStatItem">
-          <span className="mcStatLabel">Worst case (5th)</span>
+          <span className="mcStatLabel">
+            <InfoTooltip term="percentile" label="Worst case (5th)" />
+          </span>
           <span className="mcStatValue negative">
             {p5Return.toFixed(1)}%
           </span>
+          <Interpretation>Worse than 95% of paths — the tail-risk reference</Interpretation>
         </div>
       </div>
 
