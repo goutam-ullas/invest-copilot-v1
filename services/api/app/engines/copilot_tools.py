@@ -644,17 +644,25 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     # zeros (legacy single-shock model) if the factor reference series
     # (^TNX, HYG, LQD) aren't yet ingested in market_price_daily.
     factor_betas: dict[str, dict[str, float]] = {}
+    # Phase 7.55-D1: per-holding asset-class lookup. Bonds get a
+    # duration-driven shock; equities stay on the legacy beta path.
+    asset_classes: dict[str, str] = {}
     try:
         from .factor_attribution import compute_factor_betas_batch
+        from ..data.asset_class import classify_symbol
         from ..db import get_engine as _get_engine
         with _get_engine().connect() as _fa_conn:
-            factor_betas = compute_factor_betas_batch(
-                _fa_conn,
-                [str(h.get("symbol") or "").upper() for h in holdings if h.get("symbol")],
-            )
+            held_syms = [
+                str(h.get("symbol") or "").upper()
+                for h in holdings if h.get("symbol")
+            ]
+            factor_betas = compute_factor_betas_batch(_fa_conn, held_syms)
+            for sym in held_syms:
+                asset_classes[sym] = classify_symbol(sym, conn=_fa_conn)
     except Exception as fa_err:
         log.debug("stress_test: factor beta load failed (non-blocking): %s", fa_err)
         factor_betas = {}
+        asset_classes = {}
 
     # Phase 7.41 — batch-load research signals once per stress run.
     # Used for two purposes:
@@ -687,17 +695,31 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
         # rally). Default 1.0 when research is missing.
         amp = research_stress_amplifier(sig) if sig else 1.0
 
+        sym_class = asset_classes.get(str(sym or "").upper(), "equity")
         if research_driven and sig and sig.has_research and sig.bear_return is not None:
             # Use each holding's own bear return directly. This is the
             # symbol-specific "bear catalyst materializes" shock rather
             # than a generic market-beta shock.
             shock = max(-1.0, sig.bear_return)
             research_coverage_count += 1
+        elif sym_class in ("bond_treasury", "bond_ig", "bond_hy"):
+            # Phase 7.55-D1: bond ETFs get a duration-driven shock
+            # rather than the equity beta × market_shock model. Pure
+            # rates duration for Treasury; rates + credit duration
+            # for IG/HY corp. Driver note will explain.
+            try:
+                from ..data.asset_class import bond_shock
+                shock = max(-1.0, bond_shock(sym, rates_bp=rates_bp, credit_bp=credit_bp))
+            except Exception:
+                # Defensive fallback to legacy path on any failure.
+                effective_beta = beta * (1.0 - crisis_beta_blend) + 1.0 * crisis_beta_blend
+                shock = max(-1.0, market_shock * effective_beta * mult * amp)
+        elif sym_class == "cash":
+            # Cash equivalents: ~no stress impact (BIL, SHV, etc.).
+            shock = 0.0
         else:
-            # Phase 7.55-A3: in stress, betas regress toward 1.0 as
-            # cross-asset correlations collapse. effective_beta below
-            # equals beta when crisis_beta_blend=0 (legacy) and 1.0
-            # when crisis_beta_blend=1 (full crisis collapse).
+            # Phase 7.55-A3: equity path. In stress, betas regress
+            # toward 1.0 as cross-asset correlations collapse.
             effective_beta = beta * (1.0 - crisis_beta_blend) + 1.0 * crisis_beta_blend
             shock = max(-1.0, market_shock * effective_beta * mult * amp)
         value = h.get("mkt_value", 0)
@@ -706,7 +728,23 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
 
         # Driver note for interpretation
         driver = ""
-        if research_driven and sig and sig.has_research and sig.bear_return is not None:
+        if sym_class in ("bond_treasury", "bond_ig", "bond_hy"):
+            try:
+                from ..data.asset_class import RATES_DURATION, CREDIT_DURATION
+                rd = RATES_DURATION.get(str(sym or "").upper(), 5.0)
+                cd = CREDIT_DURATION.get(str(sym or "").upper(), 0.5)
+                if sym_class == "bond_treasury":
+                    driver = f"Treasury bond, duration {rd:.1f}y; rates move {rates_bp:+.0f}bp"
+                else:
+                    driver = (
+                        f"Corporate bond, rates dur {rd:.1f}y + credit dur {cd:.1f}y; "
+                        f"rates {rates_bp:+.0f}bp, spread {credit_bp:+.0f}bp"
+                    )
+            except Exception:
+                driver = "Bond ETF — duration-driven shock"
+        elif sym_class == "cash":
+            driver = "Cash equivalent — minimal stress impact"
+        elif research_driven and sig and sig.has_research and sig.bear_return is not None:
             if sig.bear_catalyst:
                 driver = f"Bear catalyst: {sig.bear_catalyst[:120]}"
             else:
