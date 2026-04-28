@@ -6,8 +6,10 @@ import pytest
 from app.data.asset_class import (
     classify_symbol,
     bond_shock,
+    fx_shock,
     is_bond,
     is_cash,
+    INTL_FX_BETA,
     RATES_DURATION,
     CREDIT_DURATION,
 )
@@ -117,3 +119,36 @@ def test_is_bond_returns_true_for_all_bond_classes():
 def test_is_cash():
     assert is_cash("cash")
     assert not is_cash("bond_treasury")
+
+
+# ---------------------------------------------------------------------------
+# FX overlay (Phase D2)
+# ---------------------------------------------------------------------------
+
+
+def test_fx_shock_emerging_market_usd_rally():
+    """EEM (β_FX=0.95) under +500bp USD rally → ~-4.75% FX drag."""
+    s = fx_shock("EEM", usd_strength_bp=500)
+    assert s == pytest.approx(-0.95 * 0.05, abs=0.001)
+
+
+def test_fx_shock_developed_market_lower_beta():
+    """EFA (β_FX=0.75) loses less than EEM at the same USD move."""
+    eem = fx_shock("EEM", usd_strength_bp=500)
+    efa = fx_shock("EFA", usd_strength_bp=500)
+    assert abs(eem) > abs(efa)
+
+
+def test_fx_shock_usd_weakening_helps_intl():
+    """USD weakens (negative usd_strength_bp) → intl ETFs gain."""
+    s = fx_shock("VXUS", usd_strength_bp=-200)
+    assert s > 0
+
+
+def test_fx_shock_unknown_intl_etf_uses_default_beta():
+    s = fx_shock("RANDOMINTL", usd_strength_bp=100)
+    assert s == pytest.approx(-0.80 * 0.01, abs=0.001)
+
+
+def test_fx_shock_zero_move_returns_zero():
+    assert fx_shock("VXUS", usd_strength_bp=0) == 0.0

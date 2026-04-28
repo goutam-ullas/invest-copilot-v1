@@ -179,3 +179,36 @@ def is_bond(asset_class: AssetClass) -> bool:
 
 def is_cash(asset_class: AssetClass) -> bool:
     return asset_class == "cash"
+
+
+# Phase 7.55-D2: FX exposure for international equity ETFs.
+# When USD strengthens, USD-denominated international equity ETFs lose
+# ground roughly 1-for-1 on the FX dimension (foreign stocks price in
+# foreign currency, the conversion to USD shrinks). Real FX betas vary
+# by country mix (developed-market ETFs ~0.7, emerging-market ~0.9-1.0
+# due to local-currency volatility). Conservative defaults:
+INTL_FX_BETA: dict[str, float] = {
+    # Developed markets — moderate FX sensitivity (~0.7 vs USD)
+    "VXUS": 0.85,  # Total ex-US (mix of dev + EM)
+    "EFA": 0.75,   # MSCI EAFE (developed)
+    "IEFA": 0.75,
+    "VEU": 0.85,
+    "ACWI": 0.50,  # All-country including US (mostly US)
+    # Emerging markets — higher FX sensitivity
+    "EEM": 0.95,
+    "IEMG": 0.95,
+    "VWO": 0.95,
+}
+
+
+def fx_shock(symbol: str, *, usd_strength_bp: float) -> float:
+    """Return the FX-driven price-change percentage for an international
+    equity ETF given a USD-strength move (in basis points of DXY/UUP).
+
+    Sign convention: positive `usd_strength_bp` = USD rallies, which
+    REDUCES the USD value of foreign equity holdings. Output is a
+    return (e.g. -0.04 for -4% on a +500bp USD rally with β_FX=0.8).
+    """
+    sym_u = (symbol or "").upper().strip()
+    fx_beta = INTL_FX_BETA.get(sym_u, 0.80)
+    return -fx_beta * usd_strength_bp / 10000.0
