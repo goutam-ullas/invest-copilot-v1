@@ -772,29 +772,25 @@ export default function BenchmarksPage() {
               Forward-looking evaluation
             </h2>
             <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#a855f718", color: "#a855f7", fontWeight: 600 }}>
-              Maturing on /track-record
+              Maturing
             </span>
           </div>
-          <a
-            href="/track-record"
+          <div
             style={{
-              display: "block",
               padding: "20px 22px",
               background: "var(--card)",
               border: "1px solid var(--border)",
               borderRadius: 8,
-              textDecoration: "none",
               color: "inherit",
             }}
           >
-            <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.65, margin: "0 0 12px" }}>
+            <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.65, margin: 0 }}>
               Hit rate, Information Coefficient, Profit Factor, Brier Score, Quintile Spread,
               Win/Loss Ratio, alpha-vs-S&amp;P, and conviction calibration all require forward
               returns to accumulate after each prediction. Our assessment history starts March 2026;
-              metrics publish as they reach statistical significance. Live results at
-              {" "}<span style={{ color: "var(--accent-text, #4ea1d3)", fontWeight: 700 }}>/track-record →</span>
+              metrics will publish as they reach statistical significance.
             </p>
-          </a>
+          </div>
         </div>
 
         {/* ═══════════════════════════════════════════════════════════════════
@@ -935,7 +931,6 @@ export default function BenchmarksPage() {
           <div className="landingFooterLinks">
             <a href="/">Home</a>
             <a href="/accuracy">Accuracy</a>
-            <a href="/track-record">Track record</a>
             <a href="/terms">Terms</a>
             <a href="/privacy">Privacy</a>
           </div>
