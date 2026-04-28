@@ -129,6 +129,38 @@ def test_attribute_position_loss_rates_sensitive_bond_etf():
     assert abs(out["rates"]) > abs(out["market"]) * 10
 
 
+def test_attribute_position_loss_credit_units_calibrated():
+    """Phase 7.55-F-fix regression test: in a market_crash scenario
+    (market_shock=-0.30, credit_bp=+250bp) with a typical equity
+    credit_beta=0.5, the credit contribution should be a reasonable
+    fraction of the market piece — NOT dominate it.
+
+    Pre-fix bug: credit_beta × credit_bp = 0.5 × 250 = 125 (a 12,500%
+    return, dwarfing market and producing nonsense like 'Market 0% ·
+    Credit 100%' attribution.
+
+    Post-fix: credit_bp is converted to an implied HY-LQD return diff
+    (~-0.0875 for 250bp at the calibrated factor), so credit contrib =
+    0.5 × -0.0875 ≈ -4.4%. Market contrib at β=1.0 = -30%. Market
+    should dominate (~87/13 split)."""
+    out = attribute_position_loss(
+        market_beta=1.0, rates_beta=0.0, credit_beta=0.5,
+        market_shock=-0.30, rates_bp=0.0, credit_bp=250.0,
+    )
+    assert abs(out["credit"]) < abs(out["market"]), (
+        f"credit ({out['credit']}) should be smaller than market "
+        f"({out['market']}) in a market_crash scenario"
+    )
+    # Credit should be in the single-digit-percent range, not >>100%.
+    assert abs(out["credit"]) < 0.20, f"credit too large: {out['credit']}"
+    # Market piece should still be ~-0.30 (β=1, shock=-0.30).
+    assert out["market"] == pytest.approx(-0.30)
+    # Sanity: attribution share — market should be the dominant factor.
+    total = abs(out["market"]) + abs(out["rates"]) + abs(out["credit"])
+    market_share = abs(out["market"]) / total
+    assert market_share > 0.7, f"market should dominate, got share={market_share}"
+
+
 def test_attribute_position_loss_crisis_blend_raises_market():
     out = attribute_position_loss(
         market_beta=0.5, rates_beta=0.0, credit_beta=0.0,

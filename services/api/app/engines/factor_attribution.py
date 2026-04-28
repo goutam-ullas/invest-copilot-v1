@@ -182,6 +182,18 @@ def compute_factor_betas_batch(conn, symbols: list[str]) -> dict[str, dict[str, 
     return out
 
 
+# Phase 7.55-F-fix: implied HY-LQD return-diff per basis point of spread
+# widening. Used to convert `credit_bp` (a spread move) into the
+# return-diff units that `credit_beta` regresses on.
+#
+# Calibration:
+#   HYG effective duration ≈ 4y, LQD spread duration ≈ 0.5y.
+#   For Δspread_bp = 100, ΔHYG ≈ -4 × 0.01 = -4%; ΔLQD ≈ -0.5%; diff ≈ -3.5%.
+#   So 1bp of spread widening implies ~ -0.00035 in (HYG_return - LQD_return).
+#   Negative because spread widening hurts HY more than IG.
+_CREDIT_RETURN_DIFF_PER_BP = -0.00035
+
+
 def attribute_position_loss(
     *,
     market_beta: float,
@@ -197,20 +209,26 @@ def attribute_position_loss(
     Returns:
         {
           "market":  pct contribution from market beta × market_shock
-          "rates":   pct contribution from rates beta × rates_bp
-          "credit":  pct contribution from credit beta × credit_bp
+          "rates":   pct contribution from rates beta × Δyield_bp
+          "credit":  pct contribution from credit beta × implied HY-LQD diff
           "total":   sum of the three
         }
 
     All values are RETURN percentages (e.g. -0.21 = -21%). Attribution
     shares can be derived by `(factor / total)` outside this function.
+
+    Unit-consistency notes:
+    - `rates_beta` is regressed on Δyield in bp → multiply by `rates_bp` directly.
+    - `credit_beta` is regressed on `(HYG_return - LQD_return)` (a decimal
+       return diff) → must convert `credit_bp` (a spread move) to an
+       implied return diff via _CREDIT_RETURN_DIFF_PER_BP first.
     """
     effective_market_beta = (
         market_beta * (1.0 - crisis_beta_blend) + 1.0 * crisis_beta_blend
     )
     market = effective_market_beta * market_shock
-    rates = rates_beta * rates_bp     # rates_beta is return-per-bp
-    credit = credit_beta * credit_bp  # credit_beta is per-bp HY-IG spread move
+    rates = rates_beta * rates_bp
+    credit = credit_beta * (credit_bp * _CREDIT_RETURN_DIFF_PER_BP)
     total = market + rates + credit
     return {
         "market": market,

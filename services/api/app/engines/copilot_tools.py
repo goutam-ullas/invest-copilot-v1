@@ -820,16 +820,26 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
 
         weight = (value / total_value * 100) if total_value else 0
 
-        # Phase 7.55-B3: factor attribution. Skip when research-driven
-        # path is active (the bear_return is symbol-specific, not
-        # decomposable into market/rates/credit factors). Also skip
-        # when factor betas are unavailable (no signal to attribute).
+        # Phase 7.55-B3: factor attribution. Decomposes the EQUITY-path
+        # shock across (market, rates, credit). Skip when:
+        # - research_driven (bear_return is symbol-specific, not factor-
+        #   decomposable);
+        # - sym_class is not equity (bonds use duration math, cash zeros
+        #   out, intl_equity uses an FX overlay — none of those went
+        #   through the factor model and showing an attribution would
+        #   misrepresent why the shock landed where it did);
+        # - factor betas are zero (no signal to attribute).
+        # Phase 7.55-F-fix: tightened the asset-class gate; previously the
+        # attribution ran for bonds and produced absurd "Market 0% · Credit
+        # 100%" splits because credit_beta × credit_bp ignored unit
+        # mismatch (now also fixed in attribute_position_loss).
         attribution: dict[str, float] | None = None
         sym_betas = factor_betas.get(str(h.get("symbol") or "").upper(), {})
         rates_b = sym_betas.get("rates_beta", 0.0)
         credit_b = sym_betas.get("credit_beta", 0.0)
         if (
             not research_driven
+            and sym_class == "equity"
             and (rates_b != 0.0 or credit_b != 0.0)
         ):
             try:
