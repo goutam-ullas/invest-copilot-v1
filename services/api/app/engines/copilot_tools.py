@@ -1734,98 +1734,21 @@ _register(
 # ---------------------------------------------------------------------------
 
 def _historical_scenario_replay(params: dict, user_id: str | None = None) -> dict:
-    """Replay a historical crisis period using actual market returns."""
+    """Replay a historical crisis period using actual market returns.
+
+    Phase 7.55-A1: thin wrapper around the historical_replay engine.
+    Daily NAV curve, max-drawdown analytics, and SPY-fallback flagging
+    are all computed in the engine; this stays a tool-shim.
+    """
+    from .historical_replay import replay_scenario
+    from ..db import get_engine
+
     uid = user_id or "default"
     scenario = params.get("scenario", "2020_covid")
 
-    # Historical crisis periods
-    SCENARIOS = {
-        "2008_financial": {"label": "2008 Financial Crisis", "start": "2008-09-01", "end": "2009-03-31", "spy_return": -0.51},
-        "2020_covid": {"label": "2020 COVID Crash", "start": "2020-02-19", "end": "2020-03-23", "spy_return": -0.34},
-        "2022_rate_hike": {"label": "2022 Rate Hike", "start": "2022-01-03", "end": "2022-10-12", "spy_return": -0.25},
-        "2018_q4": {"label": "2018 Q4 Selloff", "start": "2018-10-01", "end": "2018-12-24", "spy_return": -0.20},
-    }
-
-    sc = SCENARIOS.get(scenario, SCENARIOS["2020_covid"])
-
-    from ..db import get_engine
-    from sqlalchemy import text as _text
-
     eng = get_engine()
     with eng.connect() as conn:
-        # Get user holdings
-        pos_rows = conn.execute(_text("""
-            SELECT symbol, mkt_value FROM portfolio_positions
-            WHERE (user_id = :uid OR user_id IS NULL)
-              AND symbol IS NOT NULL
-        """), {"uid": uid}).fetchall()
-
-        total_value = sum(float(r[1]) if r[1] else 0 for r in pos_rows)
-        if total_value == 0:
-            return {"type": "historical_scenario", "error": "No portfolio data"}
-
-        positions = {r[0]: float(r[1]) / total_value for r in pos_rows if r[1]}
-
-        # Fetch actual returns during the crisis period
-        price_rows = conn.execute(_text("""
-            SELECT symbol, ts, close FROM market_price_daily
-            WHERE symbol IN :syms
-              AND ts >= :start AND ts <= :end
-            ORDER BY symbol, ts
-        """), {"syms": tuple(positions.keys()) if positions else ("__none__",), "start": sc["start"], "end": sc["end"]}).fetchall()
-
-        # Compute per-symbol period returns
-        symbol_prices: dict[str, list[tuple]] = {}
-        for r in price_rows:
-            sym = r[0]
-            if sym not in symbol_prices:
-                symbol_prices[sym] = []
-            symbol_prices[sym].append((str(r[1]), float(r[2])))
-
-        position_impacts = []
-        portfolio_return = 0.0
-        for sym, weight in positions.items():
-            prices = symbol_prices.get(sym, [])
-            if len(prices) >= 2:
-                start_price = prices[0][1]
-                end_price = prices[-1][1]
-                period_return = (end_price - start_price) / start_price if start_price > 0 else 0
-            else:
-                period_return = sc["spy_return"]  # fallback to market return if no data
-
-            contribution = weight * period_return
-            portfolio_return += contribution
-            position_impacts.append({
-                "symbol": sym,
-                "weight_pct": round(weight * 100, 1),
-                "period_return_pct": round(period_return * 100, 1),
-                "dollar_impact": round(total_value * contribution),
-            })
-
-        position_impacts.sort(key=lambda x: x["dollar_impact"])
-
-        return {
-            "type": "historical_scenario",
-            "scenario": sc["label"],
-            "period": f"{sc['start']} to {sc['end']}",
-            "portfolio_return_pct": round(portfolio_return * 100, 1),
-            "benchmark_return_pct": round(sc["spy_return"] * 100, 1),
-            "portfolio_dollar_impact": round(total_value * portfolio_return),
-            "total_value": round(total_value),
-            "worst_positions": position_impacts[:5],
-            "best_positions": position_impacts[-3:] if len(position_impacts) > 3 else [],
-            "interpretation": (
-                f"During the {sc['label']}, your portfolio would have "
-                f"{'lost' if portfolio_return < 0 else 'gained'} {abs(portfolio_return * 100):.1f}% "
-                f"(${abs(total_value * portfolio_return):,.0f}) vs the S&P 500's "
-                f"{abs(sc['spy_return'] * 100):.0f}% decline. "
-                f"{'Better' if portfolio_return > sc['spy_return'] else 'Worse'} than the market."
-            ),
-            "methodology": (
-                f"Uses actual daily closing prices from {sc['start']} to {sc['end']}. "
-                f"Positions without price history during this period are assumed to match the S&P 500."
-            ),
-        }
+        return replay_scenario(conn, uid, scenario)
 
 
 _register(
