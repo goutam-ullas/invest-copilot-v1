@@ -85,21 +85,42 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
       <div className="stressWaterfall">
         {positions.map((p: any) => {
           const lossPct = Math.abs(p.estimated_loss || 0) / maxLoss;
+          const attr = p.factor_attribution as
+            | { market_pct: number; rates_pct: number; credit_pct: number }
+            | null
+            | undefined;
           return (
-            <div key={p.symbol} className="stressWaterfallRow" onClick={() => onOpenResearch(p.symbol)}>
-              <span className="stressWfSymbol">{p.symbol}</span>
-              <div className="stressWfBarTrack">
-                <div
-                  className="stressWfBarFill stressWfBarNeg"
-                  style={{ width: `${lossPct * 100}%` }}
-                />
+            <div key={p.symbol}>
+              <div className="stressWaterfallRow" onClick={() => onOpenResearch(p.symbol)}>
+                <span className="stressWfSymbol">{p.symbol}</span>
+                <div className="stressWfBarTrack">
+                  <div
+                    className="stressWfBarFill stressWfBarNeg"
+                    style={{ width: `${lossPct * 100}%` }}
+                  />
+                </div>
+                <span className="stressWfValue negative">
+                  -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
+                </span>
+                <span className="stressWfPct negative">
+                  {(p.estimated_loss_pct || 0).toFixed(0)}%
+                </span>
               </div>
-              <span className="stressWfValue negative">
-                -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
-              </span>
-              <span className="stressWfPct negative">
-                {(p.estimated_loss_pct || 0).toFixed(0)}%
-              </span>
+              {attr && (
+                <div style={{
+                  display: "flex",
+                  gap: 6,
+                  marginLeft: 56,
+                  marginTop: 2,
+                  marginBottom: 4,
+                  fontSize: "0.7rem",
+                  color: "var(--muted)",
+                }}>
+                  <span>Market {attr.market_pct.toFixed(0)}%</span>
+                  {attr.rates_pct > 0.5 && <span>· Rates {attr.rates_pct.toFixed(0)}%</span>}
+                  {attr.credit_pct > 0.5 && <span>· Credit {attr.credit_pct.toFixed(0)}%</span>}
+                </div>
+              )}
             </div>
           );
         })}
