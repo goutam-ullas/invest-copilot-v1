@@ -181,7 +181,7 @@ export function LandingPage() {
           falls within the first viewport. */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Your portfolio, examined.<br />
+          Analyse your portfolio.<br />
           <span style={{ color: "var(--accent)" }}>A research engine that shows you the math.</span>
         </h1>
         <p className="landingSub">
