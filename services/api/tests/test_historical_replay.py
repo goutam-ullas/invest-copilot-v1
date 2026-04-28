@@ -189,6 +189,34 @@ def test_replay_full_observed_portfolio(db_engine):
     assert out["recovery_status"] in {"recovered", "still_underwater"}
 
 
+def test_replay_custom_window(db_engine):
+    """Custom window overrides the named scenario and computes the SPY
+    period return from the loaded series."""
+    user = "test_user"
+    _seed_position(db_engine, user, "AAPL", 1000.0)
+    _seed_prices(db_engine, "AAPL", "2024-06-01", [100.0, 110.0, 105.0])
+    # SPY: 300 -> 270 (-10%)
+    _seed_prices(db_engine, "SPY", "2024-06-01", [300.0, 285.0, 270.0])
+
+    with db_engine.connect() as conn:
+        out = replay_scenario(
+            conn,
+            user,
+            "ignored",
+            custom_window={
+                "start": "2024-06-01",
+                "end": "2024-06-03",
+                "label": "Test custom window",
+            },
+        )
+
+    assert out["scenario"] == "Test custom window"
+    # SPY return is computed from the series, not from a default.
+    assert out["benchmark_return_pct"] == pytest.approx(-10.0, abs=0.5)
+    # AAPL went 100 -> 105: +5%.
+    assert out["portfolio_return_pct"] == pytest.approx(5.0, abs=0.5)
+
+
 def test_replay_fallback_symbol_flagged(db_engine):
     """A holding with NO price data during the window should be flagged
     in coverage and modeled with the SPY series."""

@@ -2334,6 +2334,52 @@ async def get_portfolio_monte_carlo(
         return {"ok": False, "error": "Internal error. Please try again."}
 
 
+# Phase 7.55-B1: self-serve historical replay routes.
+@router.get("/historical-replay/scenarios")
+async def list_historical_replay_scenarios(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return the catalog of named historical events available to replay."""
+    try:
+        from ..engines.historical_replay import list_scenarios
+        return {"ok": True, "scenarios": list_scenarios()}
+    except Exception as e:
+        log.exception("historical-replay/scenarios failed: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}
+
+
+@router.get("/historical-replay")
+async def get_portfolio_historical_replay(
+    scenario: str = "2020_covid",
+    start: str | None = None,
+    end: str | None = None,
+    label: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Replay a named historical event (or a custom date range) against
+    the user's current portfolio.
+
+    When `start` AND `end` are both supplied, the named `scenario` is
+    ignored and the engine runs a custom-window replay using the SPY
+    series for the supplied dates. `label` is optional display text.
+    """
+    try:
+        from ..engines.historical_replay import replay_scenario
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            if start and end:
+                custom_window = {"start": start, "end": end, "label": label}
+                return replay_scenario(
+                    conn, user_id, scenario, custom_window=custom_window
+                )
+            return replay_scenario(conn, user_id, scenario)
+    except Exception as e:
+        log.warning("historical-replay failed: %s", e)
+        log.exception("portfolio endpoint error: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}
+
+
 @router.get("/earnings-outlook")
 async def get_portfolio_earnings_outlook(
     region: str = "us",
