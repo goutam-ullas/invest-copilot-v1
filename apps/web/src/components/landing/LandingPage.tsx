@@ -181,7 +181,7 @@ export function LandingPage() {
           falls within the first viewport. */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Analyse your portfolio.<br />
+          Analyze your portfolio.<br />
           <span style={{ color: "var(--accent)" }}>A research engine that shows you the math.</span>
         </h1>
         <p className="landingSub">
@@ -200,10 +200,10 @@ export function LandingPage() {
           first viewport without bloating the hero. */}
       <section id="sample" className="landingSection">
         <div className="landingSampleGrid">
-          {/* LHS — every stock, fully analysed */}
+          {/* LHS — every stock, fully analyzed */}
           <div className="landingSampleCol">
             <div className="landingSampleColHeader">
-              <h2 className="landingSampleColTitle">Every stock, fully analysed</h2>
+              <h2 className="landingSampleColTitle">Every stock, fully analyzed</h2>
               <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score - grounded in SEC filings.</p>
             </div>
             <DemoCycler stocks={DEMO_STOCKS} />
@@ -279,7 +279,7 @@ export function LandingPage() {
             // pronouns instead. "No prompting required" removed (#11).
             // Step 3 title: "Get answers" → "Answers, not opinions" (#12).
             // "All sourced" preserved as a standalone phrase (#13).
-            { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. We analyse the full picture - holdings, sectors, concentration, and risk." },
+            { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. We analyze the full picture - holdings, sectors, concentration, and risk." },
             { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report." },
             { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks - each with the evidence trail behind it. Follow up in plain English." },
           ].map((step) => (
