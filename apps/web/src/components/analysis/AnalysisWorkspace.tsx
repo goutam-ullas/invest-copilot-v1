@@ -12,18 +12,20 @@ import { MonteCarloResult } from "./MonteCarloResult";
 import { FactorProfileResult } from "./FactorProfileResult";
 import { HistoricalReplayPanel } from "./HistoricalReplayPanel";
 import { MonteCarloPanel } from "./MonteCarloPanel";
+import { RiskOverviewPanel } from "./RiskOverviewPanel";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
   onAskDawo?: (question: string) => void;
 };
 
-type ModuleId = "stress_test" | "correlation" | "monte_carlo" | "factor_profile"
+type ModuleId = "risk_overview" | "stress_test" | "correlation" | "monte_carlo" | "factor_profile"
   | "sector_xray" | "screener" | "position_sizing" | "valuation"
   | "historical_replay";
 type WorkspaceState = "ready" | "computing" | "results";
 
 const MODULES: { id: ModuleId; icon: string; title: string; question: string }[] = [
+  { id: "risk_overview", icon: "🛡️", title: "Risk Overview", question: "Is my portfolio risky? Stress + Monte Carlo + replay at a glance." },
   { id: "stress_test", icon: "📉", title: "Stress Test", question: "How would my portfolio react to a market crash?" },
   { id: "historical_replay", icon: "⏪", title: "Historical Replay", question: "How would I have done in 2008 / COVID / dot-com?" },
   { id: "correlation", icon: "🔗", title: "Correlation Map", question: "Are my holdings actually diversified?" },
@@ -119,7 +121,7 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
     // (scenario picker / horizon + sim count + drift toggle). Skip
     // the standard fetch + computing flow and jump straight to
     // results — each panel renders its own loading state.
-    if (moduleId === "historical_replay" || moduleId === "monte_carlo") {
+    if (moduleId === "historical_replay" || moduleId === "monte_carlo" || moduleId === "risk_overview") {
       setState("results");
       return;
     }
@@ -165,6 +167,17 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
     // Simple keyword matching to route to modules
     const lower = q.toLowerCase();
     if (
+      lower.includes("how risky") ||
+      lower.includes("is my portfolio risky") ||
+      lower.includes("is the portfolio risky") ||
+      lower.includes("downside") ||
+      lower.includes("tail risk") ||
+      lower.includes("what's my risk") ||
+      lower.includes("whats my risk") ||
+      lower.includes("risk overview")
+    ) {
+      runModule("risk_overview");
+    } else if (
       lower.includes("historical") ||
       lower.includes("replay") ||
       lower.includes("2008") ||
@@ -283,6 +296,9 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
           )}
           {!error && activeModule === "historical_replay" && (
             <HistoricalReplayPanel onOpenResearch={onOpenResearch} />
+          )}
+          {!error && activeModule === "risk_overview" && (
+            <RiskOverviewPanel onSwitchModule={(id) => runModule(id as ModuleId)} />
           )}
           {!error && activeModule === "correlation" && moduleData && (
             <CorrelationResult data={moduleData} onOpenResearch={onOpenResearch} onAskDawo={onAskDawo} />

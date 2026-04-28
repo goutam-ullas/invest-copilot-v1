@@ -2221,6 +2221,15 @@ export async function portfolioMonteCarlo(
   return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}${sims}${drift}`, undefined, { directBackend: true, timeoutMs: 60_000 });
 }
 
+// Phase 7.55-E2: unified risk overview (orchestrates stress + MC + replay).
+export async function portfolioRiskOverview(opts?: { horizonDays?: number; historicalScenario?: string }) {
+  const qs = new URLSearchParams();
+  if (opts?.horizonDays) qs.set("horizon_days", String(opts.horizonDays));
+  if (opts?.historicalScenario) qs.set("historical_scenario", opts.historicalScenario);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson<any>(`/portfolio/risk-overview${suffix}`, undefined, { directBackend: true, timeoutMs: 90_000 });
+}
+
 // Phase 7.55-B1: self-serve historical replay.
 export async function portfolioHistoricalReplayScenarios() {
   return fetchJson<{ ok: boolean; scenarios: { id: string; label: string; start: string; end: string; benchmark_return_pct: number }[] }>(
