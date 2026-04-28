@@ -53,12 +53,20 @@ def run_monte_carlo(
     num_simulations: int = MC_DEFAULT_SIMS,
     confidence_level: float = 0.95,
     use_research: bool = True,
+    overlay: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Run Monte Carlo simulation on the user's portfolio.
 
     Returns probability distribution of portfolio value over the horizon,
     including percentile paths, drawdown stats, and loss probability.
+
+    Phase 7.55-E4: `overlay = {swap_pct, target_symbol}` enables a
+    counterfactual rebalance — each existing position is scaled to
+    (1 - swap_pct), the freed weight goes to a new synthetic position
+    in `target_symbol`. Mirrors the same overlay shape used by
+    historical_replay (Phase 7.55-B2). Useful for "what would my
+    Monte Carlo distribution look like with 30% bonds?" questions.
     """
     if not MC_ENABLED:
         return {"ok": False, "error": "Monte Carlo simulation disabled"}
@@ -83,6 +91,35 @@ def run_monte_carlo(
         values = [float(r[1]) for r in holdings]
         total_value = sum(values)
         weights = [v / total_value for v in values]
+
+        # Phase 7.55-E4: apply counterfactual rebalance overlay BEFORE
+        # the daily-returns fetch so the target symbol gets pulled in
+        # the same vendor round-trip as the existing holdings.
+        overlay_meta: dict[str, Any] | None = None
+        if overlay:
+            try:
+                swap_pct = float(overlay.get("swap_pct") or 0.0)
+                target_symbol = str(overlay.get("target_symbol") or "").upper().strip()
+            except (TypeError, ValueError):
+                swap_pct, target_symbol = 0.0, ""
+            if 0.0 < swap_pct <= 1.0 and target_symbol:
+                # Scale existing weights by (1 - swap_pct), inject target
+                # symbol with the freed weight (or merge with existing).
+                scaled_weights = [w * (1.0 - swap_pct) for w in weights]
+                if target_symbol in symbols:
+                    idx = symbols.index(target_symbol)
+                    scaled_weights[idx] += swap_pct
+                    symbols_eff = symbols
+                    weights = scaled_weights
+                else:
+                    symbols_eff = list(symbols) + [target_symbol]
+                    weights = scaled_weights + [swap_pct]
+                symbols = symbols_eff
+                overlay_meta = {
+                    "applied": True,
+                    "swap_pct": round(swap_pct * 100, 1),
+                    "target_symbol": target_symbol,
+                }
 
         # 2. Get daily returns for each holding
         returns_by_symbol = _fetch_daily_returns(symbols, MC_LOOKBACK_DAYS)
@@ -344,6 +381,7 @@ def run_monte_carlo(
             "current_value": round(total_value, 2),
             "symbols_simulated": len(valid_symbols),
             "models": methodology_models,
+            "overlay": overlay_meta,
             "total_holdings": len(symbols),
             # Value distribution
             "median_value": round(all_final_values[p50_idx], 2),
