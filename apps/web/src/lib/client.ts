@@ -2226,12 +2226,16 @@ export async function portfolioHistoricalReplayScenarios() {
 
 export async function portfolioHistoricalReplay(
   scenario: string,
-  opts?: { start?: string; end?: string; label?: string },
+  opts?: { start?: string; end?: string; label?: string; swap_pct?: number; target_symbol?: string },
 ) {
   const qs = new URLSearchParams({ scenario });
   if (opts?.start) qs.set("start", opts.start);
   if (opts?.end) qs.set("end", opts.end);
   if (opts?.label) qs.set("label", opts.label);
+  if (opts?.swap_pct != null && opts?.target_symbol) {
+    qs.set("swap_pct", String(opts.swap_pct));
+    qs.set("target_symbol", opts.target_symbol);
+  }
   return fetchJson<any>(`/portfolio/historical-replay?${qs.toString()}`, undefined, { directBackend: true, timeoutMs: 60_000 });
 }
 

@@ -289,8 +289,14 @@ def replay_scenario(
     `time_to_recover_days`, `recovery_status`, and `coverage` (fallback
     flagging) to the previous return shape.
 
-    `overlay` is reserved for Phase B counterfactual rebalancing and is
-    ignored in this phase.
+    `overlay` enables counterfactual rebalancing (Phase B2):
+        {swap_pct: 0.30, target_symbol: "AGG"}
+    Each existing position is reduced to (1 - swap_pct) of its weight, and
+    a new synthetic position in `target_symbol` takes the freed weight.
+    The engine then re-runs against this counterfactual portfolio. Useful
+    for "what if I had shifted 30% to bonds during the 2008 crash"
+    questions. If `target_symbol` has no price history during the window,
+    its slice falls back to the SPY series and is flagged as a fallback.
 
     `custom_window`: when present, overrides the named scenario's window
     with `{label, start, end, spy_return?}`. Used for the self-serve UI's
@@ -312,6 +318,30 @@ def replay_scenario(
     total_value, weights = _load_positions(conn, user_id)
     if total_value == 0 or not weights:
         return {"type": "historical_scenario", "error": "No portfolio data"}
+
+    # Phase 7.55-B2: counterfactual rebalancing overlay. Apply BEFORE
+    # the price load so the new target symbol gets its prices fetched
+    # in the same round trip.
+    overlay_meta: dict[str, Any] | None = None
+    if overlay:
+        try:
+            swap_pct = float(overlay.get("swap_pct") or 0.0)
+            target_symbol = str(overlay.get("target_symbol") or "").upper().strip()
+        except (TypeError, ValueError):
+            swap_pct, target_symbol = 0.0, ""
+        if 0.0 < swap_pct <= 1.0 and target_symbol:
+            scaled_weights = {
+                sym: w * (1.0 - swap_pct) for sym, w in weights.items()
+            }
+            scaled_weights[target_symbol] = (
+                scaled_weights.get(target_symbol, 0.0) + swap_pct
+            )
+            weights = scaled_weights
+            overlay_meta = {
+                "applied": True,
+                "swap_pct": round(swap_pct * 100, 1),
+                "target_symbol": target_symbol,
+            }
 
     # Load all symbol prices + SPY benchmark in one DB round trip.
     syms = list(weights.keys())
@@ -446,6 +476,7 @@ def replay_scenario(
             position_impacts[-3:] if len(position_impacts) > 3 else []
         ),
         "coverage": coverage,
+        "overlay": overlay_meta,
         "interpretation": interpretation,
         "methodology": methodology,
     }

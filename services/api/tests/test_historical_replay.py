@@ -189,6 +189,43 @@ def test_replay_full_observed_portfolio(db_engine):
     assert out["recovery_status"] in {"recovered", "still_underwater"}
 
 
+def test_replay_overlay_rebalance(db_engine):
+    """Overlay reduces existing weights and adds the target symbol with
+    the freed weight. Result reflects the counterfactual."""
+    user = "test_user"
+    _seed_position(db_engine, user, "SPY", 1000.0)  # 100% SPY
+    # SPY drops 30%, AGG (bonds) rallies 5%.
+    _seed_prices(db_engine, "SPY", "2020-02-19", [300.0, 250.0, 220.0, 210.0])
+    _seed_prices(db_engine, "AGG", "2020-02-19", [110.0, 111.0, 113.0, 115.5])
+
+    SCENARIOS["__test_covid__"] = {
+        "label": "Test COVID",
+        "start": "2020-02-19",
+        "end": "2020-02-22",
+        "spy_return": -0.30,
+    }
+    try:
+        # 100% SPY → -30%
+        with db_engine.connect() as conn:
+            base = replay_scenario(conn, user, "__test_covid__")
+            # Counterfactual: 30% AGG, 70% SPY → much milder loss.
+            cf = replay_scenario(
+                conn, user, "__test_covid__",
+                overlay={"swap_pct": 0.30, "target_symbol": "AGG"},
+            )
+    finally:
+        SCENARIOS.pop("__test_covid__", None)
+
+    assert base["overlay"] is None
+    assert base["portfolio_return_pct"] == pytest.approx(-30.0, abs=0.5)
+
+    assert cf["overlay"] is not None
+    assert cf["overlay"]["target_symbol"] == "AGG"
+    assert cf["overlay"]["swap_pct"] == 30.0
+    # 0.7 × -30% + 0.3 × +5% = -19.5%
+    assert cf["portfolio_return_pct"] == pytest.approx(-19.5, abs=1.0)
+
+
 def test_replay_custom_window(db_engine):
     """Custom window overrides the named scenario and computes the SPY
     period return from the loaded series."""
