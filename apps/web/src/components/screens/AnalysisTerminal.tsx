@@ -22,6 +22,15 @@ import { useFormat } from "@/lib/useFormat";
 import { fmtCurrencyCompact, concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 // Inline chart components moved to CopilotPanel
 
+// Phase 7.55-F: wire the Phase E risk panels into the production Risk
+// section. RiskOverviewPanel runs at the top (3-lens synthesis); the
+// stress bar chart is replaced with the richer StressTestResult; MC
+// and Replay are lazy-mounted behind expand buttons.
+import { RiskOverviewPanel } from "@/components/analysis/RiskOverviewPanel";
+import { StressTestResult } from "@/components/analysis/StressTestResult";
+import { MonteCarloPanel } from "@/components/analysis/MonteCarloPanel";
+import { HistoricalReplayPanel } from "@/components/analysis/HistoricalReplayPanel";
+
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
@@ -80,6 +89,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const geoDonutRef = useRef<HTMLDivElement>(null);
   const [hoveredGeo, setHoveredGeo] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
   const [dataWarming, setDataWarming] = useState(false);
+  // Phase 7.55-F: lazy-mount state for the heavy interactive risk panels.
+  // Default collapsed so the Analysis page doesn't fire two extra ~3-5s API
+  // calls (Monte Carlo, Historical Replay) on every load. Click the expand
+  // button to mount.
+  const [showMcPanel, setShowMcPanel] = useState(false);
+  const [showReplayPanel, setShowReplayPanel] = useState(false);
 
 
   // Load portfolio data progressively — show UI as soon as core data arrives.
@@ -1314,6 +1329,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const renderRiskSection = () => (
     <section className="rptSection">
       <h2 className="rptSectionTitle">Risk Profile</h2>
+
+      {/* Phase 7.55-F: 3-lens synthesis (stress + Monte Carlo + replay)
+          at the top of the Risk section. Auto-fetches the orchestrator
+          route once on first view; results cached client-side. */}
+      <RiskOverviewPanel />
+
       <p className="rptNarrative">
         {worstScenario
           ? <>In the worst stress scenario (<strong>{worstScenario.name.toLowerCase()}</strong>), your portfolio would lose {Math.abs(worstScenario.portfolio).toFixed(0)}%{totalValue > 0 ? <> — that{"\u2019"}s roughly {fmtMoney(totalValue * Math.abs(worstScenario.portfolio) / 100)} of your current value</> : ""}, compared to {Math.abs(worstScenario.benchmark).toFixed(0)}% for the S&P 500.</>
@@ -1327,36 +1348,57 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           Risk metrics like VaR and CVaR require sufficient price history to calculate. These will populate as your portfolio ages or when market data becomes available.
         </div>
       )}
-      {/* Stress Test Chart — full width */}
-      {stressChartData.length > 0 && (
-        <div className="anChartWrap" style={{ marginBottom: 16 }}>
-          <div className="rptChartLabel">Stress Test Scenarios</div>
-          <p className="rptNarrative rptMuted" style={{ marginBottom: 8 }}>
-            This shows how your portfolio would perform under historical crisis scenarios vs the S&P 500. Larger bars indicate more vulnerability.
-          </p>
-          <ResponsiveContainer width="100%" height={320}>
-            <BarChart data={stressChartData} layout="vertical" margin={{ top: 5, right: 40, left: 120, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} horizontal={false} />
-              <XAxis type="number" tick={{ fill: "#888", fontSize: 11 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-              <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: 11 }} width={110} />
-              <Tooltip cursor={false} {...getTooltipStyle()} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
-              <Legend wrapperStyle={{ fontSize: 11 }} payload={[{ value: "Your Portfolio", type: "rect", color: "#ef4444" }, { value: "S&P 500", type: "rect", color: "#6b7280" }]} />
-              {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
-              <Bar dataKey="portfolio" name="portfolio" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#ef4444" fillOpacity={0.85} />)}</Bar>
-              {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
-              <Bar dataKey="benchmark" name="benchmark" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#6b7280" fillOpacity={0.5} />)}</Bar>
-            </BarChart>
-          </ResponsiveContainer>
-          <div className="inlineToolRow">
-            <button className="inlineToolBtn" onClick={() => investigate("Run a Monte Carlo simulation on my portfolio")} disabled={streaming}>
-              <span className="inlineToolLabel">Monte Carlo</span>
-              <span className="inlineToolDesc">5,000-path simulation of possible outcomes over the next year</span>
-            </button>
-            <button className="inlineToolBtn" onClick={() => investigate("Replay historical market crises on my portfolio")} disabled={streaming}>
-              <span className="inlineToolLabel">Historical Replay</span>
-              <span className="inlineToolDesc">See how your portfolio would fare in 2008, COVID, 2022 crashes</span>
-            </button>
-          </div>
+      {/* Phase 7.55-F: replaced the legacy stress bar chart with the
+          richer StressTestResult panel — same data (stressData from
+          portfolioStressTestAll, no extra fetch) but adds scenario tabs,
+          per-position factor-attribution row, bond/cash/intl driver
+          notes, and InfoTooltip glossary on duration/fx_beta/etc. */}
+      {stressData?.scenarios && (
+        <div style={{ marginBottom: 16 }}>
+          <StressTestResult
+            data={stressData}
+            onOpenResearch={onOpenResearch}
+            onAskDawo={(q) => investigate(q)}
+          />
+        </div>
+      )}
+
+      {/* Phase 7.55-F: lazy-mounted Monte Carlo + Historical Replay
+          panels. Default collapsed so the Analysis page doesn't fire
+          two extra ~3-5s API calls on every load. Click to expand
+          inline. */}
+      <div className="inlineToolRow" style={{ marginBottom: 16 }}>
+        {!showMcPanel && (
+          <button
+            type="button"
+            className="inlineToolBtn"
+            onClick={() => setShowMcPanel(true)}
+            disabled={streaming}
+          >
+            <span className="inlineToolLabel">🎲 Open interactive Monte Carlo</span>
+            <span className="inlineToolDesc">Probabilistic 6-month range with horizon, sims, and rebalance toggles</span>
+          </button>
+        )}
+        {!showReplayPanel && (
+          <button
+            type="button"
+            className="inlineToolBtn"
+            onClick={() => setShowReplayPanel(true)}
+            disabled={streaming}
+          >
+            <span className="inlineToolLabel">⏪ Open Historical Replay</span>
+            <span className="inlineToolDesc">Pick any of 13 events (2008, COVID, dot-com…) or a custom date range</span>
+          </button>
+        )}
+      </div>
+      {showMcPanel && (
+        <div style={{ marginBottom: 16 }}>
+          <MonteCarloPanel onAskDawo={(q) => investigate(q)} />
+        </div>
+      )}
+      {showReplayPanel && (
+        <div style={{ marginBottom: 16 }}>
+          <HistoricalReplayPanel onOpenResearch={onOpenResearch} />
         </div>
       )}
       {/* Risk Metric Cards — 2x2 grid */}
