@@ -2210,8 +2210,29 @@ export async function portfolioStressTestAll(region = "us") {
   return fetchJson<any>(`/portfolio/stress-test/all?region=${region}`, undefined, { directBackend: true, timeoutMs: 90_000 });
 }
 
-export async function portfolioMonteCarlo(region = "us", horizonDays = 126) {
-  return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}`, undefined, { directBackend: true });
+export async function portfolioMonteCarlo(region = "us", horizonDays = 126, simulations?: number) {
+  const sims = simulations ? `&simulations=${simulations}` : "";
+  return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}${sims}`, undefined, { directBackend: true, timeoutMs: 60_000 });
+}
+
+// Phase 7.55-B1: self-serve historical replay.
+export async function portfolioHistoricalReplayScenarios() {
+  return fetchJson<{ ok: boolean; scenarios: { id: string; label: string; start: string; end: string; benchmark_return_pct: number }[] }>(
+    `/portfolio/historical-replay/scenarios`,
+    undefined,
+    { directBackend: true },
+  );
+}
+
+export async function portfolioHistoricalReplay(
+  scenario: string,
+  opts?: { start?: string; end?: string; label?: string },
+) {
+  const qs = new URLSearchParams({ scenario });
+  if (opts?.start) qs.set("start", opts.start);
+  if (opts?.end) qs.set("end", opts.end);
+  if (opts?.label) qs.set("label", opts.label);
+  return fetchJson<any>(`/portfolio/historical-replay?${qs.toString()}`, undefined, { directBackend: true, timeoutMs: 60_000 });
 }
 
 export async function portfolioEarningsOutlook(region = "us") {

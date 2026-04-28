@@ -280,6 +280,7 @@ def replay_scenario(
     user_id: str,
     scenario_id: str,
     overlay: dict[str, Any] | None = None,
+    custom_window: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Replay a named historical event against the user's current portfolio.
 
@@ -290,8 +291,23 @@ def replay_scenario(
 
     `overlay` is reserved for Phase B counterfactual rebalancing and is
     ignored in this phase.
+
+    `custom_window`: when present, overrides the named scenario's window
+    with `{label, start, end, spy_return?}`. Used for the self-serve UI's
+    "custom range" mode (Phase B1). `spy_return` defaults to 0.0 if not
+    supplied — the caller can compute it from the loaded SPY series after
+    the fact, but using 0.0 means a non-pulled holding falls back to
+    "flat" which is closer to neutral than to a synthetic crash.
     """
-    sc = SCENARIOS.get(scenario_id) or SCENARIOS["2020_covid"]
+    if custom_window:
+        sc = {
+            "label": custom_window.get("label") or "Custom range",
+            "start": str(custom_window["start"]),
+            "end": str(custom_window["end"]),
+            "spy_return": float(custom_window.get("spy_return") or 0.0),
+        }
+    else:
+        sc = SCENARIOS.get(scenario_id) or SCENARIOS["2020_covid"]
 
     total_value, weights = _load_positions(conn, user_id)
     if total_value == 0 or not weights:
@@ -304,6 +320,14 @@ def replay_scenario(
 
     spy_prices = prices.get(SPY_BENCHMARK_SYMBOL, [])
     spy_normalized = _normalize_series(spy_prices)
+
+    # For custom windows the caller doesn't know the SPY period return up
+    # front — compute it from the loaded series (overrides any default
+    # supplied via custom_window.spy_return, which is just a placeholder).
+    if custom_window and spy_normalized:
+        sc = dict(sc)
+        sc["spy_return"] = spy_normalized[-1][1] - 1.0
+
     if not spy_normalized:
         # No SPY data for the window — degrade gracefully to the legacy
         # single-period output without a daily curve.

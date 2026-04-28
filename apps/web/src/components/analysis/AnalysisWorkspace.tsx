@@ -10,6 +10,7 @@ import { StressTestResult } from "./StressTestResult";
 import { CorrelationResult } from "./CorrelationResult";
 import { MonteCarloResult } from "./MonteCarloResult";
 import { FactorProfileResult } from "./FactorProfileResult";
+import { HistoricalReplayPanel } from "./HistoricalReplayPanel";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -17,11 +18,13 @@ type Props = {
 };
 
 type ModuleId = "stress_test" | "correlation" | "monte_carlo" | "factor_profile"
-  | "sector_xray" | "screener" | "position_sizing" | "valuation";
+  | "sector_xray" | "screener" | "position_sizing" | "valuation"
+  | "historical_replay";
 type WorkspaceState = "ready" | "computing" | "results";
 
 const MODULES: { id: ModuleId; icon: string; title: string; question: string }[] = [
   { id: "stress_test", icon: "📉", title: "Stress Test", question: "How would my portfolio react to a market crash?" },
+  { id: "historical_replay", icon: "⏪", title: "Historical Replay", question: "How would I have done in 2008 / COVID / dot-com?" },
   { id: "correlation", icon: "🔗", title: "Correlation Map", question: "Are my holdings actually diversified?" },
   { id: "monte_carlo", icon: "🎲", title: "Monte Carlo", question: "What's the range of outcomes in 6 months?" },
   { id: "factor_profile", icon: "📊", title: "Factor Profile", question: "What's driving my portfolio's returns?" },
@@ -107,9 +110,20 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
 
   const runModule = useCallback(async (moduleId: ModuleId) => {
     setActiveModule(moduleId);
-    setState("computing");
     setError(null);
     setModuleData(null);
+
+    // Phase 7.55-B1: historical_replay manages its own scenario state
+    // and fetch lifecycle inside HistoricalReplayPanel (the user picks
+    // an event from a dropdown). Skip the standard fetch + computing
+    // flow and jump straight to results — the panel renders its own
+    // loading state.
+    if (moduleId === "historical_replay") {
+      setState("results");
+      return;
+    }
+
+    setState("computing");
 
     try {
       let data: any = null;
@@ -151,7 +165,17 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
 
     // Simple keyword matching to route to modules
     const lower = q.toLowerCase();
-    if (lower.includes("stress") || lower.includes("crash") || lower.includes("drop") || lower.includes("downturn")) {
+    if (
+      lower.includes("historical") ||
+      lower.includes("replay") ||
+      lower.includes("2008") ||
+      lower.includes("covid") ||
+      lower.includes("dot-com") ||
+      lower.includes("dotcom") ||
+      lower.includes("backtest")
+    ) {
+      runModule("historical_replay");
+    } else if (lower.includes("stress") || lower.includes("crash") || lower.includes("drop") || lower.includes("downturn")) {
       runModule("stress_test");
     } else if (lower.includes("correlat") || lower.includes("diversif")) {
       runModule("correlation");
@@ -257,6 +281,9 @@ export function AnalysisWorkspace({ onOpenResearch, onAskDawo }: Props) {
 
           {!error && activeModule === "stress_test" && moduleData && (
             <StressTestResult data={moduleData} onOpenResearch={onOpenResearch} onAskDawo={onAskDawo} />
+          )}
+          {!error && activeModule === "historical_replay" && (
+            <HistoricalReplayPanel onOpenResearch={onOpenResearch} />
           )}
           {!error && activeModule === "correlation" && moduleData && (
             <CorrelationResult data={moduleData} onOpenResearch={onOpenResearch} onAskDawo={onAskDawo} />
