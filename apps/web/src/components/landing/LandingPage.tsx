@@ -396,7 +396,6 @@ export function LandingPage() {
       <footer className="landingFooter">
         <div className="landingFooterLinks">
           <a href="#sample">Sample</a>
-          <a href="/track-record">Track record</a>
           <a href="/accuracy">Accuracy</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>

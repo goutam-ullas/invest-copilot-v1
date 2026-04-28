@@ -102,14 +102,7 @@ export function FramingNote() {
           Dawo publishes <strong>scenario-anchored research</strong>, not market predictions. Targets
           and views are derived from explicit assumptions you can disagree with — surfaced alongside
           every call. Markets are noisy; the analytical view holds while specific conditions hold.
-          The decision is yours.{" "}
-          <a
-            href="/track-record"
-            onClick={(e) => e.stopPropagation()}
-            style={{ color: "var(--accent-text, #4ea1d3)", textDecoration: "none", fontWeight: 600 }}
-          >
-            See our track record →
-          </a>
+          The decision is yours.
           <span style={{ marginLeft: 6, color: "var(--muted)", fontSize: "0.7rem" }}>(click to collapse)</span>
         </span>
       ) : (
