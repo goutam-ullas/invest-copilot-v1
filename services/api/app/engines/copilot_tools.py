@@ -570,31 +570,50 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     # across (market, rates, credit). rates_bp = Δ(10y yield) in bp;
     # credit_bp = Δ(HY-IG spread) in bp. Calibrated against historical
     # episodes most representative of each scenario.
+    # Phase 7.55-D2: `usd_strength_bp` adds an FX overlay for
+    # international equity ETFs. Positive = USD rallies (typical in
+    # safe-haven scenarios), reducing USD value of foreign holdings.
     scenarios = {
         "market_crash": {
             "label": "Market crash (-30%)",
             "market_shock": -0.30,
             "crisis_beta_blend": 0.7,
-            "implied_factor_moves": {"rates_bp": -50.0, "credit_bp": 250.0},
+            "implied_factor_moves": {
+                "rates_bp": -50.0,
+                "credit_bp": 250.0,
+                "usd_strength_bp": 400.0,  # USD rallies in flight to safety
+            },
         },
         "rate_spike": {
             "label": "Rate spike (+200bp)",
             "market_shock": -0.15,
             "crisis_beta_blend": 0.3,
-            "implied_factor_moves": {"rates_bp": 200.0, "credit_bp": 50.0},
+            "implied_factor_moves": {
+                "rates_bp": 200.0,
+                "credit_bp": 50.0,
+                "usd_strength_bp": 250.0,  # rate-driven USD strength
+            },
         },
         "tech_crash": {
             "label": "Tech sector crash (-40%)",
             "market_shock": -0.20,
             "sector_multiplier": {"Technology": 2.0},
             "crisis_beta_blend": 0.4,
-            "implied_factor_moves": {"rates_bp": 0.0, "credit_bp": 75.0},
+            "implied_factor_moves": {
+                "rates_bp": 0.0,
+                "credit_bp": 75.0,
+                "usd_strength_bp": 100.0,
+            },
         },
         "recession": {
             "label": "Recession (-25%)",
             "market_shock": -0.25,
             "crisis_beta_blend": 0.5,
-            "implied_factor_moves": {"rates_bp": -100.0, "credit_bp": 200.0},
+            "implied_factor_moves": {
+                "rates_bp": -100.0,
+                "credit_bp": 200.0,
+                "usd_strength_bp": 300.0,  # safe-haven USD bid
+            },
         },
         # Phase 7.41 — research-driven scenario: apply each holding's
         # ACTUAL bear-case return from analyst_research (simulate bear-case
@@ -610,7 +629,11 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             "market_shock": -0.25,
             "research_driven": True,
             "crisis_beta_blend": 0.5,
-            "implied_factor_moves": {"rates_bp": 0.0, "credit_bp": 100.0},
+            "implied_factor_moves": {
+                "rates_bp": 0.0,
+                "credit_bp": 100.0,
+                "usd_strength_bp": 150.0,
+            },
         },
     }
 
@@ -639,6 +662,8 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     factor_moves = sc.get("implied_factor_moves") or {}
     rates_bp = float(factor_moves.get("rates_bp") or 0.0)
     credit_bp = float(factor_moves.get("credit_bp") or 0.0)
+    # Phase 7.55-D2: USD-strength move drives FX overlay for intl equity.
+    usd_strength_bp = float(factor_moves.get("usd_strength_bp") or 0.0)
 
     # Phase 7.55-B3: batch-load rates + credit betas. Falls back to all
     # zeros (legacy single-shock model) if the factor reference series
@@ -717,6 +742,20 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
         elif sym_class == "cash":
             # Cash equivalents: ~no stress impact (BIL, SHV, etc.).
             shock = 0.0
+        elif sym_class == "intl_equity":
+            # Phase 7.55-D2: international equity ETFs get an FX
+            # overlay on top of the standard equity stress. USD
+            # rallying in safe-haven scenarios reduces the USD value
+            # of foreign holdings independent of local equity moves.
+            try:
+                from ..data.asset_class import fx_shock
+                effective_beta = beta * (1.0 - crisis_beta_blend) + 1.0 * crisis_beta_blend
+                equity_part = market_shock * effective_beta * mult * amp
+                fx_part = fx_shock(sym, usd_strength_bp=usd_strength_bp)
+                shock = max(-1.0, equity_part + fx_part)
+            except Exception:
+                effective_beta = beta * (1.0 - crisis_beta_blend) + 1.0 * crisis_beta_blend
+                shock = max(-1.0, market_shock * effective_beta * mult * amp)
         else:
             # Phase 7.55-A3: equity path. In stress, betas regress
             # toward 1.0 as cross-asset correlations collapse.
@@ -744,6 +783,17 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
                 driver = "Bond ETF — duration-driven shock"
         elif sym_class == "cash":
             driver = "Cash equivalent — minimal stress impact"
+        elif sym_class == "intl_equity" and abs(usd_strength_bp) > 0.1:
+            try:
+                from ..data.asset_class import INTL_FX_BETA
+                fx_b = INTL_FX_BETA.get(str(sym or "").upper(), 0.80)
+                driver = (
+                    f"International equity, β_FX={fx_b:.2f}; "
+                    f"USD {usd_strength_bp:+.0f}bp adds "
+                    f"{-fx_b * usd_strength_bp / 100:+.1f}% FX drag"
+                )
+            except Exception:
+                driver = "International equity — FX overlay applied"
         elif research_driven and sig and sig.has_research and sig.bear_return is not None:
             if sig.bear_catalyst:
                 driver = f"Bear catalyst: {sig.bear_catalyst[:120]}"
