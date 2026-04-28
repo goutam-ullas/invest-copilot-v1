@@ -565,27 +565,36 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     # blend=0.0 keeps prior behavior; blend=1.0 forces all positions to
     # β=1.0 (full crisis collapse). Per-scenario defaults are calibrated
     # against historical drawdown profiles and can be tuned downstream.
+    # Phase 7.55-B3: each scenario carries `implied_factor_moves` so
+    # the factor attribution engine can decompose per-position loss
+    # across (market, rates, credit). rates_bp = Δ(10y yield) in bp;
+    # credit_bp = Δ(HY-IG spread) in bp. Calibrated against historical
+    # episodes most representative of each scenario.
     scenarios = {
         "market_crash": {
             "label": "Market crash (-30%)",
             "market_shock": -0.30,
             "crisis_beta_blend": 0.7,
+            "implied_factor_moves": {"rates_bp": -50.0, "credit_bp": 250.0},
         },
         "rate_spike": {
             "label": "Rate spike (+200bp)",
             "market_shock": -0.15,
             "crisis_beta_blend": 0.3,
+            "implied_factor_moves": {"rates_bp": 200.0, "credit_bp": 50.0},
         },
         "tech_crash": {
             "label": "Tech sector crash (-40%)",
             "market_shock": -0.20,
             "sector_multiplier": {"Technology": 2.0},
             "crisis_beta_blend": 0.4,
+            "implied_factor_moves": {"rates_bp": 0.0, "credit_bp": 75.0},
         },
         "recession": {
             "label": "Recession (-25%)",
             "market_shock": -0.25,
             "crisis_beta_blend": 0.5,
+            "implied_factor_moves": {"rates_bp": -100.0, "credit_bp": 200.0},
         },
         # Phase 7.41 — research-driven scenario: apply each holding's
         # ACTUAL bear-case return from analyst_research (simulate bear-case
@@ -594,12 +603,14 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
         # idiosyncratic bear cases are symbol-specific (Cybercab delay,
         # Stelara LOE, regulatory decision, etc.), not a broad market
         # move. Falls back to -25% × beta when research is missing.
-        # crisis_beta_blend applies only to the fallback path.
+        # crisis_beta_blend and implied_factor_moves apply only to the
+        # fallback path.
         "bear_case_realized": {
             "label": "Research bear-case realized",
             "market_shock": -0.25,
             "research_driven": True,
             "crisis_beta_blend": 0.5,
+            "implied_factor_moves": {"rates_bp": 0.0, "credit_bp": 100.0},
         },
     }
 
@@ -624,6 +635,26 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     # aggregation so cross-asset correlation collapse during real crises
     # is reflected. 0.0 = legacy behavior; 1.0 = all positions snap to β=1.
     crisis_beta_blend = float(sc.get("crisis_beta_blend") or 0.0)
+    # Phase 7.55-B3: implied factor moves drive rates + credit attribution.
+    factor_moves = sc.get("implied_factor_moves") or {}
+    rates_bp = float(factor_moves.get("rates_bp") or 0.0)
+    credit_bp = float(factor_moves.get("credit_bp") or 0.0)
+
+    # Phase 7.55-B3: batch-load rates + credit betas. Falls back to all
+    # zeros (legacy single-shock model) if the factor reference series
+    # (^TNX, HYG, LQD) aren't yet ingested in market_price_daily.
+    factor_betas: dict[str, dict[str, float]] = {}
+    try:
+        from .factor_attribution import compute_factor_betas_batch
+        from ..db import get_engine as _get_engine
+        with _get_engine().connect() as _fa_conn:
+            factor_betas = compute_factor_betas_batch(
+                _fa_conn,
+                [str(h.get("symbol") or "").upper() for h in holdings if h.get("symbol")],
+            )
+    except Exception as fa_err:
+        log.debug("stress_test: factor beta load failed (non-blocking): %s", fa_err)
+        factor_betas = {}
 
     # Phase 7.41 — batch-load research signals once per stress run.
     # Used for two purposes:
@@ -700,6 +731,40 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             driver = f"Moderate exposure (beta {beta:.1f}×)"
 
         weight = (value / total_value * 100) if total_value else 0
+
+        # Phase 7.55-B3: factor attribution. Skip when research-driven
+        # path is active (the bear_return is symbol-specific, not
+        # decomposable into market/rates/credit factors). Also skip
+        # when factor betas are unavailable (no signal to attribute).
+        attribution: dict[str, float] | None = None
+        sym_betas = factor_betas.get(str(h.get("symbol") or "").upper(), {})
+        rates_b = sym_betas.get("rates_beta", 0.0)
+        credit_b = sym_betas.get("credit_beta", 0.0)
+        if (
+            not research_driven
+            and (rates_b != 0.0 or credit_b != 0.0)
+        ):
+            try:
+                from .factor_attribution import attribute_position_loss
+                contrib = attribute_position_loss(
+                    market_beta=beta,
+                    rates_beta=rates_b,
+                    credit_beta=credit_b,
+                    market_shock=market_shock * mult * amp,
+                    rates_bp=rates_bp,
+                    credit_bp=credit_bp,
+                    crisis_beta_blend=crisis_beta_blend,
+                )
+                total_factor = abs(contrib["market"]) + abs(contrib["rates"]) + abs(contrib["credit"])
+                if total_factor > 0:
+                    attribution = {
+                        "market_pct": round(100 * abs(contrib["market"]) / total_factor, 1),
+                        "rates_pct": round(100 * abs(contrib["rates"]) / total_factor, 1),
+                        "credit_pct": round(100 * abs(contrib["credit"]) / total_factor, 1),
+                    }
+            except Exception:
+                attribution = None
+
         position_impacts.append({
             "symbol": h.get("symbol"),
             "current_value": value,
@@ -708,6 +773,7 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             "estimated_loss_pct": round(shock * 100, 1),
             "driver_note": driver,
             "research_amplifier": round(amp, 2) if not research_driven else None,
+            "factor_attribution": attribution,
         })
 
     position_impacts.sort(key=lambda x: x["estimated_loss"])
