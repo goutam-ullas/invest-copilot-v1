@@ -28,6 +28,13 @@ MC_T_DIST_DF = int(os.getenv("MC_T_DIST_DF", "5"))  # Student-t degrees of freed
 MC_DEFAULT_HORIZON = int(os.getenv("MC_DEFAULT_HORIZON", "126"))  # ~6 months
 MC_LOOKBACK_DAYS = int(os.getenv("MC_LOOKBACK_DAYS", "252"))
 
+# Phase 7.55-C1: GARCH(1,1) volatility clustering + Merton jump diffusion.
+# Both default OFF until validation harness (C3) confirms each improves
+# calibration vs the production Student-t baseline. Flag flip is a
+# one-line env change.
+MC_GARCH_ENABLED = os.getenv("MC_GARCH_ENABLED", "0").lower() in ("1", "true", "yes")
+MC_JUMP_ENABLED = os.getenv("MC_JUMP_ENABLED", "0").lower() in ("1", "true", "yes")
+
 # Phase 7.41 — blend historical-mean drift with scenario-weighted drift
 # from analyst_research (when available). 0.0 = pure historical (legacy
 # behavior); 1.0 = pure research; 0.7 biases toward research but lets
@@ -157,8 +164,17 @@ def run_monte_carlo(
 
         cov = _compute_covariance(aligned)
 
-        # 4. Cholesky decomposition for correlated random generation
-        chol = _cholesky(cov)
+        # 4. Cholesky decomposition for correlated random generation.
+        # Cholesky is computed on the CORRELATION matrix (not covariance)
+        # when GARCH is enabled, because per-asset volatility scaling is
+        # applied via the GARCH variance state inside the simulation
+        # loop. With GARCH off, the Cholesky-of-covariance pathway used
+        # historically is preserved.
+        if MC_GARCH_ENABLED:
+            corr = _cov_to_corr(cov)
+            chol = _cholesky(corr) or _diag_cholesky(corr)
+        else:
+            chol = _cholesky(cov)
         if chol is None:
             # Fallback: use diagonal (independent) if Cholesky fails
             log.warning("Cholesky decomposition failed, using independent returns")
@@ -166,21 +182,54 @@ def run_monte_carlo(
             for i in range(n_assets):
                 chol[i][i] = math.sqrt(cov[i][i]) if cov[i][i] > 0 else 0.01
 
+        # Phase 7.55-C1: per-asset GARCH(1,1) + Merton jump params.
+        # Fit once per asset before the sim loop. Falls back to
+        # constant-variance + no-jumps when fits don't converge.
+        garch_params: list[dict[str, Any]] = []
+        if MC_GARCH_ENABLED or MC_JUMP_ENABLED:
+            try:
+                from .garch import fit_garch_jump_params
+                for ret_series in aligned:
+                    garch_params.append(fit_garch_jump_params(ret_series))
+            except Exception as g_err:
+                log.warning("garch fit failed (falling back to student-t): %s", g_err)
+                garch_params = []
+
         # 5. Run simulations
         random.seed(42)  # reproducible
         all_final_values = []
         all_max_drawdowns = []
         percentile_paths: list[list[float]] = []  # store a few sample paths
 
+        # When GARCH is on, the Cholesky above is over the CORRELATION
+        # matrix and we need per-asset starting variance to seed each
+        # path's volatility recursion.
+        garch_active = MC_GARCH_ENABLED and len(garch_params) == n_assets
+        jump_active = MC_JUMP_ENABLED and len(garch_params) == n_assets
+        starting_sigma2 = (
+            [
+                garch_params[i].get("omega", 0.0001) /
+                max(1e-10, 1.0 - garch_params[i].get("alpha", 0.0)
+                    - garch_params[i].get("beta", 0.0))
+                for i in range(n_assets)
+            ]
+            if garch_active else
+            [cov[i][i] if cov[i][i] > 0 else 1e-6 for i in range(n_assets)]
+        )
+
         for sim in range(num_simulations):
             portfolio_values = [total_value]
             peak = total_value
             max_dd = 0.0
 
+            # Per-asset state for this path.
+            sigma2_state = list(starting_sigma2)
+            last_returns = [0.0] * n_assets
+
             for day in range(horizon_days):
-                # Generate correlated random returns using Student-t (fat tails)
-                # t-distribution with 5 df captures the excess kurtosis (~3-5) seen in equity returns
-                # chi2 variate for scaling: if X ~ N(0,1) and V ~ chi2(df), then X/sqrt(V/df) ~ t(df)
+                # Phase 7.55-C1: Student-t shocks always; GARCH scales
+                # them per-asset by σ_t when enabled, otherwise σ is
+                # implicit in the Cholesky-of-covariance.
                 chi2_sample = sum(random.gauss(0, 1) ** 2 for _ in range(MC_T_DIST_DF))
                 t_scale = (chi2_sample / MC_T_DIST_DF) ** 0.5 if chi2_sample > 0 else 1.0
                 z = [random.gauss(0, 1) / t_scale for _ in range(n_assets)]
@@ -192,8 +241,28 @@ def run_monte_carlo(
                 # Daily portfolio return
                 daily_return = 0.0
                 for i in range(n_assets):
-                    asset_return = means[i] + correlated[i]
+                    if garch_active:
+                        sigma_t = math.sqrt(max(sigma2_state[i], 1e-12))
+                        innovation = sigma_t * correlated[i]
+                    else:
+                        innovation = correlated[i]
+                    asset_return = means[i] + innovation
+                    if jump_active:
+                        gp = garch_params[i]
+                        if random.random() < gp.get("lambda_per_day", 0.0):
+                            asset_return += random.gauss(
+                                gp.get("jump_mean", 0.0),
+                                gp.get("jump_std", 0.0),
+                            )
                     daily_return += valid_weights[i] * asset_return
+                    if garch_active:
+                        # Update GARCH state for next step.
+                        sigma2_state[i] = (
+                            garch_params[i]["omega"]
+                            + garch_params[i]["alpha"] * (asset_return - means[i]) ** 2
+                            + garch_params[i]["beta"] * sigma2_state[i]
+                        )
+                        last_returns[i] = asset_return
 
                 new_value = portfolio_values[-1] * (1 + daily_return)
                 portfolio_values.append(new_value)
@@ -226,6 +295,14 @@ def run_monte_carlo(
         returns = [(v / total_value - 1) for v in all_final_values]
         prob_loss = sum(1 for r in returns if r < 0) / num_simulations
 
+        # Phase 7.55-C1: surface which sampler was actually used so the
+        # frontend can render a small methodology badge.
+        methodology_models: list[str] = ["student_t"]
+        if garch_active:
+            methodology_models.append("garch11")
+        if jump_active:
+            methodology_models.append("merton_jump")
+
         return {
             "ok": True,
             "type": "monte_carlo",
@@ -233,6 +310,7 @@ def run_monte_carlo(
             "simulations": num_simulations,
             "current_value": round(total_value, 2),
             "symbols_simulated": len(valid_symbols),
+            "models": methodology_models,
             "total_holdings": len(symbols),
             # Value distribution
             "median_value": round(all_final_values[p50_idx], 2),
@@ -337,3 +415,27 @@ def _cholesky(matrix: list[list[float]]) -> list[list[float]] | None:
         return L
     except (ValueError, ZeroDivisionError):
         return None
+
+
+def _cov_to_corr(cov: list[list[float]]) -> list[list[float]]:
+    """Convert a covariance matrix to a correlation matrix. Used by the
+    GARCH path so per-asset variance scaling can be applied separately
+    inside the simulation loop."""
+    n = len(cov)
+    sigmas = [math.sqrt(cov[i][i]) if cov[i][i] > 0 else 0.0 for i in range(n)]
+    corr = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(n):
+            denom = sigmas[i] * sigmas[j]
+            corr[i][j] = (cov[i][j] / denom) if denom > 0 else (1.0 if i == j else 0.0)
+        corr[i][i] = 1.0
+    return corr
+
+
+def _diag_cholesky(matrix: list[list[float]]) -> list[list[float]]:
+    """Identity-style fallback when Cholesky fails on a correlation matrix."""
+    n = len(matrix)
+    L = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        L[i][i] = 1.0
+    return L
