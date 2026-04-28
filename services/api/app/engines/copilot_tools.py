@@ -925,14 +925,29 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
 
 _register(
     name="stress_test",
-    description="Stress test portfolio against historical or research-driven scenarios. Use scenario='all' to run ALL 5 at once. Individual scenarios: market_crash, rate_spike, tech_crash, recession, bear_case_realized (applies each holding's research bear-case return directly — useful when user asks 'what if the bear cases come true'). All beta-driven scenarios are amplified by research risk signals (HIGH-severity caveats + low conviction). Use when user asks 'what if market drops', 'stress test', 'worst case scenario', or 'bear case plays out'.",
+    description=(
+        "Stress test portfolio against scenarios. Use scenario='all' to run ALL 5 at once "
+        "and present the worst-case across them. Individual scenarios: market_crash, "
+        "rate_spike, tech_crash, recession, bear_case_realized (applies each holding's "
+        "research bear-case return directly). The engine knows about asset classes — "
+        "Treasury bonds use duration math (not equity beta), HY corp bonds get rates + "
+        "credit-spread shocks, international equity ETFs get an FX overlay, cash "
+        "equivalents stay flat. Per-position factor attribution (market / rates / credit) "
+        "is included in the response so you can explain WHAT'S DRIVING the loss, not "
+        "just that there is one. "
+        "Use when user asks 'what if market drops', 'stress test', 'worst case', "
+        "'bear case', 'is my portfolio risky', 'how much could I lose if rates jump', "
+        "or 'what about a recession'. "
+        "DEFAULT to scenario='all' for general 'is my portfolio risky' questions; pick a "
+        "specific scenario only when the user names one explicitly."
+    ),
     parameters={
         "type": "object",
         "properties": {
             "scenario": {
                 "type": "string",
                 "enum": ["all", "market_crash", "rate_spike", "tech_crash", "recession", "bear_case_realized"],
-                "description": "Scenario type. Use 'all' to run all 5 scenarios.",
+                "description": "Scenario type. Use 'all' for broad risk overview; specific name for targeted scenarios.",
             },
         },
         "required": [],
@@ -1605,12 +1620,41 @@ def _monte_carlo_simulation(params: dict, user_id: str | None = None) -> dict:
 
 _register(
     name="monte_carlo_simulation",
-    description="Run Monte Carlo portfolio simulation — generate 1000 correlated random paths to show the probability distribution of portfolio outcomes over 6 months. Shows median, 5th/95th percentile values, probability of loss, and max drawdown distribution. Use when user asks 'simulate', 'monte carlo', 'probability', 'what are the odds', 'range of outcomes', 'confidence interval', or 'how much could I lose'.",
+    description=(
+        "Run a Monte Carlo portfolio simulation — generate correlated random paths "
+        "to show the probability distribution of outcomes. Returns median, "
+        "5th/95th percentile values, probability of loss, max drawdown distribution, "
+        "and the methodology models used (GARCH, Merton jumps, etc.). "
+        "Use when user asks 'simulate', 'monte carlo', 'probability', 'odds of loss', "
+        "'range of outcomes', 'tail risk', 'drawdown risk', 'confidence interval', "
+        "or 'how much could I lose'. "
+        "ALWAYS pass `horizon_days` to match the user's time horizon: 252 for '1 year', "
+        "504 for '2 years', 1260 for '5 years'. Default 126 (~6 months). "
+        "When the user asks a strategic question like 'should I add bonds?' or 'what if "
+        "I shifted to defense?', ALSO run a second invocation with "
+        "`overlay = {swap_pct: 0.30, target_symbol: 'AGG'}` and present the BEFORE / "
+        "AFTER comparison so the user sees the quantitative trade-off."
+    ),
     parameters={
         "type": "object",
         "properties": {
-            "horizon_days": {"type": "integer", "description": "Simulation horizon in trading days (default 126 = ~6 months)"},
+            "horizon_days": {
+                "type": "integer",
+                "description": "Trading days. 21≈1mo, 63≈3mo, 126≈6mo, 252≈1y, 504≈2y, 1260≈5y. Default 126.",
+            },
             "num_simulations": {"type": "integer", "description": "Number of simulation paths (default 1000)"},
+            "overlay": {
+                "type": "object",
+                "description": (
+                    "Optional counterfactual rebalance. swap_pct=0.30, target_symbol='AGG' "
+                    "means scale every existing position to 70% and add 30% AGG. "
+                    "Common targets: AGG / SHY / TLT (bonds), VXUS (intl equity), GLD (gold), BIL (cash)."
+                ),
+                "properties": {
+                    "swap_pct": {"type": "number", "description": "Fraction in [0, 1] to swap (e.g. 0.3 = 30%)."},
+                    "target_symbol": {"type": "string", "description": "Symbol to allocate the freed weight to."},
+                },
+            },
         },
         "required": [],
     },
@@ -1928,18 +1972,26 @@ def _historical_scenario_replay(params: dict, user_id: str | None = None) -> dic
     """Replay a historical crisis period using actual market returns.
 
     Phase 7.55-A1: thin wrapper around the historical_replay engine.
-    Daily NAV curve, max-drawdown analytics, and SPY-fallback flagging
-    are all computed in the engine; this stays a tool-shim.
+    Phase 7.55-E4: passes through optional `overlay` for counterfactual
+    rebalancing — agent can request a "what if I had bonds during 2008"
+    side-by-side without two separate tool calls.
     """
     from .historical_replay import replay_scenario
     from ..db import get_engine
 
     uid = user_id or "default"
     scenario = params.get("scenario", "2020_covid")
+    overlay_in = params.get("overlay")
+    overlay = None
+    if isinstance(overlay_in, dict) and overlay_in.get("target_symbol"):
+        overlay = {
+            "swap_pct": float(overlay_in.get("swap_pct") or 0),
+            "target_symbol": str(overlay_in["target_symbol"]).upper().strip(),
+        }
 
     eng = get_engine()
     with eng.connect() as conn:
-        return replay_scenario(conn, uid, scenario)
+        return replay_scenario(conn, uid, scenario, overlay=overlay)
 
 
 _register(
@@ -1954,7 +2006,11 @@ _register(
         "max drawdown, and time-to-recover for the user's current "
         "portfolio. Use when user asks 'what would have happened in X', "
         "'how would I have done in X', 'replay X', or 'backtest my "
-        "portfolio through X'."
+        "portfolio through X'. "
+        "When the user asks a strategic counterfactual ('would bonds have helped?', "
+        "'what if I had less tech in 2008?'), ALSO run a second invocation with "
+        "`overlay = {swap_pct: 0.30, target_symbol: 'AGG'}` and present the "
+        "BEFORE / AFTER side-by-side."
     ),
     parameters={
         "type": "object",
@@ -1977,6 +2033,19 @@ _register(
                     "2024_yen_carry",
                 ],
                 "description": "Which historical crisis to replay",
+            },
+            "overlay": {
+                "type": "object",
+                "description": (
+                    "Optional counterfactual rebalance. swap_pct=0.30, target_symbol='AGG' "
+                    "scales every existing position to 70% and adds 30% AGG, then replays "
+                    "the rebalanced portfolio. Common targets: AGG / TLT / SHY (bonds), "
+                    "VXUS (intl equity), GLD (gold), BIL (cash)."
+                ),
+                "properties": {
+                    "swap_pct": {"type": "number", "description": "Fraction in [0, 1] to swap (0.3 = 30%)."},
+                    "target_symbol": {"type": "string", "description": "Symbol to allocate the freed weight to."},
+                },
             },
         },
         "required": ["scenario"],
