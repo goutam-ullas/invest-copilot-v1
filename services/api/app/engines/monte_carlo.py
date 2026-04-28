@@ -34,6 +34,10 @@ MC_LOOKBACK_DAYS = int(os.getenv("MC_LOOKBACK_DAYS", "252"))
 # one-line env change.
 MC_GARCH_ENABLED = os.getenv("MC_GARCH_ENABLED", "0").lower() in ("1", "true", "yes")
 MC_JUMP_ENABLED = os.getenv("MC_JUMP_ENABLED", "0").lower() in ("1", "true", "yes")
+# Phase 7.55-C2: t-copula joint sampling. Captures cross-asset tail
+# dependence (ρ → 1 in crashes) that Cholesky+Student-t alone misses.
+MC_TCOPULA_ENABLED = os.getenv("MC_TCOPULA_ENABLED", "0").lower() in ("1", "true", "yes")
+MC_TCOPULA_DF = int(os.getenv("MC_TCOPULA_DF", "5"))
 
 # Phase 7.41 — blend historical-mean drift with scenario-weighted drift
 # from analyst_research (when available). 0.0 = pure historical (legacy
@@ -227,16 +231,21 @@ def run_monte_carlo(
             last_returns = [0.0] * n_assets
 
             for day in range(horizon_days):
-                # Phase 7.55-C1: Student-t shocks always; GARCH scales
-                # them per-asset by σ_t when enabled, otherwise σ is
-                # implicit in the Cholesky-of-covariance.
-                chi2_sample = sum(random.gauss(0, 1) ** 2 for _ in range(MC_T_DIST_DF))
-                t_scale = (chi2_sample / MC_T_DIST_DF) ** 0.5 if chi2_sample > 0 else 1.0
-                z = [random.gauss(0, 1) / t_scale for _ in range(n_assets)]
-                correlated = [0.0] * n_assets
-                for i in range(n_assets):
-                    for j in range(i + 1):
-                        correlated[i] += chol[i][j] * z[j]
+                # Phase 7.55-C1+C2: shock generation tier hierarchy.
+                # 1) MC_TCOPULA_ENABLED: t-copula joint draw with
+                #    standard-normal marginals (preserves tail dependence)
+                # 2) Otherwise: scaled Student-t (legacy fat-tail path)
+                # GARCH scales per-asset by σ_t in the inner loop below.
+                if MC_TCOPULA_ENABLED:
+                    correlated = _tcopula_shock(chol, MC_TCOPULA_DF)
+                else:
+                    chi2_sample = sum(random.gauss(0, 1) ** 2 for _ in range(MC_T_DIST_DF))
+                    t_scale = (chi2_sample / MC_T_DIST_DF) ** 0.5 if chi2_sample > 0 else 1.0
+                    z = [random.gauss(0, 1) / t_scale for _ in range(n_assets)]
+                    correlated = [0.0] * n_assets
+                    for i in range(n_assets):
+                        for j in range(i + 1):
+                            correlated[i] += chol[i][j] * z[j]
 
                 # Daily portfolio return
                 daily_return = 0.0
@@ -297,7 +306,11 @@ def run_monte_carlo(
 
         # Phase 7.55-C1: surface which sampler was actually used so the
         # frontend can render a small methodology badge.
-        methodology_models: list[str] = ["student_t"]
+        methodology_models: list[str] = []
+        if MC_TCOPULA_ENABLED:
+            methodology_models.append("t_copula")
+        else:
+            methodology_models.append("student_t")
         if garch_active:
             methodology_models.append("garch11")
         if jump_active:
@@ -439,3 +452,22 @@ def _diag_cholesky(matrix: list[list[float]]) -> list[list[float]]:
     for i in range(n):
         L[i][i] = 1.0
     return L
+
+
+def _tcopula_shock(chol: list[list[float]], df: int) -> list[float]:
+    """Wrapper around the t-copula sampler so the simulation hot loop
+    stays compact. Falls back to a Cholesky-of-correlation Gaussian if
+    the copula module isn't importable for any reason."""
+    try:
+        from .copula import tcopula_sample
+        return tcopula_sample(chol, df)
+    except Exception:
+        n = len(chol)
+        z = [random.gauss(0, 1) for _ in range(n)]
+        out = [0.0] * n
+        for i in range(n):
+            s = 0.0
+            for j in range(i + 1):
+                s += chol[i][j] * z[j]
+            out[i] = s
+        return out
