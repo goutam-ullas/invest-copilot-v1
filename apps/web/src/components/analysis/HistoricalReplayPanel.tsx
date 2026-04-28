@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { portfolioHistoricalReplay, portfolioHistoricalReplayScenarios } from "@/lib/client";
 import { HistoricalReplayResult } from "./HistoricalReplayResult";
+import { RebalanceOverlayControls } from "./RebalanceOverlayControls";
 
 type Scenario = {
   id: string;
@@ -181,55 +182,17 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
         )}
       </div>
 
-      {/* Counterfactual rebalance overlay (Phase B2) */}
-      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 14, fontSize: "0.85rem" }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: "var(--muted)" }}>
-          <input
-            type="checkbox"
-            checked={overlayEnabled}
-            onChange={(e) => setOverlayEnabled(e.target.checked)}
-          />
-          Test rebalance:
-        </label>
-        <input
-          type="number"
-          min={1}
-          max={99}
-          value={overlayPct}
-          disabled={!overlayEnabled}
-          onChange={(e) => setOverlayPct(Math.max(1, Math.min(99, Number(e.target.value) || 0)))}
-          style={{
-            width: 60,
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.1)",
-            color: overlayEnabled ? "var(--text)" : "var(--muted)",
-            borderRadius: 6,
-            padding: "4px 8px",
-            fontSize: "0.85rem",
-          }}
-        />
-        <span style={{ color: "var(--muted)" }}>% to</span>
-        <select
-          value={overlaySymbol}
-          disabled={!overlayEnabled}
-          onChange={(e) => setOverlaySymbol(e.target.value)}
-          style={{
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.1)",
-            color: overlayEnabled ? "var(--text)" : "var(--muted)",
-            borderRadius: 6,
-            padding: "4px 8px",
-            fontSize: "0.85rem",
-          }}
-        >
-          <option value="AGG">AGG (Bonds)</option>
-          <option value="SHY">SHY (Short Treasury)</option>
-          <option value="VXUS">VXUS (Intl Equity)</option>
-          <option value="GLD">GLD (Gold)</option>
-          <option value="TLT">TLT (Long Treasury)</option>
-          <option value="BIL">BIL (Cash)</option>
-        </select>
-      </div>
+      {/* Counterfactual rebalance overlay (Phase B2 / extracted in E4) */}
+      <RebalanceOverlayControls
+        enabled={overlayEnabled}
+        pct={overlayPct}
+        symbol={overlaySymbol}
+        onChange={({ enabled, pct, symbol }) => {
+          setOverlayEnabled(enabled);
+          setOverlayPct(pct);
+          setOverlaySymbol(symbol);
+        }}
+      />
 
       {loading && (
         <div style={{ padding: "32px 0", textAlign: "center", color: "var(--muted)", fontSize: "0.9rem" }}>

@@ -2317,6 +2317,8 @@ async def get_portfolio_monte_carlo(
     simulations: int = 1000,
     region: str = "us",
     drift_mode: str = "blended",
+    swap_pct: float | None = None,
+    target_symbol: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Run Monte Carlo simulation on the user's portfolio.
@@ -2325,15 +2327,24 @@ async def get_portfolio_monte_carlo(
     - "blended"    — research-weighted drift (production default,
                      70/30 research/historical via MC_RESEARCH_WEIGHT)
     - "historical" — pure historical mean drift (use_research=False)
+
+    Phase 7.55-E4: when both `swap_pct` (0..1) AND `target_symbol` are
+    supplied, applies a counterfactual rebalance — each existing
+    position is scaled to (1 - swap_pct), the freed weight goes to
+    `target_symbol`. Same shape as the historical-replay overlay.
     """
     try:
         from ..engines.monte_carlo import run_monte_carlo
         use_research = drift_mode != "historical"
+        overlay = None
+        if swap_pct is not None and target_symbol:
+            overlay = {"swap_pct": float(swap_pct), "target_symbol": target_symbol}
         result = run_monte_carlo(
             user_id=user_id,
             horizon_days=horizon_days,
             num_simulations=min(simulations, 5000),
             use_research=use_research,
+            overlay=overlay,
         )
         return result
     except Exception as e:

@@ -2215,10 +2215,12 @@ export async function portfolioMonteCarlo(
   horizonDays = 126,
   simulations?: number,
   driftMode?: "blended" | "historical",
+  overlay?: { swap_pct: number; target_symbol: string },
 ) {
   const sims = simulations ? `&simulations=${simulations}` : "";
   const drift = driftMode ? `&drift_mode=${driftMode}` : "";
-  return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}${sims}${drift}`, undefined, { directBackend: true, timeoutMs: 60_000 });
+  const ov = overlay ? `&swap_pct=${overlay.swap_pct}&target_symbol=${overlay.target_symbol}` : "";
+  return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}${sims}${drift}${ov}`, undefined, { directBackend: true, timeoutMs: 60_000 });
 }
 
 // Phase 7.55-E2: unified risk overview (orchestrates stress + MC + replay).

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { portfolioMonteCarlo } from "@/lib/client";
 import { MonteCarloResult } from "./MonteCarloResult";
+import { RebalanceOverlayControls, REBALANCE_OVERLAY_DEFAULTS } from "./RebalanceOverlayControls";
 
 type DriftMode = "blended" | "historical";
 
@@ -27,6 +28,7 @@ export function MonteCarloPanel({ onAskDawo }: Props) {
   const [horizonDays, setHorizonDays] = useState(126);
   const [simulations, setSimulations] = useState(1000);
   const [driftMode, setDriftMode] = useState<DriftMode>("blended");
+  const [overlay, setOverlay] = useState(REBALANCE_OVERLAY_DEFAULTS);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +38,10 @@ export function MonteCarloPanel({ onAskDawo }: Props) {
     setLoading(true);
     setError(null);
 
-    portfolioMonteCarlo("us", horizonDays, simulations, driftMode)
+    const overlayPayload = overlay.enabled && overlay.symbol && overlay.pct > 0
+      ? { swap_pct: overlay.pct / 100, target_symbol: overlay.symbol.toUpperCase() }
+      : undefined;
+    portfolioMonteCarlo("us", horizonDays, simulations, driftMode, overlayPayload)
       .then((res: any) => {
         if (cancelled) return;
         if (!res?.ok && res?.error) {
@@ -53,7 +58,7 @@ export function MonteCarloPanel({ onAskDawo }: Props) {
       });
 
     return () => { cancelled = true; };
-  }, [horizonDays, simulations, driftMode]);
+  }, [horizonDays, simulations, driftMode, overlay.enabled, overlay.pct, overlay.symbol]);
 
   return (
     <div className="analysisResultPanel">
@@ -140,6 +145,13 @@ export function MonteCarloPanel({ onAskDawo }: Props) {
           </button>
         </div>
       </div>
+
+      <RebalanceOverlayControls
+        enabled={overlay.enabled}
+        pct={overlay.pct}
+        symbol={overlay.symbol}
+        onChange={setOverlay}
+      />
 
       {loading && (
         <div style={{ padding: "32px 0", textAlign: "center", color: "var(--muted)", fontSize: "0.9rem" }}>
