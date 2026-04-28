@@ -2210,9 +2210,15 @@ export async function portfolioStressTestAll(region = "us") {
   return fetchJson<any>(`/portfolio/stress-test/all?region=${region}`, undefined, { directBackend: true, timeoutMs: 90_000 });
 }
 
-export async function portfolioMonteCarlo(region = "us", horizonDays = 126, simulations?: number) {
+export async function portfolioMonteCarlo(
+  region = "us",
+  horizonDays = 126,
+  simulations?: number,
+  driftMode?: "blended" | "historical",
+) {
   const sims = simulations ? `&simulations=${simulations}` : "";
-  return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}${sims}`, undefined, { directBackend: true, timeoutMs: 60_000 });
+  const drift = driftMode ? `&drift_mode=${driftMode}` : "";
+  return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}${sims}${drift}`, undefined, { directBackend: true, timeoutMs: 60_000 });
 }
 
 // Phase 7.55-B1: self-serve historical replay.

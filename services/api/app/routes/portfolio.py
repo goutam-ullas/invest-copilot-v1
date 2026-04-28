@@ -2316,16 +2316,24 @@ async def get_portfolio_monte_carlo(
     horizon_days: int = 126,
     simulations: int = 1000,
     region: str = "us",
+    drift_mode: str = "blended",
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Run Monte Carlo simulation on the user's portfolio."""
+    """Run Monte Carlo simulation on the user's portfolio.
+
+    Phase 7.55 self-serve: `drift_mode` accepts:
+    - "blended"    — research-weighted drift (production default,
+                     70/30 research/historical via MC_RESEARCH_WEIGHT)
+    - "historical" — pure historical mean drift (use_research=False)
+    """
     try:
         from ..engines.monte_carlo import run_monte_carlo
+        use_research = drift_mode != "historical"
         result = run_monte_carlo(
             user_id=user_id,
-            region=region,
             horizon_days=horizon_days,
             num_simulations=min(simulations, 5000),
+            use_research=use_research,
         )
         return result
     except Exception as e:
