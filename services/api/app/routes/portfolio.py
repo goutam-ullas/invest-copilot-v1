@@ -2404,6 +2404,166 @@ async def get_portfolio_historical_replay(
         return {"ok": False, "error": "Internal error. Please try again."}
 
 
+@router.get("/risk-overview")
+async def get_portfolio_risk_overview(
+    horizon_days: int = 126,
+    historical_scenario: str = "2020_covid",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Phase 7.55-E2: orchestrated risk overview combining stress test +
+    Monte Carlo + historical replay into a single synthesized payload.
+
+    Each lens runs in parallel (best-effort — partial results returned
+    if any single engine fails). Output:
+        {
+          "ok": true,
+          "stress":   { worst_scenario_label, worst_loss_pct, ... },
+          "mc":       { prob_loss, p5_return_pct, max_drawdown_p5, ... },
+          "replay":   { scenario, period, portfolio_return_pct, max_drawdown_pct, time_to_recover_days },
+          "summary":  { headline, narrative_three_lines },
+        }
+    """
+    import asyncio
+
+    async def _run_stress() -> dict | None:
+        try:
+            from ..engines.copilot_tools import run_tool
+            return run_tool("stress_test", {"scenario": "all"}, user_id=user_id)
+        except Exception as e:
+            log.debug("risk-overview: stress lens failed: %s", e)
+            return None
+
+    async def _run_mc() -> dict | None:
+        try:
+            from ..engines.monte_carlo import run_monte_carlo
+            return run_monte_carlo(
+                user_id=user_id,
+                horizon_days=horizon_days,
+                num_simulations=1000,
+            )
+        except Exception as e:
+            log.debug("risk-overview: mc lens failed: %s", e)
+            return None
+
+    async def _run_replay() -> dict | None:
+        try:
+            from ..engines.historical_replay import replay_scenario
+            from ..db import get_engine
+            with get_engine().connect() as conn:
+                return replay_scenario(conn, user_id, historical_scenario)
+        except Exception as e:
+            log.debug("risk-overview: replay lens failed: %s", e)
+            return None
+
+    try:
+        stress, mc, replay = await asyncio.gather(
+            _run_stress(), _run_mc(), _run_replay(), return_exceptions=False,
+        )
+    except Exception as e:
+        log.exception("risk-overview gather failed: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}
+
+    # Synthesize the three lenses into a single overview payload.
+    out: dict = {"ok": True}
+
+    # Stress lens — worst single scenario across the "all" run.
+    stress_lens: dict = {}
+    if isinstance(stress, dict) and stress.get("scenarios"):
+        worst_pct = 0.0
+        worst_key = None
+        worst_label = None
+        for k, sc in stress["scenarios"].items():
+            if not isinstance(sc, dict):
+                continue
+            pct = sc.get("estimated_total_loss_pct") or 0.0
+            if pct < worst_pct:
+                worst_pct = pct
+                worst_key = k
+                worst_label = sc.get("scenario") or k
+        stress_lens = {
+            "worst_scenario_id": worst_key,
+            "worst_scenario_label": worst_label,
+            "worst_loss_pct": round(worst_pct, 1),
+            "all_scenarios": stress.get("scenarios"),
+        }
+    out["stress"] = stress_lens or None
+
+    # Monte Carlo lens — headline tail-risk numbers.
+    mc_lens: dict = {}
+    if isinstance(mc, dict) and mc.get("ok"):
+        mc_lens = {
+            "horizon_days": mc.get("horizon_days"),
+            "prob_loss": mc.get("prob_loss"),
+            "p5_return_pct": mc.get("p5_return_pct"),
+            "p95_return_pct": mc.get("p95_return_pct"),
+            "median_return_pct": mc.get("median_return_pct"),
+            "max_drawdown_p5": mc.get("max_drawdown_p5"),
+            "models": mc.get("models"),
+        }
+    out["mc"] = mc_lens or None
+
+    # Replay lens — what your CURRENT portfolio would have done in the
+    # picked historical scenario.
+    replay_lens: dict = {}
+    if isinstance(replay, dict) and not replay.get("error"):
+        replay_lens = {
+            "scenario": replay.get("scenario"),
+            "scenario_id": replay.get("scenario_id"),
+            "period": replay.get("period"),
+            "portfolio_return_pct": replay.get("portfolio_return_pct"),
+            "benchmark_return_pct": replay.get("benchmark_return_pct"),
+            "max_drawdown_pct": replay.get("max_drawdown_pct"),
+            "time_to_recover_days": replay.get("time_to_recover_days"),
+            "recovery_status": replay.get("recovery_status"),
+            "coverage": replay.get("coverage"),
+        }
+    out["replay"] = replay_lens or None
+
+    # Summary narrative — three plain-English sentences keyed off the
+    # three lenses. Hardcoded synthesis is intentional: deterministic,
+    # cheap, doesn't add an LLM call to the hot path.
+    parts: list[str] = []
+    if stress_lens.get("worst_loss_pct") is not None:
+        parts.append(
+            f"Worst stress scenario ({stress_lens.get('worst_scenario_label', 'market_crash')}) "
+            f"would cost ~{abs(stress_lens['worst_loss_pct']):.0f}% of portfolio value."
+        )
+    if mc_lens.get("prob_loss") is not None:
+        months = max(1, round((mc_lens.get("horizon_days") or 126) / 21))
+        parts.append(
+            f"Over {months} months, ~{int(round((mc_lens['prob_loss'] or 0) * 100))} of 100 simulated "
+            f"paths end with a loss; the worst 5% drop ~{abs(mc_lens.get('p5_return_pct') or 0):.0f}%."
+        )
+    if replay_lens.get("portfolio_return_pct") is not None:
+        ttr = replay_lens.get("time_to_recover_days")
+        ttr_str = (
+            f", recovered in ~{round(ttr / 21)} months"
+            if ttr else (", did not recover within window" if replay_lens.get("recovery_status") == "still_underwater" else "")
+        )
+        parts.append(
+            f"In {replay_lens.get('scenario', 'COVID')}, your current holdings would have "
+            f"{'gained' if (replay_lens['portfolio_return_pct'] or 0) > 0 else 'lost'} "
+            f"~{abs(replay_lens['portfolio_return_pct'] or 0):.0f}%"
+            f"{ttr_str}."
+        )
+
+    headline = "Risk overview"
+    if stress_lens.get("worst_loss_pct") and abs(stress_lens["worst_loss_pct"]) >= 30:
+        headline = "Material downside risk in stress scenarios"
+    elif mc_lens.get("prob_loss") and (mc_lens["prob_loss"] or 0) > 0.4:
+        headline = "Elevated probability of near-term losses"
+    elif stress_lens.get("worst_loss_pct") and abs(stress_lens["worst_loss_pct"]) < 15:
+        headline = "Resilient across mainstream stress scenarios"
+
+    out["summary"] = {
+        "headline": headline,
+        "narrative": " ".join(parts) if parts else "Risk overview unavailable.",
+        "narrative_lines": parts,
+    }
+
+    return out
+
+
 @router.get("/earnings-outlook")
 async def get_portfolio_earnings_outlook(
     region: str = "us",
