@@ -7,6 +7,7 @@ import { trackEvent } from "@/providers/PostHogProvider";
 import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
 import { ScreenerResultsTable } from "./ScreenerResultsTable";
+import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 
 const CSV_TEMPLATE = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\n";
 
@@ -499,12 +500,14 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           }
           if (m.type === "tool_complete") {
             const toolId = (m as any).toolId || m.id;
-            const isScreener = (m as any).tool === "natural_language_screen";
-            // Auto-expand screener results (table is the main value)
-            if (isScreener && !expandedTools.has(toolId)) {
+            const toolName = (m as any).tool;
+            const isScreener = toolName === "natural_language_screen";
+            const isRiskTool = hasRichRenderer(toolName);
+            // Auto-expand screener and risk-tool results (rich UI is the main value).
+            if ((isScreener || isRiskTool) && !expandedTools.has(toolId)) {
               setExpandedTools(prev => new Set(prev).add(toolId));
             }
-            const isExpanded = expandedTools.has(toolId) || isScreener;
+            const isExpanded = expandedTools.has(toolId) || isScreener || isRiskTool;
             const toolResult = (m as any).result;
             const startTs = toolTimesRef.current.get(toolId);
             const elapsed = startTs ? ((m.ts - startTs) / 1000).toFixed(1) : null;
@@ -521,11 +524,23 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                   })}>{isExpanded ? "Hide ▾" : "View ▸"}</button>
                 </div>
                 {isExpanded && toolResult && (
-                  (m as any).tool === "natural_language_screen" && Array.isArray(toolResult?.results) ? (
+                  toolName === "natural_language_screen" && Array.isArray(toolResult?.results) ? (
                     <ScreenerResultsTable
                       results={toolResult.results}
                       totalMatches={toolResult.total_matches}
                       onOpenResearch={onOpenResearch}
+                    />
+                  ) : isRiskTool ? (
+                    // Phase 7.55-E3: rich rendering for stress_test /
+                    // monte_carlo_simulation / historical_scenario_replay.
+                    // Same components used in the AnalysisWorkspace panels;
+                    // users see charts + plain-English explainers inline
+                    // instead of a JSON dump.
+                    <RiskToolResultCard
+                      tool={toolName}
+                      result={toolResult}
+                      onOpenResearch={onOpenResearch}
+                      onAskDawo={(q: string) => sendMessage(q)}
                     />
                   ) : (
                     <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
