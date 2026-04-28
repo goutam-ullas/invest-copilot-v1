@@ -142,13 +142,22 @@ def _project_window(
     num_simulations: int = 1000,
     seed: int = 42,
 ) -> dict[str, float]:
-    """Project the next `out_horizon` days from `in_sample_returns`.
+    """Project the next `out_horizon` days from `in_sample_returns` using
+    the requested sampler. Self-contained (no dep on
+    monte_carlo.run_monte_carlo) so each candidate model can be tested
+    in isolation against the production student_t baseline.
 
-    The harness keeps this self-contained (doesn't depend on
-    monte_carlo.run_monte_carlo) so it can swap samplers without
-    touching the production engine path. For the foundation commit we
-    only ship the `student_t` sampler matching production; others
-    will be added as Phase C1/C2 land.
+    Supported samplers:
+      - "student_t" / "default"  scaled Student-t with df=5 (production)
+      - "garch"                  GARCH(1,1) variance recursion +
+                                 standard-normal innovations
+      - "garch_jump"             GARCH(1,1) + Merton Poisson jumps
+      - "tcopula"                Univariate Student-t (df=5) directly.
+                                 NOTE: t-copula is fundamentally a
+                                 multivariate dependence model; this
+                                 univariate harness can't measure tail
+                                 *dependence*. Treated as a marginal
+                                 sanity check here.
     """
     import random as _random
     rng = _random.Random(seed)
@@ -158,23 +167,60 @@ def _project_window(
     mu = sum(in_sample_returns) / len(in_sample_returns)
     var = sum((r - mu) ** 2 for r in in_sample_returns) / max(1, len(in_sample_returns) - 1)
     sigma = math.sqrt(var) if var > 0 else 0.0
+    df = 5  # student-t df, matches production
+
+    # Sampler-specific pre-fit.
+    garch_params: dict[str, float] | None = None
+    jump_params: dict[str, float] | None = None
+    if sampler in ("garch", "garch_jump"):
+        try:
+            from .garch import fit_garch11
+            garch_params = fit_garch11(in_sample_returns)
+        except Exception:
+            garch_params = None
+    if sampler == "garch_jump":
+        try:
+            from .garch import fit_jump_params
+            jump_params = fit_jump_params(in_sample_returns)
+        except Exception:
+            jump_params = None
 
     finals: list[float] = []
     max_dds: list[float] = []
-    df = 5  # student-t df, matches production
     for _ in range(num_simulations):
         v = 1.0
         peak = 1.0
         max_dd = 0.0
+        # Per-path GARCH state (only used when sampler is garch/garch_jump).
+        sigma2_t = (
+            garch_params["omega"]
+            / max(1e-10, 1.0 - garch_params["alpha"] - garch_params["beta"])
+            if garch_params else max(var, 1e-12)
+        )
         for _d in range(out_horizon):
-            if sampler == "student_t" or sampler == "default":
+            if sampler in ("student_t", "default", "tcopula"):
+                # Student-t draw: chi-squared scaling of N(0,1).
                 chi2_sample = sum(rng.gauss(0, 1) ** 2 for _ in range(df))
                 scale = (chi2_sample / df) ** 0.5 if chi2_sample > 0 else 1.0
                 z = rng.gauss(0, 1) / scale
                 ret = mu + sigma * z
+            elif sampler in ("garch", "garch_jump") and garch_params is not None:
+                sigma_t = math.sqrt(max(sigma2_t, 1e-12))
+                z = rng.gauss(0, 1)
+                ret = mu + sigma_t * z
+                if sampler == "garch_jump" and jump_params is not None:
+                    if rng.random() < jump_params["lambda_per_day"]:
+                        ret += rng.gauss(jump_params["jump_mean"], jump_params["jump_std"])
+                # Update GARCH variance state for next step.
+                sigma2_t = (
+                    garch_params["omega"]
+                    + garch_params["alpha"] * ((ret - mu) ** 2)
+                    + garch_params["beta"] * sigma2_t
+                )
             else:
-                # Future samplers (garch, garch_jump, tcopula) plug in here.
+                # Unknown sampler or fit failed: fall back to Gaussian.
                 ret = mu + sigma * rng.gauss(0, 1)
+
             v *= (1.0 + ret)
             if v > peak:
                 peak = v
