@@ -1,20 +1,29 @@
 "use client";
 
 /**
- * TranscriptSignalsPanel — Pro-gated. 4 confidence counters +
- * secular narrative bullets + qna concerns + analyst endorsements +
- * raised topics.
+ * TranscriptSignalsPanel — Pro-gated. Lead summary callout + confidence
+ * counters + secular narrative bullets + analyst endorsements + Q&A
+ * concerns + newly raised topics.
  *
  * Phase N2 — list rendering caps at TRUNCATE_CAP per section unless the
- * user clicks "Show all". On rich-data symbols (AAPL, MSFT post-earnings)
- * each list could surface 6-12 items, eating most of the tab. Truncation
- * keeps the panel scannable; the toggle preserves access without leaving
- * the page.
+ * user clicks "Show all".
+ *
+ * Phase U — presentation upgrades:
+ *   • Drop the outer SectionHeader (macro divider "Latest earnings call"
+ *     above already labels the section).
+ *   • Promote `summary` to a lead inset callout at the top of the panel
+ *     (it's the synthesis — should read first, not be buried at the bottom).
+ *   • Tone-code confidence counters by signal direction (high hedging =
+ *     warn, high conviction = good, etc.) so the reader can scan health
+ *     of the call without parsing raw counts.
+ *   • Differentiate Q&A concerns (warn-tone pills) from Newly raised
+ *     topics (neutral pills) — different signal categories, different
+ *     visual weight.
  */
 
 import React, { useState } from "react";
 import type { TranscriptSignals } from "@/lib/symbolTypes";
-import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
+import { EmptyState } from "../valuation/ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
 
 export type TranscriptSignalsPanelProps = {
@@ -24,15 +33,60 @@ export type TranscriptSignalsPanelProps = {
 const TRUNCATE_CAP = 4;
 const TRUNCATE_CAP_PILLS = 6;
 
+type Tone = "good" | "warn" | "bad" | "muted";
+
+const TONE_COLOR: Record<Tone, string> = {
+  good: "var(--tone-good, #4ade80)",
+  warn: "var(--tone-warn, #fbbf24)",
+  bad: "var(--tone-bad, #f87171)",
+  muted: "var(--text)",
+};
+
+// Tone classifier for management tone string. Defensive on free-text
+// values — falls back to muted when the string doesn't match a known
+// pattern.
+function toneForToneString(s: string | null | undefined): Tone {
+  const k = String(s || "").toLowerCase();
+  if (
+    k.includes("positive") ||
+    k.includes("confident") ||
+    k.includes("optimistic") ||
+    k.includes("bull")
+  )
+    return "good";
+  if (
+    k.includes("cautious") ||
+    k.includes("defensive") ||
+    k.includes("negative") ||
+    k.includes("concerned")
+  )
+    return "bad";
+  if (k.includes("mixed") || k.includes("neutral")) return "warn";
+  return "muted";
+}
+
+// Tone for a count signal. Direction parameter says whether higher
+// counts are "good" (e.g. conviction count) or "bad" (hedging count).
+function toneForCount(
+  n: number | null | undefined,
+  direction: "good_when_high" | "bad_when_high",
+): Tone {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "muted";
+  if (direction === "good_when_high") {
+    if (n >= 3) return "good";
+    if (n >= 1) return "muted";
+    return "muted";
+  }
+  // bad_when_high
+  if (n >= 3) return "bad";
+  if (n >= 1) return "warn";
+  return "good";
+}
+
 export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps) {
   const [expanded, setExpanded] = useState(false);
   if (!signals) {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <SectionHeader title="Transcript signals" hint="Latest earnings call" />
-        <EmptyState label="No recent transcript signals extracted for this symbol." />
-      </div>
-    );
+    return <EmptyState label="No recent transcript signals extracted for this symbol." />;
   }
 
   const cs = signals.confidence_signals || {};
@@ -41,34 +95,40 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
   const qna = signals.qna_concerns || [];
   const raised = signals.raised_topics || [];
 
-  // Phase 7.25/B3 — earnings-call citation row. `call_date` (exact
-  // transcript date) is already persisted by transcript_extraction.py
-  // but the UI only exposed `quarter_label`. Surface both: the
-  // quarter header for browsing + an exact-date pill the user can
-  // anchor on.
   const callDateShort =
     typeof signals.call_date === "string" ? signals.call_date.slice(0, 10) : null;
-  const hintParts: string[] = [];
-  if (signals.quarter_label) hintParts.push(`${signals.quarter_label} earnings call`);
-  else hintParts.push("Latest call");
-  if (callDateShort) hintParts.push(callDateShort);
+  const headerParts: string[] = [];
+  if (signals.quarter_label) headerParts.push(signals.quarter_label);
+  if (callDateShort) headerParts.push(callDateShort);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader title="Transcript signals" hint={hintParts.join(" · ")} />
-
-      {callDateShort && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.66rem", color: "var(--muted)" }}>
-          <span>Source:</span>
-          <CitationPill
-            label={`Earnings call · ${callDateShort}`}
-            tooltip={
-              signals.quarter_label
-                ? `${signals.quarter_label} earnings call transcript, ${callDateShort}`
-                : `Earnings call transcript, ${callDateShort}`
-            }
-            compact
-          />
+      {/* Phase U — small metadata row replaces the SectionHeader.
+          Quarter label + exact-date citation pill in one line. */}
+      {(headerParts.length > 0 || callDateShort) && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: "0.66rem",
+            color: "var(--muted)",
+          }}
+        >
+          {headerParts.length > 0 && (
+            <span style={{ fontWeight: 600 }}>{headerParts.join(" · ")}</span>
+          )}
+          {callDateShort && (
+            <CitationPill
+              label={`Earnings call · ${callDateShort}`}
+              tooltip={
+                signals.quarter_label
+                  ? `${signals.quarter_label} earnings call transcript, ${callDateShort}`
+                  : `Earnings call transcript, ${callDateShort}`
+              }
+              compact
+            />
+          )}
         </div>
       )}
 
@@ -83,19 +143,66 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
           gap: 14,
         }}
       >
-        {/* Confidence counters */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))",
-            gap: 8,
-          }}
-        >
-          <Counter label="Tone" value={cs.tone || "—"} />
-          <Counter label="Hedging" value={cs.hedging_count ?? "—"} />
-          <Counter label="Don't know" value={cs.dont_know_count ?? "—"} />
-          <Counter label="Deflection" value={cs.deflection_count ?? "—"} />
-          <Counter label="Conviction" value={cs.conviction_count ?? "—"} />
+        {/* Phase U — promote summary to the top as a lead callout.
+            Was rendered at the bottom in muted small text; it's the
+            synthesis sentence and should be the first thing read. */}
+        {signals.summary && (
+          <div
+            style={{
+              padding: "12px 14px",
+              background: "rgba(255,255,255,0.025)",
+              borderLeft: "2px solid var(--accent, #1A8FD4)",
+              borderRadius: "0 6px 6px 0",
+              fontSize: "0.84rem",
+              color: "var(--text)",
+              lineHeight: 1.55,
+              fontStyle: "italic",
+            }}
+          >
+            {signals.summary}
+          </div>
+        )}
+
+        {/* Confidence counters with tone coding */}
+        <div>
+          <Heading label="Confidence signals" />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))",
+              gap: 8,
+            }}
+          >
+            <Counter
+              label="Tone"
+              value={cs.tone || "—"}
+              tone={toneForToneString(cs.tone)}
+            />
+            <Counter
+              label="Conviction"
+              value={cs.conviction_count ?? "—"}
+              tone={toneForCount(cs.conviction_count, "good_when_high")}
+              hint="Forward-looking statements with explicit confidence ('we will', 'expect to')"
+            />
+            <Counter
+              label="Hedging"
+              value={cs.hedging_count ?? "—"}
+              tone={toneForCount(cs.hedging_count, "bad_when_high")}
+              hint="Soft language ('may', 'could', 'subject to') — higher = less commitment"
+            />
+            <Counter
+              label="Don't know"
+              value={cs.dont_know_count ?? "—"}
+              tone={toneForCount(cs.dont_know_count, "bad_when_high")}
+              hint="Explicit non-answers — higher = visibility issues"
+            />
+            <Counter
+              label="Deflection"
+              value={cs.deflection_count ?? "—"}
+              tone={toneForCount(cs.deflection_count, "bad_when_high")}
+              hint="Pivots away from analyst questions — higher = avoidance"
+            />
+          </div>
         </div>
 
         {secular.length > 0 && (
@@ -127,7 +234,7 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
             <Heading label="Q&A concerns" />
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {(expanded ? qna : qna.slice(0, TRUNCATE_CAP_PILLS)).map((q: any, i) => (
-                <Pill key={i}>
+                <Pill key={i} tone="warn">
                   {typeof q === "string" ? q : q?.topic || JSON.stringify(q).slice(0, 50)}
                 </Pill>
               ))}
@@ -193,29 +300,26 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
             Show less
           </button>
         )}
-
-        {signals.summary && (
-          <div
-            style={{
-              padding: "10px 12px",
-              background: "var(--card2, #1a1c20)",
-              borderRadius: 6,
-              fontSize: "0.78rem",
-              color: "var(--muted)",
-              lineHeight: 1.5,
-            }}
-          >
-            {signals.summary}
-          </div>
-        )}
       </div>
     </div>
   );
 }
 
-function Counter({ label, value }: { label: string; value: string | number }) {
+function Counter({
+  label,
+  value,
+  tone = "muted",
+  hint,
+}: {
+  label: string;
+  value: string | number;
+  tone?: Tone;
+  hint?: string;
+}) {
+  const valueColor = TONE_COLOR[tone];
   return (
     <div
+      title={hint}
       style={{
         padding: "8px 10px",
         background: "var(--card2, #1a1c20)",
@@ -223,6 +327,7 @@ function Counter({ label, value }: { label: string; value: string | number }) {
         display: "flex",
         flexDirection: "column",
         gap: 2,
+        borderTop: tone !== "muted" ? `2px solid ${valueColor}` : "2px solid transparent",
       }}
     >
       <div
@@ -239,7 +344,7 @@ function Counter({ label, value }: { label: string; value: string | number }) {
         style={{
           fontSize: "0.98rem",
           fontWeight: 700,
-          color: "var(--text)",
+          color: valueColor,
           fontVariantNumeric: "tabular-nums",
           textTransform: "capitalize",
         }}
@@ -310,16 +415,44 @@ function BulletList({
   );
 }
 
-function Pill({ children }: { children: React.ReactNode }) {
+function Pill({
+  children,
+  tone = "muted",
+}: {
+  children: React.ReactNode;
+  tone?: Tone;
+}) {
+  const styles =
+    tone === "warn"
+      ? {
+          color: "var(--tone-warn, #fbbf24)",
+          background: "rgba(251, 191, 36, 0.08)",
+          border: "1px solid rgba(251, 191, 36, 0.25)",
+        }
+      : tone === "bad"
+      ? {
+          color: "var(--tone-bad, #f87171)",
+          background: "rgba(248, 113, 113, 0.08)",
+          border: "1px solid rgba(248, 113, 113, 0.25)",
+        }
+      : tone === "good"
+      ? {
+          color: "var(--tone-good, #4ade80)",
+          background: "rgba(74, 222, 128, 0.08)",
+          border: "1px solid rgba(74, 222, 128, 0.25)",
+        }
+      : {
+          color: "var(--text)",
+          background: "var(--card2, #1a1c20)",
+          border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        };
   return (
     <span
       style={{
         fontSize: "0.68rem",
         padding: "2px 8px",
-        background: "var(--card2, #1a1c20)",
-        color: "var(--text)",
         borderRadius: 999,
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        ...styles,
       }}
     >
       {children}
