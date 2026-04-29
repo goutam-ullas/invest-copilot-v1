@@ -93,11 +93,16 @@ export function VariantPerceptionBanner(props: VariantPerceptionBannerProps) {
         display: "grid",
         gridTemplateColumns: "1fr auto",
         gap: 20,
-        padding: "16px 18px 16px 22px",
-        background: "var(--card2, #1a1c20)",
-        borderLeft: "3px solid var(--accent, #1A8FD4)",
+        padding: "18px 20px 18px 22px",
+        // Phase H3 — V3 import: stronger visual weight via accent-tinted
+        // gradient (was plain card2). Variant perception is the
+        // differentiation thesis; it should land harder.
+        background:
+          "linear-gradient(180deg, rgba(26,143,212,0.07) 0%, rgba(26,143,212,0.02) 100%), var(--card2, #1a1c20)",
+        borderLeft: "4px solid var(--accent, #1A8FD4)",
         borderRadius: 10,
         alignItems: "center",
+        boxShadow: "0 1px 0 rgba(26,143,212,0.06)",
       }}
     >
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>

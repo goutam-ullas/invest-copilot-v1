@@ -141,29 +141,42 @@ export function ViewConditions(props: ViewConditionsProps) {
         </span>
       </div>
 
-      {holdsWhile.length > 0 && (
-        <Section
-          label="View holds while"
-          tone="good"
-          items={holdsWhile}
-        />
-      )}
-
-      {bullPath.length > 0 && (
-        <Section
-          label="Would shift more constructive if"
-          tone="good"
-          items={bullPath}
-          subtle
-        />
-      )}
-
-      {bearPath.length > 0 && (
-        <Section
-          label="Would shift cautious if"
-          tone="red"
-          items={bearPath}
-        />
+      {/* Phase H2 — 3-column grid layout (V3 import). Three falsifier
+          paths read side-by-side on desktop ("View holds while / Bull
+          path / Bear path"); collapses to single column on narrow
+          screens via auto-fit minmax. */}
+      {(holdsWhile.length > 0 || bullPath.length > 0 || bearPath.length > 0) && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: 14,
+            alignItems: "start",
+          }}
+        >
+          {holdsWhile.length > 0 && (
+            <Section
+              label="View holds while"
+              tone="good"
+              items={holdsWhile}
+            />
+          )}
+          {bullPath.length > 0 && (
+            <Section
+              label="Would shift more constructive if"
+              tone="good"
+              items={bullPath}
+              subtle
+            />
+          )}
+          {bearPath.length > 0 && (
+            <Section
+              label="Would shift cautious if"
+              tone="red"
+              items={bearPath}
+            />
+          )}
+        </div>
       )}
 
       {caveatLines.length > 0 && (
