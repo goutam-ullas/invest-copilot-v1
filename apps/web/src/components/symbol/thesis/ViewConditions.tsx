@@ -227,7 +227,7 @@ function Section({
           listStyle: "none",
           display: "flex",
           flexDirection: "column",
-          gap: 4,
+          gap: 8,
         }}
       >
         {items.map((it, i) => (
@@ -236,23 +236,29 @@ function Section({
             style={{
               display: "flex",
               alignItems: "flex-start",
-              gap: 8,
+              gap: 10,
               fontSize: "0.78rem",
-              lineHeight: 1.5,
+              lineHeight: 1.55,
               color: "var(--text)",
             }}
           >
+            {/* Phase I2 — V3 import: mono numeral 01/02/03 in tone color
+                replaces the plain bullet dot. Reads cleaner as a
+                monitoring agenda. */}
             <span
               aria-hidden="true"
               style={{
-                width: 4,
-                height: 4,
-                borderRadius: 2,
-                background: accent,
-                marginTop: 8,
+                fontFamily: "var(--mono, ui-monospace, monospace)",
+                fontSize: "0.7rem",
+                fontWeight: 600,
+                color: accent,
                 flexShrink: 0,
+                lineHeight: 1.55,
+                minWidth: 18,
               }}
-            />
+            >
+              {String(i + 1).padStart(2, "0")}
+            </span>
             <span>{it}</span>
           </li>
         ))}

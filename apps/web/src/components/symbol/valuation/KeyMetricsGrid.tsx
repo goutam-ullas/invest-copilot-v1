@@ -29,24 +29,104 @@ export type KeyMetricsGridProps = {
   source?: string | null;
 };
 
+type Tile = {
+  label: string;
+  value: string;
+  hint?: string;
+  caption?: string;
+  captionTone?: "good" | "warn" | "bad" | "muted";
+};
+
+// Phase I4 — V3 import: each tile gets a 3rd-row tone-context caption.
+// Value-derived heuristics — no new data plumbing needed. Comparative
+// captions (vs peer median, YoY) are best-effort and left muted when
+// the comparator isn't available.
+function captionForBeta(b: number): { caption: string; tone: Tile["captionTone"] } {
+  if (b >= 1.3) return { caption: "high vol", tone: "warn" };
+  if (b <= 0.8) return { caption: "defensive", tone: "good" };
+  return { caption: "market", tone: "muted" };
+}
+function captionForFcfYield(y: number): { caption: string; tone: Tile["captionTone"] } {
+  // y is a decimal (e.g. 0.045 = 4.5%)
+  if (y >= 0.05) return { caption: "rich", tone: "good" };
+  if (y >= 0.02) return { caption: "healthy", tone: "good" };
+  if (y > 0) return { caption: "thin", tone: "warn" };
+  return { caption: "negative", tone: "bad" };
+}
+function captionForFwdPE(pe: number): { caption: string; tone: Tile["captionTone"] } {
+  if (pe < 0) return { caption: "loss-making", tone: "bad" };
+  if (pe >= 35) return { caption: "elevated", tone: "warn" };
+  if (pe >= 15) return { caption: "in line", tone: "muted" };
+  return { caption: "discount", tone: "good" };
+}
+function captionForEvEbitda(m: number): { caption: string; tone: Tile["captionTone"] } {
+  if (m < 0) return { caption: "negative EBITDA", tone: "bad" };
+  if (m >= 25) return { caption: "elevated", tone: "warn" };
+  if (m >= 10) return { caption: "in line", tone: "muted" };
+  return { caption: "discount", tone: "good" };
+}
+function captionForPEG(p: number): { caption: string; tone: Tile["captionTone"] } {
+  if (p <= 0) return { caption: "n/a", tone: "muted" };
+  if (p < 1) return { caption: "growth at value", tone: "good" };
+  if (p < 1.5) return { caption: "fair", tone: "muted" };
+  return { caption: "expensive", tone: "warn" };
+}
+function captionForDivYield(y: number): { caption: string; tone: Tile["captionTone"] } {
+  if (y >= 0.04) return { caption: "high yield", tone: "good" };
+  if (y >= 0.01) return { caption: "yielder", tone: "muted" };
+  if (y > 0) return { caption: "token payout", tone: "muted" };
+  return { caption: "growth name", tone: "muted" };
+}
+function captionForMarketCap(v: number): { caption: string; tone: Tile["captionTone"] } {
+  if (v >= 200e9) return { caption: "mega cap", tone: "muted" };
+  if (v >= 10e9) return { caption: "large cap", tone: "muted" };
+  if (v >= 2e9) return { caption: "mid cap", tone: "muted" };
+  if (v > 0) return { caption: "small cap", tone: "warn" };
+  return { caption: "—", tone: "muted" };
+}
+
 export function KeyMetricsGrid(props: KeyMetricsGridProps) {
-  const tiles: { label: string; value: string; hint?: string }[] = [];
+  const tiles: Tile[] = [];
 
-  const pushNumeric = (label: string, v: number | null | undefined, fmt: (x: number) => string, hint?: string) => {
-    if (typeof v === "number" && Number.isFinite(v)) tiles.push({ label, value: fmt(v), hint });
-  };
+  const pushTile = (t: Tile) => tiles.push(t);
 
-  pushNumeric("Fwd P/E", props.peFwd, (x) => x.toFixed(1));
-  pushNumeric("EV/EBITDA", props.evEbitda, (x) => x.toFixed(1));
-  pushNumeric("FCF yield", props.fcfYield, (x) => `${(x * 100).toFixed(1)}%`);
-  pushNumeric("PEG", props.pegRatio, (x) => x.toFixed(2));
-  pushNumeric("Beta", props.beta, (x) => x.toFixed(2));
-  pushNumeric("Div yield", props.divYield, (x) => `${(x * 100).toFixed(2)}%`);
-  pushNumeric("Market cap", props.marketCap, formatMarketCap);
+  if (typeof props.peFwd === "number" && Number.isFinite(props.peFwd)) {
+    const c = captionForFwdPE(props.peFwd);
+    pushTile({ label: "Fwd P/E", value: props.peFwd.toFixed(1), caption: c.caption, captionTone: c.tone });
+  }
+  if (typeof props.evEbitda === "number" && Number.isFinite(props.evEbitda)) {
+    const c = captionForEvEbitda(props.evEbitda);
+    pushTile({ label: "EV/EBITDA", value: props.evEbitda.toFixed(1), caption: c.caption, captionTone: c.tone });
+  }
+  if (typeof props.fcfYield === "number" && Number.isFinite(props.fcfYield)) {
+    const c = captionForFcfYield(props.fcfYield);
+    pushTile({ label: "FCF yield", value: `${(props.fcfYield * 100).toFixed(1)}%`, caption: c.caption, captionTone: c.tone });
+  }
+  if (typeof props.pegRatio === "number" && Number.isFinite(props.pegRatio)) {
+    const c = captionForPEG(props.pegRatio);
+    pushTile({ label: "PEG", value: props.pegRatio.toFixed(2), caption: c.caption, captionTone: c.tone });
+  }
+  if (typeof props.beta === "number" && Number.isFinite(props.beta)) {
+    const c = captionForBeta(props.beta);
+    pushTile({ label: "Beta", value: props.beta.toFixed(2), caption: c.caption, captionTone: c.tone });
+  }
+  if (typeof props.divYield === "number" && Number.isFinite(props.divYield)) {
+    const c = captionForDivYield(props.divYield);
+    pushTile({ label: "Div yield", value: `${(props.divYield * 100).toFixed(2)}%`, caption: c.caption, captionTone: c.tone });
+  }
+  if (typeof props.marketCap === "number" && Number.isFinite(props.marketCap)) {
+    const c = captionForMarketCap(props.marketCap);
+    pushTile({ label: "Market cap", value: formatMarketCap(props.marketCap), caption: c.caption, captionTone: c.tone });
+  }
   if (typeof props.high52 === "number" && typeof props.low52 === "number") {
+    // Position within 52w range as the caption
+    const range = props.high52 - props.low52;
+    const caption = range > 0 ? `${range.toFixed(0)} pt range` : "flat range";
     tiles.push({
       label: "52w range",
       value: `$${props.low52.toFixed(0)} – $${props.high52.toFixed(0)}`,
+      caption,
+      captionTone: "muted",
     });
   }
 
@@ -77,8 +157,10 @@ export function KeyMetricsGrid(props: KeyMetricsGridProps) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
-          gap: 8,
+          // Phase I4 — V3 import: dense 4-col grid (auto-fit min 150px so
+          // narrow viewports still collapse). Each tile is 3 rows now.
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+          gap: 10,
         }}
       >
         {tiles.map((t) => (
@@ -89,18 +171,23 @@ export function KeyMetricsGrid(props: KeyMetricsGridProps) {
   );
 }
 
-function MetricTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function MetricTile({ label, value, hint, caption, captionTone }: Tile) {
+  const captionColor =
+    captionTone === "good" ? "var(--tone-good, #4ade80)"
+    : captionTone === "warn" ? "var(--tone-warn, #fbbf24)"
+    : captionTone === "bad" ? "var(--tone-bad, #f87171)"
+    : "var(--muted)";
   return (
     <div
       title={hint}
       style={{
-        padding: "10px 12px",
+        padding: "12px 14px",
         background: "var(--card, #16181c)",
         border: "1px solid var(--border, rgba(255,255,255,0.06))",
         borderRadius: 8,
         display: "flex",
         flexDirection: "column",
-        gap: 3,
+        gap: 4,
       }}
     >
       <div
@@ -115,15 +202,29 @@ function MetricTile({ label, value, hint }: { label: string; value: string; hint
       </div>
       <div
         style={{
-          fontSize: "0.92rem",
+          fontSize: "1rem",
           fontWeight: 700,
           color: "var(--text)",
           fontVariantNumeric: "tabular-nums",
+          fontFamily: "var(--mono, ui-monospace, monospace)",
           lineHeight: 1.1,
         }}
       >
         {value}
       </div>
+      {caption && (
+        <div
+          style={{
+            fontSize: "0.66rem",
+            color: captionColor,
+            fontWeight: 600,
+            textTransform: "lowercase",
+            letterSpacing: "0.02em",
+          }}
+        >
+          {caption}
+        </div>
+      )}
     </div>
   );
 }

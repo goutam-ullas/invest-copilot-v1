@@ -52,50 +52,76 @@ function ForensicCard({
   tone: CardTone;
   hint?: string;
 }) {
+  // Phase I6 — V3 import: neutral card background (was tone-tinted) +
+  // status tag relocated to the top-right corner. The tone-tinted bg
+  // made every card scream — neutral lets the big mono numeric carry
+  // the read, and the corner tag delivers the verdict at a glance.
   const color = toneColor(tone);
   return (
     <div
       style={{
+        position: "relative",
         padding: "14px 16px",
-        background: tone === "muted" ? "rgba(255,255,255,0.03)" : `${color}0d`,
-        border: `1px solid ${tone === "muted" ? "var(--border, rgba(255,255,255,0.08))" : `${color}33`}`,
+        background: "rgba(255,255,255,0.03)",
+        border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderRadius: 10,
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
       }}
     >
       <div
         style={{
-          fontSize: "0.66rem",
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
-          color: "var(--muted)",
-          marginBottom: 6,
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 10,
         }}
       >
-        {label}
-      </div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
         <div
           style={{
-            fontSize: "1.55rem",
+            fontSize: "0.66rem",
             fontWeight: 700,
-            color,
-            fontFamily: "var(--mono, ui-monospace, monospace)",
-            lineHeight: 1,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: "var(--muted)",
           }}
         >
-          {value}
+          {label}
         </div>
-        <div style={{ fontSize: "0.82rem", fontWeight: 600, color }}>
+        <span
+          style={{
+            fontSize: "0.56rem",
+            fontWeight: 800,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+            color,
+            padding: "2px 7px",
+            borderRadius: 4,
+            background: `${color}1a`,
+            border: `1px solid ${color}40`,
+            whiteSpace: "nowrap",
+          }}
+        >
           {status}
-        </div>
+        </span>
+      </div>
+      <div
+        style={{
+          fontSize: "1.75rem",
+          fontWeight: 700,
+          color,
+          fontFamily: "var(--mono, ui-monospace, monospace)",
+          lineHeight: 1,
+        }}
+      >
+        {value}
       </div>
       {hint && (
         <div
           style={{
             fontSize: "0.7rem",
             color: "var(--muted)",
-            marginTop: 6,
             lineHeight: 1.45,
           }}
         >
