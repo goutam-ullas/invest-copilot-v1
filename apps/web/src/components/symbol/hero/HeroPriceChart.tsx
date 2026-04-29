@@ -19,11 +19,11 @@ import React, { useMemo, useState } from "react";
 import {
   CartesianGrid,
   ComposedChart,
-  Customized,
   Line,
   ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
+  Scatter,
   Tooltip,
   XAxis,
   YAxis,
@@ -377,15 +377,21 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                       strokeWidth={m.thick ? 1.8 : 1}
                       strokeOpacity={m.tone === "muted" ? 0.55 : 0.95}
                       ifOverflow="extendDomain"
+                      // Phase J3a — restore Recharts' built-in label rendering.
+                      // The earlier J1 Customized-overlay attempt at collision
+                      // avoidance never drew on production for reasons we
+                      // couldn't fully diagnose; native `label` prop is known
+                      // to render via inline-style fill (CSS vars resolve)
+                      // and the right-margin gutter still gives them room.
+                      label={{
+                        value: `${m.label} $${m.value.toFixed(0)}`,
+                        position: "insideTopRight",
+                        fill: TONE_COLORS[m.tone],
+                        fontSize: 10,
+                        fontWeight: m.thick ? 700 : 600,
+                      }}
                     />
                   ))}
-                  {/* Phase J1 — V3 import: bare ReferenceLines above, then
-                      a single Customized SVG layer renders `$NNN Label` on
-                      the right with collision avoidance. Pass MarkerLabelColumn
-                      directly as the component (stable ref) and markers as
-                      a sibling prop — Recharts' Customized passes both the
-                      chart context AND any extra props to the component. */}
-                  <Customized component={MarkerLabelColumn} markers={markers} />
                 </>
               ) : hasAnyTarget && xMin && xMax ? (
                 <>
@@ -444,13 +450,51 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 isAnimationActive={false}
               />
 
-              {/* Phase J2 — event dots (earnings + guidance) layered ON TOP
-                  of the price line. Customized gives access to the chart's
-                  scale context so each dot lands at the correct (date,
-                  close) position even after Recharts adjusts the plot
-                  area. Hidden when no events fall in range. */}
+              {/* Phase J3b — event dots via Recharts' native <Scatter> instead
+                  of <Customized>. Scatter integrates with the same x/y axes
+                  as <Line>, so dots land on the correct (date, close)
+                  positions without any hand-rolled scale lookup. The shape
+                  prop renders one dot per event; recharts hands `cx`/`cy`
+                  in plot coordinates plus the original payload via
+                  `payload`, so we read classification → color from there. */}
               {eventsInRange.length > 0 && (
-                <Customized component={EventDotLayer} events={eventsInRange} />
+                <Scatter
+                  data={eventsInRange.map((e) => ({
+                    date: e.snappedDate,
+                    close: e.snappedClose,
+                    _event: e,
+                  }))}
+                  dataKey="close"
+                  shape={(scatterProps: any) => {
+                    const ev: PriceEvent | undefined = scatterProps?.payload?._event;
+                    const cx = scatterProps?.cx;
+                    const cy = scatterProps?.cy;
+                    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !ev) {
+                      return <g />;
+                    }
+                    const color = EVENT_COLOR[ev.classification] || EVENT_COLOR.reported;
+                    return (
+                      <g>
+                        {/* Dark halo so the dot reads cleanly on the blue
+                            price line regardless of overlap. */}
+                        <circle cx={cx} cy={cy} r={6.5} fill="rgba(0,0,0,0.55)" />
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={5}
+                          fill={color}
+                          stroke="rgba(0,0,0,0.35)"
+                          strokeWidth={1}
+                        />
+                        <title>
+                          {`${ev.date} · ${legendLabelFor(ev)}${ev.detail ? "\n" + ev.detail : ""}`}
+                        </title>
+                      </g>
+                    );
+                  }}
+                  isAnimationActive={false}
+                  legendType="none"
+                />
               )}
             </ComposedChart>
           </ResponsiveContainer>
@@ -540,125 +584,9 @@ function EventLegend({ events }: { events: PriceEvent[] }) {
   );
 }
 
-/**
- * Phase J1 — V3 import: collision-aware right-column label layer.
- *
- * Receives Recharts' internal scale context (yAxisMap + offset/width/height
- * via the chart props) and lays out one row per marker on the right side
- * of the plot:
- *   `$NNN  Label`
- * Sorted top-to-bottom by Y; if two markers land within MIN_GAP, the
- * lower one is pushed down. Anchored to the y-scale so the row sits at
- * the marker's actual Y when there's room, and only displaces under
- * collision.
- */
-const MIN_LABEL_GAP_PX = 13;
-function MarkerLabelColumn(props: any) {
-  const { yAxisMap, offset, markers } = props || {};
-  const ya = yAxisMap && (yAxisMap[0] || yAxisMap["0"] || Object.values(yAxisMap)[0]);
-  if (!ya || typeof ya.scale !== "function" || !offset || !Array.isArray(markers) || markers.length === 0) {
-    return null;
-  }
-  const yScale = ya.scale;
-  const plotTop = offset.top ?? 0;
-  const plotBottom = (offset.top ?? 0) + (offset.height ?? 0);
-  const plotRight = (offset.left ?? 0) + (offset.width ?? 0);
-  // Right column begins just past the plot's right edge.
-  const colX = plotRight + 6;
-
-  // Sort by value descending (top of plot first), compute Y, then walk
-  // top-to-bottom pushing collisions downward.
-  const sorted = [...markers]
-    .filter((m: PriceMarker) => typeof m.value === "number" && Number.isFinite(m.value))
-    .sort((a: PriceMarker, b: PriceMarker) => b.value - a.value);
-
-  let lastY = -Infinity;
-  const positioned = sorted.map((m: PriceMarker) => {
-    let y = yScale(m.value);
-    if (!Number.isFinite(y)) y = plotTop;
-    if (y < plotTop) y = plotTop;
-    if (y > plotBottom) y = plotBottom;
-    if (y - lastY < MIN_LABEL_GAP_PX) y = lastY + MIN_LABEL_GAP_PX;
-    lastY = y;
-    return { m, y };
-  });
-
-  return (
-    <g>
-      {positioned.map(({ m, y }) => {
-        const color = TONE_COLORS[m.tone];
-        const priceText = `$${m.value.toFixed(m.value < 100 ? 2 : 0)}`;
-        return (
-          <g key={m.id}>
-            <text
-              x={colX}
-              y={y + 3}
-              fill={color}
-              fontSize={10}
-              fontWeight={m.thick ? 700 : 600}
-              fontFamily="var(--mono, ui-monospace, monospace)"
-              opacity={m.tone === "muted" ? 0.85 : 1}
-            >
-              {priceText}
-            </text>
-            <text
-              x={colX + 38}
-              y={y + 3}
-              fill={color}
-              fontSize={9}
-              fontWeight={500}
-              opacity={m.tone === "muted" ? 0.7 : 0.85}
-            >
-              {m.label}
-            </text>
-          </g>
-        );
-      })}
-    </g>
-  );
-}
-
-/**
- * Phase J2 — event dot layer. Plots each in-range event at (date, close)
- * via the chart's x/y scales. Larger event-classification ring outside a
- * smaller solid dot makes the marker readable against the price line
- * without obscuring it.
- */
-function EventDotLayer(props: any) {
-  const { xAxisMap, yAxisMap, events, filteredDates } = props || {};
-  const xa = xAxisMap && (xAxisMap[0] || xAxisMap["0"] || Object.values(xAxisMap)[0]);
-  const ya = yAxisMap && (yAxisMap[0] || yAxisMap["0"] || Object.values(yAxisMap)[0]);
-  if (!xa || !ya || typeof xa.scale !== "function" || typeof ya.scale !== "function") return null;
-  if (!Array.isArray(events) || events.length === 0) return null;
-
-  // The category x-scale takes a date string (matches dataKey="date" rows);
-  // when bandwidth() exists (band scale), center the dot in its band.
-  const xScale = xa.scale;
-  const bandwidth = typeof xScale.bandwidth === "function" ? xScale.bandwidth() : 0;
-
-  return (
-    <g>
-      {events.map((e: any) => {
-        const sx = xScale(e.snappedDate);
-        const sy = ya.scale(e.snappedClose);
-        if (!Number.isFinite(sx) || !Number.isFinite(sy)) return null;
-        const cx = sx + bandwidth / 2;
-        const cy = sy;
-        const color = EVENT_COLOR[e.classification] || EVENT_COLOR.reported;
-        return (
-          <g key={e.id}>
-            {/* Dark halo so the dot sits cleanly on the price line regardless
-                of whether the line passes behind it. */}
-            <circle cx={cx} cy={cy} r={6.5} fill="rgba(0,0,0,0.55)" />
-            <circle cx={cx} cy={cy} r={5} fill={color} stroke="rgba(0,0,0,0.35)" strokeWidth={1} />
-            {/* Native browser tooltip — cheap and doesn't fight Recharts'
-                own Tooltip component. */}
-            <title>
-              {`${e.date} · ${legendLabelFor(e)}${e.detail ? "\n" + e.detail : ""}`}
-            </title>
-          </g>
-        );
-      })}
-    </g>
-  );
-}
+// Phase J3 — MarkerLabelColumn + EventDotLayer (the Customized-based
+// helpers from J1+J2) deleted. Markers now use Recharts' built-in
+// `<ReferenceLine label>` (known-good rendering path); event dots use
+// the native `<Scatter>` component which integrates with the chart's
+// existing axis scales. The earlier Customized layers never drew on
+// production for reasons we couldn't fully diagnose remotely.
