@@ -30,9 +30,8 @@ export const TABS: {
   { key: "valuation", label: "Valuation" },
   // Phase N1b — tab now surfaces both LA-authored downside (primary
   // risk + caveats) AND upside (key_opportunities_to_model) plus the
-  // existing dual filing-extracted heatmaps. "Risks & opps" keeps the
-  // label compact alongside the other one-word tab labels.
-  { key: "risks", label: "Risks & opps" },
+  // existing dual filing-extracted heatmaps.
+  { key: "risks", label: "Risks & Opportunities" },
   { key: "catalysts", label: "Catalysts" },
   { key: "financials", label: "Financials" },
 ];

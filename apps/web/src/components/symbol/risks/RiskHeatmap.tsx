@@ -199,7 +199,7 @@ export function RiskHeatmap({
       <div
         style={{
           width: "100%",
-          height: 320,
+          height: 360,
           padding: "14px 16px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
@@ -207,21 +207,26 @@ export function RiskHeatmap({
         }}
       >
         <ResponsiveContainer>
-          <ScatterChart margin={{ top: 10, right: 20, bottom: 30, left: 30 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+          {/* Phase N1c — wider gutters so axis labels live OUTSIDE the
+              plot area; tick + label fonts bumped 11/10 → 13/13; tickMargin
+              gives breathing room between tick text and the axis line. */}
+          <ScatterChart margin={{ top: 14, right: 24, bottom: 56, left: 64 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.12)" />
             <XAxis
               type="number"
               dataKey="x"
               domain={[-0.5, 2.5]}
               ticks={[0, 1, 2]}
               tickFormatter={(v: number) => ["Low", "Medium", "High"][v] || ""}
-              tick={{ fontSize: 11, fill: "#9ca3af" }}
+              tick={{ fontSize: 13, fill: "#9ca3af" }}
+              tickMargin={8}
               label={{
-                value: "Probability →",
+                value: "Probability",
                 position: "insideBottom",
-                offset: -8,
+                offset: -28,
                 fill: "#9ca3af",
-                fontSize: 10,
+                fontSize: 13,
+                fontWeight: 600,
               }}
               axisLine={false}
               tickLine={false}
@@ -232,13 +237,16 @@ export function RiskHeatmap({
               domain={[-0.5, 2.5]}
               ticks={[0, 1, 2]}
               tickFormatter={(v: number) => ["Small", "Medium", "Large"][v] || ""}
-              tick={{ fontSize: 11, fill: "#9ca3af" }}
+              tick={{ fontSize: 13, fill: "#9ca3af" }}
+              tickMargin={8}
               label={{
-                value: "Magnitude →",
+                value: "Magnitude",
                 angle: -90,
                 position: "insideLeft",
+                offset: -10,
                 fill: "#9ca3af",
-                fontSize: 10,
+                fontSize: 13,
+                fontWeight: 600,
               }}
               axisLine={false}
               tickLine={false}
