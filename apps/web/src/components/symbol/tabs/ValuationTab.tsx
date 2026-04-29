@@ -11,6 +11,7 @@ import React from "react";
 import { ScenarioBars } from "../valuation/ScenarioBars";
 import { ReverseDcfCard } from "../valuation/ReverseDcfCard";
 import { TornadoChart } from "../valuation/TornadoChart";
+import { NarrativeSensitivityChart } from "../valuation/NarrativeSensitivityChart";
 import { SotpWaterfall } from "../valuation/SotpWaterfall";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
@@ -161,6 +162,10 @@ export function ValuationTab({ data }: ValuationTabProps) {
       {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
 
       <TornadoChart sensitivity={ck?.sensitivity_analysis} />
+
+      {/* Phase L1 — narrative sensitivity drivers (business-specific
+          tornado). Renders nothing for pre-Phase-L1 rows + ETFs. */}
+      <NarrativeSensitivityChart drivers={scenarioDetail?.narrative_sensitivity} />
 
       <KeyMetricsGrid
         peFwd={valuation?.pe_fwd ?? valMetrics?.pe_fwd}
