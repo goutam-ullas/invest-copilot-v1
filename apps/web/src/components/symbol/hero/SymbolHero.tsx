@@ -249,19 +249,19 @@ export function SymbolHero({
   // .filter(Number.isFinite) at the end is what handles _stale_verdict
   // scrubbing for free: when scrub logic nulls bear/base/bull/consensus,
   // those markers just fall out of the array.
-  // Phase J1 — V3 import: solid + thick reserved for the two "actionable"
-  // boundary lines that frame the active risk-reward (Bear, Dawo target).
-  // Everything else is dashed or dotted reference (consensus, street hi,
-  // bull, 52w bands).
-  // Phase J4 — dropped the "Now" marker. The price line's right endpoint
-  // already encodes the current price; a horizontal line at the same Y
-  // duplicated information and added visual noise.
+  //
+  // Phase M1 — only the Dawo target stays solid + thick (it's the call).
+  // Bear/Bull are paired scenario edges, both dashed in their tone color,
+  // so they read symmetrically. Street lo/hi are color-coded (red / green)
+  // to show the analyst-sample bracketing intuitively; Consensus stays
+  // gray-dashed as the center-of-sample anchor.
   const priceMarkers: PriceMarker[] = ([
     { id: "low52",     value: low52,         label: "52w low",   tone: "muted",   style: "dash" },
-    { id: "bear",      value: bearPrice,     label: "Bear",      tone: "bad",     style: "solid", thick: true },
+    { id: "bear",      value: bearPrice,     label: "Bear",      tone: "bad",     style: "dash" },
+    { id: "streetLo",  value: sellSidePtLow, label: "Street lo", tone: "bad",     style: "dot" },
     { id: "consensus", value: sellSidePt,    label: "Consensus", tone: "muted",   style: "dash" },
     { id: "base",      value: headlineTarget,label: "Dawo target",tone: "good",   style: "solid", thick: true },
-    { id: "streetHi",  value: sellSidePtHigh,label: "Street hi", tone: "muted",   style: "dot" },
+    { id: "streetHi",  value: sellSidePtHigh,label: "Street hi", tone: "good",    style: "dot" },
     { id: "bull",      value: targetHigh,    label: "Bull",      tone: "good",    style: "dash" },
     { id: "high52",    value: high52,        label: "52w high",  tone: "muted",   style: "dash" },
   ] as PriceMarker[]).filter((m) => typeof m.value === "number" && Number.isFinite(m.value));
@@ -483,6 +483,24 @@ export function SymbolHero({
             upsidePct={upsidePct}
             targetIsProbWeighted={headlineIsProbWeighted}
             triadSource={triadSource}
+            // Phase M2 — richer popover content (method weights bar +
+            // probability-weighted blend table). Graceful absence when
+            // any of these is null/empty.
+            methodWeights={ck?.modeling_frame?.valuation_method_weights}
+            methodLimits={ck?.modeling_frame?.method_limits}
+            scenarioBlendedPrices={
+              ck?.scenario_detail?.per_scenario_blended_prices ??
+              ck?.per_scenario_blended_prices ?? {
+                bear: bearPrice,
+                base: targetBase,
+                bull: targetHigh,
+              }
+            }
+            scenarioProbs={
+              ck?.scenario_probabilities ??
+              ck?.stress_summary?.probability_weights
+            }
+            expectedPrice={expectedPrice}
           />
 
           {/* Row 6 — next catalyst (extracted from ViewPanel so it
