@@ -1,14 +1,18 @@
 "use client";
 
 /**
- * RisksTab — Phase 7 PR3 + Phase N1.
+ * RisksTab (now "Risks & opportunities") — Phase 7 PR3 + Phase N1 + Phase N1b.
  *
  * Phase N1 restructure: above the existing filing-extracted heatmaps,
  * surface the Lead Analyst's authored downside reasoning that previously
  * lived only on the Thesis tab — `primary_risk` (the single most-likely
- * break) and `caveats[]` (headwinds the DCF couldn't price). Risks tab
- * is the natural destination for "what could go wrong" — LA-authored
- * content belongs there too.
+ * break) and `caveats[]` (headwinds the DCF couldn't price).
+ *
+ * Phase N1b — surface the symmetric upside content too: the LA's
+ * `modeling_frame.key_opportunities_to_model[]`. The tab already renders
+ * filing-extracted opportunities (Item 7 MD&A) so it has always been
+ * dual-purpose; the rename + the LA-authored OpportunitiesToWatch block
+ * make that explicit.
  *
  * Triggers lazyLoad("filing_risks") and lazyLoad("filing_opportunities")
  * on mount. Renders graceful empty states when data sparse.
@@ -19,6 +23,7 @@ import type { LazySection } from "../useSymbolData";
 import { RiskHeatmap } from "../risks/RiskHeatmap";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { RisksToWatch } from "../thesis/RisksToWatch";
+import { OpportunitiesToWatch } from "../risks/OpportunitiesToWatch";
 
 export type RisksTabProps = {
   /** Phase N1 — full data payload so we can read primary_risk + caveats. */
@@ -34,7 +39,7 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
     lazyLoad("filing_opportunities");
   }, [lazyLoad]);
 
-  // LA-authored downside content (Phase 7.2 + 7.5).
+  // LA-authored downside + upside content (Phase 7.2 + 7.5).
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
   // Mirror ThesisTab's resolution path: prefer adversarial-adjusted, fall
@@ -42,10 +47,16 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
   const adj = ck?.adversarial_adjusted || null;
   const primaryRisk: string | null = adj?.primary_risk || ck?.primary_risk || null;
   const caveats = Array.isArray(ck?.caveats) ? ck.caveats : null;
-  const hasLaContent = Boolean(
+  // Phase N1b — LA-authored upside levers from modeling_frame.
+  const keyOpportunities = Array.isArray(ck?.modeling_frame?.key_opportunities_to_model)
+    ? ck.modeling_frame.key_opportunities_to_model
+    : null;
+  const hasLaDownside = Boolean(
     (typeof primaryRisk === "string" && primaryRisk.trim().length > 0) ||
     (caveats && caveats.length > 0),
   );
+  const hasLaUpside = Boolean(keyOpportunities && keyOpportunities.length > 0);
+  const hasLaContent = hasLaDownside || hasLaUpside;
 
   const riskItems = filingRisks?.items || [];
   const oppItems = filingOpportunities?.items || [];
@@ -62,7 +73,7 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
           fontSize: "0.85rem",
         }}
       >
-        Loading risk and opportunity landscape…
+        Loading risks &amp; opportunities…
       </div>
     );
   }
@@ -85,22 +96,23 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
         }}
       >
         <div style={{ color: "var(--text)", fontWeight: 600, marginBottom: 8 }}>
-          No structured risks for this symbol yet
+          No structured risks or opportunities for this symbol yet
         </div>
-        Risk extraction runs weekly (Sun 03:30 / 03:40 UTC). Lead Analyst's
-        per-symbol risks surface on a fresh analysis run; filing-extracted
-        landscape populates after the next scheduled scan.
+        Extraction runs weekly (Sun 03:30 / 03:40 UTC). Lead Analyst's
+        per-symbol risks + opportunities surface on a fresh analysis run;
+        filing-extracted landscape populates after the next scheduled scan.
       </div>
     );
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* ─── Lead Analyst authored downside ────────────────────── */}
+      {/* ─── Lead Analyst authored — downside then upside ─────── */}
       {hasLaContent && (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <PrimaryRiskCallout primaryRisk={primaryRisk} />
           <RisksToWatch caveats={caveats} />
+          <OpportunitiesToWatch opportunities={keyOpportunities} />
         </div>
       )}
 
@@ -126,7 +138,9 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
               background: "var(--border, rgba(255,255,255,0.08))",
             }}
           />
-          <span>Filing-extracted landscape · 10-K Item 1A &amp; Item 7</span>
+          <span>
+            Filing-extracted landscape · 10-K Item 1A risks &amp; Item 7 opportunities
+          </span>
           <div
             style={{
               flex: 1,
