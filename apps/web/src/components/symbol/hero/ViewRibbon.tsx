@@ -50,6 +50,14 @@ export type ViewRibbonProps = {
   /** Phase M2 — server-computed expected_price; rendered as the total of
    *  the blend table (don't recompute client-side). */
   expectedPrice?: number | null;
+  /** Phase V1 — next-catalyst chip merged into the ribbon strip
+   *  (replacing the standalone NextCatalystChip row below the ribbon).
+   *  Days until the next catalyst from `time_to_catalyst_days` field. */
+  timeToCatalystDays?: number | null;
+  /** Phase V1 — next catalyst event title (e.g. "Q3 FY26 earnings"). */
+  nextCatalystTitle?: string | null;
+  /** Phase V1 — click handler that navigates to the Catalysts tab. */
+  onCatalystClick?: () => void;
 };
 
 function viewTone(view?: string | null): { color: string; label: string } {
@@ -133,7 +141,24 @@ export function ViewRibbon(props: ViewRibbonProps) {
     scenarioBlendedPrices,
     scenarioProbs,
     expectedPrice,
+    timeToCatalystDays,
+    nextCatalystTitle,
+    onCatalystClick,
   } = props;
+
+  // Phase V1 — catalyst-chip tone: red < 7d (event imminent), warn 7-30d,
+  // muted >30d. Hidden when no catalyst data is present.
+  const hasCatalyst =
+    typeof timeToCatalystDays === "number" &&
+    Number.isFinite(timeToCatalystDays) &&
+    timeToCatalystDays >= 0;
+  const catalystTone = hasCatalyst
+    ? timeToCatalystDays! < 7
+      ? "var(--tone-bad, #f87171)"
+      : timeToCatalystDays! <= 30
+      ? "var(--tone-warn, #fbbf24)"
+      : "var(--muted)"
+    : "var(--muted)";
 
   const [popoverOpen, setPopoverOpen] = useState(false);
   const tone = viewTone(view);
@@ -251,6 +276,51 @@ export function ViewRibbon(props: ViewRibbonProps) {
         >
           <JargonTerm term={label} />
         </span>
+
+        {/* Phase V1 — next-catalyst chip merged into the ribbon (was a
+            standalone NextCatalystChip row below). Click navigates to
+            Catalysts tab without toggling the ribbon popover. */}
+        {hasCatalyst && (
+          <span
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onCatalystClick) onCatalystClick();
+            }}
+            title={
+              nextCatalystTitle
+                ? `Next catalyst in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"} — ${nextCatalystTitle}`
+                : `Next catalyst in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"}`
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "baseline",
+              gap: 6,
+              fontSize: "0.7rem",
+              fontWeight: 600,
+              color: catalystTone,
+              padding: "2px 8px",
+              borderRadius: 4,
+              background: `${catalystTone}10`,
+              border: `1px solid ${catalystTone}40`,
+              cursor: onCatalystClick ? "pointer" : "default",
+              flexShrink: 0,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              maxWidth: 280,
+            }}
+          >
+            <span aria-hidden style={{ fontSize: "0.78rem" }}>⚡</span>
+            <span style={{ fontFamily: "var(--mono, ui-monospace, monospace)", fontWeight: 700 }}>
+              {timeToCatalystDays}d
+            </span>
+            {nextCatalystTitle && (
+              <span style={{ color: "var(--muted)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis" }}>
+                · {nextCatalystTitle}
+              </span>
+            )}
+          </span>
+        )}
 
         {/* Caret indicating more detail available */}
         <span aria-hidden="true" style={{ color: "var(--muted)", fontSize: "0.7rem", flexShrink: 0 }}>
