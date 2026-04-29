@@ -17,6 +17,7 @@ import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence"
 import { CitedProse } from "../thesis/CitedProse";
 import { ThesisDecisionBand } from "../thesis/ThesisDecisionBand";
 import { WhyNowCallout } from "../thesis/WhyNowCallout";
+import { TabSectionDivider } from "./TabSectionDivider";
 import { RisksToWatch } from "../thesis/RisksToWatch";
 import { ViewConditions } from "../thesis/ViewConditions";
 import { CoverageFooter } from "../shared/CoverageFooter";
@@ -352,44 +353,5 @@ function extractCases(
   return [];
 }
 
-/**
- * Phase P3 — small uppercase divider between macro groups (Decision
- * Frame · Reasoning · What would change the view). Mirrors the section
- * divider used inside the Risks tab so the visual language stays
- * consistent across tabs.
- */
-function TabSectionDivider({ label }: { label: string }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        color: "var(--muted)",
-        fontSize: "0.6rem",
-        fontWeight: 700,
-        letterSpacing: "0.1em",
-        textTransform: "uppercase",
-        paddingTop: 4,
-        marginTop: 4,
-      }}
-      aria-hidden
-    >
-      <div
-        style={{
-          flex: 1,
-          height: 1,
-          background: "var(--border, rgba(255,255,255,0.06))",
-        }}
-      />
-      <span style={{ opacity: 0.85 }}>{label}</span>
-      <div
-        style={{
-          flex: 1,
-          height: 1,
-          background: "var(--border, rgba(255,255,255,0.06))",
-        }}
-      />
-    </div>
-  );
-}
+// Phase R1 — TabSectionDivider extracted to ./TabSectionDivider.tsx
+// for reuse across ThesisTab + ValuationTab.
