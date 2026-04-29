@@ -65,6 +65,27 @@ function cutoffForRange(r: Range): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * Phase H1 — discrete labeled price markers (V3 redesign import).
+ *
+ * Each marker renders a horizontal reference line at `value` with a
+ * right-side label. Used when the caller wants to show 5-8 reference
+ * prices (52w low/high, bear/base/bull, consensus, street-hi, current)
+ * as discrete labeled lines instead of the legacy 3-color band tint.
+ *
+ * Tones map to existing CSS variables; styles map to stroke-dasharray.
+ * `thick: true` bumps stroke-width for headline markers (current price,
+ * Dawo base target).
+ */
+export type PriceMarker = {
+  id: string;
+  value: number;
+  label: string;
+  tone: "good" | "warn" | "bad" | "muted" | "neutral";
+  style?: "solid" | "dash" | "dot";
+  thick?: boolean;
+};
+
 export type HeroPriceChartProps = {
   priceSeries: PriceRow[];
   targetLow?: number | null;
@@ -79,13 +100,36 @@ export type HeroPriceChartProps = {
    * zones read as a primary affordance, not a faint wash.
    */
   variant?: "default" | "primary";
+  /**
+   * Phase H1 — when provided, the chart renders these as discrete
+   * labeled reference lines and skips the legacy 3-color band
+   * rendering. Caller is responsible for filtering nulls (e.g. via
+   * `.filter(m => typeof m.value === "number")`) — this is what
+   * handles _stale_verdict scrubbing for free.
+   */
+  markers?: PriceMarker[];
+};
+
+const TONE_COLORS: Record<PriceMarker["tone"], string> = {
+  good: "var(--tone-good, #4ade80)",
+  warn: "var(--tone-warn, #fbbf24)",
+  bad: "var(--tone-bad, #f87171)",
+  muted: "rgba(255,255,255,0.35)",
+  neutral: "var(--accent, #1A8FD4)",
+};
+
+const STYLE_DASH: Record<NonNullable<PriceMarker["style"]>, string> = {
+  solid: "",
+  dash: "5 4",
+  dot: "2 3",
 };
 
 export function HeroPriceChart(props: HeroPriceChartProps) {
-  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default" } = props;
+  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default", markers } = props;
   const [range, setRange] = useState<Range>("1y");
   const isPrimary = variant === "primary";
   const chartHeight = isPrimary ? 260 : 200;
+  const useMarkers = Array.isArray(markers) && markers.length > 0;
 
   const filtered = useMemo(() => {
     const cutoff = cutoffForRange(range);
@@ -93,8 +137,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     return f.length >= 2 ? f : priceSeries || [];
   }, [priceSeries, range]);
 
-  // Compute the Y domain. Expand to include the target band + some headroom
-  // so the bands aren't clipped on extreme scenarios.
+  // Compute the Y domain. Expand to include the target band / markers + some
+  // headroom so reference lines aren't clipped on extreme scenarios.
   const yDomain = useMemo(() => {
     if (filtered.length === 0) return ["auto", "auto"] as [any, any];
     const closes = filtered.map((r) => r.close);
@@ -108,10 +152,19 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
         yMax = Math.max(yMax, t);
       }
     }
+    // Phase H1: also include marker values so labeled lines stay on-canvas.
+    if (useMarkers && markers) {
+      for (const m of markers) {
+        if (typeof m.value === "number" && Number.isFinite(m.value)) {
+          yMin = Math.min(yMin, m.value);
+          yMax = Math.max(yMax, m.value);
+        }
+      }
+    }
     // Pad 4%
     const pad = Math.max(0.01, (yMax - yMin) * 0.04);
     return [yMin - pad, yMax + pad];
-  }, [filtered, targetLow, targetBase, targetHigh]);
+  }, [filtered, targetLow, targetBase, targetHigh, useMarkers, markers]);
 
   const hasAnyTarget =
     typeof targetLow === "number" ||
@@ -226,9 +279,35 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 labelFormatter={(l) => l}
               />
 
-              {/* Target band zones. Stacked from bottom: red, amber, green. */}
-              {hasAnyTarget && xMin && xMax && (
+              {/* Phase H1 — when discrete markers are provided, render
+                  them as labeled reference lines and skip the legacy
+                  band tinting. Otherwise the band rendering kicks in
+                  (preserves backward compatibility with any caller
+                  not yet on markers). */}
+              {useMarkers && markers ? (
                 <>
+                  {markers.map((m) => (
+                    <ReferenceLine
+                      key={m.id}
+                      y={m.value}
+                      stroke={TONE_COLORS[m.tone]}
+                      strokeDasharray={STYLE_DASH[m.style ?? "solid"]}
+                      strokeWidth={m.thick ? 1.6 : 1}
+                      strokeOpacity={m.tone === "muted" ? 0.7 : 1}
+                      label={{
+                        value: `${m.label} $${m.value.toFixed(0)}`,
+                        position: "insideTopRight",
+                        fill: TONE_COLORS[m.tone],
+                        fontSize: 9.5,
+                        fontWeight: m.thick ? 700 : 500,
+                      }}
+                      ifOverflow="extendDomain"
+                    />
+                  ))}
+                </>
+              ) : hasAnyTarget && xMin && xMax ? (
+                <>
+                  {/* Legacy bear/base/bull band tinting (pre-H1 callers) */}
                   {typeof targetLow === "number" && (
                     <ReferenceArea
                       y1={yDomain[0] as number}
@@ -272,7 +351,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                     />
                   )}
                 </>
-              )}
+              ) : null}
 
               <Line
                 type="monotone"

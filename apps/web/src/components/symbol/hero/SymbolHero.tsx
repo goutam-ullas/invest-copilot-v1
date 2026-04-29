@@ -17,7 +17,7 @@
  */
 
 import React, { useEffect, useState } from "react";
-import { HeroPriceChart, type PriceRow } from "./HeroPriceChart";
+import { HeroPriceChart, type PriceMarker, type PriceRow } from "./HeroPriceChart";
 import { IdentityRow } from "./IdentityRow";
 import { MarketStateRow } from "./MarketStateRow";
 import { PositionStrip } from "./PositionStrip";
@@ -236,6 +236,22 @@ export function SymbolHero({
   // the target spine along with bear/base/now.
   const sellSidePtLow: number | null = ck?.sell_side_pt_low ?? null;
 
+  // Phase H1 — discrete labeled price markers for the chart. Replaces the
+  // legacy 3-color band tinting with 5-8 specific reference prices. The
+  // .filter(Number.isFinite) at the end is what handles _stale_verdict
+  // scrubbing for free: when scrub logic nulls bear/base/bull/consensus,
+  // those markers just fall out of the array.
+  const priceMarkers: PriceMarker[] = ([
+    { id: "low52",     value: low52,         label: "52w low",   tone: "muted",   style: "dash" },
+    { id: "bear",      value: bearPrice,     label: "Bear",      tone: "bad",     style: "solid" },
+    { id: "current",   value: price,         label: "Now",       tone: "neutral", style: "solid", thick: true },
+    { id: "consensus", value: sellSidePt,    label: "Consensus", tone: "muted",   style: "dash" },
+    { id: "base",      value: headlineTarget,label: "Base",      tone: "good",    style: "solid", thick: true },
+    { id: "streetHi",  value: sellSidePtHigh,label: "Street hi", tone: "muted",   style: "dot" },
+    { id: "bull",      value: targetHigh,    label: "Bull",      tone: "good",    style: "dash" },
+    { id: "high52",    value: high52,        label: "52w high",  tone: "muted",   style: "dash" },
+  ] as PriceMarker[]).filter((m) => typeof m.value === "number" && Number.isFinite(m.value));
+
   // Phase 7.25/B5 — consensus provenance. `sell_side_meta` is the
   // canonical shape once B8 aggregates; `ck.sell_side` is the legacy
   // field some rows carry. analyst_count + fetched_at make the
@@ -401,7 +417,11 @@ export function SymbolHero({
       */}
       {isDesktop ? (
         <>
-          {/* Row 3 (desktop) — chart full-width, scenario bands prominent */}
+          {/* Row 3 (desktop) — chart full-width with discrete labeled
+              markers for 52w-low, bear, now, consensus, base, street-hi,
+              bull, 52w-high (Phase H1). targetLow/Base/High kept on the
+              call for backward-compat with any downstream marker
+              extension; the markers prop takes precedence. */}
           <HeroPriceChart
             priceSeries={priceSeries}
             targetLow={targetLow}
@@ -409,6 +429,7 @@ export function SymbolHero({
             targetHigh={targetHigh}
             view={view}
             variant="primary"
+            markers={priceMarkers}
           />
 
           {/* Row 4 — target strip spine. Promoted to primary visual. */}
@@ -462,6 +483,7 @@ export function SymbolHero({
                 targetBase={targetBase}
                 targetHigh={targetHigh}
                 view={view}
+                markers={priceMarkers}
               />
             </div>
             <div
