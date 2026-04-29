@@ -24,6 +24,7 @@ import { RiskHeatmap } from "../risks/RiskHeatmap";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { RisksToWatch } from "../thesis/RisksToWatch";
 import { OpportunitiesToWatch } from "../risks/OpportunitiesToWatch";
+import { TabSectionDivider } from "./TabSectionDivider";
 
 export type RisksTabProps = {
   /** Phase N1 — full data payload so we can read primary_risk + caveats. */
@@ -107,7 +108,8 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* ─── Lead Analyst authored — downside then upside ─────── */}
+      {/* ─── Lead Analyst's view ─────────────────────────────── */}
+      {hasLaContent && <TabSectionDivider label="Lead Analyst's view" />}
       {hasLaContent && (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <PrimaryRiskCallout primaryRisk={primaryRisk} />
@@ -116,42 +118,10 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
         </div>
       )}
 
-      {/* ─── Section divider ──────────────────────────────────── */}
-      {hasLaContent && hasFilingContent && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            color: "var(--muted)",
-            fontSize: "0.62rem",
-            fontWeight: 700,
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            paddingTop: 4,
-          }}
-        >
-          <div
-            style={{
-              flex: 1,
-              height: 1,
-              background: "var(--border, rgba(255,255,255,0.08))",
-            }}
-          />
-          <span>
-            Filing-extracted landscape · 10-K Item 1A risks &amp; Item 7 opportunities
-          </span>
-          <div
-            style={{
-              flex: 1,
-              height: 1,
-              background: "var(--border, rgba(255,255,255,0.08))",
-            }}
-          />
-        </div>
+      {/* ─── Filing landscape ─────────────────────────────────── */}
+      {hasFilingContent && (
+        <TabSectionDivider label="Filing landscape · 10-K Item 1A & Item 7" />
       )}
-
-      {/* ─── Filing-extracted heatmaps (existing) ─────────────── */}
       {hasFilingContent && (
         <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
           <RiskHeatmap
