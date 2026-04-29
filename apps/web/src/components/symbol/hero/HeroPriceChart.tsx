@@ -381,15 +381,11 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                   ))}
                   {/* Phase J1 — V3 import: bare ReferenceLines above, then
                       a single Customized SVG layer renders `$NNN Label` on
-                      the right with collision avoidance. The legacy per-
-                      marker `insideTopRight` Recharts label stacked when
-                      two markers landed within ~10px — V3 expects clean
-                      one-per-row spacing regardless of value clustering. */}
-                  <Customized
-                    component={(props: any) => (
-                      <MarkerLabelColumn {...props} markers={markers} />
-                    )}
-                  />
+                      the right with collision avoidance. Pass MarkerLabelColumn
+                      directly as the component (stable ref) and markers as
+                      a sibling prop — Recharts' Customized passes both the
+                      chart context AND any extra props to the component. */}
+                  <Customized component={MarkerLabelColumn} markers={markers} />
                 </>
               ) : hasAnyTarget && xMin && xMax ? (
                 <>
@@ -454,15 +450,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                   close) position even after Recharts adjusts the plot
                   area. Hidden when no events fall in range. */}
               {eventsInRange.length > 0 && (
-                <Customized
-                  component={(p: any) => (
-                    <EventDotLayer
-                      {...p}
-                      events={eventsInRange}
-                      filteredDates={filtered.map((r) => r.date)}
-                    />
-                  )}
-                />
+                <Customized component={EventDotLayer} events={eventsInRange} />
               )}
             </ComposedChart>
           </ResponsiveContainer>
