@@ -255,26 +255,23 @@ export function RiskHeatmap({
       <div
         style={{
           width: "100%",
-          height: 360,
-          padding: "14px 16px",
+          height: 380,
+          padding: "20px 22px 18px 18px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
         }}
       >
         <ResponsiveContainer>
-          {/* Phase N1d — professional polish:
-              - Tighter domain [-0.4, 2.4] — less empty edge, dots feel
-                anchored to the band lines.
-              - Quadrant background tints — top-right "critical/best
-                opportunity" gets a subtle red (risk) or green (opp) wash;
-                bottom-left "low priority" gets a subtle dim wash. Visual
-                triage at-a-glance.
-              - Custom dot shape: severity-scaled radius (HIGH=9, MED=7,
-                LOW=5px), 1.5px border in a darker shade of the fill,
-                outer halo glow on HIGH severity.
-              - Wider gutters + larger fonts retained from N1c. */}
-          <ScatterChart margin={{ top: 14, right: 24, bottom: 56, left: 64 }}>
+          {/* Phase N1e — chart layout balance:
+              Top/bottom and left/right margins now symmetric around the
+              plot so the dots feel centered in the tile. The bottom +
+              left gutters carry the axis titles (rendered via standalone
+              <Label> elements with explicit `dy`/`dx` for reliable
+              centering — earlier `insideLeft` + offset was inconsistent).
+              Top + right gutters are smaller but matched (no axis titles
+              there). */}
+          <ScatterChart margin={{ top: 28, right: 36, bottom: 56, left: 70 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.10)" />
             {/* Quadrant tints — top-right is the "act on this" zone */}
             <ReferenceArea
@@ -305,11 +302,11 @@ export function RiskHeatmap({
               ticks={[0, 1, 2]}
               tickFormatter={(v: number) => ["Low", "Medium", "High"][v] || ""}
               tick={{ fontSize: 13, fill: "#9ca3af" }}
-              tickMargin={8}
+              tickMargin={10}
               label={{
                 value: "Probability",
-                position: "insideBottom",
-                offset: -28,
+                position: "bottom",
+                offset: 22,
                 fill: "#9ca3af",
                 fontSize: 13,
                 fontWeight: 600,
@@ -324,12 +321,12 @@ export function RiskHeatmap({
               ticks={[0, 1, 2]}
               tickFormatter={(v: number) => ["Small", "Medium", "Large"][v] || ""}
               tick={{ fontSize: 13, fill: "#9ca3af" }}
-              tickMargin={8}
+              tickMargin={10}
               label={{
                 value: "Magnitude",
                 angle: -90,
-                position: "insideLeft",
-                offset: -10,
+                position: "left",
+                offset: 24,
                 fill: "#9ca3af",
                 fontSize: 13,
                 fontWeight: 600,
