@@ -8,6 +8,7 @@ import {
   fetchFilingRisks, fetchFilingOpportunities, fetchTranscriptSignals,
   fetchGuidanceTrajectory, fetchGuidanceTrackRecord, fetchSegments,
   fetchCatalystsPlus,
+  fetchEarningsHistory,
 } from "@/lib/client";
 import type {
   ForensicSignalsResponse, CatalystItem, FilingSentimentResponse,
@@ -27,7 +28,8 @@ export type LazySection =
   | "guidance_trajectory"
   | "guidance_track_record"
   | "segments"
-  | "catalysts_plus";
+  | "catalysts_plus"
+  | "earnings_history";
 
 export type SymbolData = {
   /** Primary research payload from analystResearch */
@@ -58,6 +60,9 @@ export type SymbolData = {
   guidanceTrackRecord: any | null;
   segments: any | null;
   catalystsPlus: any | null;
+  /** Phase J2 — past earnings event rows for the price-chart event-dot
+   *  overlay. Lazy-loaded; null until the chart triggers `lazyLoad("earnings_history")`. */
+  earningsHistory: any[] | null;
   /** Primary fetch in flight */
   loading: boolean;
   /** Trigger a lazy section fetch (idempotent) */
@@ -90,6 +95,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   const [guidanceTrackRecord, setGuidanceTrackRecord] = useState<any | null>(null);
   const [segments, setSegments] = useState<any | null>(null);
   const [catalystsPlus, setCatalystsPlus] = useState<any | null>(null);
+  const [earningsHistory, setEarningsHistory] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Track which lazy fetches have been triggered (symbol-scoped)
@@ -115,6 +121,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     setGuidanceTrackRecord(null);
     setSegments(null);
     setCatalystsPlus(null);
+    setEarningsHistory(null);
 
     // Phase 7.24/Bug 2 — always fetch a FRESH price_snapshot in parallel
     // with the research payload. The research row carries `price_snapshot.price`
@@ -354,6 +361,11 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
       case "catalysts_plus":
         fetchCatalystsPlus(symbol, 180).then(setCatalystsPlus).catch(() => setCatalystsPlus(null));
         break;
+      case "earnings_history":
+        fetchEarningsHistory(symbol)
+          .then((rows) => setEarningsHistory(Array.isArray(rows) ? rows : []))
+          .catch(() => setEarningsHistory([]));
+        break;
     }
   }, [symbol, held]);
 
@@ -362,6 +374,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     forensic, catalysts, sentiment, insider, forwardModel, taxLots,
     filingRisks, filingOpportunities, transcriptSignals,
     guidanceTrajectory, guidanceTrackRecord, segments, catalystsPlus,
+    earningsHistory,
     loading, lazyLoad,
   };
 }

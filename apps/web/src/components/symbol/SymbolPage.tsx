@@ -13,7 +13,7 @@
  * as each tab gets its own component in subsequent PRs.
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -62,7 +62,17 @@ export function SymbolPage({
     segments,
     catalystsPlus,
     forensic,
+    earningsHistory,
   } = useSymbolData(symbol, held);
+
+  // Phase J2 — the price chart in the hero needs past earnings + guidance
+  // direction to render its event-dot overlay. Hero is always visible
+  // (no IntersectionObserver gating), so we trigger both lazy-loads on
+  // mount. lazyLoad is idempotent — calling it from ThesisTab too is fine.
+  useEffect(() => {
+    lazyLoad("earnings_history");
+    lazyLoad("guidance_trajectory");
+  }, [lazyLoad]);
 
   const [tab, setTab] = useHashTab("thesis");
 
@@ -87,6 +97,8 @@ export function SymbolPage({
         onCatalystClick={() => setTab("catalysts")}
         onRefresh={onRefresh}
         onClose={onClose}
+        earningsHistory={earningsHistory}
+        guidanceTrajectory={guidanceTrajectory}
       />
 
       {/* ───────────────── Tab bar (sticky) ───────────────── */}

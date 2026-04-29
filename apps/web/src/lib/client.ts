@@ -692,6 +692,16 @@ export async function fetchCatalystsPlus(symbol: string, days = 180) {
   );
 }
 
+// Phase J2 — past earnings events for the price-chart event-dot overlay.
+// Hits the existing `/engines/earnings/{symbol}/history` route which
+// returns up to 20 rows from the `earnings_events` table with
+// report_date + actual_json. Caller derives beat/miss/in_line client-side.
+export async function fetchEarningsHistory(symbol: string) {
+  return fetchJson<any[]>(
+    `/engines/earnings/${encodeURIComponent(symbol)}/history`,
+  );
+}
+
 export async function ideasToday(limit = 10, region?: string | null) {
   const qs = new URLSearchParams();
   qs.set("limit", String(limit));
