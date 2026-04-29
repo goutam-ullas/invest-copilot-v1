@@ -23,7 +23,6 @@ import {
   ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
-  Scatter,
   Tooltip,
   XAxis,
   YAxis,
@@ -305,7 +304,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
         </div>
       </div>
 
-      <div style={{ width: "100%", height: chartHeight }}>
+      <div style={{ width: "100%", height: chartHeight, position: "relative" }}>
         {filtered.length > 1 ? (
           <ResponsiveContainer>
             <ComposedChart
@@ -361,39 +360,16 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 labelFormatter={(l) => l}
               />
 
-              {/* Phase H1 — when discrete markers are provided, render
-                  them as labeled reference lines and skip the legacy
-                  band tinting. Otherwise the band rendering kicks in
-                  (preserves backward compatibility with any caller
-                  not yet on markers). */}
-              {useMarkers && markers ? (
-                <>
-                  {markers.map((m) => (
-                    <ReferenceLine
-                      key={m.id}
-                      y={m.value}
-                      stroke={TONE_COLORS[m.tone]}
-                      strokeDasharray={STYLE_DASH[m.style ?? "solid"]}
-                      strokeWidth={m.thick ? 1.8 : 1}
-                      strokeOpacity={m.tone === "muted" ? 0.55 : 0.95}
-                      ifOverflow="extendDomain"
-                      // Phase J3a — restore Recharts' built-in label rendering.
-                      // The earlier J1 Customized-overlay attempt at collision
-                      // avoidance never drew on production for reasons we
-                      // couldn't fully diagnose; native `label` prop is known
-                      // to render via inline-style fill (CSS vars resolve)
-                      // and the right-margin gutter still gives them room.
-                      label={{
-                        value: `${m.label} $${m.value.toFixed(0)}`,
-                        position: "insideTopRight",
-                        fill: TONE_COLORS[m.tone],
-                        fontSize: 10,
-                        fontWeight: m.thick ? 700 : 600,
-                      }}
-                    />
-                  ))}
-                </>
-              ) : hasAnyTarget && xMin && xMax ? (
+              {/* Phase J4 — markers no longer render via Recharts. Both
+                  J1 (Customized SVG overlay) and J3 (built-in label on
+                  ReferenceLine) failed to draw in production for reasons
+                  we couldn't diagnose remotely. Markers + event dots are
+                  now drawn as HTML overlays AFTER the chart (see below) —
+                  pure CSS positioning, immune to whatever Recharts /
+                  bundler interaction was breaking the SVG render path.
+                  This branch keeps only the legacy fallback for callers
+                  that pass `targetLow/Base/High` without a markers array. */}
+              {!useMarkers && hasAnyTarget && xMin && xMax ? (
                 <>
                   {/* Legacy bear/base/bull band tinting (pre-H1 callers) */}
                   {typeof targetLow === "number" && (
@@ -450,52 +426,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 isAnimationActive={false}
               />
 
-              {/* Phase J3b — event dots via Recharts' native <Scatter> instead
-                  of <Customized>. Scatter integrates with the same x/y axes
-                  as <Line>, so dots land on the correct (date, close)
-                  positions without any hand-rolled scale lookup. The shape
-                  prop renders one dot per event; recharts hands `cx`/`cy`
-                  in plot coordinates plus the original payload via
-                  `payload`, so we read classification → color from there. */}
-              {eventsInRange.length > 0 && (
-                <Scatter
-                  data={eventsInRange.map((e) => ({
-                    date: e.snappedDate,
-                    close: e.snappedClose,
-                    _event: e,
-                  }))}
-                  dataKey="close"
-                  shape={(scatterProps: any) => {
-                    const ev: PriceEvent | undefined = scatterProps?.payload?._event;
-                    const cx = scatterProps?.cx;
-                    const cy = scatterProps?.cy;
-                    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !ev) {
-                      return <g />;
-                    }
-                    const color = EVENT_COLOR[ev.classification] || EVENT_COLOR.reported;
-                    return (
-                      <g>
-                        {/* Dark halo so the dot reads cleanly on the blue
-                            price line regardless of overlap. */}
-                        <circle cx={cx} cy={cy} r={6.5} fill="rgba(0,0,0,0.55)" />
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={5}
-                          fill={color}
-                          stroke="rgba(0,0,0,0.35)"
-                          strokeWidth={1}
-                        />
-                        <title>
-                          {`${ev.date} · ${legendLabelFor(ev)}${ev.detail ? "\n" + ev.detail : ""}`}
-                        </title>
-                      </g>
-                    );
-                  }}
-                  isAnimationActive={false}
-                  legendType="none"
-                />
-              )}
+              {/* Phase J4 — event dots no longer rendered via Recharts.
+                  See the HTML overlay below the chart wrapper. */}
             </ComposedChart>
           </ResponsiveContainer>
         ) : (
@@ -512,12 +444,189 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             Insufficient price history
           </div>
         )}
+
+        {/* Phase J4 — HTML marker overlay. Pure CSS positioning, sits on
+            top of the Recharts SVG. Two-layer:
+              1. Reference lines + right-column labels (one per marker).
+              2. Event dots ON the price line.
+            All positions derived from `yDomain` (already includes markers)
+            and known chart geometry constants below. Bypasses every
+            Recharts-internal rendering surface that the J1/J3 attempts
+            were depending on. */}
+        {filtered.length > 1 && useMarkers && markers && markers.length > 0 && (
+          <ChartMarkerOverlay
+            markers={markers}
+            yDomain={yDomain as [number, number]}
+            chartHeight={chartHeight}
+            rightMargin={USE_MARKERS_RIGHT_MARGIN}
+          />
+        )}
+        {filtered.length > 1 && eventsInRange.length > 0 && (
+          <ChartEventDotsOverlay
+            events={eventsInRange}
+            filtered={filtered}
+            yDomain={yDomain as [number, number]}
+            chartHeight={chartHeight}
+            rightMargin={USE_MARKERS_RIGHT_MARGIN}
+          />
+        )}
       </div>
 
       {/* Phase J2 — event legend below the chart. Renders one numbered chip
           per visible dot: `w8 · Q3 FY26: beat`. Wraps on narrow viewports
           via auto-fit grid. Hidden entirely when no events. */}
       {eventsInRange.length > 0 && <EventLegend events={eventsInRange} />}
+    </div>
+  );
+}
+
+// Phase J4 — chart geometry constants. The Recharts ComposedChart in this
+// component uses these exact values; the HTML overlay below mirrors them
+// to position lines + labels + dots over the same plot area.
+const CHART_PLOT_TOP = 6;            // ComposedChart margin.top
+const CHART_X_AXIS_HEIGHT = 30;      // recharts default XAxis height
+const CHART_BOTTOM_MARGIN = 2;       // ComposedChart margin.bottom
+const CHART_Y_AXIS_WIDTH = 44;       // YAxis width prop
+const USE_MARKERS_RIGHT_MARGIN = 96; // matches margin.right when useMarkers
+
+function plotBottomPx(chartHeight: number): number {
+  return chartHeight - CHART_X_AXIS_HEIGHT - CHART_BOTTOM_MARGIN;
+}
+
+function valueToYPx(value: number, yDomain: [number, number], chartHeight: number): number {
+  const [yMin, yMax] = yDomain;
+  const span = yMax - yMin;
+  const plotTop = CHART_PLOT_TOP;
+  const plotBottom = plotBottomPx(chartHeight);
+  const plotHeight = plotBottom - plotTop;
+  if (!Number.isFinite(span) || span <= 0) return plotTop + plotHeight / 2;
+  const clampedValue = Math.max(yMin, Math.min(yMax, value));
+  return plotTop + ((yMax - clampedValue) / span) * plotHeight;
+}
+
+function ChartMarkerOverlay({
+  markers,
+  yDomain,
+  chartHeight,
+  rightMargin,
+}: {
+  markers: PriceMarker[];
+  yDomain: [number, number];
+  chartHeight: number;
+  rightMargin: number;
+}) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+      }}
+    >
+      {markers.map((m) => {
+        const yPx = valueToYPx(m.value, yDomain, chartHeight);
+        const color = TONE_COLORS[m.tone];
+        const dashStyle = m.style === "dash" ? "dashed" : m.style === "dot" ? "dotted" : "solid";
+        const lineThickness = m.thick ? 2 : 1;
+        const opacity = m.tone === "muted" ? 0.55 : 0.95;
+        return (
+          <React.Fragment key={m.id}>
+            {/* Horizontal reference line spanning the plot area. */}
+            <div
+              style={{
+                position: "absolute",
+                top: yPx,
+                left: CHART_Y_AXIS_WIDTH,
+                right: rightMargin,
+                height: 0,
+                borderTop: `${lineThickness}px ${dashStyle} ${color}`,
+                opacity,
+              }}
+            />
+            {/* Right-column label: `$NNN  Label`. Sits in the right gutter
+                so it never overlaps the price line. */}
+            <div
+              style={{
+                position: "absolute",
+                top: yPx - 7,
+                right: 4,
+                width: rightMargin - 8,
+                color,
+                fontSize: 10,
+                fontWeight: m.thick ? 700 : 600,
+                fontFamily: "var(--mono, ui-monospace, monospace)",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                opacity,
+                lineHeight: 1.2,
+              }}
+            >
+              ${m.value.toFixed(m.value < 100 ? 2 : 0)}{" "}
+              <span style={{ fontWeight: 500, opacity: 0.85, fontSize: 9 }}>{m.label}</span>
+            </div>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChartEventDotsOverlay({
+  events,
+  filtered,
+  yDomain,
+  chartHeight,
+  rightMargin,
+}: {
+  events: Array<PriceEvent & { snappedDate: string; snappedClose: number }>;
+  filtered: PriceRow[];
+  yDomain: [number, number];
+  chartHeight: number;
+  rightMargin: number;
+}) {
+  // Build a date → index map once for O(1) lookup.
+  const dateIndex = new Map<string, number>();
+  filtered.forEach((row, i) => dateIndex.set(row.date, i));
+  const lastIdx = filtered.length - 1;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: CHART_PLOT_TOP,
+        left: CHART_Y_AXIS_WIDTH,
+        right: rightMargin,
+        height: plotBottomPx(chartHeight) - CHART_PLOT_TOP,
+        pointerEvents: "none",
+      }}
+    >
+      {events.map((e) => {
+        const idx = dateIndex.get(e.snappedDate);
+        if (idx == null || lastIdx <= 0) return null;
+        const xPct = (idx / lastIdx) * 100;
+        const yPx = valueToYPx(e.snappedClose, yDomain, chartHeight) - CHART_PLOT_TOP;
+        const color = EVENT_COLOR[e.classification] || EVENT_COLOR.reported;
+        return (
+          <div
+            key={e.id}
+            title={`${e.date} · ${legendLabelFor(e)}${e.detail ? "\n" + e.detail : ""}`}
+            style={{
+              position: "absolute",
+              top: yPx,
+              left: `${xPct}%`,
+              transform: "translate(-50%, -50%)",
+              width: 12,
+              height: 12,
+              borderRadius: "50%",
+              background: color,
+              border: "1.5px solid rgba(0,0,0,0.5)",
+              boxShadow: "0 0 0 2px rgba(0,0,0,0.45)",
+              pointerEvents: "auto",
+            }}
+          />
+        );
+      })}
     </div>
   );
 }
