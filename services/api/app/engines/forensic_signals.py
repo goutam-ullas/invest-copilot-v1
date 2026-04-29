@@ -1044,13 +1044,29 @@ def fetch_forensic_signals(symbol: str) -> dict | None:
     try:
         eng = get_engine()
         with eng.connect() as conn:
+            # Phase N3 — extended SELECT now surfaces capital-allocation +
+            # quality-of-earnings fields that were already populated in the
+            # forensic_signals table but never returned to the API. Powers
+            # the new Financials-tab cards (HeadlineMetrics, EarningsQuality,
+            # CapitalAllocation). All fields are nullable; fetch returns
+            # whatever's populated.
             row = conn.execute(text("""
                 SELECT symbol, region, run_ts, beneish_m, beneish_flag,
                        beneish_inputs, piotroski_f, piotroski_signals,
                        accruals_ratio, sloan_ratio, interpretation, data_quality,
                        created_at,
                        dso, dio, dpo, cash_conversion_cycle,
-                       earnings_sustainability, rd_intensity_trend
+                       earnings_sustainability, rd_intensity_trend,
+                       cash_conversion_ratio,
+                       receivables_vs_revenue_growth,
+                       inventory_days, inventory_trend,
+                       goodwill_pct_assets, share_dilution_1y,
+                       deferred_revenue_growth,
+                       buyback_yield, dividend_sustainability,
+                       capex_intensity, capex_trend,
+                       roic, effective_tax_rate, reinvestment_rate,
+                       shareholder_yield, fcf_conversion,
+                       rd_intensity
                 FROM forensic_signals
                 WHERE symbol = :sym
                 ORDER BY run_ts DESC

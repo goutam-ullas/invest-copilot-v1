@@ -4,9 +4,15 @@
  * TranscriptSignalsPanel — Pro-gated. 4 confidence counters +
  * secular narrative bullets + qna concerns + analyst endorsements +
  * raised topics.
+ *
+ * Phase N2 — list rendering caps at TRUNCATE_CAP per section unless the
+ * user clicks "Show all". On rich-data symbols (AAPL, MSFT post-earnings)
+ * each list could surface 6-12 items, eating most of the tab. Truncation
+ * keeps the panel scannable; the toggle preserves access without leaving
+ * the page.
  */
 
-import React from "react";
+import React, { useState } from "react";
 import type { TranscriptSignals } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
@@ -15,7 +21,11 @@ export type TranscriptSignalsPanelProps = {
   signals?: TranscriptSignals | null;
 };
 
+const TRUNCATE_CAP = 4;
+const TRUNCATE_CAP_PILLS = 6;
+
 export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps) {
+  const [expanded, setExpanded] = useState(false);
   if (!signals) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -96,6 +106,7 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
               secondary: s.thesis || undefined,
               tag: s.time_horizon || undefined,
             }))}
+            cap={expanded ? Infinity : TRUNCATE_CAP}
           />
         )}
 
@@ -107,6 +118,7 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
               secondary: e.endorsement_summary || undefined,
               tag: e.conviction_signal || undefined,
             }))}
+            cap={expanded ? Infinity : TRUNCATE_CAP}
           />
         )}
 
@@ -114,7 +126,7 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
           <div>
             <Heading label="Q&A concerns" />
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {qna.slice(0, 10).map((q: any, i) => (
+              {(expanded ? qna : qna.slice(0, TRUNCATE_CAP_PILLS)).map((q: any, i) => (
                 <Pill key={i}>
                   {typeof q === "string" ? q : q?.topic || JSON.stringify(q).slice(0, 50)}
                 </Pill>
@@ -127,11 +139,59 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
           <div>
             <Heading label="Newly raised topics" />
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {raised.slice(0, 12).map((t, i) => (
+              {(expanded ? raised : raised.slice(0, TRUNCATE_CAP_PILLS)).map((t, i) => (
                 <Pill key={i}>{String(t)}</Pill>
               ))}
             </div>
           </div>
+        )}
+
+        {/* Phase N2 — single "Show all" toggle covering all four lists.
+            Visible only when at least one section has more items than its
+            truncation cap. */}
+        {!expanded &&
+          (secular.length > TRUNCATE_CAP ||
+            endorsements.length > TRUNCATE_CAP ||
+            qna.length > TRUNCATE_CAP_PILLS ||
+            raised.length > TRUNCATE_CAP_PILLS) && (
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              style={{
+                alignSelf: "flex-start",
+                padding: "4px 10px",
+                fontSize: "0.7rem",
+                fontWeight: 600,
+                color: "var(--accent, #1A8FD4)",
+                background: "rgba(26,143,212,0.08)",
+                border: "1px solid rgba(26,143,212,0.25)",
+                borderRadius: 6,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Show all ({secular.length + endorsements.length + qna.length + raised.length} items)
+            </button>
+          )}
+        {expanded && (
+          <button
+            type="button"
+            onClick={() => setExpanded(false)}
+            style={{
+              alignSelf: "flex-start",
+              padding: "4px 10px",
+              fontSize: "0.7rem",
+              fontWeight: 600,
+              color: "var(--muted)",
+              background: "transparent",
+              border: "1px solid var(--border, rgba(255,255,255,0.1))",
+              borderRadius: 6,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+          >
+            Show less
+          </button>
         )}
 
         {signals.summary && (
@@ -210,15 +270,18 @@ function Heading({ label }: { label: string }) {
 function BulletList({
   label,
   items,
+  cap = 6,
 }: {
   label: string;
   items: { primary: string; secondary?: string; tag?: string }[];
+  cap?: number;
 }) {
+  const visible = Number.isFinite(cap) ? items.slice(0, cap as number) : items;
   return (
     <div>
       <Heading label={label} />
       <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
-        {items.slice(0, 6).map((it, i) => (
+        {visible.map((it, i) => (
           <li key={i} style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.45 }}>
             <span style={{ fontWeight: 600 }}>{it.primary}</span>
             {it.tag && (

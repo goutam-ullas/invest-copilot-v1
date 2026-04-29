@@ -839,12 +839,42 @@ export type MonitoringItem = {
 
 // ── New engine types (Phases 1–7) ───────────────────────────────────────────
 
-// Forensic Signals (Phase 1B)
+// Forensic Signals (Phase 1B + Phase N3 extension)
 export type ForensicSignalsResponse = {
   symbol: string; beneish_m?: number|null; beneish_flag?: boolean|null;
   beneish_inputs?: Record<string,number|null>|null; piotroski_f?: number|null;
   piotroski_signals?: Record<string,unknown>|null; accruals_ratio?: number|null;
   sloan_ratio?: number|null; interpretation?: string|null; run_ts?: string|null;
+  // Phase N3 — extended fields (already populated in forensic_signals
+  // table, surfaced via fetch_forensic_signals SELECT extension)
+  cash_conversion_ratio?: number|null;
+  receivables_vs_revenue_growth?: number|null;
+  inventory_days?: number|null;
+  inventory_trend?: string|null;
+  goodwill_pct_assets?: number|null;
+  share_dilution_1y?: number|null;
+  deferred_revenue_growth?: number|null;
+  buyback_yield?: number|null;
+  dividend_sustainability?: string|null;
+  capex_intensity?: number|null;
+  capex_trend?: string|null;
+  roic?: number|null;
+  effective_tax_rate?: number|null;
+  reinvestment_rate?: number|null;
+  shareholder_yield?: number|null;
+  fcf_conversion?: number|null;
+  rd_intensity?: number|null;
+  dso?: number|null;
+  dio?: number|null;
+  dpo?: number|null;
+  cash_conversion_cycle?: number|null;
+  earnings_sustainability?: string|null;
+  rd_intensity_trend?: string|null;
+  // Field used by ForensicsGrid; computed/stored under several names
+  fcf_quality?: number|null;
+  fcf_to_ni?: number|null;
+  altman_z?: number|null;
+  altman?: number|null;
 };
 // Insider Signals (Phase 1C)
 export type InsiderSignalsResponse = {
