@@ -30,6 +30,10 @@ import { RiskOverviewPanel } from "@/components/analysis/RiskOverviewPanel";
 import { StressTestResult } from "@/components/analysis/StressTestResult";
 import { MonteCarloPanel } from "@/components/analysis/MonteCarloPanel";
 import { HistoricalReplayPanel } from "@/components/analysis/HistoricalReplayPanel";
+// Phase W1 — same divider component used on per-symbol tabs (P3, R2,
+// S1, T) for macro-grouping. Cross-folder import is fine since the
+// component is a tiny pure UI primitive.
+import { TabSectionDivider } from "@/components/symbol/tabs/TabSectionDivider";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -637,7 +641,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
     return (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">Overall Assessment</h2>
+      <h2 className="rptSectionTitle">Portfolio at a glance</h2>
       <p className="rptNarrative">
         {totalValue > 0 ? <>Your <strong>{fmtMoney(totalValue)}</strong> portfolio holds</> : "Your portfolio holds"} {posCount} positions across {sectorCount} of 11 sectors.
         {totalReturn != null && totalReturn < -0.02 && spReturn != null
@@ -1178,7 +1182,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
     return (
       <section className="rptSection">
-        <h2 className="rptSectionTitle">Opportunities</h2>
+        <h2 className="rptSectionTitle">Portfolio ideas</h2>
         <div className="anOpportunities">
           {orderedChannels.map(([ch, chIdeas]) => (
             <div key={ch} className="anOppGroup">
@@ -1331,6 +1335,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     <section className="rptSection">
       <h2 className="rptSectionTitle">Risk Profile</h2>
 
+      {/* ─── Scenario stress ───────────────────────────────────
+          Phase W1 — macro grouping mirrors the per-symbol tab pattern.
+          Three groups: scenario stress (what-if drops), statistical
+          risk (VaR/CVaR/Beta/HHI/drawdown), correlation + deep dives. */}
+      <TabSectionDivider label="Scenario stress" />
+
       {/* Phase 7.55-F: 3-lens synthesis (stress + Monte Carlo + replay)
           lazy-mounted behind a button. Auto-fetching on every Analysis
           page load was adding ~5s of API time (orchestrator runs stress
@@ -1406,44 +1416,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
       )}
 
-      {/* Phase 7.55-F: lazy-mounted Monte Carlo + Historical Replay
-          panels. Default collapsed so the Analysis page doesn't fire
-          two extra ~3-5s API calls on every load. Click to expand
-          inline. */}
-      <div className="inlineToolRow" style={{ marginBottom: 16 }}>
-        {!showMcPanel && (
-          <button
-            type="button"
-            className="inlineToolBtn"
-            onClick={() => setShowMcPanel(true)}
-            disabled={streaming}
-          >
-            <span className="inlineToolLabel">🎲 Open interactive Monte Carlo</span>
-            <span className="inlineToolDesc">Probabilistic 6-month range with horizon, sims, and rebalance toggles</span>
-          </button>
-        )}
-        {!showReplayPanel && (
-          <button
-            type="button"
-            className="inlineToolBtn"
-            onClick={() => setShowReplayPanel(true)}
-            disabled={streaming}
-          >
-            <span className="inlineToolLabel">⏪ Open Historical Replay</span>
-            <span className="inlineToolDesc">Pick any of 13 events (2008, COVID, dot-com…) or a custom date range</span>
-          </button>
-        )}
-      </div>
-      {showMcPanel && (
-        <div style={{ marginBottom: 16 }}>
-          <MonteCarloPanel onAskDawo={(q) => investigate(q)} />
-        </div>
-      )}
-      {showReplayPanel && (
-        <div style={{ marginBottom: 16 }}>
-          <HistoricalReplayPanel onOpenResearch={onOpenResearch} />
-        </div>
-      )}
+      {/* ─── Statistical risk ─────────────────────────────────── */}
+      <TabSectionDivider label="Statistical risk" />
+
       {/* Risk Metric Cards — 2x2 grid */}
       <div className="riskMetricCards">
         <div className="riskMetricCard">
@@ -1529,6 +1504,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           </div>
         </div>
       )}
+      {/* ─── Correlation + deep dives ──────────────────────── */}
+      <TabSectionDivider label="Correlation + deep dives" />
+
       {/* Correlation — Most Correlated Pair + Heatmap */}
       {risk?.max_correlated_pair && (
         <div style={{ marginTop: 24 }}>
@@ -1593,6 +1571,46 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           </div>
         </>
       )}
+
+      {/* Phase W1 — Monte Carlo + Historical Replay relocated to the
+          "Correlation + deep dives" group as the trailing lazy-mounted
+          deep-dive panels. Were previously interleaved with the
+          stress-test cards above; now sit at the end of the section
+          where they read as opt-in deeper analysis. */}
+      <div className="inlineToolRow" style={{ marginTop: 16, marginBottom: 16 }}>
+        {!showMcPanel && (
+          <button
+            type="button"
+            className="inlineToolBtn"
+            onClick={() => setShowMcPanel(true)}
+            disabled={streaming}
+          >
+            <span className="inlineToolLabel">🎲 Open interactive Monte Carlo</span>
+            <span className="inlineToolDesc">Probabilistic 6-month range with horizon, sims, and rebalance toggles</span>
+          </button>
+        )}
+        {!showReplayPanel && (
+          <button
+            type="button"
+            className="inlineToolBtn"
+            onClick={() => setShowReplayPanel(true)}
+            disabled={streaming}
+          >
+            <span className="inlineToolLabel">⏪ Open Historical Replay</span>
+            <span className="inlineToolDesc">Pick any of 13 events (2008, COVID, dot-com…) or a custom date range</span>
+          </button>
+        )}
+      </div>
+      {showMcPanel && (
+        <div style={{ marginBottom: 16 }}>
+          <MonteCarloPanel onAskDawo={(q) => investigate(q)} />
+        </div>
+      )}
+      {showReplayPanel && (
+        <div style={{ marginBottom: 16 }}>
+          <HistoricalReplayPanel onOpenResearch={onOpenResearch} />
+        </div>
+      )}
     </section>
   );
 
@@ -1632,7 +1650,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
   const renderNextSteps = () => (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">What to Investigate</h2>
+      <h2 className="rptSectionTitle">Worth investigating</h2>
       <p className="rptNarrative">
         Based on the analysis above, here are areas worth exploring further to improve your risk-adjusted returns.
       </p>
