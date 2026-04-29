@@ -123,24 +123,17 @@ export function ScenarioAnalysisPanel({
       {reconciliation_insights && reconciliation_insights.length > 0 && (
         <div
           style={{
-            padding: "12px 14px",
+            padding: "14px 16px",
             background: "var(--card, #15171a)",
             border: "1px solid var(--border, rgba(255,255,255,0.08))",
             borderLeft: "3px solid var(--accent, #1A8FD4)",
             borderRadius: 10,
             display: "flex",
             flexDirection: "column",
-            gap: 8,
+            gap: 10,
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-            }}
-          >
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <div
               style={{
                 fontSize: "0.62rem",
@@ -153,38 +146,27 @@ export function ScenarioAnalysisPanel({
               How methods disagreed · {reconciliation_insights.length}
             </div>
             <div
-              style={{ fontSize: "0.62rem", color: "var(--muted)", fontStyle: "italic" }}
-              title="When DCF, forward P/E, peer multiples, and sell-side targets disagree, the Lead Analyst documents how the blend was reconciled here — e.g. 'DCF understates mature FCF base by 20%, overweight consensus_pt.'"
+              style={{
+                fontSize: "0.74rem",
+                color: "var(--muted)",
+                lineHeight: 1.5,
+              }}
             >
-              why the blend looks like it does
+              When DCF, Forward P/E, peer multiples, and sell-side targets
+              produce different per-scenario prices, the Lead Analyst documents
+              the disagreement and the reconciliation choice here — accept the
+              spread as informative or down-weight a method that's misbehaving
+              on this name.
             </div>
           </div>
-          <ul
-            style={{
-              margin: 0,
-              padding: 0,
-              listStyle: "none",
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-            }}
-          >
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {reconciliation_insights.map((ins, i) => (
-              <li
+              <ReconciliationInsightCard
                 key={i}
-                style={{
-                  display: "flex",
-                  gap: 8,
-                  fontSize: "0.78rem",
-                  color: "var(--text)",
-                  lineHeight: 1.45,
-                }}
-              >
-                <span style={{ color: "var(--muted)", flex: "0 0 auto" }}>•</span>
-                <span>{typeof ins === "string" ? ins : JSON.stringify(ins)}</span>
-              </li>
+                text={typeof ins === "string" ? ins : JSON.stringify(ins)}
+              />
             ))}
-          </ul>
+          </div>
         </div>
       )}
 
@@ -952,4 +934,137 @@ function magnitudeSourceLabel(s: string | null | undefined): string | null {
     consensus_cite: "consensus cite",
   };
   return map[s] || s.replace(/_/g, " ");
+}
+
+// ===========================================================================
+// Reconciliation insight rendering — Phase Q
+// ===========================================================================
+
+// Highlight regex for reconciliation prose:
+//   • Dollar amounts ($359, $1,234.56, $782)
+//   • Signed percentages (+5%, -3%, ~7%) with range-hyphen guard
+//   • Basis points (100bps)
+//   • Multipliers (32x, 5.5x — common in valuation context)
+//   • Action verbs (Accept as-is, down-weight, override, re-weight, etc.)
+//
+// Single regex, alternation, case-insensitive flag — covers all token
+// types in one pass. Numbers + multipliers tone-color; action verbs
+// signal whether the LA accepted the disagreement (muted) or actively
+// re-weighted (warn).
+const RECON_HIGHLIGHT_RE =
+  /(?:\$[\d,]+(?:\.\d+)?[KMB]?|(?<![0-9–—])[+−-]?\d+(?:\.\d+)?\s*%(?:\+)?|\d+(?:\.\d+)?\s*bps|\d+(?:\.\d+)?x\b|\b(?:accept[\s-]as[\s-]is|down-?weight|up-?weight|over-?weight|under-?weight|override|re-?weight)\b)/gi;
+
+function reconTokenStyle(token: string): { color: string; weight: number } {
+  const lc = token.toLowerCase();
+  // Action verbs first — case-insensitive match.
+  if (/accept[\s-]as[\s-]is/.test(lc)) {
+    return { color: "var(--muted)", weight: 600 };
+  }
+  if (
+    /down-?weight|up-?weight|over-?weight|under-?weight|override|re-?weight/.test(
+      lc,
+    )
+  ) {
+    return { color: "var(--tone-warn, #fbbf24)", weight: 700 };
+  }
+  // Percentages — sign-driven tone.
+  if (token.includes("%")) {
+    if (/^\+/.test(token) || /\+$/.test(token))
+      return { color: "var(--tone-good, #4ade80)", weight: 700 };
+    if (/^[−-]/.test(token))
+      return { color: "var(--tone-bad, #f87171)", weight: 700 };
+  }
+  // Default: dollars / bps / multipliers / unsigned percentages — bright text.
+  return { color: "var(--text)", weight: 700 };
+}
+
+function renderReconHighlights(text: string, keyPrefix: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let n = 0;
+  RECON_HIGHLIGHT_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = RECON_HIGHLIGHT_RE.exec(text)) !== null) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const token = m[0];
+    const { color, weight } = reconTokenStyle(token);
+    out.push(
+      <strong
+        key={`${keyPrefix}-h${n++}`}
+        style={{ color, fontWeight: weight }}
+      >
+        {token}
+      </strong>,
+    );
+    last = m.index + token.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+const SCENARIO_PREFIX_RE = /^(Bear|Base|Bull)\b/;
+const SCEN_TONE_BG: Record<string, string> = {
+  Bear: "rgba(248, 113, 113, 0.05)",
+  Base: "rgba(251, 191, 36, 0.05)",
+  Bull: "rgba(74, 222, 128, 0.05)",
+};
+const SCEN_TONE_BORDER: Record<string, string> = {
+  Bear: "var(--tone-bad, #f87171)",
+  Base: "var(--tone-warn, #fbbf24)",
+  Bull: "var(--tone-good, #4ade80)",
+};
+
+function ReconciliationInsightCard({ text }: { text: string }) {
+  const m = SCENARIO_PREFIX_RE.exec(text);
+  const scenario = m ? (m[1] as "Bear" | "Base" | "Bull") : null;
+  const accentColor = scenario ? SCEN_TONE_BORDER[scenario] : "var(--accent, #1A8FD4)";
+  const bg = scenario ? SCEN_TONE_BG[scenario] : "rgba(255,255,255,0.025)";
+  // Strip the leading "Bear " / "Base " / "Bull " from the prose body
+  // since we render that as a chip; otherwise it'd be doubled.
+  const body = scenario ? text.slice(m![0].length).trim() : text;
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        padding: "10px 12px",
+        background: bg,
+        borderLeft: `2px solid ${accentColor}`,
+        borderRadius: "0 6px 6px 0",
+      }}
+    >
+      {scenario && (
+        <div
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            alignSelf: "flex-start",
+            gap: 4,
+            padding: "1px 8px",
+            fontSize: "0.6rem",
+            fontWeight: 800,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+            color: accentColor,
+            background: `${accentColor}1a`,
+            border: `1px solid ${accentColor}40`,
+            borderRadius: 4,
+          }}
+        >
+          {scenario} scenario
+        </div>
+      )}
+      <div
+        style={{
+          fontSize: "0.78rem",
+          color: "var(--text)",
+          lineHeight: 1.55,
+        }}
+      >
+        {renderReconHighlights(body, `r${scenario || "x"}`)}
+      </div>
+    </div>
+  );
 }
