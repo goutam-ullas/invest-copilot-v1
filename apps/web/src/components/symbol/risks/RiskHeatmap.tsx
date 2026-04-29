@@ -13,7 +13,7 @@
 import React, { useState } from "react";
 import {
   CartesianGrid,
-  Cell,
+  ReferenceArea,
   ResponsiveContainer,
   Scatter,
   ScatterChart,
@@ -68,6 +68,60 @@ const OPPORTUNITY_COLORS: Record<string, string> = {
 const BAND_MAP = { low: 0, medium: 1, high: 2 } as const;
 const MAG_MAP = { small: 0, medium: 1, large: 2 } as const;
 
+// Phase N1d — severity-based dot sizing in real pixel radii (the prior
+// `z` field was ignored because no <ZAxis> was declared, so all dots
+// rendered uniform-small).
+const RADIUS_BY_SEVERITY: Record<string, number> = {
+  HIGH: 9,
+  MEDIUM: 7,
+  LOW: 5,
+};
+
+function darkenHex(hex: string, factor: number = 0.55): string {
+  // Quick hex shade for the dot border. factor ∈ (0,1); smaller = darker.
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return "rgba(0,0,0,0.6)";
+  const n = parseInt(m[1], 16);
+  const r = Math.round(((n >> 16) & 0xff) * factor);
+  const g = Math.round(((n >> 8) & 0xff) * factor);
+  const b = Math.round((n & 0xff) * factor);
+  return `rgb(${r},${g},${b})`;
+}
+
+/**
+ * Professional dot shape for the Risk/Opportunity scatter.
+ * - Severity-scaled radius (HIGH=9, MEDIUM=7, LOW=5)
+ * - 1.5px dark stroke from a darkened version of the fill (separates
+ *   overlapping dots from each other and from the card background)
+ * - Outer halo glow on HIGH severity for visual prominence
+ * - Recharts passes (cx, cy) plus the original payload via `payload`
+ */
+function ProfessionalDot(props: any) {
+  const { cx, cy, payload } = props || {};
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !payload) return <g />;
+  const severity: string = String(payload.severity || "MEDIUM").toUpperCase();
+  const r = RADIUS_BY_SEVERITY[severity] ?? 7;
+  const fill: string = payload.fill || "#9ca3af";
+  const stroke: string = payload.stroke || darkenHex(fill, 0.55);
+  return (
+    <g>
+      {severity === "HIGH" && (
+        <circle cx={cx} cy={cy} r={r + 4} fill={fill} opacity={0.18} />
+      )}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={1.5}
+        opacity={0.92}
+        style={{ cursor: "pointer" }}
+      />
+    </g>
+  );
+}
+
 export function RiskHeatmap({
   items,
   side,
@@ -110,22 +164,24 @@ export function RiskHeatmap({
   }, {});
   const categories = Object.keys(categoryCounts).sort();
 
-  // Map items to scatter points with jitter (prevents overlap within a cell)
+  // Map items to scatter points with jitter (prevents overlap within a cell).
+  // Phase N1d — jitter range tightened ±0.25 → ±0.18 so dots cluster nearer
+  // their cell anchor and the band structure reads cleaner.
   const points = items.map((it, i) => {
     const probKey = (it.probability_band || "").toLowerCase() as keyof typeof BAND_MAP;
     const magKey = (it.magnitude_band || "").toLowerCase() as keyof typeof MAG_MAP;
     const pb = BAND_MAP[probKey];
     const mb = MAG_MAP[magKey];
-    // Jitter within ±0.25 of cell center for legibility
-    const jx = ((i * 31) % 100) / 200 - 0.25;
-    const jy = ((i * 47) % 100) / 200 - 0.25;
-    const severity = (it.severity || "").toUpperCase();
-    const size = severity === "HIGH" ? 180 : severity === "MEDIUM" ? 110 : 60;
+    const jx = ((i * 31) % 100) / 280 - 0.18;
+    const jy = ((i * 47) % 100) / 280 - 0.18;
+    const severity = (it.severity || "MEDIUM").toUpperCase();
+    const fill = palette[it.category || ""] || "#9ca3af";
     return {
       x: typeof pb === "number" ? pb + jx : null,
       y: typeof mb === "number" ? mb + jy : null,
-      z: size,
-      color: palette[it.category || ""] || "var(--muted, #9ca3af)",
+      severity,
+      fill,
+      stroke: darkenHex(fill, 0.55),
       raw: it,
     };
   }).filter((p) => p.x !== null && p.y !== null) as any[];
@@ -207,15 +263,45 @@ export function RiskHeatmap({
         }}
       >
         <ResponsiveContainer>
-          {/* Phase N1c — wider gutters so axis labels live OUTSIDE the
-              plot area; tick + label fonts bumped 11/10 → 13/13; tickMargin
-              gives breathing room between tick text and the axis line. */}
+          {/* Phase N1d — professional polish:
+              - Tighter domain [-0.4, 2.4] — less empty edge, dots feel
+                anchored to the band lines.
+              - Quadrant background tints — top-right "critical/best
+                opportunity" gets a subtle red (risk) or green (opp) wash;
+                bottom-left "low priority" gets a subtle dim wash. Visual
+                triage at-a-glance.
+              - Custom dot shape: severity-scaled radius (HIGH=9, MED=7,
+                LOW=5px), 1.5px border in a darker shade of the fill,
+                outer halo glow on HIGH severity.
+              - Wider gutters + larger fonts retained from N1c. */}
           <ScatterChart margin={{ top: 14, right: 24, bottom: 56, left: 64 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.12)" />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.10)" />
+            {/* Quadrant tints — top-right is the "act on this" zone */}
+            <ReferenceArea
+              x1={1.5}
+              x2={2.4}
+              y1={1.5}
+              y2={2.4}
+              fill={side === "risk" ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.07)"}
+              fillOpacity={1}
+              stroke="none"
+              ifOverflow="extendDomain"
+            />
+            {/* Bottom-left is "low priority" */}
+            <ReferenceArea
+              x1={-0.4}
+              x2={0.5}
+              y1={-0.4}
+              y2={0.5}
+              fill="rgba(255,255,255,0.015)"
+              fillOpacity={1}
+              stroke="none"
+              ifOverflow="extendDomain"
+            />
             <XAxis
               type="number"
               dataKey="x"
-              domain={[-0.5, 2.5]}
+              domain={[-0.4, 2.4]}
               ticks={[0, 1, 2]}
               tickFormatter={(v: number) => ["Low", "Medium", "High"][v] || ""}
               tick={{ fontSize: 13, fill: "#9ca3af" }}
@@ -234,7 +320,7 @@ export function RiskHeatmap({
             <YAxis
               type="number"
               dataKey="y"
-              domain={[-0.5, 2.5]}
+              domain={[-0.4, 2.4]}
               ticks={[0, 1, 2]}
               tickFormatter={(v: number) => ["Small", "Medium", "Large"][v] || ""}
               tick={{ fontSize: 13, fill: "#9ca3af" }}
@@ -277,11 +363,11 @@ export function RiskHeatmap({
                 ];
               }}
             />
-            <Scatter data={points} onClick={(p: any) => setSelected(p?.raw)}>
-              {points.map((p, i) => (
-                <Cell key={i} fill={p.color} opacity={0.82} />
-              ))}
-            </Scatter>
+            <Scatter
+              data={points}
+              shape={(props: any) => <ProfessionalDot {...props} />}
+              onClick={(p: any) => setSelected(p?.raw)}
+            />
           </ScatterChart>
         </ResponsiveContainer>
       </div>
