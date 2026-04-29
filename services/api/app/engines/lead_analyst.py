@@ -311,6 +311,26 @@ Stage 4's blended — explain it.
     thesis.
   • `bull_champion` — bull counterpart. REQUIRED for symmetry.
 
+### Stage 6b — Narrative sensitivity (Phase L1)
+  • `submit_narrative_sensitivity` — emit 4-8 BUSINESS-SPECIFIC drivers
+    with signed dollar price impacts. Distinct from `run_tornado_analysis`
+    (which shocks generic DCF inputs). Each name must read like a sell-side
+    note — "Datacenter rev growth FY27", "Blackwell ASP discount", "AI capex
+    deceleration risk", "Software attach rate", "Gross margin (75% vs 72%)" —
+    NOT generic single words like "Growth" or "Margin".
+
+    Pull from:
+      (a) optionality.evidence — each carries `value_per_share` ($ direct);
+      (b) filing_risk_factors / filing_opportunities — convert categorical
+          magnitude_band → $ via: LARGE = 10% of price, MEDIUM = 5%, SMALL = 2%,
+          multiplied by probability_band (HIGH = 0.7, MED = 0.4, LOW = 0.15);
+      (c) per_scenario_assumptions deltas — bear→bull spread on
+          growth/margin/etc. Use `run_tornado_analysis` for $ impact when
+          uncertain.
+
+    Required: at least one upside driver AND one downside driver.
+    Sort by |magnitude_dollar| descending — UI consumes that order.
+
 ### Stage 7 — Finalize
 Call `finalize_report` with:
   • `target_low` = your per-scenario-blended BEAR price (from Stage 3 bear call)
@@ -360,12 +380,14 @@ If rejected: 2 retries. Fix the specific flag — don't redo the analysis.
 
 ## Important
 
-You MUST call `submit_valuation_scorecard` before `finalize_report`, and you MUST call `finalize_report`
-to complete the analysis. The loop will terminate after {max_iterations} iterations if you don't finalize.
+You MUST call `submit_valuation_scorecard` AND `submit_narrative_sensitivity` before `finalize_report`,
+and you MUST call `finalize_report` to complete the analysis. The loop will terminate after
+{max_iterations} iterations if you don't finalize.
 
-You can call multiple tools per turn (e.g., Stage 6 scorecard + challenges together once Stage 5 is
-done). DO NOT try to use every tool — the seven stages above are the core flow. If you're on
-iteration 10+, jump to Stage 6 + Stage 7 immediately with your best assessment so far.
+You can call multiple tools per turn (e.g., Stage 6 scorecard + challenges + narrative_sensitivity
+together once Stage 5 is done). DO NOT try to use every tool — the seven stages above are the core
+flow. If you're on iteration 10+, jump to Stage 6 + 6b + Stage 7 immediately with your best
+assessment so far.
 
 {framework_section}"""
 
@@ -1059,6 +1081,13 @@ def persist_verdict(
         "per_scenario_blended_prices": verdict.get("per_scenario_blended_prices"),
         "reconciliation_insights": (
             verdict.get("reconciliation_insights") or _reconciliation_insights
+        ),
+        # Phase L1 — narrative sensitivity drivers (business-specific tornado).
+        # Populated by submit_narrative_sensitivity tool; surfaces on the
+        # Valuation tab as a tornado chart with named drivers like "Datacenter
+        # rev growth FY27" instead of generic DCF inputs.
+        "narrative_sensitivity": (
+            _ro.get("narrative_sensitivity") if isinstance(_ro, dict) else None
         ),
         # Phase 7.8b — cumulative LLM usage for cost telemetry. Enables
         # SELECT avg((checklist_json->'llm_usage'->>'estimated_cost_usd')::numeric)

@@ -521,4 +521,25 @@ export type ScenarioDetail = {
   } | null;
   /** Free-form strings from `reconcile_scenario_methods`. */
   reconciliation_insights?: string[] | null;
+  /**
+   * Phase L1 — business-specific tornado drivers from
+   * `submit_narrative_sensitivity`. Each entry has a sell-side-style
+   * name + signed dollar price impact. Distinct from the generic
+   * input-shock TornadoChart (which reads `sensitivity_analysis`).
+   * Sorted by |magnitude_dollar| descending.
+   */
+  narrative_sensitivity?: NarrativeSensitivityDriver[] | null;
+};
+
+export type NarrativeSensitivityDriver = {
+  /** Business-specific name, e.g. "Datacenter rev growth FY27". */
+  name: string;
+  /** 1-2 sentence explanation of what changes if this driver moves. */
+  mechanism: string;
+  /** Signed $ price impact. Positive = upside; negative = downside. */
+  magnitude_dollar: number;
+  direction: "up" | "down";
+  source: "optionality" | "risk_factor" | "opportunity" | "scenario_delta" | "macro";
+  probability_band?: "low" | "medium" | "high" | null;
+  evidence?: string | null;
 };

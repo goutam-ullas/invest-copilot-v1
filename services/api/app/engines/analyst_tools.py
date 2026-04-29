@@ -5334,6 +5334,280 @@ _register(
 
 
 # ===========================================================================
+# Tool 9b: submit_narrative_sensitivity (Phase L1 — narrative driver tornado)
+# ===========================================================================
+
+# Categorical → $ conversion table for risk_factors / opportunities entries
+# whose magnitude_band is LARGE/MEDIUM/SMALL × probability_band HIGH/MED/LOW.
+# Used as a guideline only — the LA can override per-driver based on context.
+_MAGNITUDE_BAND_PCT_OF_PRICE: dict = {
+    "large": 0.10,
+    "medium": 0.05,
+    "small": 0.02,
+}
+_PROBABILITY_BAND_WEIGHT: dict = {
+    "high": 0.7,
+    "medium": 0.4,
+    "low": 0.15,
+}
+
+# Generic single-word names that should NOT pass validation. The LA must
+# articulate WHAT moves (segment, product, time horizon) — not just the
+# DCF input variable. Keeps the chart readable as a sell-side note.
+_GENERIC_NAME_REJECTLIST: set = {
+    "growth", "margin", "wacc", "risk", "opportunity", "cost",
+    "demand", "supply", "competition", "regulation", "macro",
+    "fx", "interest", "inflation", "tariff", "tax",
+}
+
+
+def _handle_submit_narrative_sensitivity(params: dict, **kwargs) -> dict:
+    """
+    Phase L1 — capture business-specific named drivers with $ price impacts
+    for the Narrative Sensitivity chart on the Valuation tab.
+
+    Distinct from `run_tornado_analysis` (which shocks DCF inputs ±10%):
+    this tool emits drivers in the language of the investment thesis —
+    "Datacenter rev growth FY27", "Blackwell ASP discount", "AI capex
+    deceleration risk" — each with a signed dollar impact and a source.
+
+    Validation:
+      - 4-8 drivers
+      - At least one upside AND one downside (not all-bull / all-bear)
+      - Names must contain >=2 words (filters out generic "Growth",
+        "Margin", "WACC")
+      - |magnitude_dollar| > 0.50
+      - dedupe by lowercased name
+    """
+    run_overrides = kwargs.get("run_overrides")
+    if run_overrides is None or not isinstance(run_overrides, dict):
+        return {
+            "error": (
+                "run_overrides dict not threaded; narrative sensitivity "
+                "requires L2 plumbing (same path as understand_symbol)."
+            )
+        }
+
+    drivers = params.get("drivers") or []
+    if not isinstance(drivers, list):
+        return {"error": "drivers must be a list of objects"}
+
+    if len(drivers) < 4 or len(drivers) > 8:
+        return {
+            "error": (
+                f"Need 4-8 narrative drivers; got {len(drivers)}. Pull from "
+                f"optionality.evidence (each has value_per_share), "
+                f"filing_risk_factors / filing_opportunities (use band → $ "
+                f"conversion: LARGE=10% × HIGH=0.7), and per_scenario_assumptions "
+                f"deltas (run_tornado_analysis when uncertain)."
+            )
+        }
+
+    # Validate per-driver schema
+    cleaned: list[dict] = []
+    seen_names: set = set()
+    for i, d in enumerate(drivers):
+        if not isinstance(d, dict):
+            return {"error": f"drivers[{i}] is not an object"}
+        name = (d.get("name") or "").strip()
+        if not name:
+            return {"error": f"drivers[{i}].name is empty"}
+        # Reject generic single-word or single-noun names
+        words = name.lower().split()
+        if (
+            len(words) < 2
+            and words[0] in _GENERIC_NAME_REJECTLIST
+        ):
+            return {
+                "error": (
+                    f"drivers[{i}].name='{name}' is too generic. Use "
+                    f"business-specific names (e.g. 'Datacenter rev growth FY27', "
+                    f"'Blackwell ASP discount', 'AI capex deceleration risk') "
+                    f"not single words like 'Growth' / 'Margin' / 'WACC'."
+                )
+            }
+        # Dedup
+        nkey = name.lower()
+        if nkey in seen_names:
+            return {
+                "error": (
+                    f"drivers[{i}] '{name}' duplicates an earlier driver. "
+                    f"Each driver name must be unique."
+                )
+            }
+        seen_names.add(nkey)
+
+        mech = (d.get("mechanism") or "").strip()
+        if len(mech) < 20:
+            return {
+                "error": (
+                    f"drivers[{i}].mechanism too short (need >=20 chars). "
+                    f"Explain WHAT changes if this driver moves."
+                )
+            }
+        try:
+            mag = float(d.get("magnitude_dollar"))
+        except (TypeError, ValueError):
+            return {"error": f"drivers[{i}].magnitude_dollar must be numeric (signed)"}
+        if abs(mag) < 0.5:
+            return {
+                "error": (
+                    f"drivers[{i}].magnitude_dollar={mag} too small. "
+                    f"Drop drivers with |magnitude_dollar| < $0.50."
+                )
+            }
+        direction = (d.get("direction") or "").lower()
+        if direction not in ("up", "down"):
+            return {"error": f"drivers[{i}].direction must be 'up' or 'down'"}
+        # Sign sanity: direction matches sign of magnitude
+        if (direction == "up" and mag < 0) or (direction == "down" and mag > 0):
+            return {
+                "error": (
+                    f"drivers[{i}] direction='{direction}' contradicts "
+                    f"magnitude_dollar={mag}. Use direction='up' for positive $, "
+                    f"'down' for negative $."
+                )
+            }
+        source = (d.get("source") or "").lower()
+        if source not in ("optionality", "risk_factor", "opportunity",
+                          "scenario_delta", "macro"):
+            source = "scenario_delta"  # safe default rather than reject
+
+        cleaned.append({
+            "name": name,
+            "mechanism": mech,
+            "magnitude_dollar": round(mag, 2),
+            "direction": direction,
+            "source": source,
+            "probability_band": (d.get("probability_band") or "").lower() or None,
+            "evidence": (d.get("evidence") or "").strip() or None,
+        })
+
+    # Mix check: at least one upside + one downside
+    n_up = sum(1 for d in cleaned if d["direction"] == "up")
+    n_down = sum(1 for d in cleaned if d["direction"] == "down")
+    if n_up == 0:
+        return {
+            "error": (
+                "All drivers are downside. Surface at least one upside driver "
+                "(optionality, opportunity, or upside scenario delta)."
+            )
+        }
+    if n_down == 0:
+        return {
+            "error": (
+                "All drivers are upside. Surface at least one downside driver "
+                "(risk_factor, downside scenario delta, or macro headwind)."
+            )
+        }
+
+    # Sort by |magnitude_dollar| desc — UI consumes this order directly.
+    cleaned.sort(key=lambda d: -abs(d["magnitude_dollar"]))
+
+    run_overrides["narrative_sensitivity"] = cleaned
+
+    # Compute summary for return value
+    top = cleaned[0] if cleaned else None
+    return {
+        "ok": True,
+        "drivers_recorded": len(cleaned),
+        "n_upside": n_up,
+        "n_downside": n_down,
+        "top_driver": (
+            f"{top['name']} ({'+' if top['magnitude_dollar'] > 0 else ''}${top['magnitude_dollar']:.0f})"
+            if top else None
+        ),
+        "instruction": (
+            "Narrative sensitivity recorded. Proceed to finalize_report."
+        ),
+    }
+
+
+_register(
+    name="submit_narrative_sensitivity",
+    description=(
+        "REQUIRED before finalize_report (after submit_valuation_scorecard). "
+        "Emit 4-8 BUSINESS-SPECIFIC drivers with signed dollar price impacts "
+        "for the Narrative Sensitivity chart. Distinct from run_tornado_analysis "
+        "(which shocks generic DCF inputs). "
+        "Each driver name must read like a sell-side analyst note — "
+        "'Datacenter rev growth FY27', 'Blackwell ASP discount', "
+        "'AI capex deceleration risk', 'Software attach rate' — NOT generic "
+        "single words like 'Growth' or 'Margin'. "
+        "Sources to pull from: "
+        "(a) optionality.evidence — each carries value_per_share; "
+        "(b) filing_risk_factors / filing_opportunities — convert magnitude_band "
+        "(LARGE=10% × HIGH=0.7 of price) to $; "
+        "(c) per_scenario_assumptions deltas — bear→bull spread on growth, "
+        "margin, etc. Required: at least one upside AND one downside driver."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "drivers": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 8,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": (
+                                "Business-specific driver name (>=2 words). "
+                                "Examples: 'Datacenter rev growth FY27', "
+                                "'Gross margin (75% vs 72%)', 'Blackwell ASP discount', "
+                                "'AI capex deceleration risk', 'Software attach rate'."
+                            ),
+                        },
+                        "mechanism": {
+                            "type": "string",
+                            "description": (
+                                "1-2 sentences explaining WHAT changes if this driver "
+                                "moves and WHY that drives the dollar impact. >=20 chars."
+                            ),
+                        },
+                        "magnitude_dollar": {
+                            "type": "number",
+                            "description": (
+                                "Signed dollar price impact. Positive for upside, "
+                                "negative for downside. Must match `direction`."
+                            ),
+                        },
+                        "direction": {
+                            "type": "string",
+                            "enum": ["up", "down"],
+                        },
+                        "source": {
+                            "type": "string",
+                            "enum": ["optionality", "risk_factor", "opportunity",
+                                     "scenario_delta", "macro"],
+                        },
+                        "probability_band": {
+                            "type": "string",
+                            "enum": ["low", "medium", "high"],
+                            "description": "Optional. From filing_* arrays.",
+                        },
+                        "evidence": {
+                            "type": "string",
+                            "description": (
+                                "Optional. Peer analog, filing citation, or "
+                                "scenario assumption reference."
+                            ),
+                        },
+                    },
+                    "required": ["name", "mechanism", "magnitude_dollar",
+                                 "direction", "source"],
+                },
+            },
+        },
+        "required": ["drivers"],
+    },
+    handler=_handle_submit_narrative_sensitivity,
+)
+
+
+# ===========================================================================
 # Tool 10: finalize_report (TERMINAL)
 # ===========================================================================
 

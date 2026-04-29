@@ -1621,6 +1621,10 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "per_scenario_method_prices",
         "per_scenario_blended_prices",
         "reconciliation_insights",
+        # Phase L1 — narrative sensitivity drivers (business-specific
+        # tornado chart on Valuation tab; distinct from sensitivity_analysis
+        # which shocks generic DCF inputs).
+        "narrative_sensitivity",
     ):
         _v = checklist.get(_key)
         if _v:
