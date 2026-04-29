@@ -24,7 +24,9 @@ import { MarketStateRow } from "./MarketStateRow";
 import { PositionStrip } from "./PositionStrip";
 import { ViewPanel } from "./ViewPanel";
 import { ViewRibbon } from "./ViewRibbon";
-import { NextCatalystChip } from "./NextCatalystChip";
+// Phase V1 — NextCatalystChip merged into ViewRibbon as inline chip.
+// Component file kept for the mobile path's ViewPanel which still
+// references it.
 import { TargetStrip } from "./TargetStrip";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
@@ -501,11 +503,8 @@ export function SymbolHero({
               ck?.stress_summary?.probability_weights
             }
             expectedPrice={expectedPrice}
-          />
-
-          {/* Row 6 — next catalyst (extracted from ViewPanel so it
-              doesn't compete with the directional call for attention). */}
-          <NextCatalystChip
+            // Phase V1 — next catalyst chip merged into the ribbon
+            // (was a standalone NextCatalystChip row below).
             timeToCatalystDays={timeToCatalystDays}
             nextCatalystTitle={nextCatalystTitle}
             onCatalystClick={onCatalystClick}
