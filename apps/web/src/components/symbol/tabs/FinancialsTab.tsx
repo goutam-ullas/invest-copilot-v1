@@ -1,9 +1,17 @@
 "use client";
 
 /**
- * FinancialsTab — Phase 7 PR3 + Phase H5.
- * - Forensics 4-card glance (Piotroski / Beneish / Altman / FCF quality)
- * - Segment revenue donut + mix trend
+ * FinancialsTab — Phase 7 PR3 + Phase H5 + Phase N3.
+ *
+ * Phase N3 substantially thickens this previously-thin tab with three
+ * new cards drawing from forensic_signals fields that were already
+ * populated in the database but not surfaced to the API:
+ *   • HeadlineMetrics — scale, growth, FCF yield, ROIC, dilution
+ *   • EarningsQualityCard — accruals, cash conversion, beat rate
+ *   • CapitalAllocationCard — yields, capex/R&D intensity, reinvestment
+ *
+ * Below those, the existing forensic 4-card glance + segment donut +
+ * mix trend (already polished in Phase H5 and I6) stay intact.
  */
 
 import React, { useEffect } from "react";
@@ -11,26 +19,94 @@ import type { LazySection } from "../useSymbolData";
 import { SegmentRevenueDonut } from "../financials/SegmentRevenueDonut";
 import { SegmentMixTrend } from "../financials/SegmentMixTrend";
 import { ForensicsGrid } from "../financials/ForensicsGrid";
+import { HeadlineMetrics } from "../financials/HeadlineMetrics";
+import { EarningsQualityCard } from "../financials/EarningsQualityCard";
+import { CapitalAllocationCard } from "../financials/CapitalAllocationCard";
 
 export type FinancialsTabProps = {
+  data?: any | null;
   segments: any | null;
   forensic?: any | null;
   lazyLoad: (section: LazySection) => void;
 };
 
-export function FinancialsTab({ segments, forensic, lazyLoad }: FinancialsTabProps) {
+export function FinancialsTab({ data, segments, forensic, lazyLoad }: FinancialsTabProps) {
   useEffect(() => {
     lazyLoad("segments");
-    // Phase H5 — forensic checks now surface at the top of this tab.
     lazyLoad("forensic");
   }, [lazyLoad]);
+
+  const research = data?.research || {};
+  const ck = research?.checklist_json || data?.checklist_json || {};
+  const valMetrics = ck?.valuation_metrics || {};
+  const priceSnap = research?.price_snapshot || data?.price_snapshot || {};
+
+  // Derive beat rate from guidance_track_record when present (lazy-loaded
+  // already by ThesisTab + CatalystsTab; reading it here is idempotent).
+  const trackRecord = ck?.guidance_track_record || null;
+  const beats = typeof trackRecord?.n_beat === "number" ? trackRecord.n_beat : null;
+  const total =
+    trackRecord && typeof trackRecord.quarters_evaluated === "number"
+      ? trackRecord.quarters_evaluated
+      : (trackRecord?.n_beat ?? 0) + (trackRecord?.n_met ?? 0) + (trackRecord?.n_miss ?? 0);
+  const beatRate = beats != null && total > 0 ? beats / total : null;
+
+  // Pull from valuation_metrics for headline metrics. rev_cagr_3y +
+  // fwd_eps_growth come from quant_briefing enrichment.
+  const fcfYield: number | null =
+    typeof valMetrics?.fcf_yield === "number" ? valMetrics.fcf_yield : null;
 
   const latest = segments?.latest || [];
   const history = segments?.history || {};
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24, padding: "16px 0 32px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* ─── Phase N3 — top row: 3 enrichment cards ─────────── */}
+      <HeadlineMetrics
+        marketCap={priceSnap?.market_cap ?? valMetrics?.market_cap ?? null}
+        fcfYield={fcfYield}
+        roic={forensic?.roic ?? null}
+        revCagr3y={valMetrics?.rev_cagr_3y ?? null}
+        fwdEpsGrowth={valMetrics?.fwd_eps_growth ?? null}
+        shareDilution1y={forensic?.share_dilution_1y ?? null}
+      />
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+          gap: 22,
+        }}
+      >
+        <EarningsQualityCard
+          accrualsRatio={forensic?.accruals_ratio ?? null}
+          cashConversionRatio={forensic?.cash_conversion_ratio ?? forensic?.fcf_conversion ?? null}
+          beatRate={beatRate}
+          beatRateLookback={typeof total === "number" && total > 0 ? total : null}
+          earningsSustainability={forensic?.earnings_sustainability ?? null}
+          receivablesVsRevenue={
+            typeof forensic?.receivables_vs_revenue_growth === "number"
+              ? forensic.receivables_vs_revenue_growth
+              : null
+          }
+        />
+        <CapitalAllocationCard
+          divYield={priceSnap?.div_yield ?? valMetrics?.div_yield ?? null}
+          buybackYield={forensic?.buyback_yield ?? null}
+          shareholderYield={forensic?.shareholder_yield ?? null}
+          capexIntensity={forensic?.capex_intensity ?? null}
+          capexTrend={forensic?.capex_trend ?? null}
+          rdIntensity={forensic?.rd_intensity ?? null}
+          reinvestmentRate={forensic?.reinvestment_rate ?? null}
+          effectiveTaxRate={forensic?.effective_tax_rate ?? null}
+          dividendSustainability={forensic?.dividend_sustainability ?? null}
+        />
+      </div>
+
+      {/* ─── Existing — forensics 4-card glance ────────────── */}
       <ForensicsGrid forensic={forensic} />
+
+      {/* ─── Existing — segment revenue ──────────────────── */}
       <SegmentRevenueDonut segments={latest} />
       <SegmentMixTrend history={history} />
     </div>

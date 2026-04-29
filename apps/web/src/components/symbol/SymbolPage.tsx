@@ -110,6 +110,7 @@ export function SymbolPage({
         {tab === "valuation" && <ValuationTab data={data} />}
         {tab === "risks" && (
           <RisksTab
+            data={data}
             filingRisks={filingRisks}
             filingOpportunities={filingOpportunities}
             lazyLoad={lazyLoad}
@@ -125,7 +126,12 @@ export function SymbolPage({
           />
         )}
         {tab === "financials" && (
-          <FinancialsTab segments={segments} forensic={forensic} lazyLoad={lazyLoad} />
+          <FinancialsTab
+            data={data}
+            segments={segments}
+            forensic={forensic}
+            lazyLoad={lazyLoad}
+          />
         )}
       </div>
     </div>

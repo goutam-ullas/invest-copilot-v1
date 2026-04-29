@@ -1,20 +1,22 @@
 "use client";
 
 /**
- * CatalystsTab — Phase 7 PR3. Composes CatalystTimeline +
- * ManagementCredibility + GuidanceTrajectoryChart + TranscriptSignalsPanel.
+ * CatalystsTab — Phase 7 PR3 + Phase N2.
  *
- * Phase I5 (V3 import) — adds a 3-card "next 90 days" summary row at the
- * top, surfacing the soonest material catalysts at a glance: big mono
- * days-until + title + date + impact tag (HIGH/MED/LOW). The full
- * timeline + management credibility + guidance + transcripts all stay
- * below, unchanged. Additive only — no removals.
+ * Phase N2 restructure: replaces the 3-card summary at the top (Phase I5)
+ * — which duplicated the timeline below — with a synthesized
+ * `ManagementContextBand` (credibility × trajectory → narrative
+ * implication) plus a single prominent "next event" strip. Existing
+ * Credibility / Trajectory / TranscriptSignals panels stay below as
+ * the detail visuals; transcript signals lists are truncated to keep
+ * the panel scannable on rich-data symbols.
  */
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import type { LazySection } from "../useSymbolData";
 import { CatalystTimeline, type CatalystTimelineItem } from "../catalysts/CatalystTimeline";
 import { ManagementCredibility } from "../catalysts/ManagementCredibility";
+import { ManagementContextBand } from "../catalysts/ManagementContextBand";
 import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
 import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
 
@@ -32,9 +34,9 @@ const IMPACT_COLOR: Record<string, string> = {
   low: "var(--muted, #9ca3af)",
 };
 const IMPACT_LABEL: Record<string, string> = {
-  high: "HIGH",
-  medium: "MED",
-  low: "LOW",
+  high: "HIGH IMPACT",
+  medium: "MED IMPACT",
+  low: "LOW IMPACT",
 };
 
 function formatDate(iso: string | null | undefined): string | null {
@@ -42,133 +44,122 @@ function formatDate(iso: string | null | undefined): string | null {
   try {
     const d = new Date(String(iso).slice(0, 10));
     if (Number.isNaN(d.getTime())) return null;
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   } catch {
     return null;
   }
 }
 
-function UpcomingCatalystCards({ items }: { items: CatalystTimelineItem[] }) {
-  // Filter to ≤90 days out, sort ascending, take top 3.
-  const upcoming = (items || [])
-    .filter((c) => typeof c.days_out === "number" && c.days_out! >= 0 && c.days_out! <= 90)
-    .sort((a, b) => (a.days_out || 0) - (b.days_out || 0))
-    .slice(0, 3);
-
-  if (upcoming.length === 0) return null;
-
+/**
+ * Phase N2 — single prominent strip showing the most-imminent high-impact
+ * catalyst. Replaces the 3-card "next 90 days" panel (which duplicated the
+ * timeline). When no high-impact item exists in window, falls back to the
+ * soonest medium-impact event; renders nothing if both are absent.
+ */
+function NextEventStrip({ items }: { items: CatalystTimelineItem[] }) {
+  const inWindow = (items || []).filter(
+    (c) => typeof c.days_out === "number" && c.days_out! >= 0 && c.days_out! <= 90,
+  );
+  if (inWindow.length === 0) return null;
+  const sorted = [...inWindow].sort((a, b) => (a.days_out || 0) - (b.days_out || 0));
+  // Prefer high-impact; else medium; else first (low).
+  const next =
+    sorted.find((c) => String(c.thesis_relevance || "").toLowerCase() === "high") ??
+    sorted.find((c) => String(c.thesis_relevance || "").toLowerCase() === "medium") ??
+    sorted[0];
+  if (!next) return null;
+  const impactKey = String(next.thesis_relevance || "low").toLowerCase();
+  const impactColor = IMPACT_COLOR[impactKey] || IMPACT_COLOR.low;
+  const impactLabel = IMPACT_LABEL[impactKey] || "LOW IMPACT";
+  const days = next.days_out ?? 0;
+  const dateStr = formatDate(next.date);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 16,
+        padding: "12px 16px",
+        background: "var(--card, #16181c)",
+        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        borderLeft: `3px solid ${impactColor}`,
+        borderRadius: 10,
+      }}
+    >
       <div
         style={{
-          fontSize: "0.66rem",
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: "var(--muted)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          flexShrink: 0,
+          minWidth: 56,
         }}
       >
-        Next 90 days · soonest material catalysts
+        <div
+          style={{
+            fontSize: "1.6rem",
+            fontWeight: 700,
+            color: impactColor,
+            fontFamily: "var(--mono, ui-monospace, monospace)",
+            lineHeight: 1,
+          }}
+        >
+          {days}
+        </div>
+        <div
+          style={{
+            fontSize: "0.56rem",
+            color: "var(--muted)",
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
+            marginTop: 2,
+            fontWeight: 600,
+          }}
+        >
+          {days === 1 ? "day" : "days"}
+        </div>
       </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 10,
-        }}
-      >
-        {upcoming.map((c, i) => {
-          const impactKey = String(c.thesis_relevance || "low").toLowerCase();
-          const impactColor = IMPACT_COLOR[impactKey] || IMPACT_COLOR.low;
-          const impactLabel = IMPACT_LABEL[impactKey] || "LOW";
-          const dateStr = formatDate(c.date);
-          const days = c.days_out ?? 0;
-          return (
-            <div
-              key={i}
-              style={{
-                padding: "14px 16px",
-                background: "var(--card, #16181c)",
-                border: "1px solid var(--border, rgba(255,255,255,0.08))",
-                borderRadius: 10,
-                display: "flex",
-                gap: 14,
-                alignItems: "flex-start",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  flexShrink: 0,
-                  minWidth: 52,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: "1.6rem",
-                    fontWeight: 700,
-                    color: impactColor,
-                    fontFamily: "var(--mono, ui-monospace, monospace)",
-                    lineHeight: 1,
-                  }}
-                >
-                  {days}
-                </div>
-                <div
-                  style={{
-                    fontSize: "0.58rem",
-                    color: "var(--muted)",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.06em",
-                    marginTop: 2,
-                    fontWeight: 600,
-                  }}
-                >
-                  {days === 1 ? "day" : "days"}
-                </div>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontSize: "0.82rem",
-                    fontWeight: 700,
-                    color: "var(--text)",
-                    lineHeight: 1.3,
-                    overflow: "hidden",
-                    display: "-webkit-box",
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: "vertical",
-                  }}
-                >
-                  {c.title || "Catalyst"}
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  {dateStr && (
-                    <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
-                      {dateStr}
-                    </span>
-                  )}
-                  <span
-                    style={{
-                      fontSize: "0.6rem",
-                      fontWeight: 700,
-                      letterSpacing: "0.08em",
-                      color: impactColor,
-                      padding: "2px 6px",
-                      borderRadius: 4,
-                      background: `${impactColor}1a`,
-                      border: `1px solid ${impactColor}40`,
-                    }}
-                  >
-                    {impactLabel}
-                  </span>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 0 }}>
+        <div
+          style={{
+            fontSize: "0.6rem",
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+            color: "var(--muted)",
+          }}
+        >
+          Next concrete event
+        </div>
+        <div
+          style={{
+            fontSize: "0.94rem",
+            fontWeight: 700,
+            color: "var(--text)",
+            lineHeight: 1.3,
+          }}
+        >
+          {next.title || "Catalyst"}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {dateStr && (
+            <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>{dateStr}</span>
+          )}
+          <span
+            style={{
+              fontSize: "0.6rem",
+              fontWeight: 800,
+              letterSpacing: "0.08em",
+              color: impactColor,
+              padding: "2px 7px",
+              borderRadius: 4,
+              background: `${impactColor}1a`,
+              border: `1px solid ${impactColor}40`,
+            }}
+          >
+            {impactLabel}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -191,8 +182,16 @@ export function CatalystsTab({
   const items: CatalystTimelineItem[] = catalystsPlus?.items || [];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24, padding: "16px 0 32px" }}>
-      <UpcomingCatalystCards items={items} />
+    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* Phase N2 — synthesized credibility + trajectory at top */}
+      <ManagementContextBand
+        record={guidanceTrackRecord?.record}
+        trajectory={guidanceTrajectory?.trajectory}
+      />
+
+      {/* Phase N2 — single most-imminent material catalyst */}
+      <NextEventStrip items={items} />
+
       <CatalystTimeline items={items} />
       <ManagementCredibility record={guidanceTrackRecord?.record} />
       <GuidanceTrajectoryChart
