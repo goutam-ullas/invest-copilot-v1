@@ -17,6 +17,7 @@ import { FootballFieldChart, type FootballFieldMethod } from "../valuation/Footb
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
 import { ScenarioAnalysisPanel } from "../valuation/ScenarioAnalysisPanel";
 import { CoverageFooter } from "../shared/CoverageFooter";
+import { TabSectionDivider } from "./TabSectionDivider";
 
 export type ValuationTabProps = {
   data: any;
@@ -102,13 +103,34 @@ export function ValuationTab({ data }: ValuationTabProps) {
   // tab content (in SymbolHero), making the rings pure duplication and
   // taking ~280px above the fold for nothing.
 
+  // Phase R2 — macro-group conditional flags. Each group's divider
+  // renders only when its group has at least one panel that will
+  // produce visible content. Avoids orphan dividers on legacy / ETF rows.
+  const hasDecisionFrame = !!scenarioDetail;
+  const hasTriangulated =
+    typeof bullPrice === "number" ||
+    typeof basePrice === "number" ||
+    typeof bearPrice === "number" ||
+    methods.length >= 1;
+  const hasDrillDowns =
+    !!ck?.reverse_dcf ||
+    !!ck?.segment_model ||
+    !!ck?.sensitivity_analysis ||
+    !!scenarioDetail?.narrative_sensitivity;
+  const hasKeyMetrics =
+    !!valuation || !!valMetrics || !!research?.price_snapshot;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* ─── Decision frame ───────────────────────────────────── */}
+      {hasDecisionFrame && <TabSectionDivider label="Decision frame" />}
       <ScenarioAnalysisPanel
         scenarioDetail={scenarioDetail}
         consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}
       />
 
+      {/* ─── Triangulated view ────────────────────────────────── */}
+      {hasTriangulated && <TabSectionDivider label="Triangulated view" />}
       <ScenarioBars
         bullPrice={bullPrice}
         basePrice={basePrice}
@@ -127,6 +149,8 @@ export function ValuationTab({ data }: ValuationTabProps) {
         <FootballFieldChart methods={methods} currentPrice={price} />
       )}
 
+      {/* ─── Drill-downs ──────────────────────────────────────── */}
+      {hasDrillDowns && <TabSectionDivider label="Drill-downs" />}
       <ReverseDcfCard reverseDcf={ck?.reverse_dcf} />
 
       {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
@@ -137,6 +161,8 @@ export function ValuationTab({ data }: ValuationTabProps) {
           tornado). Renders nothing for pre-Phase-L1 rows + ETFs. */}
       <NarrativeSensitivityChart drivers={scenarioDetail?.narrative_sensitivity} />
 
+      {/* ─── Key metrics ──────────────────────────────────────── */}
+      {hasKeyMetrics && <TabSectionDivider label="Key metrics" />}
       <KeyMetricsGrid
         peFwd={valuation?.pe_fwd ?? valMetrics?.pe_fwd}
         evEbitda={valuation?.ev_ebitda ?? valMetrics?.ev_ebitda}
