@@ -527,8 +527,15 @@ function ChartMarkerOverlay({
         const yPx = valueToYPx(m.value, yDomain, chartHeight);
         const color = TONE_COLORS[m.tone];
         const dashStyle = m.style === "dash" ? "dashed" : m.style === "dot" ? "dotted" : "solid";
-        const lineThickness = m.thick ? 2 : 1;
-        const opacity = m.tone === "muted" ? 0.55 : 0.95;
+        // Phase J4 visual tuning — markers were too stark. Three-tier
+        // opacity so the price line stays the dominant visual:
+        //   thick (Bear / Now / Dawo target)        → 0.5 line, 0.85 label
+        //   regular (Bull, other non-muted tones)   → 0.32 line, 0.7 label
+        //   muted (Consensus / Street / 52w bands)  → 0.18 line, 0.5 label
+        // Line thickness also dropped a notch (thick 2 → 1.5, normal 1 → 1).
+        const lineThickness = m.thick ? 1.5 : 1;
+        const lineOpacity = m.thick ? 0.5 : m.tone === "muted" ? 0.18 : 0.32;
+        const labelOpacity = m.thick ? 0.85 : m.tone === "muted" ? 0.5 : 0.7;
         return (
           <React.Fragment key={m.id}>
             {/* Horizontal reference line spanning the plot area. */}
@@ -540,30 +547,35 @@ function ChartMarkerOverlay({
                 right: rightMargin,
                 height: 0,
                 borderTop: `${lineThickness}px ${dashStyle} ${color}`,
-                opacity,
+                opacity: lineOpacity,
               }}
             />
             {/* Right-column label: `$NNN  Label`. Sits in the right gutter
-                so it never overlaps the price line. */}
+                so it never overlaps the price line. Smaller font + lighter
+                weight than before so labels read as annotations, not
+                competing for attention with the price line. */}
             <div
               style={{
                 position: "absolute",
-                top: yPx - 7,
+                top: yPx - 6,
                 right: 4,
                 width: rightMargin - 8,
                 color,
-                fontSize: 10,
-                fontWeight: m.thick ? 700 : 600,
+                fontSize: 9.5,
+                fontWeight: m.thick ? 600 : 500,
                 fontFamily: "var(--mono, ui-monospace, monospace)",
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
-                opacity,
+                opacity: labelOpacity,
                 lineHeight: 1.2,
+                letterSpacing: "0.01em",
               }}
             >
               ${m.value.toFixed(m.value < 100 ? 2 : 0)}{" "}
-              <span style={{ fontWeight: 500, opacity: 0.85, fontSize: 9 }}>{m.label}</span>
+              <span style={{ fontWeight: 400, opacity: 0.8, fontSize: 8.5 }}>
+                {m.label}
+              </span>
             </div>
           </React.Fragment>
         );
