@@ -249,14 +249,16 @@ export function SymbolHero({
   // .filter(Number.isFinite) at the end is what handles _stale_verdict
   // scrubbing for free: when scrub logic nulls bear/base/bull/consensus,
   // those markers just fall out of the array.
-  // Phase J1 — V3 import: solid + thick reserved for the three "actionable"
-  // lines that frame the active risk-reward (Bear / Now / Dawo target).
+  // Phase J1 — V3 import: solid + thick reserved for the two "actionable"
+  // boundary lines that frame the active risk-reward (Bear, Dawo target).
   // Everything else is dashed or dotted reference (consensus, street hi,
-  // bull, 52w bands) so the eye can find the decision frame at a glance.
+  // bull, 52w bands).
+  // Phase J4 — dropped the "Now" marker. The price line's right endpoint
+  // already encodes the current price; a horizontal line at the same Y
+  // duplicated information and added visual noise.
   const priceMarkers: PriceMarker[] = ([
     { id: "low52",     value: low52,         label: "52w low",   tone: "muted",   style: "dash" },
     { id: "bear",      value: bearPrice,     label: "Bear",      tone: "bad",     style: "solid", thick: true },
-    { id: "current",   value: price,         label: "Now",       tone: "neutral", style: "solid", thick: true },
     { id: "consensus", value: sellSidePt,    label: "Consensus", tone: "muted",   style: "dash" },
     { id: "base",      value: headlineTarget,label: "Dawo target",tone: "good",   style: "solid", thick: true },
     { id: "streetHi",  value: sellSidePtHigh,label: "Street hi", tone: "muted",   style: "dot" },
