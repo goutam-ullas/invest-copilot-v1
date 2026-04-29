@@ -121,12 +121,17 @@ export type HeroPriceChartProps = {
   events?: PriceEvent[];
 };
 
+// Phase J2 follow-up — Recharts' ReferenceLine sets `stroke` as an SVG
+// attribute, not as a style value. CSS `var(...)` only resolves in style
+// context, so vars in these palettes were silently producing invisible
+// lines + text. Switch to literal hex values; we lose the (theoretical)
+// theme override but gain actually-rendering markers.
 const TONE_COLORS: Record<PriceMarker["tone"], string> = {
-  good: "var(--tone-good, #4ade80)",
-  warn: "var(--tone-warn, #fbbf24)",
-  bad: "var(--tone-bad, #f87171)",
+  good: "#4ade80",
+  warn: "#fbbf24",
+  bad: "#f87171",
   muted: "rgba(255,255,255,0.35)",
-  neutral: "var(--accent, #1A8FD4)",
+  neutral: "#1A8FD4",
 };
 
 const STYLE_DASH: Record<NonNullable<PriceMarker["style"]>, string> = {
@@ -135,14 +140,15 @@ const STYLE_DASH: Record<NonNullable<PriceMarker["style"]>, string> = {
   dot: "2 3",
 };
 
-// Phase J2 — dot color per event classification.
+// Phase J2 — dot color per event classification (literal hex; same
+// SVG-attribute reason as above).
 const EVENT_COLOR: Record<string, string> = {
-  beat: "var(--tone-good, #4ade80)",
-  raised: "var(--tone-good, #4ade80)",
-  in_line: "var(--tone-warn, #fbbf24)",
+  beat: "#4ade80",
+  raised: "#4ade80",
+  in_line: "#fbbf24",
   reported: "rgba(255,255,255,0.7)",
-  miss: "var(--tone-bad, #f87171)",
-  lowered: "var(--tone-bad, #f87171)",
+  miss: "#f87171",
+  lowered: "#f87171",
 };
 
 function daysBetween(aIso: string, bIso: string): number {
