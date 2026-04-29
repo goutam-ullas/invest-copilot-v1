@@ -43,6 +43,26 @@ export type CitedProseProps = {
   symbol: string;
   /** Optional heading above the bibliography. Defaults to "Sources". */
   bibliographyHeading?: string;
+  /** Phase O — hide the bibliography block (e.g. when this CitedProse
+   *  instance is the WhyNowCallout body and the main thesis CitedProse
+   *  renders the consolidated bibliography below). */
+  hideBibliography?: boolean;
+  /** Phase O — additional citation ids to include in the bibliography
+   *  (typically pre-scanned from a sibling prose block like why_now so
+   *  the consolidated bibliography under the main thesis includes its
+   *  citations too). */
+  extraCitedIds?: number[];
+  /** Phase O3 — wrap dollar amounts and percentages in <strong> tags
+   *  with tone-coded color so numeric anchors stand out from the flowing
+   *  prose. Default false; set true for the main thesis prose. */
+  highlightNumbers?: boolean;
+  /** Phase O4 — drop bibliography entries whose `kind` is in this set
+   *  (e.g. "internal_scenario" — those echo bull/base/bear catalyst
+   *  strings already rendered elsewhere on the page). Default empty. */
+  excludeKinds?: string[];
+  /** Phase O4 — group bibliography entries by `kind` with a small
+   *  separator. Default false (flat numbered list). */
+  groupBibliographyByKind?: boolean;
 };
 
 const MARKER_RE = /\[\^(\d+(?:\s*,\s*\^?\d+)*)\]/g;
@@ -59,17 +79,68 @@ function anchorId(symbol: string, id: number): string {
   return `cite-${id}-${symbol.toUpperCase()}`;
 }
 
+// Phase O3 — regex matching dollar amounts ($100, $1,234.56, $0.50) and
+// signed percentages (+5%, -12.3%, ~7%, 100%, 2-3%, 10%+, 44%, 100bps).
+// Used by `renderTextWithNumbers` below to wrap matches in tone-styled
+// <strong> tags so numeric anchors pop out of flowing prose.
+const NUMERIC_HIGHLIGHT_RE =
+  /(?:\$[\d,]+(?:\.\d+)?[KMB]?|[+−-]?\d+(?:\.\d+)?\s*%(?:\+)?|\d+(?:\.\d+)?\s*bps)/g;
+
+function renderTextWithNumbers(
+  text: string,
+  keyPrefix: string,
+): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let n = 0;
+  NUMERIC_HIGHLIGHT_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = NUMERIC_HIGHLIGHT_RE.exec(text)) !== null) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const token = m[0];
+    // Tone color: positive % → tone-good, negative % → tone-bad,
+    // dollar amounts and bps → bright text.
+    let color = "var(--text)";
+    if (/^\+/.test(token) || /^\d+(?:\.\d+)?%\+?$/.test(token)) {
+      // Positive % or ranges like "10%+"
+      if (token.includes("%")) color = "var(--tone-good, #4ade80)";
+    }
+    if (/^[−-]/.test(token) && token.includes("%")) {
+      color = "var(--tone-bad, #f87171)";
+    }
+    out.push(
+      <strong
+        key={`${keyPrefix}-n${n++}`}
+        style={{ color, fontWeight: 700 }}
+      >
+        {token}
+      </strong>,
+    );
+    last = m.index + token.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
 export function CitedProse({
   prose,
   citations,
   symbol,
   bibliographyHeading = "Sources",
+  hideBibliography = false,
+  extraCitedIds = [],
+  highlightNumbers = false,
+  excludeKinds = [],
+  groupBibliographyByKind = false,
 }: CitedProseProps) {
   const safeCitations = Array.isArray(citations) ? citations : [];
   const byId = new Map<number, Citation>();
   for (const c of safeCitations) {
     if (c && typeof c.id === "number") byId.set(c.id, c);
   }
+  const excludeSet = new Set(
+    (excludeKinds || []).map((k) => String(k || "").toLowerCase()),
+  );
 
   // Parse markers into a node stream interleaving text + anchors.
   const nodes: React.ReactNode[] = [];
@@ -82,11 +153,21 @@ export function CitedProse({
   const text = prose || "";
   MARKER_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
+  const pushTextSlice = (slice: string) => {
+    if (!slice) return;
+    if (highlightNumbers) {
+      nodes.push(
+        <React.Fragment key={`t${key++}`}>
+          {renderTextWithNumbers(slice, `t${key}`)}
+        </React.Fragment>,
+      );
+    } else {
+      nodes.push(<React.Fragment key={`t${key++}`}>{slice}</React.Fragment>);
+    }
+  };
   while ((match = MARKER_RE.exec(text)) !== null) {
     if (match.index > lastIdx) {
-      nodes.push(
-        <React.Fragment key={`t${key++}`}>{text.slice(lastIdx, match.index)}</React.Fragment>,
-      );
+      pushTextSlice(text.slice(lastIdx, match.index));
     }
     const ids = parseMarker(match[1]);
     const validIds = ids.filter((id) => byId.has(id));
@@ -100,13 +181,19 @@ export function CitedProse({
     lastIdx = match.index + match[0].length;
   }
   if (lastIdx < text.length) {
-    nodes.push(
-      <React.Fragment key={`t${key++}`}>{text.slice(lastIdx)}</React.Fragment>,
-    );
+    pushTextSlice(text.slice(lastIdx));
   }
 
+  // Phase O — union the locally-cited ids with any extra ids passed in
+  // (e.g. why_now-cited ids, so the consolidated bibliography includes
+  // them). Then exclude `excludeKinds` (e.g. internal_scenario echoes).
+  const includedIds = new Set<number>(citedIds);
+  for (const id of extraCitedIds) {
+    if (typeof id === "number" && id > 0) includedIds.add(id);
+  }
   const bibliography = safeCitations
-    .filter((c) => citedIds.has(c.id))
+    .filter((c) => includedIds.has(c.id))
+    .filter((c) => !excludeSet.has(String(c.kind || "").toLowerCase()))
     .sort((a, b) => a.id - b.id);
 
   return (
@@ -121,7 +208,7 @@ export function CitedProse({
       >
         {nodes.length > 0 ? nodes : text}
       </div>
-      {bibliography.length > 0 && (
+      {!hideBibliography && bibliography.length > 0 && (
         <div
           style={{
             padding: "10px 12px",
@@ -142,7 +229,76 @@ export function CitedProse({
               fontWeight: 700,
             }}
           >
-            {bibliographyHeading}
+            {bibliographyHeading} · {bibliography.length} evidence
+            {bibliography.length === 1 ? " piece" : " pieces"}
+          </div>
+          {groupBibliographyByKind ? (
+            <BibliographyGrouped citations={bibliography} symbol={symbol} />
+          ) : (
+            <BibliographyFlat citations={bibliography} symbol={symbol} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BibliographyFlat({
+  citations,
+  symbol,
+}: {
+  citations: Citation[];
+  symbol: string;
+}) {
+  return (
+    <ol
+      style={{
+        margin: 0,
+        paddingLeft: 20,
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        fontSize: "0.74rem",
+        color: "var(--muted)",
+        lineHeight: 1.5,
+      }}
+    >
+      {citations.map((c) => (
+        <BibliographyEntry key={c.id} c={c} symbol={symbol} />
+      ))}
+    </ol>
+  );
+}
+
+function BibliographyGrouped({
+  citations,
+  symbol,
+}: {
+  citations: Citation[];
+  symbol: string;
+}) {
+  // Group by kindLabel; preserve original id order within each group.
+  const groups = new Map<string, Citation[]>();
+  for (const c of citations) {
+    const k = kindLabel(c.kind) || "Other";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(c);
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {[...groups.entries()].map(([kind, items]) => (
+        <div key={kind} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div
+            style={{
+              fontSize: "0.56rem",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+              color: "var(--muted)",
+              fontWeight: 700,
+              opacity: 0.8,
+            }}
+          >
+            {kind}
           </div>
           <ol
             style={{
@@ -150,52 +306,75 @@ export function CitedProse({
               paddingLeft: 20,
               display: "flex",
               flexDirection: "column",
-              gap: 6,
+              gap: 4,
               fontSize: "0.74rem",
               color: "var(--muted)",
               lineHeight: 1.5,
             }}
           >
-            {bibliography.map((c) => (
-              <li
-                key={c.id}
-                id={anchorId(symbol, c.id)}
-                // Phase 7.32 — tabIndex lets the superscript click handler
-                // focus the bibliography entry for keyboard / screen-reader
-                // users. `preventScroll:true` is set at focus-time so the
-                // focus call doesn't fight smooth-scroll. Outline removed
-                // because the card's own border is the visual affordance.
-                tabIndex={-1}
-                style={{ display: "flex", flexDirection: "column", gap: 3, outline: "none" }}
-              >
-                <span style={{ color: "var(--text)" }}>
-                  {c.label || c.source_line || "Source"}
-                </span>
-                {c.source_line && c.source_line !== c.label && (
-                  <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
-                    {c.source_line}
-                  </span>
-                )}
-                {(c.source_url || c.kind) && (
-                  <span>
-                    {/* Phase 7.34/Bug 3c — kindLabel maps internal enums
-                        ("filing_bull", "scenario_base", etc.) to public
-                        names ("SEC filing", "Internal scenario") so the
-                        UI never leaks raw enum text. */}
-                    <CitationPill
-                      label={kindLabel(c.kind)}
-                      tooltip={c.source_line || c.label || undefined}
-                      url={c.source_url || undefined}
-                      compact
-                    />
-                  </span>
-                )}
-              </li>
+            {items.map((c) => (
+              <BibliographyEntry key={c.id} c={c} symbol={symbol} hideKindPill />
             ))}
           </ol>
         </div>
-      )}
+      ))}
     </div>
+  );
+}
+
+function BibliographyEntry({
+  c,
+  symbol,
+  hideKindPill,
+}: {
+  c: Citation;
+  symbol: string;
+  hideKindPill?: boolean;
+}) {
+  return (
+    <li
+      id={anchorId(symbol, c.id)}
+      // Phase 7.32 — tabIndex lets the superscript click handler
+      // focus the bibliography entry for keyboard / screen-reader
+      // users. `preventScroll:true` is set at focus-time so the
+      // focus call doesn't fight smooth-scroll. Outline removed
+      // because the card's own border is the visual affordance.
+      tabIndex={-1}
+      style={{ display: "flex", flexDirection: "column", gap: 3, outline: "none" }}
+    >
+      <span style={{ color: "var(--text)" }}>
+        {c.label || c.source_line || "Source"}
+      </span>
+      {c.source_line && c.source_line !== c.label && (
+        <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
+          {c.source_line}
+        </span>
+      )}
+      {!hideKindPill && (c.source_url || c.kind) && (
+        <span>
+          {/* Phase 7.34/Bug 3c — kindLabel maps internal enums
+              ("filing_bull", "scenario_base", etc.) to public
+              names ("SEC filing", "Internal scenario") so the
+              UI never leaks raw enum text. */}
+          <CitationPill
+            label={kindLabel(c.kind)}
+            tooltip={c.source_line || c.label || undefined}
+            url={c.source_url || undefined}
+            compact
+          />
+        </span>
+      )}
+      {hideKindPill && c.source_url && (
+        <span>
+          <CitationPill
+            label="Source"
+            tooltip={c.source_line || c.label || undefined}
+            url={c.source_url}
+            compact
+          />
+        </span>
+      )}
+    </li>
   );
 }
 
