@@ -28,6 +28,28 @@ export type ViewRibbonProps = {
   upsidePct?: number | null;
   targetIsProbWeighted?: boolean;
   triadSource?: string | null;
+  /** Phase M2 — modeling_frame.valuation_method_weights for the segmented
+   *  weights bar in the popover. Null/empty hides the sub-section. */
+  methodWeights?: Record<string, number> | null;
+  /** Phase M2 — modeling_frame.method_limits to flag methods with hatched
+   *  fill on the weights bar. */
+  methodLimits?: Array<{ method?: string | null; why?: string | null }> | null;
+  /** Phase M2 — per-scenario blended prices for the probability-weighted
+   *  blend table in the popover. */
+  scenarioBlendedPrices?: {
+    bear?: number | null;
+    base?: number | null;
+    bull?: number | null;
+  } | null;
+  /** Phase M2 — scenario probability weights for the blend table. */
+  scenarioProbs?: {
+    bear?: number | null;
+    base?: number | null;
+    bull?: number | null;
+  } | null;
+  /** Phase M2 — server-computed expected_price; rendered as the total of
+   *  the blend table (don't recompute client-side). */
+  expectedPrice?: number | null;
 };
 
 function viewTone(view?: string | null): { color: string; label: string } {
@@ -67,6 +89,37 @@ function targetTooltip(targetIsProbWeighted?: boolean, triadSource?: string | nu
   return "Probability-weighted expected price: bull × p_bull + base × p_base + bear × p_bear.";
 }
 
+// Phase M2 — same per-method tints as the K1 Modeling Frame card. Kept in
+// sync intentionally so the bar in the popover reads identically to the
+// fuller bar on the Valuation tab.
+const METHOD_BAR_COLORS: Record<string, string> = {
+  dcf: "rgba(26, 143, 212, 0.55)",
+  forward_pe: "rgba(74, 222, 128, 0.5)",
+  peer: "rgba(251, 191, 36, 0.5)",
+  consensus_pt: "rgba(168, 139, 250, 0.5)",
+  consensus: "rgba(168, 139, 250, 0.5)",
+  peg: "rgba(156, 163, 175, 0.45)",
+};
+function methodBarColor(k: string): string {
+  return METHOD_BAR_COLORS[k.toLowerCase()] || "rgba(156, 163, 175, 0.4)";
+}
+function prettyMethod(m: string): string {
+  const k = String(m || "").toLowerCase();
+  if (k === "dcf") return "DCF";
+  if (k === "forward_pe") return "Fwd P/E";
+  if (k === "peer") return "Peer";
+  if (k === "consensus") return "Cons EPS";
+  if (k === "consensus_pt") return "Cons PT";
+  if (k === "peg") return "PEG";
+  return m;
+}
+function prettyScenario(s: string): string {
+  if (s === "bear") return "Bear";
+  if (s === "base") return "Base";
+  if (s === "bull") return "Bull";
+  return s;
+}
+
 export function ViewRibbon(props: ViewRibbonProps) {
   const {
     view,
@@ -75,6 +128,11 @@ export function ViewRibbon(props: ViewRibbonProps) {
     upsidePct,
     targetIsProbWeighted,
     triadSource,
+    methodWeights,
+    methodLimits,
+    scenarioBlendedPrices,
+    scenarioProbs,
+    expectedPrice,
   } = props;
 
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -210,7 +268,7 @@ export function ViewRibbon(props: ViewRibbonProps) {
             left: 0,
             right: 0,
             zIndex: 20,
-            padding: "14px 16px",
+            padding: "16px 18px",
             background: "var(--card, #15171a)",
             border: "1px solid var(--border, rgba(255,255,255,0.14))",
             borderRadius: 10,
@@ -218,17 +276,305 @@ export function ViewRibbon(props: ViewRibbonProps) {
             fontSize: "0.78rem",
             color: "var(--text)",
             lineHeight: 1.6,
+            maxHeight: "60vh",
+            overflowY: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
           }}
         >
-          <div style={{ fontSize: "0.6rem", fontWeight: 800, color: "var(--muted)", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 6 }}>
+          <div
+            style={{
+              fontSize: "0.6rem",
+              fontWeight: 800,
+              color: "var(--muted)",
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+            }}
+          >
             How this research view was built
           </div>
-          <p style={{ margin: 0 }}>{tooltip}</p>
-          <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: "0.72rem" }}>
-            This is research, not a prediction. The view holds while the conditions listed in the Thesis tab hold.
-          </p>
+
+          {/* Approach — original triadSource description */}
+          <PopoverSubSection label="Approach">
+            <p style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.55 }}>{tooltip}</p>
+          </PopoverSubSection>
+
+          {/* Method weights bar — pulls from modeling_frame.valuation_method_weights */}
+          <MethodWeightsSubSection
+            weights={methodWeights}
+            limits={methodLimits}
+          />
+
+          {/* Probability-weighted blend table — pulls from
+              per_scenario_blended_prices + scenario_probabilities + expected_price */}
+          <BlendTableSubSection
+            blended={scenarioBlendedPrices}
+            probs={scenarioProbs}
+            expected={expectedPrice}
+          />
+
+          {/* Footer caveat (kept from prior popover) + link to Valuation tab */}
+          <div
+            style={{
+              paddingTop: 10,
+              borderTop: "1px solid var(--border, rgba(255,255,255,0.06))",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <p
+              style={{
+                margin: 0,
+                color: "var(--muted)",
+                fontSize: "0.72rem",
+                lineHeight: 1.5,
+              }}
+            >
+              This is research, not a prediction. The view holds while the
+              conditions listed in the Thesis tab hold.
+            </p>
+            <p
+              style={{
+                margin: 0,
+                color: "var(--muted)",
+                fontSize: "0.66rem",
+                fontStyle: "italic",
+                opacity: 0.85,
+              }}
+            >
+              See Valuation tab for the full modeling frame.
+            </p>
+          </div>
         </div>
       )}
     </div>
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// Phase M2 — popover sub-section helpers
+// ───────────────────────────────────────────────────────────────────────
+
+function PopoverSubSection({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div
+        style={{
+          fontSize: "0.6rem",
+          fontWeight: 700,
+          color: "var(--muted)",
+          textTransform: "uppercase",
+          letterSpacing: "0.08em",
+        }}
+      >
+        {label}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function MethodWeightsSubSection({
+  weights,
+  limits,
+}: {
+  weights?: Record<string, number> | null;
+  limits?: Array<{ method?: string | null; why?: string | null }> | null;
+}) {
+  if (!weights) return null;
+  const entries = Object.entries(weights).filter(
+    ([, v]) => typeof v === "number" && (v as number) > 0,
+  );
+  if (entries.length === 0) return null;
+  // Sort by weight desc — same convention as the K1 Modeling Frame card.
+  entries.sort((a, b) => (b[1] as number) - (a[1] as number));
+  const lim = limits || [];
+  const flaggedSet = new Set(
+    lim.map((l) => (l.method || "").toLowerCase()).filter(Boolean),
+  );
+  return (
+    <PopoverSubSection label="Method weights">
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          width: "100%",
+          minHeight: 26,
+          borderRadius: 5,
+          overflow: "hidden",
+          border: "1px solid var(--border, rgba(255,255,255,0.08))",
+          background: "rgba(255,255,255,0.015)",
+        }}
+      >
+        {entries.map(([k, v]) => {
+          const pct = (v as number) * 100;
+          const isFlagged = flaggedSet.has(k.toLowerCase());
+          const baseColor = methodBarColor(k);
+          const bg = isFlagged
+            ? `repeating-linear-gradient(45deg, ${baseColor} 0 4px, rgba(255,255,255,0.02) 4px 8px)`
+            : baseColor;
+          return (
+            <div
+              key={k}
+              title={
+                isFlagged
+                  ? `${prettyMethod(k)} ${pct.toFixed(0)}% — flagged`
+                  : `${prettyMethod(k)} ${pct.toFixed(0)}%`
+              }
+              style={{
+                flexGrow: pct,
+                flexBasis: 0,
+                minWidth: 60,
+                height: 26,
+                background: bg,
+                borderRight: "1px solid rgba(255,255,255,0.06)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 5,
+                padding: "0 6px",
+                fontSize: "0.66rem",
+                fontWeight: 600,
+                color: isFlagged ? "var(--muted)" : "var(--text)",
+                textDecoration: isFlagged ? "line-through" : "none",
+                whiteSpace: "nowrap",
+                boxSizing: "border-box",
+              }}
+            >
+              <span>{prettyMethod(k)}</span>
+              <span
+                style={{
+                  fontVariantNumeric: "tabular-nums",
+                  color: "var(--muted)",
+                  fontSize: "0.62rem",
+                  fontWeight: 700,
+                }}
+              >
+                {Math.round(pct)}%
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {lim.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
+          {lim.map((l, i) => (
+            <div
+              key={i}
+              style={{
+                fontSize: "0.66rem",
+                color: "var(--muted)",
+                lineHeight: 1.4,
+                display: "flex",
+                gap: 6,
+                alignItems: "baseline",
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ color: "var(--tone-bad, #f87171)", fontWeight: 700 }}>
+                ⚠ {prettyMethod(l.method || "")} flagged
+              </span>
+              {l.why && <span style={{ opacity: 0.85 }}>— {l.why}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </PopoverSubSection>
+  );
+}
+
+function BlendTableSubSection({
+  blended,
+  probs,
+  expected,
+}: {
+  blended?: { bear?: number | null; base?: number | null; bull?: number | null } | null;
+  probs?: { bear?: number | null; base?: number | null; bull?: number | null } | null;
+  expected?: number | null;
+}) {
+  if (!blended || !probs) return null;
+  const order: Array<"bear" | "base" | "bull"> = ["bear", "base", "bull"];
+  const rows = order
+    .map((s) => ({
+      key: s,
+      price: blended[s],
+      prob: probs[s],
+    }))
+    .filter(
+      (r) =>
+        typeof r.price === "number" &&
+        Number.isFinite(r.price) &&
+        typeof r.prob === "number" &&
+        Number.isFinite(r.prob),
+    );
+  if (rows.length < 2 || typeof expected !== "number" || !Number.isFinite(expected)) {
+    return null;
+  }
+  return (
+    <PopoverSubSection label="Probability-weighted blend">
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 2,
+          fontSize: "0.74rem",
+          fontFamily: "var(--mono, ui-monospace, monospace)",
+          fontVariantNumeric: "tabular-nums",
+          padding: "8px 10px",
+          background: "rgba(255,255,255,0.025)",
+          border: "1px solid var(--border, rgba(255,255,255,0.06))",
+          borderRadius: 6,
+        }}
+      >
+        {rows.map((r) => {
+          const contrib = (r.price as number) * (r.prob as number);
+          return (
+            <div
+              key={r.key}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "55px 75px 60px 70px",
+                gap: 6,
+                color: "var(--muted)",
+              }}
+            >
+              <span style={{ color: "var(--text)", fontWeight: 600 }}>
+                {prettyScenario(r.key)}
+              </span>
+              <span style={{ textAlign: "right" }}>${(r.price as number).toFixed(0)}</span>
+              <span style={{ textAlign: "right" }}>
+                × {Math.round((r.prob as number) * 100)}%
+              </span>
+              <span style={{ textAlign: "right", color: "var(--text)" }}>
+                = ${contrib.toFixed(0)}
+              </span>
+            </div>
+          );
+        })}
+        <div
+          style={{
+            borderTop: "1px solid var(--border, rgba(255,255,255,0.12))",
+            marginTop: 4,
+            paddingTop: 4,
+            display: "grid",
+            gridTemplateColumns: "55px 75px 60px 70px",
+            gap: 6,
+            color: "var(--text)",
+            fontWeight: 700,
+          }}
+        >
+          <span style={{ gridColumn: "1 / span 3" }}>Expected target</span>
+          <span style={{ textAlign: "right" }}>= ${expected.toFixed(0)}</span>
+        </div>
+      </div>
+    </PopoverSubSection>
   );
 }
