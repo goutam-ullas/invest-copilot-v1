@@ -16,8 +16,9 @@
  * strip + ViewGauge carry the signature-visual load per Phase 7.1.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { HeroPriceChart, type PriceMarker, type PriceRow } from "./HeroPriceChart";
+import { buildPriceEvents } from "./priceEventClassifier";
 import { IdentityRow } from "./IdentityRow";
 import { MarketStateRow } from "./MarketStateRow";
 import { PositionStrip } from "./PositionStrip";
@@ -44,6 +45,11 @@ export type SymbolHeroProps = {
   onRefresh?: () => void;
   /** Dismiss the slide-over after delete (PositionActions). */
   onClose?: () => void;
+  /** Phase J2 — past earnings rows (lazy `earnings_history`) for chart event dots. */
+  earningsHistory?: any[] | null;
+  /** Phase J2 — guidance trajectory (lazy `guidance_trajectory`) paired with
+   *  earnings rows index-wise to surface `raise/cut` dots. */
+  guidanceTrajectory?: any | null;
 };
 
 // Phase 7.38 — the range-first hero is a desktop-only experience. On
@@ -81,6 +87,8 @@ export function SymbolHero({
   onCatalystClick,
   onRefresh,
   onClose,
+  earningsHistory,
+  guidanceTrajectory,
 }: SymbolHeroProps) {
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -255,6 +263,19 @@ export function SymbolHero({
     { id: "bull",      value: targetHigh,    label: "Bull",      tone: "good",    style: "dash" },
     { id: "high52",    value: high52,        label: "52w high",  tone: "muted",   style: "dash" },
   ] as PriceMarker[]).filter((m) => typeof m.value === "number" && Number.isFinite(m.value));
+
+  // Phase J2 — past catalyst events for the chart dot overlay. Combines
+  // earnings_events rows (beat/miss/in-line) with guidance_trajectory
+  // directions (raise/cut) by index alignment. Returns [] when neither
+  // is loaded — chart renders without dots.
+  const priceEvents = useMemo(() => {
+    const directions: string[] = Array.isArray(guidanceTrajectory?.trajectory?.directions)
+      ? guidanceTrajectory.trajectory.directions
+      : Array.isArray(guidanceTrajectory?.directions)
+      ? guidanceTrajectory.directions
+      : [];
+    return buildPriceEvents(earningsHistory || null, directions);
+  }, [earningsHistory, guidanceTrajectory]);
 
   // Phase 7.25/B5 — consensus provenance. `sell_side_meta` is the
   // canonical shape once B8 aggregates; `ck.sell_side` is the legacy
@@ -434,6 +455,7 @@ export function SymbolHero({
             view={view}
             variant="primary"
             markers={priceMarkers}
+            events={priceEvents}
           />
 
           {/* Row 4 — target strip spine. Promoted to primary visual. */}
@@ -488,6 +510,7 @@ export function SymbolHero({
                 targetHigh={targetHigh}
                 view={view}
                 markers={priceMarkers}
+                events={priceEvents}
               />
             </div>
             <div

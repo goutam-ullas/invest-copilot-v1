@@ -28,6 +28,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import type { PriceEvent } from "./priceEventClassifier";
+import { legendLabelFor, weeksAgo } from "./priceEventClassifier";
 
 export type PriceRow = {
   date: string; // ISO "YYYY-MM-DD"
@@ -109,6 +111,14 @@ export type HeroPriceChartProps = {
    * handles _stale_verdict scrubbing for free.
    */
   markers?: PriceMarker[];
+  /**
+   * Phase J2 — past catalyst events plotted as dots ON the price line
+   * with a numbered legend below. Earnings beat/miss/in-line + guidance
+   * raise/cut. Only events whose date falls inside the active range
+   * are rendered. Caller filters when feasible; the chart filters again
+   * defensively. Empty/undefined → no dots, no legend (graceful).
+   */
+  events?: PriceEvent[];
 };
 
 const TONE_COLORS: Record<PriceMarker["tone"], string> = {
@@ -125,8 +135,25 @@ const STYLE_DASH: Record<NonNullable<PriceMarker["style"]>, string> = {
   dot: "2 3",
 };
 
+// Phase J2 — dot color per event classification.
+const EVENT_COLOR: Record<string, string> = {
+  beat: "var(--tone-good, #4ade80)",
+  raised: "var(--tone-good, #4ade80)",
+  in_line: "var(--tone-warn, #fbbf24)",
+  reported: "rgba(255,255,255,0.7)",
+  miss: "var(--tone-bad, #f87171)",
+  lowered: "var(--tone-bad, #f87171)",
+};
+
+function daysBetween(aIso: string, bIso: string): number {
+  const a = new Date(aIso.slice(0, 10));
+  const b = new Date(bIso.slice(0, 10));
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0;
+  return Math.round((a.getTime() - b.getTime()) / (1000 * 60 * 60 * 24));
+}
+
 export function HeroPriceChart(props: HeroPriceChartProps) {
-  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default", markers } = props;
+  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default", markers, events } = props;
   const [range, setRange] = useState<Range>("1y");
   const isPrimary = variant === "primary";
   const chartHeight = isPrimary ? 260 : 200;
@@ -181,6 +208,49 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
 
   const xMin = filtered[0]?.date;
   const xMax = filtered[filtered.length - 1]?.date;
+
+  // Phase J2 — snap each event to the closest date in `filtered` and
+  // attach the close price for dot Y. Drops events outside the visible
+  // range; defensive against unsorted input.
+  const eventsInRange = useMemo(() => {
+    if (!Array.isArray(events) || events.length === 0 || filtered.length === 0) return [];
+    const dateToClose = new Map<string, number>();
+    const dates: string[] = [];
+    for (const row of filtered) {
+      dateToClose.set(row.date, row.close);
+      dates.push(row.date);
+    }
+    // Sorted asc by build (priceSeries comes asc); ensure for binary search.
+    const out: Array<PriceEvent & { snappedDate: string; snappedClose: number }> = [];
+    for (const e of events) {
+      if (!e?.date) continue;
+      // Binary search for closest date string (ISO sorts lexicographically).
+      let lo = 0, hi = dates.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (dates[mid] < e.date) lo = mid + 1; else hi = mid;
+      }
+      const candidate = dates[lo];
+      // If the event date is before the chart range, skip.
+      if (!candidate) continue;
+      // Pick the closer of `candidate` vs `dates[lo-1]` (string distance ≈ day distance).
+      let snapped = candidate;
+      if (lo > 0) {
+        const prev = dates[lo - 1];
+        const dPrev = Math.abs(daysBetween(prev, e.date));
+        const dCand = Math.abs(daysBetween(candidate, e.date));
+        if (dPrev < dCand) snapped = prev;
+      }
+      // Only include if event date is within the visible window
+      // (allow up to 7 days off either edge for robustness).
+      const distFromRange = Math.abs(daysBetween(snapped, e.date));
+      if (distFromRange > 14) continue;
+      const close = dateToClose.get(snapped);
+      if (typeof close !== "number") continue;
+      out.push({ ...e, snappedDate: snapped, snappedClose: close });
+    }
+    return out;
+  }, [events, filtered]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -371,6 +441,23 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 dot={false}
                 isAnimationActive={false}
               />
+
+              {/* Phase J2 — event dots (earnings + guidance) layered ON TOP
+                  of the price line. Customized gives access to the chart's
+                  scale context so each dot lands at the correct (date,
+                  close) position even after Recharts adjusts the plot
+                  area. Hidden when no events fall in range. */}
+              {eventsInRange.length > 0 && (
+                <Customized
+                  component={(p: any) => (
+                    <EventDotLayer
+                      {...p}
+                      events={eventsInRange}
+                      filteredDates={filtered.map((r) => r.date)}
+                    />
+                  )}
+                />
+              )}
             </ComposedChart>
           </ResponsiveContainer>
         ) : (
@@ -388,6 +475,73 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
           </div>
         )}
       </div>
+
+      {/* Phase J2 — event legend below the chart. Renders one numbered chip
+          per visible dot: `w8 · Q3 FY26: beat`. Wraps on narrow viewports
+          via auto-fit grid. Hidden entirely when no events. */}
+      {eventsInRange.length > 0 && <EventLegend events={eventsInRange} />}
+    </div>
+  );
+}
+
+function EventLegend({ events }: { events: PriceEvent[] }) {
+  const now = new Date();
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+        gap: 6,
+        marginTop: 4,
+      }}
+    >
+      {events.map((e) => {
+        const w = weeksAgo(e.date, now);
+        const color = EVENT_COLOR[e.classification] || EVENT_COLOR.reported;
+        const label = legendLabelFor(e);
+        return (
+          <div
+            key={e.id}
+            title={e.detail || `${e.date} · ${label}`}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: "0.7rem",
+              color: "var(--muted)",
+              lineHeight: 1.3,
+            }}
+          >
+            <span
+              aria-hidden
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 999,
+                background: color,
+                flexShrink: 0,
+                boxShadow: "0 0 0 1.5px rgba(0,0,0,0.4)",
+              }}
+            />
+            {w !== null && (
+              <span
+                style={{
+                  fontFamily: "var(--mono, ui-monospace, monospace)",
+                  color: "var(--muted)",
+                  fontWeight: 600,
+                  fontSize: "0.66rem",
+                  minWidth: 24,
+                }}
+              >
+                w{w}
+              </span>
+            )}
+            <span style={{ color: "var(--text)", fontSize: "0.72rem" }}>
+              {label}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -463,6 +617,51 @@ function MarkerLabelColumn(props: any) {
             >
               {m.label}
             </text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/**
+ * Phase J2 — event dot layer. Plots each in-range event at (date, close)
+ * via the chart's x/y scales. Larger event-classification ring outside a
+ * smaller solid dot makes the marker readable against the price line
+ * without obscuring it.
+ */
+function EventDotLayer(props: any) {
+  const { xAxisMap, yAxisMap, events, filteredDates } = props || {};
+  const xa = xAxisMap && (xAxisMap[0] || xAxisMap["0"] || Object.values(xAxisMap)[0]);
+  const ya = yAxisMap && (yAxisMap[0] || yAxisMap["0"] || Object.values(yAxisMap)[0]);
+  if (!xa || !ya || typeof xa.scale !== "function" || typeof ya.scale !== "function") return null;
+  if (!Array.isArray(events) || events.length === 0) return null;
+
+  // The category x-scale takes a date string (matches dataKey="date" rows);
+  // when bandwidth() exists (band scale), center the dot in its band.
+  const xScale = xa.scale;
+  const bandwidth = typeof xScale.bandwidth === "function" ? xScale.bandwidth() : 0;
+
+  return (
+    <g>
+      {events.map((e: any) => {
+        const sx = xScale(e.snappedDate);
+        const sy = ya.scale(e.snappedClose);
+        if (!Number.isFinite(sx) || !Number.isFinite(sy)) return null;
+        const cx = sx + bandwidth / 2;
+        const cy = sy;
+        const color = EVENT_COLOR[e.classification] || EVENT_COLOR.reported;
+        return (
+          <g key={e.id}>
+            {/* Dark halo so the dot sits cleanly on the price line regardless
+                of whether the line passes behind it. */}
+            <circle cx={cx} cy={cy} r={6.5} fill="rgba(0,0,0,0.55)" />
+            <circle cx={cx} cy={cy} r={5} fill={color} stroke="rgba(0,0,0,0.35)" strokeWidth={1} />
+            {/* Native browser tooltip — cheap and doesn't fight Recharts'
+                own Tooltip component. */}
+            <title>
+              {`${e.date} · ${legendLabelFor(e)}${e.detail ? "\n" + e.detail : ""}`}
+            </title>
           </g>
         );
       })}
