@@ -22,6 +22,7 @@ import { ForensicsGrid } from "../financials/ForensicsGrid";
 import { HeadlineMetrics } from "../financials/HeadlineMetrics";
 import { EarningsQualityCard } from "../financials/EarningsQualityCard";
 import { CapitalAllocationCard } from "../financials/CapitalAllocationCard";
+import { TabSectionDivider } from "./TabSectionDivider";
 
 export type FinancialsTabProps = {
   data?: any | null;
@@ -59,9 +60,25 @@ export function FinancialsTab({ data, segments, forensic, lazyLoad }: Financials
   const latest = segments?.latest || [];
   const history = segments?.history || {};
 
+  // Phase T — macro-group conditional flags (mirrors Phase R2 on
+  // Valuation tab + Phase S1 on Risks & Opportunities tab).
+  const hasScaleGrowth =
+    !!priceSnap?.market_cap ||
+    !!valMetrics?.market_cap ||
+    typeof fcfYield === "number" ||
+    typeof forensic?.roic === "number" ||
+    typeof valMetrics?.rev_cagr_3y === "number" ||
+    typeof valMetrics?.fwd_eps_growth === "number" ||
+    typeof forensic?.share_dilution_1y === "number";
+  const hasQualityCapital =
+    !!forensic ||
+    typeof beatRate === "number";
+  const hasSegments = latest.length > 0 || Object.keys(history).length > 0;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* ─── Phase N3 — top row: 3 enrichment cards ─────────── */}
+      {/* ─── Scale & growth ─────────────────────────────────── */}
+      {hasScaleGrowth && <TabSectionDivider label="Scale & growth" />}
       <HeadlineMetrics
         marketCap={priceSnap?.market_cap ?? valMetrics?.market_cap ?? null}
         fcfYield={fcfYield}
@@ -71,6 +88,10 @@ export function FinancialsTab({ data, segments, forensic, lazyLoad }: Financials
         shareDilution1y={forensic?.share_dilution_1y ?? null}
       />
 
+      {/* ─── Quality & capital allocation ───────────────────── */}
+      {hasQualityCapital && (
+        <TabSectionDivider label="Quality & capital allocation" />
+      )}
       <div
         style={{
           display: "grid",
@@ -102,11 +123,10 @@ export function FinancialsTab({ data, segments, forensic, lazyLoad }: Financials
           dividendSustainability={forensic?.dividend_sustainability ?? null}
         />
       </div>
-
-      {/* ─── Existing — forensics 4-card glance ────────────── */}
       <ForensicsGrid forensic={forensic} />
 
-      {/* ─── Existing — segment revenue ──────────────────── */}
+      {/* ─── Segment composition ────────────────────────────── */}
+      {hasSegments && <TabSectionDivider label="Segment composition" />}
       <SegmentRevenueDonut segments={latest} />
       <SegmentMixTrend history={history} />
     </div>

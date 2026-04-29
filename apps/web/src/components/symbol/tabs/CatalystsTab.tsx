@@ -19,6 +19,7 @@ import { ManagementCredibility } from "../catalysts/ManagementCredibility";
 import { ManagementContextBand } from "../catalysts/ManagementContextBand";
 import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
 import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
+import { TabSectionDivider } from "./TabSectionDivider";
 
 export type CatalystsTabProps = {
   catalystsPlus: any | null;
@@ -181,23 +182,38 @@ export function CatalystsTab({
 
   const items: CatalystTimelineItem[] = catalystsPlus?.items || [];
 
+  // Phase T — macro-group conditional flags (mirrors Phase R2 on
+  // Valuation tab + Phase S1 on Risks & Opportunities tab).
+  const hasUpcoming = items.length > 0;
+  const hasManagement =
+    !!guidanceTrackRecord?.record || !!guidanceTrajectory?.trajectory;
+  const hasTranscript = !!transcriptSignals?.signals;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* Phase N2 — synthesized credibility + trajectory at top */}
+      {/* ─── Upcoming catalysts ─────────────────────────────── */}
+      {hasUpcoming && <TabSectionDivider label="Upcoming catalysts" />}
+      {/* Phase N2 — single most-imminent material catalyst */}
+      <NextEventStrip items={items} />
+      <CatalystTimeline items={items} />
+
+      {/* ─── Management context ─────────────────────────────── */}
+      {hasManagement && <TabSectionDivider label="Management context" />}
+      {/* Phase N2 — synthesized credibility + trajectory band ABOVE the
+          two detail visuals so the headline read comes first; the
+          credibility bar + trajectory chart provide visual depth below. */}
       <ManagementContextBand
         record={guidanceTrackRecord?.record}
         trajectory={guidanceTrajectory?.trajectory}
       />
-
-      {/* Phase N2 — single most-imminent material catalyst */}
-      <NextEventStrip items={items} />
-
-      <CatalystTimeline items={items} />
       <ManagementCredibility record={guidanceTrackRecord?.record} />
       <GuidanceTrajectoryChart
         trajectory={guidanceTrajectory?.trajectory}
         latestTranscript={transcriptSignals?.signals}
       />
+
+      {/* ─── Latest earnings call ───────────────────────────── */}
+      {hasTranscript && <TabSectionDivider label="Latest earnings call" />}
       <TranscriptSignalsPanel signals={transcriptSignals?.signals} />
     </div>
   );
