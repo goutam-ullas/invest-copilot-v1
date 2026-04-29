@@ -487,7 +487,16 @@ const CHART_PLOT_TOP = 6;            // ComposedChart margin.top
 const CHART_X_AXIS_HEIGHT = 30;      // recharts default XAxis height
 const CHART_BOTTOM_MARGIN = 2;       // ComposedChart margin.bottom
 const CHART_Y_AXIS_WIDTH = 44;       // YAxis width prop
-const USE_MARKERS_RIGHT_MARGIN = 96; // matches margin.right when useMarkers
+// Phase N1f — right gutter widened from 96 to 156px to fit a two-lane
+// label column. Lane 1 (rightmost) and Lane 2 (just inside it) each
+// hold full-width "$NNN Label" rows; the overlay assigns each marker
+// to lane 1 by default and falls back to lane 2 when lane 1 would
+// collide vertically with a previously-placed label. Provides
+// collision avoidance without truncating any labels.
+const USE_MARKERS_RIGHT_MARGIN = 156;
+const MARKER_LANE_WIDTH = 74;
+const MARKER_LANE_GAP = 4;
+const MARKER_MIN_LABEL_GAP_PX = 14;
 
 function plotBottomPx(chartHeight: number): number {
   return chartHeight - CHART_X_AXIS_HEIGHT - CHART_BOTTOM_MARGIN;
@@ -515,6 +524,51 @@ function ChartMarkerOverlay({
   chartHeight: number;
   rightMargin: number;
 }) {
+  // Phase N1f — two-lane label column with collision avoidance.
+  // Lane 1 (rightmost) is the default; lane 2 is just inside it. We
+  // compute Y positions for every marker, sort top-to-bottom, then
+  // walk through assigning each label to lane 1 if it has clearance
+  // from the previous lane-1 placement, else lane 2 (with the same
+  // clearance test, falling back to push-down). Lines stay full-width
+  // across the plot regardless of which lane the label ends up in.
+  const placed = (() => {
+    type P = {
+      m: PriceMarker;
+      yPx: number;
+      labelTop: number;
+      lane: 0 | 1;
+    };
+    const sorted = [...markers]
+      .map((m) => ({ m, yPx: valueToYPx(m.value, yDomain, chartHeight) }))
+      .sort((a, b) => a.yPx - b.yPx);
+    let lastY1 = -Infinity;
+    let lastY2 = -Infinity;
+    return sorted.map((s): P => {
+      const desiredLabelTop = s.yPx - 6;
+      // Try lane 1 first.
+      if (desiredLabelTop - lastY1 >= MARKER_MIN_LABEL_GAP_PX) {
+        lastY1 = desiredLabelTop;
+        return { m: s.m, yPx: s.yPx, labelTop: desiredLabelTop, lane: 0 };
+      }
+      // Lane 1 collides — try lane 2.
+      if (desiredLabelTop - lastY2 >= MARKER_MIN_LABEL_GAP_PX) {
+        lastY2 = desiredLabelTop;
+        return { m: s.m, yPx: s.yPx, labelTop: desiredLabelTop, lane: 1 };
+      }
+      // Both lanes collide — push down whichever lane has less recent
+      // collision (by min lastY, the one we can move into with smaller
+      // displacement). Default to lane 2 to keep lane 1 anchored to
+      // its true Y as much as possible.
+      const pushedTop = lastY2 + MARKER_MIN_LABEL_GAP_PX;
+      lastY2 = pushedTop;
+      return { m: s.m, yPx: s.yPx, labelTop: pushedTop, lane: 1 };
+    });
+  })();
+
+  // Position offsets for the two lanes. Lane 0 = rightmost.
+  const laneRight = (lane: 0 | 1): number =>
+    4 + lane * (MARKER_LANE_WIDTH + MARKER_LANE_GAP);
+
   return (
     <div
       style={{
@@ -523,8 +577,7 @@ function ChartMarkerOverlay({
         pointerEvents: "none",
       }}
     >
-      {markers.map((m) => {
-        const yPx = valueToYPx(m.value, yDomain, chartHeight);
+      {placed.map(({ m, yPx, labelTop, lane }) => {
         const color = TONE_COLORS[m.tone];
         const dashStyle = m.style === "dash" ? "dashed" : m.style === "dot" ? "dotted" : "solid";
         // Phase J4 visual tuning — three-tier opacity so the price line
@@ -532,17 +585,14 @@ function ChartMarkerOverlay({
         //   thick (Bear / Now / Dawo target)        → 0.55 line, 0.9 label
         //   regular (Bull, other non-muted tones)   → 0.4 line, 0.75 label
         //   muted (Consensus / Street / 52w bands)  → 0.38 line, 0.7 label
-        // The muted tier was bumped from 0.18/0.5 → 0.38/0.7 after user
-        // signal that Street hi/lo + Consensus lines were too faint to
-        // read at desktop viewing distance. Differentiation between tiers
-        // now comes more from line style (solid vs dashed vs dotted) than
-        // from opacity.
         const lineThickness = m.thick ? 1.5 : 1;
         const lineOpacity = m.thick ? 0.55 : m.tone === "muted" ? 0.38 : 0.4;
         const labelOpacity = m.thick ? 0.9 : m.tone === "muted" ? 0.7 : 0.75;
         return (
           <React.Fragment key={m.id}>
-            {/* Horizontal reference line spanning the plot area. */}
+            {/* Horizontal reference line spanning the plot area, always
+                anchored to the marker's true Y (not the displaced label
+                top). Lines never collide because they're zero-height. */}
             <div
               style={{
                 position: "absolute",
@@ -554,16 +604,15 @@ function ChartMarkerOverlay({
                 opacity: lineOpacity,
               }}
             />
-            {/* Right-column label: `$NNN  Label`. Sits in the right gutter
-                so it never overlaps the price line. Smaller font + lighter
-                weight than before so labels read as annotations, not
-                competing for attention with the price line. */}
+            {/* Right-column label sits in lane 0 (rightmost) by default
+                or lane 1 (next inward) when lane 0 would collide. Width
+                is fixed per lane so the two columns stay aligned. */}
             <div
               style={{
                 position: "absolute",
-                top: yPx - 6,
-                right: 4,
-                width: rightMargin - 8,
+                top: labelTop,
+                right: laneRight(lane),
+                width: MARKER_LANE_WIDTH,
                 color,
                 fontSize: 9.5,
                 fontWeight: m.thick ? 600 : 500,
@@ -574,6 +623,7 @@ function ChartMarkerOverlay({
                 opacity: labelOpacity,
                 lineHeight: 1.2,
                 letterSpacing: "0.01em",
+                textAlign: "left",
               }}
             >
               ${m.value.toFixed(m.value < 100 ? 2 : 0)}{" "}
