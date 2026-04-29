@@ -527,15 +527,19 @@ function ChartMarkerOverlay({
         const yPx = valueToYPx(m.value, yDomain, chartHeight);
         const color = TONE_COLORS[m.tone];
         const dashStyle = m.style === "dash" ? "dashed" : m.style === "dot" ? "dotted" : "solid";
-        // Phase J4 visual tuning — markers were too stark. Three-tier
-        // opacity so the price line stays the dominant visual:
-        //   thick (Bear / Now / Dawo target)        → 0.5 line, 0.85 label
-        //   regular (Bull, other non-muted tones)   → 0.32 line, 0.7 label
-        //   muted (Consensus / Street / 52w bands)  → 0.18 line, 0.5 label
-        // Line thickness also dropped a notch (thick 2 → 1.5, normal 1 → 1).
+        // Phase J4 visual tuning — three-tier opacity so the price line
+        // stays the dominant visual:
+        //   thick (Bear / Now / Dawo target)        → 0.55 line, 0.9 label
+        //   regular (Bull, other non-muted tones)   → 0.4 line, 0.75 label
+        //   muted (Consensus / Street / 52w bands)  → 0.38 line, 0.7 label
+        // The muted tier was bumped from 0.18/0.5 → 0.38/0.7 after user
+        // signal that Street hi/lo + Consensus lines were too faint to
+        // read at desktop viewing distance. Differentiation between tiers
+        // now comes more from line style (solid vs dashed vs dotted) than
+        // from opacity.
         const lineThickness = m.thick ? 1.5 : 1;
-        const lineOpacity = m.thick ? 0.5 : m.tone === "muted" ? 0.18 : 0.32;
-        const labelOpacity = m.thick ? 0.85 : m.tone === "muted" ? 0.5 : 0.7;
+        const lineOpacity = m.thick ? 0.55 : m.tone === "muted" ? 0.38 : 0.4;
+        const labelOpacity = m.thick ? 0.9 : m.tone === "muted" ? 0.7 : 0.75;
         return (
           <React.Fragment key={m.id}>
             {/* Horizontal reference line spanning the plot area. */}
