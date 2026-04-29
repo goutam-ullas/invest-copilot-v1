@@ -176,7 +176,18 @@ export function ScenarioBars(props: ScenarioBarsProps) {
 
 export function SectionHeader({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+    <div
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        gap: 8,
+        flexWrap: "wrap",
+        // Phase U follow-up — title must stay on one line. Without nowrap
+        // a flex sibling (the hint span) can compete for width and force
+        // an uppercase title like "CAPITAL ALLOCATION" to break across
+        // two lines, which misaligns adjacent cards in a 2-col grid.
+      }}
+    >
       <span
         style={{
           fontSize: "0.68rem",
@@ -184,12 +195,19 @@ export function SectionHeader({ title, hint }: { title: string; hint?: string })
           letterSpacing: "0.06em",
           textTransform: "uppercase",
           color: "var(--muted)",
+          whiteSpace: "nowrap",
         }}
       >
         {title}
       </span>
       {hint && (
-        <span style={{ fontSize: "0.66rem", color: "var(--muted)", opacity: 0.7 }}>
+        <span
+          style={{
+            fontSize: "0.66rem",
+            color: "var(--muted)",
+            opacity: 0.7,
+          }}
+        >
           · {hint}
         </span>
       )}

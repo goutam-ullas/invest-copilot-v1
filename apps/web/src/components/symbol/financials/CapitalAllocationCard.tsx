@@ -194,7 +194,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <SectionHeader
         title="Capital allocation"
-        hint="How capital flows in and out — to shareholders vs back into the business"
+        hint="Returns to shareholders + reinvestment"
       />
       <div
         style={{
