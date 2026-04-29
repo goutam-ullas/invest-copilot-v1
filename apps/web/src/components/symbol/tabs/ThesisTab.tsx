@@ -137,8 +137,84 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   // the DCF. Legacy (pre-7.2) rows have no caveats array.
   const caveats: Caveat[] | null = Array.isArray(ck?.caveats) ? ck.caveats : null;
 
+  // Phase P — pre-scan why_now for [^N] markers so the consolidated
+  // bibliography under the main prose includes them.
+  const whyNowProse =
+    research?.why_now || data?.why_now || narrative?.why_now || "";
+  const whyNowCitedIds = (() => {
+    const out: number[] = [];
+    const re = /\[\^(\d+(?:\s*,\s*\^?\d+)*)\]/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(whyNowProse)) !== null) {
+      m[1]
+        .split(",")
+        .map((s) => s.trim().replace(/^\^/, ""))
+        .map((s) => parseInt(s, 10))
+        .filter((n) => Number.isInteger(n) && n > 0)
+        .forEach((n) => out.push(n));
+    }
+    return out;
+  })();
+
+  // Phase P — narrative-arc grouping (decision → reasoning → falsifier
+  // & risks). Each macro group is preceded by a small uppercase divider
+  // so the reading order reads as a sell-side note rather than a flat
+  // list of panels. Dividers hide individually when their group has no
+  // content (graceful absence on legacy / ETF rows).
+  const hasDecisionFrame =
+    !!ck?.variant_perception ||
+    !!whyNowProse ||
+    typeof expectedPrice === "number";
+  const hasReasoning =
+    !!(narrative?.thesis || research?.thesis) ||
+    bullCases.length > 0 ||
+    bearCases.length > 0;
+  const hasFalsifierRisks =
+    Boolean(ck?.variant_perception) ||
+    (caveats && caveats.length > 0) ||
+    !!adj?.primary_risk ||
+    !!ck?.primary_risk;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "16px 0 32px" }}>
+      {/* ─── Decision frame ──────────────────────────────────── */}
+      {hasDecisionFrame && (
+        <TabSectionDivider label="Decision frame" />
+      )}
+
+      <ThesisDecisionBand
+        view={view}
+        expectedPrice={expectedPrice}
+        upsidePct={dawoUpsidePct}
+        currentPrice={price}
+        bearPrice={
+          data?.scenario_detail?.per_scenario_blended_prices?.bear ??
+          data?.scenarios?.bear?.price ??
+          ck?.stress_summary?.min_price ??
+          null
+        }
+        basePrice={
+          data?.scenario_detail?.per_scenario_blended_prices?.base ??
+          data?.scenarios?.base?.price ??
+          targetBase
+        }
+        bullPrice={
+          data?.scenario_detail?.per_scenario_blended_prices?.bull ??
+          data?.scenarios?.bull?.price ??
+          null
+        }
+        riskRewardRatio={ck?.risk_reward_ratio}
+      />
+
+      {whyNowProse && (
+        <WhyNowCallout
+          whyNow={whyNowProse}
+          citations={narrative?.citations || []}
+          symbol={symbol}
+          timeToCatalystDays={ck?.time_to_catalyst_days}
+        />
+      )}
+
       <VariantPerceptionBanner
         variantPerception={ck?.variant_perception}
         upsidePct={dawoUpsidePct}
@@ -158,17 +234,47 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
         symbol={symbol}
       />
 
-      {/* Phase 7.7g — the Who Sees What panel was retired here; it duplicated
-          the Dawo / Consensus / Street Hi dollar targets the hero's TargetStrip
-          already renders, and the strip now carries Street Lo + percentages
-          inline. One source of truth, less vertical space to scan. */}
+      {/* ─── Reasoning ───────────────────────────────────────── */}
+      {hasReasoning && <TabSectionDivider label="Reasoning" />}
+
+      {(narrative?.thesis || research?.thesis) && (
+        <ResearchSection id="thesis-prose" title="Thesis" >
+          {/* Phase O — `highlightNumbers` bolds dollar amounts and
+              percentages so numeric anchors pop out of the prose;
+              `extraCitedIds` includes any [^N] referenced in why_now
+              so the consolidated bibliography covers both blocks;
+              `excludeKinds: ["internal_scenario"]` drops bibliography
+              entries that echo scenario catalysts shown elsewhere;
+              `groupBibliographyByKind` sorts entries by source kind. */}
+          <CitedProse
+            prose={rebasedThesisProse}
+            citations={narrative?.citations || []}
+            symbol={symbol}
+            highlightNumbers
+            extraCitedIds={whyNowCitedIds}
+            excludeKinds={["internal_scenario"]}
+            groupBibliographyByKind
+          />
+        </ResearchSection>
+      )}
+
+      <BullBearEvidence
+        bullCases={bullCases}
+        bearCases={bearCases}
+        primaryRisk={adj?.primary_risk || ck?.primary_risk}
+        keyDisagreements={adj?.key_disagreements}
+      />
+
+      {/* ─── Falsifier & risks ───────────────────────────────── */}
+      {hasFalsifierRisks && (
+        <TabSectionDivider label="What would change the view" />
+      )}
 
       {/* Phase 7.36 — falsifier panel: what conditions hold the current
           view, what would shift it more constructive, what would shift
-          it cautious. Makes the call testable, not opinion. Composed
-          from existing data (per_scenario_assumptions + caveats +
-          primary_risk + variant_perception); degrades gracefully when
-          fields are absent. */}
+          it cautious. Composed from existing data (per_scenario_assumptions
+          + caveats + primary_risk + variant_perception); degrades
+          gracefully when fields are absent. */}
       <ViewConditions
         view={view}
         scenarioCatalysts={
@@ -185,100 +291,10 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
         variantPerception={ck?.variant_perception}
       />
 
-      <BullBearEvidence
-        bullCases={bullCases}
-        bearCases={bearCases}
-        primaryRisk={adj?.primary_risk || ck?.primary_risk}
-        keyDisagreements={adj?.key_disagreements}
-      />
-
       {/* Phase 7.2 — risks the DCF couldn't price in. Rendered as a
           deliberately separate panel from bull/bear evidence so users see
           that these are explicit caveats, not direction overrides. */}
       <RisksToWatch caveats={caveats} />
-
-      {(narrative?.thesis || research?.thesis) && (
-        <ResearchSection id="thesis-prose" title="Thesis" >
-          {/* Phase O — Decision Summary band + Why-now callout above the
-              prose. Bibliography below the prose consolidates citations
-              from BOTH thesis and why_now (extraCitedIds union). The
-              `internal_scenario` kind is filtered out of the bibliography
-              since those entries echo bull/base/bear catalysts already
-              shown in VariantPerceptionBanner + ViewConditions above. */}
-          <ThesisDecisionBand
-            view={view}
-            expectedPrice={expectedPrice}
-            upsidePct={dawoUpsidePct}
-            currentPrice={price}
-            bearPrice={
-              data?.scenario_detail?.per_scenario_blended_prices?.bear ??
-              data?.scenarios?.bear?.price ??
-              ck?.stress_summary?.min_price ??
-              null
-            }
-            basePrice={
-              data?.scenario_detail?.per_scenario_blended_prices?.base ??
-              data?.scenarios?.base?.price ??
-              targetBase
-            }
-            bullPrice={
-              data?.scenario_detail?.per_scenario_blended_prices?.bull ??
-              data?.scenarios?.bull?.price ??
-              null
-            }
-            riskRewardRatio={ck?.risk_reward_ratio}
-          />
-
-          {(research?.why_now || data?.why_now || narrative?.why_now) && (
-            <WhyNowCallout
-              whyNow={
-                research?.why_now || data?.why_now || narrative?.why_now || null
-              }
-              citations={narrative?.citations || []}
-              symbol={symbol}
-              timeToCatalystDays={ck?.time_to_catalyst_days}
-            />
-          )}
-
-          {/* Phase 7.23 — the pre-reconciliation drift banner was removed.
-              Thesis prose is now regenerated by the backend narrative
-              composer AFTER all numbers are reconciled, so prose and
-              hero are guaranteed consistent by construction.
-              Phase 7.26/D5 — CitedProse parses inline [^N] markers into
-              superscript links + renders a Sources bibliography under
-              the paragraph.
-              Phase O — `highlightNumbers` bolds dollar amounts and
-              percentages so numeric anchors pop out of the prose;
-              `extraCitedIds` includes any [^N] referenced in why_now
-              so the consolidated bibliography covers both blocks;
-              `excludeKinds: ["internal_scenario"]` drops bibliography
-              entries that echo scenario catalysts shown elsewhere;
-              `groupBibliographyByKind` sorts entries by source kind. */}
-          <CitedProse
-            prose={rebasedThesisProse}
-            citations={narrative?.citations || []}
-            symbol={symbol}
-            highlightNumbers
-            extraCitedIds={(() => {
-              const wn = research?.why_now || data?.why_now || narrative?.why_now || "";
-              const out: number[] = [];
-              const re = /\[\^(\d+(?:\s*,\s*\^?\d+)*)\]/g;
-              let m: RegExpExecArray | null;
-              while ((m = re.exec(wn)) !== null) {
-                m[1]
-                  .split(",")
-                  .map((s) => s.trim().replace(/^\^/, ""))
-                  .map((s) => parseInt(s, 10))
-                  .filter((n) => Number.isInteger(n) && n > 0)
-                  .forEach((n) => out.push(n));
-              }
-              return out;
-            })()}
-            excludeKinds={["internal_scenario"]}
-            groupBibliographyByKind
-          />
-        </ResearchSection>
-      )}
 
       <CoverageFooter data={data} tab="thesis" />
 
@@ -329,4 +345,46 @@ function extractCases(
     );
   }
   return [];
+}
+
+/**
+ * Phase P3 — small uppercase divider between macro groups (Decision
+ * Frame · Reasoning · What would change the view). Mirrors the section
+ * divider used inside the Risks tab so the visual language stays
+ * consistent across tabs.
+ */
+function TabSectionDivider({ label }: { label: string }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        color: "var(--muted)",
+        fontSize: "0.6rem",
+        fontWeight: 700,
+        letterSpacing: "0.1em",
+        textTransform: "uppercase",
+        paddingTop: 4,
+        marginTop: 4,
+      }}
+      aria-hidden
+    >
+      <div
+        style={{
+          flex: 1,
+          height: 1,
+          background: "var(--border, rgba(255,255,255,0.06))",
+        }}
+      />
+      <span style={{ opacity: 0.85 }}>{label}</span>
+      <div
+        style={{
+          flex: 1,
+          height: 1,
+          background: "var(--border, rgba(255,255,255,0.06))",
+        }}
+      />
+    </div>
+  );
 }
