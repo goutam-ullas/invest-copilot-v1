@@ -79,16 +79,20 @@ function anchorId(symbol: string, id: number): string {
   return `cite-${id}-${symbol.toUpperCase()}`;
 }
 
-// Phase O3 + O3b — regex matching numeric anchors AND verdict words.
+// Phase O3 + O3b + O3c — regex matching numeric anchors AND verdict words.
 //   Numbers: dollar amounts ($100, $1,234.56), signed percentages
-//   (+5%, -12.3%, ~7%, 100%, 2-3%, 10%+, 44%), basis points (100bps).
+//   (+5%, -12.3%, ~7%, 100%, 10%+, 44%), basis points (100bps).
 //   Verdicts: POSITIVE / NEUTRAL / NEGATIVE (and legacy BUY / SELL /
 //   HOLD), case-sensitive uppercase as a whole word so we don't
 //   accidentally color a lower-case "positive earnings surprise".
-// Used by `renderTextWithHighlights` to wrap matches in tone-styled
-// <strong> tags so the verdict + numeric anchors pop out of flowing prose.
+//
+// Phase O3c — the sign-prefix character class is now gated by a
+// `(?<![0-9–—])` lookbehind so a `-` between two digits (range
+// notation like "2-3%") is NOT treated as a negative sign. Without
+// this, "2-3%" matched as `-3%` and rendered red even though the
+// range "2-3%" is a positive growth band, not a loss.
 const HIGHLIGHT_RE =
-  /(?:\$[\d,]+(?:\.\d+)?[KMB]?|[+−-]?\d+(?:\.\d+)?\s*%(?:\+)?|\d+(?:\.\d+)?\s*bps|\b(?:POSITIVE|NEUTRAL|NEGATIVE|BUY|SELL|HOLD)\b)/g;
+  /(?:\$[\d,]+(?:\.\d+)?[KMB]?|(?<![0-9–—])[+−-]?\d+(?:\.\d+)?\s*%(?:\+)?|\d+(?:\.\d+)?\s*bps|\b(?:POSITIVE|NEUTRAL|NEGATIVE|BUY|SELL|HOLD)\b)/g;
 
 function tokenColor(token: string): string {
   // Verdict words — match BEFORE numeric checks so "POSITIVE" doesn't
