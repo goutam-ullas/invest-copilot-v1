@@ -79,39 +79,48 @@ function anchorId(symbol: string, id: number): string {
   return `cite-${id}-${symbol.toUpperCase()}`;
 }
 
-// Phase O3 — regex matching dollar amounts ($100, $1,234.56, $0.50) and
-// signed percentages (+5%, -12.3%, ~7%, 100%, 2-3%, 10%+, 44%, 100bps).
-// Used by `renderTextWithNumbers` below to wrap matches in tone-styled
-// <strong> tags so numeric anchors pop out of flowing prose.
-const NUMERIC_HIGHLIGHT_RE =
-  /(?:\$[\d,]+(?:\.\d+)?[KMB]?|[+−-]?\d+(?:\.\d+)?\s*%(?:\+)?|\d+(?:\.\d+)?\s*bps)/g;
+// Phase O3 + O3b — regex matching numeric anchors AND verdict words.
+//   Numbers: dollar amounts ($100, $1,234.56), signed percentages
+//   (+5%, -12.3%, ~7%, 100%, 2-3%, 10%+, 44%), basis points (100bps).
+//   Verdicts: POSITIVE / NEUTRAL / NEGATIVE (and legacy BUY / SELL /
+//   HOLD), case-sensitive uppercase as a whole word so we don't
+//   accidentally color a lower-case "positive earnings surprise".
+// Used by `renderTextWithHighlights` to wrap matches in tone-styled
+// <strong> tags so the verdict + numeric anchors pop out of flowing prose.
+const HIGHLIGHT_RE =
+  /(?:\$[\d,]+(?:\.\d+)?[KMB]?|[+−-]?\d+(?:\.\d+)?\s*%(?:\+)?|\d+(?:\.\d+)?\s*bps|\b(?:POSITIVE|NEUTRAL|NEGATIVE|BUY|SELL|HOLD)\b)/g;
 
-function renderTextWithNumbers(
+function tokenColor(token: string): string {
+  // Verdict words — match BEFORE numeric checks so "POSITIVE" doesn't
+  // fall through to the % branch.
+  if (token === "POSITIVE" || token === "BUY") return "var(--tone-good, #4ade80)";
+  if (token === "NEGATIVE" || token === "SELL") return "var(--tone-bad, #f87171)";
+  if (token === "NEUTRAL" || token === "HOLD") return "var(--tone-warn, #fbbf24)";
+  // Percentage with explicit positive sign or trailing "+" (e.g. "+5%", "10%+")
+  if (token.includes("%")) {
+    if (/^\+/.test(token) || /\+$/.test(token)) return "var(--tone-good, #4ade80)";
+    if (/^[−-]/.test(token)) return "var(--tone-bad, #f87171)";
+  }
+  // Default: dollar amounts, unsigned percentages, bps — bright text.
+  return "var(--text)";
+}
+
+function renderTextWithHighlights(
   text: string,
   keyPrefix: string,
 ): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let last = 0;
   let n = 0;
-  NUMERIC_HIGHLIGHT_RE.lastIndex = 0;
+  HIGHLIGHT_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = NUMERIC_HIGHLIGHT_RE.exec(text)) !== null) {
+  while ((m = HIGHLIGHT_RE.exec(text)) !== null) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const token = m[0];
-    // Tone color: positive % → tone-good, negative % → tone-bad,
-    // dollar amounts and bps → bright text.
-    let color = "var(--text)";
-    if (/^\+/.test(token) || /^\d+(?:\.\d+)?%\+?$/.test(token)) {
-      // Positive % or ranges like "10%+"
-      if (token.includes("%")) color = "var(--tone-good, #4ade80)";
-    }
-    if (/^[−-]/.test(token) && token.includes("%")) {
-      color = "var(--tone-bad, #f87171)";
-    }
     out.push(
       <strong
         key={`${keyPrefix}-n${n++}`}
-        style={{ color, fontWeight: 700 }}
+        style={{ color: tokenColor(token), fontWeight: 700 }}
       >
         {token}
       </strong>,
@@ -158,7 +167,7 @@ export function CitedProse({
     if (highlightNumbers) {
       nodes.push(
         <React.Fragment key={`t${key++}`}>
-          {renderTextWithNumbers(slice, `t${key}`)}
+          {renderTextWithHighlights(slice, `t${key}`)}
         </React.Fragment>,
       );
     } else {
