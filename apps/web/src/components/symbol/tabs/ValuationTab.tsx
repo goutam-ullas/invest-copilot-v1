@@ -15,6 +15,7 @@ import { SotpWaterfall } from "../valuation/SotpWaterfall";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
 import { ScenarioAnalysisPanel } from "../valuation/ScenarioAnalysisPanel";
+import { ThreeViewsPanel } from "../thesis/ThreeViewsPanel";
 import { CoverageFooter } from "../shared/CoverageFooter";
 
 export type ValuationTabProps = {
@@ -95,8 +96,43 @@ export function ValuationTab({ data }: ValuationTabProps) {
   // pipeline. Renders nothing for pre-7.5 rows + ETFs (graceful absence).
   const scenarioDetail = data?.scenario_detail || null;
 
+  // Phase H4 — Dawo / Consensus / Street view comparison rings as the
+  // lead section of the valuation tab. Co-locates the triangulated
+  // target comparison with the rest of the valuation depth (scenarios,
+  // football field, reverse DCF, etc.). Was previously dead code.
+  const dawoHeadlineTarget: number | null = expectedPrice ?? basePrice ?? null;
+  const consensusTargetPrice: number | null = ck?.sell_side_pt ?? null;
+  const streetTargetPrice: number | null = ck?.sell_side_pt_high ?? null;
+  const dawoUpsidePct: number | null =
+    typeof price === "number" && price > 0 && typeof dawoHeadlineTarget === "number"
+      ? ((dawoHeadlineTarget - price) / price) * 100
+      : null;
+  const consensusUpsidePct: number | null =
+    typeof price === "number" && price > 0 && typeof consensusTargetPrice === "number"
+      ? ((consensusTargetPrice - price) / price) * 100
+      : null;
+  const streetUpsidePct: number | null =
+    typeof price === "number" && price > 0 && typeof streetTargetPrice === "number"
+      ? ((streetTargetPrice - price) / price) * 100
+      : null;
+  const showThreeViews =
+    [dawoUpsidePct, consensusUpsidePct, streetUpsidePct].some((v) => typeof v === "number");
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {showThreeViews && (
+        <ThreeViewsPanel
+          view={research?.analyst_view ?? research?.view ?? null}
+          dawoUpsidePct={dawoUpsidePct}
+          consensusUpsidePct={consensusUpsidePct}
+          streetUpsidePct={streetUpsidePct}
+          dawoTargetPrice={dawoHeadlineTarget}
+          consensusTargetPrice={consensusTargetPrice}
+          streetTargetPrice={streetTargetPrice}
+          dawoTriadSource={research?.triad_source ?? null}
+        />
+      )}
+
       <ScenarioAnalysisPanel
         scenarioDetail={scenarioDetail}
         consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}

@@ -61,6 +61,7 @@ export function SymbolPage({
     guidanceTrackRecord,
     segments,
     catalystsPlus,
+    forensic,
   } = useSymbolData(symbol, held);
 
   const [tab, setTab] = useHashTab("thesis");
@@ -111,7 +112,9 @@ export function SymbolPage({
             lazyLoad={lazyLoad}
           />
         )}
-        {tab === "financials" && <FinancialsTab segments={segments} lazyLoad={lazyLoad} />}
+        {tab === "financials" && (
+          <FinancialsTab segments={segments} forensic={forensic} lazyLoad={lazyLoad} />
+        )}
       </div>
     </div>
   );
