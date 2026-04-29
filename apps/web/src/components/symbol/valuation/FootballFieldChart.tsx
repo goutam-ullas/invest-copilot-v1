@@ -63,6 +63,11 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
+          // Clip the "Now" vertical line (top: -200) to the card's
+          // bounds. Without overflow:hidden, on charts with fewer than
+          // ~6 method rows the line overshoots upward and bleeds into
+          // the ScenarioBars chart sitting above this card.
+          overflow: "hidden",
           display: "flex",
           flexDirection: "column",
           gap: 6,
