@@ -19,6 +19,7 @@ import React, { useMemo, useState } from "react";
 import {
   CartesianGrid,
   ComposedChart,
+  Customized,
   Line,
   ReferenceArea,
   ReferenceLine,
@@ -199,7 +200,9 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             color: "var(--muted)",
           }}
         >
-          Price · target band
+          {/* Phase J1 — V3 import: title reflects the active range and
+              cites both target + scenario markers as the chart's role. */}
+          {`Price · ${range.toUpperCase()} · with target & scenario markers`}
         </span>
         <div style={{ display: "flex", gap: 2 }}>
           {RANGES.map((r) => (
@@ -231,7 +234,10 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
           <ResponsiveContainer>
             <ComposedChart
               data={filtered}
-              margin={{ top: 6, right: 10, bottom: 2, left: 0 }}
+              // Phase J1 — V3 import: reserve a wider right gutter so the
+              // collision-avoidance label column has room for `$NNN Label`
+              // pairs without overlapping the price line.
+              margin={{ top: 6, right: useMarkers ? 96 : 10, bottom: 2, left: 0 }}
             >
               <CartesianGrid
                 strokeDasharray="3 3"
@@ -292,18 +298,22 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                       y={m.value}
                       stroke={TONE_COLORS[m.tone]}
                       strokeDasharray={STYLE_DASH[m.style ?? "solid"]}
-                      strokeWidth={m.thick ? 1.6 : 1}
-                      strokeOpacity={m.tone === "muted" ? 0.7 : 1}
-                      label={{
-                        value: `${m.label} $${m.value.toFixed(0)}`,
-                        position: "insideTopRight",
-                        fill: TONE_COLORS[m.tone],
-                        fontSize: 9.5,
-                        fontWeight: m.thick ? 700 : 500,
-                      }}
+                      strokeWidth={m.thick ? 1.8 : 1}
+                      strokeOpacity={m.tone === "muted" ? 0.55 : 0.95}
                       ifOverflow="extendDomain"
                     />
                   ))}
+                  {/* Phase J1 — V3 import: bare ReferenceLines above, then
+                      a single Customized SVG layer renders `$NNN Label` on
+                      the right with collision avoidance. The legacy per-
+                      marker `insideTopRight` Recharts label stacked when
+                      two markers landed within ~10px — V3 expects clean
+                      one-per-row spacing regardless of value clustering. */}
+                  <Customized
+                    component={(props: any) => (
+                      <MarkerLabelColumn {...props} markers={markers} />
+                    )}
+                  />
                 </>
               ) : hasAnyTarget && xMin && xMax ? (
                 <>
@@ -379,5 +389,83 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Phase J1 — V3 import: collision-aware right-column label layer.
+ *
+ * Receives Recharts' internal scale context (yAxisMap + offset/width/height
+ * via the chart props) and lays out one row per marker on the right side
+ * of the plot:
+ *   `$NNN  Label`
+ * Sorted top-to-bottom by Y; if two markers land within MIN_GAP, the
+ * lower one is pushed down. Anchored to the y-scale so the row sits at
+ * the marker's actual Y when there's room, and only displaces under
+ * collision.
+ */
+const MIN_LABEL_GAP_PX = 13;
+function MarkerLabelColumn(props: any) {
+  const { yAxisMap, offset, markers } = props || {};
+  const ya = yAxisMap && (yAxisMap[0] || yAxisMap["0"] || Object.values(yAxisMap)[0]);
+  if (!ya || typeof ya.scale !== "function" || !offset || !Array.isArray(markers) || markers.length === 0) {
+    return null;
+  }
+  const yScale = ya.scale;
+  const plotTop = offset.top ?? 0;
+  const plotBottom = (offset.top ?? 0) + (offset.height ?? 0);
+  const plotRight = (offset.left ?? 0) + (offset.width ?? 0);
+  // Right column begins just past the plot's right edge.
+  const colX = plotRight + 6;
+
+  // Sort by value descending (top of plot first), compute Y, then walk
+  // top-to-bottom pushing collisions downward.
+  const sorted = [...markers]
+    .filter((m: PriceMarker) => typeof m.value === "number" && Number.isFinite(m.value))
+    .sort((a: PriceMarker, b: PriceMarker) => b.value - a.value);
+
+  let lastY = -Infinity;
+  const positioned = sorted.map((m: PriceMarker) => {
+    let y = yScale(m.value);
+    if (!Number.isFinite(y)) y = plotTop;
+    if (y < plotTop) y = plotTop;
+    if (y > plotBottom) y = plotBottom;
+    if (y - lastY < MIN_LABEL_GAP_PX) y = lastY + MIN_LABEL_GAP_PX;
+    lastY = y;
+    return { m, y };
+  });
+
+  return (
+    <g>
+      {positioned.map(({ m, y }) => {
+        const color = TONE_COLORS[m.tone];
+        const priceText = `$${m.value.toFixed(m.value < 100 ? 2 : 0)}`;
+        return (
+          <g key={m.id}>
+            <text
+              x={colX}
+              y={y + 3}
+              fill={color}
+              fontSize={10}
+              fontWeight={m.thick ? 700 : 600}
+              fontFamily="var(--mono, ui-monospace, monospace)"
+              opacity={m.tone === "muted" ? 0.85 : 1}
+            >
+              {priceText}
+            </text>
+            <text
+              x={colX + 38}
+              y={y + 3}
+              fill={color}
+              fontSize={9}
+              fontWeight={500}
+              opacity={m.tone === "muted" ? 0.7 : 0.85}
+            >
+              {m.label}
+            </text>
+          </g>
+        );
+      })}
+    </g>
   );
 }
