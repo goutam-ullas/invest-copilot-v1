@@ -1,0 +1,226 @@
+"use client";
+
+/**
+ * ForensicsGrid — Phase H5
+ *
+ * 4-card glanceable summary of accounting-quality forensic checks:
+ *   • Piotroski F-Score (financial strength, 0-9)
+ *   • Beneish M-Score (earnings manipulation likelihood)
+ *   • Altman Z-Score (bankruptcy distance)
+ *   • FCF Quality (cash conversion of reported earnings)
+ *
+ * Renders only cards for which we have data; missing checks fall through
+ * with a muted "—" placeholder so the grid stays balanced. Each card is
+ * a quick pass/concern read; deeper interpretation lives in the full
+ * forensic deep-dive on the symbol detail card.
+ *
+ * Source: `forensic` payload from useSymbolData (lazy-loaded via
+ * `lazyLoad("forensic")`).
+ */
+
+import React from "react";
+
+export type ForensicsGridProps = {
+  forensic: any | null;
+};
+
+type CardTone = "good" | "warn" | "bad" | "muted";
+
+function toneColor(tone: CardTone): string {
+  switch (tone) {
+    case "good":
+      return "var(--tone-good, #4ade80)";
+    case "warn":
+      return "var(--tone-warn, #fbbf24)";
+    case "bad":
+      return "var(--tone-bad, #f87171)";
+    default:
+      return "var(--muted, #9ca3af)";
+  }
+}
+
+function ForensicCard({
+  label,
+  value,
+  status,
+  tone,
+  hint,
+}: {
+  label: string;
+  value: string;
+  status: string;
+  tone: CardTone;
+  hint?: string;
+}) {
+  const color = toneColor(tone);
+  return (
+    <div
+      style={{
+        padding: "14px 16px",
+        background: tone === "muted" ? "rgba(255,255,255,0.03)" : `${color}0d`,
+        border: `1px solid ${tone === "muted" ? "var(--border, rgba(255,255,255,0.08))" : `${color}33`}`,
+        borderRadius: 10,
+      }}
+    >
+      <div
+        style={{
+          fontSize: "0.66rem",
+          fontWeight: 700,
+          letterSpacing: "0.06em",
+          textTransform: "uppercase",
+          color: "var(--muted)",
+          marginBottom: 6,
+        }}
+      >
+        {label}
+      </div>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+        <div
+          style={{
+            fontSize: "1.55rem",
+            fontWeight: 700,
+            color,
+            fontFamily: "var(--mono, ui-monospace, monospace)",
+            lineHeight: 1,
+          }}
+        >
+          {value}
+        </div>
+        <div style={{ fontSize: "0.82rem", fontWeight: 600, color }}>
+          {status}
+        </div>
+      </div>
+      {hint && (
+        <div
+          style={{
+            fontSize: "0.7rem",
+            color: "var(--muted)",
+            marginTop: 6,
+            lineHeight: 1.45,
+          }}
+        >
+          {hint}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ForensicsGrid({ forensic }: ForensicsGridProps) {
+  if (!forensic) {
+    return (
+      <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>
+        Loading forensic checks…
+      </div>
+    );
+  }
+
+  // Piotroski F-Score (0-9). 7+ strong, 4-6 moderate, <4 weak.
+  const pf: number | null =
+    typeof forensic.piotroski_f === "number" ? forensic.piotroski_f : null;
+  const piotroski =
+    pf == null
+      ? { value: "—", status: "no data", tone: "muted" as CardTone }
+      : pf >= 7
+      ? { value: `${pf}/9`, status: "Strong", tone: "good" as CardTone }
+      : pf >= 4
+      ? { value: `${pf}/9`, status: "Moderate", tone: "warn" as CardTone }
+      : { value: `${pf}/9`, status: "Weak", tone: "bad" as CardTone };
+
+  // Beneish M-Score: > -2.22 flags higher risk of earnings manipulation.
+  const bm: number | null =
+    typeof forensic.beneish_m === "number" ? forensic.beneish_m : null;
+  const bf: boolean | null =
+    typeof forensic.beneish_flag === "boolean" ? forensic.beneish_flag : null;
+  const beneish =
+    bm == null
+      ? { value: "—", status: "no data", tone: "muted" as CardTone }
+      : bf
+      ? { value: bm.toFixed(2), status: "Flag", tone: "bad" as CardTone }
+      : { value: bm.toFixed(2), status: "Clean", tone: "good" as CardTone };
+
+  // Altman Z-Score: > 2.99 safe, 1.81-2.99 grey zone, < 1.81 distress.
+  const az: number | null =
+    typeof forensic.altman_z === "number"
+      ? forensic.altman_z
+      : typeof forensic.altman === "number"
+      ? forensic.altman
+      : null;
+  const altman =
+    az == null
+      ? { value: "—", status: "no data", tone: "muted" as CardTone }
+      : az >= 2.99
+      ? { value: az.toFixed(2), status: "Safe", tone: "good" as CardTone }
+      : az >= 1.81
+      ? { value: az.toFixed(2), status: "Grey zone", tone: "warn" as CardTone }
+      : { value: az.toFixed(2), status: "Distress", tone: "bad" as CardTone };
+
+  // FCF Quality: ratio of FCF to net income. > 0.8 healthy.
+  const fcfq: number | null =
+    typeof forensic.fcf_quality === "number"
+      ? forensic.fcf_quality
+      : typeof forensic.fcf_to_ni === "number"
+      ? forensic.fcf_to_ni
+      : null;
+  const fcfQuality =
+    fcfq == null
+      ? { value: "—", status: "no data", tone: "muted" as CardTone }
+      : fcfq >= 0.8
+      ? { value: fcfq.toFixed(2), status: "Healthy", tone: "good" as CardTone }
+      : fcfq >= 0.5
+      ? { value: fcfq.toFixed(2), status: "Moderate", tone: "warn" as CardTone }
+      : { value: fcfq.toFixed(2), status: "Weak", tone: "bad" as CardTone };
+
+  return (
+    <div>
+      <div
+        style={{
+          fontSize: "0.66rem",
+          fontWeight: 700,
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+          color: "var(--muted)",
+          marginBottom: 10,
+        }}
+      >
+        Forensic checks · accounting quality at a glance
+      </div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gap: 12,
+        }}
+      >
+        <ForensicCard
+          label="Piotroski F"
+          value={piotroski.value}
+          status={piotroski.status}
+          tone={piotroski.tone}
+          hint="Financial strength (0-9). Higher is better."
+        />
+        <ForensicCard
+          label="Beneish M"
+          value={beneish.value}
+          status={beneish.status}
+          tone={beneish.tone}
+          hint="Earnings manipulation. Lower is better; flag at > −2.22."
+        />
+        <ForensicCard
+          label="Altman Z"
+          value={altman.value}
+          status={altman.status}
+          tone={altman.tone}
+          hint="Bankruptcy distance. > 2.99 safe; < 1.81 distress."
+        />
+        <ForensicCard
+          label="FCF Quality"
+          value={fcfQuality.value}
+          status={fcfQuality.status}
+          tone={fcfQuality.tone}
+          hint="FCF as % of net income. > 0.8 = healthy cash conversion."
+        />
+      </div>
+    </div>
+  );
+}
