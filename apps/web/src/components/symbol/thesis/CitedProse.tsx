@@ -151,9 +151,25 @@ export function CitedProse({
   for (const c of safeCitations) {
     if (c && typeof c.id === "number") byId.set(c.id, c);
   }
+  // Phase O4b — match against BOTH the raw kind enum AND the
+  // display-name (kindLabel). The enum side covers {"scenario_base",
+  // "scenario_bull", "scenario_bear"} → "Internal scenario"; the label
+  // side lets callers pass the human-readable name and have it match
+  // any current/future enum that maps to it.
   const excludeSet = new Set(
     (excludeKinds || []).map((k) => String(k || "").toLowerCase()),
   );
+  const isExcluded = (c: Citation): boolean => {
+    const rawKind = String(c.kind || "").toLowerCase();
+    if (excludeSet.has(rawKind)) return true;
+    const labelLower = kindLabel(c.kind).toLowerCase();
+    if (excludeSet.has(labelLower)) return true;
+    // Also support prefix-style matching for the common scenario_* family.
+    for (const ex of excludeSet) {
+      if (ex.endsWith("_") && rawKind.startsWith(ex)) return true;
+    }
+    return false;
+  };
 
   // Parse markers into a node stream interleaving text + anchors.
   const nodes: React.ReactNode[] = [];
@@ -206,7 +222,7 @@ export function CitedProse({
   }
   const bibliography = safeCitations
     .filter((c) => includedIds.has(c.id))
-    .filter((c) => !excludeSet.has(String(c.kind || "").toLowerCase()))
+    .filter((c) => !isExcluded(c))
     .sort((a, b) => a.id - b.id);
 
   return (

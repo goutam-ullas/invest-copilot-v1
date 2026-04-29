@@ -252,8 +252,13 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
             symbol={symbol}
             highlightNumbers
             extraCitedIds={whyNowCitedIds}
-            excludeKinds={["internal_scenario"]}
+            excludeKinds={["internal scenario", "scenario_"]}
             groupBibliographyByKind
+            // Phase O4c — rename to "Cited evidence" to distinguish from
+            // CoverageFooter's "Sources" pill row (data-pipeline level)
+            // and "Based on" (signal coverage list). All three exist on
+            // the Thesis tab; previously two of them said "Sources".
+            bibliographyHeading="Cited evidence"
           />
         </ResearchSection>
       )}
