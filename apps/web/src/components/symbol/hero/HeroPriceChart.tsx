@@ -487,16 +487,17 @@ const CHART_PLOT_TOP = 6;            // ComposedChart margin.top
 const CHART_X_AXIS_HEIGHT = 30;      // recharts default XAxis height
 const CHART_BOTTOM_MARGIN = 2;       // ComposedChart margin.bottom
 const CHART_Y_AXIS_WIDTH = 44;       // YAxis width prop
-// Phase N1f — right gutter widened from 96 to 156px to fit a two-lane
-// label column. Lane 1 (rightmost) and Lane 2 (just inside it) each
-// hold full-width "$NNN Label" rows; the overlay assigns each marker
-// to lane 1 by default and falls back to lane 2 when lane 1 would
-// collide vertically with a previously-placed label. Provides
-// collision avoidance without truncating any labels.
-const USE_MARKERS_RIGHT_MARGIN = 156;
-const MARKER_LANE_WIDTH = 74;
-const MARKER_LANE_GAP = 4;
-const MARKER_MIN_LABEL_GAP_PX = 14;
+// Phase N1g — single-lane layout with leader-line collision avoidance.
+// When two labels would collide vertically, the lower one is pushed
+// down (preserving order) and a thin diagonal leader line connects
+// each displaced label back to its actual price line. The N1f two-lane
+// layout was visually noisy; this is the standard treatment used by
+// professional charts (Bloomberg, FactSet) for stacked annotations.
+const USE_MARKERS_RIGHT_MARGIN = 110;
+const MARKER_LABEL_WIDTH = 86;
+const MARKER_LABEL_HEIGHT = 12;
+const MARKER_LABEL_RIGHT_INSET = 4;
+const MARKER_MIN_LABEL_GAP_PX = 13;
 
 function plotBottomPx(chartHeight: number): number {
   return chartHeight - CHART_X_AXIS_HEIGHT - CHART_BOTTOM_MARGIN;
@@ -524,50 +525,66 @@ function ChartMarkerOverlay({
   chartHeight: number;
   rightMargin: number;
 }) {
-  // Phase N1f — two-lane label column with collision avoidance.
-  // Lane 1 (rightmost) is the default; lane 2 is just inside it. We
-  // compute Y positions for every marker, sort top-to-bottom, then
-  // walk through assigning each label to lane 1 if it has clearance
-  // from the previous lane-1 placement, else lane 2 (with the same
-  // clearance test, falling back to push-down). Lines stay full-width
-  // across the plot regardless of which lane the label ends up in.
-  const placed = (() => {
-    type P = {
-      m: PriceMarker;
-      yPx: number;
-      labelTop: number;
-      lane: 0 | 1;
-    };
-    const sorted = [...markers]
-      .map((m) => ({ m, yPx: valueToYPx(m.value, yDomain, chartHeight) }))
-      .sort((a, b) => a.yPx - b.yPx);
-    let lastY1 = -Infinity;
-    let lastY2 = -Infinity;
-    return sorted.map((s): P => {
-      const desiredLabelTop = s.yPx - 6;
-      // Try lane 1 first.
-      if (desiredLabelTop - lastY1 >= MARKER_MIN_LABEL_GAP_PX) {
-        lastY1 = desiredLabelTop;
-        return { m: s.m, yPx: s.yPx, labelTop: desiredLabelTop, lane: 0 };
-      }
-      // Lane 1 collides — try lane 2.
-      if (desiredLabelTop - lastY2 >= MARKER_MIN_LABEL_GAP_PX) {
-        lastY2 = desiredLabelTop;
-        return { m: s.m, yPx: s.yPx, labelTop: desiredLabelTop, lane: 1 };
-      }
-      // Both lanes collide — push down whichever lane has less recent
-      // collision (by min lastY, the one we can move into with smaller
-      // displacement). Default to lane 2 to keep lane 1 anchored to
-      // its true Y as much as possible.
-      const pushedTop = lastY2 + MARKER_MIN_LABEL_GAP_PX;
-      lastY2 = pushedTop;
-      return { m: s.m, yPx: s.yPx, labelTop: pushedTop, lane: 1 };
-    });
-  })();
+  // Phase N1g — single-lane labels with vertical push + leader lines.
+  //
+  // Algorithm:
+  //   1. Compute every marker's Y in pixels (anchorY) and the desired
+  //      label-top position (anchorY - LABEL_HEIGHT/2).
+  //   2. Sort top-to-bottom and walk forward, pushing each label DOWN
+  //      whenever the previous one is too close (`< MIN_GAP`).
+  //   3. After the forward pass, walk BACKWARD from the bottom: if any
+  //      label has been pushed past the plot bottom, push earlier labels
+  //      UP to reclaim space. This is a standard pie-chart leader-line
+  //      smoothing pass.
+  //   4. For any label whose final position differs from its true anchor
+  //      by more than 1px, render a thin leader line from the right edge
+  //      of the plot at anchorY, bending diagonally to the label's
+  //      vertical center.
+  const plotTop = CHART_PLOT_TOP;
+  const plotBottom = plotBottomPx(chartHeight);
 
-  // Position offsets for the two lanes. Lane 0 = rightmost.
-  const laneRight = (lane: 0 | 1): number =>
-    4 + lane * (MARKER_LANE_WIDTH + MARKER_LANE_GAP);
+  const sorted = [...markers]
+    .map((m) => {
+      const anchorY = valueToYPx(m.value, yDomain, chartHeight);
+      return { m, anchorY };
+    })
+    .sort((a, b) => a.anchorY - b.anchorY);
+
+  // Forward pass — push down on collision.
+  const placed = sorted.map((s) => ({
+    ...s,
+    labelTop: s.anchorY - MARKER_LABEL_HEIGHT / 2,
+  }));
+  for (let i = 1; i < placed.length; i++) {
+    const minTop = placed[i - 1].labelTop + MARKER_MIN_LABEL_GAP_PX;
+    if (placed[i].labelTop < minTop) {
+      placed[i].labelTop = minTop;
+    }
+  }
+  // Backward pass — if the last label pushed past plot bottom, walk
+  // back pushing earlier labels up so the whole stack fits.
+  const maxTop = plotBottom - MARKER_LABEL_HEIGHT;
+  for (let i = placed.length - 1; i >= 0; i--) {
+    if (placed[i].labelTop > maxTop) {
+      placed[i].labelTop = maxTop;
+    }
+    if (i > 0) {
+      const cap = placed[i].labelTop - MARKER_MIN_LABEL_GAP_PX;
+      if (placed[i - 1].labelTop > cap) {
+        placed[i - 1].labelTop = cap;
+      }
+    }
+  }
+  // Top boundary clamp — if first label was pushed above plot top.
+  if (placed.length > 0 && placed[0].labelTop < plotTop) {
+    placed[0].labelTop = plotTop;
+    for (let i = 1; i < placed.length; i++) {
+      const minTop = placed[i - 1].labelTop + MARKER_MIN_LABEL_GAP_PX;
+      if (placed[i].labelTop < minTop) {
+        placed[i].labelTop = minTop;
+      }
+    }
+  }
 
   return (
     <div
@@ -577,26 +594,62 @@ function ChartMarkerOverlay({
         pointerEvents: "none",
       }}
     >
-      {placed.map(({ m, yPx, labelTop, lane }) => {
+      {/* Leader-line layer — single SVG over the right gutter draws a
+          diagonal connector from each displaced label back to its true
+          marker Y. SVG sits above the labels (z-index implicit by DOM
+          order) but render labels last so they sit on top. */}
+      <svg
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 0,
+          width: rightMargin,
+          height: "100%",
+          pointerEvents: "none",
+        }}
+        aria-hidden
+      >
+        {placed.map(({ m, anchorY, labelTop }) => {
+          const labelMidY = labelTop + MARKER_LABEL_HEIGHT / 2;
+          // Skip leader when label sits on its true anchor.
+          if (Math.abs(labelMidY - anchorY) < 1.5) return null;
+          const color = TONE_COLORS[m.tone];
+          const opacity = m.thick ? 0.55 : m.tone === "muted" ? 0.35 : 0.4;
+          // SVG x=0 is the right edge of the plot area (left edge of
+          // the gutter). Label left edge sits at SVG x = (rightMargin -
+          // MARKER_LABEL_RIGHT_INSET - MARKER_LABEL_WIDTH).
+          const labelLeftX =
+            rightMargin - MARKER_LABEL_RIGHT_INSET - MARKER_LABEL_WIDTH;
+          // Two-segment leader: short horizontal stub from the line,
+          // then a diagonal up/down to the label's vertical center.
+          const stubX = 6;
+          return (
+            <polyline
+              key={`leader-${m.id}`}
+              points={`0,${anchorY} ${stubX},${anchorY} ${labelLeftX - 4},${labelMidY}`}
+              fill="none"
+              stroke={color}
+              strokeWidth={0.8}
+              strokeOpacity={opacity}
+            />
+          );
+        })}
+      </svg>
+
+      {placed.map(({ m, anchorY, labelTop }) => {
         const color = TONE_COLORS[m.tone];
         const dashStyle = m.style === "dash" ? "dashed" : m.style === "dot" ? "dotted" : "solid";
-        // Phase J4 visual tuning — three-tier opacity so the price line
-        // stays the dominant visual:
-        //   thick (Bear / Now / Dawo target)        → 0.55 line, 0.9 label
-        //   regular (Bull, other non-muted tones)   → 0.4 line, 0.75 label
-        //   muted (Consensus / Street / 52w bands)  → 0.38 line, 0.7 label
         const lineThickness = m.thick ? 1.5 : 1;
         const lineOpacity = m.thick ? 0.55 : m.tone === "muted" ? 0.38 : 0.4;
         const labelOpacity = m.thick ? 0.9 : m.tone === "muted" ? 0.7 : 0.75;
         return (
           <React.Fragment key={m.id}>
-            {/* Horizontal reference line spanning the plot area, always
-                anchored to the marker's true Y (not the displaced label
-                top). Lines never collide because they're zero-height. */}
+            {/* Reference line at the marker's true Y. Anchors the leader
+                visually — same color across line + leader + label. */}
             <div
               style={{
                 position: "absolute",
-                top: yPx,
+                top: anchorY,
                 left: CHART_Y_AXIS_WIDTH,
                 right: rightMargin,
                 height: 0,
@@ -604,15 +657,13 @@ function ChartMarkerOverlay({
                 opacity: lineOpacity,
               }}
             />
-            {/* Right-column label sits in lane 0 (rightmost) by default
-                or lane 1 (next inward) when lane 0 would collide. Width
-                is fixed per lane so the two columns stay aligned. */}
+            {/* Single-column label, vertically displaced for collision. */}
             <div
               style={{
                 position: "absolute",
                 top: labelTop,
-                right: laneRight(lane),
-                width: MARKER_LANE_WIDTH,
+                right: MARKER_LABEL_RIGHT_INSET,
+                width: MARKER_LABEL_WIDTH,
                 color,
                 fontSize: 9.5,
                 fontWeight: m.thick ? 600 : 500,
@@ -621,9 +672,10 @@ function ChartMarkerOverlay({
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 opacity: labelOpacity,
-                lineHeight: 1.2,
+                lineHeight: `${MARKER_LABEL_HEIGHT}px`,
                 letterSpacing: "0.01em",
                 textAlign: "left",
+                height: MARKER_LABEL_HEIGHT,
               }}
             >
               ${m.value.toFixed(m.value < 100 ? 2 : 0)}{" "}
