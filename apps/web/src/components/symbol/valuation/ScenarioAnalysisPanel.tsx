@@ -89,6 +89,10 @@ export function ScenarioAnalysisPanel({
 
       {(per_scenario_assumptions || per_scenario_method_prices || per_scenario_blended_prices) && (
         <>
+          {/* Phase K2 — legend moved ABOVE the grid (was after) so users
+              know what [a]/[c] mean on first read instead of having to
+              scroll past three feature-dense cards to find the key. */}
+          <ModeTagLegend />
           <div className="scen-grid"
             style={{
               display: "grid",
@@ -113,7 +117,6 @@ export function ScenarioAnalysisPanel({
               );
             })}
           </div>
-          <ModeTagLegend />
         </>
       )}
 
@@ -198,128 +201,267 @@ export function ScenarioAnalysisPanel({
 }
 
 // --------------------------------------------------------------------------
-// Frame header — modeling_frame summary
+// Frame header — modeling_frame summary (Phase K1 redesign)
 // --------------------------------------------------------------------------
+
+// Per-method tint for the segmented weights bar. Soft, low-saturation so
+// the bar reads as data-vis rather than competing UI chrome. Methods not
+// in the map fall back to muted grey.
+const METHOD_BAR_COLORS: Record<string, string> = {
+  dcf: "rgba(26, 143, 212, 0.55)",         // accent blue
+  forward_pe: "rgba(74, 222, 128, 0.5)",    // tone-good green
+  peer: "rgba(251, 191, 36, 0.5)",          // tone-warn amber
+  consensus_pt: "rgba(168, 139, 250, 0.5)", // violet
+  consensus: "rgba(168, 139, 250, 0.5)",
+  peg: "rgba(156, 163, 175, 0.45)",         // muted grey
+};
+function methodBarColor(k: string): string {
+  return METHOD_BAR_COLORS[k.toLowerCase()] || "rgba(156, 163, 175, 0.4)";
+}
+
+function FrameSubHead({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        fontSize: "0.6rem",
+        fontWeight: 700,
+        color: "var(--muted)",
+        textTransform: "uppercase",
+        letterSpacing: "0.08em",
+        marginBottom: 6,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 
 function FrameHeader({ frame }: { frame: ModelingFrame }) {
   const weights = frame.valuation_method_weights || {};
-  const weightEntries = Object.entries(weights).filter(([, v]) => typeof v === "number");
+  const weightEntries = Object.entries(weights).filter(
+    ([, v]) => typeof v === "number" && (v as number) > 0,
+  );
+  // Sort by weight desc so the dominant method anchors the bar's left edge.
+  weightEntries.sort((a, b) => (b[1] as number) - (a[1] as number));
   const limits = frame.method_limits || [];
   const drivers = frame.primary_value_drivers || [];
+  const gloss = frame.business_model ? businessModelGloss(frame.business_model) : null;
 
   return (
     <div
       style={{
-        padding: "12px 14px",
+        padding: "16px 18px",
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        borderLeft: "3px solid var(--accent, #1A8FD4)",
         borderRadius: 10,
         display: "flex",
         flexDirection: "column",
-        gap: 8,
+        gap: 16,
       }}
     >
+      {/* ── Hero: label + gloss ─────────────────────────────────── */}
       {frame.business_model && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-            <span
-              style={{
-                fontSize: "0.62rem",
-                fontWeight: 700,
-                color: "var(--muted)",
-                textTransform: "uppercase",
-                letterSpacing: "0.08em",
-              }}
-            >
-              Modeling frame
-            </span>
-            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)" }}>
-              {prettifyEnum(frame.business_model)}
-            </span>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div
+            style={{
+              fontSize: "0.6rem",
+              fontWeight: 700,
+              color: "var(--muted)",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+            }}
+          >
+            Modeling frame
           </div>
-          {businessModelGloss(frame.business_model) && (
+          <div
+            style={{
+              fontSize: "1.05rem",
+              fontWeight: 700,
+              color: "var(--text)",
+              lineHeight: 1.25,
+            }}
+          >
+            {prettifyEnum(frame.business_model)}
+          </div>
+          {gloss && (
             <div
               style={{
-                fontSize: "0.74rem",
+                fontSize: "0.78rem",
                 color: "var(--muted)",
-                lineHeight: 1.45,
-                paddingLeft: 2,
+                lineHeight: 1.5,
               }}
             >
-              {businessModelGloss(frame.business_model)}
+              {gloss}
             </div>
           )}
         </div>
       )}
 
+      {/* ── Why this frame: rationale promoted out of <details> ─── */}
+      {frame.modeling_rationale && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            paddingTop: 12,
+            borderTop: "1px solid var(--border, rgba(255,255,255,0.06))",
+          }}
+        >
+          <FrameSubHead>Why this frame · per-symbol logic</FrameSubHead>
+          <div
+            style={{
+              fontSize: "0.8rem",
+              color: "var(--text)",
+              lineHeight: 1.55,
+              padding: "10px 12px",
+              background: "rgba(255,255,255,0.025)",
+              borderLeft: "2px solid var(--border, rgba(255,255,255,0.15))",
+              borderRadius: "0 6px 6px 0",
+            }}
+          >
+            {frame.modeling_rationale}
+          </div>
+        </div>
+      )}
+
+      {/* ── Primary drivers: pills ──────────────────────────────── */}
       {drivers.length > 0 && (
-        <div style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.45 }}>
-          <span style={{ color: "var(--muted)" }}>Primary drivers: </span>
-          {drivers.map((d, i) => (
-            <span key={d}>
-              {prettifyEnum(d)}
-              {i < drivers.length - 1 ? ", " : ""}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {weightEntries.length > 0 && (
-        <div style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.45 }}>
-          <span style={{ color: "var(--muted)" }}>Method weights: </span>
-          {weightEntries.map(([k, v], i) => {
-            const isFlagged = limits.some((l) => (l.method || "").toLowerCase() === k.toLowerCase());
-            return (
-              <span key={k} style={{ marginRight: 10 }}>
-                <span style={{ color: isFlagged ? "var(--muted)" : "var(--text)", textDecoration: isFlagged ? "line-through" : "none" }}>
-                  {prettyMethod(k)}
-                </span>{" "}
-                <span style={{ fontVariantNumeric: "tabular-nums", color: isFlagged ? "var(--muted)" : "var(--text)" }}>
-                  {Math.round((v as number) * 100)}%
-                </span>
-                {isFlagged && (
-                  <span style={{ color: "var(--tone-bad, #f87171)", fontSize: "0.66rem", marginLeft: 4 }}>
-                    flagged
-                  </span>
-                )}
-                {i < weightEntries.length - 1 && (
-                  <span style={{ color: "var(--muted)" }}> · </span>
-                )}
+        <div>
+          <FrameSubHead>Primary drivers</FrameSubHead>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {drivers.map((d) => (
+              <span
+                key={d}
+                style={{
+                  display: "inline-block",
+                  padding: "4px 10px",
+                  fontSize: "0.72rem",
+                  color: "var(--text)",
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid var(--border, rgba(255,255,255,0.1))",
+                  borderRadius: 999,
+                  lineHeight: 1.3,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {prettifyEnum(d)}
               </span>
-            );
-          })}
+            ))}
+          </div>
         </div>
       )}
 
+      {/* ── Method weights: segmented horizontal bar ────────────── */}
+      {weightEntries.length > 0 && (
+        <div>
+          <FrameSubHead>Method weights</FrameSubHead>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              width: "100%",
+              minHeight: 30,
+              borderRadius: 6,
+              overflow: "hidden",
+              border: "1px solid var(--border, rgba(255,255,255,0.08))",
+              background: "rgba(255,255,255,0.015)",
+            }}
+          >
+            {weightEntries.map(([k, v]) => {
+              const pct = (v as number) * 100;
+              const isFlagged = limits.some(
+                (l) => (l.method || "").toLowerCase() === k.toLowerCase(),
+              );
+              const baseColor = methodBarColor(k);
+              const bg = isFlagged
+                ? `repeating-linear-gradient(45deg, ${baseColor} 0 4px, rgba(255,255,255,0.02) 4px 8px)`
+                : baseColor;
+              return (
+                <div
+                  key={k}
+                  title={
+                    isFlagged
+                      ? `${prettyMethod(k)} ${pct.toFixed(0)}% — flagged in method_limits`
+                      : `${prettyMethod(k)} ${pct.toFixed(0)}%`
+                  }
+                  style={{
+                    flexGrow: pct,
+                    flexBasis: 0,
+                    minWidth: 80,
+                    height: 30,
+                    background: bg,
+                    borderRight: "1px solid rgba(255,255,255,0.06)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    padding: "0 8px",
+                    fontSize: "0.7rem",
+                    fontWeight: 600,
+                    color: isFlagged ? "var(--muted)" : "var(--text)",
+                    textDecoration: isFlagged ? "line-through" : "none",
+                    whiteSpace: "nowrap",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <span>{prettyMethod(k)}</span>
+                  <span
+                    style={{
+                      fontVariantNumeric: "tabular-nums",
+                      color: "var(--muted)",
+                      fontSize: "0.66rem",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {Math.round(pct)}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ── Method limits: alert pills ──────────────────────────── */}
       {limits.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {limits.map((l, i) => (
             <div
               key={i}
               style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
                 fontSize: "0.74rem",
                 color: "var(--muted)",
                 lineHeight: 1.4,
-                paddingLeft: 8,
-                borderLeft: "2px solid var(--border, rgba(255,255,255,0.12))",
               }}
             >
-              <span style={{ color: "var(--tone-bad, #f87171)", fontWeight: 600 }}>
-                {prettyMethod(l.method || "")}
+              <span
+                style={{
+                  flex: "0 0 auto",
+                  padding: "2px 8px",
+                  fontSize: "0.62rem",
+                  fontWeight: 700,
+                  color: "var(--tone-bad, #f87171)",
+                  background: "rgba(248,113,113,0.08)",
+                  border: "1px solid rgba(248,113,113,0.25)",
+                  borderRadius: 4,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {prettyMethod(l.method || "")} flagged
               </span>
-              {l.why && <span> — {l.why}</span>}
+              {l.why && (
+                <span style={{ color: "var(--muted)", lineHeight: 1.5 }}>{l.why}</span>
+              )}
             </div>
           ))}
         </div>
-      )}
-
-      {frame.modeling_rationale && (
-        <details style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--text)" }}>
-            Why this frame
-          </summary>
-          <div style={{ marginTop: 6 }}>{frame.modeling_rationale}</div>
-        </details>
       )}
     </div>
   );
@@ -548,6 +690,25 @@ function ScenarioCard({
         </Section>
       )}
 
+      {/* Phase K2 — optionality empty-state. Render a faint placeholder
+          line when no optionality value was priced into this scenario,
+          so the card height stays predictable across symbols and the
+          reader can tell "we considered, didn't price any" vs the
+          previous behavior of just leaving a hole. */}
+      {!(optAdded > 0 && opt?.evidence && opt.evidence.length > 0) && (
+        <div
+          style={{
+            fontSize: "0.7rem",
+            color: "var(--muted)",
+            lineHeight: 1.4,
+            paddingTop: 6,
+            opacity: 0.6,
+            fontStyle: "italic",
+          }}
+        >
+          Optionality · none priced into this scenario
+        </div>
+      )}
       {optAdded > 0 && opt?.evidence && opt.evidence.length > 0 && (
         <Section title={`Optionality +$${optAdded.toFixed(0)}`}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
