@@ -17,6 +17,15 @@ export type TornadoChartProps = {
   sensitivity?: SensitivityAnalysis | null;
 };
 
+function fmtSignedDollar(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  const abs = Math.abs(v);
+  const sign = v >= 0 ? "+" : "−";
+  if (abs >= 1000) return `${sign}$${(abs / 1000).toFixed(1)}k`;
+  if (abs >= 100) return `${sign}$${abs.toFixed(0)}`;
+  return `${sign}$${abs.toFixed(1)}`;
+}
+
 const LABEL_MAP: Record<string, string> = {
   base_growth: "Revenue growth",
   margin_y5: "Year-5 margin",
@@ -119,12 +128,19 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
           const isTop = sensitivity.top_sensitivity === row.assumption;
           const downWidth = Math.abs(row.delta_down_pct) * scale;
           const upWidth = Math.abs(row.delta_up_pct) * scale;
+          // Phase I3 — V3 import: prefer signed dollar amounts on the
+          // right column, computed as baseline × delta_pct/100. Falls
+          // back to the legacy ±N% read when baseline_price is missing
+          // or the row was display-clamped (raw % more truthful then).
+          const hasBaseline = baseline > 0;
+          const downDollar = hasBaseline ? (baseline * row.delta_down_pct) / 100 : null;
+          const upDollar = hasBaseline ? (baseline * row.delta_up_pct) / 100 : null;
           return (
             <div
               key={i}
               style={{
                 display: "grid",
-                gridTemplateColumns: "140px 1fr 64px",
+                gridTemplateColumns: "140px 1fr 110px",
                 gap: 10,
                 alignItems: "center",
                 padding: "6px 8px",
@@ -203,10 +219,15 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
               </div>
               <div
                 style={{
-                  fontSize: "0.66rem",
-                  color: (row as any)._display_clamped ? "var(--tone-warn, #fbbf24)" : "var(--muted)",
+                  fontSize: "0.7rem",
                   textAlign: "right",
                   fontVariantNumeric: "tabular-nums",
+                  fontFamily: "var(--mono, ui-monospace, monospace)",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-end",
+                  gap: 1,
+                  lineHeight: 1.2,
                 }}
                 title={
                   (row as any)._display_clamped
@@ -214,8 +235,21 @@ export function TornadoChart({ sensitivity }: TornadoChartProps) {
                     : `down ${row.delta_down_pct.toFixed(1)}% · up ${row.delta_up_pct.toFixed(1)}%`
                 }
               >
-                ±{(row.span_pct / 2).toFixed(0)}%
-                {(row as any)._display_clamped ? "*" : ""}
+                {hasBaseline && upDollar != null && downDollar != null && !(row as any)._display_clamped ? (
+                  <>
+                    <span style={{ color: upDollar >= 0 ? "var(--tone-good, #4ade80)" : "var(--tone-bad, #f87171)" }}>
+                      {fmtSignedDollar(upDollar)}
+                    </span>
+                    <span style={{ color: downDollar < 0 ? "var(--tone-bad, #f87171)" : "var(--tone-good, #4ade80)" }}>
+                      {fmtSignedDollar(downDollar)}
+                    </span>
+                  </>
+                ) : (
+                  <span style={{ color: (row as any)._display_clamped ? "var(--tone-warn, #fbbf24)" : "var(--muted)" }}>
+                    ±{(row.span_pct / 2).toFixed(0)}%
+                    {(row as any)._display_clamped ? "*" : ""}
+                  </span>
+                )}
               </div>
             </div>
           );

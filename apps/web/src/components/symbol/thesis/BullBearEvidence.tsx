@@ -209,14 +209,27 @@ function CaseColumn({
     >
       <div
         style={{
-          fontSize: "0.6rem",
+          fontSize: "0.62rem",
           textTransform: "uppercase",
           letterSpacing: "0.08em",
           color,
           fontWeight: 700,
-          marginBottom: 10,
+          marginBottom: 12,
+          display: "flex",
+          alignItems: "center",
+          gap: 7,
         }}
       >
+        <span
+          aria-hidden
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: 999,
+            background: color,
+            display: "inline-block",
+          }}
+        />
         {label}
       </div>
       {cases.length === 0 ? (
@@ -233,7 +246,7 @@ function CaseColumn({
         <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
           {cases.map((c, i) => (
             <li key={i}>
-              <CaseBullet bullet={c} sideColor={color} />
+              <CaseBullet bullet={c} sideColor={color} side={side} />
             </li>
           ))}
         </ul>
@@ -245,22 +258,62 @@ function CaseColumn({
 function CaseBullet({
   bullet,
   sideColor,
+  side,
 }: {
   bullet: BullBearCase;
   sideColor: string;
+  side: "bull" | "bear";
 }) {
+  const prefix = side === "bull" ? "+" : "−";
+  const categoryLabel = bullet.category
+    ? bullet.category
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase())
+    : null;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+    // Phase I1 — V3 card design: each case is a card with its own subtle
+    // background + border, title with +/− prefix, body, pills row, then
+    // a separate category tag, then an italicized filing-quote block in
+    // an inset muted background.
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 14px",
+        background: "rgba(255,255,255,0.02)",
+        border: "1px solid rgba(255,255,255,0.06)",
+        borderRadius: 8,
+      }}
+    >
       {bullet.title && (
         <div
           style={{
-            fontSize: "0.82rem",
+            fontSize: "0.86rem",
             fontWeight: 700,
             color: "var(--text)",
             lineHeight: 1.35,
+            display: "flex",
+            gap: 8,
+            alignItems: "baseline",
           }}
         >
-          {bullet.title}
+          <span
+            aria-hidden
+            style={{
+              color: sideColor,
+              fontFamily: "var(--mono, ui-monospace, monospace)",
+              fontWeight: 700,
+              fontSize: "1rem",
+              lineHeight: 1,
+              flexShrink: 0,
+              marginTop: 1,
+            }}
+          >
+            {prefix}
+          </span>
+          <span>{bullet.title}</span>
         </div>
       )}
       {bullet.body && (
@@ -268,45 +321,80 @@ function CaseBullet({
           style={{
             fontSize: "0.78rem",
             color: "var(--muted)",
-            lineHeight: 1.5,
+            lineHeight: 1.55,
           }}
         >
           {bullet.body}
         </div>
       )}
       {(bullet.peer_analog || bullet.source_line) && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {bullet.peer_analog && (
             <span
               title={bullet.peer_analog}
               style={{
-                fontSize: "0.66rem",
-                padding: "2px 8px",
-                background: `color-mix(in srgb, ${sideColor} 12%, transparent)`,
-                color: sideColor,
-                borderRadius: 999,
-                fontWeight: 600,
-                border: `1px solid color-mix(in srgb, ${sideColor} 30%, transparent)`,
+                fontSize: "0.68rem",
+                padding: "3px 8px",
+                background: "rgba(255,255,255,0.04)",
+                color: "var(--muted)",
+                borderRadius: 4,
+                fontFamily: "var(--mono, ui-monospace, monospace)",
+                border: "1px solid var(--border, rgba(255,255,255,0.08))",
               }}
             >
-              ≈ {truncate(bullet.peer_analog, 60)}
+              Analog · {truncate(bullet.peer_analog, 50)}
             </span>
           )}
           {bullet.source_line && (
-            // Phase 7.25/A2 — unified through CitationPill. Category tag
-            // lives in the visible label so readers see WHICH disclosure
-            // section. Keeps default tone (muted) regardless of sideColor
-            // so citation styling is consistent with other tabs.
+            // Phase 7.25/A2 — unified through CitationPill. The category
+            // is now rendered as a SEPARATE tag below; this pill stays
+            // generic ("10-Q excerpt") so it reads as the source-doc link
+            // not the disclosure-category label.
             <CitationPill
-              label={
-                bullet.category
-                  ? bullet.category.replace(/_/g, " ")
-                  : "filing excerpt"
-              }
+              label="10-Q excerpt"
               tooltip={bullet.source_line}
               url={bullet.source_url || undefined}
             />
           )}
+        </div>
+      )}
+      {categoryLabel && (
+        <div
+          style={{
+            fontSize: "0.7rem",
+            color: "var(--muted)",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          <span
+            aria-hidden
+            style={{
+              width: 3,
+              height: 3,
+              borderRadius: 999,
+              background: "var(--muted)",
+            }}
+          />
+          {categoryLabel}
+        </div>
+      )}
+      {bullet.source_line && (
+        <div
+          style={{
+            fontSize: "0.78rem",
+            color: "var(--muted)",
+            fontStyle: "italic",
+            lineHeight: 1.55,
+            padding: "10px 12px",
+            background: "rgba(255,255,255,0.025)",
+            borderLeft: `2px solid ${sideColor}`,
+            borderRadius: "0 6px 6px 0",
+            marginTop: 2,
+          }}
+        >
+          “{bullet.source_line}”
         </div>
       )}
     </div>
