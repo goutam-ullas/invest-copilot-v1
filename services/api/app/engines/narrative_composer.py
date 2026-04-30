@@ -227,6 +227,7 @@ CRITICAL RULES:
         - method weights (DCF / Forward P/E / peer / consensus_pt) when describing the modeling frame
        Do NOT compute upside against any price OTHER than the current_price given. If you cite "+54% upside" in why_now and "+64% upside" in thesis you have made an error — both must match the same upside_base value.
    2c. Multiples (Nx): every cited P/E / EV/EBITDA / PEG must match a value in valuation_metrics or per_scenario_method.{forward_pe, peer_multiples} within ±5% relative. DO NOT cite per-scenario multiples ("bear at 11x", "bull on 18x") unless that exact multiple is present in per_scenario_assumptions.{scen}.forward_pe.multiple or per_scenario_assumptions.{scen}.peer_multiples.ev_ebitda_multiple. If only the BASE multiple is given (typical), you may cite it once for the base case ONLY.
+   2d. variant_perception SCOPE: this field is for "what consensus is missing" qualitatively — NOT a place for sub-scenario what-if calculations. Do NOT introduce intermediate prices ("fair value if multiple compresses to 12x is $266"), what-if dollar amounts, or alternate scenarios with new percentages. The numeric anchors allowed here are exactly the same set as in thesis (Rules 2a/2b/2c). Talk about consensus mispricing in qualitative terms (which catalysts are underweighted, which methodology gaps consensus has missed); leave the numbers to thesis. The composer validator now enforces dollar-anchor matching on variant_perception just like thesis — fabricated $-amounts will be rejected.
 3. The view (POSITIVE / NEUTRAL / NEGATIVE) is a valuation assessment, NOT a trade recommendation. Never use the words BUY, SELL, or HOLD.
 4. Probability-weighted expected_price is the single most important headline number. Cite it at least once in the thesis.
 5. Style: crisp, declarative, sell-side analyst voice. No filler ("It's worth noting...", "I believe..."). No hedging adverbs unless the probabilities themselves warrant it.
@@ -853,25 +854,39 @@ def _validate_narrative(
     if not anchors:
         return
 
-    # Only validate `thesis` — variant_perception / why_now / primary_risk /
-    # explanation_short may cite consensus/peer figures outside the target
-    # triad.
-    figs = _extract_dollar_figures(thesis)
-    # Skip figures that are implausibly small or large to be a per-share
-    # price target. For a stock whose bear case is $X, a mention of a
-    # dollar figure less than X/2 is almost certainly a per-share ratio
-    # (EPS, dividend, book value, FCF/share) — legitimate to cite without
-    # matching target anchors. Similarly figures >$10k are company-scale
-    # ($5B buyback, $40B revenue), not per-share targets.
+    # Phase GG1 — extend dollar-anchor validation to `variant_perception`
+    # as well as `thesis`. Pre-GG, only thesis was validated → the LLM
+    # could editorialize sub-scenario what-ifs in variant_perception
+    # ("$266 fair value if multiple compresses") that bypassed the
+    # composer's reject→fallback path and persisted to production, where
+    # the eval (eval_numeric_consistency) downstream caught the drift.
+    # Now both fields share the same dollar-anchor contract.
+    #
+    # why_now / primary_risk / explanation_short stay exempt because they
+    # may cite consensus/peer/dividend/FCF figures outside the target
+    # triad (per-share ratios). variant_perception, by contrast, is meant
+    # to articulate "what consensus is missing" qualitatively — not
+    # introduce new prices or sub-scenario calculations.
     min_anchor = min(anchors) if anchors else 0.0
     per_share_floor = max(1.0, min_anchor * 0.5)
-    figs = [f for f in figs if per_share_floor <= f <= 10000.0]
-    for f in figs:
-        if not _within_tolerance(f, anchors, DOLLAR_DRIFT_TOLERANCE):
-            raise NarrativeValidationError(
-                f"thesis cites ${f:.2f} which is not within ±{DOLLAR_DRIFT_TOLERANCE*100:.0f}% "
-                f"of any reconciled anchor {anchors}"
-            )
+    for fname, ftext in (
+        ("thesis", thesis),
+        ("variant_perception", variant),
+    ):
+        figs = _extract_dollar_figures(ftext)
+        # Skip figures that are implausibly small or large to be a per-share
+        # price target. For a stock whose bear case is $X, a mention of a
+        # dollar figure less than X/2 is almost certainly a per-share ratio
+        # (EPS, dividend, book value, FCF/share) — legitimate to cite without
+        # matching target anchors. Similarly figures >$10k are company-scale
+        # ($5B buyback, $40B revenue), not per-share targets.
+        figs = [f for f in figs if per_share_floor <= f <= 10000.0]
+        for f in figs:
+            if not _within_tolerance(f, anchors, DOLLAR_DRIFT_TOLERANCE):
+                raise NarrativeValidationError(
+                    f"{fname} cites ${f:.2f} which is not within ±{DOLLAR_DRIFT_TOLERANCE*100:.0f}% "
+                    f"of any reconciled anchor {anchors}"
+                )
 
     # Phase CC W2 fix (c) — percent consistency. Cross-check every prose
     # +/-N% against the upside/downside numbers and scenario probabilities
