@@ -218,11 +218,22 @@ _SYSTEM_PROMPT = """You are a senior equity research analyst composing the final
 
 CRITICAL RULES:
 1. All numbers, view, probabilities, and catalysts in the input are FINAL and AUTHORITATIVE. You must not contradict them or imply different valuations than those given.
-2. Every dollar figure you mention in prose MUST match target_low, target_base, or target_high within ±2%. Do NOT introduce any dollar figures not present in the input.
+2. NUMERIC CONSISTENCY — every quantitative anchor in your prose must trace back to a specific number in the inputs. This is non-negotiable.
+   2a. Dollar figures ($NN): match target_low / target_base / target_high / expected_price / current_price within ±2%. Do NOT introduce dollar figures not in the input. Do NOT cite a "current price" other than the one given.
+   2b. Percentages (+N% / -N%): every cited upside / downside / growth / margin / probability must match a specific input number within ±1 percentage point absolute. Allowed sources:
+        - upside_base / upside_bull / downside_bear / upside_expected (computed from target_X vs current_price; given to you in the payload as "Upside vs current")
+        - scenario_probabilities.bull / base / bear (×100)
+        - per_scenario_assumptions.{growth_cagr, terminal_growth, wacc, margin_y5, margin_expansion_bps} (×100 where applicable)
+        - method weights (DCF / Forward P/E / peer / consensus_pt) when describing the modeling frame
+       Do NOT compute upside against any price OTHER than the current_price given. If you cite "+54% upside" in why_now and "+64% upside" in thesis you have made an error — both must match the same upside_base value.
+   2c. Multiples (Nx): every cited P/E / EV/EBITDA / PEG must match a value in valuation_metrics or per_scenario_method.{forward_pe, peer_multiples} within ±5% relative.
 3. The view (POSITIVE / NEUTRAL / NEGATIVE) is a valuation assessment, NOT a trade recommendation. Never use the words BUY, SELL, or HOLD.
 4. Probability-weighted expected_price is the single most important headline number. Cite it at least once in the thesis.
 5. Style: crisp, declarative, sell-side analyst voice. No filler ("It's worth noting...", "I believe..."). No hedging adverbs unless the probabilities themselves warrant it.
 6. Length discipline is strict — respect the per-field char/sentence limits.
+
+CROSS-CHECK PASS (mandatory before submission):
+After drafting all five fields, walk through every $ / % / Nx anchor in your prose and verify each one comes from a specific input field listed above. If an anchor doesn't trace, REPLACE it with the correct value or remove the claim. The same metric must be cited consistently across fields — thesis upside must equal why_now upside must equal the headline expected upside.
 
 YOUR JOB:
 Regenerate the entire narrative set from scratch using the reconciled inputs. The agent's original draft is provided as context only — if it contradicts the reconciled numbers (e.g., cites a blended target that no longer matches target_base), IGNORE it. Your output will replace it verbatim.
@@ -555,12 +566,17 @@ Time to next catalyst: {ttc_days} days
 Compose the FINAL narrative set (thesis, explanation_short, why_now, primary_risk, variant_perception, citations) grounded in the RECONCILED NUMBERS section above.
 
 Rules:
-1. Every dollar figure you write must match one of target_low/base/high/expected_price within ±2%.
+1. NUMERIC CONSISTENCY (system-prompt Rule 2 — repeated for emphasis):
+   - Every $ figure must match target_low / base / high / expected_price / current_price within ±2%.
+   - Every +N% / -N% must match upside_expected ({_fmt_pct(upside_expected)}), upside_base ({_fmt_pct(upside_base)}), upside_bull ({_fmt_pct(upside_bull)}), or downside_bear ({_fmt_pct(downside_bear)}) within ±1pp absolute. ANY OTHER UPSIDE % is wrong by definition. If two prose fields cite the same upside, they MUST cite the same number.
+   - Every Nx multiple must match a value in valuation_metrics (when given) or in per_scenario forward_pe.multiple / peer.ev_ebitda.
 2. Never mention BUY/SELL/HOLD.
 3. Respect the per-field length limits in the schema.
 4. **Every factual claim about the real world** (filings, competitive positioning, regulatory exposure, management track record, guidance direction, consensus) in the `thesis` and `variant_perception` fields MUST carry a `[^N]` citation marker where N is a source id from the SOURCES block above. Pure inference from the reconciled numbers (expected price, upside percentages, probabilities) does NOT need a citation.
 5. You MAY cite multiple sources in one marker: `[^1,^3]`.
 6. You MAY NOT invent source numbers that aren't in the SOURCES block. A fabricated `[^99]` when the pool has ids 1-5 triggers validation rejection.
+
+Final cross-check — before returning, mentally walk every $ / % / Nx in your draft and verify each one matches one of the numbers above. If you cited "+54%" and the only valid upside is +64%, fix it. If you wrote "$171.45 current" and the current price input is $182.81, fix it.
 7. Return a `citations` array listing exactly the ids you cited, with their `kind`. The validator cross-checks this against your `[^N]` markers and the pool.
 """
     return payload
@@ -662,6 +678,59 @@ def _extract_dollar_figures(text: str) -> list[float]:
         num_s = m.group(1).replace(",", "")
         try:
             figs.append(float(num_s))
+        except ValueError:
+            continue
+    return figs
+
+
+# Phase CC W2 fix (c) — UPSIDE-CONTEXT-ONLY percent extractor.
+#
+# We deliberately don't try to validate every prose %: legitimate prose
+# cites FCF yields, ROE/ROIC, margins, dividend yields, growth rates,
+# concentration ratios — none of which need to match the scenario-upside
+# refs. Enumerating valid sources is brittle.
+#
+# Instead we extract ONLY percentages that read as upside / downside /
+# return claims based on surrounding context. These are the ones the
+# composer can actually drift on (NVDA's "+54% / +64%" pattern). Other
+# % mentions (FCF yield, ROE, etc.) pass through unchecked.
+#
+# Pattern: percent immediately followed by upside-language OR preceded
+# by "implies"/"to"/"of"-style upside framing. Cap at 60 chars context
+# window — any further out and the binding is too loose to enforce.
+_UPSIDE_PCT_PATTERN = re.compile(
+    r"(?:"
+    r"(?:imply(?:ing|ies)?|implies|implying|reach(?:ing|es)?|"
+    r"to\s+the\s+(?:bull|bear|base)|"
+    r"(?:bull|bear|base)\s+case\s+(?:of|at|to)?|"
+    r"return(?:ing)?\s+(?:of)?|"
+    r"to\s+target)\s*[^.;%]{0,40}\b"
+    r"([+−-]?\d+(?:\.\d+)?)\s*%"
+    r"|"
+    r"([+−-]?\d+(?:\.\d+)?)\s*%\s+"
+    r"(?:upside|downside|return|gain|loss|delta|premium|discount)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _extract_upside_percent_figures(text: str) -> list[float]:
+    """Extract percentages that read as upside/downside/return claims.
+
+    Skips contextually-bound percentages like FCF yield, ROE, margin —
+    those are valid data citations and may not match scenario-upside
+    refs. Returns floats: "+54%" → 54.0, "-22% downside" → -22.0.
+    """
+    if not text:
+        return []
+    figs: list[float] = []
+    for m in _UPSIDE_PCT_PATTERN.finditer(text):
+        s = m.group(1) or m.group(2)
+        if s is None:
+            continue
+        s = s.replace("−", "-")
+        try:
+            figs.append(float(s))
         except ValueError:
             continue
     return figs
@@ -803,6 +872,79 @@ def _validate_narrative(
                 f"thesis cites ${f:.2f} which is not within ±{DOLLAR_DRIFT_TOLERANCE*100:.0f}% "
                 f"of any reconciled anchor {anchors}"
             )
+
+    # Phase CC W2 fix (c) — percent consistency. Cross-check every prose
+    # +/-N% against the upside/downside numbers and scenario probabilities
+    # the composer was given. Apply to thesis + why_now + variant_perception
+    # + primary_risk so that drift like "+54%" in why_now while thesis says
+    # "+64%" gets caught at compose time and the composer can self-correct
+    # (or fall back to canonical_template).
+    pct_anchors: list[float] = []
+    if isinstance(current_price, (int, float)) and current_price > 0:
+        for k in ("target_low", "target_base", "target_high", "expected_price"):
+            tgt = verdict.get(k)
+            if isinstance(tgt, (int, float)) and tgt > 0:
+                pct_anchors.append((tgt - current_price) / current_price * 100.0)
+    # Persisted upside_pct (computed elsewhere, may be against the same
+    # current_price the composer used). Best-effort tolerant.
+    up = verdict.get("upside_pct")
+    if isinstance(up, (int, float)):
+        pct_anchors.append(float(up) * 100.0)
+    # Scenario probabilities × 100.
+    probs_v = verdict.get("scenario_probabilities") or {}
+    if isinstance(probs_v, dict):
+        for k in ("bear", "base", "bull"):
+            v = probs_v.get(k)
+            if isinstance(v, (int, float)):
+                pct_anchors.append(float(v) * 100.0)
+    # Per-scenario assumptions: growth_cagr, margin_y5, terminal_growth, wacc.
+    psa = verdict.get("per_scenario_assumptions") or {}
+    if isinstance(psa, dict):
+        for scen, blob in psa.items():
+            if not isinstance(blob, dict):
+                continue
+            for k in ("growth_cagr", "terminal_growth", "wacc", "margin_y5"):
+                v = blob.get(k)
+                if isinstance(v, (int, float)):
+                    pct_anchors.append(float(v) * 100.0)
+    # Risk reward / downside / probability_bull.
+    for k in ("risk_reward_ratio_pct", "downside_pct"):
+        v = verdict.get(k)
+        if isinstance(v, (int, float)):
+            pct_anchors.append(float(v))
+    pb = verdict.get("probability_bull")
+    if isinstance(pb, (int, float)):
+        pct_anchors.append(float(pb) * 100.0)
+
+    if pct_anchors:
+        # Restrict checks to UPSIDE-context percentages (see
+        # _extract_upside_percent_figures). FCF yields, ROE, margins,
+        # growth rates, etc. pass through unchecked.
+        for fname, ftext in (
+            ("thesis", thesis),
+            ("why_now", why_now),
+            ("variant_perception", variant),
+            ("primary_risk", primary_risk),
+        ):
+            for pct in _extract_upside_percent_figures(ftext):
+                if abs(pct) < 0.5:
+                    continue
+                # Match if within 2pp absolute OR 5% relative — slightly
+                # looser than eval (1pp) to absorb display-rounding.
+                ok = False
+                for a in pct_anchors:
+                    if abs(pct - a) <= 2.0:
+                        ok = True
+                        break
+                    if a != 0 and abs(pct - a) / abs(a) <= 0.05:
+                        ok = True
+                        break
+                if not ok:
+                    raise NarrativeValidationError(
+                        f"{fname} cites upside/return {pct:+.1f}% which "
+                        f"is not within 2pp of any reconciled percent "
+                        f"anchor {[round(a, 1) for a in pct_anchors]}"
+                    )
 
     # Phase 7.26/D3 — citation validation. Every [^N] marker in thesis or
     # variant_perception MUST point to a real source in the pool. A

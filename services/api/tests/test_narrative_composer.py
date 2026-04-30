@@ -198,6 +198,54 @@ def test_validator_rejects_forbidden_buy_keyword(
         _validate_narrative(out, reconciled_pypl_verdict, "PYPL", current_price=40.29)
 
 
+def test_validator_rejects_drifted_upside_percent(reconciled_pypl_verdict):
+    """Phase CC W2 fix (c): NVDA-shaped drift — thesis cites +64% upside
+    but the reconciled current_price implies +22%. Validator should reject.
+
+    Use the PYPL verdict (target_base=$49.33, current=$40.29 -> ~+22%
+    upside). A prose claim of "+64% upside" is genuine drift — flagged.
+    """
+    bad = {
+        "thesis": (
+            "PYPL is undervalued at $40.29 with our base case at $49.33; "
+            "this implies +64% upside which would re-rate the multiple."
+        ),
+        "explanation_short": "POSITIVE",
+        "why_now": "Catalyst landing soon",
+        "primary_risk": "Execution risk",
+        "variant_perception": (
+            "The Street treats PYPL as challenged but Venmo and branded "
+            "checkout both offer durable monetization."
+        ),
+    }
+    with pytest.raises(NarrativeValidationError, match="upside/return"):
+        _validate_narrative(bad, reconciled_pypl_verdict, "PYPL", current_price=40.29)
+
+
+def test_validator_accepts_yields_and_margins_unchecked(reconciled_pypl_verdict):
+    """FCF yield / ROE / margin percentages should NOT be flagged as drift —
+    they're legitimate fundamentals citations, not upside claims."""
+    out = {
+        "thesis": (
+            "PYPL screens POSITIVE with expected price $49.27 implying +22% "
+            "upside. Forensics clean (Piotroski 8/9, 26% ROE, 15% FCF yield). "
+            "Operating margin compressed to 18% but cash conversion remains "
+            "above 1.0. Bull case at $60.55 reaches +50% return."
+        ),
+        "explanation_short": "POSITIVE: $49.27 expected vs $40 current.",
+        "why_now": "Q1 earnings 2026-04-29 (42 days out).",
+        "primary_risk": "Persistent negative momentum.",
+        "variant_perception": (
+            "Street treats PYPL as challenged; our scenarios show Venmo "
+            "monetization and stable branded-checkout share both underwrite "
+            "durable mid-teens upside that consensus does not model."
+        ),
+    }
+    # Should not raise — 26% ROE / 15% FCF yield / 18% margin are not
+    # upside-context percentages.
+    _validate_narrative(out, reconciled_pypl_verdict, "PYPL", current_price=40.29)
+
+
 def test_validator_rejects_forbidden_sell_keyword(
     reconciled_pypl_verdict, llm_success_output
 ):
