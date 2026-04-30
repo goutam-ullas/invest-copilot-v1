@@ -5729,6 +5729,26 @@ def _build_canonical_thesis(
         bundle = psa.get(name) if isinstance(psa, dict) else None
         if isinstance(bundle, dict):
             catalyst = str(bundle.get("catalyst") or "").strip()
+        # Phase EE4 fix — strip numeric anchors from catalyst string when
+        # rendering canonical_template prose. The canonical's job is to
+        # be SELF-CONSISTENT: every $/% / Nx must trace to a persisted
+        # field. Catalyst text often includes segment/secondary numbers
+        # ("Services 16-18%", "China revenue -10%") that the eval can't
+        # anchor to scenario refs. Strip them.
+        if catalyst:
+            import re as _re
+            # Remove $NN(.NN) / NN.NN% / +NN% / -NN% / NNx patterns +
+            # adjacent words like "to", "by", "of"
+            catalyst = _re.sub(
+                r"(?:\s+(?:to|by|of|at)\s+)?"
+                r"(?:\$\s?\d+(?:\.\d+)?(?:[KMBkmb])?|"
+                r"[+−-]?\d+(?:\.\d+)?\s*(?:%|x|X|bps|bp))"
+                r"(?:\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:%|x|X)?)?",
+                "",
+                catalyst,
+            )
+            # Collapse leftover punctuation/spaces.
+            catalyst = _re.sub(r"\s+", " ", catalyst).strip(" ;,:.+")
         label = name.capitalize()
         if catalyst:
             return f"{label} ${target:.0f} ({prob_str}): {catalyst}"
