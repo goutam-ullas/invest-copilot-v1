@@ -67,6 +67,18 @@ function buildContext(opp: UnifiedOpportunity): ResearchContext {
 // The composite opportunity_score moves to a tooltip — still available for
 // debugging but no longer the headline.
 
+// Phase Y2 — word-boundary truncate. Avoids mid-word cuts that show up
+// at hard char limits (e.g. "monetiz…"). Matches up to `max` chars then
+// trims back to the previous space if the original string is longer.
+function truncateAtWord(s: string, max: number): string {
+  if (!s || s.length <= max) return s;
+  const slice = s.slice(0, max);
+  const lastSpace = slice.lastIndexOf(" ");
+  // Fall back to hard cut if we'd lose more than 25% to the word boundary.
+  const trimmed = lastSpace > max * 0.75 ? slice.slice(0, lastSpace) : slice;
+  return trimmed.trimEnd() + "…";
+}
+
 function TopRightMetric({
   upsidePct,
   conviction,
@@ -106,7 +118,7 @@ function TopRightMetric({
           fontWeight: 700,
         }}
       >
-        Expected
+        Upside
       </span>
       <span
         style={{
@@ -118,18 +130,10 @@ function TopRightMetric({
       >
         {fmtUpside(upsidePct)}
       </span>
-      {conviction != null && (
-        <span
-          style={{
-            fontSize: fontSub,
-            color: convictionColor(conviction),
-            fontWeight: 600,
-            marginTop: 1,
-          }}
-        >
-          {convictionLabel(conviction)} conv
-        </span>
-      )}
+      {/* Phase Y1 — dropped the "high conv" sub-label here. The
+          conviction bar below the header already carries this info
+          with a labeled progress bar; rendering it twice was
+          duplication. Saves ~12px of header height. */}
     </div>
   );
 }
@@ -276,42 +280,63 @@ function ExpandedCard({ opportunity: o, onOpenResearch, compareSelected, onToggl
         padding: "18px 20px",
         cursor: "pointer",
         transition: "border-color 0.15s",
+        // Phase Y1 \u2014 relative wrapper so the compare checkbox can
+        // float as an absolute affordance at the top-left corner.
+        position: "relative",
       }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(26,143,212,0.4)")}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
     >
+      {/* Phase Y1 \u2014 Compare checkbox relocated from top-right header
+          strip to a floating top-left affordance. Always visible when
+          selected; semi-translucent when unselected so it doesn't
+          fight the header content. The card-level mouseenter still
+          fires; the checkbox stops propagation on its own click so
+          toggling doesn't open the symbol research. */}
+      {onToggleCompare && (
+        <button
+          onClick={(e) => { e.stopPropagation(); onToggleCompare(o.symbol, e); }}
+          title={compareSelected ? "Remove from comparison" : "Add to comparison"}
+          aria-label={compareSelected ? "Remove from comparison" : "Add to comparison"}
+          style={{
+            position: "absolute",
+            top: 10,
+            left: 10,
+            width: 20, height: 20, borderRadius: 4,
+            border: `1.5px solid ${compareSelected ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.18)"}`,
+            background: compareSelected ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.02)",
+            color: compareSelected ? "#fff" : "transparent",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "0.65rem",
+            fontWeight: 700,
+            padding: 0,
+            opacity: compareSelected ? 1 : 0.55,
+            transition: "opacity 0.15s, border-color 0.15s",
+            zIndex: 1,
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.opacity = compareSelected ? "1" : "0.55"; }}
+        >
+          {compareSelected ? "\u2713" : ""}
+        </button>
+      )}
+
       {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8, paddingLeft: onToggleCompare ? 22 : 0 }}>
         <div>
           <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
           {o.name && <span style={{ fontSize: "0.78rem", color: "var(--muted)", marginLeft: 8 }}>{o.name}</span>}
           {o.sector && <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 8 }}>{o.sector}</span>}
         </div>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-          <TopRightMetric
-            upsidePct={o.upside_pct}
-            conviction={conv}
-            opportunityScore={o.opportunity_score}
-            size="lg"
-          />
-          {onToggleCompare && (
-            <button
-              onClick={(e) => { e.stopPropagation(); onToggleCompare(o.symbol, e); }}
-              title={compareSelected ? "Remove from comparison" : "Add to comparison"}
-              style={{
-                width: 20, height: 20, borderRadius: 4,
-                border: `1.5px solid ${compareSelected ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.2)"}`,
-                background: compareSelected ? "var(--accent, #1A8FD4)" : "transparent",
-                color: compareSelected ? "#fff" : "transparent",
-                cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center",
-                fontSize: "0.65rem", fontWeight: 700, padding: 0, flexShrink: 0,
-                marginTop: 2,
-              }}
-            >
-              {compareSelected ? "\u2713" : ""}
-            </button>
-          )}
-        </div>
+        <TopRightMetric
+          upsidePct={o.upside_pct}
+          conviction={conv}
+          opportunityScore={o.opportunity_score}
+          size="lg"
+        />
       </div>
 
       <ChannelBadge channel={o.channel} />
@@ -358,35 +383,95 @@ function ExpandedCard({ opportunity: o, onOpenResearch, compareSelected, onToggl
         </div>
       )}
 
-      {/* Risk + Falsifier */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, margin: "8px 0 4px" }}>
-        {o.primary_risk && (
-          <span style={{ fontSize: "0.72rem", color: "rgba(248,113,113,0.9)", lineHeight: 1.4 }}>
-            {"\u26A0"} <strong style={{ fontWeight: 600 }}>Risk:</strong>{" "}
-            {o.primary_risk.length > 120 ? o.primary_risk.slice(0, 120) + "\u2026" : o.primary_risk}
-          </span>
-        )}
-        {o.falsifier && (
-          <span style={{ fontSize: "0.7rem", color: "rgba(234,179,8,0.85)", lineHeight: 1.4 }}>
-            {"\u2620"} <strong style={{ fontWeight: 600 }}>Falsifier:</strong>{" "}
-            {o.falsifier.length > 110 ? o.falsifier.slice(0, 110) + "\u2026" : o.falsifier}
-          </span>
-        )}
-      </div>
+      {/* Phase Y2 — Risk + Falsifier paired under "Watch out for"
+          sub-header. Matched typography (0.72rem), word-boundary
+          truncation (130 chars). */}
+      {(o.primary_risk || o.falsifier) && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            margin: "10px 0 4px",
+            padding: "8px 10px",
+            background: "rgba(255,255,255,0.025)",
+            border: "1px solid var(--border, rgba(255,255,255,0.08))",
+            borderRadius: 6,
+          }}
+        >
+          <div
+            style={{
+              fontSize: "0.6rem",
+              fontWeight: 700,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              color: "var(--muted)",
+              marginBottom: 2,
+            }}
+          >
+            Watch out for
+          </div>
+          {o.primary_risk && (
+            <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <span
+                style={{
+                  fontSize: "0.62rem",
+                  fontWeight: 700,
+                  color: "var(--tone-bad, #f87171)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  flexShrink: 0,
+                  paddingTop: 2,
+                  minWidth: 38,
+                }}
+              >
+                Risk
+              </span>
+              <span style={{ fontSize: "0.72rem", color: "var(--text)", lineHeight: 1.45 }}>
+                {truncateAtWord(o.primary_risk, 130)}
+              </span>
+            </div>
+          )}
+          {o.falsifier && (
+            <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <span
+                style={{
+                  fontSize: "0.62rem",
+                  fontWeight: 700,
+                  color: "var(--tone-warn, #fbbf24)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  flexShrink: 0,
+                  paddingTop: 2,
+                  minWidth: 38,
+                }}
+              >
+                Test
+              </span>
+              <span style={{ fontSize: "0.72rem", color: "var(--text)", lineHeight: 1.45 }}>
+                {truncateAtWord(o.falsifier, 130)}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
-      {/* Tags */}
-      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 8 }}>
-        {o.portfolio_tags?.map((tag) => (
-          <span key={tag} style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", background: "rgba(26,143,212,0.08)", borderRadius: 4, padding: "2px 6px" }}>
-            {tag}
-          </span>
-        ))}
-        {o.data_depth === "deep" && (
-          <span style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--tone-good)", background: "rgba(34,197,94,0.08)", borderRadius: 4, padding: "2px 6px" }} title="Full analyst pipeline">
-            Deep
-          </span>
-        )}
-      </div>
+      {/* Phase Y4 — Tags row hides when no portfolio tags AND not deep */}
+      {((o.portfolio_tags && o.portfolio_tags.length > 0) ||
+        o.data_depth === "deep") && (
+        <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 8 }}>
+          {o.portfolio_tags?.map((tag) => (
+            <span key={tag} style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", background: "rgba(26,143,212,0.08)", borderRadius: 4, padding: "2px 6px" }}>
+              {tag}
+            </span>
+          ))}
+          {o.data_depth === "deep" && (
+            <span style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--tone-good)", background: "rgba(34,197,94,0.08)", borderRadius: 4, padding: "2px 6px" }} title="Full analyst pipeline">
+              Deep
+            </span>
+          )}
+        </div>
+      )}
 
       {/* CTA */}
       <div style={{ textAlign: "right", marginTop: 10 }}>
