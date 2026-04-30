@@ -49,13 +49,15 @@ __all__ = ["eval_numeric_consistency"]
 #   +NN% / -NN% / NN.N% → percentage (upside, growth rate, margin)
 #   NN.Nx / NNNx → multiple (P/E, EV/EBITDA)
 
-# Dollar anchor — captures $NNN / $N,NNN(.NN) but EXCLUDES aggregate-$
-# patterns ($6B, $25M, $1.2 billion, $300 million) that describe TAM /
-# revenue / market size rather than per-share targets. Lookahead filter:
-#   (?!\s*(?:[BMmk]|bn|billion|million|trillion|thousand)\b)
+# Dollar anchor — captures $NNN / $N,NNN(.NN) but EXCLUDES:
+#   - Aggregate $ ($6B, $25M, $1.2 billion, $300 million) — TAM / revenue
+#     / market size, not per-share targets
+#   - Commodity per-unit ($70/bbl, $85/oz, $1500/oz, $5/MWh) — oil /
+#     metals / energy unit prices, not per-share targets
 _DOLLAR_RE = re.compile(
     r"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\b"
     r"(?!\s*(?:B|M|m|k|K|bn|billion|million|trillion|thousand|[Bb]illion|[Mm]illion)\b)"
+    r"(?!\s*/\s*(?:bbl|oz|MWh|kg|ton|sqft|share|sh|kWh|barrel|gallon))"
 )
 # Percent anchor — captures NN% but EXCLUDES contextual-noise patterns:
 #   - "20% of {users,revenue,customers,..}" — figure of speech, not a target
@@ -490,15 +492,21 @@ def _check_symbol(row: dict, dollar_tol: float = 0.02, pct_tol: float = 0.05,
     total = 0
     misses: list[dict] = []
 
+    # Per-share floor: a stock with target_low=$172 won't have meaningful
+    # per-share targets cited at $36 — those are segment or commodity or
+    # fundamentals references (ROIC %, oil per bbl, segment revenue).
+    # Skip dollar anchors well below 50% of the smallest persisted target.
+    target_dollars = [r for r, lbl in dollar_refs if lbl.startswith("target_range.")]
+    per_share_floor = max(5.0, 0.5 * min(target_dollars)) if target_dollars else 5.0
+
     # Dollar anchors
     for m in _DOLLAR_RE.finditer(prose):
         raw = m.group(1)
         val = _parse_dollar(raw)
         if val is None:
             continue
-        # Skip very small dollar amounts that are likely not price targets
-        # ($1, $2, $3 are usually multipliers or rounding, not refs)
-        if val < 5.0:
+        # Skip below the per-share floor (commodity / segment / fundamentals).
+        if val < per_share_floor:
             continue
         total += 1
         match_src = None
