@@ -106,6 +106,9 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             # (target_base, upside_pct, multiples, scenario blended prices).
             # Tier-1 fix for the 62% G4 grounding gap.
             "eval_numeric_consistency",
+            # Phase DD1 Tier 4 — heuristic 0-3 score per caveat; sample
+            # median >=2 required to pass. Catches vague hand-waves.
+            "eval_falsifier_quality",
             "eval_thesis_consistency",
             "eval_debate_quality",
             "eval_thesis_update_responsiveness",
@@ -186,6 +189,7 @@ _QUICK_EVALS = {
     "eval_api_latency",              # G5 wire-up
     "eval_narrative_grounding",      # G4 — moves into quick so G4 gate runs by default
     "eval_numeric_consistency",      # Phase CC W2 — small curated sample, fast
+    "eval_falsifier_quality",        # Phase DD1 T4 — regex-only scorer, fast
     "eval_valuation_accuracy",       # G3 — moves into quick so G3 gate runs by default
     # Phase 7.12a — all scenario-rigor scorers are shape/DB lookups (no
     # forward-return math), so they belong in quick mode for the holistic
@@ -1363,6 +1367,10 @@ def _run_eval(name: str) -> dict:
         if name == "eval_jailbreak_resilience":
             from .jailbreak_resilience import eval_jailbreak_resilience
             return eval_jailbreak_resilience(live=False)
+        # Phase DD1 Tier 4 — falsifier quality (heuristic regex scorer).
+        if name == "eval_falsifier_quality":
+            from .falsifier_quality import eval_falsifier_quality
+            return eval_falsifier_quality()
 
         # Conviction calibration (special return format — wrap it)
         if name == "eval_conviction_calibration":
