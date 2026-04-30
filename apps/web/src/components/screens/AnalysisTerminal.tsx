@@ -11,8 +11,8 @@ import {
   getAdvisorInsights, dismissAdvisorInsight, ideasToday, opportunities,
 } from "@/lib/client";
 import type { UnifiedOpportunity } from "@/lib/types";
-import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
-import { ChannelBadge } from "@/components/opportunities/ChannelBadge";
+import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { OpportunitiesGrid } from "@/components/opportunities/OpportunitiesGrid";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
@@ -88,7 +88,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
   const [ideasLoaded, setIdeasLoaded] = useState(false);
   const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
-  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number }>({});
+  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number; dropped_below_floor?: number }>({});
   const donutRef = useRef<HTMLDivElement>(null);
   const geoDonutRef = useRef<HTMLDivElement>(null);
   const [hoveredGeo, setHoveredGeo] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
@@ -1146,63 +1146,32 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     // Opportunities from unified engine — already excludes held symbols
     const newIdeas = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
 
-    if (newIdeas.length === 0) return (
-      <div style={{ textAlign: "center", padding: "18px 0", opacity: 0.6, fontSize: "0.84rem" }}>
-        {!ideasLoaded
-          ? "Scanning for opportunities..."
-          : dataWarming
-            ? `Deep analysis in progress${oppsMeta.deep_analyzed_count ? ` - ${oppsMeta.deep_analyzed_count} stocks analyzed so far` : ""}...`
-            : oppsMeta.deep_analyzed_count
-              ? `Scanned ${oppsMeta.deep_analyzed_count} stocks - no strong opportunities right now.`
-              : "No opportunities right now."}
-      </div>
-    );
-
-    // Group by channel for display. Phase 7.23g default is highest_upside,
-    // not the retired momentum bucket.
-    const byChannel: Record<string, typeof newIdeas> = {};
-    for (const idea of newIdeas) {
-      const ch = idea.channel || "highest_upside";
-      (byChannel[ch] ??= []).push(idea);
-    }
-
-    // Phase 7.23g — render channels in priority order: personalization
-    // first (goal_alignment), then diversification (portfolio_fit), then
-    // contrarian, then the default highest_upside. Any legacy / unknown
-    // channel falls to the end.
-    const CHANNEL_ORDER = ["goal_alignment", "portfolio_fit", "contrarian", "highest_upside"];
-    const orderedChannels = Object.entries(byChannel).sort(([a], [b]) => {
-      const ai = CHANNEL_ORDER.indexOf(a);
-      const bi = CHANNEL_ORDER.indexOf(b);
-      if (ai === -1 && bi === -1) return a.localeCompare(b);
-      if (ai === -1) return 1;
-      if (bi === -1) return -1;
-      return ai - bi;
-    });
+    // Phase AA1+AA2 — replace per-channel sub-grouping with the unified
+    // shell: chip row + sort + (Spotlight on Analysis) + deck. Channel
+    // taxonomy still surfaces inside cards via ChannelBadge.
+    const upgradeCTA =
+      ideasGated.gated && ideasGated.count > ideas.length ? (
+        <a href="/pricing" className="anOppUpgrade">
+          +{ideasGated.count - ideas.length} more opportunities — Upgrade to Pro →
+        </a>
+      ) : null;
 
     return (
       <section className="rptSection">
         <h2 className="rptSectionTitle">Portfolio ideas</h2>
-        <div className="anOpportunities">
-          {orderedChannels.map(([ch, chIdeas]) => (
-            <div key={ch} className="anOppGroup">
-              <div className="anOppGroupLabel" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <ChannelBadge channel={ch} showTooltip />
-                <span style={{ fontSize: "0.7rem", opacity: 0.5 }}>({chIdeas.length})</span>
-              </div>
-              <div className="anOppGrid">
-                {chIdeas.slice(0, 5).map((idea) => (
-                  <OpportunityCard key={idea.symbol} opportunity={idea} variant="standard" onOpenResearch={onOpenResearch} />
-                ))}
-              </div>
-            </div>
-          ))}
-          {ideasGated.gated && ideasGated.count > ideas.length && (
-            <a href="/pricing" className="anOppUpgrade">
-              +{ideasGated.count - ideas.length} more opportunities — Upgrade to Pro →
-            </a>
-          )}
-        </div>
+        <OpportunitiesGrid
+          opportunities={newIdeas}
+          onOpenResearch={onOpenResearch}
+          variant="standard"
+          showSpotlight
+          emptyState={{
+            deepAnalyzedCount: oppsMeta.deep_analyzed_count,
+            droppedBelowFloor: oppsMeta.dropped_below_floor,
+            isWarming: dataWarming,
+            isLoaded: ideasLoaded,
+          }}
+          upgradeCTA={upgradeCTA}
+        />
       </section>
     );
   };

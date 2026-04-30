@@ -17,8 +17,8 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
-import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
-import { ChannelBadge } from "@/components/opportunities/ChannelBadge";
+import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { OpportunitiesGrid } from "@/components/opportunities/OpportunitiesGrid";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
 type Props = {
@@ -84,7 +84,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [dataWarming, setDataWarming] = useState(false);
   const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
-  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number }>({});
+  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number; dropped_below_floor?: number }>({});
   const [addingSaving, setAddingSaving] = useState(false);
   // Bulk edit state
   const [bulkEditMode, setBulkEditMode] = useState(false);
@@ -1076,54 +1076,39 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       <section className="strategySection" ref={opportunitiesRef}>
         {(() => {
           const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
-          if (opps.length === 0 && !loading) return (
-            <div style={{ textAlign: "center", padding: "24px 0", opacity: 0.6, fontSize: "0.85rem" }}>
-              {/* Phase 7.44 — dropped the hardcoded "~2,500" fallback. We
-                  don't run deep analysis on 2,500 stocks; the covered
-                  universe is ~150-200. Show the actual analyzed count
-                  without a misleading denominator. */}
-              {oppsMeta.deep_analyzed_count
-                ? `Scanned ${oppsMeta.deep_analyzed_count} deeply-analyzed stocks — no strong opportunities surface right now. Check back as new analyses land.`
-                : "Scanning the market for opportunities..."}
-            </div>
-          );
-          // Group by channel, show up to 3 per channel. Phase 7.23g
-          // taxonomy: goal-aligned first (personalization wins), then
-          // portfolio-fit (diversification), then contrarian (mispricing),
-          // then highest_upside (default bucket).
-          const channels = ["goal_alignment", "portfolio_fit", "contrarian", "highest_upside"] as const;
-          const grouped = channels.map(ch => ({
-            ch,
-            items: opps.filter(o => o.channel === ch).slice(0, 3),
-          })).filter(g => g.items.length > 0);
+          // Phase AA1 — single chip-row + sort + unified grid replaces
+          // the prior 4-channel sub-section layout. Channel badges still
+          // render inside each card; the chip row is the new way to
+          // filter without fragmenting the visual layout.
           return (
             <>
               <h2 className="strategySectionTitle" style={{ marginBottom: 12 }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, verticalAlign: "-2px" }}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                 Opportunities
               </h2>
-              {grouped.map(g => (
-                <div key={g.ch} style={{ marginBottom: 16 }}>
-                  <div style={{ marginBottom: 8 }}>
-                    <ChannelBadge channel={g.ch} showTooltip />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 8 }}>
-                    {g.items.map(idea => (
-                      <OpportunityCard key={idea.symbol} opportunity={idea} variant="compact" onOpenResearch={onOpenResearch} />
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <button
-                className="oppTeaserMore"
-                onClick={() => {
-                  sessionStorage.setItem("analysis_scroll_to", "opportunities");
-                  window.location.hash = "analysis";
+              <OpportunitiesGrid
+                opportunities={opps}
+                onOpenResearch={onOpenResearch}
+                variant="compact"
+                limit={12}
+                emptyState={{
+                  deepAnalyzedCount: oppsMeta.deep_analyzed_count,
+                  droppedBelowFloor: oppsMeta.dropped_below_floor,
+                  isLoaded: !loading,
                 }}
-                style={{ marginTop: 4 }}
-              >
-                See all in Analysis →
-              </button>
+              />
+              {opps.length > 0 && (
+                <button
+                  className="oppTeaserMore"
+                  onClick={() => {
+                    sessionStorage.setItem("analysis_scroll_to", "opportunities");
+                    window.location.hash = "analysis";
+                  }}
+                  style={{ marginTop: 12 }}
+                >
+                  See all in Analysis →
+                </button>
+              )}
             </>
           );
         })()}
