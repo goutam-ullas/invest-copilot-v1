@@ -148,6 +148,22 @@ def sqlite_eng(tmp_path, monkeypatch):
     return eng
 
 
+def _full_pipeline_checklist(extra: dict | None = None) -> dict:
+    """A checklist_json dict that represents a Phase 7.5+ row."""
+    base = {
+        "_narrative_source": "llm_post_reconcile",
+        "per_scenario_assumptions": {
+            "bear": {"growth_cagr": 0.05},
+            "base": {"growth_cagr": 0.10},
+            "bull": {"growth_cagr": 0.15},
+        },
+        "valuation_metrics": {"pe_fwd": 28.0},
+    }
+    if extra:
+        base.update(extra)
+    return base
+
+
 def test_eval_numeric_consistency_e2e_passes(sqlite_eng):
     with sqlite_eng.begin() as conn:
         conn.execute(text("""
@@ -161,7 +177,7 @@ def test_eval_numeric_consistency_e2e_passes(sqlite_eng):
             "thesis": "Base case $200 with +25% upside; trades at 28x.",
             "ups": 0.25,
             "tr": json.dumps({"target_base": 200.0}),
-            "ck": json.dumps({"valuation_metrics": {"pe_fwd": 28.0}}),
+            "ck": json.dumps(_full_pipeline_checklist()),
         })
 
     result = eval_numeric_consistency(sample_symbols=["AAPL"])
@@ -185,7 +201,7 @@ def test_eval_numeric_consistency_e2e_fails_on_drift(sqlite_eng):
             "thesis": "Base case $500 with +25% upside.",
             "ups": 0.25,
             "tr": json.dumps({"target_base": 200.0}),
-            "ck": "{}",
+            "ck": json.dumps(_full_pipeline_checklist()),
         })
 
     result = eval_numeric_consistency(sample_symbols=["DRIFT"])
@@ -193,3 +209,50 @@ def test_eval_numeric_consistency_e2e_fails_on_drift(sqlite_eng):
     rate = result["metrics"]["overall_consistency_rate"]
     assert rate is not None and rate < 1.0
     assert result["passed"] is False
+
+
+def test_eval_skips_incomplete_pipeline_rows(sqlite_eng):
+    """Rows missing _narrative_source / per_scenario_assumptions get filtered."""
+    with sqlite_eng.begin() as conn:
+        # PRE-7.5 row: thesis present but no _narrative_source / scenarios.
+        conn.execute(text("""
+            INSERT INTO analyst_research (symbol, run_ts, thesis, target_range_json, checklist_json)
+            VALUES (:sym, :ts, :th, :tr, :ck)
+        """), {
+            "sym": "OLDROW",
+            "ts": "2026-01-01T00:00:00Z",
+            "th": "Base case $200 with +25% upside.",
+            "tr": json.dumps({"target_base": 200.0}),
+            "ck": "{}",
+        })
+
+    result = eval_numeric_consistency(sample_symbols=["OLDROW"])
+    assert result["ok"] is True
+    assert result["metrics"]["pipeline_incomplete_count"] == 1
+    assert result["metrics"]["symbols_evaluated"] == 0
+    # Eval fails because at least one sample symbol is missing full pipeline.
+    assert result["passed"] is False
+    assert any("Phase 7.5+" in f for f in result["failures"])
+
+
+def test_eval_passes_when_force_disabled(sqlite_eng):
+    """With require_full_pipeline=False, pre-7.5 rows are still scored."""
+    with sqlite_eng.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO analyst_research (symbol, run_ts, thesis, upside_pct, target_range_json, checklist_json)
+            VALUES (:sym, :ts, :th, :ups, :tr, :ck)
+        """), {
+            "sym": "OLDROW",
+            "ts": "2026-01-01T00:00:00Z",
+            "th": "Base case $200 with +25% upside.",
+            "ups": 0.25,
+            "tr": json.dumps({"target_base": 200.0}),
+            "ck": "{}",
+        })
+
+    result = eval_numeric_consistency(
+        sample_symbols=["OLDROW"], require_full_pipeline=False
+    )
+    assert result["ok"] is True
+    # Now scored despite missing scenario contract.
+    assert result["metrics"]["symbols_evaluated"] == 1

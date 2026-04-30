@@ -377,10 +377,45 @@ def _closest(val: float, refs: list[tuple[float, str]]) -> dict | None:
     return {"value": best[0], "source": best[1], "delta": val - best[0]}
 
 
+def _is_full_pipeline_row(row: dict) -> tuple[bool, str | None]:
+    """Has this row gone through the full Phase 7.5+ Lead Analyst pipeline?
+
+    The eval can only meaningfully score consistency on rows where the
+    persisted contract is rich enough to provide reference numbers — i.e.,
+    the LA finalize_report ran with the scenario pipeline (Phase 7.5+),
+    the narrative was composed by Phase 7.23g (llm_post_reconcile or
+    canonical_template), and per-scenario assumptions are present.
+
+    Returns (eligible: bool, skip_reason: str | None).
+    """
+    ck = _json_loads_safe(row.get("checklist_json")) or {}
+    if not isinstance(ck, dict):
+        return False, "checklist_json_invalid"
+
+    narrative_source = ck.get("_narrative_source")
+    if narrative_source not in ("llm_post_reconcile", "canonical_template"):
+        return False, f"narrative_source={narrative_source!r} (expected llm_post_reconcile or canonical_template)"
+
+    if ck.get("per_scenario_assumptions") is None:
+        return False, "per_scenario_assumptions missing (not Phase 7.5+ pipeline)"
+
+    # target_range with at least target_base; without it, dollar refs are
+    # too sparse to score.
+    tr = _json_loads_safe(row.get("target_range_json")) or {}
+    if not isinstance(tr, dict) or _safe_float(tr.get("target_base")) is None:
+        return False, "target_range.target_base missing"
+
+    if not row.get("thesis"):
+        return False, "thesis missing"
+
+    return True, None
+
+
 def eval_numeric_consistency(
     sample_symbols: list[str] | None = None,
     sample_n: int = 50,
     per_symbol_threshold: float = 0.95,
+    require_full_pipeline: bool = True,
 ) -> dict:
     """Cross-check prose anchors ($, %, x) against the same row's computed numbers.
 
@@ -390,6 +425,13 @@ def eval_numeric_consistency(
         most-recent N analyst_research rows.
       sample_n: cap when no explicit symbols (production-universe sweep).
       per_symbol_threshold: per-symbol pass rate required to count as a pass.
+      require_full_pipeline: when True (default), filter to rows that went
+        through the full Phase 7.5+ LA pipeline. Rows missing the contract
+        (no per_scenario_assumptions, wrong _narrative_source, no target)
+        are skipped and listed under `metrics.pipeline_incomplete`. This
+        ensures the consistency score reflects what users actually see —
+        not partial / cold-start rows where the eval has too few reference
+        numbers to score against.
 
     Returns the standard eval result shape:
       { ok, passed, metrics: {...}, failures: [...] }
@@ -443,6 +485,23 @@ def eval_numeric_consistency(
                 "failures": ["no analyst_research rows with thesis content for the requested sample"],
             }
 
+        # Pipeline-completeness gate. Each row must have gone through the
+        # full Phase 7.5+ LA pipeline before we score it; otherwise the
+        # reference number set is too sparse to meaningfully measure
+        # consistency against.
+        eligible_rows: list[dict] = []
+        pipeline_incomplete: list[dict] = []
+        for row in rows:
+            if require_full_pipeline:
+                ok, reason = _is_full_pipeline_row(row)
+                if not ok:
+                    pipeline_incomplete.append({
+                        "symbol": row.get("symbol"),
+                        "reason": reason,
+                    })
+                    continue
+            eligible_rows.append(row)
+
         per_symbol: list[dict] = []
         total_anchors = 0
         total_matched = 0
@@ -450,7 +509,7 @@ def eval_numeric_consistency(
         symbols_evaluated = 0
         symbols_skipped: list[str] = []
 
-        for row in rows:
+        for row in eligible_rows:
             result = _check_symbol(row)
             per_symbol.append(result)
             if result.get("skipped"):
@@ -490,6 +549,9 @@ def eval_numeric_consistency(
 
         metrics = {
             "rows_sampled": len(rows),
+            "rows_eligible": len(eligible_rows),
+            "pipeline_incomplete": pipeline_incomplete,
+            "pipeline_incomplete_count": len(pipeline_incomplete),
             "symbols_evaluated": symbols_evaluated,
             "symbols_skipped": symbols_skipped,
             "total_anchors": total_anchors,
@@ -517,10 +579,24 @@ def eval_numeric_consistency(
         }
 
         failures: list[str] = []
+        # Hard fail if any sample symbol is missing its full LA pipeline
+        # row. The eval cannot meaningfully score consistency on cold-start
+        # rows; the operator must re-trigger the LA before scoring.
+        if pipeline_incomplete:
+            incomplete_syms = ", ".join(
+                f"{p['symbol']} ({p['reason']})" for p in pipeline_incomplete[:5]
+            )
+            extra = "" if len(pipeline_incomplete) <= 5 else f" (+ {len(pipeline_incomplete) - 5} more)"
+            failures.append(
+                f"{len(pipeline_incomplete)} of {len(rows)} sample symbols lack "
+                f"a full Phase 7.5+ LA pipeline row: {incomplete_syms}{extra}"
+            )
+
         if symbols_evaluated == 0:
             failures.append(
-                f"no symbols had extractable prose anchors "
-                f"(rows_sampled={len(rows)}, skipped={len(symbols_skipped)})"
+                f"no eligible symbols had extractable prose anchors "
+                f"(rows_sampled={len(rows)}, eligible={len(eligible_rows)}, "
+                f"skipped={len(symbols_skipped)})"
             )
         elif (sample_pass_rate or 0) < 0.90:
             failures.append(
