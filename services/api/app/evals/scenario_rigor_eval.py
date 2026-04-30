@@ -533,22 +533,101 @@ def eval_consensus_pt_inclusion(lookback_days: int = _LOOKBACK_DAYS) -> dict:
 def eval_ebt_fallback_hit_rate(lookback_days: int = _LOOKBACK_DAYS) -> dict:
     """Phase 7.9a shipped EBT fallback for pharma/banks/energy. Measure hit rate.
 
-    STUBBED: requires `_margin_source` from forward_model.assumption_calibrator
-    to be surfaced into checklist_json. Currently the field lives only in the
-    in-memory calibrator output (see assumption_calibrator.py:424). Blocking
-    dependency: persist_verdict / _tool_derived flow needs to capture and
-    forward the `_margin_source` key.
+    For sector ∈ {Healthcare, Health Care, Pharma, Financials, Energy}:
+      ≥60% should use authoritative XBRL margin sources
+      (`xbrl_historical`, `sec_xbrl`, `xbrl_historical_ebt_fallback`)
+      rather than fragile fallbacks (`enrichment_stale`, `finnhub_fallback`).
 
-    When unblocked, this will check:
-      - For sector ∈ {Healthcare/Pharma, Financials, Energy}
-      - ≥60% use `xbrl_historical` or `xbrl_historical_ebt_fallback`
-        (not `enrichment_stale` or `finnhub_fallback`)
+    Phase DD plumbing fix: reads from `symbol_assumptions.source_provenance`
+    directly (where the calibrator persists `margin_y5` / `margin_start`
+    sources via _upsert_row). The original Phase 7.9a design awaited
+    threading `_margin_source` into checklist_json — that wiring was
+    never completed, but the same data is already in symbol_assumptions
+    and can be read directly.
     """
-    return _skip_result(
-        "needs_margin_source_persisted_in_checklist_json",
-        {"blocked_by": "Phase 7.13 prereq: surface assumption_calibrator._margin_source "
-                       "into analyst_rankings.checklist_json"},
-    )
+    import json as _json
+    from sqlalchemy import text
+    try:
+        from ..db import get_engine
+        eng = get_engine()
+    except Exception as e:
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [f"db_init: {e}"]}
+
+    sectors_targeted = {"Healthcare", "Health Care", "Pharma", "Pharmaceuticals",
+                        "Financials", "Financial Services", "Energy"}
+    authoritative = {"xbrl_historical", "sec_xbrl", "xbrl_historical_ebt_fallback"}
+    fallback_sources = {"enrichment_stale", "finnhub_fallback", "sector_template"}
+
+    try:
+        with eng.connect() as conn:
+            # symbol_assumptions stores the provenance dict; sectors live in
+            # universe_scores. Left-join so we pick up sector context where
+            # available, but don't filter out rows missing it.
+            rows = conn.execute(text("""
+                SELECT sa.symbol,
+                       sa.source_provenance,
+                       us.sector
+                FROM symbol_assumptions sa
+                LEFT JOIN universe_scores us ON us.symbol = sa.symbol
+                WHERE sa.region = 'us'
+            """)).fetchall()
+    except Exception as e:
+        return _skip_result(f"query_failed: {e}", {})
+
+    eligible = 0
+    on_authoritative = 0
+    on_fallback = 0
+    sector_breakdown: dict[str, dict[str, int]] = {}
+
+    for sym, prov_raw, sector in rows:
+        if isinstance(prov_raw, str):
+            try:
+                prov = _json.loads(prov_raw)
+            except Exception:
+                continue
+        else:
+            prov = prov_raw or {}
+        if not isinstance(prov, dict):
+            continue
+        if sector and sector in sectors_targeted:
+            margin_src = prov.get("margin_y5") or prov.get("margin_start")
+            if not margin_src:
+                continue
+            eligible += 1
+            sector_breakdown.setdefault(sector, {"authoritative": 0, "fallback": 0, "other": 0})
+            if margin_src in authoritative:
+                on_authoritative += 1
+                sector_breakdown[sector]["authoritative"] += 1
+            elif margin_src in fallback_sources:
+                on_fallback += 1
+                sector_breakdown[sector]["fallback"] += 1
+            else:
+                sector_breakdown[sector]["other"] += 1
+
+    if eligible < _MIN_ROWS:
+        return _skip_result(
+            f"only_{eligible}_rows_in_targeted_sectors_need_{_MIN_ROWS}",
+            {"rows_scanned": len(rows), "eligible": eligible})
+
+    rate = on_authoritative / eligible
+    metrics = {
+        "rows_scanned": len(rows),
+        "eligible": eligible,
+        "on_authoritative": on_authoritative,
+        "on_fallback": on_fallback,
+        "authoritative_rate": round(rate, 4),
+        "threshold": 0.60,
+        "sector_breakdown": sector_breakdown,
+    }
+    failures: list[str] = []
+    if rate < 0.60:
+        failures.append(
+            f"authoritative margin source rate {rate:.0%} < 60% across "
+            f"{eligible} eligible (Healthcare/Financials/Energy) symbols — "
+            f"too many on enrichment_stale / finnhub_fallback"
+        )
+    return {"ok": True, "passed": len(failures) == 0, "metrics": metrics,
+            "failures": failures}
 
 
 # ---------------------------------------------------------------------------
@@ -558,24 +637,35 @@ def eval_ebt_fallback_hit_rate(lookback_days: int = _LOOKBACK_DAYS) -> dict:
 def eval_optionality_evidence_quality(lookback_days: int = _LOOKBACK_DAYS) -> dict:
     """Scenarios with optionality.value_per_share > 0 must carry structured evidence.
 
-    Per-scenario checks (bull/base/bear) when optionality.value_per_share > 0:
+    Per-scenario checks (bull/base/bear) when optionality declared > 0:
       (a) each evidence[] item has non-empty mechanism (≥20 chars)
       (b) each evidence[] item has magnitude_source ∈ enum
       (c) sum of evidence[].value_per_share matches declared ±5%
-      (d) variant_perception mentions at least one mechanism substring (case-insensitive,
-          ≥1 token overlap of 3+ chars)
+      (d) variant_perception mentions at least one mechanism substring
+          (case-insensitive, ≥1 token overlap of 3+ chars)
 
-    Threshold: ≥80% of optionality-using rows clean. Rows without optionality: skipped.
+    Threshold: ≥80% of optionality-using rows clean. Rows without
+    optionality: skipped.
 
-    Phase 7.20b: filters to legacy-shape rows since v2 doesn't emit the
-    per-scenario optionality block.
+    Phase DD plumbing fix: scan ALL rows with `per_scenario_assumptions`
+    (not just shape="legacy"). Recent Phase 7.5+ rows have BOTH the
+    `scenarios` key (which made shape detect as "v2") AND
+    `per_scenario_assumptions` — the latter is the field this eval
+    actually needs. Also handle the flat `optionality_value_per_share`
+    field name in addition to the nested `optionality.value_per_share`.
     """
     all_rows = _fetch_la_rows(lookback_days)
-    rows = [r for r in all_rows if r.get("shape") == "legacy"]
+    # Filter to rows that have the per-scenario contract regardless of
+    # shape classification. The data we need is per_scenario_assumptions
+    # with optionality fields; both shapes can have it.
+    rows = [
+        r for r in all_rows
+        if isinstance(r.get("checklist", {}).get("per_scenario_assumptions"), dict)
+    ]
     if len(rows) < _MIN_ROWS:
         return _skip_result(
-            f"only_{len(rows)}_legacy_rows_need_{_MIN_ROWS}_for_optionality_evidence",
-            {"rows_scanned": len(all_rows), "legacy_rows": len(rows)})
+            f"only_{len(rows)}_rows_with_per_scenario_assumptions_need_{_MIN_ROWS}",
+            {"rows_scanned": len(all_rows), "rows_with_psa": len(rows)})
 
     total = len(rows)
     optionality_rows = 0
@@ -599,15 +689,28 @@ def eval_optionality_evidence_quality(lookback_days: int = _LOOKBACK_DAYS) -> di
 
         for scenario in ("bull", "base", "bear"):
             b = psa.get(scenario) or {}
-            opt = b.get("optionality") if isinstance(b, dict) else None
-            if not isinstance(opt, dict):
+            if not isinstance(b, dict):
                 continue
-            declared = _safe_float(opt.get("value_per_share"))
+            # Phase DD plumbing fix: support BOTH the nested
+            # `optionality.value_per_share` AND the flat
+            # `optionality_value_per_share` field shapes. Real prod data
+            # uses the flat form; the eval was looking for the nested
+            # form only (not finding any rows).
+            opt = b.get("optionality")
+            declared = None
+            evidence = None
+            if isinstance(opt, dict):
+                declared = _safe_float(opt.get("value_per_share"))
+                evidence = opt.get("evidence")
+            else:
+                # Flat form: optionality_value_per_share + optionality_evidence
+                declared = _safe_float(b.get("optionality_value_per_share"))
+                evidence = b.get("optionality_evidence")
             if declared is None or declared <= 0:
                 continue
             row_uses_optionality = True
 
-            evidence = opt.get("evidence") or []
+            evidence = evidence or []
             if not isinstance(evidence, list) or not evidence:
                 row_issues.append(f"{scenario}.optionality declared but evidence[] empty")
                 continue
@@ -663,7 +766,12 @@ def eval_optionality_evidence_quality(lookback_days: int = _LOOKBACK_DAYS) -> di
             for iss in row_issues:
                 failure_details.append(f"{sym}: {iss}")
 
-    if optionality_rows < _MIN_ROWS:
+    # Phase DD plumbing: optionality is opt-in by LA (used only for
+    # specific high-conviction symbols like TSLA/UBER/NVDA). Lower the
+    # min_rows here vs the default _MIN_ROWS=10 — when used, even 2
+    # examples are worth grading. Skip cleanly if zero usage.
+    _OPTIONALITY_MIN_ROWS = 2
+    if optionality_rows < _OPTIONALITY_MIN_ROWS:
         return _skip_result(
             f"only_{optionality_rows}_rows_use_optionality_need_{_MIN_ROWS}",
             {"rows_scanned": total, "optionality_rows": optionality_rows},
