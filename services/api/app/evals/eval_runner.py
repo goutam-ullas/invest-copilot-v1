@@ -1275,7 +1275,18 @@ def _run_eval(name: str) -> dict:
         # LLM quality evals
         if name == "eval_narrative_grounding":
             from .llm_quality_eval import eval_narrative_grounding
-            return eval_narrative_grounding()
+            # Phase FF2 — restrict G4 LLM-judge sample to the curated equity
+            # panel (10 symbols) to drop iteration cost from ~$125 to ~$25.
+            # Trades broader sample coverage for fast iteration. ETF panel
+            # excluded: rule-based / minimal-narrative paths give little
+            # signal for grounding measurement.
+            try:
+                from .curated_sample import equity_symbols
+                return eval_narrative_grounding(sample_symbols=equity_symbols())
+            except Exception:
+                # Defensive — fall back to default 50-row sample if the
+                # curated panel module is unavailable.
+                return eval_narrative_grounding()
         # Phase CC Week 2 — numeric consistency (prose vs same-row numbers)
         if name == "eval_numeric_consistency":
             from .numeric_consistency import eval_numeric_consistency

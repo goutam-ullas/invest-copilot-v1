@@ -254,25 +254,42 @@ Call `propose_scenarios` with bear/base/bull. Each scenario needs:
     40% tech-platform + 20% compounder blend).
 
   • `optionality` — OPTIONAL block for $/share value NO method captures.
+    Use this when a specific catalyst-driven $/share value isn't reflected
+    in DCF / Forward P/E / peer multiples (e.g. regulatory approval option,
+    M&A potential, technology platform unlock, binary trial readout).
+
+    REQUIRED NESTED SHAPE — the FLAT form `optionality_value_per_share: 0`
+    is REJECTED by the validator. When you use optionality, emit:
     ```
     {{
-      value_per_share: <float>,
-      evidence: [
+      value_per_share: <float>,           # total $/share, must equal sum(evidence)
+      evidence: [                         # MINIMUM 2 items
         {{
-          mechanism: "≥20 chars describing the value mechanism",
+          mechanism: "≥20 chars describing the specific value mechanism",
           magnitude_source: "tam_study"|"analog_deal"|"option_pricing"|"consensus_cite",
-          value_per_share: <float>,
+          value_per_share: <float>,       # this evidence's $/share contribution
           conditional_on: "optional catalyst contingency",
           probability_caveat: "optional note about prob weight"
         }},
-        ...
+        {{
+          mechanism: "...",
+          magnitude_source: "...",
+          value_per_share: <float>,
+        }}
       ]
     }}
     ```
+
     Reconciler enforces: sum(evidence.value_per_share) == value_per_share;
-    value_per_share ≤ 50% of current price; every piece of optionality has
-    evidence. For TSLA bull: name FSD optionality ($/share), Optimus analog,
+    value_per_share ≤ 50% of current price; every $ of optionality named.
+    For TSLA bull: name Robotaxi/FSD optionality ($/share), Optimus analog,
     Energy storage option value separately.
+
+    SKIP RULE: when the symbol doesn't have a specific catalyst-driven
+    $/share story (most mature compounders, financials, stable consumer
+    staples), OMIT the `optionality` field entirely. Do NOT emit
+    `optionality: {{value_per_share: 0, evidence: []}}` — that's noise.
+    Only emit when you can name ≥2 distinct mechanisms with $-sized magnitudes.
 
 Bull growth MUST exceed bear growth. Bear WACC premium MUST exceed bull.
 The forward_pe + peer_multiples blocks are NEVER optional — the reconciler
