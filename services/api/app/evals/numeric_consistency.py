@@ -50,8 +50,23 @@ __all__ = ["eval_numeric_consistency"]
 #   NN.Nx / NNNx → multiple (P/E, EV/EBITDA)
 
 _DOLLAR_RE = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\b")
-_PERCENT_RE = re.compile(r"(?<![\w/-])([+−-]?\d+(?:\.\d+)?)\s*%")
+# Percent anchor — captures NN% but EXCLUDES contextual-noise patterns:
+#   - "20% of {users,revenue,customers,..}" — figure of speech, not a target
+#   - "20%-of" / "20% of" / "20% off" — same
+# Lookahead `(?! \s*(?:of|off)\s)` is the key filter.
+_PERCENT_RE = re.compile(
+    r"(?<![\w/-])([+−-]?\d+(?:\.\d+)?)\s*%(?!\s*(?:of|off)\b)"
+)
 _MULTIPLE_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*[xX]\b")
+
+# Phase CC W2 fix (a) — context words signaling a percent is non-anchored
+# noise rather than a quantitative claim. We strip these regions from the
+# scanned prose before regex extraction. The token list is conservative
+# (not exhaustive); matches are case-insensitive.
+_PERCENT_NOISE_PATTERNS = re.compile(
+    r"(?:\d+(?:\.\d+)?)\s*%\s+(?:of\s+\w+|off|chance|probability\s+of)\b",
+    re.IGNORECASE,
+)
 
 
 def _safe_float(v: Any) -> float | None:
@@ -114,10 +129,24 @@ def _has_column(conn, table: str, column: str) -> bool:
 
 
 def _build_select_columns(conn) -> str:
-    """Pick the column-name variant that exists on this DB's analyst_research."""
-    cols = ["symbol", "thesis", "why_now", "primary_risk", "summary",
-            "upside_pct", "checklist_json", "run_ts"]
-    # target_range vs target_range_json
+    """Pick the column-name variant that exists on this DB's analyst_research.
+
+    Production has a slim column set (symbol, thesis, why_now, risks,
+    checklist_json, target_range, price_snapshot, upside_pct, run_ts).
+    The SQLite test fixture has a wider set with `primary_risk`,
+    `summary`, `target_range_json`, etc. Each column gets an existence
+    check so the SELECT only references what's present.
+    """
+    cols = ["symbol", "thesis", "checklist_json", "run_ts", "upside_pct"]
+    # narrative columns that exist on both prod and test fixture
+    for col in ("why_now", "risks"):
+        if _has_column(conn, "analyst_research", col):
+            cols.append(col)
+    # narrative columns only on test fixture
+    for col in ("primary_risk", "summary"):
+        if _has_column(conn, "analyst_research", col):
+            cols.append(col)
+    # JSON columns: prod (no _json) preferred over fixture (_json)
     if _has_column(conn, "analyst_research", "target_range"):
         cols.append("target_range")
     elif _has_column(conn, "analyst_research", "target_range_json"):
@@ -126,8 +155,6 @@ def _build_select_columns(conn) -> str:
         cols.append("price_snapshot")
     elif _has_column(conn, "analyst_research", "price_snapshot_json"):
         cols.append("price_snapshot_json")
-    # consensus_comparison column may not exist on prod; checklist_json fallback
-    # already handled inside _gather_dollar_refs.
     if _has_column(conn, "analyst_research", "consensus_comparison"):
         cols.append("consensus_comparison")
     elif _has_column(conn, "analyst_research", "consensus_comparison_json"):
@@ -266,6 +293,19 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
         else:
             refs.append((v, f"checklist.{key}"))
 
+    # Phase CC W2 fix (b) — method weights are stored as fractions
+    # (DCF 0.30, Forward P/E 0.30, etc.) but prose says "DCF 30%".
+    # Multiply by 100 so the prose anchor matches.
+    mf = ck.get("modeling_frame") or {}
+    weights = mf.get("valuation_method_weights") or {}
+    if isinstance(weights, dict):
+        for k, v in weights.items():
+            vf = _safe_float(v)
+            if vf is None:
+                continue
+            # Methods are emitted as fractions ≤ 1.0 by the LA. Convert to %.
+            refs.append((vf * 100.0, f"method_weights.{k}_pct"))
+
     return refs
 
 
@@ -313,18 +353,28 @@ def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
 
 
 def _gather_prose(row: dict) -> str:
-    """Concatenate every narrative field that could contain prose anchors."""
+    """Concatenate every narrative field that could contain prose anchors.
+
+    Phase CC W2 fix (a): strip contextual-noise percent patterns ("20% of
+    users", "10% off", "30% chance") before regex extraction. These are
+    figures of speech, not quantitative claims to match against the row.
+    """
     parts: list[str] = []
-    for col in ("thesis", "why_now", "primary_risk", "summary"):
+    for col in ("thesis", "why_now", "risks", "primary_risk", "summary"):
         val = row.get(col)
         if val and isinstance(val, str):
             parts.append(val)
-    ck = _json_loads_safe(row.get("checklist_json")) or {}
-    for field in ("variant_perception", "narrative", "thesis_statement", "modeling_rationale"):
+    ck = _row_get_json(row, "checklist_json")
+    for field in ("variant_perception", "narrative", "thesis_statement",
+                  "modeling_rationale", "primary_risk"):
         val = ck.get(field)
         if val and isinstance(val, str):
             parts.append(val)
-    return " ".join(parts)
+    raw = " ".join(parts)
+    # Strip contextual-noise patterns (e.g., "100% of users") so the
+    # downstream regex doesn't extract them as anchors.
+    cleaned = _PERCENT_NOISE_PATTERNS.sub(" ", raw)
+    return cleaned
 
 
 def _check_symbol(row: dict, dollar_tol: float = 0.02, pct_tol: float = 0.05,

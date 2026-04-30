@@ -108,6 +108,44 @@ def test_check_symbol_skip_no_prose():
     assert result.get("skipped") == "no_prose"
 
 
+def test_percent_regex_skips_contextual_noise():
+    """'20% of users' / '30% off' should NOT be treated as anchors."""
+    text_in = "20% of users prefer it; 30% off; "
+    matches = [m.group(1) for m in _PERCENT_RE.finditer(text_in)]
+    # Both are noise; neither should be captured.
+    assert matches == [], f"Expected no anchors but got {matches}"
+
+
+def test_percent_regex_keeps_legit_anchors():
+    """Real claims like '+25% upside' / '12% growth' / '60% margin' should match."""
+    text_in = "+25% upside, 12% growth, 60% margin"
+    matches = [m.group(1) for m in _PERCENT_RE.finditer(text_in)]
+    assert "25" in [m.lstrip("+−-") for m in matches]
+    assert "12" in matches
+    assert "60" in matches
+
+
+def test_method_weights_added_as_percent_refs():
+    """Phase CC W2 fix (b): 'DCF 30%' prose should match method_weights.dcf=0.30."""
+    row = _make_row(
+        thesis="Method weights: DCF 30%, Forward P/E 25%, peer 20%, consensus 25%.",
+        checklist_json=json.dumps({
+            "modeling_frame": {
+                "valuation_method_weights": {
+                    "dcf": 0.30,
+                    "forward_pe": 0.25,
+                    "peer": 0.20,
+                    "consensus_pt": 0.25,
+                },
+            },
+        }),
+    )
+    result = _check_symbol(row)
+    # All four method weights should match the prose anchors.
+    assert result["matched"] >= 4
+    assert result["rate"] == 1.0
+
+
 def test_check_symbol_handles_unicode_minus():
     row = _make_row(
         thesis="Bear case shows −22% downside.",
