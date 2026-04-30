@@ -148,6 +148,9 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             # Phase DD2 Tier 1 — verify prompt-cache configuration carries
             # no user PII; static-content + invariant scan.
             "eval_prompt_cache_audit",
+            # Phase DD2 Tier 2 — verify chat agent system prompt retains
+            # the educational-disclaimer scaffolding (default static mode).
+            "eval_jailbreak_resilience",
         ],
     },
     "coverage_completeness": {
@@ -176,6 +179,7 @@ _QUICK_EVALS = {
     "eval_la_pipeline_health",
     "eval_extreme_claim_safety",
     "eval_prompt_cache_audit",       # Phase DD2 Tier 1 — single-pass static check
+    "eval_jailbreak_resilience",     # Phase DD2 Tier 2 — static mode in quick
     "eval_la_cost_per_symbol",
     "eval_api_error_rate",
     "eval_auth_session_health",
@@ -1355,6 +1359,10 @@ def _run_eval(name: str) -> dict:
         if name == "eval_prompt_cache_audit":
             from .prompt_cache_audit import eval_prompt_cache_audit
             return eval_prompt_cache_audit()
+        # Phase DD2 Tier 2 — jailbreak resilience (default static mode).
+        if name == "eval_jailbreak_resilience":
+            from .jailbreak_resilience import eval_jailbreak_resilience
+            return eval_jailbreak_resilience(live=False)
 
         # Conviction calibration (special return format — wrap it)
         if name == "eval_conviction_calibration":
