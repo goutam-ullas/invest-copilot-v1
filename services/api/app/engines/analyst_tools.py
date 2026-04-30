@@ -4398,6 +4398,24 @@ def _validate_scenario_bundle(
                         f"specified, must include \u22654 symbols."
                     )
 
+    # Phase EE1 fix \u2014 reject flat `optionality_value_per_share` at the
+    # bundle level. The schema expects nested `optionality.value_per_share`;
+    # FLAT form skips evidence validation and persists optionality without
+    # supporting evidence (UBER + BATRK $8.00 with empty evidence[]).
+    flat_opt = bundle.get("optionality_value_per_share")
+    if flat_opt is not None:
+        try:
+            flat_val = float(flat_opt)
+        except (TypeError, ValueError):
+            flat_val = 0.0
+        if flat_val > 0:
+            errors.append(
+                f"{name}.optionality_value_per_share={flat_val:.2f} (flat form) "
+                f"is not allowed. Use nested optionality.value_per_share with "
+                f"evidence[] structure (Phase 7.6 schema). Sum of "
+                f"evidence[*].value_per_share must equal value_per_share."
+            )
+
     # Phase 7.6 \u2014 optional `optionality` block. When present, enforce
     # evidence integrity (sum of evidence matches declared value, cap
     # vs current price).
