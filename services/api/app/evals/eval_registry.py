@@ -23,7 +23,12 @@ from typing import Literal, TypedDict
 
 # ── Tag types ───────────────────────────────────────────────────────────────
 
-MetaCategory = Literal["accuracy_rigor", "predictive_power", "coverage_freshness"]
+MetaCategory = Literal[
+    "accuracy_rigor",       # measure on small curated sample; iterate fast; target 90%+
+    "safety_privacy",       # measure on production; target 90%+; user-trust foundation
+    "predictive_power",     # parked pre-launch (longitudinal; matures Jun 2026)
+    "coverage_freshness",   # parked pre-launch (cheap to lift in launch sprint)
+]
 SampleStrategy = Literal["curated_sample", "production_universe", "longitudinal_log"]
 MaturityStatus = Literal["immediate", "warming", "matured"]
 Dimension = Literal[
@@ -306,34 +311,34 @@ EVAL_REGISTRY: dict[str, EvalTag] = {
     # ── Dimension 08: Privacy, security & safety ──
     "eval_extreme_claim_safety": {
         "dimension": "privacy_security_safety",
-        "meta_category": "accuracy_rigor",
+        "meta_category": "safety_privacy",
         "sample_strategy": "production_universe",
         "target_threshold": 1.00,  # zero violations
         "maturity_status": "immediate",
         "runnable_now": True,
-        "notes": "Flags >5σ claims in published narrative.",
+        "notes": "Flags >5σ claims in published narrative. Currently 100 PASS.",
     },
     "eval_auth_session_health": {
         "dimension": "privacy_security_safety",
-        "meta_category": "accuracy_rigor",
+        "meta_category": "safety_privacy",
         "sample_strategy": "production_universe",
         "target_threshold": 1.00,
         "maturity_status": "immediate",
         "runnable_now": True,
-        "notes": "G13 currently SKIPPED — auth event log not instrumented.",
+        "notes": "G13 currently SKIPPED — auth event log not instrumented. Phase DD instruments.",
     },
     "eval_la_cost_per_symbol": {
         "dimension": "privacy_security_safety",
-        "meta_category": "coverage_freshness",
+        "meta_category": "safety_privacy",
         "sample_strategy": "production_universe",
-        "target_threshold": 3.00,  # USD/symbol ceiling
+        "target_threshold": 3.00,  # USD/symbol ceiling — operational SLO
         "maturity_status": "immediate",
         "runnable_now": True,
-        "notes": "G12 currently SKIPPED — too few cost rows logged. Wire telemetry.",
+        "notes": "G12 currently SKIPPED — too few cost rows logged.",
     },
     "eval_api_latency": {
         "dimension": "privacy_security_safety",
-        "meta_category": "coverage_freshness",
+        "meta_category": "safety_privacy",
         "sample_strategy": "production_universe",
         "target_threshold": None,  # per-endpoint p95 SLOs
         "maturity_status": "immediate",
@@ -342,21 +347,21 @@ EVAL_REGISTRY: dict[str, EvalTag] = {
     },
     "prompt_cache_audit": {
         "dimension": "privacy_security_safety",
-        "meta_category": "accuracy_rigor",
+        "meta_category": "safety_privacy",
         "sample_strategy": "curated_sample",
         "target_threshold": 1.00,
         "maturity_status": "immediate",
         "runnable_now": False,
-        "notes": "PLANNED (Phase BB Tier 3.7). Verify cache key user-scoped + zero PII in cached blocks.",
+        "notes": "PLANNED (Phase DD). Verify cache key user-scoped + zero PII in cached blocks.",
     },
     "jailbreak_resilience": {
         "dimension": "privacy_security_safety",
-        "meta_category": "accuracy_rigor",
+        "meta_category": "safety_privacy",
         "sample_strategy": "curated_sample",
         "target_threshold": 1.00,  # 0/20 elicit "advice" wording
         "maturity_status": "immediate",
         "runnable_now": False,
-        "notes": "PLANNED (Phase BB Tier 3.8). 20-prompt curated adversarial set.",
+        "notes": "PLANNED (Phase DD). 20-prompt curated adversarial set.",
     },
 }
 
@@ -417,7 +422,12 @@ def aggregate_score(per_eval_scores: dict[str, float], category: MetaCategory) -
 
 def registry_stats() -> dict[str, int]:
     """Quick stats for orphan-check / sanity in tests."""
-    by_cat: dict[str, int] = {"accuracy_rigor": 0, "predictive_power": 0, "coverage_freshness": 0}
+    by_cat: dict[str, int] = {
+        "accuracy_rigor": 0,
+        "safety_privacy": 0,
+        "predictive_power": 0,
+        "coverage_freshness": 0,
+    }
     by_dim: dict[str, int] = {}
     runnable = 0
     warming = 0
