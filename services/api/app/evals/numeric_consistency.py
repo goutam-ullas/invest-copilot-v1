@@ -66,6 +66,54 @@ _DOLLAR_RE = re.compile(
 _PERCENT_RE = re.compile(
     r"(?<![\w/-])([+−-]?\d+(?:\.\d+)?)\s*%(?!\s*(?:of|off)\b)"
 )
+
+# Phase DD1 T2(c) — scope tightening to UPSIDE-context percentages only.
+#
+# Mirrors `_extract_upside_percent_figures` in narrative_composer.py
+# (the validator's scope). Rationale: prose legitimately cites many
+# percent figures the eval cannot anchor to scenario refs:
+#   - segment-specific growth (biosimilar erosion %, comp growth %)
+#   - operational metrics (executive penetration, beat rate)
+#   - method weights, dispersion bands, etc.
+# The eval should only flag UPSIDE / DOWNSIDE / RETURN percentages —
+# the same scope the composer validator enforces. Other percent
+# anchors are left untouched (not counted as anchors at all).
+_UPSIDE_CONTEXT_PCT_RE = re.compile(
+    r"(?:"
+    # Pattern 1: upside-language-then-percent (within 50 chars of the
+    # framing word: imply/reach/case/path/return/target/fair value/vs $)
+    r"(?:imply(?:ing|ies)?|implies|implying|reach(?:ing|es)?|"
+    r"to\s+the\s+(?:bull|bear|base)|"
+    r"(?:bull|bear|base)\s+case\s+(?:of|at|to)?|"
+    r"(?:bull|bear|base)\s+path\s+(?:of|at|to)?|"
+    r"return(?:ing)?\s+(?:of)?|"
+    r"to\s+target|fair\s+value|targets?\s+|"
+    r"versus\s+(?:the\s+)?\$|vs\s+(?:the\s+)?\$|vs\.\s*\$)"
+    r"\s*[^.;%]{0,50}?"   # NON-greedy so an embedded minus isn't consumed
+    r"(?<![\w/])([+−-]?\d+(?:\.\d+)?)\s*%"
+    r"|"
+    # Pattern 2: percent-then-upside-language (within ~10 chars)
+    r"([+−-]?\d+(?:\.\d+)?)\s*%\s+"
+    r"(?:upside|downside|return|gain|loss|delta|premium|discount|"
+    r"versus|against|vs\s)"
+    r"|"
+    # Pattern 3: standalone "+N%" / "-N%" with explicit sign — almost
+    # always upside.
+    r"(?<![/\w])([+−](?:\d+(?:\.\d+)?))\s*%"
+    r"|"
+    # Pattern 4: method-weight / probability framings.
+    # "DCF 30%", "Forward P/E 25%", "peer 20%", "consensus_pt 23%",
+    # "30% probability", "weighted at 25%", etc.
+    r"(?:DCF|Fwd\s*P/?E|Forward\s*P/?E|peer|peer_multiples|consensus_pt|consensus|PEG)\s*"
+    r"(?:weight(?:ing)?|@|at)?\s*"
+    r"(\d+(?:\.\d+)?)\s*%"
+    r"|"
+    r"(\d+(?:\.\d+)?)\s*%\s*-?\s*weighted"
+    r"|"
+    r"(\d+(?:\.\d+)?)\s*%\s+probability\b"
+    r")",
+    re.IGNORECASE,
+)
 _MULTIPLE_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*[xX]\b")
 
 # Phase CC W2 fix (a) — context words signaling a percent is non-anchored
@@ -575,9 +623,22 @@ def _check_symbol(row: dict, dollar_tol: float = 0.02, pct_tol: float = 0.05,
             misses.append(anchor)
         anchors.append(anchor)
 
-    # Percent anchors
-    for m in _PERCENT_RE.finditer(prose):
-        raw = m.group(1)
+    # Percent anchors — Phase DD1 T2(c): only UPSIDE-context percentages
+    # are scored. Segment-level / operational / method-weight percentages
+    # pass through unchecked, matching the composer validator's scope.
+    seen_pct_positions: set[int] = set()
+    for m in _UPSIDE_CONTEXT_PCT_RE.finditer(prose):
+        # Six capture groups across patterns 1-4; pick the first non-None.
+        raw = (
+            m.group(1) or m.group(2) or m.group(3)
+            or m.group(4) or m.group(5) or m.group(6)
+        )
+        if raw is None:
+            continue
+        # De-dupe overlapping matches at the same position.
+        if m.start() in seen_pct_positions:
+            continue
+        seen_pct_positions.add(m.start())
         val = _parse_signed_pct(raw)
         if val is None:
             continue
