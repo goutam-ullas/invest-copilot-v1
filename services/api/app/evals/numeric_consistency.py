@@ -35,7 +35,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
-from .curated_sample import all_symbols as curated_all_symbols
+from .curated_sample import equity_symbols as curated_equity_symbols
 
 log = logging.getLogger(__name__)
 
@@ -525,15 +525,20 @@ def eval_numeric_consistency(
     Returns the standard eval result shape:
       { ok, passed, metrics: {...}, failures: [...] }
 
-    Sample mode is the default for accuracy_rigor iteration: ~13 symbols,
-    very cheap, runnable on every prompt change.
+    Sample mode is the default for accuracy_rigor iteration: 10 equity
+    symbols (the curated panel; ETFs excluded because they use a different
+    verdict path and do not produce per_scenario_assumptions). Cheap and
+    fast — runnable on every prompt change.
     """
     try:
         eng = get_engine()
 
-        # Pick which symbols to evaluate.
+        # Pick which symbols to evaluate. Default = equity panel only.
+        # ETFs are intentionally excluded — they don't go through the
+        # Phase 7.5+ scenario pipeline, so they fail the pipeline-
+        # completeness gate by design rather than by drift.
         if sample_symbols is None:
-            sample_symbols = curated_all_symbols()
+            sample_symbols = curated_equity_symbols()
 
         with eng.connect() as conn:
             if sample_symbols:
