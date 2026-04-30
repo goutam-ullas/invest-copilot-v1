@@ -638,6 +638,17 @@ def blend_analyst_verdict(
         if _val is not None:
             checklist[_fld] = json_safe(_val) if isinstance(_val, (dict, list)) else _val
 
+    # Phase DD2 Tier 4 — LLM cost telemetry. Mirrors lead_analyst.persist_verdict
+    # which writes _llm_usage -> checklist_json.llm_usage (without underscore).
+    # Without this on the batch path, eval_la_cost_per_symbol skips with
+    # "too_few_cost_rows" forever because run_analyst_latest goes through
+    # map_verdict_to_debate_format -> blend_analyst_verdict, NOT through
+    # persist_verdict. We use the no-underscore key on the checklist so
+    # G12 picks it up the same way it picks up the direct-LA-path rows.
+    _llm_usage = verdict.get("_llm_usage")
+    if _llm_usage is not None:
+        checklist["llm_usage"] = json_safe(_llm_usage)
+
     # Phase 6.1b: persist tool-derived diagnostics. The agent's tool loop
     # records these in verdict["_tool_derived"] (see openai_llm.py:262 +
     # _summarize_tool_results). Copy them into checklist so the frontend

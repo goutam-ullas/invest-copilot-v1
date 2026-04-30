@@ -1,14 +1,41 @@
 from __future__ import annotations
 
+import logging
+
 import jwt
 from jwt import PyJWKClient
 from fastapi import Header, HTTPException
+from sqlalchemy import text
 
 from ..core.config import settings
+
+log = logging.getLogger(__name__)
 
 
 _jwk_client: PyJWKClient | None = None
 _jwks_url_cache: str | None = None
+
+
+# Phase DD2 Tier 3 — auth event logging. Wraps every write in try/except
+# so an instrumentation failure never breaks an auth check. The eval
+# eval_auth_session_health (G13) reads the resulting rows from
+# auth_event_log to compute a 24h success rate.
+def _log_auth_event(outcome: str, user_id: str | None, reason: str | None) -> None:
+    try:
+        # Lazy import — avoid circular import at module load time.
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO auth_event_log (outcome, user_id, reason) "
+                    "VALUES (:o, :u, :r)"
+                ),
+                {"o": outcome, "u": user_id, "r": (reason[:500] if reason else None)},
+            )
+    except Exception as e:
+        # Never raise — instrumentation is fire-and-forget.
+        log.debug("auth event log failed (non-fatal): %s", e)
 
 
 def _get_jwk_client() -> PyJWKClient:
@@ -71,16 +98,36 @@ def decode_access_token(token: str) -> dict:
 
 
 def user_id_from_authorization(authorization: str | None, *, required: bool) -> str | None:
-    token = _extract_bearer_token(authorization)
+    try:
+        token = _extract_bearer_token(authorization)
+    except HTTPException as exc:
+        # Malformed Authorization header — invalid_token outcome.
+        _log_auth_event("invalid_token", None, str(getattr(exc, "detail", "")))
+        raise
     if token is None:
         if required:
+            _log_auth_event("missing_token", None, "missing bearer header")
             raise HTTPException(status_code=401, detail="Missing Bearer token")
         return None
 
-    payload = decode_access_token(token)
+    try:
+        payload = decode_access_token(token)
+    except HTTPException as exc:
+        # Decode failure — could be expired, signature, config, etc. Try
+        # to classify into a small enum based on the detail text.
+        detail = str(getattr(exc, "detail", "") or "")
+        outcome = "invalid_token"
+        if exc.status_code == 503:
+            outcome = "config_error"
+        elif "expired" in detail.lower():
+            outcome = "expired"
+        _log_auth_event(outcome, None, detail)
+        raise
     user_id = payload.get("sub")
     if not user_id:
+        _log_auth_event("invalid_token", None, "Token missing sub")
         raise HTTPException(status_code=401, detail="Token missing sub")
+    _log_auth_event("success", str(user_id), None)
     return str(user_id)
 
 

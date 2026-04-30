@@ -26,7 +26,25 @@ __all__ = [
     "eval_concurrent_request_safety",
 ]
 
-_DEFAULT_BASE_URL = os.getenv("EVAL_BASE_URL", "http://localhost:8000")
+# Phase DD2 Tier 5 — port detection for in-process latency probe.
+#
+# The Fly app process runs uvicorn on port 8080 (per fly.toml `app = "uvicorn
+# app.main:app --host 0.0.0.0 --port 8080"`); local dev uses 8000. The probe
+# always targets localhost (in-process self-call avoids network overhead +
+# DNS), but it needs the right port. EVAL_BASE_URL takes precedence;
+# otherwise we infer from the runtime environment.
+def _resolve_default_base_url() -> str:
+    explicit = os.getenv("EVAL_BASE_URL")
+    if explicit:
+        return explicit
+    # On Fly the FLY_APP_NAME env is set; the in-process port is 8080.
+    if os.getenv("FLY_APP_NAME") or os.getenv("FLY_REGION"):
+        return "http://localhost:8080"
+    # Local dev default.
+    return "http://localhost:8000"
+
+
+_DEFAULT_BASE_URL = _resolve_default_base_url()
 
 # Endpoints and their p95 thresholds (seconds)
 _LATENCY_ENDPOINTS = [
