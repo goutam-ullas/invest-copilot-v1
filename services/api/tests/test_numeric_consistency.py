@@ -159,21 +159,27 @@ def test_percent_noise_strip_handles_ranges():
     assert matches == [], f"Expected no anchors but got {matches}"
 
 
-def test_implied_upside_at_snapshot_price():
-    """Phase CC W2 — accept either persisted upside or implied-at-snapshot."""
+def test_internal_drift_flagged_strictly():
+    """Phase CC W2 — strict user-facing consistency.
+
+    Even when the persisted upside_pct was refreshed against a newer price,
+    prose anchors must match THAT canonical value. A row with prose
+    "+54%" while persisted upside_pct says "+64%" surfaces inconsistent
+    numbers to the user and is flagged as drift — regardless of which
+    price the LA composer used at write time.
+    """
     row = _make_row(
-        # Prose says '+54%' computed at analysis-time price ($183).
-        # Persisted upside_pct says +64% (computed against refreshed price).
         thesis="Base case $282 implies +54% upside.",
-        upside_pct=0.64,  # refreshed
+        upside_pct=0.64,  # refreshed / canonical user-facing
         target_range_json=json.dumps({"target_base": 282.0}),
         price_snapshot_json=json.dumps({"price": 183.0}),  # analysis-time
         checklist_json=json.dumps(_full_pipeline_checklist()),
     )
     result = _check_symbol(row)
-    # Both prose anchors should match: $282 → target_base, +54% → implied at $183.
-    assert result["matched"] == 2
-    assert result["rate"] == 1.0
+    # $282 matches target_base; +54% does NOT match upside_pct=64.
+    assert result["matched"] == 1
+    assert result["total"] == 2
+    assert result["rate"] == 0.5
 
 
 def test_method_weights_added_as_percent_refs():
