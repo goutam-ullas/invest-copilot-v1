@@ -88,6 +88,92 @@ def _within(claim: float, ref: float, tol: float) -> bool:
     return abs(claim - ref) / abs(ref) <= tol
 
 
+def _has_column(conn, table: str, column: str) -> bool:
+    """Check whether `column` exists on `table`.
+
+    Postgres: query information_schema.
+    SQLite: PRAGMA table_info(...).
+    """
+    try:
+        dialect = conn.engine.dialect.name
+    except Exception:
+        dialect = ""
+    try:
+        if dialect == "sqlite":
+            rs = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            return any((r[1] if len(r) > 1 else None) == column for r in rs)
+        else:
+            r = conn.execute(text("""
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = :t AND column_name = :c
+                LIMIT 1
+            """), {"t": table, "c": column}).first()
+            return r is not None
+    except Exception:
+        return False
+
+
+def _build_select_columns(conn) -> str:
+    """Pick the column-name variant that exists on this DB's analyst_research."""
+    cols = ["symbol", "thesis", "why_now", "primary_risk", "summary",
+            "upside_pct", "checklist_json", "run_ts"]
+    # target_range vs target_range_json
+    if _has_column(conn, "analyst_research", "target_range"):
+        cols.append("target_range")
+    elif _has_column(conn, "analyst_research", "target_range_json"):
+        cols.append("target_range_json")
+    if _has_column(conn, "analyst_research", "price_snapshot"):
+        cols.append("price_snapshot")
+    elif _has_column(conn, "analyst_research", "price_snapshot_json"):
+        cols.append("price_snapshot_json")
+    # consensus_comparison column may not exist on prod; checklist_json fallback
+    # already handled inside _gather_dollar_refs.
+    if _has_column(conn, "analyst_research", "consensus_comparison"):
+        cols.append("consensus_comparison")
+    elif _has_column(conn, "analyst_research", "consensus_comparison_json"):
+        cols.append("consensus_comparison_json")
+    return ", ".join(cols)
+
+
+def _fetch_latest_row(conn, sym: str) -> dict | None:
+    sel = _build_select_columns(conn)
+    r = conn.execute(text(f"""
+        SELECT {sel} FROM analyst_research
+        WHERE symbol = :sym AND thesis IS NOT NULL AND thesis != ''
+        ORDER BY run_ts DESC LIMIT 1
+    """), {"sym": sym}).mappings().first()
+    return dict(r) if r else None
+
+
+def _fetch_recent_rows(conn, n: int) -> list[dict]:
+    sel = _build_select_columns(conn)
+    rs = conn.execute(text(f"""
+        SELECT {sel} FROM analyst_research
+        WHERE thesis IS NOT NULL AND thesis != ''
+        ORDER BY run_ts DESC LIMIT :n
+    """), {"n": n}).mappings().all()
+    return [dict(r) for r in rs]
+
+
+def _row_get_json(row: dict, *keys: str) -> dict:
+    """Return the first non-None JSON-like field across `keys`.
+
+    Production analyst_research uses JSONB columns named without the `_json`
+    suffix (e.g. `target_range`, `price_snapshot`); the SQLite test fixture
+    uses TEXT columns with the suffix (`target_range_json`,
+    `price_snapshot_json`). This helper accepts both, so the same eval
+    body runs on both schemas.
+    """
+    for k in keys:
+        v = row.get(k)
+        if v is None:
+            continue
+        parsed = _json_loads_safe(v)
+        if isinstance(parsed, dict):
+            return parsed
+    return {}
+
+
 def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
     """Numeric values the prose's $NN anchors should match.
 
@@ -96,30 +182,33 @@ def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
     """
     refs: list[tuple[float, str]] = []
 
-    # target_range
-    tr = _json_loads_safe(row.get("target_range_json")) or {}
+    # target_range (prod jsonb) or target_range_json (sqlite test fixture)
+    tr = _row_get_json(row, "target_range", "target_range_json")
     for key in ("target_base", "target_low", "target_high", "target_bull", "target_bear"):
         v = _safe_float(tr.get(key))
         if v is not None and v > 0:
             refs.append((v, f"target_range.{key}"))
 
     # current price snapshot
-    ps = _json_loads_safe(row.get("price_snapshot_json")) or {}
+    ps = _row_get_json(row, "price_snapshot", "price_snapshot_json")
     for key in ("price", "previous_close", "fifty_two_week_low", "fifty_two_week_high"):
         v = _safe_float(ps.get(key))
         if v is not None and v > 0:
             refs.append((v, f"price_snapshot.{key}"))
 
     # checklist_json carries the rich Phase 7.5+ scenario detail
-    ck = _json_loads_safe(row.get("checklist_json")) or {}
+    ck = _row_get_json(row, "checklist_json")
     blended = ck.get("per_scenario_blended_prices") or {}
     for scenario in ("bear", "base", "bull"):
         v = _safe_float(blended.get(scenario))
         if v is not None and v > 0:
             refs.append((v, f"per_scenario_blended_prices.{scenario}"))
 
-    # consensus / street
-    cc = _json_loads_safe(row.get("consensus_comparison_json")) or {}
+    # consensus / street — may live as separate column (test fixture) or
+    # under checklist_json.consensus_comparison (prod).
+    cc = _row_get_json(row, "consensus_comparison", "consensus_comparison_json")
+    if not cc:
+        cc = ck.get("consensus_comparison") or {}
     for key in ("consensus_target", "street_hi", "street_lo"):
         v = _safe_float(cc.get(key))
         if v is not None and v > 0:
@@ -141,7 +230,7 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
     if upside is not None:
         refs.append((upside * 100.0, "upside_pct"))
 
-    ck = _json_loads_safe(row.get("checklist_json")) or {}
+    ck = _row_get_json(row, "checklist_json")
 
     # Scenario probabilities (fractions → percentages)
     probs = ck.get("scenario_probabilities") or {}
@@ -184,7 +273,7 @@ def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
     """Multiple values (P/E, EV/EBITDA, PEG) the prose's NNx anchors should match."""
     refs: list[tuple[float, str]] = []
 
-    ck = _json_loads_safe(row.get("checklist_json")) or {}
+    ck = _row_get_json(row, "checklist_json")
     vm = ck.get("valuation_metrics") or {}
     for key in (
         "pe_fwd", "pe_ttm", "pe_trailing", "ev_ebitda", "peg_ratio",
@@ -388,9 +477,9 @@ def _is_full_pipeline_row(row: dict) -> tuple[bool, str | None]:
 
     Returns (eligible: bool, skip_reason: str | None).
     """
-    ck = _json_loads_safe(row.get("checklist_json")) or {}
-    if not isinstance(ck, dict):
-        return False, "checklist_json_invalid"
+    ck = _row_get_json(row, "checklist_json")
+    if not ck:
+        return False, "checklist_json_invalid_or_missing"
 
     narrative_source = ck.get("_narrative_source")
     if narrative_source not in ("llm_post_reconcile", "canonical_template"):
@@ -401,8 +490,8 @@ def _is_full_pipeline_row(row: dict) -> tuple[bool, str | None]:
 
     # target_range with at least target_base; without it, dollar refs are
     # too sparse to score.
-    tr = _json_loads_safe(row.get("target_range_json")) or {}
-    if not isinstance(tr, dict) or _safe_float(tr.get("target_base")) is None:
+    tr = _row_get_json(row, "target_range", "target_range_json")
+    if _safe_float(tr.get("target_base")) is None:
         return False, "target_range.target_base missing"
 
     if not row.get("thesis"):
@@ -452,31 +541,13 @@ def eval_numeric_consistency(
                 rows = []
                 for sym in sample_symbols:
                     try:
-                        r = conn.execute(text("""
-                            SELECT symbol, thesis, why_now, primary_risk, summary,
-                                   upside_pct, target_range_json, price_snapshot_json,
-                                   consensus_comparison_json, checklist_json, run_ts
-                            FROM analyst_research
-                            WHERE symbol = :sym
-                              AND thesis IS NOT NULL AND thesis != ''
-                            ORDER BY run_ts DESC
-                            LIMIT 1
-                        """), {"sym": sym}).mappings().first()
+                        r = _fetch_latest_row(conn, sym)
                         if r:
                             rows.append(dict(r))
                     except Exception as e:
                         log.warning("eval_numeric_consistency: row fetch failed for %s: %s", sym, e)
             else:
-                rs = conn.execute(text("""
-                    SELECT symbol, thesis, why_now, primary_risk, summary,
-                           upside_pct, target_range_json, price_snapshot_json,
-                           consensus_comparison_json, checklist_json, run_ts
-                    FROM analyst_research
-                    WHERE thesis IS NOT NULL AND thesis != ''
-                    ORDER BY run_ts DESC
-                    LIMIT :n
-                """), {"n": sample_n}).mappings().all()
-                rows = [dict(r) for r in rs]
+                rows = _fetch_recent_rows(conn, sample_n)
 
         if not rows:
             return {
