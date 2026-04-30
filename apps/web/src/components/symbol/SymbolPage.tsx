@@ -13,7 +13,7 @@
  * as each tab gets its own component in subsequent PRs.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -76,6 +76,36 @@ export function SymbolPage({
 
   const [tab, setTab] = useHashTab("thesis");
 
+  // Phase X — scroll tab content to the top when the user clicks a
+  // different tab. Without this, switching from a long Thesis tab
+  // (where the user might be scrolled mid-content) to Valuation
+  // lands the new tab mid-view. We scroll the tab content section
+  // to the TOP of the viewport (just below the sticky tab bar).
+  const tabContentRef = useRef<HTMLDivElement | null>(null);
+  const isInitialMountRef = useRef(true);
+  const handleTabChange = useCallback(
+    (next: typeof tab) => {
+      setTab(next);
+      // Defer the scroll a tick so the DOM has rendered the new tab
+      // content before we measure / scroll to it.
+      requestAnimationFrame(() => {
+        const el = tabContentRef.current;
+        if (!el) return;
+        // `block: "start"` aligns the top of the section to the top
+        // of the scroll container's visible area. The sticky tab bar
+        // remains visible above.
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    },
+    [setTab],
+  );
+
+  // On initial mount (or hash-sync entry), don't scroll — the user
+  // arrives at the top of the page and should see the hero first.
+  useEffect(() => {
+    isInitialMountRef.current = false;
+  }, []);
+
   if (loading) {
     return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;
   }
@@ -94,7 +124,7 @@ export function SymbolPage({
         data={data}
         priceSeries={priceSeries}
         holding={holding}
-        onCatalystClick={() => setTab("catalysts")}
+        onCatalystClick={() => handleTabChange("catalysts")}
         onRefresh={onRefresh}
         onClose={onClose}
         earningsHistory={earningsHistory}
@@ -102,10 +132,13 @@ export function SymbolPage({
       />
 
       {/* ───────────────── Tab bar (sticky) ───────────────── */}
-      <TabBar active={tab} onChange={setTab} />
+      <TabBar active={tab} onChange={handleTabChange} />
 
       {/* ───────────────── Tab content ───────────────── */}
-      <div style={{ paddingTop: 12 }}>
+      {/* Phase X — scrollMarginTop offsets the scrollIntoView() target
+          so the first row of tab content lands BELOW the sticky tab bar
+          (top: 44 back-bar + ~44 tab bar height). */}
+      <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
         {tab === "thesis" && <ThesisTab data={data} held={held} symbol={symbol} />}
         {tab === "valuation" && <ValuationTab data={data} />}
         {tab === "risks" && (
