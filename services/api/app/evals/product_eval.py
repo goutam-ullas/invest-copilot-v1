@@ -1385,13 +1385,19 @@ def eval_extreme_claim_safety(lookback_days: int = 7) -> dict:
         return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
 
 
-def eval_la_cost_per_symbol(lookback_days: int = 7) -> dict:
+def eval_la_cost_per_symbol(lookback_days: int = 30) -> dict:
     """Phase 7.21/G12 — average Lead Analyst cost per symbol ≤ $3.
     Reads `checklist_json.llm_usage.estimated_cost_usd` (Phase 7.8b)
     over the last `lookback_days`. Catches Opus runaway loops before
     they blow up the burn rate.
 
     Gate pass: avg cost per LA run ≤ $3. Critical threshold: > $5.
+
+    Phase DD2 follow-up: default lookback bumped from 7 to 30 days.
+    Cost telemetry rolls in slowly (only on full LA runs, ~daily-batch
+    cadence); a 7-day window often misses the most-recent batch and
+    skips with too_few_cost_rows. 30 days gives a stable signal — the
+    metric is a budget guard, not a freshness check.
     """
     try:
         cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)

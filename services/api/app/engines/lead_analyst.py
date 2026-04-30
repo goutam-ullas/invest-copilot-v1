@@ -351,6 +351,19 @@ Call `finalize_report` with:
     consensus revision direction, governance, binary regulatory). Each caveat
     has severity (HIGH/MEDIUM/LOW), category, description, signal_source.
     Caveats do NOT flip the view; they lower conviction.
+
+    Each `description` MUST be TESTABLE — i.e., contain ALL THREE of:
+      (a) a NUMERIC THRESHOLD (e.g., "below 5%", "above 35x P/E", "200bps")
+      (b) a DIRECTIONAL VERB (drops, rises, compresses, exceeds, …)
+      (c) a TIME HORIZON or SPECIFIC SIGNAL TRIGGER
+          (e.g., "for 2 consecutive quarters", "by Q3 2026",
+                 "DOJ ruling", "next 10-K filing")
+
+    Vague hand-waves ("competition heats up", "macro headwinds")
+    are NOT acceptable — replace with: "if rev growth <5% for
+    2 quarters" or "if Forward P/E above 35x by Q3 2026". The
+    eval_falsifier_quality eval scores caveats 0-3 on this rubric;
+    median ≥2 required across the published set.
   • `risk_reward_ratio` — (target_high − price) / (price − target_low). >2.0
     attractive; <1.0 skewed downside.
   • `time_to_catalyst_days` — days until next material catalyst. Derive from
