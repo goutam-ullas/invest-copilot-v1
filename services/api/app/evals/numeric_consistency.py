@@ -77,11 +77,37 @@ _MULTIPLE_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*[xX]\b")
 #   "100% of users" / "30% off" / "10% chance" / "20% probability of"
 #   "60-70% revenue concentration" / "60-70 % of customers"
 #   "10% share" / "20% market share"
+#   "100% last 4Q" / "60% beat rate" — historical performance citations
+#   "12% YoY" / "5% CAGR" — but only when followed by segment / business
+#                            context words
 _PERCENT_NOISE_PATTERNS = re.compile(
     r"(?:\d+(?:\.\d+)?)(?:\s*[-–—]\s*\d+(?:\.\d+)?)?"
     r"\s*%\s+"
     r"(?:of\s+\w+|off|chance|probability\s+of|"
-    r"(?:revenue|customers?|users?|market|share|concentration)\b)",
+    r"(?:revenue|customers?|users?|market|share|concentration|"
+    r"beat|beats|miss|hit|hits|"  # historical performance
+    r"last\s+\d+|previous\s+\d+|"  # "100% last 4Q"
+    r"YoY|YOY|CAGR|annually)\b)",
+    re.IGNORECASE,
+)
+
+# Phase DD1 T2(a) — segment / product / business-context percentages.
+# Skip percentages preceded by a CapitalizedSegmentName or business-segment
+# noun. These are factual segment / product growth claims (Services 12%,
+# iPhone 4%, China -15%) that the LA legitimately cites but which don't
+# need to match scenario_assumptions (which are top-level only).
+#
+# Pattern shapes:
+#   "{Word} compounds at NN%" / "growing at NN%" / "stepping to NN%" /
+#   "{Word} growth NN%" / "{Word} margin NN%" / "{Word} at NN%" /
+#   "Greater China revenue down NN%" / "iPhone units NN%" / "Services 12%"
+_SEGMENT_CONTEXT_PATTERNS = re.compile(
+    r"\b(?:[A-Z][a-zA-Z]{2,}\s+){1,3}"  # 1-3 capitalized words
+    r"(?:revenue|sales|growth|margin|units?|cycle|adoption|penetration|attach|share|"
+    r"compounds?|compounding|growing|grew|growth|growing|"
+    r"declined?|down|up|reached|stepping)\s+"
+    r"(?:to|at|by|of|stepping\s+to)?\s*"
+    r"[+−-]?\d+(?:\.\d+)?\s*%",
     re.IGNORECASE,
 )
 
@@ -91,6 +117,30 @@ _PERCENT_NOISE_PATTERNS = re.compile(
 _DOLLAR_NOISE_PATTERNS = re.compile(
     r"\$\s?\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*"
     r"(?:B|M|m|k|K|bn|billion|million|trillion|thousand)\b",
+    re.IGNORECASE,
+)
+
+# Phase DD1 T2(b) — commodity-context dollar patterns. Strip dollar
+# amounts that read as commodity-spot prices (Brent / WTI / crude / oil
+# / gas / LNG / natural gas / per-barrel implicit). Common in canonical_
+# template prose for energy / commodity stocks (XOM, CVX, OXY, BP, ...)
+# where the LA cites underlying commodity prices to anchor scenarios.
+# Applies to:
+#   "Brent firms $85-95" / "$70 oil" / "$55 crude" / "$85-95 supply"
+#   "WTI at $80" / "$70-78 mid-cycle"
+_COMMODITY_CONTEXT_PATTERNS = re.compile(
+    r"(?:"
+    # Pattern 1: commodity word followed within 20 chars by $NN
+    r"(?:Brent|WTI|crude|oil|gas|natural\s+gas|LNG|barrel|bbl|copper|nickel|"
+    r"gold|silver|coal)[^.;\n]{0,30}\$\s?\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?"
+    r"|"
+    # Pattern 2: $NN-NN range followed within 30 chars by commodity / supply
+    # / demand / cycle word (signals the range is a market price band, not
+    # a per-share target)
+    r"\$\s?\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?[^.;\n]{0,30}"
+    r"(?:Brent|WTI|crude|oil|gas|LNG|barrel|bbl|supply|demand|mid-cycle|"
+    r"cycle|OPEC|copper|nickel|gold|silver|spot|spread)"
+    r")",
     re.IGNORECASE,
 )
 
@@ -455,6 +505,8 @@ def _gather_prose(row: dict) -> str:
     # extract them as anchors.
     cleaned = _PERCENT_NOISE_PATTERNS.sub(" ", raw)
     cleaned = _DOLLAR_NOISE_PATTERNS.sub(" ", cleaned)
+    cleaned = _SEGMENT_CONTEXT_PATTERNS.sub(" ", cleaned)
+    cleaned = _COMMODITY_CONTEXT_PATTERNS.sub(" ", cleaned)
     return cleaned
 
 
