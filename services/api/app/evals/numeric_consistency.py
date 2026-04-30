@@ -49,7 +49,14 @@ __all__ = ["eval_numeric_consistency"]
 #   +NN% / -NN% / NN.N% → percentage (upside, growth rate, margin)
 #   NN.Nx / NNNx → multiple (P/E, EV/EBITDA)
 
-_DOLLAR_RE = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\b")
+# Dollar anchor — captures $NNN / $N,NNN(.NN) but EXCLUDES aggregate-$
+# patterns ($6B, $25M, $1.2 billion, $300 million) that describe TAM /
+# revenue / market size rather than per-share targets. Lookahead filter:
+#   (?!\s*(?:[BMmk]|bn|billion|million|trillion|thousand)\b)
+_DOLLAR_RE = re.compile(
+    r"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\b"
+    r"(?!\s*(?:B|M|m|k|K|bn|billion|million|trillion|thousand|[Bb]illion|[Mm]illion)\b)"
+)
 # Percent anchor — captures NN% but EXCLUDES contextual-noise patterns:
 #   - "20% of {users,revenue,customers,..}" — figure of speech, not a target
 #   - "20%-of" / "20% of" / "20% off" — same
@@ -63,8 +70,25 @@ _MULTIPLE_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*[xX]\b")
 # noise rather than a quantitative claim. We strip these regions from the
 # scanned prose before regex extraction. The token list is conservative
 # (not exhaustive); matches are case-insensitive.
+#
+# Patterns covered:
+#   "100% of users" / "30% off" / "10% chance" / "20% probability of"
+#   "60-70% revenue concentration" / "60-70 % of customers"
+#   "10% share" / "20% market share"
 _PERCENT_NOISE_PATTERNS = re.compile(
-    r"(?:\d+(?:\.\d+)?)\s*%\s+(?:of\s+\w+|off|chance|probability\s+of)\b",
+    r"(?:\d+(?:\.\d+)?)(?:\s*[-–—]\s*\d+(?:\.\d+)?)?"
+    r"\s*%\s+"
+    r"(?:of\s+\w+|off|chance|probability\s+of|"
+    r"(?:revenue|customers?|users?|market|share|concentration)\b)",
+    re.IGNORECASE,
+)
+
+# Aggregate-$ range patterns ("$25-30B", "$1.2-1.5 billion", "$6-12M").
+# Stripped before extraction so the dollar regex doesn't pick up the
+# left-side number as a per-share anchor.
+_DOLLAR_NOISE_PATTERNS = re.compile(
+    r"\$\s?\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*"
+    r"(?:B|M|m|k|K|bn|billion|million|trillion|thousand)\b",
     re.IGNORECASE,
 )
 
@@ -250,12 +274,44 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
     Storage convention (verified on prod rows): `upside_pct` is a fraction
     (0.59 = +59%); checklist scenario_probabilities are also fractions.
     Multiply by 100 for comparison with prose-extracted percentages.
+
+    Phase CC W2 — price-refresh-aware upside refs. The persisted
+    `upside_pct` may have been computed against either:
+      (a) `price_snapshot.price` at analysis time (what the LA prose
+          referenced when written)
+      (b) a refreshed current price (UI-side recompute for accuracy)
+    Inside the same analysis output, different sub-sections sometimes
+    cite each. The eval accepts whichever the prose anchor matches —
+    we add ALL plausible variants as refs so the comparison doesn't
+    flag a price-refresh delta as drift.
     """
     refs: list[tuple[float, str]] = []
 
+    # Persisted upside_pct (likely computed against a UI-refreshed price
+    # if Phase 7.47-followup-3 reran the upside calc).
     upside = _safe_float(row.get("upside_pct"))
     if upside is not None:
-        refs.append((upside * 100.0, "upside_pct"))
+        refs.append((upside * 100.0, "upside_pct.persisted"))
+
+    # Implied upside at analysis-time price_snapshot. This is the upside
+    # the LA prose was written against. Compute for each scenario target.
+    tr = _row_get_json(row, "target_range", "target_range_json")
+    ps = _row_get_json(row, "price_snapshot", "price_snapshot_json")
+    snapshot_price = _safe_float(ps.get("price")) if ps else None
+    if snapshot_price and snapshot_price > 0:
+        for key in ("target_base", "target_low", "target_high"):
+            tgt = _safe_float(tr.get(key))
+            if tgt is not None and tgt > 0:
+                implied = (tgt - snapshot_price) / snapshot_price * 100.0
+                refs.append((implied, f"implied_upside.{key}_vs_snapshot"))
+        # Also: previous_close as anchor (some price feeds prefer this).
+        prev = _safe_float(ps.get("previous_close"))
+        if prev and prev > 0 and prev != snapshot_price:
+            for key in ("target_base", "target_low", "target_high"):
+                tgt = _safe_float(tr.get(key))
+                if tgt is not None and tgt > 0:
+                    implied = (tgt - prev) / prev * 100.0
+                    refs.append((implied, f"implied_upside.{key}_vs_prev_close"))
 
     ck = _row_get_json(row, "checklist_json")
 
@@ -371,9 +427,10 @@ def _gather_prose(row: dict) -> str:
         if val and isinstance(val, str):
             parts.append(val)
     raw = " ".join(parts)
-    # Strip contextual-noise patterns (e.g., "100% of users") so the
-    # downstream regex doesn't extract them as anchors.
+    # Strip contextual-noise patterns so the downstream regex doesn't
+    # extract them as anchors.
     cleaned = _PERCENT_NOISE_PATTERNS.sub(" ", raw)
+    cleaned = _DOLLAR_NOISE_PATTERNS.sub(" ", cleaned)
     return cleaned
 
 
