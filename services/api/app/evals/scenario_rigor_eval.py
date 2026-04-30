@@ -492,7 +492,14 @@ def eval_consensus_pt_inclusion(lookback_days: int = _LOOKBACK_DAYS) -> dict:
         eligible += 1
         psm = cj.get("per_scenario_method_prices") or {}
         base = (psm or {}).get("base") or {}
-        if isinstance(base, dict) and _safe_float(base.get("consensus")) is not None:
+        # Phase DD-1 fix: the persisted method key is `consensus_pt` (per
+        # Phase 7.6); the prior `consensus` key was a stale field name
+        # that produced a permanent 0% score. Accept either name for
+        # backward compat with any pre-7.6 rows still in the lookback.
+        if isinstance(base, dict) and (
+            _safe_float(base.get("consensus_pt")) is not None
+            or _safe_float(base.get("consensus")) is not None
+        ):
             with_consensus += 1
 
     if eligible < _MIN_ROWS:
