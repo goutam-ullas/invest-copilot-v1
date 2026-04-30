@@ -143,6 +143,22 @@ def _fetch_la_rows(lookback_days: int = _LOOKBACK_DAYS) -> list[dict]:
         log.warning("scenario_rigor: analyst_research query failed: %s", e)
         return []
 
+    # Phase EE plumbing fix — latest-per-symbol dedupe. The query
+    # ORDER BY run_ts DESC returns multiple rows per symbol when a
+    # symbol was refreshed within the lookback window; the eval would
+    # then score OLD prose alongside NEW prose, masking improvements
+    # from a fix-then-refresh loop. Keep only the most recent row per
+    # symbol.
+    seen_symbols: set[str] = set()
+    deduped_rows = []
+    for row in rows:
+        sym_key = f"{row['symbol']}|{row.get('region') or 'us'}"
+        if sym_key in seen_symbols:
+            continue
+        seen_symbols.add(sym_key)
+        deduped_rows.append(row)
+    rows = deduped_rows
+
     parsed: list[dict] = []
     for row in rows:
         cj = _json_loads_safe(row.get("checklist_json"))
