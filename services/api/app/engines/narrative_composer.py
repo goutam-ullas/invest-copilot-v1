@@ -226,7 +226,7 @@ CRITICAL RULES:
         - per_scenario_assumptions.{growth_cagr, terminal_growth, wacc, margin_y5, margin_expansion_bps} (×100 where applicable)
         - method weights (DCF / Forward P/E / peer / consensus_pt) when describing the modeling frame
        Do NOT compute upside against any price OTHER than the current_price given. If you cite "+54% upside" in why_now and "+64% upside" in thesis you have made an error — both must match the same upside_base value.
-   2c. Multiples (Nx): every cited P/E / EV/EBITDA / PEG must match a value in valuation_metrics or per_scenario_method.{forward_pe, peer_multiples} within ±5% relative.
+   2c. Multiples (Nx): every cited P/E / EV/EBITDA / PEG must match a value in valuation_metrics or per_scenario_method.{forward_pe, peer_multiples} within ±5% relative. DO NOT cite per-scenario multiples ("bear at 11x", "bull on 18x") unless that exact multiple is present in per_scenario_assumptions.{scen}.forward_pe.multiple or per_scenario_assumptions.{scen}.peer_multiples.ev_ebitda_multiple. If only the BASE multiple is given (typical), you may cite it once for the base case ONLY.
 3. The view (POSITIVE / NEUTRAL / NEGATIVE) is a valuation assessment, NOT a trade recommendation. Never use the words BUY, SELL, or HOLD.
 4. Probability-weighted expected_price is the single most important headline number. Cite it at least once in the thesis.
 5. Style: crisp, declarative, sell-side analyst voice. No filler ("It's worth noting...", "I believe..."). No hedging adverbs unless the probabilities themselves warrant it.
