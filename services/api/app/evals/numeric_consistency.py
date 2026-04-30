@@ -1,0 +1,537 @@
+"""
+numeric_consistency.py — Phase BB Tier 1.1 / Phase CC Week 2.
+
+Complementary to `eval_narrative_grounding`:
+
+  - `eval_narrative_grounding` checks prose anchors against the *historical
+    fact base* (company_facts, market_price_daily). It deliberately filters
+    out percentages, multiples, and bare price targets because those don't
+    live in `company_facts.value`.
+
+  - `eval_numeric_consistency` (this module) checks prose anchors against
+    the *same row's computed numbers*. The Lead Analyst's prose says
+    "$420 base case, +59% upside, 32x P/E"; the row's persisted columns say
+    `target_range.target_base=420.20`, `upside_pct=0.594`, `valuation_metrics.
+    forward_pe=31.8`. These should be consistent within rounding tolerance.
+    When they aren't, the user reads inconsistent claims.
+
+Together they form a complete narrative-accuracy check:
+  fact-grounding (external truth) + numeric-consistency (internal truth).
+
+Today (2026-04-30 baseline): G4 narrative grounding fails at 62%. We expect
+this complementary eval to surface ADDITIONAL drift on top — symbols where
+the prose number doesn't match the row's own computed number. Tier-1 fix
+target (Phase CC Week 2): ≥95% consistency rate per-symbol on the curated
+sample; identify systematic prompt issues for fix.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from .curated_sample import all_symbols as curated_all_symbols
+
+log = logging.getLogger(__name__)
+
+__all__ = ["eval_numeric_consistency"]
+
+
+# ── Regex: anchors we extract from prose ────────────────────────────────────
+#
+# Three anchor types:
+#   $NNN / $N,NNN(.NN) → dollar amount (price target, scenario price)
+#   +NN% / -NN% / NN.N% → percentage (upside, growth rate, margin)
+#   NN.Nx / NNNx → multiple (P/E, EV/EBITDA)
+
+_DOLLAR_RE = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\b")
+_PERCENT_RE = re.compile(r"(?<![\w/-])([+−-]?\d+(?:\.\d+)?)\s*%")
+_MULTIPLE_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*[xX]\b")
+
+
+def _safe_float(v: Any) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_dollar(s: str) -> float | None:
+    return _safe_float(s.replace(",", ""))
+
+
+def _parse_signed_pct(s: str) -> float | None:
+    # Handle Unicode minus and ASCII minus
+    return _safe_float(s.replace("−", "-"))
+
+
+def _json_loads_safe(val: Any) -> Any:
+    if val is None:
+        return None
+    if isinstance(val, (dict, list)):
+        return val
+    try:
+        return json.loads(val)
+    except Exception:
+        return None
+
+
+def _within(claim: float, ref: float, tol: float) -> bool:
+    """Relative-tolerance match. Handles signed comparison cleanly for percentages."""
+    if ref == 0:
+        return abs(claim) <= tol
+    return abs(claim - ref) / abs(ref) <= tol
+
+
+def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
+    """Numeric values the prose's $NN anchors should match.
+
+    Returns a list of (value, source_label) pairs so we can attribute
+    misses to specific source fields.
+    """
+    refs: list[tuple[float, str]] = []
+
+    # target_range
+    tr = _json_loads_safe(row.get("target_range_json")) or {}
+    for key in ("target_base", "target_low", "target_high", "target_bull", "target_bear"):
+        v = _safe_float(tr.get(key))
+        if v is not None and v > 0:
+            refs.append((v, f"target_range.{key}"))
+
+    # current price snapshot
+    ps = _json_loads_safe(row.get("price_snapshot_json")) or {}
+    for key in ("price", "previous_close", "fifty_two_week_low", "fifty_two_week_high"):
+        v = _safe_float(ps.get(key))
+        if v is not None and v > 0:
+            refs.append((v, f"price_snapshot.{key}"))
+
+    # checklist_json carries the rich Phase 7.5+ scenario detail
+    ck = _json_loads_safe(row.get("checklist_json")) or {}
+    blended = ck.get("per_scenario_blended_prices") or {}
+    for scenario in ("bear", "base", "bull"):
+        v = _safe_float(blended.get(scenario))
+        if v is not None and v > 0:
+            refs.append((v, f"per_scenario_blended_prices.{scenario}"))
+
+    # consensus / street
+    cc = _json_loads_safe(row.get("consensus_comparison_json")) or {}
+    for key in ("consensus_target", "street_hi", "street_lo"):
+        v = _safe_float(cc.get(key))
+        if v is not None and v > 0:
+            refs.append((v, f"consensus.{key}"))
+
+    return refs
+
+
+def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
+    """Percentage values the prose's +N% / -N% anchors should match.
+
+    Storage convention (verified on prod rows): `upside_pct` is a fraction
+    (0.59 = +59%); checklist scenario_probabilities are also fractions.
+    Multiply by 100 for comparison with prose-extracted percentages.
+    """
+    refs: list[tuple[float, str]] = []
+
+    upside = _safe_float(row.get("upside_pct"))
+    if upside is not None:
+        refs.append((upside * 100.0, "upside_pct"))
+
+    ck = _json_loads_safe(row.get("checklist_json")) or {}
+
+    # Scenario probabilities (fractions → percentages)
+    probs = ck.get("scenario_probabilities") or {}
+    for scenario in ("bear", "base", "bull"):
+        v = _safe_float(probs.get(scenario))
+        if v is not None:
+            refs.append((v * 100.0, f"scenario_probabilities.{scenario}"))
+
+    # Per-scenario assumptions: growth_cagr, margin_y5, terminal_growth, wacc.
+    # These are typically fractions; multiply by 100.
+    psa = ck.get("per_scenario_assumptions") or {}
+    for scenario, blob in psa.items():
+        if not isinstance(blob, dict):
+            continue
+        for key in ("growth_cagr", "terminal_growth", "wacc", "margin_y5", "margin_expansion_bps"):
+            v = _safe_float(blob.get(key))
+            if v is None:
+                continue
+            # margin_expansion_bps is in basis points; convert to %
+            if key == "margin_expansion_bps":
+                refs.append((v / 100.0, f"per_scenario.{scenario}.{key}"))
+            else:
+                refs.append((v * 100.0, f"per_scenario.{scenario}.{key}"))
+
+    # Risk reward / probability fields surfaced at top level of checklist
+    for key in ("risk_reward_ratio_pct", "downside_pct", "probability_bull"):
+        v = _safe_float(ck.get(key))
+        if v is None:
+            continue
+        # probability_bull stored as fraction; downside_pct/risk_reward in %
+        if key == "probability_bull":
+            refs.append((v * 100.0, f"checklist.{key}"))
+        else:
+            refs.append((v, f"checklist.{key}"))
+
+    return refs
+
+
+def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
+    """Multiple values (P/E, EV/EBITDA, PEG) the prose's NNx anchors should match."""
+    refs: list[tuple[float, str]] = []
+
+    ck = _json_loads_safe(row.get("checklist_json")) or {}
+    vm = ck.get("valuation_metrics") or {}
+    for key in (
+        "pe_fwd", "pe_ttm", "pe_trailing", "ev_ebitda", "peg_ratio",
+        "ev_sales", "ps_ratio", "pb_ratio",
+    ):
+        v = _safe_float(vm.get(key))
+        if v is not None and v > 0:
+            refs.append((v, f"valuation_metrics.{key}"))
+
+    # Per-scenario method assumptions (Phase 7.6)
+    psa = ck.get("per_scenario_assumptions") or {}
+    for scenario, blob in psa.items():
+        if not isinstance(blob, dict):
+            continue
+        fpe = blob.get("forward_pe") or {}
+        if isinstance(fpe, dict):
+            v = _safe_float(fpe.get("multiple"))
+            if v is not None and v > 0:
+                refs.append((v, f"per_scenario.{scenario}.forward_pe.multiple"))
+        pm = blob.get("peer_multiples") or {}
+        if isinstance(pm, dict):
+            v = _safe_float(pm.get("ev_ebitda_multiple"))
+            if v is not None and v > 0:
+                refs.append((v, f"per_scenario.{scenario}.peer.ev_ebitda"))
+
+    # Modeling frame method weights — surfaced per Phase 7.5+
+    mf = ck.get("modeling_frame") or {}
+    weights = mf.get("valuation_method_weights") or {}
+    if isinstance(weights, dict):
+        for k, v in weights.items():
+            vf = _safe_float(v)
+            if vf is not None and vf > 0:
+                # Weights stored as fractions but sometimes prose says "0.30"
+                refs.append((vf, f"method_weights.{k}"))
+
+    return refs
+
+
+def _gather_prose(row: dict) -> str:
+    """Concatenate every narrative field that could contain prose anchors."""
+    parts: list[str] = []
+    for col in ("thesis", "why_now", "primary_risk", "summary"):
+        val = row.get(col)
+        if val and isinstance(val, str):
+            parts.append(val)
+    ck = _json_loads_safe(row.get("checklist_json")) or {}
+    for field in ("variant_perception", "narrative", "thesis_statement", "modeling_rationale"):
+        val = ck.get(field)
+        if val and isinstance(val, str):
+            parts.append(val)
+    return " ".join(parts)
+
+
+def _check_symbol(row: dict, dollar_tol: float = 0.02, pct_tol: float = 0.05,
+                  mult_tol: float = 0.05) -> dict:
+    """Per-symbol consistency analysis.
+
+    Tolerances:
+      - dollar: 2% (rounding allowance for $440 vs $440.85)
+      - percent: 5 percentage points OR 5% relative — looser because prose
+        often rounds aggressively (+67% upside for upside_pct=0.674)
+      - multiple: 5% relative
+
+    Returns:
+      {
+        symbol, total, matched, rate, anchors: [...],
+        misses: [...]   # for debugging top failures
+      }
+    """
+    prose = _gather_prose(row)
+    if not prose:
+        return {
+            "symbol": row.get("symbol"),
+            "total": 0, "matched": 0, "rate": None,
+            "anchors": [], "misses": [],
+            "skipped": "no_prose",
+        }
+
+    dollar_refs = _gather_dollar_refs(row)
+    pct_refs = _gather_percent_refs(row)
+    mult_refs = _gather_multiple_refs(row)
+
+    anchors: list[dict] = []
+    matched = 0
+    total = 0
+    misses: list[dict] = []
+
+    # Dollar anchors
+    for m in _DOLLAR_RE.finditer(prose):
+        raw = m.group(1)
+        val = _parse_dollar(raw)
+        if val is None:
+            continue
+        # Skip very small dollar amounts that are likely not price targets
+        # ($1, $2, $3 are usually multipliers or rounding, not refs)
+        if val < 5.0:
+            continue
+        total += 1
+        match_src = None
+        for ref, label in dollar_refs:
+            if _within(val, ref, dollar_tol):
+                match_src = label
+                break
+        anchor = {"kind": "dollar", "value": val, "matched": match_src is not None}
+        if match_src:
+            anchor["matched_to"] = match_src
+            matched += 1
+        else:
+            anchor["closest"] = _closest(val, dollar_refs)
+            misses.append(anchor)
+        anchors.append(anchor)
+
+    # Percent anchors
+    for m in _PERCENT_RE.finditer(prose):
+        raw = m.group(1)
+        val = _parse_signed_pct(raw)
+        if val is None:
+            continue
+        # Skip the absurdly small ones that are likely sentence noise
+        if abs(val) < 0.5 and val != 0:
+            # 0.1%, 0.2% are usually meaningful — but 0.0001% is not.
+            pass  # keep them; they're rare
+        total += 1
+        match_src = None
+        # For percentages, use absolute-pp-or-relative dual check.
+        for ref, label in pct_refs:
+            # Absolute pp: within 1 percentage point
+            if abs(val - ref) <= 1.0:
+                match_src = label
+                break
+            # Relative: within pct_tol
+            if ref != 0 and abs(val - ref) / abs(ref) <= pct_tol:
+                match_src = label
+                break
+        anchor = {"kind": "percent", "value": val, "matched": match_src is not None}
+        if match_src:
+            anchor["matched_to"] = match_src
+            matched += 1
+        else:
+            anchor["closest"] = _closest(val, pct_refs)
+            misses.append(anchor)
+        anchors.append(anchor)
+
+    # Multiple anchors
+    for m in _MULTIPLE_RE.finditer(prose):
+        raw = m.group(1)
+        val = _safe_float(raw)
+        if val is None or val <= 0:
+            continue
+        # Skip unrealistically small multiples that are likely typos
+        if val < 0.5:
+            continue
+        total += 1
+        match_src = None
+        for ref, label in mult_refs:
+            if _within(val, ref, mult_tol):
+                match_src = label
+                break
+        anchor = {"kind": "multiple", "value": val, "matched": match_src is not None}
+        if match_src:
+            anchor["matched_to"] = match_src
+            matched += 1
+        else:
+            anchor["closest"] = _closest(val, mult_refs)
+            misses.append(anchor)
+        anchors.append(anchor)
+
+    rate = (matched / total) if total > 0 else None
+
+    return {
+        "symbol": row.get("symbol"),
+        "total": total,
+        "matched": matched,
+        "rate": rate,
+        "anchors": anchors,
+        "misses": misses[:5],  # cap for log readability
+        "ref_counts": {
+            "dollar": len(dollar_refs),
+            "percent": len(pct_refs),
+            "multiple": len(mult_refs),
+        },
+    }
+
+
+def _closest(val: float, refs: list[tuple[float, str]]) -> dict | None:
+    """Return the nearest reference for debugging miss rows."""
+    if not refs:
+        return None
+    best = min(refs, key=lambda r: abs(r[0] - val))
+    return {"value": best[0], "source": best[1], "delta": val - best[0]}
+
+
+def eval_numeric_consistency(
+    sample_symbols: list[str] | None = None,
+    sample_n: int = 50,
+    per_symbol_threshold: float = 0.95,
+) -> dict:
+    """Cross-check prose anchors ($, %, x) against the same row's computed numbers.
+
+    Args:
+      sample_symbols: explicit symbol list to run against. When None, falls
+        back to the curated sample (10 equity + 3 ETF) if available, else
+        most-recent N analyst_research rows.
+      sample_n: cap when no explicit symbols (production-universe sweep).
+      per_symbol_threshold: per-symbol pass rate required to count as a pass.
+
+    Returns the standard eval result shape:
+      { ok, passed, metrics: {...}, failures: [...] }
+
+    Sample mode is the default for accuracy_rigor iteration: ~13 symbols,
+    very cheap, runnable on every prompt change.
+    """
+    try:
+        eng = get_engine()
+
+        # Pick which symbols to evaluate.
+        if sample_symbols is None:
+            sample_symbols = curated_all_symbols()
+
+        with eng.connect() as conn:
+            if sample_symbols:
+                # Per-symbol most-recent row.
+                rows = []
+                for sym in sample_symbols:
+                    try:
+                        r = conn.execute(text("""
+                            SELECT symbol, thesis, why_now, primary_risk, summary,
+                                   upside_pct, target_range_json, price_snapshot_json,
+                                   consensus_comparison_json, checklist_json, run_ts
+                            FROM analyst_research
+                            WHERE symbol = :sym
+                              AND thesis IS NOT NULL AND thesis != ''
+                            ORDER BY run_ts DESC
+                            LIMIT 1
+                        """), {"sym": sym}).mappings().first()
+                        if r:
+                            rows.append(dict(r))
+                    except Exception as e:
+                        log.warning("eval_numeric_consistency: row fetch failed for %s: %s", sym, e)
+            else:
+                rs = conn.execute(text("""
+                    SELECT symbol, thesis, why_now, primary_risk, summary,
+                           upside_pct, target_range_json, price_snapshot_json,
+                           consensus_comparison_json, checklist_json, run_ts
+                    FROM analyst_research
+                    WHERE thesis IS NOT NULL AND thesis != ''
+                    ORDER BY run_ts DESC
+                    LIMIT :n
+                """), {"n": sample_n}).mappings().all()
+                rows = [dict(r) for r in rs]
+
+        if not rows:
+            return {
+                "ok": True, "passed": False,
+                "metrics": {"reason": "no_rows", "sample_requested": sample_symbols},
+                "failures": ["no analyst_research rows with thesis content for the requested sample"],
+            }
+
+        per_symbol: list[dict] = []
+        total_anchors = 0
+        total_matched = 0
+        symbols_passed = 0
+        symbols_evaluated = 0
+        symbols_skipped: list[str] = []
+
+        for row in rows:
+            result = _check_symbol(row)
+            per_symbol.append(result)
+            if result.get("skipped"):
+                symbols_skipped.append(result.get("symbol") or "")
+                continue
+            if result["total"] == 0:
+                symbols_skipped.append(result.get("symbol") or "")
+                continue
+            symbols_evaluated += 1
+            total_anchors += result["total"]
+            total_matched += result["matched"]
+            if (result["rate"] or 0) >= per_symbol_threshold:
+                symbols_passed += 1
+
+        sample_pass_rate = (
+            symbols_passed / symbols_evaluated if symbols_evaluated > 0 else None
+        )
+        overall_consistency_rate = (
+            total_matched / total_anchors if total_anchors > 0 else None
+        )
+
+        # Worst offenders for fail-message readability.
+        worst = sorted(
+            [r for r in per_symbol if not r.get("skipped") and r["total"] > 0],
+            key=lambda r: r["rate"] or 0,
+        )[:3]
+        worst_summary = [
+            {
+                "symbol": w["symbol"],
+                "rate": w["rate"],
+                "matched": w["matched"],
+                "total": w["total"],
+                "top_misses": w["misses"],
+            }
+            for w in worst
+        ]
+
+        metrics = {
+            "rows_sampled": len(rows),
+            "symbols_evaluated": symbols_evaluated,
+            "symbols_skipped": symbols_skipped,
+            "total_anchors": total_anchors,
+            "total_matched": total_matched,
+            "overall_consistency_rate": (
+                round(overall_consistency_rate, 4)
+                if overall_consistency_rate is not None
+                else None
+            ),
+            "symbols_passed": symbols_passed,
+            "sample_pass_rate": (
+                round(sample_pass_rate, 4) if sample_pass_rate is not None else None
+            ),
+            "per_symbol_threshold": per_symbol_threshold,
+            "per_symbol": [
+                {
+                    "symbol": r["symbol"],
+                    "rate": r["rate"],
+                    "matched": r["matched"],
+                    "total": r["total"],
+                }
+                for r in per_symbol
+            ],
+            "worst_offenders": worst_summary,
+        }
+
+        failures: list[str] = []
+        if symbols_evaluated == 0:
+            failures.append(
+                f"no symbols had extractable prose anchors "
+                f"(rows_sampled={len(rows)}, skipped={len(symbols_skipped)})"
+            )
+        elif (sample_pass_rate or 0) < 0.90:
+            failures.append(
+                f"sample_pass_rate {sample_pass_rate:.3f} < 0.90 "
+                f"({symbols_passed}/{symbols_evaluated} symbols ≥ "
+                f"{per_symbol_threshold:.0%} per-symbol consistency)"
+            )
+
+        passed = len(failures) == 0
+        return {"ok": True, "passed": passed, "metrics": metrics, "failures": failures}
+
+    except Exception as e:
+        log.exception("eval_numeric_consistency failed: %s", e)
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}

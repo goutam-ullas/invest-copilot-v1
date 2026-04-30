@@ -1,0 +1,195 @@
+"""Tests for app.evals.numeric_consistency.
+
+Covers the regex extractors and per-symbol scoring logic with a synthetic
+SQLite analyst_research row, so the eval can be iterated without round-
+tripping through prod.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from sqlalchemy import text
+
+from app.db import get_engine
+from app.evals.numeric_consistency import (
+    _DOLLAR_RE,
+    _MULTIPLE_RE,
+    _PERCENT_RE,
+    _check_symbol,
+    eval_numeric_consistency,
+)
+
+
+# ── Regex extractors ────────────────────────────────────────────────────────
+
+def test_dollar_regex_matches_targets():
+    text_in = "Base case $420.20, with a $601 bull and bear at $321."
+    matches = [m.group(1) for m in _DOLLAR_RE.finditer(text_in)]
+    assert "420.20" in matches
+    assert "601" in matches
+    assert "321" in matches
+
+
+def test_dollar_regex_matches_thousands_separator():
+    text_in = "Implies $1,250 long-term FCF, with $58,000 mkt cap"
+    matches = [m.group(1) for m in _DOLLAR_RE.finditer(text_in)]
+    assert "1,250" in matches
+    assert "58,000" in matches
+
+
+def test_percent_regex_matches_signed():
+    text_in = "Upside +67% with a -22% downside; growth ~7%"
+    matches = [m.group(1) for m in _PERCENT_RE.finditer(text_in)]
+    # NB: the regex captures the leading sign + digits.
+    assert any("67" in m for m in matches)
+    assert any("22" in m for m in matches)
+    assert any("7" in m for m in matches)
+
+
+def test_multiple_regex_matches_pe_and_ev_ebitda():
+    text_in = "Trades at 32x P/E and 18.4x EV/EBITDA"
+    matches = [m.group(1) for m in _MULTIPLE_RE.finditer(text_in)]
+    assert "32" in matches
+    assert "18.4" in matches
+
+
+# ── Per-symbol scoring ─────────────────────────────────────────────────────
+
+def _make_row(thesis: str, **overrides):
+    base = {
+        "symbol": "TEST",
+        "thesis": thesis,
+        "why_now": None,
+        "primary_risk": None,
+        "summary": None,
+        "upside_pct": None,
+        "target_range_json": None,
+        "price_snapshot_json": None,
+        "consensus_comparison_json": None,
+        "checklist_json": None,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_check_symbol_all_match():
+    row = _make_row(
+        thesis="Base case is $420.20 with +59% upside trading at 32x P/E.",
+        upside_pct=0.594,
+        target_range_json=json.dumps({"target_base": 420.20}),
+        checklist_json=json.dumps({
+            "valuation_metrics": {"pe_fwd": 31.8},
+        }),
+    )
+    result = _check_symbol(row)
+    assert result["total"] == 3
+    assert result["matched"] == 3
+    assert result["rate"] == 1.0
+
+
+def test_check_symbol_dollar_miss():
+    # Prose says $500, target is $420 — should not match within 2%.
+    row = _make_row(
+        thesis="Base case is $500.00.",
+        target_range_json=json.dumps({"target_base": 420.20}),
+    )
+    result = _check_symbol(row)
+    assert result["total"] == 1
+    assert result["matched"] == 0
+    assert result["rate"] == 0.0
+    # Closest reference recorded for debugging.
+    assert result["misses"][0]["closest"]["source"] == "target_range.target_base"
+
+
+def test_check_symbol_skip_no_prose():
+    row = _make_row(thesis="")
+    result = _check_symbol(row)
+    assert result.get("skipped") == "no_prose"
+
+
+def test_check_symbol_handles_unicode_minus():
+    row = _make_row(
+        thesis="Bear case shows −22% downside.",
+        upside_pct=-0.22,
+    )
+    result = _check_symbol(row)
+    assert result["total"] >= 1
+    # The -22 prose anchor should match upside_pct=-0.22 (=-22%).
+    assert result["matched"] >= 1
+
+
+# ── End-to-end against in-memory SQLite ────────────────────────────────────
+
+@pytest.fixture
+def sqlite_eng(tmp_path, monkeypatch):
+    """Create a sqlite engine and patch the eval module to use it."""
+    from sqlalchemy import create_engine as _ce
+    eng = _ce(f"sqlite:///{tmp_path}/test.db")
+    with eng.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS analyst_research (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT, name TEXT, user_id TEXT, region TEXT DEFAULT 'us',
+                run_ts TEXT, analyst_view TEXT, conviction REAL,
+                summary TEXT, why_now TEXT, thesis TEXT, risks TEXT,
+                key_risks_json TEXT, probability_bull REAL, primary_risk TEXT,
+                key_disagreements TEXT, checklist_json TEXT, model_version TEXT,
+                upside_pct REAL, target_range_json TEXT, signals_json TEXT,
+                price_signals_json TEXT, valuation_gap_json TEXT,
+                evidence_ids_json TEXT, evidence_quotes_json TEXT,
+                sell_side_json TEXT, consensus_comparison_json TEXT,
+                price_snapshot_json TEXT, sector TEXT
+            )
+        """))
+    # Patch the eval module's get_engine to return our sqlite engine.
+    import app.evals.numeric_consistency as ncm
+    monkeypatch.setattr(ncm, "get_engine", lambda: eng)
+    return eng
+
+
+def test_eval_numeric_consistency_e2e_passes(sqlite_eng):
+    with sqlite_eng.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO analyst_research
+              (symbol, run_ts, thesis, upside_pct, target_range_json, checklist_json)
+            VALUES
+              (:sym, :ts, :thesis, :ups, :tr, :ck)
+        """), {
+            "sym": "AAPL",
+            "ts": "2026-04-30T00:00:00Z",
+            "thesis": "Base case $200 with +25% upside; trades at 28x.",
+            "ups": 0.25,
+            "tr": json.dumps({"target_base": 200.0}),
+            "ck": json.dumps({"valuation_metrics": {"pe_fwd": 28.0}}),
+        })
+
+    result = eval_numeric_consistency(sample_symbols=["AAPL"])
+    assert result["ok"] is True
+    assert result["metrics"]["overall_consistency_rate"] == 1.0
+    assert result["metrics"]["symbols_passed"] == 1
+    assert result["passed"] is True
+
+
+def test_eval_numeric_consistency_e2e_fails_on_drift(sqlite_eng):
+    with sqlite_eng.begin() as conn:
+        # Prose says $500 but row says $200 — should fail.
+        conn.execute(text("""
+            INSERT INTO analyst_research
+              (symbol, run_ts, thesis, upside_pct, target_range_json, checklist_json)
+            VALUES
+              (:sym, :ts, :thesis, :ups, :tr, :ck)
+        """), {
+            "sym": "DRIFT",
+            "ts": "2026-04-30T00:00:00Z",
+            "thesis": "Base case $500 with +25% upside.",
+            "ups": 0.25,
+            "tr": json.dumps({"target_base": 200.0}),
+            "ck": "{}",
+        })
+
+    result = eval_numeric_consistency(sample_symbols=["DRIFT"])
+    assert result["ok"] is True
+    rate = result["metrics"]["overall_consistency_rate"]
+    assert rate is not None and rate < 1.0
+    assert result["passed"] is False

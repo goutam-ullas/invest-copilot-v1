@@ -100,6 +100,12 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
         "weight": 0.10,
         "evals": [
             "eval_narrative_grounding",
+            # Phase CC Week 2 — complementary to grounding. Grounding checks
+            # prose vs external facts (company_facts, prices). Numeric
+            # consistency checks prose vs the SAME row's computed numbers
+            # (target_base, upside_pct, multiples, scenario blended prices).
+            # Tier-1 fix for the 62% G4 grounding gap.
+            "eval_numeric_consistency",
             "eval_thesis_consistency",
             "eval_debate_quality",
             "eval_thesis_update_responsiveness",
@@ -171,6 +177,7 @@ _QUICK_EVALS = {
     "eval_auth_session_health",
     "eval_api_latency",              # G5 wire-up
     "eval_narrative_grounding",      # G4 — moves into quick so G4 gate runs by default
+    "eval_numeric_consistency",      # Phase CC W2 — small curated sample, fast
     "eval_valuation_accuracy",       # G3 — moves into quick so G3 gate runs by default
     # Phase 7.12a — all scenario-rigor scorers are shape/DB lookups (no
     # forward-return math), so they belong in quick mode for the holistic
@@ -757,6 +764,20 @@ def _check_launch_gates(
         ) else None,
     )
 
+    # ── G4b Numeric consistency (prose vs same-row computed) ───────────────
+    # Phase CC Week 2. Complementary to G4 — checks the LA's prose anchors
+    # against the SAME row's persisted target_base / upside_pct / multiples
+    # / scenario blended prices. Fail when sample_pass_rate < 90%.
+    _gate_from_eval(
+        "G4b", "eval_numeric_consistency", "Numeric consistency",
+        lambda m: (
+            f"sample_pass_rate {m['sample_pass_rate']:.0%} < 90% threshold"
+        ) if (
+            isinstance(m.get("sample_pass_rate"), (int, float))
+            and m["sample_pass_rate"] < 0.90
+        ) else None,
+    )
+
     # ── G5 API latency p95 < 3s ────────────────────────────────────────────
     lat = all_results.get("eval_api_latency", {})
     if _gate_skip_or_error_returns_pass(lat):
@@ -1243,6 +1264,10 @@ def _run_eval(name: str) -> dict:
         if name == "eval_narrative_grounding":
             from .llm_quality_eval import eval_narrative_grounding
             return eval_narrative_grounding()
+        # Phase CC Week 2 — numeric consistency (prose vs same-row numbers)
+        if name == "eval_numeric_consistency":
+            from .numeric_consistency import eval_numeric_consistency
+            return eval_numeric_consistency()
         if name == "eval_thesis_consistency":
             from .llm_quality_eval import eval_thesis_consistency
             return eval_thesis_consistency()
