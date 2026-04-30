@@ -125,6 +125,57 @@ def test_percent_regex_keeps_legit_anchors():
     assert "60" in matches
 
 
+def test_dollar_regex_skips_aggregate_billions():
+    """'$6B run-rate' / '$25 billion TAM' / '$1.2M' are not per-share targets.
+
+    Aggregate ranges like '$25-30B' are stripped via _DOLLAR_NOISE_PATTERNS
+    before regex extraction (the gather-prose pipeline applies this strip).
+    """
+    from app.evals.numeric_consistency import _DOLLAR_NOISE_PATTERNS, _PERCENT_NOISE_PATTERNS
+    text_in = "$6B Physical AI run-rate, $25-30B by FY30, $300 million capex"
+    # Apply the same noise-strip the eval applies in _gather_prose.
+    cleaned = _PERCENT_NOISE_PATTERNS.sub(" ", text_in)
+    cleaned = _DOLLAR_NOISE_PATTERNS.sub(" ", cleaned)
+    matches = [m.group(1) for m in _DOLLAR_RE.finditer(cleaned)]
+    # None of these should be picked up — all describe aggregates.
+    assert matches == [], f"Expected no anchors but got {matches}"
+
+
+def test_dollar_regex_keeps_per_share_targets():
+    """$281.69 / $420 / $1,250 are per-share targets and should match."""
+    text_in = "Base case $281.69, bull $420, FCF / share $1,250"
+    matches = [m.group(1) for m in _DOLLAR_RE.finditer(text_in)]
+    assert "281.69" in matches
+    assert "420" in matches
+    assert "1,250" in matches
+
+
+def test_percent_noise_strip_handles_ranges():
+    """'60-70% revenue' should be stripped, not extracted as 60 and 70."""
+    from app.evals.numeric_consistency import _PERCENT_NOISE_PATTERNS
+    text_in = "Concentration 60-70% revenue from top 10."
+    cleaned = _PERCENT_NOISE_PATTERNS.sub(" ", text_in)
+    matches = [m.group(1) for m in _PERCENT_RE.finditer(cleaned)]
+    assert matches == [], f"Expected no anchors but got {matches}"
+
+
+def test_implied_upside_at_snapshot_price():
+    """Phase CC W2 — accept either persisted upside or implied-at-snapshot."""
+    row = _make_row(
+        # Prose says '+54%' computed at analysis-time price ($183).
+        # Persisted upside_pct says +64% (computed against refreshed price).
+        thesis="Base case $282 implies +54% upside.",
+        upside_pct=0.64,  # refreshed
+        target_range_json=json.dumps({"target_base": 282.0}),
+        price_snapshot_json=json.dumps({"price": 183.0}),  # analysis-time
+        checklist_json=json.dumps(_full_pipeline_checklist()),
+    )
+    result = _check_symbol(row)
+    # Both prose anchors should match: $282 → target_base, +54% → implied at $183.
+    assert result["matched"] == 2
+    assert result["rate"] == 1.0
+
+
 def test_method_weights_added_as_percent_refs():
     """Phase CC W2 fix (b): 'DCF 30%' prose should match method_weights.dcf=0.30."""
     row = _make_row(
