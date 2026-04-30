@@ -228,6 +228,17 @@ def _row_get_json(row: dict, *keys: str) -> dict:
 def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
     """Numeric values the prose's $NN anchors should match.
 
+    Phase CC W2 — analysis-time refs only.
+    All values used here are immutable from analysis time:
+      - target_range.{base,low,high,bull,bear} (LA-computed targets)
+      - price_snapshot.price (the "current price" the LA used at
+        write time — this is what prose like "$282" is meant to
+        reflect when the prose says it's "the current price")
+      - price_snapshot.fifty_two_week_low/high (52w bands at analysis time)
+
+    `previous_close` is intentionally excluded — it's a market-data
+    artefact, not a number the LA prose should be citing.
+
     Returns a list of (value, source_label) pairs so we can attribute
     misses to specific source fields.
     """
@@ -240,9 +251,9 @@ def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
         if v is not None and v > 0:
             refs.append((v, f"target_range.{key}"))
 
-    # current price snapshot
+    # Analysis-time price snapshot — what the LA had as "current".
     ps = _row_get_json(row, "price_snapshot", "price_snapshot_json")
-    for key in ("price", "previous_close", "fifty_two_week_low", "fifty_two_week_high"):
+    for key in ("price", "fifty_two_week_low", "fifty_two_week_high"):
         v = _safe_float(ps.get(key))
         if v is not None and v > 0:
             refs.append((v, f"price_snapshot.{key}"))
@@ -271,31 +282,45 @@ def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
 def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
     """Percentage values the prose's +N% / -N% anchors should match.
 
-    Storage convention (verified on prod rows): `upside_pct` is a fraction
-    (0.59 = +59%); checklist scenario_probabilities are also fractions.
-    Multiply by 100 for comparison with prose-extracted percentages.
+    Phase CC W2 — analysis-time canonical refs only.
 
-    Phase CC W2 — STRICT user-facing consistency. Even though the row's
-    prose may have been written against a different current-price anchor
-    than the persisted upside_pct (which can be refreshed), what the
-    USER SEES on the row needs to be internally consistent. So we ONLY
-    use the persisted upside_pct as the upside ref — prose claims about
-    upside must match THAT specific value (within tight tolerance).
-    Internal divergence (thesis "+64.3%" vs why_now "+54%" in the same
-    row) gets correctly flagged as drift, regardless of why the LA
-    composer used different anchors.
+    Why not the persisted `upside_pct` column?
+      The column may have been refreshed downstream against the latest
+      market price (Phase 7.47-followup-3), but the LA prose was written
+      at analysis time against `price_snapshot.price`. Using the
+      potentially-refreshed column as the ref would penalise the LA for
+      a downstream UI behaviour rather than for what it actually wrote.
 
-    The price-refresh delta between LA analysis time and current view
-    time is a SEPARATE concern handled by the UI (which re-renders some
-    metrics live). This eval scores the persisted row's internal
-    consistency, not the LA-vs-current price gap.
+    Why not the latest market price?
+      Same reason — it's a UI concern. The eval scores what the LA
+      WROTE, against the inputs it had at write time.
+
+    Canonical refs used:
+      - `(target - price_snapshot.price) / price_snapshot.price` for each
+        scenario target — the upside the LA was looking at when composing
+        the prose. Immutable from analysis time.
+      - `scenario_probabilities.{bear,base,bull}` (fractions, *100)
+      - `per_scenario_assumptions.*` (growth_cagr, terminal_growth, wacc,
+        margin_y5) — immutable
+      - `modeling_frame.valuation_method_weights.*` (DCF/Fwd P/E/peer/
+        consensus_pt percentages)
+      - `risk_reward_ratio_pct`, `downside_pct`, `probability_bull`
+
+    The persisted `upside_pct` column is INTENTIONALLY NOT a ref.
     """
     refs: list[tuple[float, str]] = []
 
-    # Persisted upside_pct — single canonical upside ref.
-    upside = _safe_float(row.get("upside_pct"))
-    if upside is not None:
-        refs.append((upside * 100.0, "upside_pct.persisted"))
+    # Analysis-time implied upside per scenario target. This is the
+    # SINGLE canonical upside ref — what the LA had at write time.
+    tr = _row_get_json(row, "target_range", "target_range_json")
+    ps = _row_get_json(row, "price_snapshot", "price_snapshot_json")
+    snapshot_price = _safe_float(ps.get("price")) if ps else None
+    if snapshot_price and snapshot_price > 0:
+        for key in ("target_base", "target_low", "target_high"):
+            tgt = _safe_float(tr.get(key))
+            if tgt is not None and tgt > 0:
+                implied = (tgt - snapshot_price) / snapshot_price * 100.0
+                refs.append((implied, f"upside.{key}_at_snapshot"))
 
     ck = _row_get_json(row, "checklist_json")
 
