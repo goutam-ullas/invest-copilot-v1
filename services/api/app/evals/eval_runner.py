@@ -145,6 +145,9 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_auth_session_health",  # G13
             "eval_la_cost_per_symbol",   # G12
             "eval_extreme_claim_safety", # G11
+            # Phase DD2 Tier 1 — verify prompt-cache configuration carries
+            # no user PII; static-content + invariant scan.
+            "eval_prompt_cache_audit",
         ],
     },
     "coverage_completeness": {
@@ -172,6 +175,7 @@ _QUICK_EVALS = {
     "eval_research_card_completeness",
     "eval_la_pipeline_health",
     "eval_extreme_claim_safety",
+    "eval_prompt_cache_audit",       # Phase DD2 Tier 1 — single-pass static check
     "eval_la_cost_per_symbol",
     "eval_api_error_rate",
     "eval_auth_session_health",
@@ -1347,6 +1351,10 @@ def _run_eval(name: str) -> dict:
         if name == "eval_api_latency":
             from .performance_eval import eval_api_latency
             return eval_api_latency()
+        # Phase DD2 Tier 1 — prompt-cache PII / config audit.
+        if name == "eval_prompt_cache_audit":
+            from .prompt_cache_audit import eval_prompt_cache_audit
+            return eval_prompt_cache_audit()
 
         # Conviction calibration (special return format — wrap it)
         if name == "eval_conviction_calibration":
