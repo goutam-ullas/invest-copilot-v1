@@ -30,10 +30,17 @@ log = logging.getLogger(__name__)
 # ── Tunables ─────────────────────────────────────────────────────────────────
 
 OPPORTUNITIES_ENABLED = os.getenv("OPPORTUNITIES_ENABLED", "1").lower() in ("1", "true", "yes")
-# Tighter than the global IDEAS_LOOKBACK_DAYS (14) — opportunities should
-# reflect today's verdicts, not last week's.
+# Phase Z (2026-04-30) — bumped 7 → 30 days. The 7d cap caused a "rolled
+# off the cliff" empty state when a single batch's POSITIVE rows aged
+# out overnight. Event-driven re-analysis (every 6h on material price /
+# earnings / filing / estimate-revision triggers) already overwrites
+# stale-by-event rows, so a 28d POSITIVE row that's still in the pool
+# means none of those triggers fired — the verdict is methodologically
+# fresh even if calendar-old. Phase 7.23g quality gates apply at any
+# age. UI surfaces row freshness via the per-card pill so users still
+# see when something is older.
 LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS = int(os.getenv(
-    "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
+    "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "30"))
 
 # Phase 7.23g — LA-pure ranking. Every component derives from the LA
 # row or from user-portfolio layer; screener factor scores are no longer
