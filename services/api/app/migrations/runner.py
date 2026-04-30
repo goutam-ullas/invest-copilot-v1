@@ -591,6 +591,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260424_0116",
         module="app.migrations.versions.v20260425_0117_user_wallet",
     ),
+    # Phase DD2 Tier 3 — auth_event_log table for eval_auth_session_health (G13).
+    Migration(
+        revision="20260430_0118",
+        down_revision="20260425_0117",
+        module="app.migrations.versions.v20260430_0118_auth_event_log",
+    ),
 ]
 
 

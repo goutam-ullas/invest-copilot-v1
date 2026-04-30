@@ -924,6 +924,11 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         # frontend CitedProse can render a numbered bibliography. Empty
         # on legacy rows; the UI degrades to plain prose when missing.
         "citations": verdict.get("citations"),
+        # Phase DD2 Tier 4 — pass through LLM cost telemetry. Without this,
+        # the analyst.py batch path strips _llm_usage and rows land in DB
+        # without checklist_json.llm_usage, making eval_la_cost_per_symbol
+        # (G12) skip with "too_few_cost_rows" forever.
+        "_llm_usage": verdict.get("_llm_usage"),
         "debate": {
             "type": "lead_analyst",
             "iterations": None,  # Could be tracked if needed
