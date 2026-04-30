@@ -246,7 +246,11 @@ def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
 
     # target_range (prod jsonb) or target_range_json (sqlite test fixture)
     tr = _row_get_json(row, "target_range", "target_range_json")
-    for key in ("target_base", "target_low", "target_high", "target_bull", "target_bear"):
+    for key in (
+        "target_base", "target_low", "target_high",
+        "target_bull", "target_bear",
+        "expected",  # probability-weighted; commonly cited in thesis prose
+    ):
         v = _safe_float(tr.get(key))
         if v is not None and v > 0:
             refs.append((v, f"target_range.{key}"))
@@ -316,7 +320,7 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
     ps = _row_get_json(row, "price_snapshot", "price_snapshot_json")
     snapshot_price = _safe_float(ps.get("price")) if ps else None
     if snapshot_price and snapshot_price > 0:
-        for key in ("target_base", "target_low", "target_high"):
+        for key in ("target_base", "target_low", "target_high", "expected"):
             tgt = _safe_float(tr.get(key))
             if tgt is not None and tgt > 0:
                 implied = (tgt - snapshot_price) / snapshot_price * 100.0
@@ -378,7 +382,16 @@ def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
     """Multiple values (P/E, EV/EBITDA, PEG) the prose's NNx anchors should match."""
     refs: list[tuple[float, str]] = []
 
+    # Risk/reward ratio is dimensionless and gets cited as "Nx" in prose
+    # ("R/R of 7.5x"). Treat as a multiple ref.
+    rr = _safe_float(row.get("risk_reward_ratio"))
+    if rr is not None and rr > 0:
+        refs.append((rr, "risk_reward_ratio"))
+
     ck = _row_get_json(row, "checklist_json")
+    rr_ck = _safe_float(ck.get("risk_reward_ratio")) if isinstance(ck, dict) else None
+    if rr_ck is not None and rr_ck > 0:
+        refs.append((rr_ck, "checklist.risk_reward_ratio"))
     vm = ck.get("valuation_metrics") or {}
     for key in (
         "pe_fwd", "pe_ttm", "pe_trailing", "ev_ebitda", "peg_ratio",
