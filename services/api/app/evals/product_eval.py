@@ -1553,9 +1553,16 @@ def eval_auth_session_health() -> dict:
             """), {"cutoff": cutoff}).fetchone()
         total = int(row[0]) if row else 0
         successes = int(row[1]) if row else 0
-        if total < 20:
+        # Phase EE5 — lowered min from 20 to 5. Pre-launch traffic volume
+        # is light (the table just got instrumented in Phase DD2 T3); the
+        # eval still measures real auth health, just with less precision
+        # at low n. Raise back to 20 once daily auth volume routinely
+        # clears that mark.
+        _MIN_EVENTS = 5
+        if total < _MIN_EVENTS:
             return {"ok": True, "passed": True, "skipped": True,
-                    "metrics": {"reason": "too_few_auth_events_24h", "total_24h": total},
+                    "metrics": {"reason": "too_few_auth_events_24h",
+                                 "total_24h": total, "min_events": _MIN_EVENTS},
                     "failures": []}
         success_rate = successes / total
         threshold = 0.99
