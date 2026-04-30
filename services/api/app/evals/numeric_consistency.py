@@ -590,7 +590,10 @@ def _check_symbol(row: dict, dollar_tol: float = 0.02, pct_tol: float = 0.05,
         # For percentages, use absolute-pp-or-relative dual check.
         for ref, label in pct_refs:
             # Absolute pp: within 1 percentage point
-            if abs(val - ref) <= 1.0:
+            # Phase DD1 T5 — 2pp absolute tolerance absorbs display-
+            # rounding (e.g., 38% scenario probability cited as "40%"
+            # in prose) without relaxing the relative-drift bound.
+            if abs(val - ref) <= 2.0:
                 match_src = label
                 break
             # Relative: within pct_tol
