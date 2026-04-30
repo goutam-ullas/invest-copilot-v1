@@ -74,10 +74,13 @@ def _make_row(thesis: str, **overrides):
 
 
 def test_check_symbol_all_match():
+    # Implied analysis-time upside = (420.20 - 264) / 264 = +59.2%, which
+    # matches prose "+59%" within 1pp.
     row = _make_row(
         thesis="Base case is $420.20 with +59% upside trading at 32x P/E.",
-        upside_pct=0.594,
+        upside_pct=0.594,  # Not used as ref (phase CC W2 strict mode).
         target_range_json=json.dumps({"target_base": 420.20}),
+        price_snapshot_json=json.dumps({"price": 264.0}),
         checklist_json=json.dumps({
             "valuation_metrics": {"pe_fwd": 31.8},
         }),
@@ -159,27 +162,48 @@ def test_percent_noise_strip_handles_ranges():
     assert matches == [], f"Expected no anchors but got {matches}"
 
 
-def test_internal_drift_flagged_strictly():
-    """Phase CC W2 — strict user-facing consistency.
+def test_at_write_time_consistency():
+    """Phase CC W2 — analysis-time refs only.
 
-    Even when the persisted upside_pct was refreshed against a newer price,
-    prose anchors must match THAT canonical value. A row with prose
-    "+54%" while persisted upside_pct says "+64%" surfaces inconsistent
-    numbers to the user and is flagged as drift — regardless of which
-    price the LA composer used at write time.
+    Prose was written against analysis-time price ($183) and matches
+    the implied upside (target $282 / $183 - 1 = +54%). The persisted
+    upside_pct=0.64 reflects a DOWNSTREAM refresh against a newer price;
+    the eval should not penalise the LA for that — the prose is
+    correctly consistent with the inputs it had at write time.
     """
     row = _make_row(
         thesis="Base case $282 implies +54% upside.",
-        upside_pct=0.64,  # refreshed / canonical user-facing
+        upside_pct=0.64,  # refreshed downstream — eval ignores this
         target_range_json=json.dumps({"target_base": 282.0}),
         price_snapshot_json=json.dumps({"price": 183.0}),  # analysis-time
         checklist_json=json.dumps(_full_pipeline_checklist()),
     )
     result = _check_symbol(row)
-    # $282 matches target_base; +54% does NOT match upside_pct=64.
-    assert result["matched"] == 1
-    assert result["total"] == 2
-    assert result["rate"] == 0.5
+    # Both anchors match: $282 -> target_base, +54% -> implied at $183.
+    assert result["matched"] == 2
+    assert result["rate"] == 1.0
+
+
+def test_internal_drift_still_flagged():
+    """Internal drift IS flagged — different prose anchors disagreeing
+    with each other (and with the analysis-time ref) is real drift."""
+    row = _make_row(
+        # NVDA-style: thesis cites $171 as current (=> +65%), why_now
+        # cites $183 (=> +54%). Two different "current price" anchors
+        # in the same row. The analysis-time canonical is $183 (from
+        # price_snapshot), so thesis "+65%" is genuine drift.
+        thesis="Base case $282; +65% upside vs $171 current.",
+        why_now="Multi-method convergence at $282 (+54%).",
+        target_range_json=json.dumps({"target_base": 282.0}),
+        price_snapshot_json=json.dumps({"price": 183.0}),
+        checklist_json=json.dumps(_full_pipeline_checklist()),
+    )
+    result = _check_symbol(row)
+    # Anchors: $282 (matches target_base, x2), +65% (NO match), +54%
+    # (matches implied upside), $171 (NO match — not target/snapshot).
+    # Expect at most 3 of 5 to match.
+    assert result["matched"] < result["total"]
+    assert result["rate"] < 1.0
 
 
 def test_method_weights_added_as_percent_refs():
@@ -204,13 +228,15 @@ def test_method_weights_added_as_percent_refs():
 
 
 def test_check_symbol_handles_unicode_minus():
+    # Implied bear-case downside = (target_low 78 - 100) / 100 = -22%
     row = _make_row(
         thesis="Bear case shows −22% downside.",
-        upside_pct=-0.22,
+        target_range_json=json.dumps({"target_low": 78.0}),
+        price_snapshot_json=json.dumps({"price": 100.0}),
     )
     result = _check_symbol(row)
     assert result["total"] >= 1
-    # The -22 prose anchor should match upside_pct=-0.22 (=-22%).
+    # The -22 prose anchor should match implied bear downside.
     assert result["matched"] >= 1
 
 
@@ -260,18 +286,20 @@ def _full_pipeline_checklist(extra: dict | None = None) -> dict:
 
 
 def test_eval_numeric_consistency_e2e_passes(sqlite_eng):
+    # Implied upside = (200 - 160) / 160 = +25% — matches prose.
     with sqlite_eng.begin() as conn:
         conn.execute(text("""
             INSERT INTO analyst_research
-              (symbol, run_ts, thesis, upside_pct, target_range_json, checklist_json)
-            VALUES
-              (:sym, :ts, :thesis, :ups, :tr, :ck)
+              (symbol, run_ts, thesis, upside_pct, target_range_json,
+               price_snapshot_json, checklist_json)
+            VALUES (:sym, :ts, :thesis, :ups, :tr, :ps, :ck)
         """), {
             "sym": "AAPL",
             "ts": "2026-04-30T00:00:00Z",
             "thesis": "Base case $200 with +25% upside; trades at 28x.",
             "ups": 0.25,
             "tr": json.dumps({"target_base": 200.0}),
+            "ps": json.dumps({"price": 160.0}),
             "ck": json.dumps(_full_pipeline_checklist()),
         })
 
