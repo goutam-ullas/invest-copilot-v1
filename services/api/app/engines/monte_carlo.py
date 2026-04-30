@@ -74,16 +74,43 @@ def run_monte_carlo(
     try:
         eng = get_engine()
 
-        # 1. Get user holdings with weights
+        # 1. Get user holdings with weights.
+        #
+        # Phase HH2 — JOIN market_price_daily so CSV-imported portfolios
+        # (where pp.mkt_value / pp.mkt_price are NULL or 0) compute
+        # mkt_value via qty × latest_price. Without this fallback, MC
+        # filtered to `mkt_value > 0` and returned zero rows on the
+        # SAME portfolio that stress_test reads cleanly. Mirrors the
+        # stress_test query in copilot_tools.py:_stress_test (lines 502-530).
         with eng.connect() as conn:
             holdings = conn.execute(text("""
-                SELECT symbol, mkt_value, qty
-                FROM portfolio_positions
-                WHERE (user_id = :uid OR user_id IS NULL)
-                  AND symbol IS NOT NULL
-                  AND mkt_value > 0
+                WITH latest_price AS (
+                    SELECT p.symbol, p.close
+                    FROM market_price_daily p
+                    JOIN (
+                        SELECT symbol, MAX(ts) AS max_ts
+                        FROM market_price_daily
+                        WHERE region = 'us'
+                        GROUP BY symbol
+                    ) latest ON latest.symbol = p.symbol AND latest.max_ts = p.ts
+                    WHERE p.region = 'us'
+                )
+                SELECT
+                    pp.symbol,
+                    COALESCE(
+                        NULLIF(pp.mkt_value, 0.0),
+                        pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0),
+                        0.0
+                    ) AS mkt_value,
+                    pp.qty
+                FROM portfolio_positions pp
+                LEFT JOIN latest_price lp ON UPPER(lp.symbol) = UPPER(pp.symbol)
+                WHERE (pp.user_id = :uid OR pp.user_id IS NULL)
+                  AND pp.symbol IS NOT NULL
             """), {"uid": user_id}).fetchall()
 
+        # Filter out rows where mkt_value resolves to 0 (truly empty position).
+        holdings = [r for r in holdings if r[1] and float(r[1]) > 0]
         if not holdings:
             return {"ok": False, "error": "No holdings found"}
 

@@ -184,6 +184,12 @@ Risk-tool orchestration (Phase 7.55-E4 — CRITICAL):
   Market 85% / Rates 12% / Credit 3%), explain WHAT'S DRIVING the loss in plain English. \
   "Of your $4,200 loss, $3,500 is the broad market move, $500 is rate sensitivity, $200 \
   is credit spread widening." Don't just dump the percentages.
+- Tool failures (Phase HH3): if a risk tool returns `{ok: false}` or `{error: ...}`, \
+  acknowledge the failure briefly in your synthesis ("Monte Carlo couldn't run because \
+  insufficient price history; based on stress test alone…") without dwelling. Don't retry \
+  the failed tool. Don't fabricate numbers from a failed tool — only narrate what \
+  successfully ran. The frontend will hide the failed tool's card automatically; your job \
+  is to keep the prose narrative coherent.
 - portfolio_summary is enriched with Sharpe, Sortino, Alpha, Beta, Max Drawdown, Volatility, \
   VaR, CVaR, correlation matrix, and diversification ratio — translate these into plain \
   language when referencing them.

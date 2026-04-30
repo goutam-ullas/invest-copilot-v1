@@ -27,6 +27,49 @@ type Props = {
 export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: Props) {
   if (!result || typeof result !== "object") return null;
 
+  // Phase HH1 — detect error-shape responses at the router level and
+  // render a compact inline pill instead of routing to the result
+  // component (which would render a full empty-state panel).
+  //
+  // Why: when the chat agent runs all three risk tools per the Phase
+  // E4b orchestration mandate but one or two return errors (e.g. MC
+  // can't find holdings with ≥60d history while stress_test reads
+  // the same portfolio fine), the user previously saw 2-3 stacked
+  // panels with prominent "No holdings found" / "No portfolio data"
+  // empty states. The pill keeps the failure visible (so the user
+  // knows that tool didn't run) without dominating the chat surface.
+  // The agent's text synthesis carries the narrative.
+  //
+  // Detection: monte_carlo returns {ok: false, error}. Replay returns
+  // {error} without daily_nav. Stress doesn't return error today but
+  // we guard for future — error + no scenarios → suppress.
+  const hasError =
+    result.ok === false ||
+    (result.error && !result.daily_nav && !result.scenarios);
+  if (hasError) {
+    const toolLabel =
+      tool === "monte_carlo_simulation" ? "Monte Carlo"
+      : tool === "historical_scenario_replay" ? "Historical Replay"
+      : tool === "stress_test" ? "Stress test"
+      : tool;
+    const errorMsg = (typeof result.error === "string" && result.error)
+      ? result.error
+      : "no data";
+    return (
+      <div
+        style={{
+          padding: "4px 10px",
+          fontSize: "0.78rem",
+          opacity: 0.7,
+          fontStyle: "italic",
+          color: "var(--text-soft, #c8ccd1)",
+        }}
+      >
+        {toolLabel} couldn’t run: {errorMsg}
+      </div>
+    );
+  }
+
   // Tool name mapping — matches the registrations in copilot_tools.py.
   switch (tool) {
     case "historical_scenario_replay":

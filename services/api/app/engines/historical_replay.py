@@ -139,16 +139,43 @@ def list_scenarios() -> list[dict[str, Any]]:
 
 
 def _load_positions(conn, user_id: str) -> tuple[float, dict[str, float]]:
-    """Return (total_value, {symbol: weight}). weight sums to 1.0."""
+    """Return (total_value, {symbol: weight}). weight sums to 1.0.
+
+    Phase HH2 — JOIN market_price_daily so CSV-imported portfolios
+    (where pp.mkt_value / pp.mkt_price are NULL or 0) compute mkt_value
+    via qty × latest_price. Without this fallback, replay returned
+    "No portfolio data" on the SAME portfolio that stress_test reads
+    cleanly. Mirrors the stress_test query in
+    copilot_tools.py:_stress_test (lines 502-530).
+    """
     rows = conn.execute(_text("""
-        SELECT symbol, mkt_value FROM portfolio_positions
-        WHERE (user_id = :uid OR user_id IS NULL)
-          AND symbol IS NOT NULL
+        WITH latest_price AS (
+            SELECT p.symbol, p.close
+            FROM market_price_daily p
+            JOIN (
+                SELECT symbol, MAX(ts) AS max_ts
+                FROM market_price_daily
+                WHERE region = 'us'
+                GROUP BY symbol
+            ) latest ON latest.symbol = p.symbol AND latest.max_ts = p.ts
+            WHERE p.region = 'us'
+        )
+        SELECT
+            pp.symbol,
+            COALESCE(
+                NULLIF(pp.mkt_value, 0.0),
+                pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0),
+                0.0
+            ) AS mkt_value
+        FROM portfolio_positions pp
+        LEFT JOIN latest_price lp ON UPPER(lp.symbol) = UPPER(pp.symbol)
+        WHERE (pp.user_id = :uid OR pp.user_id IS NULL)
+          AND pp.symbol IS NOT NULL
     """), {"uid": user_id}).fetchall()
     total = sum(float(r[1]) if r[1] else 0 for r in rows)
     if total <= 0:
         return 0.0, {}
-    weights = {r[0]: float(r[1]) / total for r in rows if r[1]}
+    weights = {r[0]: float(r[1]) / total for r in rows if r[1] and float(r[1]) > 0}
     return total, weights
 
 
