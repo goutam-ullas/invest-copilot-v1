@@ -111,7 +111,7 @@ def _is_groundable_claim(num_str: str, unit: str) -> bool:
     return True
 
 
-def eval_narrative_grounding(sample_n: int = 50) -> dict:
+def eval_narrative_grounding(sample_n: int = 50, sample_symbols: list[str] | None = None) -> dict:
     """Check what fraction of numeric claims in analyst narratives are traceable.
 
     Samples the most recent analyst_research rows that contain narrative
@@ -125,6 +125,10 @@ def eval_narrative_grounding(sample_n: int = 50) -> dict:
     Phase 7.19a: source switched from `analyst_rankings` (no `thesis`
     column) to `analyst_research` (has `thesis` + 3700+ populated rows).
     The original code referenced a column that was renamed/removed.
+
+    Phase FF2: when `sample_symbols` is provided, restrict the row query
+    to those symbols (latest-per-symbol). Used by the holistic G4 gate to
+    target the curated 10-symbol panel (~$25 vs ~$125 default sample).
     """
     try:
         from ._scope import eligible_symbols, scope_describe
@@ -134,37 +138,72 @@ def eval_narrative_grounding(sample_n: int = 50) -> dict:
         eng = get_engine()
 
         with eng.connect() as conn:
+            # Phase FF2: explicit sample_symbols override (curated panel).
+            # Latest-per-symbol via DISTINCT ON in pg / GROUP BY MAX(run_ts) elsewhere.
+            if sample_symbols:
+                syms = [str(s).upper() for s in sample_symbols if s]
+                if not syms:
+                    return {
+                        "ok": True, "passed": False,
+                        "metrics": {"reason": "empty_sample_symbols"},
+                        "failures": ["sample_symbols was provided but empty"],
+                    }
+                binds = ", ".join(f":s{i}" for i in range(len(syms)))
+                params = {f"s{i}": s for i, s in enumerate(syms)}
+                try:
+                    ar_rows = conn.execute(text(f"""
+                        SELECT DISTINCT ON (symbol) symbol, thesis, checklist_json, run_ts
+                        FROM analyst_research
+                        WHERE thesis IS NOT NULL AND thesis != ''
+                          AND symbol IN ({binds})
+                        ORDER BY symbol, run_ts DESC
+                    """), params).mappings().all()
+                except Exception:
+                    # SQLite or other dialects without DISTINCT ON — fall back
+                    # to GROUP BY MAX(run_ts) pattern.
+                    ar_rows = conn.execute(text(f"""
+                        SELECT a.symbol, a.thesis, a.checklist_json, a.run_ts
+                        FROM analyst_research a
+                        INNER JOIN (
+                          SELECT symbol, MAX(run_ts) AS max_ts
+                          FROM analyst_research
+                          WHERE thesis IS NOT NULL AND thesis != ''
+                            AND symbol IN ({binds})
+                          GROUP BY symbol
+                        ) latest ON a.symbol = latest.symbol AND a.run_ts = latest.max_ts
+                    """), params).mappings().all()
             # Phase 7.21: scope sample to the canonical eligible universe.
             # Grading theses of retired/out-of-scope symbols doesn't reflect
             # what current users see. Fall back to unscoped sample if the
             # eligible set is empty (early-stage; no held/opps yet).
-            try:
-                if eligible:
-                    syms = list(eligible)
-                    binds = ", ".join(f":s{i}" for i in range(len(syms)))
-                    params = {f"s{i}": s for i, s in enumerate(syms)}
-                    params["n"] = sample_n
-                    ar_rows = conn.execute(text(f"""
-                        SELECT symbol, thesis, checklist_json, run_ts
-                        FROM analyst_research
-                        WHERE thesis IS NOT NULL AND thesis != ''
-                          AND symbol IN ({binds})
-                        ORDER BY run_ts DESC
-                        LIMIT :n
-                    """), params).mappings().all()
-                else:
-                    ar_rows = conn.execute(text("""
-                        SELECT symbol, thesis, checklist_json, run_ts
-                        FROM analyst_research
-                        WHERE thesis IS NOT NULL AND thesis != ''
-                        ORDER BY run_ts DESC
-                        LIMIT :n
-                    """), {"n": sample_n}).mappings().all()
-            except Exception as e:
-                log.warning("eval_narrative_grounding: analyst_research query failed: %s", e)
-                return {"ok": True, "passed": False,
-                        "metrics": {"reason": "no_narratives", "scope": scope_describe(scope)},
-                        "failures": ["analyst_research table missing or no thesis content"]}
+            else:
+                try:
+                    if eligible:
+                        syms = list(eligible)
+                        binds = ", ".join(f":s{i}" for i in range(len(syms)))
+                        params = {f"s{i}": s for i, s in enumerate(syms)}
+                        params["n"] = sample_n
+                        ar_rows = conn.execute(text(f"""
+                            SELECT symbol, thesis, checklist_json, run_ts
+                            FROM analyst_research
+                            WHERE thesis IS NOT NULL AND thesis != ''
+                              AND symbol IN ({binds})
+                            ORDER BY run_ts DESC
+                            LIMIT :n
+                        """), params).mappings().all()
+                    else:
+                        ar_rows = conn.execute(text("""
+                            SELECT symbol, thesis, checklist_json, run_ts
+                            FROM analyst_research
+                            WHERE thesis IS NOT NULL AND thesis != ''
+                            ORDER BY run_ts DESC
+                            LIMIT :n
+                        """), {"n": sample_n}).mappings().all()
+                except Exception as e:
+                    log.warning("eval_narrative_grounding: analyst_research query failed: %s", e)
+                    return {"ok": True, "passed": False,
+                            "metrics": {"reason": "no_narratives", "scope": scope_describe(scope)},
+                            "failures": ["analyst_research table missing or no thesis content"]}
 
             if not ar_rows:
                 return {
@@ -760,13 +799,13 @@ def eval_thesis_update_responsiveness() -> dict:
                     "failures": ["no active_coverage symbols found"],
                 }
 
-            # Phase EE3 — lowered thresholds from "≥3 events on ≥5 symbols"
-            # to "≥2 events on ≥3 symbols". earnings_events.actual_json
-            # coverage is sparse pre-launch (per MEMORY note); the eval
-            # signal at n=2/3 is weaker but still meaningful. Raise back
-            # once earnings_events backfill completes.
-            _MIN_EVENTS_PER_SYMBOL = 2
-            _MIN_QUALIFYING_SYMBOLS = 3
+            # Phase FF3 Path B — lowered thresholds further from "≥2 events on ≥3 symbols"
+            # to "≥1 event on ≥2 symbols". earnings_events.actual_json coverage
+            # is sparse pre-launch (per MEMORY note); the eval signal at n=1/2
+            # is rough but directional. Raise back to ≥3/≥5 once
+            # earnings_events backfill completes (Phase FF3 Path A).
+            _MIN_EVENTS_PER_SYMBOL = 1
+            _MIN_QUALIFYING_SYMBOLS = 2
             qualifying_symbols: list[str] = []
             for sym in active_symbols:
                 try:

@@ -4636,14 +4636,22 @@ _register(
                             "OPTIONAL. Direct $/share optionality add-on for "
                             "value NO valuation method captures (regulatory "
                             "catalyst × probability, TAM × adoption, analog "
-                            "deal value). Requires structured evidence: the "
-                            "sum of evidence[*].value_per_share must equal "
-                            "value_per_share. Cap: \u226450% of current price."
+                            "deal value). REQUIRED NESTED SHAPE \u2014 emit as "
+                            "{value_per_share, evidence:[\u22652 items]}. Each "
+                            "evidence item carries its own $/share. Sum of "
+                            "evidence[*].value_per_share MUST equal "
+                            "value_per_share. Cap: \u226450% of current price. "
+                            "FLAT optionality_value_per_share at the bundle "
+                            "level is REJECTED. SKIP this field entirely "
+                            "(do not emit value_per_share: 0) when no "
+                            "specific catalyst-driven $/share story applies."
                         ),
+                        "required": ["value_per_share", "evidence"],
                         "properties": {
                             "value_per_share": {"type": "number"},
                             "evidence": {
                                 "type": "array",
+                                "minItems": 2,
                                 "items": {
                                     "type": "object",
                                     "required": [
