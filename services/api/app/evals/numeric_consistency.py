@@ -275,43 +275,27 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
     (0.59 = +59%); checklist scenario_probabilities are also fractions.
     Multiply by 100 for comparison with prose-extracted percentages.
 
-    Phase CC W2 — price-refresh-aware upside refs. The persisted
-    `upside_pct` may have been computed against either:
-      (a) `price_snapshot.price` at analysis time (what the LA prose
-          referenced when written)
-      (b) a refreshed current price (UI-side recompute for accuracy)
-    Inside the same analysis output, different sub-sections sometimes
-    cite each. The eval accepts whichever the prose anchor matches —
-    we add ALL plausible variants as refs so the comparison doesn't
-    flag a price-refresh delta as drift.
+    Phase CC W2 — STRICT user-facing consistency. Even though the row's
+    prose may have been written against a different current-price anchor
+    than the persisted upside_pct (which can be refreshed), what the
+    USER SEES on the row needs to be internally consistent. So we ONLY
+    use the persisted upside_pct as the upside ref — prose claims about
+    upside must match THAT specific value (within tight tolerance).
+    Internal divergence (thesis "+64.3%" vs why_now "+54%" in the same
+    row) gets correctly flagged as drift, regardless of why the LA
+    composer used different anchors.
+
+    The price-refresh delta between LA analysis time and current view
+    time is a SEPARATE concern handled by the UI (which re-renders some
+    metrics live). This eval scores the persisted row's internal
+    consistency, not the LA-vs-current price gap.
     """
     refs: list[tuple[float, str]] = []
 
-    # Persisted upside_pct (likely computed against a UI-refreshed price
-    # if Phase 7.47-followup-3 reran the upside calc).
+    # Persisted upside_pct — single canonical upside ref.
     upside = _safe_float(row.get("upside_pct"))
     if upside is not None:
         refs.append((upside * 100.0, "upside_pct.persisted"))
-
-    # Implied upside at analysis-time price_snapshot. This is the upside
-    # the LA prose was written against. Compute for each scenario target.
-    tr = _row_get_json(row, "target_range", "target_range_json")
-    ps = _row_get_json(row, "price_snapshot", "price_snapshot_json")
-    snapshot_price = _safe_float(ps.get("price")) if ps else None
-    if snapshot_price and snapshot_price > 0:
-        for key in ("target_base", "target_low", "target_high"):
-            tgt = _safe_float(tr.get(key))
-            if tgt is not None and tgt > 0:
-                implied = (tgt - snapshot_price) / snapshot_price * 100.0
-                refs.append((implied, f"implied_upside.{key}_vs_snapshot"))
-        # Also: previous_close as anchor (some price feeds prefer this).
-        prev = _safe_float(ps.get("previous_close"))
-        if prev and prev > 0 and prev != snapshot_price:
-            for key in ("target_base", "target_low", "target_high"):
-                tgt = _safe_float(tr.get(key))
-                if tgt is not None and tgt > 0:
-                    implied = (tgt - prev) / prev * 100.0
-                    refs.append((implied, f"implied_upside.{key}_vs_prev_close"))
 
     ck = _row_get_json(row, "checklist_json")
 
