@@ -93,10 +93,12 @@ def main() -> int:
 
     if args.dry_run:
         total = len(args.anchors) * len(symbols)
-        print(f"Would attempt {total} (anchor × symbol) computations, writing ≤{total * 2} rows (DCF + peer).")
+        # 5 methods: dcf, peer, forward_pe, peer_multiples, consensus_pt
+        print(f"Would attempt {total} (anchor × symbol) computations, writing ≤{total * 5} rows "
+              f"(dcf, peer, forward_pe, peer_multiples, consensus_pt).")
         return 0
 
-    totals = {"attempted": 0, "dcf_written": 0, "peer_written": 0, "no_entry_price": 0}
+    totals: dict[str, int] = {}
     batch_start = time.time()
 
     for anchor in args.anchors:
@@ -105,6 +107,9 @@ def main() -> int:
         elapsed = time.time() - t0
         print(f"  {anchor}: attempted={stats.get('attempted',0)}  "
               f"dcf={stats.get('dcf_written',0)}  peer={stats.get('peer_written',0)}  "
+              f"fwd_pe={stats.get('forward_pe_written',0)}  "
+              f"peer_mult={stats.get('peer_multiples_written',0)}  "
+              f"cons_pt={stats.get('consensus_pt_written',0)}  "
               f"no_px={stats.get('no_entry_price',0)}  ({elapsed:.1f}s)")
         for k, v in stats.items():
             totals[k] = totals.get(k, 0) + v

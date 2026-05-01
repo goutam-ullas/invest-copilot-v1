@@ -541,11 +541,14 @@ def test_validator_rejects_fabricated_citation_ids(verdict_with_evidence):
     pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
     # Build a narrative that cites a fabricated id.
     narrative = {
+        # Phase G4b — dollar tolerance tightened to ±2%; numbers below
+        # ($125/$120/$150) are exact-match anchors so the dollar check
+        # passes and the test isolates the citation-id rejection path.
         "thesis": (
             "Our POSITIVE view anchors on $125 expected price vs $120 base "
             "(+4%)[^99]. The data-center moat[^1] is widening while "
             "hyperscaler concentration risk[^2] remains elevated. Street "
-            "consensus[^4] at $130 slightly above our expected."
+            "consensus[^4] at $150 slightly above our expected."
         ),
         "explanation_short": "Short",
         "why_now": "Upcoming catalysts",

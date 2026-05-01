@@ -62,13 +62,13 @@ NARRATIVE_MODEL = os.getenv("NARRATIVE_MODEL", "claude-opus-4-7")
 
 # How far a dollar figure in the THESIS field may stray from
 # target_low/base/high/expected_price/current_price/sell-side-PT before
-# we reject the prose and fall back. 10% = loose enough to not reject
-# legitimate near-target rounding like "$49 target" when target_base is
-# $49.33; tight enough to catch the PYPL-class "$104 target" drift when
-# target_base is $49.33. Only applies to `thesis` — the variant_perception
-# and other fields commonly cite consensus/historical figures that are
-# legitimately different.
-DOLLAR_DRIFT_TOLERANCE = 0.10
+# we reject the prose and fall back. 2% = matches eval_numeric_consistency
+# threshold (Phase G4b fix); rejected prose falls through to the
+# deterministic thesis_canonical template, which is by-construction
+# consistent with the reconciled anchors. Only applies to `thesis` — the
+# variant_perception and other fields commonly cite consensus/historical
+# figures that are legitimately different.
+DOLLAR_DRIFT_TOLERANCE = 0.02
 
 # Forbidden keywords — UPPERCASE only. Real trade recommendations use
 # "BUY rating" / "HOLD the stock" / "SELL-rated". Natural prose uses
@@ -944,20 +944,20 @@ def _validate_narrative(
             for pct in _extract_upside_percent_figures(ftext):
                 if abs(pct) < 0.5:
                     continue
-                # Match if within 2pp absolute OR 5% relative — slightly
-                # looser than eval (1pp) to absorb display-rounding.
+                # Match if within 1pp absolute OR 2% relative — matches
+                # eval_numeric_consistency tolerance (Phase G4b fix).
                 ok = False
                 for a in pct_anchors:
-                    if abs(pct - a) <= 2.0:
+                    if abs(pct - a) <= 1.0:
                         ok = True
                         break
-                    if a != 0 and abs(pct - a) / abs(a) <= 0.05:
+                    if a != 0 and abs(pct - a) / abs(a) <= 0.02:
                         ok = True
                         break
                 if not ok:
                     raise NarrativeValidationError(
                         f"{fname} cites upside/return {pct:+.1f}% which "
-                        f"is not within 2pp of any reconciled percent "
+                        f"is not within 1pp of any reconciled percent "
                         f"anchor {[round(a, 1) for a in pct_anchors]}"
                     )
 
