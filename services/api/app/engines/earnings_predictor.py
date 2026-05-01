@@ -65,13 +65,15 @@ def predict_earnings_surprise(symbol: str) -> dict[str, Any]:
             """), {"sym": symbol}).fetchone()
 
             # 4. Earnings calendar
+            from datetime import date
+            today_str = date.today().isoformat()
             earnings_date = conn.execute(text("""
                 SELECT report_date
                 FROM earnings_calendar
-                WHERE symbol = :sym AND report_date >= CURRENT_DATE
+                WHERE symbol = :sym AND report_date >= :today
                 ORDER BY report_date ASC
                 LIMIT 1
-            """), {"sym": symbol}).fetchone()
+            """), {"sym": symbol, "today": today_str}).fetchone()
 
         # --- Compute beat probability ---
 
