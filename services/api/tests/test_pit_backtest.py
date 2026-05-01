@@ -50,7 +50,35 @@ def eng(tmp_path, monkeypatch):
                 region TEXT DEFAULT 'us',
                 run_ts TEXT,
                 peer_symbols TEXT,
+                peer_median_multiples TEXT,
                 regression_implied_value REAL
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS consensus_estimates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                region TEXT DEFAULT 'us',
+                period_type TEXT,
+                period_end TEXT,
+                eps_est_mean REAL,
+                eps_est_high REAL,
+                eps_est_low REAL,
+                rev_est_mean REAL,
+                num_analysts INTEGER,
+                fetched_at TEXT
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS sell_side_ratings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                region TEXT DEFAULT 'us',
+                target_mean REAL,
+                target_low REAL,
+                target_high REAL,
+                run_ts TEXT,
+                fetched_at TEXT
             )
         """))
 
@@ -176,6 +204,94 @@ class TestComputeDcfPit:
         assert r < 10_000  # sanity
 
 
+class TestComputeForwardPePit:
+    def test_returns_none_when_no_history(self, eng):
+        with eng.connect() as conn:
+            r = pit_backtest.compute_forward_pe_pit("AAPL", "2025-01-01", conn)
+        assert r is None
+
+    def test_returns_eps_times_peer_pe(self, eng):
+        """eps_est_mean (PIT) × peer_median_multiples.pe (PIT)."""
+        with eng.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO consensus_estimates (symbol, period_type, period_end, eps_est_mean, fetched_at)
+                VALUES ('AAPL', 'annual', '2026-12-31', 8.0, '2026-04-01T00:00:00+00:00')
+            """))
+            conn.execute(text("""
+                INSERT INTO comps_analysis (symbol, run_ts, peer_median_multiples)
+                VALUES ('AAPL', '2026-04-10T00:00:00+00:00', :m)
+            """), {"m": '{"pe": 25.0, "ev_ebitda": 18.0, "ev_revenue": 5.0}'})
+        with eng.connect() as conn:
+            r = pit_backtest.compute_forward_pe_pit("AAPL", "2026-04-15", conn)
+        assert r == 200.0  # 8.0 × 25.0
+
+    def test_skips_estimates_after_anchor(self, eng):
+        """Future-dated fetched_at must not leak into PIT result."""
+        with eng.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO consensus_estimates (symbol, period_type, period_end, eps_est_mean, fetched_at)
+                VALUES ('AAPL', 'annual', '2026-12-31', 8.0, '2026-05-01T00:00:00+00:00')
+            """))
+            conn.execute(text("""
+                INSERT INTO comps_analysis (symbol, run_ts, peer_median_multiples)
+                VALUES ('AAPL', '2026-04-10T00:00:00+00:00', :m)
+            """), {"m": '{"pe": 25.0}'})
+        # Anchor 2026-04-15 — estimate fetched 2026-05-01 should be invisible
+        with eng.connect() as conn:
+            r = pit_backtest.compute_forward_pe_pit("AAPL", "2026-04-15", conn)
+        assert r is None
+
+
+class TestComputePeerMultiplesPit:
+    def test_returns_none_when_no_history(self, eng):
+        with eng.connect() as conn:
+            r = pit_backtest.compute_peer_multiples_pit("NOSUCH", "2025-01-01", conn)
+        assert r is None
+
+    def test_returns_price_via_ev_ebitda(self, eng):
+        """EV = peer EV/EBITDA × subject EBITDA TTM; equity = EV − net_debt; price = equity / shares."""
+        with eng.begin() as conn:
+            _seed_full_company(conn, "TEST")
+            conn.execute(text("""
+                INSERT INTO comps_analysis (symbol, run_ts, peer_median_multiples)
+                VALUES ('TEST', '2026-04-10T00:00:00+00:00', :m)
+            """), {"m": '{"ev_ebitda": 12.0, "pe": 25.0}'})
+        with eng.connect() as conn:
+            r = pit_backtest.compute_peer_multiples_pit("TEST", "2026-06-01", conn)
+        # Sanity: should produce a positive price in a sane range
+        assert r is not None
+        assert r > 0
+        assert r < 10_000
+
+
+class TestComputeConsensusPtPit:
+    def test_returns_none_when_no_history(self, eng):
+        with eng.connect() as conn:
+            r = pit_backtest.compute_consensus_pt_pit("AAPL", "2025-01-01", conn)
+        assert r is None
+
+    def test_returns_target_mean(self, eng):
+        with eng.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO sell_side_ratings (symbol, target_mean, run_ts)
+                VALUES ('AAPL', 240.5, '2026-04-25T00:00:00+00:00')
+            """))
+        with eng.connect() as conn:
+            r = pit_backtest.compute_consensus_pt_pit("AAPL", "2026-04-30", conn)
+        assert r == 240.5
+
+    def test_skips_after_anchor(self, eng):
+        """run_ts after anchor must not leak."""
+        with eng.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO sell_side_ratings (symbol, target_mean, run_ts)
+                VALUES ('AAPL', 999.0, '2026-05-01T00:00:00+00:00')
+            """))
+        with eng.connect() as conn:
+            r = pit_backtest.compute_consensus_pt_pit("AAPL", "2026-04-25", conn)
+        assert r is None
+
+
 class TestRunAnchor:
     def test_run_anchor_writes_rows(self, eng):
         with eng.begin() as conn:
@@ -204,6 +320,41 @@ class TestRunAnchor:
         assert rows[0][3] is not None  # realized_90d_return
         # 10% realized return
         assert abs(rows[0][3] - 0.10) < 0.001
+
+    def test_run_anchor_writes_all_methods(self, eng):
+        """With all input tables seeded, run_anchor should write 4 method rows
+        (dcf, peer_multiples, forward_pe, consensus_pt). Note: 'peer'
+        regression method needs regression_implied_value which is harder to
+        compute in tests, so we don't assert it here.
+        """
+        with eng.begin() as conn:
+            _seed_full_company(conn, "MULTI")
+            _seed_price(conn, "MULTI", "2026-04-30", 100.0)
+            conn.execute(text("""
+                INSERT INTO comps_analysis (symbol, run_ts, peer_median_multiples)
+                VALUES ('MULTI', '2026-04-10T00:00:00+00:00', :m)
+            """), {"m": '{"pe": 20.0, "ev_ebitda": 12.0}'})
+            conn.execute(text("""
+                INSERT INTO consensus_estimates (symbol, period_type, period_end, eps_est_mean, fetched_at)
+                VALUES ('MULTI', 'annual', '2026-12-31', 5.0, '2026-04-01T00:00:00+00:00')
+            """))
+            conn.execute(text("""
+                INSERT INTO sell_side_ratings (symbol, target_mean, run_ts)
+                VALUES ('MULTI', 130.0, '2026-04-25T00:00:00+00:00')
+            """))
+
+        stats = pit_backtest.run_anchor("2026-05-01", ["MULTI"])
+        assert stats["attempted"] == 1
+        assert stats["dcf_written"] == 1
+        assert stats["forward_pe_written"] == 1
+        assert stats["peer_multiples_written"] == 1
+        assert stats["consensus_pt_written"] == 1
+
+        with eng.connect() as conn:
+            methods = sorted(r[0] for r in conn.execute(text(
+                "SELECT method FROM pit_backtest_runs WHERE symbol='MULTI'"
+            )).fetchall())
+        assert methods == ["consensus_pt", "dcf", "forward_pe", "peer_multiples"]
 
     def test_run_anchor_idempotent(self, eng):
         """Second run on same (anchor, symbol, method) should update not duplicate."""
