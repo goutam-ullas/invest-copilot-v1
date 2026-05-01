@@ -588,7 +588,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             <span className="thinkingDot" />
             <span className="thinkingDot" />
             <span className="thinkingLabel">
-              {thinkingSlow ? "Analyzing your portfolio..." : "Thinking..."}
+              {thinkingSlow ? "Working on it..." : "Thinking..."}
             </span>
           </div>
         )}
