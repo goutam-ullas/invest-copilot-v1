@@ -110,6 +110,20 @@ class QuantBriefing:
             if disp.get("interpretation"):
                 lines.append(f"  Note: {disp['interpretation']}")
 
+        # ── Top-down macro / industry / sector / theme block ────────
+        # Phase 6 — env-gated single-block injection. Empty when
+        # TOP_DOWN_BRIEFING_ENABLED=false or underlying tables empty.
+        try:
+            from .top_down_briefing import build_top_down_block
+            top_down = build_top_down_block(
+                symbol=self.symbol, sector=self.sector, industry=None,
+            )
+            if top_down:
+                lines.append("")
+                lines.append(top_down)
+        except Exception as _e:
+            log.debug("quant_briefing top_down injection failed: %s", _e)
+
         # ── Forensic / Quality ──────────────────────────────────────
         if self.forensic:
             lines.append(f"\n### FORENSIC QUALITY")

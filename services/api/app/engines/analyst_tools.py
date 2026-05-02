@@ -5643,8 +5643,10 @@ def _validate_narrative_drivers(
                 f"'down' for negative $."
             )
         source = (d.get("source") or "").lower()
+        # Phase 6 — extended source enum to cover top-down drivers.
         if source not in ("optionality", "risk_factor", "opportunity",
-                          "scenario_delta", "macro"):
+                          "scenario_delta", "macro", "industry_outlook",
+                          "theme_cascade"):
             source = "scenario_delta"  # safe default rather than reject
 
         cleaned.append({

@@ -704,9 +704,26 @@ def run_lead_analyst(
             )
         )
 
+    # Phase 6 — top-down briefing block (env-gated, default off).
+    # Empty string when TOP_DOWN_BRIEFING_ENABLED is unset OR underlying
+    # tables are empty. When present, prepended right after QUANT BRIEFING
+    # so the LA grounds variant_perception against macro / industry /
+    # sector / theme regime context.
+    top_down_section = ""
+    try:
+        from .top_down_briefing import build_top_down_block
+        top_down_section = build_top_down_block(
+            symbol=symbol, sector=sector, industry=None, conn=conn,
+        )
+        if top_down_section:
+            top_down_section = top_down_section + "\n\n"
+    except Exception as _e:
+        log.debug("lead_analyst top_down_briefing failed: %s", _e)
+
     # Build initial message
     initial_message = (
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
+        f"{top_down_section}"
         f"## EVIDENCE (SEC Filings & Other Sources)\n"
         f"{evidence_context or 'No filing evidence available.'}\n"
         f"{catalysts_section}"
