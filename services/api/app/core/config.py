@@ -67,6 +67,11 @@ class Settings:
     NEWS_CLASSIFIER_BATCH_SIZE: int = int(os.getenv("NEWS_CLASSIFIER_BATCH_SIZE", "50"))
     NEWS_CLASSIFIER_THEME_BOOST_ENABLED: bool = os.getenv("NEWS_CLASSIFIER_THEME_BOOST_ENABLED", "true").lower() in {"1", "true", "yes"}
     NEWS_CLASSIFIER_FANOUT_SECTOR_WIDE_CAP: int = int(os.getenv("NEWS_CLASSIFIER_FANOUT_SECTOR_WIDE_CAP", "50"))
+    # News pipeline Phase C — wires news_events + news_event_symbol_link into
+    # reanalysis_triggers as the 6th trigger type. Separate kill switch from
+    # the master TRIGGER_REANALYSIS_ENABLED so operators can disable just the
+    # news-driven trigger without affecting the existing 5. Default OFF.
+    TRIGGER_NEWS_EVENTS_ENABLED: bool = os.getenv("TRIGGER_NEWS_EVENTS_ENABLED", "false").lower() in {"1", "true", "yes"}
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
