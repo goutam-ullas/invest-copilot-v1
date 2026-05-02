@@ -56,6 +56,17 @@ class Settings:
     NEWS_INGESTION_PRWIRE_ENABLED: bool = os.getenv("NEWS_INGESTION_PRWIRE_ENABLED", "true").lower() in {"1", "true", "yes"}
     NEWS_INGESTION_POLYGON_ENABLED: bool = os.getenv("NEWS_INGESTION_POLYGON_ENABLED", "true").lower() in {"1", "true", "yes"}
     NEWS_INGESTION_RETENTION_DAYS: int = int(os.getenv("NEWS_INGESTION_RETENTION_DAYS", "30"))
+    # News pipeline Phase B — Haiku-based relevance classifier + symbol fanout.
+    # Reads pending rows from news_articles_raw, classifies materiality, fans
+    # out to direct/adjacent/sector_wide symbols, persists to news_events +
+    # news_event_symbol_link. Default OFF until verified.
+    NEWS_CLASSIFIER_ENABLED: bool = os.getenv("NEWS_CLASSIFIER_ENABLED", "false").lower() in {"1", "true", "yes"}
+    NEWS_CLASSIFIER_HAIKU_MODEL: str = os.getenv("NEWS_CLASSIFIER_HAIKU_MODEL", "claude-haiku-4-5-20251001")
+    NEWS_CLASSIFIER_SEVERITY_FLOOR: str = os.getenv("NEWS_CLASSIFIER_SEVERITY_FLOOR", "medium")
+    NEWS_CLASSIFIER_QUARTERLY_BUDGET_USD: float = float(os.getenv("NEWS_CLASSIFIER_QUARTERLY_BUDGET_USD", "300.0"))
+    NEWS_CLASSIFIER_BATCH_SIZE: int = int(os.getenv("NEWS_CLASSIFIER_BATCH_SIZE", "50"))
+    NEWS_CLASSIFIER_THEME_BOOST_ENABLED: bool = os.getenv("NEWS_CLASSIFIER_THEME_BOOST_ENABLED", "true").lower() in {"1", "true", "yes"}
+    NEWS_CLASSIFIER_FANOUT_SECTOR_WIDE_CAP: int = int(os.getenv("NEWS_CLASSIFIER_FANOUT_SECTOR_WIDE_CAP", "50"))
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")

@@ -633,6 +633,18 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260615_0122",
         module="app.migrations.versions.v20260520_0123_news_articles_raw",
     ),
+    # News pipeline Phase B — news_events table (Haiku classification output).
+    Migration(
+        revision="20260527_0124",
+        down_revision="20260520_0123",
+        module="app.migrations.versions.v20260527_0124_news_events",
+    ),
+    # News pipeline Phase B — news_event_symbol_link table (direct/adjacent/sector_wide fanout).
+    Migration(
+        revision="20260528_0125",
+        down_revision="20260527_0124",
+        module="app.migrations.versions.v20260528_0125_news_event_symbol_link",
+    ),
 ]
 
 
