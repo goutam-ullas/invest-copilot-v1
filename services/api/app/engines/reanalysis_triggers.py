@@ -1,7 +1,7 @@
 """
 Event-driven re-analysis trigger detection.
 
-Checks 5 trigger conditions against each symbol's last debate timestamp
+Checks 6 trigger conditions against each symbol's last debate timestamp
 to determine which symbols need re-analysis. Pure SQL queries against
 existing tables — no new data fetching or API calls.
 
@@ -11,6 +11,10 @@ Triggers:
   3. New SEC filing since last analysis
   4. Consensus estimate revised >5% since last analysis
   5. Sell-side rating changed since last analysis
+  6. Material news event (severe, throttled high, or aggregated medium)
+     classified since last analysis. Reads news_events JOIN
+     news_event_symbol_link so direct/adjacent/sector_wide impact tiers
+     all count. Separately gated by TRIGGER_NEWS_EVENTS_ENABLED.
 """
 from __future__ import annotations
 
@@ -37,6 +41,14 @@ TRIGGER_ESTIMATE_REVISION_PCT = float(os.getenv("TRIGGER_ESTIMATE_REVISION_PCT",
 TRIGGER_MAX_CANDIDATES = int(os.getenv("TRIGGER_MAX_CANDIDATES", "50"))  # cost cap per run
 TRIGGER_ENABLED = os.getenv("TRIGGER_REANALYSIS_ENABLED", "1").lower() in ("1", "true", "yes")
 
+# News-event trigger tunables (Phase C). Separate enable flag so the news
+# trigger can be killed without affecting the other 5.
+TRIGGER_NEWS_EVENTS_ENABLED = os.getenv("TRIGGER_NEWS_EVENTS_ENABLED", "false").lower() in ("1", "true", "yes")
+TRIGGER_MAX_NEWS_CANDIDATES = int(os.getenv("TRIGGER_MAX_NEWS_CANDIDATES", "20"))
+TRIGGER_NEWS_HIGH_DEDUP_HOURS = int(os.getenv("TRIGGER_NEWS_HIGH_DEDUP_HOURS", "48"))
+TRIGGER_NEWS_MEDIUM_AGGREGATE_COUNT = int(os.getenv("TRIGGER_NEWS_MEDIUM_AGGREGATE_COUNT", "3"))
+TRIGGER_NEWS_MEDIUM_LOOKBACK_DAYS = int(os.getenv("TRIGGER_NEWS_MEDIUM_LOOKBACK_DAYS", "7"))
+
 
 def detect_reanalysis_candidates(region: str = "us") -> dict:
     """
@@ -56,6 +68,7 @@ def detect_reanalysis_candidates(region: str = "us") -> dict:
             "new_filing": [],
             "estimate_revision": [],
             "rating_change": [],
+            "news_event": [],
         }
 
         with eng.connect() as conn:
@@ -74,6 +87,7 @@ def detect_reanalysis_candidates(region: str = "us") -> dict:
                 ("new_filing", _check_new_filings),
                 ("estimate_revision", _check_estimate_revisions),
                 ("rating_change", _check_rating_changes),
+                ("news_event", _check_news_events),
             ]:
                 try:
                     with conn.begin_nested():
@@ -336,6 +350,149 @@ def _check_rating_changes(conn, freshness: dict[str, datetime], region: str) -> 
     except Exception as e:
         log.warning("_check_rating_changes failed: %s", e)
         return []
+
+
+def _check_news_events(conn, freshness: dict[str, datetime], region: str) -> list[str]:
+    """
+    Symbols touched by a material news event since their last analysis.
+
+    Three sub-queries (each in its own savepoint):
+      1. SEVERE event classified after the symbol's last LA run.
+      2. HIGH event classified after the symbol's last LA run AND no LA run
+         within the last TRIGGER_NEWS_HIGH_DEDUP_HOURS (so an ongoing story
+         doesn't refire on every cron tick).
+      3. >= TRIGGER_NEWS_MEDIUM_AGGREGATE_COUNT distinct MEDIUM events in
+         the last TRIGGER_NEWS_MEDIUM_LOOKBACK_DAYS days.
+
+    All three JOIN news_event_symbol_link so any of direct/adjacent/sector_wide
+    relevance counts. LOW severity is always ignored. The de-duplicated union
+    of the three is capped at TRIGGER_MAX_NEWS_CANDIDATES.
+    """
+    if not TRIGGER_NEWS_EVENTS_ENABLED:
+        return []
+    if not freshness:
+        return []
+
+    triggered: set[str] = set()
+
+    # ---- Sub-query 1: SEVERE events
+    try:
+        with conn.begin_nested():
+            for sym in _severe_or_high_candidates(conn, severity="severe"):
+                if sym in triggered:
+                    continue
+                last_ts = _max_event_ts_for_symbol(conn, sym, severity="severe")
+                if last_ts and last_ts > freshness.get(sym, _NEVER):
+                    triggered.add(sym)
+    except Exception as e:
+        log.warning("_check_news_events severe sub-query failed: %s", e)
+
+    # ---- Sub-query 2: HIGH events (with dedup against recent LA runs)
+    try:
+        with conn.begin_nested():
+            for sym in _severe_or_high_candidates(conn, severity="high"):
+                if sym in triggered:
+                    continue
+                last_ts = _max_event_ts_for_symbol(conn, sym, severity="high")
+                if not last_ts:
+                    continue
+                if last_ts <= freshness.get(sym, _NEVER):
+                    continue
+                # Throttle: skip if any analyst_research row exists within the
+                # dedup window for this symbol.
+                if _has_recent_analysis(conn, sym, hours=TRIGGER_NEWS_HIGH_DEDUP_HOURS):
+                    continue
+                triggered.add(sym)
+    except Exception as e:
+        log.warning("_check_news_events high sub-query failed: %s", e)
+
+    # ---- Sub-query 3: MEDIUM aggregate (>= N events in last K days)
+    try:
+        with conn.begin_nested():
+            ago_window = _interval(conn, TRIGGER_NEWS_MEDIUM_LOOKBACK_DAYS)
+            rows = conn.execute(text(f"""
+                SELECT link.symbol, COUNT(DISTINCT ne.article_id) AS cnt
+                FROM news_events ne
+                JOIN news_event_symbol_link link
+                  ON link.article_id = ne.article_id
+                WHERE LOWER(ne.severity) = 'medium'
+                  AND ne.classified_at >= {ago_window}
+                GROUP BY link.symbol
+                HAVING COUNT(DISTINCT ne.article_id) >= :min_count
+            """), {"min_count": TRIGGER_NEWS_MEDIUM_AGGREGATE_COUNT}).fetchall()
+            for r in rows:
+                sym = r[0]
+                if sym:
+                    triggered.add(sym)
+    except Exception as e:
+        log.warning("_check_news_events medium sub-query failed: %s", e)
+
+    # De-duplicated cap. Sort for deterministic ordering when capping.
+    out = sorted(triggered)
+    return out[:TRIGGER_MAX_NEWS_CANDIDATES]
+
+
+# Sentinel — earlier than any plausible classified_at, so symbols with no
+# freshness entry still pass the "after last analysis" comparison.
+_NEVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _severe_or_high_candidates(conn, severity: str) -> list[str]:
+    """Distinct symbols touched by any event of the given severity (any
+    relevance tier). Lookback is bounded by the medium aggregate window
+    plus a margin so old severe stories don't refire forever — we still
+    apply the per-symbol freshness check above."""
+    ago_window = _interval(conn, max(TRIGGER_NEWS_MEDIUM_LOOKBACK_DAYS * 2, 30))
+    rows = conn.execute(text(f"""
+        SELECT DISTINCT link.symbol
+        FROM news_events ne
+        JOIN news_event_symbol_link link
+          ON link.article_id = ne.article_id
+        WHERE LOWER(ne.severity) = :sev
+          AND ne.classified_at >= {ago_window}
+    """), {"sev": severity.lower()}).fetchall()
+    return [r[0] for r in rows if r[0]]
+
+
+def _max_event_ts_for_symbol(conn, symbol: str, severity: str):
+    """Most recent classified_at for any event of the given severity touching
+    this symbol (any relevance tier). Returns timezone-aware datetime or None."""
+    row = conn.execute(text("""
+        SELECT MAX(ne.classified_at)
+        FROM news_events ne
+        JOIN news_event_symbol_link link
+          ON link.article_id = ne.article_id
+        WHERE link.symbol = :sym
+          AND LOWER(ne.severity) = :sev
+    """), {"sym": symbol, "sev": severity.lower()}).fetchone()
+    if not row or not row[0]:
+        return None
+    ts = row[0]
+    if isinstance(ts, str):
+        try:
+            ts = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except Exception:
+            return None
+    if ts and not getattr(ts, "tzinfo", None):
+        ts = ts.replace(tzinfo=timezone.utc)
+    return ts
+
+
+def _has_recent_analysis(conn, symbol: str, hours: int) -> bool:
+    """True if analyst_research has a row for this symbol within the last
+    `hours`. Used to throttle HIGH-event-driven refreshes so an ongoing
+    story doesn't repeatedly refire."""
+    if conn.engine.dialect.name == "sqlite":
+        cutoff_expr = f"datetime('now', '-{hours} hours')"
+    else:
+        cutoff_expr = f"(now() - interval '{hours} hours')"
+    row = conn.execute(text(f"""
+        SELECT 1 FROM analyst_research
+        WHERE symbol = :sym
+          AND run_ts >= {cutoff_expr}
+        LIMIT 1
+    """), {"sym": symbol}).fetchone()
+    return bool(row)
 
 
 def _get_relevant_symbols(eng, region: str) -> set[str]:
