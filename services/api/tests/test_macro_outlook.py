@@ -183,19 +183,20 @@ def test_yield_curve_handles_empty_or_unaligned_series():
     assert out["ok"] is False
 
 
-def test_composite_leading_index_returns_latest_observation():
-    from app.engines.macro_outlook import compute_composite_leading_index
+def test_financial_stress_index_returns_latest_observation():
+    from app.engines.macro_outlook import compute_financial_stress_index
 
+    # STLFSI4 is normalized around 0; positive = above-average stress.
     obs = [
-        {"date": "2026-03-01", "value": 1.2},
-        {"date": "2026-04-01", "value": 1.5},
+        {"date": "2026-03-07", "value": -0.42},
+        {"date": "2026-03-14", "value": -0.31},
     ]
-    out = compute_composite_leading_index(obs)
+    out = compute_financial_stress_index(obs)
     assert out["ok"] is True
-    assert out["as_of_date"] == "2026-04-01"
-    assert out["value"] == pytest.approx(1.5)
+    assert out["as_of_date"] == "2026-03-14"
+    assert out["value"] == pytest.approx(-0.31)
 
-    assert compute_composite_leading_index([]) == {"ok": False, "reason": "empty_series"}
+    assert compute_financial_stress_index([]) == {"ok": False, "reason": "empty_series"}
 
 
 # ---------------------------------------------------------------------------
