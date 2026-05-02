@@ -603,6 +603,18 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260430_0118",
         module="app.migrations.versions.v20260502_0119_macro_outlook",
     ),
+    # Top-down Phase 2 — industry_outlook + industry_outlook_run_log tables (Haiku-synthesized GICS industry views).
+    Migration(
+        revision="20260512_0120",
+        down_revision="20260502_0119",
+        module="app.migrations.versions.v20260512_0120_industry_outlook",
+    ),
+    # Top-down Phase 2 — analyst_research.industry column for the active-industries selector.
+    Migration(
+        revision="20260513_0120a",
+        down_revision="20260512_0120",
+        module="app.migrations.versions.v20260513_0120a_analyst_research_industry",
+    ),
 ]
 
 
