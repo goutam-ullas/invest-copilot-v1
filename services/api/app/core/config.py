@@ -46,6 +46,8 @@ class Settings:
     THEME_CASCADE_QUARTERLY_BUDGET_USD: float = float(os.getenv("THEME_CASCADE_QUARTERLY_BUDGET_USD", "60.0"))
     THEME_CASCADE_MAX_THEMES: int = int(os.getenv("THEME_CASCADE_MAX_THEMES", "15"))
     THEME_CASCADE_CACHE_ENABLED: bool = os.getenv("THEME_CASCADE_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
+    # Top-down Phase 6 — single env-var off-switch for the LA briefing macro+industry block.
+    TOP_DOWN_BRIEFING_ENABLED: bool = os.getenv("TOP_DOWN_BRIEFING_ENABLED", "false").lower() in {"1", "true", "yes"}
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")

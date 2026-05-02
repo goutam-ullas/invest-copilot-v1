@@ -1,0 +1,300 @@
+"""Top-down briefing block (Phase 6 of the top-down stack).
+
+Single source of truth for the formatted top-down context that gets
+injected into the Lead Analyst's initial briefing AND the quant
+briefing's macro section. Reads from:
+  - macro_outlook (Phase 1)
+  - industry_outlook (Phase 2)
+  - sector_strategy (Phase 4)
+  - theme_cascade + theme_industry_impact (Phase 5)
+
+Single env-var off-switch: TOP_DOWN_BRIEFING_ENABLED=false reverts
+both call sites to legacy LA behavior. Default OFF until you flip
+it after the underlying tables have data.
+
+Token discipline: the rendered block is capped at ~1500 tokens via
+list trimming so it doesn't dominate the LA's input window.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+log = logging.getLogger(__name__)
+
+TOP_DOWN_BRIEFING_ENABLED = os.getenv(
+    "TOP_DOWN_BRIEFING_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+
+
+# ---------------------------------------------------------------------------
+# Public entry point
+# ---------------------------------------------------------------------------
+
+def build_top_down_block(
+    *,
+    symbol: str,
+    sector: str | None,
+    industry: str | None,
+    conn=None,
+) -> str:
+    """Return the formatted top-down briefing block.
+
+    Empty string when the feature is disabled OR when none of the
+    underlying tables have rows for this symbol's sector/industry.
+    Subsections are dropped silently when their source is empty —
+    no scaffolding shown for missing data.
+    """
+    if not TOP_DOWN_BRIEFING_ENABLED:
+        return ""
+
+    if conn is None:
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as c:
+            return _build_with_conn(symbol=symbol, sector=sector, industry=industry, conn=c)
+    return _build_with_conn(symbol=symbol, sector=sector, industry=industry, conn=conn)
+
+
+def _build_with_conn(*, symbol: str, sector: str | None,
+                     industry: str | None, conn) -> str:
+    # If the caller didn't pass an industry, look it up via
+    # analyst_research.industry. Falls through to None on any failure.
+    if not industry and symbol:
+        try:
+            row = conn.execute(text("""
+                SELECT industry FROM analyst_research
+                WHERE symbol = :s AND industry IS NOT NULL
+                ORDER BY run_ts DESC LIMIT 1
+            """), {"s": symbol}).fetchone()
+            if row and row[0]:
+                industry = row[0]
+        except Exception:
+            pass
+
+    sections: list[str] = []
+
+    macro_block = _macro_section(conn)
+    if macro_block:
+        sections.append(macro_block)
+
+    industry_block = _industry_section(industry, conn) if industry else ""
+    if industry_block:
+        sections.append(industry_block)
+
+    sector_block = _sector_section(sector, conn) if sector else ""
+    if sector_block:
+        sections.append(sector_block)
+
+    themes_block = _themes_section(industry, conn) if industry else ""
+    if themes_block:
+        sections.append(themes_block)
+
+    if not sections:
+        return ""
+
+    header = (
+        f"## MACRO + INDUSTRY CONTEXT\n"
+        f"_Top-down view as of {_today_iso()}. Use this to anchor regime "
+        f"calls, terminal-growth assumptions, and variant_perception. "
+        f"Cite specific elements when they sharpen your view; ignore "
+        f"otherwise._"
+    )
+    return header + "\n\n" + "\n\n".join(sections)
+
+
+# ---------------------------------------------------------------------------
+# Subsection builders
+# ---------------------------------------------------------------------------
+
+def _macro_section(conn) -> str:
+    """Render a 5-7 line macro snapshot block."""
+    try:
+        rows = conn.execute(text("""
+            SELECT indicator, horizon, value, central_tendency_low, central_tendency_high,
+                   source, as_of_date
+            FROM macro_outlook
+            WHERE indicator IN ('real_gdp_yoy', 'cpi_yoy', 'fed_funds', 'ust_10y',
+                                'ust_3m', 'unemployment', 'recession_prob_12m',
+                                'composite_leading_idx')
+            ORDER BY as_of_date DESC
+            LIMIT 60
+        """)).fetchall()
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+
+    latest: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if r[0] in latest:
+            continue
+        latest[r[0]] = {
+            "value": float(r[2]) if r[2] is not None else None,
+            "low": float(r[3]) if r[3] is not None else None,
+            "high": float(r[4]) if r[4] is not None else None,
+            "source": r[5],
+            "as_of_date": r[6],
+        }
+
+    lines = ["### MACRO ENVIRONMENT"]
+    if "real_gdp_yoy" in latest:
+        v = latest["real_gdp_yoy"]
+        if v["low"] is not None and v["high"] is not None:
+            lines.append(f"- Real GDP YoY: {v['value']}% (FOMC SEP central tendency {v['low']}% - {v['high']}%)")
+        else:
+            lines.append(f"- Real GDP YoY: {v['value']}%")
+    if "cpi_yoy" in latest:
+        lines.append(f"- CPI YoY: {latest['cpi_yoy']['value']}%")
+    if "fed_funds" in latest and "ust_10y" in latest:
+        funds = latest["fed_funds"]["value"]
+        t10 = latest["ust_10y"]["value"]
+        if funds is not None and t10 is not None:
+            t3 = (latest.get("ust_3m") or {}).get("value")
+            curve = (t10 - t3) if (t3 is not None and t10 is not None) else None
+            curve_str = f", 10Y-3M curve: {curve:+.2f}%" if curve is not None else ""
+            lines.append(f"- Fed funds: {funds}%, UST 10Y: {t10}%{curve_str}")
+    if "unemployment" in latest:
+        lines.append(f"- Unemployment: {latest['unemployment']['value']}%")
+    if "recession_prob_12m" in latest:
+        rp = latest["recession_prob_12m"]["value"]
+        flag = " ⚠️ ELEVATED" if rp is not None and rp >= 0.5 else ""
+        lines.append(f"- 12-mo recession probability (NY Fed YC): {rp:.2f}{flag}")
+    if "composite_leading_idx" in latest:
+        cli = latest["composite_leading_idx"]["value"]
+        lines.append(f"- Composite leading index (USSLIND-substitute): {cli}")
+    return "\n".join(lines)
+
+
+def _industry_section(industry: str, conn) -> str:
+    try:
+        row = conn.execute(text("""
+            SELECT cycle_position, demand_growth_12m, demand_growth_3y,
+                   supply_growth_3y, regulatory_pressure, catalysts_json,
+                   risks_json, confidence_score, as_of_date
+            FROM industry_outlook
+            WHERE industry = :ind
+            ORDER BY as_of_date DESC
+            LIMIT 1
+        """), {"ind": industry}).fetchone()
+    except Exception:
+        return ""
+    if not row:
+        return ""
+
+    import json as _json
+    try:
+        catalysts = _json.loads(row[5]) if isinstance(row[5], str) else (row[5] or [])
+    except Exception:
+        catalysts = []
+    try:
+        risks = _json.loads(row[6]) if isinstance(row[6], str) else (row[6] or [])
+    except Exception:
+        risks = []
+
+    lines = [
+        f"### INDUSTRY VIEW — {industry}",
+        f"- Cycle: {row[0]}; reg pressure: {row[4]}; confidence: {row[7]:.2f}",
+    ]
+    if row[1] is not None or row[2] is not None:
+        dg12 = f"{row[1]:.1%}" if row[1] is not None else "n/a"
+        dg3y = f"{row[2]:.1%}" if row[2] is not None else "n/a"
+        sg3y = f"{row[3]:.1%}" if row[3] is not None else "n/a"
+        lines.append(f"- Demand growth: 12mo {dg12}, 3y {dg3y}; supply 3y {sg3y}")
+
+    if catalysts:
+        cat_lines = []
+        for c in catalysts[:3]:
+            if isinstance(c, dict):
+                sign_token = "+" if c.get("sign") == "positive" else "−"
+                cat_lines.append(f"  {sign_token} {c.get('name')} ({c.get('horizon_months')}mo)")
+        if cat_lines:
+            lines.append("- Catalysts:")
+            lines.extend(cat_lines)
+
+    if risks:
+        risk_lines = []
+        for r in risks[:3]:
+            if isinstance(r, dict):
+                risk_lines.append(f"  · {r.get('name')} ({r.get('severity')})")
+        if risk_lines:
+            lines.append("- Risks:")
+            lines.extend(risk_lines)
+
+    return "\n".join(lines)
+
+
+def _sector_section(sector: str, conn) -> str:
+    try:
+        row = conn.execute(text("""
+            SELECT composite_score, recommendation, market_implied_view,
+                   priced_in_summary, confidence, as_of_date
+            FROM sector_strategy
+            WHERE sector = :s
+            ORDER BY as_of_date DESC
+            LIMIT 1
+        """), {"s": sector}).fetchone()
+    except Exception:
+        return ""
+    if not row:
+        return ""
+
+    lines = [f"### SECTOR STRATEGY — {sector}"]
+    rec = row[1] or "neutral"
+    score = row[0]
+    score_str = f" (composite {score:+.2f})" if score is not None else ""
+    lines.append(f"- Recommendation: **{rec.upper()}**{score_str}")
+    if row[2]:
+        lines.append(f"- Market-implied view: {row[2]}")
+    if row[3]:
+        lines.append(f"- Variant insight: {row[3]}")
+    return "\n".join(lines)
+
+
+def _themes_section(industry: str, conn) -> str:
+    """Top themes touching this industry, ranked hop-asc + magnitude-desc."""
+    try:
+        from .theme_cascade_graph import themes_touching_industry
+        themes = themes_touching_industry(
+            industry, conn=conn, max_hop=2, min_magnitude=0.3, limit=4,
+        )
+    except Exception:
+        return ""
+    if not themes:
+        return ""
+
+    lines = ["### ACTIVE THEMES (cross-sector cascade)"]
+    for t in themes[:4]:
+        # One line per theme with minimal token cost.
+        sign = (
+            "+" if t.get("direction") == "positive"
+            else ("−" if t.get("direction") == "negative" else "≈")
+        )
+        mag = t.get("magnitude")
+        mag_str = f", mag {mag:.2f}" if mag is not None else ""
+        hop_str = f"hop={t.get('hop_distance')}"
+        horizon = t.get("time_horizon_months")
+        horizon_str = f", {horizon}mo" if horizon else ""
+        maturity = t.get("maturity") or "?"
+        lines.append(
+            f"- [{sign}] {t.get('theme_name')} ({maturity}{horizon_str}, {hop_str}{mag_str})"
+        )
+        rationale = t.get("rationale") or ""
+        if rationale:
+            # Cap rationale for token discipline.
+            if len(rationale) > 220:
+                rationale = rationale[:217] + "…"
+            lines.append(f"  · {rationale}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _today_iso() -> str:
+    return datetime.now(tz=timezone.utc).date().isoformat()
