@@ -621,6 +621,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260513_0120a",
         module="app.migrations.versions.v20260601_0121_sector_strategy",
     ),
+    # Top-down Phase 5 — theme_cascade + theme_industry_impact tables (Sonnet-derived themes + edges).
+    Migration(
+        revision="20260615_0122",
+        down_revision="20260601_0121",
+        module="app.migrations.versions.v20260615_0122_theme_cascade",
+    ),
 ]
 
 
