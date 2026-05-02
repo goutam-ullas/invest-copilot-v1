@@ -31,6 +31,15 @@ class Settings:
     INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD: float = float(os.getenv("INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD", "100.0"))
     INDUSTRY_OUTLOOK_MAX_INDUSTRIES: int = int(os.getenv("INDUSTRY_OUTLOOK_MAX_INDUSTRIES", "30"))
     INDUSTRY_OUTLOOK_HAIKU_CACHE_ENABLED: bool = os.getenv("INDUSTRY_OUTLOOK_HAIKU_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
+    # Top-down Phase 3 — calibrator industry-anchor wiring (default ON; graceful no-op without industry_outlook data).
+    INDUSTRY_ANCHOR_ENABLED: bool = os.getenv("INDUSTRY_ANCHOR_ENABLED", "true").lower() in {"1", "true", "yes"}
+    INDUSTRY_ANCHOR_FRESHNESS_DAYS: int = int(os.getenv("INDUSTRY_ANCHOR_FRESHNESS_DAYS", "120"))
+    INDUSTRY_ANCHOR_MIN_CONFIDENCE: float = float(os.getenv("INDUSTRY_ANCHOR_MIN_CONFIDENCE", "0.4"))
+    # Top-down Phase 4 — sector strategy engine (deterministic compositor + Haiku narrative).
+    SECTOR_STRATEGY_ENABLED: bool = os.getenv("SECTOR_STRATEGY_ENABLED", "false").lower() in {"1", "true", "yes"}
+    SECTOR_STRATEGY_HAIKU_MODEL: str = os.getenv("SECTOR_STRATEGY_HAIKU_MODEL", "claude-haiku-4-5-20251001")
+    SECTOR_STRATEGY_QUARTERLY_BUDGET_USD: float = float(os.getenv("SECTOR_STRATEGY_QUARTERLY_BUDGET_USD", "30.0"))
+    SECTOR_STRATEGY_HAIKU_CACHE_ENABLED: bool = os.getenv("SECTOR_STRATEGY_HAIKU_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")

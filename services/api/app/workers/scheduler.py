@@ -645,6 +645,37 @@ def job_industry_outlook_quarterly():
         log.exception("scheduler: industry_outlook_quarterly failed: %s", e)
 
 
+def job_sector_strategy_quarterly():
+    """Top-down Phase 4 — quarterly sector strategy refresh.
+
+    Runs 24h after job_industry_outlook_quarterly (day=26 of Mar/Jun/Sep/Dec)
+    so the latest industry_outlook rows are available for the rollup. ~11
+    Haiku 4.5 calls/run with prompt caching, ~$10-20/run total well under
+    the $30 quarterly budget.
+
+    No-op when SECTOR_STRATEGY_ENABLED is unset.
+    """
+    log.info("scheduler: starting sector_strategy_quarterly")
+    try:
+        from ..engines.sector_strategy import (
+            refresh_sector_strategy,
+            SECTOR_STRATEGY_ENABLED,
+        )
+        if not SECTOR_STRATEGY_ENABLED:
+            log.info("scheduler: sector_strategy flag off, skipping")
+            return
+        result = refresh_sector_strategy()
+        log.info(
+            "scheduler: sector_strategy done: sectors=%d/%d cost_usd=%.2f errors=%d",
+            int(result.get("sectors_succeeded") or 0),
+            int(result.get("sectors_attempted") or 0),
+            float(result.get("total_cost_usd") or 0.0),
+            len(result.get("errors") or []),
+        )
+    except Exception as e:
+        log.exception("scheduler: sector_strategy_quarterly failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1793,6 +1824,19 @@ def start_scheduler():
         job_industry_outlook_quarterly,
         CronTrigger(month="3,6,9,12", day=25, hour=6, minute=0),
         id="industry_outlook_quarterly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Top-down Phase 4 — quarterly sector strategy synthesis.
+    # 26th of Mar/Jun/Sep/Dec at 07:00 UTC, 24h after the industry cron so
+    # the rollup has the freshest industry_outlook rows. ~11 sectors × ~$1-2
+    # Haiku calls. No-op when SECTOR_STRATEGY_ENABLED is off.
+    sched.add_job(
+        job_sector_strategy_quarterly,
+        CronTrigger(month="3,6,9,12", day=26, hour=7, minute=0),
+        id="sector_strategy_quarterly",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
