@@ -3241,6 +3241,19 @@ supplement with your own world knowledge only if the disclosed set is thin."""
                 result["items"] = items
         except Exception as _items_err:
             log.debug("adversarial_challenge: items build failed: %s", _items_err)
+        # Phase L2 — nudge the agent toward narrative_sensitivity_drivers
+        # construction. The bear rebuttals + secular_shifts you just got
+        # are prime downside-driver candidates.
+        if isinstance(result, dict):
+            result["next_step"] = (
+                "Pair this bear challenge with bull_champion for symmetry, "
+                "then construct `narrative_sensitivity_drivers` (4-8 business-"
+                "specific drivers, both upside AND downside) and pass them on "
+                "finalize_report. The bear rebuttals + secular_shifts you "
+                "just surfaced are candidates for downside drivers (source="
+                "'risk_factor' or 'scenario_delta'); pair them with "
+                "opportunity / optionality upside drivers."
+            )
         return result
     except Exception as e:
         log.warning("adversarial_challenge failed: %s", e)
@@ -3252,6 +3265,12 @@ supplement with your own world knowledge only if the disclosed set is thin."""
             "suggested_stress_test": "Run bear-case scenario with lower growth and margins",
             "items": [],
             "error": str(e),
+            "next_step": (
+                "Adversarial challenge failed — proceed regardless. Pair "
+                "with bull_champion then construct "
+                "`narrative_sensitivity_drivers` (4-8 mixed-direction drivers) "
+                "for finalize_report. Drivers are REQUIRED."
+            ),
         }
 
 
@@ -3503,6 +3522,18 @@ your own world knowledge only if the disclosed set is thin."""
                 result["items"] = items
         except Exception as _items_err:
             log.debug("bull_champion: items build failed: %s", _items_err)
+        # Phase L2 — nudge the agent toward narrative_sensitivity_drivers
+        # construction at the moment it's deciding the next tool call.
+        if isinstance(result, dict):
+            result["next_step"] = (
+                "Pair this bull view with adversarial_challenge for symmetry, "
+                "then construct `narrative_sensitivity_drivers` (4-8 business-"
+                "specific drivers, both upside AND downside) and pass them on "
+                "finalize_report. The bull tailwinds you just surfaced are "
+                "candidates for upside drivers (source='opportunity' or "
+                "'optionality'); pair them with risk_factor / scenario_delta "
+                "downside drivers."
+            )
         return result
     except Exception as e:
         log.warning("bull_champion failed: %s", e)
@@ -3514,6 +3545,12 @@ your own world knowledge only if the disclosed set is thin."""
             "suggested_upside_test": "Run bull-case scenario with higher growth and margin expansion",
             "items": [],
             "error": str(e),
+            "next_step": (
+                "Bull champion failed — proceed regardless. Pair bear "
+                "challenge with adversarial_challenge then construct "
+                "`narrative_sensitivity_drivers` (4-8 mixed-direction drivers) "
+                "for finalize_report. Drivers are REQUIRED."
+            ),
         }
 
 
@@ -5271,9 +5308,18 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
         "suggested_rank_range": f"{rank_low}-{rank_high}",
         "conviction_guidance": conviction_guidance,
         "instruction": (
-            f"Your finalize_report view SHOULD be {suggested_view} (rank {rank_low}-{rank_high}). "
-            f"If you disagree, you MUST state why in your thesis. "
-            f"Do NOT default to NEUTRAL when the scorecard says {suggested_view}."
+            f"Scorecard recorded ({positive_count} POSITIVE, {neutral_count} "
+            f"NEUTRAL, {negative_count} NEGATIVE). Your finalize_report view "
+            f"SHOULD be {suggested_view} (rank {rank_low}-{rank_high}). If you "
+            f"disagree, you MUST state why in your thesis. Do NOT default to "
+            f"NEUTRAL when the scorecard says {suggested_view}.\n\n"
+            f"NEXT REQUIRED: construct `narrative_sensitivity_drivers` "
+            f"(4-8 BUSINESS-SPECIFIC drivers per the Stage 6 example pattern; "
+            f"both upside AND downside required) and pass them as a parameter "
+            f"to finalize_report. Do NOT call finalize_report without them — "
+            f"the schema rejects empty / generic / one-direction lists. "
+            f"Pull from optionality.evidence, filing_risk_factors / "
+            f"filing_opportunities, and per_scenario_assumptions deltas."
         ),
         "evidence_summary": evidence,
     }
@@ -5387,113 +5433,88 @@ _GENERIC_NAME_REJECTLIST: set = {
 }
 
 
-def _handle_submit_narrative_sensitivity(params: dict, **kwargs) -> dict:
+def _validate_narrative_drivers(
+    drivers: list,
+) -> tuple[list | None, str | None]:
+    """Shared validation for narrative_sensitivity drivers.
+
+    Used by both the standalone `submit_narrative_sensitivity` tool (chat
+    + LA Stage 6b) and the required `narrative_sensitivity_drivers` param
+    on `finalize_report` (Phase L2 enforcement). Keeping a single
+    implementation guarantees the two surfaces stay in sync.
+
+    Returns (cleaned_drivers, None) on success, (None, error_msg) on
+    failure. Rules: 4-8 drivers, ≥2-word business-specific names,
+    mechanism ≥20 chars, |magnitude_dollar| > $0.50, both upside AND
+    downside, source enum, dedupe by lowercased name. Output is sorted
+    by |magnitude_dollar| descending so the UI can render directly.
     """
-    Phase L1 — capture business-specific named drivers with $ price impacts
-    for the Narrative Sensitivity chart on the Valuation tab.
-
-    Distinct from `run_tornado_analysis` (which shocks DCF inputs ±10%):
-    this tool emits drivers in the language of the investment thesis —
-    "Datacenter rev growth FY27", "Blackwell ASP discount", "AI capex
-    deceleration risk" — each with a signed dollar impact and a source.
-
-    Validation:
-      - 4-8 drivers
-      - At least one upside AND one downside (not all-bull / all-bear)
-      - Names must contain >=2 words (filters out generic "Growth",
-        "Margin", "WACC")
-      - |magnitude_dollar| > 0.50
-      - dedupe by lowercased name
-    """
-    run_overrides = kwargs.get("run_overrides")
-    if run_overrides is None or not isinstance(run_overrides, dict):
-        return {
-            "error": (
-                "run_overrides dict not threaded; narrative sensitivity "
-                "requires L2 plumbing (same path as understand_symbol)."
-            )
-        }
-
-    drivers = params.get("drivers") or []
     if not isinstance(drivers, list):
-        return {"error": "drivers must be a list of objects"}
+        return None, "drivers must be a list of objects"
 
     if len(drivers) < 4 or len(drivers) > 8:
-        return {
-            "error": (
-                f"Need 4-8 narrative drivers; got {len(drivers)}. Pull from "
-                f"optionality.evidence (each has value_per_share), "
-                f"filing_risk_factors / filing_opportunities (use band → $ "
-                f"conversion: LARGE=10% × HIGH=0.7), and per_scenario_assumptions "
-                f"deltas (run_tornado_analysis when uncertain)."
-            )
-        }
+        return None, (
+            f"Need 4-8 narrative drivers; got {len(drivers)}. Pull from "
+            f"optionality.evidence (each has value_per_share), "
+            f"filing_risk_factors / filing_opportunities (use band → $ "
+            f"conversion: LARGE=10% × HIGH=0.7), and per_scenario_assumptions "
+            f"deltas (run_tornado_analysis when uncertain)."
+        )
 
-    # Validate per-driver schema
     cleaned: list[dict] = []
     seen_names: set = set()
     for i, d in enumerate(drivers):
         if not isinstance(d, dict):
-            return {"error": f"drivers[{i}] is not an object"}
+            return None, f"drivers[{i}] is not an object"
         name = (d.get("name") or "").strip()
         if not name:
-            return {"error": f"drivers[{i}].name is empty"}
-        # Reject generic single-word or single-noun names
+            return None, f"drivers[{i}].name is empty"
+        # Reject generic single-word names
         words = name.lower().split()
         if (
             len(words) < 2
             and words[0] in _GENERIC_NAME_REJECTLIST
         ):
-            return {
-                "error": (
-                    f"drivers[{i}].name='{name}' is too generic. Use "
-                    f"business-specific names (e.g. 'Datacenter rev growth FY27', "
-                    f"'Blackwell ASP discount', 'AI capex deceleration risk') "
-                    f"not single words like 'Growth' / 'Margin' / 'WACC'."
-                )
-            }
+            return None, (
+                f"drivers[{i}].name='{name}' is too generic. Use "
+                f"business-specific names (e.g. 'Datacenter rev growth FY27', "
+                f"'Blackwell ASP discount', 'AI capex deceleration risk') "
+                f"not single words like 'Growth' / 'Margin' / 'WACC'."
+            )
         # Dedup
         nkey = name.lower()
         if nkey in seen_names:
-            return {
-                "error": (
-                    f"drivers[{i}] '{name}' duplicates an earlier driver. "
-                    f"Each driver name must be unique."
-                )
-            }
+            return None, (
+                f"drivers[{i}] '{name}' duplicates an earlier driver. "
+                f"Each driver name must be unique."
+            )
         seen_names.add(nkey)
 
         mech = (d.get("mechanism") or "").strip()
         if len(mech) < 20:
-            return {
-                "error": (
-                    f"drivers[{i}].mechanism too short (need >=20 chars). "
-                    f"Explain WHAT changes if this driver moves."
-                )
-            }
+            return None, (
+                f"drivers[{i}].mechanism too short (need >=20 chars). "
+                f"Explain WHAT changes if this driver moves."
+            )
         try:
             mag = float(d.get("magnitude_dollar"))
         except (TypeError, ValueError):
-            return {"error": f"drivers[{i}].magnitude_dollar must be numeric (signed)"}
+            return None, f"drivers[{i}].magnitude_dollar must be numeric (signed)"
         if abs(mag) < 0.5:
-            return {
-                "error": (
-                    f"drivers[{i}].magnitude_dollar={mag} too small. "
-                    f"Drop drivers with |magnitude_dollar| < $0.50."
-                )
-            }
+            return None, (
+                f"drivers[{i}].magnitude_dollar={mag} too small. "
+                f"Drop drivers with |magnitude_dollar| < $0.50."
+            )
         direction = (d.get("direction") or "").lower()
         if direction not in ("up", "down"):
-            return {"error": f"drivers[{i}].direction must be 'up' or 'down'"}
+            return None, f"drivers[{i}].direction must be 'up' or 'down'"
         # Sign sanity: direction matches sign of magnitude
         if (direction == "up" and mag < 0) or (direction == "down" and mag > 0):
-            return {
-                "error": (
-                    f"drivers[{i}] direction='{direction}' contradicts "
-                    f"magnitude_dollar={mag}. Use direction='up' for positive $, "
-                    f"'down' for negative $."
-                )
-            }
+            return None, (
+                f"drivers[{i}] direction='{direction}' contradicts "
+                f"magnitude_dollar={mag}. Use direction='up' for positive $, "
+                f"'down' for negative $."
+            )
         source = (d.get("source") or "").lower()
         if source not in ("optionality", "risk_factor", "opportunity",
                           "scenario_delta", "macro"):
@@ -5513,26 +5534,52 @@ def _handle_submit_narrative_sensitivity(params: dict, **kwargs) -> dict:
     n_up = sum(1 for d in cleaned if d["direction"] == "up")
     n_down = sum(1 for d in cleaned if d["direction"] == "down")
     if n_up == 0:
-        return {
-            "error": (
-                "All drivers are downside. Surface at least one upside driver "
-                "(optionality, opportunity, or upside scenario delta)."
-            )
-        }
+        return None, (
+            "All drivers are downside. Surface at least one upside driver "
+            "(optionality, opportunity, or upside scenario delta)."
+        )
     if n_down == 0:
-        return {
-            "error": (
-                "All drivers are upside. Surface at least one downside driver "
-                "(risk_factor, downside scenario delta, or macro headwind)."
-            )
-        }
+        return None, (
+            "All drivers are upside. Surface at least one downside driver "
+            "(risk_factor, downside scenario delta, or macro headwind)."
+        )
 
     # Sort by |magnitude_dollar| desc — UI consumes this order directly.
     cleaned.sort(key=lambda d: -abs(d["magnitude_dollar"]))
+    return cleaned, None
+
+
+def _handle_submit_narrative_sensitivity(params: dict, **kwargs) -> dict:
+    """
+    Phase L1 — capture business-specific named drivers with $ price impacts
+    for the Narrative Sensitivity chart on the Valuation tab.
+
+    Distinct from `run_tornado_analysis` (which shocks DCF inputs ±10%):
+    this tool emits drivers in the language of the investment thesis —
+    "Datacenter rev growth FY27", "Blackwell ASP discount", "AI capex
+    deceleration risk" — each with a signed dollar impact and a source.
+
+    Validation delegated to `_validate_narrative_drivers` so the same
+    rules apply when the LA passes drivers via finalize_report (Phase L2).
+    """
+    run_overrides = kwargs.get("run_overrides")
+    if run_overrides is None or not isinstance(run_overrides, dict):
+        return {
+            "error": (
+                "run_overrides dict not threaded; narrative sensitivity "
+                "requires L2 plumbing (same path as understand_symbol)."
+            )
+        }
+
+    drivers = params.get("drivers") or []
+    cleaned, err = _validate_narrative_drivers(drivers)
+    if err:
+        return {"error": err}
 
     run_overrides["narrative_sensitivity"] = cleaned
 
-    # Compute summary for return value
+    n_up = sum(1 for d in cleaned if d["direction"] == "up")
+    n_down = sum(1 for d in cleaned if d["direction"] == "down")
     top = cleaned[0] if cleaned else None
     return {
         "ok": True,
@@ -6062,6 +6109,38 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     retry. Phase 7.5 adds Stage 7 pipeline checks when LA_SCENARIO_PIPELINE
     is on.
     """
+    # Phase L2 — narrative_sensitivity_drivers is a REQUIRED param. The LA
+    # cannot finalize without supplying 4-8 business-specific drivers with
+    # both upside + downside. Validated via the same helper as the
+    # standalone submit_narrative_sensitivity tool so rules stay in sync.
+    # Persisted into run_overrides["narrative_sensitivity"] for the
+    # downstream lead_analyst.persist_verdict path (lead_analyst.py:1124).
+    run_overrides = kwargs.get("run_overrides")
+    nsd_raw = params.get("narrative_sensitivity_drivers")
+    nsd_cleaned, nsd_err = _validate_narrative_drivers(nsd_raw or [])
+    if nsd_err:
+        return {
+            "ok": False,
+            "finalized": False,
+            "reconciliation_ok": False,
+            "errors": [
+                f"narrative_sensitivity_drivers invalid: {nsd_err}"
+            ],
+            "instruction": (
+                "finalize_report rejected: narrative_sensitivity_drivers is REQUIRED. "
+                "Supply 4-8 BUSINESS-SPECIFIC drivers (>=2-word names like "
+                "'Datacenter rev growth FY27', NOT 'Growth'), each with mechanism "
+                "(>=20 chars), signed magnitude_dollar (>$0.50), direction "
+                "('up' or 'down'), and source. Required: at least one upside "
+                "AND one downside driver. Fix the listed error and call "
+                "finalize_report again."
+            ),
+            "last_attempt": params,
+        }
+    # Persist for downstream — same path the standalone tool uses.
+    if isinstance(run_overrides, dict):
+        run_overrides["narrative_sensitivity"] = nsd_cleaned
+
     if not _reconcile_enabled():
         # Legacy path. Loop short-circuits and uses params verbatim.
         return {
@@ -6440,10 +6519,94 @@ _register(
                     "reconcile_scenario_methods that informed the final blend."
                 ),
             },
+            # ------------------------------------------------------------------
+            # Phase L2 — narrative_sensitivity_drivers (REQUIRED).
+            # Mirrors the `drivers` schema in submit_narrative_sensitivity.
+            # The handler validates via the shared `_validate_narrative_drivers`
+            # helper and writes the cleaned list to
+            # run_overrides["narrative_sensitivity"], same path the standalone
+            # tool uses, so persistence at lead_analyst.py:1124 picks it up
+            # without changes. The standalone tool is kept for chat agents
+            # that need to query drivers independently of finalize.
+            # ------------------------------------------------------------------
+            "narrative_sensitivity_drivers": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 8,
+                "description": (
+                    "REQUIRED: 4-8 BUSINESS-SPECIFIC drivers with signed dollar "
+                    "price impacts for the Narrative Sensitivity chart. Each "
+                    "driver name must read like a sell-side note "
+                    "('Datacenter rev growth FY27', 'Blackwell ASP discount', "
+                    "'AI capex deceleration risk', 'Software attach rate', "
+                    "'Gross margin (75% vs 72%)') — NOT generic single words "
+                    "like 'Growth' or 'Margin'. Required: at least one upside "
+                    "AND one downside driver. Pull from optionality.evidence "
+                    "(value_per_share is $-direct), filing_risk_factors / "
+                    "filing_opportunities (LARGE=10% × HIGH=0.7 of price), and "
+                    "per_scenario_assumptions deltas (use run_tornado_analysis "
+                    "when uncertain on $ impact)."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": (
+                                "Business-specific driver name (>=2 words). "
+                                "Examples: 'Datacenter rev growth FY27', "
+                                "'Gross margin (75% vs 72%)', 'Blackwell ASP "
+                                "discount', 'AI capex deceleration risk', "
+                                "'Software attach rate'."
+                            ),
+                        },
+                        "mechanism": {
+                            "type": "string",
+                            "description": (
+                                "1-2 sentences explaining WHAT changes if this "
+                                "driver moves and WHY that drives the dollar "
+                                "impact. >=20 chars."
+                            ),
+                        },
+                        "magnitude_dollar": {
+                            "type": "number",
+                            "description": (
+                                "Signed dollar price impact. Positive for "
+                                "upside, negative for downside. |value| > 0.50. "
+                                "Must match `direction`."
+                            ),
+                        },
+                        "direction": {
+                            "type": "string",
+                            "enum": ["up", "down"],
+                        },
+                        "source": {
+                            "type": "string",
+                            "enum": ["optionality", "risk_factor",
+                                     "opportunity", "scenario_delta", "macro"],
+                        },
+                        "probability_band": {
+                            "type": "string",
+                            "enum": ["low", "medium", "high"],
+                            "description": "Optional. From filing_* arrays.",
+                        },
+                        "evidence": {
+                            "type": "string",
+                            "description": (
+                                "Optional. Peer analog, filing citation, or "
+                                "scenario assumption reference."
+                            ),
+                        },
+                    },
+                    "required": ["name", "mechanism", "magnitude_dollar",
+                                 "direction", "source"],
+                },
+            },
         },
         "required": ["conviction_score", "target_base", "thesis",
                       "methodology_used", "explanation_short",
-                      "variant_perception"],
+                      "variant_perception",
+                      "narrative_sensitivity_drivers"],
     },
     handler=_handle_finalize_report,
 )

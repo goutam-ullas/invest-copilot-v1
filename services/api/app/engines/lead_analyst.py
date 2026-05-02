@@ -321,20 +321,30 @@ significant gap:
 This is where YOU as the analyst reconcile methods. Don't blindly accept
 Stage 4's blended — explain it.
 
-### Stage 6 — Scorecard + challenge
-  • `submit_valuation_scorecard` — score 6 dimensions across your authored
-    scenarios (valuation, quality, momentum, consensus, risk, optionality).
-  • `adversarial_challenge` — bear challenger attacks your base-scenario
-    thesis.
-  • `bull_champion` — bull counterpart. REQUIRED for symmetry.
+### Stage 6 — THREE required outputs (in this order)
+  (1) `submit_valuation_scorecard` — score 6 dimensions across your authored
+      scenarios (valuation, quality, momentum, consensus, risk, optionality).
+  (2) `adversarial_challenge` (bear) AND `bull_champion` (bull) —
+      symmetric pressure tests, both required.
+  (3) Construct `narrative_sensitivity_drivers` (Phase L2 — REQUIRED on
+      `finalize_report`). 4-8 BUSINESS-SPECIFIC drivers with signed
+      dollar price impacts. Distinct from `run_tornado_analysis` (which
+      shocks generic DCF inputs). Each name must read like a sell-side
+      note — NOT a single word like "Growth" or "Margin". Required: at
+      least one upside driver AND one downside driver. The drivers are
+      passed as the `narrative_sensitivity_drivers` parameter on
+      `finalize_report` — finalize will REJECT the call if missing or
+      malformed.
 
-### Stage 6b — Narrative sensitivity (Phase L1)
-  • `submit_narrative_sensitivity` — emit 4-8 BUSINESS-SPECIFIC drivers
-    with signed dollar price impacts. Distinct from `run_tornado_analysis`
-    (which shocks generic DCF inputs). Each name must read like a sell-side
-    note — "Datacenter rev growth FY27", "Blackwell ASP discount", "AI capex
-    deceleration risk", "Software attach rate", "Gross margin (75% vs 72%)" —
-    NOT generic single words like "Growth" or "Margin".
+    Constraints (validated server-side; failed validation → retry):
+      • 4-8 drivers (4 minimum, 8 maximum)
+      • each name has >=2 words and is business-specific
+      • each `mechanism` is >=20 chars (explain WHAT changes)
+      • each `magnitude_dollar` has |value| > $0.50, signed
+      • `direction` ∈ {{up, down}}, sign matches magnitude
+      • `source` ∈ {{optionality, risk_factor, opportunity,
+                     scenario_delta, macro}}
+      • mix: at least one `up` AND one `down`
 
     Pull from:
       (a) optionality.evidence — each carries `value_per_share` ($ direct);
@@ -345,8 +355,32 @@ Stage 4's blended — explain it.
           growth/margin/etc. Use `run_tornado_analysis` for $ impact when
           uncertain.
 
-    Required: at least one upside driver AND one downside driver.
+    Example payload (NVDA-style, illustrative — adapt to THIS company):
+    ```
+    "narrative_sensitivity_drivers": [
+      {{"name": "Datacenter rev growth FY27", "direction": "up",
+        "magnitude_dollar": 28.50, "source": "scenario_delta",
+        "mechanism": "Bull case models 45% datacenter CAGR vs base 32%; +13pp lifts FY27 rev $18B at 75% GM."}},
+      {{"name": "Blackwell ASP discount risk", "direction": "down",
+        "magnitude_dollar": -14.20, "source": "risk_factor",
+        "mechanism": "Custom-silicon competition forces 8-12% Blackwell ASP cuts; compresses gross profit ~3pp."}},
+      {{"name": "Gross margin (75% vs 72%)", "direction": "up",
+        "magnitude_dollar": 9.80, "source": "scenario_delta",
+        "mechanism": "Software/services mix lifts blended GM 300bps over plan; FCF expansion compounds in terminal."}},
+      {{"name": "AI capex deceleration FY27", "direction": "down",
+        "magnitude_dollar": -11.40, "source": "risk_factor",
+        "mechanism": "Hyperscaler digestion phase cuts industry capex 15% YoY; revenue growth steps down to 18%."}},
+      {{"name": "Software attach rate", "direction": "up",
+        "magnitude_dollar": 6.30, "source": "opportunity",
+        "mechanism": "CUDA + DGX Cloud attach climbs 8pp; recurring software adds 200bps to terminal margin."}}
+    ]
+    ```
     Sort by |magnitude_dollar| descending — UI consumes that order.
+
+    The standalone `submit_narrative_sensitivity` tool also exists — it
+    runs the same validation. You may either call it during Stage 6 or
+    skip it and supply the drivers directly on `finalize_report`. Both
+    paths converge to the same persisted output.
 
 ### Stage 7 — Finalize
 Call `finalize_report` with:
@@ -387,6 +421,10 @@ Call `finalize_report` with:
     the `## UPCOMING CATALYSTS` block. If absent/empty, set to `null` — DO
     NOT guess. Null means "no scheduled catalyst" (informative); a guess is
     misleading.
+  • `narrative_sensitivity_drivers` — REQUIRED. 4-8 business-specific
+    drivers per the Stage 6 example. Empty / generic-name / one-direction
+    payloads are rejected. Validation rules listed in Stage 6 apply
+    verbatim here.
   • `conviction_score`
   • `thesis`, `why_now`, `explanation_short`, `primary_risk` — Draft these
     as your best-effort prose. A downstream narrative composer will
@@ -410,14 +448,16 @@ If rejected: 2 retries. Fix the specific flag — don't redo the analysis.
 
 ## Important
 
-You MUST call `submit_valuation_scorecard` AND `submit_narrative_sensitivity` before `finalize_report`,
-and you MUST call `finalize_report` to complete the analysis. The loop will terminate after
-{max_iterations} iterations if you don't finalize.
+You MUST call `submit_valuation_scorecard` before `finalize_report`, and you MUST
+call `finalize_report` (with `narrative_sensitivity_drivers` populated) to
+complete the analysis. The loop will terminate after {max_iterations} iterations
+if you don't finalize.
 
-You can call multiple tools per turn (e.g., Stage 6 scorecard + challenges + narrative_sensitivity
-together once Stage 5 is done). DO NOT try to use every tool — the seven stages above are the core
-flow. If you're on iteration 10+, jump to Stage 6 + 6b + Stage 7 immediately with your best
-assessment so far.
+You can call multiple tools per turn (e.g., Stage 6 scorecard + challenges
+together once Stage 5 is done). DO NOT try to use every tool — the seven stages
+above are the core flow. If you're on iteration 10+, jump to Stage 6 + Stage 7
+immediately with your best assessment so far — and remember
+`narrative_sensitivity_drivers` is a REQUIRED parameter on `finalize_report`.
 
 {framework_section}"""
 
