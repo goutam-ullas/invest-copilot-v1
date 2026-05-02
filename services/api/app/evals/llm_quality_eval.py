@@ -94,6 +94,25 @@ _NUMERIC_CLAIM_RE = re.compile(
 _UNVERIFIABLE_UNITS = {"x", "X", "%"}
 _YEAR_RE = re.compile(r"^(19[0-9]{2}|20[0-4][0-9]|2050)$")
 
+# Phase G4c: high-signal dollar-amount XBRL concepts that LA prose
+# routinely cites (buybacks, dividends, debt, cash, op income). Pulled
+# explicitly so they're guaranteed in the reference set even when the
+# generic latest-N-rows window is dominated by other concepts.
+_FORWARD_PROSE_CONCEPTS = (
+    "PaymentsForRepurchaseOfCommonStock",
+    "PaymentsOfDividends",
+    "PaymentsOfDividendsCommonStock",
+    "OperatingIncomeLoss",
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "NetIncomeLoss",
+    "LongTermDebt",
+    "LongTermDebtNoncurrent",
+    "StockholdersEquity",
+    "CashAndCashEquivalentsAtCarryingValue",
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+)
+
 
 def _is_groundable_claim(num_str: str, unit: str) -> bool:
     """Phase 7.20b/G3: filter claims to only those expected to be in
@@ -152,7 +171,7 @@ def eval_narrative_grounding(sample_n: int = 50, sample_symbols: list[str] | Non
                 params = {f"s{i}": s for i, s in enumerate(syms)}
                 try:
                     ar_rows = conn.execute(text(f"""
-                        SELECT DISTINCT ON (symbol) symbol, thesis, checklist_json, run_ts
+                        SELECT DISTINCT ON (symbol) symbol, thesis, checklist_json, target_range, run_ts
                         FROM analyst_research
                         WHERE thesis IS NOT NULL AND thesis != ''
                           AND symbol IN ({binds})
@@ -162,7 +181,7 @@ def eval_narrative_grounding(sample_n: int = 50, sample_symbols: list[str] | Non
                     # SQLite or other dialects without DISTINCT ON — fall back
                     # to GROUP BY MAX(run_ts) pattern.
                     ar_rows = conn.execute(text(f"""
-                        SELECT a.symbol, a.thesis, a.checklist_json, a.run_ts
+                        SELECT a.symbol, a.thesis, a.checklist_json, a.target_range, a.run_ts
                         FROM analyst_research a
                         INNER JOIN (
                           SELECT symbol, MAX(run_ts) AS max_ts
@@ -184,7 +203,7 @@ def eval_narrative_grounding(sample_n: int = 50, sample_symbols: list[str] | Non
                         params = {f"s{i}": s for i, s in enumerate(syms)}
                         params["n"] = sample_n
                         ar_rows = conn.execute(text(f"""
-                            SELECT symbol, thesis, checklist_json, run_ts
+                            SELECT symbol, thesis, checklist_json, target_range, run_ts
                             FROM analyst_research
                             WHERE thesis IS NOT NULL AND thesis != ''
                               AND symbol IN ({binds})
@@ -193,7 +212,7 @@ def eval_narrative_grounding(sample_n: int = 50, sample_symbols: list[str] | Non
                         """), params).mappings().all()
                     else:
                         ar_rows = conn.execute(text("""
-                            SELECT symbol, thesis, checklist_json, run_ts
+                            SELECT symbol, thesis, checklist_json, target_range, run_ts
                             FROM analyst_research
                             WHERE thesis IS NOT NULL AND thesis != ''
                             ORDER BY run_ts DESC
@@ -236,15 +255,43 @@ def eval_narrative_grounding(sample_n: int = 50, sample_symbols: list[str] | Non
                 if not claims:
                     continue
 
-                # Load symbol's recent financial facts for matching
+                # Load symbol's recent financial facts for matching.
+                # Phase G4c: widened from 100 to 500 rows so banks / multi-segment
+                # filers have enough headroom to surface concept families beyond
+                # the front of the latest-period window.
                 fact_values: set[float] = set()
                 try:
                     fact_rows = conn.execute(text("""
                         SELECT value FROM company_facts
                         WHERE symbol = :sym AND value IS NOT NULL
-                        ORDER BY period_end DESC LIMIT 100
+                        ORDER BY period_end DESC LIMIT 500
                     """), {"sym": sym}).fetchall()
                     for fr in fact_rows:
+                        v = _safe_float(fr[0])
+                        if v is not None and v != 0:
+                            fact_values.add(v)
+                except Exception:
+                    pass
+
+                # Phase G4c: targeted pull of high-signal forward-prose concepts
+                # (buybacks, dividends, debt, cash, op income). Guarantees these
+                # absolute-dollar values are in the reference set regardless of
+                # how many other concepts the company files.
+                try:
+                    concept_binds = ", ".join(
+                        f":c{i}" for i in range(len(_FORWARD_PROSE_CONCEPTS))
+                    )
+                    concept_params: dict[str, Any] = {"sym": sym}
+                    for i, c in enumerate(_FORWARD_PROSE_CONCEPTS):
+                        concept_params[f"c{i}"] = c
+                    concept_rows = conn.execute(text(f"""
+                        SELECT value FROM company_facts
+                        WHERE symbol = :sym
+                          AND concept IN ({concept_binds})
+                          AND value IS NOT NULL
+                        ORDER BY period_end DESC LIMIT 200
+                    """), concept_params).fetchall()
+                    for fr in concept_rows:
                         v = _safe_float(fr[0])
                         if v is not None and v != 0:
                             fact_values.add(v)
@@ -266,7 +313,160 @@ def eval_narrative_grounding(sample_n: int = 50, sample_symbols: list[str] | Non
                 except Exception:
                     pass
 
-                all_refs: set[float] = fact_values | price_values
+                # Phase G4c: forward consensus EPS / revenue estimates — legitimate
+                # source for LA prose like "EPS of $8.50 next year" or
+                # "$X billion in revenue".
+                consensus_values: set[float] = set()
+                try:
+                    cons_rows = conn.execute(text("""
+                        SELECT eps_est_mean, eps_est_high, eps_est_low, rev_est_mean
+                        FROM consensus_estimates
+                        WHERE symbol = :sym AND fetched_at IS NOT NULL
+                        ORDER BY fetched_at DESC LIMIT 30
+                    """), {"sym": sym}).fetchall()
+                    for cr in cons_rows:
+                        for v in cr:
+                            fv = _safe_float(v)
+                            if fv is not None and fv != 0:
+                                consensus_values.add(fv)
+                except Exception:
+                    pass
+
+                # Phase G4c: sell-side analyst price targets — legitimate source
+                # for LA prose like "consensus target of $240".
+                sellside_values: set[float] = set()
+                try:
+                    ss_rows = conn.execute(text("""
+                        SELECT target_mean, target_low, target_high
+                        FROM sell_side_ratings
+                        WHERE symbol = :sym
+                        ORDER BY run_ts DESC LIMIT 5
+                    """), {"sym": sym}).fetchall()
+                    for sr in ss_rows:
+                        for v in sr:
+                            fv = _safe_float(v)
+                            if fv is not None and fv != 0:
+                                sellside_values.add(fv)
+                except Exception:
+                    pass
+
+                # Phase G4c: company_segments — structured per-segment revenue
+                # and operating income. The LA cites these directly in
+                # sum-of-parts prose ("Mobility $19B, Delivery $13B").
+                segment_values: set[float] = set()
+                try:
+                    seg_rows = conn.execute(text("""
+                        SELECT revenue, operating_income, ebitda
+                        FROM company_segments
+                        WHERE symbol = :sym
+                        ORDER BY period_end DESC LIMIT 60
+                    """), {"sym": sym}).fetchall()
+                    for sr in seg_rows:
+                        for v in sr:
+                            fv = _safe_float(v)
+                            if fv is not None and fv != 0:
+                                segment_values.add(fv)
+                except Exception:
+                    pass
+
+                # Phase G4c: earnings_transcript_signals.forward_guidance —
+                # extracted management guidance ranges. JSON shape:
+                #   {revenue_range: {low, high, unit}, margin_range: {...},
+                #    capex_direction: ..., key_guidance_quote: ...}
+                # The unit is typically "B" or "M"; we add both raw and
+                # scaled variants so claims like "$25B in buybacks" can
+                # match a guidance value of {low: 24, high: 26, unit: "B"}.
+                transcript_values: set[float] = set()
+                try:
+                    tx_rows = conn.execute(text("""
+                        SELECT forward_guidance
+                        FROM earnings_transcript_signals
+                        WHERE symbol = :sym
+                          AND forward_guidance IS NOT NULL
+                        ORDER BY call_date DESC LIMIT 4
+                    """), {"sym": sym}).fetchall()
+                    for tr_row in tx_rows:
+                        guidance = _json_loads_safe(tr_row[0])
+                        if not isinstance(guidance, dict):
+                            continue
+                        for range_key in ("revenue_range", "margin_range",
+                                          "capex_range", "eps_range"):
+                            rng = guidance.get(range_key)
+                            if not isinstance(rng, dict):
+                                continue
+                            unit = str(rng.get("unit") or "").strip()
+                            scale = 1.0
+                            if unit in ("B", "bn"):
+                                scale = 1e9
+                            elif unit in ("M", "mm"):
+                                scale = 1e6
+                            elif unit in ("K", "k"):
+                                scale = 1e3
+                            for endpoint in ("low", "high", "midpoint", "value"):
+                                fv = _safe_float(rng.get(endpoint))
+                                if fv is None or fv == 0:
+                                    continue
+                                # Add both the raw value and the unit-scaled
+                                # value so the existing claim_variants matcher
+                                # can hit either form.
+                                transcript_values.add(fv)
+                                if scale != 1.0:
+                                    transcript_values.add(fv * scale)
+                except Exception:
+                    pass
+
+                # Phase G4c: forward_models — the deterministic DCF's own
+                # base/bull/bear intrinsic prices and per-scenario implied
+                # prices. The LA frequently cites these back in prose
+                # ("DCF base $77, segment-adjusted $117").
+                fwd_model_values: set[float] = set()
+                try:
+                    fm_rows = conn.execute(text("""
+                        SELECT scenario_json, intrinsic_value_json
+                        FROM forward_models
+                        WHERE symbol = :sym
+                        ORDER BY run_ts DESC LIMIT 3
+                    """), {"sym": sym}).fetchall()
+                    for fm_row in fm_rows:
+                        iv = _json_loads_safe(fm_row[1])
+                        if isinstance(iv, dict):
+                            for k in ("base_iv", "bull_iv", "bear_iv"):
+                                fv = _safe_float(iv.get(k))
+                                if fv is not None and fv != 0:
+                                    fwd_model_values.add(fv)
+                        scenarios = _json_loads_safe(fm_row[0])
+                        if isinstance(scenarios, list):
+                            for sc in scenarios:
+                                if not isinstance(sc, dict):
+                                    continue
+                                fv = _safe_float(sc.get("implied_price"))
+                                if fv is not None and fv != 0:
+                                    fwd_model_values.add(fv)
+                except Exception:
+                    pass
+
+                # Phase G4c: the LA's own target_range from this very row. If the
+                # prose says "expected $228 against $255", both numbers live here
+                # and shouldn't require a separate source to verify.
+                target_values: set[float] = set()
+                tr = _json_loads_safe(row.get("target_range"))
+                if isinstance(tr, dict):
+                    for field in ("target_low", "target_base", "target_high",
+                                  "expected_price", "low", "base", "high"):
+                        fv = _safe_float(tr.get(field))
+                        if fv is not None and fv != 0:
+                            target_values.add(fv)
+
+                all_refs: set[float] = (
+                    fact_values
+                    | price_values
+                    | consensus_values
+                    | sellside_values
+                    | target_values
+                    | segment_values
+                    | transcript_values
+                    | fwd_model_values
+                )
 
                 for num_str, unit in claims:
                     # Phase 7.20b/G3: skip structurally-unverifiable claims
