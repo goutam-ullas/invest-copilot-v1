@@ -3419,6 +3419,31 @@ def analyst_run_with_ideas(req: AnalystRunIdeasReq, region: str | None = None, u
     return _analyst_run_with_ideas_task(req, region, user_id)
 
 
+@router.post("/analyst/refresh/{symbol}")
+def analyst_refresh_symbol(
+    symbol: str,
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """User-triggered Lead Analyst refresh from the symbol-hero stale-verdict
+    banner. Wraps ensure_analysis_for_click so quota / coverage / queue logic
+    stays consistent with the click-to-trigger research route. Returns:
+
+      {"status": "ready",   "cached": True}
+      {"status": "pending", "enqueued": True, "run_id": "..."}
+      {"status": "blocked", "reason": "starter_quota" | "enqueue_failed" | ...}
+
+    Replaces the misnamed /analyst/deep-dive/run path the frontend used to call
+    for "Re-analyze now" — that path runs a different deterministic deep_insights
+    builder, not the Lead Analyst.
+    """
+    from ..engines.analysis_eligibility import ensure_analysis_for_click
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        raise HTTPException(status_code=400, detail="symbol required")
+    return ensure_analysis_for_click(user_id=user_id, symbol=sym, region=region or "us")
+
+
 @router.post("/analyst/deep-dive/run")
 def analyst_deep_dive_run(
     req: AnalystDeepDiveReq,

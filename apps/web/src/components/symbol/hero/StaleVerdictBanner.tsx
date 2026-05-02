@@ -74,9 +74,20 @@ export function StaleVerdictBanner({
     setErrMsg(null);
     try {
       const resp = await triggerSymbolReanalysis(symbol);
-      if ((resp as any)?.ok) {
+      const respStatus = (resp as any)?.status;
+      if (respStatus === "pending" || respStatus === "ready") {
+        // "ready" = cache hit (already fresh, nothing to do); "pending" =
+        // job enqueued. Both are user-success states for "Re-analyze now".
         setStatus("queued");
-        refreshWallet(); // balance changed; update header chip
+        refreshWallet(); // balance may have changed (Pro covered re-runs); refresh chip
+      } else if (respStatus === "blocked") {
+        setStatus("error");
+        const reason = (resp as any)?.reason;
+        if (reason === "starter_quota") {
+          setErrMsg("Daily research limit reached — upgrade to Pro for unlimited refreshes.");
+        } else {
+          setErrMsg("Could not queue the refresh. Try again in a moment.");
+        }
       } else {
         setStatus("error");
         setErrMsg("Could not queue the refresh. Try again in a moment.");
