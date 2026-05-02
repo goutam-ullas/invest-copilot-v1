@@ -21,6 +21,10 @@ class Settings:
     # Polygon rebranded to Massive for a period; keep both env names supported.
     POLYGON_API_KEY: str = os.getenv("POLYGON_API_KEY", os.getenv("MASSIVE_API_KEY", ""))
     FMP_API_KEY: str = os.getenv("FMP_API_KEY", "")
+    # Top-down Phase 1 — macro outlook engine (FRED + FOMC SEP + GDPNow + SPF + CBO).
+    FRED_API_KEY: str = os.getenv("FRED_API_KEY", "")
+    MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
+    MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")

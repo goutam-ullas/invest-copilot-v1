@@ -551,6 +551,68 @@ def job_citation_health():
         log.exception("scheduler: citation_health failed: %s", e)
 
 
+def job_macro_outlook_monthly():
+    """Top-down Phase 1 — monthly macro outlook refresh.
+
+    Pulls FRED series (GDP, CPI, PCE, unemployment, fed funds, the
+    Treasury curve, USSLIND), Atlanta Fed GDPNow nowcast, and the
+    derived NY-Fed yield-curve recession probability. Persists to
+    `macro_outlook` via idempotent upsert on the composite PK.
+
+    No-op when MACRO_OUTLOOK_ENABLED is unset. Logs structured
+    output (`rows_written`, per-source counts) so the scheduler-
+    stability eval can verify fresh data flowing.
+    """
+    log.info("scheduler: starting macro_outlook_monthly")
+    try:
+        from ..engines.macro_outlook import (
+            refresh_macro_outlook,
+            MACRO_OUTLOOK_ENABLED,
+        )
+        if not MACRO_OUTLOOK_ENABLED:
+            log.info("scheduler: macro_outlook_monthly flag off, skipping")
+            return
+        result = refresh_macro_outlook(monthly=True)
+        log.info(
+            "scheduler: macro_outlook_monthly done: rows_written=%d errors=%d per_source=%s",
+            int(result.get("rows_written") or 0),
+            len(result.get("errors") or []),
+            result.get("per_source") or {},
+        )
+    except Exception as e:
+        log.exception("scheduler: macro_outlook_monthly failed: %s", e)
+
+
+def job_macro_outlook_quarterly_sep():
+    """Top-down Phase 1 — quarterly forecast sources refresh.
+
+    Pulls the latest FOMC Summary of Economic Projections, SPF
+    medians (curated), and CBO Budget & Economic Outlook (curated).
+    Runs on the 20th of Mar/Jun/Sep/Dec — close enough to the FOMC
+    SEP release dates that the file is usually live by then.
+
+    No-op when MACRO_OUTLOOK_ENABLED is unset.
+    """
+    log.info("scheduler: starting macro_outlook_quarterly_sep")
+    try:
+        from ..engines.macro_outlook import (
+            refresh_macro_outlook,
+            MACRO_OUTLOOK_ENABLED,
+        )
+        if not MACRO_OUTLOOK_ENABLED:
+            log.info("scheduler: macro_outlook_quarterly_sep flag off, skipping")
+            return
+        result = refresh_macro_outlook(quarterly_sep=True)
+        log.info(
+            "scheduler: macro_outlook_quarterly_sep done: rows_written=%d errors=%d per_source=%s",
+            int(result.get("rows_written") or 0),
+            len(result.get("errors") or []),
+            result.get("per_source") or {},
+        )
+    except Exception as e:
+        log.exception("scheduler: macro_outlook_quarterly_sep failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1659,6 +1721,31 @@ def start_scheduler():
         job_calibration_feedback,
         CronTrigger(month="1,4,7,10", day=1, hour=5, minute=0),
         id="calibration_feedback",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Top-down Phase 1 — monthly macro outlook refresh.
+    # First of each month at 04:00 UTC. FRED + GDPNow + derived YC. No-op
+    # when MACRO_OUTLOOK_ENABLED is off.
+    sched.add_job(
+        job_macro_outlook_monthly,
+        CronTrigger(day=1, hour=4, minute=0),
+        id="macro_outlook_monthly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Top-down Phase 1 — quarterly forecast-source refresh.
+    # 20th of Mar/Jun/Sep/Dec at 05:00 UTC, close enough to the FOMC SEP
+    # release that the PDF is usually live. FOMC SEP + SPF + CBO. No-op
+    # when MACRO_OUTLOOK_ENABLED is off.
+    sched.add_job(
+        job_macro_outlook_quarterly_sep,
+        CronTrigger(month="3,6,9,12", day=20, hour=5, minute=0),
+        id="macro_outlook_quarterly_sep",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
