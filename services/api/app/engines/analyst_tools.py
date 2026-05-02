@@ -1744,6 +1744,111 @@ _register(
 # Tool 3: run_scenario_stress
 # ===========================================================================
 
+# Phase 3 — macro scenario context. Read latest `macro_outlook` rows so each
+# scenario can cite the regime it implicitly assumes (FOMC SEP central
+# tendency for base, central_tendency_high for bull, recession template
+# when recession_prob_12m is elevated for bear). Additive only — never
+# changes scenario math; just attaches a `macro_context` field to each
+# bull/base/bear row + the summary so the LA can reason about regime fit.
+
+# Threshold above which we treat the macroeconomic backdrop as
+# recession-leaning rather than expansion-leaning.
+_RECESSION_PROB_HIGH = float(os.getenv("MACRO_RECESSION_PROB_HIGH", "0.5"))
+
+
+def _load_macro_scenarios(conn) -> dict[str, Any]:
+    """Pull the latest macro_outlook rows and shape them into bull/base/bear
+    macro context blocks. Returns an empty dict on any error or when the
+    table is empty (Phase 1 not yet active or disabled).
+
+    Output:
+      {
+        "bull": {real_gdp_yoy, fed_funds, regime, source_as_of},
+        "base": {real_gdp_yoy, fed_funds, regime, source_as_of},
+        "bear": {real_gdp_yoy, fed_funds, regime, source_as_of},
+        "recession_prob_12m": float | None,
+      }
+    """
+    if conn is None:
+        return {}
+
+    from sqlalchemy import text
+    try:
+        rows = conn.execute(text("""
+            SELECT indicator, horizon, value, central_tendency_low, central_tendency_high,
+                   source, as_of_date
+            FROM macro_outlook
+            WHERE indicator IN ('real_gdp_yoy', 'fed_funds', 'recession_prob_12m', 'cpi_yoy')
+            ORDER BY as_of_date DESC
+        """)).fetchall()
+    except Exception as e:
+        log.debug("_load_macro_scenarios fetch failed: %s", e)
+        return {}
+
+    if not rows:
+        return {}
+
+    # Latest-per-(indicator, horizon, source) — preserve SEP central tendency.
+    latest: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for r in rows:
+        key = (r[0], r[1], r[5])
+        if key in latest:
+            continue
+        latest[key] = {
+            "indicator": r[0],
+            "horizon": r[1],
+            "value": float(r[2]) if r[2] is not None else None,
+            "low": float(r[3]) if r[3] is not None else None,
+            "high": float(r[4]) if r[4] is not None else None,
+            "source": r[5],
+            "as_of_date": r[6],
+        }
+
+    # Pull the SEP fy1 row for real_gdp_yoy if present (carries central_tendency_*).
+    sep_gdp_fy1 = latest.get(("real_gdp_yoy", "fy1", "fomc_sep"))
+    sep_funds_fy1 = latest.get(("fed_funds", "fy1", "fomc_sep"))
+    fred_gdp = latest.get(("real_gdp_yoy", "spot", "fred"))
+    fred_funds = latest.get(("fed_funds", "spot", "fred"))
+    yc_recession = latest.get(("recession_prob_12m", "fy1", "derived_yc"))
+
+    # Compose latest base GDP (prefer SEP median, else FRED YoY).
+    base_gdp = (sep_gdp_fy1 or {}).get("value") or (fred_gdp or {}).get("value")
+    high_gdp = (sep_gdp_fy1 or {}).get("high")
+    low_gdp = (sep_gdp_fy1 or {}).get("low")
+    base_funds = (sep_funds_fy1 or {}).get("value") or (fred_funds or {}).get("value")
+    recession_prob = (yc_recession or {}).get("value")
+
+    is_recessionary = (recession_prob is not None and recession_prob >= _RECESSION_PROB_HIGH)
+
+    def _fmt(v: float | None) -> float | None:
+        return None if v is None else round(float(v), 4)
+
+    out = {
+        "bull": {
+            "real_gdp_yoy": _fmt(high_gdp if high_gdp is not None else base_gdp),
+            "fed_funds": _fmt(base_funds),
+            "regime": "expansion_high",
+            "source_as_of": (sep_gdp_fy1 or fred_gdp or {}).get("as_of_date"),
+        },
+        "base": {
+            "real_gdp_yoy": _fmt(base_gdp),
+            "fed_funds": _fmt(base_funds),
+            "regime": "central_tendency",
+            "source_as_of": (sep_gdp_fy1 or fred_gdp or {}).get("as_of_date"),
+        },
+        "bear": {
+            # Recession template — when YC-derived recession prob is high we
+            # use a stylized contraction; otherwise central_tendency_low.
+            "real_gdp_yoy": _fmt(-0.005) if is_recessionary else _fmt(low_gdp if low_gdp is not None else base_gdp),
+            "fed_funds": _fmt(base_funds),
+            "regime": "recession" if is_recessionary else "expansion_low",
+            "source_as_of": (sep_gdp_fy1 or fred_gdp or {}).get("as_of_date"),
+        },
+        "recession_prob_12m": _fmt(recession_prob),
+    }
+    return out
+
+
 def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
     """Run multiple scenarios with different assumption deltas."""
     symbol = kwargs.get("symbol", "UNKNOWN")
@@ -1772,6 +1877,12 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
         market_cap = _fetch_market_cap(symbol, conn)
         wacc_info = _compute_wacc(symbol, conn, market_cap)
         base_wacc = wacc_info["wacc"]
+
+        # Phase 3 — pull macro scenario context once. Empty dict when the
+        # macro_outlook table is empty (Phase 1 not yet active). Attached
+        # to each scenario result and the summary so the LA can reason
+        # about regime fit without changing scenario math.
+        macro_scenarios = _load_macro_scenarios(conn)
 
         # Phase 6.1d — fetch segment historicals once for the symbol so
         # per-scenario `segment` lookups can attribute deltas correctly.
@@ -1848,6 +1959,15 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
                 }
                 if seg_attribution:
                     row["segment_attribution"] = seg_attribution
+                # Phase 3 — attach the macro context block matching the
+                # scenario name (bull/base/bear). Skipped when no macro
+                # data or the scenario name doesn't map.
+                if macro_scenarios:
+                    nm = (sc.get("name") or "").strip().lower()
+                    if nm in ("bull", "base", "bear"):
+                        ctx_block = macro_scenarios.get(nm)
+                        if ctx_block:
+                            row["macro_context"] = ctx_block
                 results.append(row)
             except Exception as e:
                 results.append({"name": sc.get("name", "unnamed"), "error": str(e)})
@@ -1945,6 +2065,13 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
                     # Either no downside (bear above current — rare) or
                     # asymmetric upside-only setup. Encode as None to flag.
                     summary["risk_reward_ratio"] = None
+
+        # Phase 3 — surface the recession_prob_12m on the summary so the
+        # LA's variant_perception logic can flag regime mismatch
+        # (e.g. bull-leaning scorecard while curve says recession ≥ 0.5).
+        if macro_scenarios:
+            summary["macro_recession_prob_12m"] = macro_scenarios.get("recession_prob_12m")
+            summary["macro_source_as_of"] = (macro_scenarios.get("base") or {}).get("source_as_of")
 
         return {"scenarios": results, "summary": summary}
 

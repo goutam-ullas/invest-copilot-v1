@@ -77,6 +77,115 @@ _DEFAULT_GDP_OUTLOOK = 0.035  # nominal US GDP long-run consensus
 
 
 # ---------------------------------------------------------------------------
+# Phase 3 — industry-anchored terminal-growth lookup.
+#
+# When `industry_outlook` (Phase 2) has a fresh, confident view for the
+# symbol's industry, prefer its `demand_growth_3y` over the static sector
+# map. Falls back gracefully:
+#   - `INDUSTRY_ANCHOR_ENABLED=false` → static map only (env off-switch)
+#   - no industry resolved → static map
+#   - no industry_outlook row → static map
+#   - row stale (> _ANCHOR_FRESHNESS_DAYS) → static map
+#   - row low confidence (< _ANCHOR_MIN_CONFIDENCE) → static map
+#
+# The static map is intentionally retained as the rollback path. Annotates
+# `ctx["sector_gdp_outlook_source"]` so the researcher prompt can cite
+# whether the anchor came from the industry view or the fallback.
+# ---------------------------------------------------------------------------
+
+INDUSTRY_ANCHOR_ENABLED = os.getenv(
+    "INDUSTRY_ANCHOR_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+_ANCHOR_FRESHNESS_DAYS = int(os.getenv("INDUSTRY_ANCHOR_FRESHNESS_DAYS", "120"))
+_ANCHOR_MIN_CONFIDENCE = float(os.getenv("INDUSTRY_ANCHOR_MIN_CONFIDENCE", "0.4"))
+
+
+def _lookup_industry_growth_anchor(
+    symbol: str,
+    sector: str | None,
+    *,
+    conn,
+) -> tuple[float, str, dict[str, Any]]:
+    """Return (anchor_value, source_label, metadata).
+
+    source_label ∈ {"industry_outlook", "fallback_static_map", "fallback_default"}.
+    Never raises; always returns a usable anchor. metadata carries the
+    industry name + confidence + as_of_date when source is the outlook,
+    so the prompt can cite specific evidence.
+    """
+    if not INDUSTRY_ANCHOR_ENABLED:
+        return _static_anchor(sector)
+
+    try:
+        row = conn.execute(text("""
+            SELECT io.demand_growth_3y, io.confidence_score, io.industry, io.as_of_date
+            FROM analyst_research ar
+            JOIN industry_outlook io ON io.industry = ar.industry
+            WHERE ar.symbol = :sym
+              AND ar.industry IS NOT NULL
+              AND io.demand_growth_3y IS NOT NULL
+            ORDER BY io.as_of_date DESC
+            LIMIT 1
+        """), {"sym": symbol}).fetchone()
+    except Exception as e:
+        log.debug("industry anchor lookup(%s) failed: %s", symbol, e)
+        return _static_anchor(sector)
+
+    if not row:
+        return _static_anchor(sector)
+
+    try:
+        dg3y = float(row[0])
+        confidence = float(row[1] or 0.0)
+        industry = str(row[2])
+        as_of_date = str(row[3])
+    except (TypeError, ValueError) as e:
+        log.debug("industry anchor parse(%s) failed: %s", symbol, e)
+        return _static_anchor(sector)
+
+    if confidence < _ANCHOR_MIN_CONFIDENCE:
+        return _static_anchor(sector, low_conf_industry=industry, low_conf_value=confidence)
+
+    # Freshness check — the as_of_date is a YYYY-MM-DD string.
+    try:
+        as_of = datetime.strptime(as_of_date, "%Y-%m-%d").date()
+        age_days = (datetime.now(tz=timezone.utc).date() - as_of).days
+    except Exception:
+        age_days = None
+    if age_days is not None and age_days > _ANCHOR_FRESHNESS_DAYS:
+        return _static_anchor(sector, stale_industry=industry, stale_age_days=age_days)
+
+    return (
+        dg3y,
+        "industry_outlook",
+        {
+            "industry": industry,
+            "as_of_date": as_of_date,
+            "confidence_score": confidence,
+            "age_days": age_days,
+        },
+    )
+
+
+def _static_anchor(
+    sector: str | None,
+    **meta_extras: Any,
+) -> tuple[float, str, dict[str, Any]]:
+    """Static `_SECTOR_GDP_OUTLOOK` anchor — the rollback path."""
+    if sector and sector in _SECTOR_GDP_OUTLOOK:
+        return (
+            _SECTOR_GDP_OUTLOOK[sector],
+            "fallback_static_map",
+            {"sector": sector, **meta_extras},
+        )
+    return (
+        _DEFAULT_GDP_OUTLOOK,
+        "fallback_default",
+        {"sector": sector, **meta_extras},
+    )
+
+
+# ---------------------------------------------------------------------------
 # Packet schema (Pydantic-validated — strict)
 # ---------------------------------------------------------------------------
 
@@ -278,7 +387,13 @@ def _gather_context(symbol: str, region: str, conn) -> dict[str, Any]:
         # baseline doesn't carry sector directly; fall back to None
         pass
     ctx["sector"] = sector
-    ctx["sector_gdp_outlook"] = _SECTOR_GDP_OUTLOOK.get(sector, _DEFAULT_GDP_OUTLOOK)
+    # Phase 3 — industry-anchored terminal growth (with safe fallback).
+    anchor_value, anchor_source, anchor_meta = _lookup_industry_growth_anchor(
+        symbol, sector, conn=conn,
+    )
+    ctx["sector_gdp_outlook"] = anchor_value
+    ctx["sector_gdp_outlook_source"] = anchor_source
+    ctx["sector_gdp_outlook_meta"] = anchor_meta
 
     # 9. Phase 6.1c — deterministic consensus-delta suppression.
     # Mark each risk/opportunity item with `_skipped_due_to_consensus=true`
@@ -533,10 +648,27 @@ def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
                 )
             )
 
+    # Phase 3 — render anchor with provenance so the LLM can lean on the
+    # industry view when present and treat the static map as a baseline.
+    anchor_val = ctx.get("sector_gdp_outlook")
+    anchor_source = ctx.get("sector_gdp_outlook_source") or "fallback_default"
+    anchor_meta = ctx.get("sector_gdp_outlook_meta") or {}
+    if anchor_source == "industry_outlook":
+        provenance = (
+            f"industry_outlook (industry={anchor_meta.get('industry')!r}, "
+            f"confidence={anchor_meta.get('confidence_score'):.2f}, "
+            f"as_of={anchor_meta.get('as_of_date')})"
+        )
+    elif anchor_source == "fallback_static_map":
+        provenance = f"static sector map (sector={anchor_meta.get('sector')!r})"
+    else:
+        provenance = "default nominal-GDP anchor"
+
     parts.append(
-        f"## Sector long-run GDP anchor\n- {ctx.get('sector_gdp_outlook')} "
+        f"## Sector long-run GDP anchor\n- {anchor_val} "
         "(floor for bear-case growth; cap for terminal_growth unless "
-        "disruption_winner=true)"
+        "disruption_winner=true)\n"
+        f"- Source: {provenance}"
     )
     return "\n\n".join(parts)
 
