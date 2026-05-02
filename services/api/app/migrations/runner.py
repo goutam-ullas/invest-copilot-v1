@@ -597,6 +597,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260425_0117",
         module="app.migrations.versions.v20260430_0118_auth_event_log",
     ),
+    # Top-down Phase 1 — macro_outlook table (FRED + FOMC SEP + GDPNow + SPF + CBO + derived YC).
+    Migration(
+        revision="20260502_0119",
+        down_revision="20260430_0118",
+        module="app.migrations.versions.v20260502_0119_macro_outlook",
+    ),
 ]
 
 
