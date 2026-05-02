@@ -40,6 +40,12 @@ class Settings:
     SECTOR_STRATEGY_HAIKU_MODEL: str = os.getenv("SECTOR_STRATEGY_HAIKU_MODEL", "claude-haiku-4-5-20251001")
     SECTOR_STRATEGY_QUARTERLY_BUDGET_USD: float = float(os.getenv("SECTOR_STRATEGY_QUARTERLY_BUDGET_USD", "30.0"))
     SECTOR_STRATEGY_HAIKU_CACHE_ENABLED: bool = os.getenv("SECTOR_STRATEGY_HAIKU_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
+    # Top-down Phase 5 — theme cascade engine (Sonnet-derived cross-sector themes + impact graph).
+    THEME_CASCADE_ENABLED: bool = os.getenv("THEME_CASCADE_ENABLED", "false").lower() in {"1", "true", "yes"}
+    THEME_CASCADE_MODEL: str = os.getenv("THEME_CASCADE_MODEL", "claude-sonnet-4-6")
+    THEME_CASCADE_QUARTERLY_BUDGET_USD: float = float(os.getenv("THEME_CASCADE_QUARTERLY_BUDGET_USD", "60.0"))
+    THEME_CASCADE_MAX_THEMES: int = int(os.getenv("THEME_CASCADE_MAX_THEMES", "15"))
+    THEME_CASCADE_CACHE_ENABLED: bool = os.getenv("THEME_CASCADE_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")

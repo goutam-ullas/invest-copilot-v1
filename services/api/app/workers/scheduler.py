@@ -676,6 +676,39 @@ def job_sector_strategy_quarterly():
         log.exception("scheduler: sector_strategy_quarterly failed: %s", e)
 
 
+def job_theme_cascade_quarterly():
+    """Top-down Phase 5 — quarterly theme cascade refresh.
+
+    Runs 24h after job_sector_strategy_quarterly (day=27 of Mar/Jun/Sep/Dec)
+    so the latest sector_strategy + industry_outlook rows seed the
+    identification call. Two Sonnet 4.6 stages: identify_active_themes
+    (one call, ~15 themes) + trace_cascade per theme (~15 calls, ~$2-4
+    each with prompt caching). Hard cap at $60 quarterly budget.
+
+    No-op when THEME_CASCADE_ENABLED is unset.
+    """
+    log.info("scheduler: starting theme_cascade_quarterly")
+    try:
+        from ..engines.theme_cascade import (
+            refresh_theme_cascade,
+            THEME_CASCADE_ENABLED,
+        )
+        if not THEME_CASCADE_ENABLED:
+            log.info("scheduler: theme_cascade flag off, skipping")
+            return
+        result = refresh_theme_cascade()
+        log.info(
+            "scheduler: theme_cascade done: themes=%d/%d edges=%d cost_usd=%.2f errors=%d",
+            int(result.get("themes_succeeded") or 0),
+            int(result.get("themes_attempted") or 0),
+            int(result.get("edges_written") or 0),
+            float(result.get("total_cost_usd") or 0.0),
+            len(result.get("errors") or []),
+        )
+    except Exception as e:
+        log.exception("scheduler: theme_cascade_quarterly failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1837,6 +1870,19 @@ def start_scheduler():
         job_sector_strategy_quarterly,
         CronTrigger(month="3,6,9,12", day=26, hour=7, minute=0),
         id="sector_strategy_quarterly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Top-down Phase 5 — quarterly theme cascade synthesis.
+    # 27th of Mar/Jun/Sep/Dec at 08:00 UTC, 24h after sector_strategy.
+    # ~15 themes × Sonnet 4.6 trace, hard-capped at $60/quarter.
+    # No-op when THEME_CASCADE_ENABLED is off.
+    sched.add_job(
+        job_theme_cascade_quarterly,
+        CronTrigger(month="3,6,9,12", day=27, hour=8, minute=0),
+        id="theme_cascade_quarterly",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
