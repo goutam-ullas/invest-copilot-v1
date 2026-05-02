@@ -30,6 +30,19 @@ TOP_DOWN_BRIEFING_ENABLED = os.getenv(
     "TOP_DOWN_BRIEFING_ENABLED", "0"
 ).lower() in ("1", "true", "yes")
 
+# Phase D — news_monitor in-context awareness. Separate kill switch from
+# the Phase C refresh trigger (TRIGGER_NEWS_EVENTS_ENABLED). Default OFF
+# until the news pipeline has been validated end-to-end.
+NEWS_MONITOR_BRIEFING_ENABLED = os.getenv(
+    "NEWS_MONITOR_BRIEFING_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS = int(
+    os.getenv("NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS", "72")
+)
+NEWS_MONITOR_BRIEFING_MAX_EVENTS = int(
+    os.getenv("NEWS_MONITOR_BRIEFING_MAX_EVENTS", "5")
+)
+
 
 # ---------------------------------------------------------------------------
 # Public entry point
@@ -93,6 +106,18 @@ def _build_with_conn(*, symbol: str, sector: str | None,
     themes_block = _themes_section(industry, conn) if industry else ""
     if themes_block:
         sections.append(themes_block)
+
+    # Phase D — news_monitor recent material events. Additive only, gated by
+    # its own kill switch, and isolated in a try so a failure here cannot
+    # break the surrounding 4 subsections.
+    if NEWS_MONITOR_BRIEFING_ENABLED and symbol:
+        try:
+            news_block = _render_recent_events_section(symbol, conn=conn)
+        except Exception as e:  # noqa: BLE001
+            log.warning("recent_events_section failed for %s: %s", symbol, e)
+            news_block = ""
+        if news_block:
+            sections.append(news_block)
 
     if not sections:
         return ""
@@ -290,6 +315,154 @@ def _themes_section(industry: str, conn) -> str:
                 rationale = rationale[:217] + "…"
             lines.append(f"  · {rationale}")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Phase D — news_monitor "recent material events" subsection
+# ---------------------------------------------------------------------------
+
+def _render_recent_events_section(
+    symbol: str,
+    region: str = "us",
+    conn=None,
+) -> str:
+    """Return a markdown subsection listing recent material news events
+    touching `symbol`. Empty string when the feature is disabled, no rows
+    qualify, or any error occurs.
+
+    Pulls from `news_events` JOIN `news_event_symbol_link` JOIN
+    `news_articles_raw` over a configurable lookback window
+    (NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS, default 72h). Excludes LOW
+    severity. Truncates to NEWS_MONITOR_BRIEFING_MAX_EVENTS rows
+    ordered by severity (severe→high→medium) then classified_at desc.
+    """
+    if not NEWS_MONITOR_BRIEFING_ENABLED or not symbol:
+        return ""
+
+    if conn is None:
+        try:
+            from ..db import get_engine
+            eng = get_engine()
+            with eng.connect() as c:
+                return _render_recent_events_with_conn(symbol, region, c)
+        except Exception as e:  # noqa: BLE001
+            log.warning("_render_recent_events_section open conn failed for %s: %s", symbol, e)
+            return ""
+    return _render_recent_events_with_conn(symbol, region, conn)
+
+
+def _render_recent_events_with_conn(symbol: str, region: str, conn) -> str:
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    lookback_hours = max(int(NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS), 1)
+    max_events = max(int(NEWS_MONITOR_BRIEFING_MAX_EVENTS), 1)
+
+    if is_sqlite:
+        cutoff_clause = "datetime('now', :lookback)"
+        params = {
+            "sym": symbol.upper(),
+            "lookback": f"-{lookback_hours} hours",
+            "limit": max_events,
+        }
+    else:
+        cutoff_clause = "now() - (:lookback || ' hours')::interval"
+        params = {
+            "sym": symbol.upper(),
+            "lookback": str(lookback_hours),
+            "limit": max_events,
+        }
+
+    sql = f"""
+        SELECT ne.severity,
+               ne.event_type,
+               ne.classified_at,
+               ne.rationale,
+               nar.headline,
+               nar.source
+        FROM news_events ne
+        JOIN news_event_symbol_link link
+          ON link.article_id = ne.article_id
+        JOIN news_articles_raw nar
+          ON nar.id = ne.article_id
+        WHERE link.symbol = :sym
+          AND LOWER(COALESCE(ne.severity, '')) IN ('severe', 'high', 'medium')
+          AND ne.classified_at >= {cutoff_clause}
+        ORDER BY
+          CASE LOWER(COALESCE(ne.severity, ''))
+            WHEN 'severe' THEN 0
+            WHEN 'high' THEN 1
+            ELSE 2
+          END,
+          ne.classified_at DESC
+        LIMIT :limit
+    """
+
+    try:
+        rows = conn.execute(text(sql), params).fetchall()
+    except Exception as e:  # noqa: BLE001
+        log.warning("_render_recent_events query failed for %s: %s", symbol, e)
+        return ""
+    if not rows:
+        return ""
+
+    now = datetime.now(tz=timezone.utc)
+    lines = [
+        f"### RECENT MATERIAL EVENTS (last {lookback_hours}h)"
+    ]
+    for r in rows:
+        severity = (r[0] or "").upper() or "UNKNOWN"
+        event_type = r[1] or "event"
+        classified_at = r[2]
+        rationale = r[3] or ""
+        headline = r[4] or ""
+        source = r[5] or "unknown"
+
+        age_str = _format_age(classified_at, now)
+
+        body = rationale.strip() or headline.strip() or "(no summary)"
+        # Token discipline — cap one-line summaries.
+        if len(body) > 220:
+            body = body[:217] + "…"
+        # Strip newlines from the body to keep one bullet per row.
+        body = " ".join(body.split())
+
+        lines.append(
+            f"- [{severity} • {event_type} • {age_str}] {body} ({source})"
+        )
+
+    return "\n".join(lines)
+
+
+def _format_age(classified_at: Any, now: datetime) -> str:
+    """Format the age between `classified_at` and `now` as 'Xh ago' or
+    'Xd ago'. Returns 'recent' if parsing fails."""
+    if classified_at is None:
+        return "recent"
+    try:
+        if isinstance(classified_at, str):
+            ts = classified_at.strip()
+            # Normalize trailing Z → +00:00 for fromisoformat.
+            if ts.endswith("Z"):
+                ts = ts[:-1] + "+00:00"
+            dt = datetime.fromisoformat(ts)
+        elif isinstance(classified_at, datetime):
+            dt = classified_at
+        else:
+            return "recent"
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = now - dt
+        total_seconds = delta.total_seconds()
+        if total_seconds < 0:
+            return "just now"
+        hours = total_seconds / 3600.0
+        if hours < 1:
+            return "<1h ago"
+        if hours < 48:
+            return f"{int(round(hours))}h ago"
+        days = hours / 24.0
+        return f"{int(round(days))}d ago"
+    except Exception:  # noqa: BLE001
+        return "recent"
 
 
 # ---------------------------------------------------------------------------
