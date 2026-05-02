@@ -49,7 +49,10 @@ _FRED_SERIES_SPEC: list[dict[str, str]] = [
     {"series_id": "DFF", "indicator": "fed_funds", "transform": "latest"},
     {"series_id": "DGS10", "indicator": "ust_10y", "transform": "latest"},
     {"series_id": "DGS3MO", "indicator": "ust_3m", "transform": "latest"},
-    {"series_id": "USSLIND", "indicator": "composite_leading_idx", "transform": "latest"},
+    # STLFSI4 replaces FRED's retired USSLIND (mid-2024). Weekly St. Louis Fed
+    # Financial Stress Index — forward-looking aggregate of credit spreads,
+    # vol, and rate spreads; complementary to the 10Y–3M yield-curve signal.
+    {"series_id": "STLFSI4", "indicator": "financial_stress_idx", "transform": "latest"},
 ]
 
 
@@ -331,19 +334,21 @@ def compute_yield_curve_recession_prob(
     }
 
 
-def compute_composite_leading_index(
-    usslind_series: list[dict[str, Any]],
+def compute_financial_stress_index(
+    stlfsi_series: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Surface the latest USSLIND value as a composite leading index.
+    """Surface the latest STLFSI4 value as a financial-stress reading.
 
-    Conference Board CLI is paywalled, but the FRED state coincident
-    + leading index series (USSLIND) is a free public substitute.
-    Returns the most recent observation; downstream consumers may
-    smooth it themselves.
+    USSLIND was retired by FRED in mid-2024. STLFSI4 (St. Louis Fed
+    Financial Stress Index, weekly) is a free public substitute that
+    aggregates credit spreads, equity vol, and rate spreads into a
+    single forward-looking number normalized around 0. Positive →
+    above-average stress; negative → below-average. Returns the most
+    recent observation; downstream consumers may smooth it themselves.
     """
-    if not usslind_series:
+    if not stlfsi_series:
         return {"ok": False, "reason": "empty_series"}
-    latest = usslind_series[-1]
+    latest = stlfsi_series[-1]
     return {
         "ok": True,
         "as_of_date": latest["date"],
@@ -451,7 +456,7 @@ def refresh_macro_outlook(
             log.warning("macro_outlook: yc derive failed: %s", e)
             errors.append(f"derived_yc:{e}")
 
-        # Composite leading index pass-through (USSLIND already covered
+        # Financial stress index pass-through (STLFSI4 already covered
         # by fetch_fred_series; we don't double-write here).
 
         # GDPNow nowcast.
