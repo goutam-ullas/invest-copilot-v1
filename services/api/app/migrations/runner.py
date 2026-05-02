@@ -615,6 +615,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260512_0120",
         module="app.migrations.versions.v20260513_0120a_analyst_research_industry",
     ),
+    # Top-down Phase 4 — sector_strategy table (deterministic compositor + Haiku narrative per GICS sector).
+    Migration(
+        revision="20260601_0121",
+        down_revision="20260513_0120a",
+        module="app.migrations.versions.v20260601_0121_sector_strategy",
+    ),
 ]
 
 
