@@ -709,6 +709,64 @@ def job_theme_cascade_quarterly():
         log.exception("scheduler: theme_cascade_quarterly failed: %s", e)
 
 
+def job_news_ingest_market_hours():
+    """News pipeline Phase A — 15-min market-hours raw news pull.
+
+    Polls Yahoo per-symbol RSS, GDELT, PR/Business/GlobeNewswire, and
+    Polygon news. Writes deduped rows (by url_hash) to
+    `news_articles_raw` with `classification_status='pending'` so
+    Phase B's Haiku classifier can pick them up.
+
+    No-op when NEWS_INGESTION_ENABLED is unset.
+    """
+    log.info("scheduler: starting news_ingest_market_hours")
+    try:
+        from ..engines.news_ingestion import run_news_ingestion
+        from ..core.config import settings as _settings
+        if not _settings.NEWS_INGESTION_ENABLED:
+            log.info("scheduler: news_ingest_market_hours flag off, skipping")
+            return
+        result = run_news_ingestion(market_hours=True)
+        totals = result.get("totals") or {}
+        log.info(
+            "scheduler: news_ingest_market_hours done: fetched=%d written=%d duplicates=%d errors=%d",
+            int(totals.get("fetched") or 0),
+            int(totals.get("written") or 0),
+            int(totals.get("duplicates") or 0),
+            int(totals.get("errors") or 0),
+        )
+    except Exception as e:
+        log.exception("scheduler: news_ingest_market_hours failed: %s", e)
+
+
+def job_news_ingest_offhours():
+    """News pipeline Phase A — hourly off-hours raw news pull.
+
+    Same pipeline as the 15-min job, but with a 60-min lookback window
+    appropriate for the slower off-hours cadence.
+
+    No-op when NEWS_INGESTION_ENABLED is unset.
+    """
+    log.info("scheduler: starting news_ingest_offhours")
+    try:
+        from ..engines.news_ingestion import run_news_ingestion
+        from ..core.config import settings as _settings
+        if not _settings.NEWS_INGESTION_ENABLED:
+            log.info("scheduler: news_ingest_offhours flag off, skipping")
+            return
+        result = run_news_ingestion(market_hours=False)
+        totals = result.get("totals") or {}
+        log.info(
+            "scheduler: news_ingest_offhours done: fetched=%d written=%d duplicates=%d errors=%d",
+            int(totals.get("fetched") or 0),
+            int(totals.get("written") or 0),
+            int(totals.get("duplicates") or 0),
+            int(totals.get("errors") or 0),
+        )
+    except Exception as e:
+        log.exception("scheduler: news_ingest_offhours failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1883,6 +1941,32 @@ def start_scheduler():
         job_theme_cascade_quarterly,
         CronTrigger(month="3,6,9,12", day=27, hour=8, minute=0),
         id="theme_cascade_quarterly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # News pipeline Phase A — 15-min market-hours raw news pull.
+    # Runs every 15 minutes during US market hours (13:00-21:00 UTC ~=
+    # 9:00am-4:30pm ET). Yahoo + GDELT + PR wires + Polygon news.
+    # No-op when NEWS_INGESTION_ENABLED is off.
+    sched.add_job(
+        job_news_ingest_market_hours,
+        CronTrigger(minute="*/15", hour="13-21"),
+        id="news_ingest_market_hours",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # News pipeline Phase A — hourly off-hours raw news pull. Covers
+    # the 22:00-12:59 UTC window (after-hours + overnight + pre-market)
+    # at the slower 60-min cadence. No-op when NEWS_INGESTION_ENABLED
+    # is off.
+    sched.add_job(
+        job_news_ingest_offhours,
+        CronTrigger(minute="0", hour="0-12,22-23"),
+        id="news_ingest_offhours",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

@@ -1,0 +1,132 @@
+"""Polygon News API wrapper (Phase A news ingestion).
+
+Reuses the existing Polygon credentials in `app/integrations/polygon.py`
+(`settings.POLYGON_API_KEY`). The `/v2/reference/news` endpoint already
+returns articles with ticker tags; we normalize them into the common
+news-row shape.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from ...core.config import settings
+
+log = logging.getLogger(__name__)
+
+_BODY_EXCERPT_CHARS = 2000
+_DEFAULT_LIMIT = 100
+
+
+def fetch_polygon_news(
+    *,
+    since: datetime | None = None,
+    symbols: list[str] | None = None,
+    limit: int = _DEFAULT_LIMIT,
+    fetch_fn: Any | None = None,
+) -> dict[str, Any]:
+    """Fetch recent Polygon news articles.
+
+    When `symbols` is supplied, queries per-ticker (the endpoint requires
+    a ticker filter to be useful for batch ingestion). When omitted,
+    queries the un-filtered firehose for the recent window — useful for
+    catching macro news that doesn't carry a ticker tag.
+
+    Args:
+        since: oldest published_utc to keep. Default = 24h before now.
+        symbols: optional ticker filter.
+        limit: per-request cap.
+        fetch_fn: dependency injection for tests; when None, uses the
+            existing polygon._fetch_json wrapper (rate-limited + retried).
+
+    Returns:
+        {"ok": True, "rows": [...], "fetched": int}
+        {"ok": False, "reason": str, "rows": []} on missing API key only.
+    Never raises.
+    """
+    api_key = (settings.POLYGON_API_KEY or "").strip()
+    if not api_key and fetch_fn is None:
+        return {"ok": False, "reason": "polygon_api_key_missing", "rows": []}
+
+    if fetch_fn is None:
+        from ...integrations.polygon import _fetch_json as fetch_fn  # type: ignore
+
+    cutoff = since or (datetime.now(tz=timezone.utc) - timedelta(hours=24))
+    if cutoff.tzinfo is None:
+        cutoff = cutoff.replace(tzinfo=timezone.utc)
+    since_iso = cutoff.date().isoformat()
+
+    rows: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    queries: list[dict[str, Any]] = []
+    if symbols:
+        for raw_sym in symbols:
+            sym = (raw_sym or "").strip().upper()
+            if not sym:
+                continue
+            queries.append({
+                "ticker": sym,
+                "limit": max(1, int(limit)),
+                "sort": "published_utc",
+                "order": "desc",
+                "published_utc.gte": since_iso,
+            })
+    else:
+        queries.append({
+            "limit": max(1, int(limit)),
+            "sort": "published_utc",
+            "order": "desc",
+            "published_utc.gte": since_iso,
+        })
+
+    for params in queries:
+        try:
+            data = fetch_fn("/v2/reference/news", params)
+        except Exception as e:
+            log.warning("polygon_news: fetch_json error: %s", e)
+            continue
+        if not isinstance(data, dict):
+            continue
+        results = data.get("results")
+        if not isinstance(results, list):
+            continue
+        for art in results:
+            if not isinstance(art, dict):
+                continue
+            row = _row_from_article(art)
+            if row is None:
+                continue
+            dedupe_id = str(art.get("id") or row["url"])
+            if dedupe_id in seen_ids:
+                continue
+            seen_ids.add(dedupe_id)
+            rows.append(row)
+
+    return {"ok": True, "rows": rows, "fetched": len(rows)}
+
+
+def _row_from_article(art: dict[str, Any]) -> dict[str, Any] | None:
+    url = art.get("article_url") or art.get("amp_url") or art.get("url")
+    title = art.get("title")
+    if not url or not title:
+        return None
+    description = art.get("description") or ""
+    excerpt = description[:_BODY_EXCERPT_CHARS] if description else None
+    tickers = art.get("tickers")
+    hint: str | None = None
+    if isinstance(tickers, list) and tickers:
+        clean = [str(t).strip().upper() for t in tickers if t]
+        clean = [t for t in clean if t]
+        if clean:
+            hint = ",".join(clean)
+    return {
+        "url": str(url).strip(),
+        "source": "polygon",
+        "headline": str(title).strip(),
+        "body_excerpt": excerpt,
+        "published_at": str(art.get("published_utc") or "").strip()
+        or datetime.now(tz=timezone.utc).isoformat(),
+        "related_symbols_hint": hint,
+    }

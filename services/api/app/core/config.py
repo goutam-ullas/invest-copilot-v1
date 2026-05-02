@@ -48,6 +48,14 @@ class Settings:
     THEME_CASCADE_CACHE_ENABLED: bool = os.getenv("THEME_CASCADE_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
     # Top-down Phase 6 — single env-var off-switch for the LA briefing macro+industry block.
     TOP_DOWN_BRIEFING_ENABLED: bool = os.getenv("TOP_DOWN_BRIEFING_ENABLED", "false").lower() in {"1", "true", "yes"}
+    # News pipeline Phase A — raw news ingestion. Master switch + per-source kill switches.
+    # Default OFF so production behavior is unchanged on merge; flip to true after verification.
+    NEWS_INGESTION_ENABLED: bool = os.getenv("NEWS_INGESTION_ENABLED", "false").lower() in {"1", "true", "yes"}
+    NEWS_INGESTION_YAHOO_ENABLED: bool = os.getenv("NEWS_INGESTION_YAHOO_ENABLED", "true").lower() in {"1", "true", "yes"}
+    NEWS_INGESTION_GDELT_ENABLED: bool = os.getenv("NEWS_INGESTION_GDELT_ENABLED", "true").lower() in {"1", "true", "yes"}
+    NEWS_INGESTION_PRWIRE_ENABLED: bool = os.getenv("NEWS_INGESTION_PRWIRE_ENABLED", "true").lower() in {"1", "true", "yes"}
+    NEWS_INGESTION_POLYGON_ENABLED: bool = os.getenv("NEWS_INGESTION_POLYGON_ENABLED", "true").lower() in {"1", "true", "yes"}
+    NEWS_INGESTION_RETENTION_DAYS: int = int(os.getenv("NEWS_INGESTION_RETENTION_DAYS", "30"))
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
