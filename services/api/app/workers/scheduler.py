@@ -767,6 +767,36 @@ def job_news_ingest_offhours():
         log.exception("scheduler: news_ingest_offhours failed: %s", e)
 
 
+def job_news_classify():
+    """News pipeline Phase B — Haiku classification of pending raw rows.
+
+    Runs every 15 min at minutes 5/20/35/50, ~5 minutes after each
+    Phase A ingestion tick. Reads `pending` rows from
+    `news_articles_raw`, classifies via Haiku, persists material events
+    to `news_events`, and fans out to `news_event_symbol_link`.
+
+    No-op when NEWS_CLASSIFIER_ENABLED is unset.
+    """
+    log.info("scheduler: starting news_classify")
+    try:
+        from ..engines.news_classifier import run_news_classification
+        from ..core.config import settings as _settings
+        if not _settings.NEWS_CLASSIFIER_ENABLED:
+            log.info("scheduler: news_classify flag off, skipping")
+            return
+        result = run_news_classification()
+        log.info(
+            "scheduler: news_classify done: processed=%d material=%d skipped=%d failed=%d cost_usd=%.4f",
+            int(result.get("processed") or 0),
+            int(result.get("material") or 0),
+            int(result.get("skipped_count") or 0),
+            int(result.get("failed") or 0),
+            float(result.get("total_cost_usd") or 0.0),
+        )
+    except Exception as e:
+        log.exception("scheduler: news_classify failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1967,6 +1997,19 @@ def start_scheduler():
         job_news_ingest_offhours,
         CronTrigger(minute="0", hour="0-12,22-23"),
         id="news_ingest_offhours",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # News pipeline Phase B — Haiku classification of pending news rows.
+    # Fires 5 min after each ingestion cron (Phase A is at :00/:15/:30/:45)
+    # so freshly-ingested rows get classified on the very next sweep.
+    # No-op when NEWS_CLASSIFIER_ENABLED is off.
+    sched.add_job(
+        job_news_classify,
+        CronTrigger(minute="5,20,35,50"),
+        id="news_classify",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
