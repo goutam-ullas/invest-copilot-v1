@@ -72,6 +72,13 @@ class Settings:
     # the master TRIGGER_REANALYSIS_ENABLED so operators can disable just the
     # news-driven trigger without affecting the existing 5. Default OFF.
     TRIGGER_NEWS_EVENTS_ENABLED: bool = os.getenv("TRIGGER_NEWS_EVENTS_ENABLED", "false").lower() in {"1", "true", "yes"}
+    # News pipeline Phase D — surfaces a "RECENT MATERIAL EVENTS" subsection
+    # inside the top-down briefing block that the Lead Analyst reads. Separate
+    # kill switch from Phase C so operators can enable in-context awareness
+    # independently of the refresh trigger. Default OFF.
+    NEWS_MONITOR_BRIEFING_ENABLED: bool = os.getenv("NEWS_MONITOR_BRIEFING_ENABLED", "false").lower() in {"1", "true", "yes"}
+    NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS: int = int(os.getenv("NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS", "72"))
+    NEWS_MONITOR_BRIEFING_MAX_EVENTS: int = int(os.getenv("NEWS_MONITOR_BRIEFING_MAX_EVENTS", "5"))
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
