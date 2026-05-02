@@ -572,20 +572,27 @@ export async function runAnalyst(topN: number | null = null, region?: string | n
 }
 
 /**
- * Phase 7.24/Bug 10 — on-demand re-analysis for a single symbol. Used when
- * the hero detects the verdict is stale (live price drifted >5% from
- * analysis-time). Submits a deep-dive job; frontend polls or refetches
- * research on completion.
+ * Trigger a fresh Lead Analyst run for `symbol`. Used by the symbol-hero
+ * stale-verdict banner ("Re-analyze now"). Routes through
+ * ensure_analysis_for_click so it shares quota / coverage / queue logic with
+ * the click-to-trigger research path (and actually refreshes the
+ * analyst_research row the rest of the UI reads from). Response shape:
+ *   {status: "ready",   cached: true}
+ *   {status: "pending", enqueued: true, run_id: "..."}
+ *   {status: "blocked", reason: "starter_quota" | "enqueue_failed" | ...}
  */
 export async function triggerSymbolReanalysis(symbol: string, region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJson<{ ok: boolean; job_id?: string; run_ref?: string; [k: string]: any }>(
-    `/engines/analyst/deep-dive/run${qs}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ symbols: [symbol.toUpperCase()] }),
-    }
+  return fetchJson<{
+    status: "ready" | "pending" | "blocked";
+    cached?: boolean;
+    enqueued?: boolean;
+    run_id?: string;
+    reason?: string;
+    [k: string]: any;
+  }>(
+    `/engines/analyst/refresh/${encodeURIComponent(symbol.toUpperCase())}${qs}`,
+    { method: "POST" }
   );
 }
 
