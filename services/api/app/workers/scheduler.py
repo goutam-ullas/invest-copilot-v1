@@ -555,7 +555,7 @@ def job_macro_outlook_monthly():
     """Top-down Phase 1 — monthly macro outlook refresh.
 
     Pulls FRED series (GDP, CPI, PCE, unemployment, fed funds, the
-    Treasury curve, USSLIND), Atlanta Fed GDPNow nowcast, and the
+    Treasury curve, STLFSI4), Atlanta Fed GDPNow nowcast, and the
     derived NY-Fed yield-curve recession probability. Persists to
     `macro_outlook` via idempotent upsert on the composite PK.
 

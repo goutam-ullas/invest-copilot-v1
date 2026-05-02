@@ -11,7 +11,8 @@ Series consumed by the orchestrator:
 - DFF     (effective fed funds rate, daily, %)
 - DGS10   (10Y Treasury, daily, %)
 - DGS3MO  (3M Treasury, daily, %)
-- USSLIND (composite leading index, monthly)
+- STLFSI4 (St. Louis Fed Financial Stress Index, weekly — replaces
+  the retired USSLIND)
 
 The client never raises; on any failure it returns
 `{"ok": False, "reason": "...", "observations": []}`.
