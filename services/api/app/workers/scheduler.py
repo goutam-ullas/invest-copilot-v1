@@ -613,6 +613,38 @@ def job_macro_outlook_quarterly_sep():
         log.exception("scheduler: macro_outlook_quarterly_sep failed: %s", e)
 
 
+def job_industry_outlook_quarterly():
+    """Top-down Phase 2 — quarterly industry outlook refresh.
+
+    Runs ~5 days after the FOMC SEP cron so by the time we synthesize
+    industry views the macro_outlook table holds the latest SEP central
+    tendencies for cycle-position context. Calls Haiku 4.5 once per
+    GICS industry-group (~25 calls per run, ~$2-3 each with prompt
+    caching, ~$50-75/run total well under the $100 quarterly budget).
+
+    No-op when INDUSTRY_OUTLOOK_ENABLED is unset.
+    """
+    log.info("scheduler: starting industry_outlook_quarterly")
+    try:
+        from ..engines.industry_outlook import (
+            refresh_industry_outlook,
+            INDUSTRY_OUTLOOK_ENABLED,
+        )
+        if not INDUSTRY_OUTLOOK_ENABLED:
+            log.info("scheduler: industry_outlook flag off, skipping")
+            return
+        result = refresh_industry_outlook()
+        log.info(
+            "scheduler: industry_outlook done: industries=%d/%d cost_usd=%.2f errors=%d",
+            int(result.get("industries_succeeded") or 0),
+            int(result.get("industries_attempted") or 0),
+            float(result.get("total_cost_usd") or 0.0),
+            len(result.get("errors") or []),
+        )
+    except Exception as e:
+        log.exception("scheduler: industry_outlook_quarterly failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1746,6 +1778,21 @@ def start_scheduler():
         job_macro_outlook_quarterly_sep,
         CronTrigger(month="3,6,9,12", day=20, hour=5, minute=0),
         id="macro_outlook_quarterly_sep",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Top-down Phase 2 — quarterly industry outlook synthesis.
+    # 25th of Mar/Jun/Sep/Dec at 06:00 UTC — fires ~5 days after the SEP
+    # cron so the macro_outlook table holds fresh central tendencies for
+    # cycle-position context. ~25 Haiku 4.5 calls per run with prompt
+    # caching, ~$50-75/run, hard-capped at the $100 quarterly budget via
+    # circuit breaker. No-op when INDUSTRY_OUTLOOK_ENABLED is off.
+    sched.add_job(
+        job_industry_outlook_quarterly,
+        CronTrigger(month="3,6,9,12", day=25, hour=6, minute=0),
+        id="industry_outlook_quarterly",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

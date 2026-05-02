@@ -1,0 +1,1074 @@
+"""Industry outlook orchestrator (Phase 2 of the top-down stack).
+
+NOTE: This is a NEW top-down engine, NOT to be confused with the
+existing company-level `industry_analyst.py` / `shared_industry_analyst.py`.
+Those aggregate company-level signals up to industry. This engine
+synthesizes a top-down macro/industry forecast (cycle position,
+demand growth, regulatory pressure, catalysts, risks) using free
+public sources + Phase 1's `macro_outlook` table + a single Haiku 4.5
+call per GICS industry-group.
+
+The output (`industry_outlook` table) is consumed by Phase 3 (the
+calibrator's terminal-growth anchor) and Phase 6 (the LA's macro
+context block). This module ONLY produces data — read-side wiring is
+out of scope here.
+
+Cadence: quarterly. Cron `job_industry_outlook_quarterly` runs on the
+25th of Mar/Jun/Sep/Dec at 06:00 UTC, ~5 days after the FOMC SEP cron
+so the macro_outlook table has fresh central tendencies.
+
+Disabled by default; activate with `INDUSTRY_OUTLOOK_ENABLED=1`.
+
+Hard cost ceiling: $100/quarter via the `INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD`
+circuit breaker (~$2-3/industry × 25 with prompt caching).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import time
+import uuid
+from datetime import date, datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
+
+INDUSTRY_OUTLOOK_ENABLED = os.getenv("INDUSTRY_OUTLOOK_ENABLED", "0").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+INDUSTRY_OUTLOOK_HAIKU_MODEL = os.getenv(
+    "INDUSTRY_OUTLOOK_HAIKU_MODEL", "claude-haiku-4-5-20251001"
+)
+INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD = float(
+    os.getenv("INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD", "100")
+)
+INDUSTRY_OUTLOOK_MAX_INDUSTRIES = int(
+    os.getenv("INDUSTRY_OUTLOOK_MAX_INDUSTRIES", "30")
+)
+INDUSTRY_OUTLOOK_HAIKU_CACHE_ENABLED = os.getenv(
+    "INDUSTRY_OUTLOOK_HAIKU_CACHE_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+
+
+# Haiku 4.5 pricing per 1M tokens (USD).
+_PRICE_INPUT = 1.00
+_PRICE_OUTPUT = 5.00
+_PRICE_CACHE_READ = 0.10
+_PRICE_CACHE_CREATE = 1.25
+
+
+# ---------------------------------------------------------------------------
+# Validation
+# ---------------------------------------------------------------------------
+
+_VALID_CYCLE_POSITIONS = {
+    "early_expansion",
+    "mid_expansion",
+    "late_expansion",
+    "recession",
+    "recovery",
+}
+_VALID_REG_PRESSURES = {"low", "medium", "high", "severe"}
+_VALID_CATALYST_SIGNS = {"positive", "negative"}
+_VALID_RISK_SEVERITIES = {"low", "medium", "high", "severe"}
+
+
+def _validate_industry_view_schema(
+    view: dict[str, Any],
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate an industry-view dict against Phase 2's strict schema.
+
+    Returns (cleaned, None) on success. Returns (None, "<reason>")
+    when any rule fails. Numeric fields coerced to float; ints clamped.
+    """
+    if not isinstance(view, dict):
+        return None, "view_not_dict"
+
+    cleaned: dict[str, Any] = {}
+
+    # cycle_position (required, enum, case-insensitive)
+    cp_raw = view.get("cycle_position")
+    if not isinstance(cp_raw, str):
+        return None, "cycle_position_missing_or_not_string"
+    cp = cp_raw.strip().lower()
+    if cp not in _VALID_CYCLE_POSITIONS:
+        return None, f"cycle_position_invalid:{cp_raw}"
+    cleaned["cycle_position"] = cp
+
+    # numeric growth fields with bounded ranges
+    for key, lo, hi in (
+        ("demand_growth_12m", -0.20, 0.50),
+        ("demand_growth_3y", -0.10, 0.30),
+        ("supply_growth_3y", -0.10, 0.30),
+    ):
+        raw = view.get(key)
+        if raw is None:
+            cleaned[key] = None
+            continue
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            return None, f"{key}_not_numeric:{raw!r}"
+        if math.isnan(v) or math.isinf(v):
+            return None, f"{key}_nan_or_inf"
+        if v < lo or v > hi:
+            return None, f"{key}_out_of_range:{v} not in [{lo},{hi}]"
+        cleaned[key] = v
+
+    # regulatory_pressure (required, enum)
+    rp_raw = view.get("regulatory_pressure")
+    if not isinstance(rp_raw, str):
+        return None, "regulatory_pressure_missing_or_not_string"
+    rp = rp_raw.strip().lower()
+    if rp not in _VALID_REG_PRESSURES:
+        return None, f"regulatory_pressure_invalid:{rp_raw}"
+    cleaned["regulatory_pressure"] = rp
+
+    # catalysts (required list 1..5)
+    cats_raw = view.get("catalysts")
+    if not isinstance(cats_raw, list):
+        return None, "catalysts_not_list"
+    if not (1 <= len(cats_raw) <= 5):
+        return None, f"catalysts_size_out_of_range:{len(cats_raw)}"
+    cleaned_cats: list[dict[str, Any]] = []
+    for i, c in enumerate(cats_raw):
+        if not isinstance(c, dict):
+            return None, f"catalyst_{i}_not_dict"
+        name = c.get("name")
+        if not isinstance(name, str) or not name.strip():
+            return None, f"catalyst_{i}_name_invalid"
+        try:
+            hm = int(c.get("horizon_months"))
+        except (TypeError, ValueError):
+            return None, f"catalyst_{i}_horizon_months_not_int"
+        if hm < 0 or hm > 36:
+            return None, f"catalyst_{i}_horizon_months_out_of_range:{hm}"
+        sign_raw = c.get("sign")
+        if not isinstance(sign_raw, str):
+            return None, f"catalyst_{i}_sign_invalid"
+        sign = sign_raw.strip().lower()
+        if sign not in _VALID_CATALYST_SIGNS:
+            return None, f"catalyst_{i}_sign_invalid:{sign_raw}"
+        cleaned_cats.append({"name": name.strip(), "horizon_months": hm, "sign": sign})
+    cleaned["catalysts"] = cleaned_cats
+
+    # risks (required list 1..5)
+    risks_raw = view.get("risks")
+    if not isinstance(risks_raw, list):
+        return None, "risks_not_list"
+    if not (1 <= len(risks_raw) <= 5):
+        return None, f"risks_size_out_of_range:{len(risks_raw)}"
+    cleaned_risks: list[dict[str, Any]] = []
+    for i, r in enumerate(risks_raw):
+        if not isinstance(r, dict):
+            return None, f"risk_{i}_not_dict"
+        name = r.get("name")
+        if not isinstance(name, str) or not name.strip():
+            return None, f"risk_{i}_name_invalid"
+        sev_raw = r.get("severity")
+        if not isinstance(sev_raw, str):
+            return None, f"risk_{i}_severity_invalid"
+        sev = sev_raw.strip().lower()
+        if sev not in _VALID_RISK_SEVERITIES:
+            return None, f"risk_{i}_severity_invalid:{sev_raw}"
+        cleaned_risks.append({"name": name.strip(), "severity": sev})
+    cleaned["risks"] = cleaned_risks
+
+    # confidence_score (required, [0,1])
+    conf_raw = view.get("confidence_score")
+    try:
+        conf = float(conf_raw) if conf_raw is not None else None
+    except (TypeError, ValueError):
+        return None, f"confidence_score_not_numeric:{conf_raw!r}"
+    if conf is None:
+        return None, "confidence_score_missing"
+    if math.isnan(conf) or math.isinf(conf) or conf < 0.0 or conf > 1.0:
+        return None, f"confidence_score_out_of_range:{conf}"
+    cleaned["confidence_score"] = conf
+
+    return cleaned, None
+
+
+# ---------------------------------------------------------------------------
+# Industry selection
+# ---------------------------------------------------------------------------
+
+def select_active_industries(
+    *,
+    conn=None,
+    limit: int | None = None,
+) -> list[str]:
+    """Return up to `limit` (default INDUSTRY_OUTLOOK_MAX_INDUSTRIES) industries
+    most-represented in the LA's covered universe.
+
+    Reads `analyst_research.industry`. If the column doesn't exist or is
+    fully null (pre-backfill state), returns an empty list — the
+    orchestrator will then no-op cleanly.
+    """
+    cap = limit or INDUSTRY_OUTLOOK_MAX_INDUSTRIES
+
+    if conn is None:
+        from ..db import get_engine
+
+        eng = get_engine()
+        with eng.connect() as c:
+            return _select_active_industries_with_conn(c, cap)
+    return _select_active_industries_with_conn(conn, cap)
+
+
+def _select_active_industries_with_conn(conn, cap: int) -> list[str]:
+    try:
+        rows = conn.execute(text(f"""
+            SELECT industry, COUNT(DISTINCT symbol) AS n
+            FROM analyst_research
+            WHERE industry IS NOT NULL AND industry != ''
+            GROUP BY industry
+            ORDER BY n DESC, industry ASC
+            LIMIT {int(cap)}
+        """)).fetchall()
+    except Exception as e:
+        log.warning("industry_outlook: select_active_industries failed: %s", e)
+        return []
+
+    out: list[str] = []
+    for r in rows:
+        ind = r[0]
+        if ind:
+            out.append(str(ind))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Input gathering — pulls everything Haiku will see for one industry
+# ---------------------------------------------------------------------------
+
+# Dispatch from canonical industry-group → list of source-fetcher specs.
+# Each spec is ("source_module", "function_name", positional_args, kwargs).
+_SOURCE_DISPATCH: dict[str, list[tuple[str, str, tuple, dict]]] = {
+    "Semiconductors & Semiconductor Equipment": [
+        ("industry_assoc_rss", "fetch", ("SEMI",), {}),
+        ("sellside_pdf_cache", "lookup", (), {"industries": ["semis", "AI hardware"]}),
+    ],
+    "Energy": [
+        ("eia_client", "fetch_oil_outlook", (), {}),
+        ("eia_client", "fetch_natgas_outlook", (), {}),
+        ("sellside_pdf_cache", "lookup", (), {"industries": ["energy"]}),
+    ],
+    "Utilities": [
+        ("eia_client", "fetch_electricity_outlook", (), {}),
+    ],
+    "Health Care Equipment & Services": [
+        ("cms_client", "fetch_nhe_projections", (), {}),
+        ("industry_assoc_rss", "fetch", ("AHA",), {}),
+    ],
+    "Pharmaceuticals, Biotechnology & Life Sciences": [
+        ("industry_assoc_rss", "fetch", ("PhRMA",), {}),
+        ("sellside_pdf_cache", "lookup", (), {"industries": ["pharma", "GLP-1"]}),
+    ],
+    "Banks": [
+        ("industry_assoc_rss", "fetch", ("ABA",), {}),
+        ("sellside_pdf_cache", "lookup", (), {"industries": ["financials"]}),
+    ],
+    "Insurance": [
+        ("sellside_pdf_cache", "lookup", (), {"industries": ["financials", "insurance"]}),
+    ],
+    "Diversified Financials": [
+        ("industry_assoc_rss", "fetch", ("ABA",), {}),
+        ("sellside_pdf_cache", "lookup", (), {"industries": ["financials"]}),
+    ],
+    "Real Estate": [
+        ("hud_client", "fetch_starts_and_prices", (), {}),
+        ("industry_assoc_rss", "fetch", ("NAR",), {}),
+    ],
+    "Telecommunication Services": [
+        ("fcc_client", "fetch_recent_reports", (), {}),
+        ("industry_assoc_rss", "fetch", ("CTIA",), {}),
+    ],
+    "Food, Beverage & Tobacco": [
+        ("usda_client", "fetch_wasde", (), {}),
+    ],
+    "Household & Personal Products": [
+        ("usda_client", "fetch_wasde", (), {}),
+    ],
+    "Materials": [
+        ("usgs_client", "fetch_minerals_summary", (), {}),
+    ],
+    "Capital Goods": [
+        ("usgs_client", "fetch_minerals_summary", (), {}),
+        ("industry_assoc_rss", "fetch", ("AISC",), {}),
+    ],
+}
+
+
+def gather_industry_inputs(industry: str, *, conn=None) -> dict[str, Any]:
+    """Assemble the input pack passed to the Haiku synthesis call.
+
+    Pulls:
+    - top 5-10 covered companies (by symbol_enrichment.market_cap)
+    - their most-recent 10-K Item 1 ("Business") excerpts (capped 1500 chars each)
+    - latest transcript_extractions per top company
+    - dispatch-table source-client outputs (gov reports, association RSS, sell-side excerpts)
+    - macro_outlook snapshot for cycle-position context
+
+    All sub-fetches are wrapped — failures are captured in fetch_errors
+    and synthesis runs on whatever was assembled.
+    """
+    if conn is None:
+        from ..db import get_engine
+
+        eng = get_engine()
+        with eng.connect() as c:
+            return _gather_with_conn(industry, c)
+    return _gather_with_conn(industry, conn)
+
+
+def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "industry": industry,
+        "as_of_date": _today_iso(),
+        "companies": [],
+        "filings_excerpts": {},
+        "transcript_summaries": [],
+        "gov_reports": [],
+        "assoc_reports": [],
+        "sellside_excerpts": [],
+        "macro_snapshot": {},
+        "fetch_errors": [],
+    }
+
+    # --- Top companies by market cap
+    try:
+        rows = conn.execute(text("""
+            SELECT ar.symbol,
+                   COALESCE(se.market_cap, 0) AS mcap,
+                   se.sector,
+                   se.industry AS se_industry
+            FROM (
+              SELECT DISTINCT symbol FROM analyst_research WHERE industry = :ind
+            ) ar
+            LEFT JOIN symbol_enrichment se USING(symbol)
+            ORDER BY mcap DESC
+            LIMIT 10
+        """), {"ind": industry}).fetchall()
+        out["companies"] = [
+            {
+                "symbol": r[0],
+                "market_cap": float(r[1] or 0),
+                "sector": r[2],
+                "se_industry": r[3],
+            }
+            for r in rows
+            if r and r[0]
+        ]
+    except Exception as e:
+        log.warning("industry_outlook gather companies failed for %s: %s", industry, e)
+        out["fetch_errors"].append(f"companies:{e}")
+
+    top_symbols = [c["symbol"] for c in out["companies"][:5]]
+
+    # --- 10-K Item 1 excerpts
+    if top_symbols:
+        try:
+            placeholders = ",".join(f":s{i}" for i in range(len(top_symbols)))
+            params = {f"s{i}": s for i, s in enumerate(top_symbols)}
+            rows = conn.execute(text(f"""
+                SELECT symbol, content
+                FROM company_docs
+                WHERE symbol IN ({placeholders})
+                  AND doc_type LIKE '10-K%'
+                ORDER BY published_at DESC
+            """), params).fetchall()
+            seen: set[str] = set()
+            for r in rows:
+                sym = r[0]
+                if sym in seen:
+                    continue
+                content = (r[1] or "")[:1500]
+                if content.strip():
+                    out["filings_excerpts"][sym] = content
+                    seen.add(sym)
+        except Exception as e:
+            log.debug("industry_outlook gather filings failed: %s", e)
+            out["fetch_errors"].append(f"filings:{e}")
+
+    # --- Transcript summaries
+    if top_symbols:
+        try:
+            placeholders = ",".join(f":s{i}" for i in range(len(top_symbols)))
+            params = {f"s{i}": s for i, s in enumerate(top_symbols)}
+            rows = conn.execute(text(f"""
+                SELECT symbol, summary_json
+                FROM transcript_extractions
+                WHERE symbol IN ({placeholders})
+                ORDER BY quarter_end DESC
+            """), params).fetchall()
+            seen_sym: set[str] = set()
+            for r in rows:
+                sym = r[0]
+                if sym in seen_sym:
+                    continue
+                seen_sym.add(sym)
+                try:
+                    summ = json.loads(r[1]) if isinstance(r[1], str) else r[1]
+                except Exception:
+                    summ = None
+                if summ:
+                    out["transcript_summaries"].append({"symbol": sym, "summary": summ})
+        except Exception as e:
+            log.debug("industry_outlook gather transcripts failed: %s", e)
+            out["fetch_errors"].append(f"transcripts:{e}")
+
+    # --- Source-dispatch fetches
+    for spec in _SOURCE_DISPATCH.get(industry, []):
+        mod_name, fn_name, args, kwargs = spec
+        try:
+            mod = __import__(
+                f"app.engines.industry_sources.{mod_name}", fromlist=[fn_name]
+            )
+            fn = getattr(mod, fn_name)
+            result = fn(*args, **kwargs)
+            if result and result.get("ok"):
+                _route_source_result(out, mod_name, result)
+            else:
+                out["fetch_errors"].append(
+                    f"{mod_name}.{fn_name}:{result.get('reason') if isinstance(result, dict) else 'no_ok'}"
+                )
+        except Exception as e:
+            log.debug("industry_outlook source %s.%s failed: %s", mod_name, fn_name, e)
+            out["fetch_errors"].append(f"{mod_name}.{fn_name}:{e}")
+
+    # --- Macro snapshot from Phase 1
+    try:
+        mrows = conn.execute(text("""
+            SELECT indicator, horizon, value, central_tendency_low, central_tendency_high, source, as_of_date
+            FROM macro_outlook
+            WHERE indicator IN ('real_gdp_yoy', 'cpi_yoy', 'fed_funds', 'ust_10y', 'recession_prob_12m', 'composite_leading_idx')
+            ORDER BY as_of_date DESC
+            LIMIT 50
+        """)).fetchall()
+        snap: dict[str, dict[str, Any]] = {}
+        for r in mrows:
+            ind = r[0]
+            if ind in snap:
+                continue
+            snap[ind] = {
+                "indicator": ind,
+                "horizon": r[1],
+                "value": float(r[2]) if r[2] is not None else None,
+                "central_tendency_low": float(r[3]) if r[3] is not None else None,
+                "central_tendency_high": float(r[4]) if r[4] is not None else None,
+                "source": r[5],
+                "as_of_date": r[6],
+            }
+        out["macro_snapshot"] = snap
+    except Exception as e:
+        log.debug("industry_outlook gather macro_snapshot failed: %s", e)
+        out["fetch_errors"].append(f"macro_snapshot:{e}")
+
+    return out
+
+
+def _route_source_result(out: dict, mod_name: str, result: dict) -> None:
+    """Route a source-client result into the right input bucket."""
+    if mod_name in ("eia_client", "usda_client", "cms_client", "hud_client", "fcc_client", "usgs_client"):
+        out["gov_reports"].append({"source": mod_name, "result": _trim_for_prompt(result)})
+    elif mod_name == "industry_assoc_rss":
+        out["assoc_reports"].append(_trim_for_prompt(result))
+    elif mod_name == "sellside_pdf_cache":
+        excerpts = result.get("excerpts") or []
+        out["sellside_excerpts"].extend(excerpts)
+
+
+def _trim_for_prompt(result: dict, *, max_chars: int = 4000) -> dict:
+    """Cap arbitrary source-client payloads so a single noisy source can't blow the prompt."""
+    s = json.dumps(result, default=str)
+    if len(s) <= max_chars:
+        return result
+    # Best-effort: drop large nested arrays.
+    trimmed = {k: v for k, v in result.items()}
+    for key in ("rows", "items", "summaries", "report_summaries"):
+        if isinstance(trimmed.get(key), list) and len(trimmed[key]) > 5:
+            trimmed[key] = trimmed[key][:5]
+    return trimmed
+
+
+# ---------------------------------------------------------------------------
+# Synthesis call
+# ---------------------------------------------------------------------------
+
+_SYSTEM_PROMPT = """You are a senior sell-side industry strategist.
+
+Given a packet of evidence about a single GICS industry-group (top
+companies, recent 10-K Item 1 excerpts, transcript summaries,
+government / association reports, sell-side excerpts, and a macro
+snapshot), produce a structured top-down view via the
+`submit_industry_view` tool.
+
+Be calibrated, not promotional. demand_growth_3y is treated as the
+3-year structural growth anchor downstream — round-trip honestly:
+prefer the macro_snapshot's real_gdp_yoy + recession_prob_12m as a
+sanity check and only deviate when the industry packet justifies it.
+
+cycle_position MUST be one of: early_expansion, mid_expansion,
+late_expansion, recession, recovery. Lean on macro_snapshot
+(composite_leading_idx, recession_prob_12m, fed_funds) plus any
+explicit industry cycle signals in the evidence.
+
+Provide 1-5 catalysts (named, with horizon_months and sign) and 1-5
+risks (named, with severity). Keep names concrete and quotable.
+
+confidence_score should reflect how much grounding evidence you had.
+
+EXAMPLE OUTPUT (for "Pharmaceuticals, Biotechnology & Life Sciences"):
+{
+  "cycle_position": "mid_expansion",
+  "demand_growth_12m": 0.06,
+  "demand_growth_3y": 0.05,
+  "supply_growth_3y": 0.04,
+  "regulatory_pressure": "high",
+  "catalysts": [
+    {"name": "GLP-1 obesity TAM expansion", "horizon_months": 18, "sign": "positive"},
+    {"name": "IRA Medicare price negotiation cohort 2", "horizon_months": 24, "sign": "negative"}
+  ],
+  "risks": [
+    {"name": "Patent cliff exposure 2026-2028", "severity": "high"},
+    {"name": "FDA staffing-driven approval delays", "severity": "medium"}
+  ],
+  "confidence_score": 0.74
+}
+"""
+
+
+_TOOL_SCHEMA = {
+    "name": "submit_industry_view",
+    "description": (
+        "Submit the synthesized top-down industry view. All fields except "
+        "demand_growth_12m / demand_growth_3y / supply_growth_3y are required."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "cycle_position": {
+                "type": "string",
+                "enum": [
+                    "early_expansion",
+                    "mid_expansion",
+                    "late_expansion",
+                    "recession",
+                    "recovery",
+                ],
+            },
+            "demand_growth_12m": {"type": "number"},
+            "demand_growth_3y": {"type": "number"},
+            "supply_growth_3y": {"type": "number"},
+            "regulatory_pressure": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "severe"],
+            },
+            "catalysts": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "horizon_months": {"type": "integer", "minimum": 0, "maximum": 36},
+                        "sign": {"type": "string", "enum": ["positive", "negative"]},
+                    },
+                    "required": ["name", "horizon_months", "sign"],
+                },
+            },
+            "risks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "severity": {
+                            "type": "string",
+                            "enum": ["low", "medium", "high", "severe"],
+                        },
+                    },
+                    "required": ["name", "severity"],
+                },
+            },
+            "confidence_score": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+        },
+        "required": [
+            "cycle_position",
+            "regulatory_pressure",
+            "catalysts",
+            "risks",
+            "confidence_score",
+        ],
+    },
+}
+
+
+def _build_user_message(industry: str, inputs: dict[str, Any]) -> str:
+    """Render the per-industry input pack as a prompt-ready string."""
+    payload = {
+        "industry": industry,
+        "as_of_date": inputs.get("as_of_date"),
+        "macro_snapshot": inputs.get("macro_snapshot") or {},
+        "companies": inputs.get("companies") or [],
+        "filings_excerpts": inputs.get("filings_excerpts") or {},
+        "transcript_summaries": inputs.get("transcript_summaries") or [],
+        "gov_reports": inputs.get("gov_reports") or [],
+        "assoc_reports": inputs.get("assoc_reports") or [],
+        "sellside_excerpts": inputs.get("sellside_excerpts") or [],
+        "fetch_errors": inputs.get("fetch_errors") or [],
+    }
+    return (
+        f"Synthesize an industry view for: {industry}\n\n"
+        f"Evidence packet (JSON):\n{json.dumps(payload, default=str)}\n"
+    )
+
+
+def synthesize_industry_view(
+    industry: str,
+    inputs: dict[str, Any],
+    *,
+    model: str | None = None,
+    client: Any | None = None,
+) -> dict[str, Any]:
+    """Make a single Haiku call. Validate. Return view + cost telemetry.
+
+    Returns:
+        On success: {"ok": True, "view": dict, "haiku_cost_usd": float,
+                     "haiku_input_tokens": int, "haiku_output_tokens": int,
+                     "raw_usage": dict, "sources": dict}
+        On failure: {"ok": False, "reason": str, "haiku_cost_usd": float,
+                     "haiku_input_tokens": int, "haiku_output_tokens": int,
+                     "raw_usage": dict}
+    Never raises.
+    """
+    use_model = model or INDUSTRY_OUTLOOK_HAIKU_MODEL
+
+    if client is None:
+        try:
+            import anthropic
+        except Exception as e:
+            log.warning("industry_outlook: anthropic SDK missing: %s", e)
+            return {
+                "ok": False,
+                "reason": "anthropic_sdk_missing",
+                "haiku_cost_usd": 0.0,
+                "haiku_input_tokens": 0,
+                "haiku_output_tokens": 0,
+                "raw_usage": {},
+            }
+        api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+        if not api_key:
+            return {
+                "ok": False,
+                "reason": "anthropic_api_key_missing",
+                "haiku_cost_usd": 0.0,
+                "haiku_input_tokens": 0,
+                "haiku_output_tokens": 0,
+                "raw_usage": {},
+            }
+        try:
+            client = anthropic.Anthropic(api_key=api_key, timeout=60.0)
+        except Exception as e:
+            return {
+                "ok": False,
+                "reason": f"anthropic_client_init:{e}",
+                "haiku_cost_usd": 0.0,
+                "haiku_input_tokens": 0,
+                "haiku_output_tokens": 0,
+                "raw_usage": {},
+            }
+
+    user_msg = _build_user_message(industry, inputs)
+
+    if INDUSTRY_OUTLOOK_HAIKU_CACHE_ENABLED:
+        system_arg: Any = [
+            {"type": "text", "text": _SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}
+        ]
+        tool_arg = dict(_TOOL_SCHEMA)
+        tool_arg["cache_control"] = {"type": "ephemeral"}
+        tools_arg = [tool_arg]
+    else:
+        system_arg = _SYSTEM_PROMPT
+        tools_arg = [_TOOL_SCHEMA]
+
+    try:
+        response = client.messages.create(
+            model=use_model,
+            max_tokens=1500,
+            system=system_arg,
+            tools=tools_arg,
+            tool_choice={"type": "tool", "name": "submit_industry_view"},
+            messages=[{"role": "user", "content": user_msg}],
+        )
+    except Exception as e:
+        log.warning("industry_outlook synthesize %s api error: %s", industry, e)
+        return {
+            "ok": False,
+            "reason": f"api_error:{e}",
+            "haiku_cost_usd": 0.0,
+            "haiku_input_tokens": 0,
+            "haiku_output_tokens": 0,
+            "raw_usage": {},
+        }
+
+    raw_view: dict[str, Any] = {}
+    for block in getattr(response, "content", []) or []:
+        if getattr(block, "type", "") == "tool_use":
+            raw_view = dict(getattr(block, "input", {}) or {})
+            break
+
+    usage_obj = getattr(response, "usage", None)
+    in_t = int(getattr(usage_obj, "input_tokens", 0) or 0)
+    out_t = int(getattr(usage_obj, "output_tokens", 0) or 0)
+    cr_t = int(getattr(usage_obj, "cache_read_input_tokens", 0) or 0)
+    cc_t = int(getattr(usage_obj, "cache_creation_input_tokens", 0) or 0)
+    cost_usd = (
+        in_t * _PRICE_INPUT
+        + out_t * _PRICE_OUTPUT
+        + cr_t * _PRICE_CACHE_READ
+        + cc_t * _PRICE_CACHE_CREATE
+    ) / 1_000_000.0
+    raw_usage = {
+        "input_tokens": in_t,
+        "output_tokens": out_t,
+        "cache_read_input_tokens": cr_t,
+        "cache_creation_input_tokens": cc_t,
+    }
+
+    if not raw_view:
+        return {
+            "ok": False,
+            "reason": "no_tool_use_block",
+            "haiku_cost_usd": cost_usd,
+            "haiku_input_tokens": in_t,
+            "haiku_output_tokens": out_t,
+            "raw_usage": raw_usage,
+        }
+
+    cleaned, err = _validate_industry_view_schema(raw_view)
+    if cleaned is None:
+        log.warning("industry_outlook %s schema invalid: %s; raw=%s", industry, err, raw_view)
+        return {
+            "ok": False,
+            "reason": f"schema_invalid:{err}",
+            "haiku_cost_usd": cost_usd,
+            "haiku_input_tokens": in_t,
+            "haiku_output_tokens": out_t,
+            "raw_usage": raw_usage,
+        }
+
+    return {
+        "ok": True,
+        "view": cleaned,
+        "haiku_cost_usd": cost_usd,
+        "haiku_input_tokens": in_t,
+        "haiku_output_tokens": out_t,
+        "raw_usage": raw_usage,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+def _persist_industry_outlook_row(
+    *,
+    industry: str,
+    as_of_date: str,
+    view: dict[str, Any],
+    sources: dict[str, Any],
+    haiku_cost_usd: float,
+    haiku_input_tokens: int,
+    haiku_output_tokens: int,
+    conn,
+) -> bool:
+    """Idempotent upsert on the (as_of_date, industry) PK. Never raises."""
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    params = {
+        "as_of": as_of_date,
+        "ind": industry,
+        "cp": view["cycle_position"],
+        "dg12": view.get("demand_growth_12m"),
+        "dg3y": view.get("demand_growth_3y"),
+        "sg3y": view.get("supply_growth_3y"),
+        "rp": view["regulatory_pressure"],
+        "cats": json.dumps(view["catalysts"]),
+        "risks": json.dumps(view["risks"]),
+        "conf": float(view["confidence_score"]),
+        "src": json.dumps(sources or {}, default=str),
+        "cost": float(haiku_cost_usd),
+        "in_t": int(haiku_input_tokens),
+        "out_t": int(haiku_output_tokens),
+    }
+    try:
+        if is_sqlite:
+            conn.execute(text("""
+                INSERT INTO industry_outlook
+                  (as_of_date, industry, cycle_position,
+                   demand_growth_12m, demand_growth_3y, supply_growth_3y,
+                   regulatory_pressure, catalysts_json, risks_json,
+                   confidence_score, sources_json,
+                   haiku_cost_usd, haiku_input_tokens, haiku_output_tokens)
+                VALUES (:as_of, :ind, :cp,
+                        :dg12, :dg3y, :sg3y,
+                        :rp, :cats, :risks,
+                        :conf, :src,
+                        :cost, :in_t, :out_t)
+                ON CONFLICT(as_of_date, industry)
+                DO UPDATE SET
+                  cycle_position        = excluded.cycle_position,
+                  demand_growth_12m     = excluded.demand_growth_12m,
+                  demand_growth_3y      = excluded.demand_growth_3y,
+                  supply_growth_3y      = excluded.supply_growth_3y,
+                  regulatory_pressure   = excluded.regulatory_pressure,
+                  catalysts_json        = excluded.catalysts_json,
+                  risks_json            = excluded.risks_json,
+                  confidence_score      = excluded.confidence_score,
+                  sources_json          = excluded.sources_json,
+                  haiku_cost_usd        = excluded.haiku_cost_usd,
+                  haiku_input_tokens    = excluded.haiku_input_tokens,
+                  haiku_output_tokens   = excluded.haiku_output_tokens,
+                  ingested_at           = CURRENT_TIMESTAMP
+            """), params)
+        else:
+            conn.execute(text("""
+                INSERT INTO industry_outlook
+                  (as_of_date, industry, cycle_position,
+                   demand_growth_12m, demand_growth_3y, supply_growth_3y,
+                   regulatory_pressure, catalysts_json, risks_json,
+                   confidence_score, sources_json,
+                   haiku_cost_usd, haiku_input_tokens, haiku_output_tokens)
+                VALUES (:as_of, :ind, :cp,
+                        :dg12, :dg3y, :sg3y,
+                        :rp, CAST(:cats AS jsonb), CAST(:risks AS jsonb),
+                        :conf, CAST(:src AS jsonb),
+                        :cost, :in_t, :out_t)
+                ON CONFLICT (as_of_date, industry)
+                DO UPDATE SET
+                  cycle_position        = EXCLUDED.cycle_position,
+                  demand_growth_12m     = EXCLUDED.demand_growth_12m,
+                  demand_growth_3y      = EXCLUDED.demand_growth_3y,
+                  supply_growth_3y      = EXCLUDED.supply_growth_3y,
+                  regulatory_pressure   = EXCLUDED.regulatory_pressure,
+                  catalysts_json        = EXCLUDED.catalysts_json,
+                  risks_json            = EXCLUDED.risks_json,
+                  confidence_score      = EXCLUDED.confidence_score,
+                  sources_json          = EXCLUDED.sources_json,
+                  haiku_cost_usd        = EXCLUDED.haiku_cost_usd,
+                  haiku_input_tokens    = EXCLUDED.haiku_input_tokens,
+                  haiku_output_tokens   = EXCLUDED.haiku_output_tokens,
+                  ingested_at           = now()
+            """), params)
+        try:
+            conn.commit()
+        except Exception:
+            pass
+        return True
+    except Exception as e:
+        log.warning("industry_outlook persist %s/%s failed: %s", industry, as_of_date, e)
+        return False
+
+
+def _start_run_log(run_id: str, *, conn) -> None:
+    try:
+        conn.execute(text("""
+            INSERT INTO industry_outlook_run_log
+              (run_id, started_at)
+            VALUES (:run_id, :started_at)
+        """), {"run_id": run_id, "started_at": _utc_iso()})
+        try:
+            conn.commit()
+        except Exception:
+            pass
+    except Exception as e:
+        log.debug("industry_outlook _start_run_log failed: %s", e)
+
+
+def _finish_run_log(
+    run_id: str,
+    *,
+    industries_attempted: int,
+    industries_succeeded: int,
+    total_cost_usd: float,
+    error_summary: str,
+    conn,
+) -> None:
+    try:
+        conn.execute(text("""
+            UPDATE industry_outlook_run_log
+            SET finished_at = :finished_at,
+                industries_attempted = :att,
+                industries_succeeded = :ok,
+                total_cost_usd = :cost,
+                error_summary = :err
+            WHERE run_id = :run_id
+        """), {
+            "run_id": run_id,
+            "finished_at": _utc_iso(),
+            "att": int(industries_attempted),
+            "ok": int(industries_succeeded),
+            "cost": float(total_cost_usd),
+            "err": (error_summary or "")[:1000],
+        })
+        try:
+            conn.commit()
+        except Exception:
+            pass
+    except Exception as e:
+        log.debug("industry_outlook _finish_run_log failed: %s", e)
+
+
+# ---------------------------------------------------------------------------
+# Orchestrator
+# ---------------------------------------------------------------------------
+
+def refresh_industry_outlook(
+    *,
+    run_id: str | None = None,
+    force_industries: list[str] | None = None,
+    client: Any | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """Run the quarterly industry-outlook refresh.
+
+    Flag-gated: returns `skipped=True` immediately when
+    INDUSTRY_OUTLOOK_ENABLED is false. No DB writes, no Haiku calls.
+
+    Returns:
+        {"ok": bool, "skipped"?: bool, "rows_written": int,
+         "industries_attempted": int, "industries_succeeded": int,
+         "total_cost_usd": float, "errors": [...], "run_id": str}
+    """
+    if not INDUSTRY_OUTLOOK_ENABLED:
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "feature_disabled",
+            "rows_written": 0,
+            "industries_attempted": 0,
+            "industries_succeeded": 0,
+            "total_cost_usd": 0.0,
+            "errors": [],
+            "run_id": "",
+        }
+
+    rid = run_id or f"run_{int(time.time())}_{uuid.uuid4().hex[:8]}"
+    from ..db import get_engine
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        _start_run_log(rid, conn=conn)
+
+        if force_industries is not None:
+            industries = list(force_industries)
+        else:
+            industries = select_active_industries(conn=conn)
+
+        rows_written = 0
+        succeeded = 0
+        errors: list[str] = []
+        cumulative_cost = 0.0
+        attempted = 0
+
+        for industry in industries:
+            attempted += 1
+
+            if cumulative_cost >= INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD:
+                msg = (
+                    f"budget_exceeded:{cumulative_cost:.2f}>="
+                    f"{INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD:.2f}; "
+                    f"halting before {industry}"
+                )
+                log.warning("industry_outlook %s", msg)
+                errors.append(msg)
+                attempted -= 1  # we never attempted this one
+                break
+
+            try:
+                inputs = _gather_with_conn(industry, conn)
+            except Exception as e:
+                log.warning("industry_outlook gather %s failed: %s", industry, e)
+                errors.append(f"{industry}:gather:{e}")
+                continue
+
+            result = synthesize_industry_view(
+                industry, inputs, model=model, client=client
+            )
+            cumulative_cost += float(result.get("haiku_cost_usd") or 0.0)
+
+            if not result.get("ok"):
+                errors.append(f"{industry}:{result.get('reason')}")
+                continue
+
+            sources_summary = {
+                "fetch_errors": inputs.get("fetch_errors") or [],
+                "company_count": len(inputs.get("companies") or []),
+                "transcript_count": len(inputs.get("transcript_summaries") or []),
+                "gov_reports": [g.get("source") for g in (inputs.get("gov_reports") or [])],
+                "assoc_reports": len(inputs.get("assoc_reports") or []),
+                "sellside_excerpts": len(inputs.get("sellside_excerpts") or []),
+                "macro_snapshot_indicators": list((inputs.get("macro_snapshot") or {}).keys()),
+            }
+
+            ok = _persist_industry_outlook_row(
+                industry=industry,
+                as_of_date=inputs.get("as_of_date") or _today_iso(),
+                view=result["view"],
+                sources=sources_summary,
+                haiku_cost_usd=float(result.get("haiku_cost_usd") or 0.0),
+                haiku_input_tokens=int(result.get("haiku_input_tokens") or 0),
+                haiku_output_tokens=int(result.get("haiku_output_tokens") or 0),
+                conn=conn,
+            )
+            if ok:
+                rows_written += 1
+                succeeded += 1
+            else:
+                errors.append(f"{industry}:persist_failed")
+
+        _finish_run_log(
+            rid,
+            industries_attempted=attempted,
+            industries_succeeded=succeeded,
+            total_cost_usd=cumulative_cost,
+            error_summary="; ".join(errors),
+            conn=conn,
+        )
+
+    return {
+        "ok": True,
+        "rows_written": rows_written,
+        "industries_attempted": attempted,
+        "industries_succeeded": succeeded,
+        "total_cost_usd": cumulative_cost,
+        "errors": errors,
+        "run_id": rid,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _today_iso() -> str:
+    return datetime.now(tz=timezone.utc).date().isoformat()
+
+
+def _utc_iso() -> str:
+    return datetime.now(tz=timezone.utc).isoformat()

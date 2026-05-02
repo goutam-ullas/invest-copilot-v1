@@ -25,6 +25,12 @@ class Settings:
     FRED_API_KEY: str = os.getenv("FRED_API_KEY", "")
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
+    # Top-down Phase 2 — industry outlook engine (Haiku-synthesized GICS industry views).
+    INDUSTRY_OUTLOOK_ENABLED: bool = os.getenv("INDUSTRY_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
+    INDUSTRY_OUTLOOK_HAIKU_MODEL: str = os.getenv("INDUSTRY_OUTLOOK_HAIKU_MODEL", "claude-haiku-4-5-20251001")
+    INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD: float = float(os.getenv("INDUSTRY_OUTLOOK_QUARTERLY_BUDGET_USD", "100.0"))
+    INDUSTRY_OUTLOOK_MAX_INDUSTRIES: int = int(os.getenv("INDUSTRY_OUTLOOK_MAX_INDUSTRIES", "30"))
+    INDUSTRY_OUTLOOK_HAIKU_CACHE_ENABLED: bool = os.getenv("INDUSTRY_OUTLOOK_HAIKU_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
