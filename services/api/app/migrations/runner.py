@@ -627,6 +627,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260601_0121",
         module="app.migrations.versions.v20260615_0122_theme_cascade",
     ),
+    # News pipeline Phase A — news_articles_raw table (multi-source dedupe-keyed ingestion).
+    Migration(
+        revision="20260520_0123",
+        down_revision="20260615_0122",
+        module="app.migrations.versions.v20260520_0123_news_articles_raw",
+    ),
 ]
 
 
