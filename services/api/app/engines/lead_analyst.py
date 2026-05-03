@@ -355,7 +355,7 @@ Stage 4's blended — explain it.
           growth/margin/etc. Use `run_tornado_analysis` for $ impact when
           uncertain.
 
-    Example payload (NVDA-style, illustrative — adapt to THIS company):
+    Example A — TECH NAME (NVDA-style, illustrative; adapt to THIS company):
     ```
     "narrative_sensitivity_drivers": [
       {{"name": "Datacenter rev growth FY27", "direction": "up",
@@ -375,7 +375,37 @@ Stage 4's blended — explain it.
         "mechanism": "CUDA + DGX Cloud attach climbs 8pp; recurring software adds 200bps to terminal margin."}}
     ]
     ```
+
+    Example B — FINANCIAL NAME (JPM-style, illustrative; adapt to THIS company):
+    ```
+    "narrative_sensitivity_drivers": [
+      {{"name": "Net interest margin compression", "direction": "down",
+        "magnitude_dollar": -18.40, "source": "scenario_delta",
+        "mechanism": "Fed cuts 75bps faster than base; NIM drops 30bps over 2026; pretax NII falls ~$4B."}},
+      {{"name": "Capital markets revenue rebound", "direction": "up",
+        "magnitude_dollar": 12.10, "source": "opportunity",
+        "mechanism": "IB fees normalize to 5y average +18% YoY; trading rev re-rates on volatility regime shift."}},
+      {{"name": "Credit cycle deterioration FY27", "direction": "down",
+        "magnitude_dollar": -9.80, "source": "risk_factor",
+        "mechanism": "Card net charge-offs climb 90bps as labor market softens; provisions absorb $5B of pretax."}},
+      {{"name": "CCAR capital return acceleration", "direction": "up",
+        "magnitude_dollar": 7.50, "source": "scenario_delta",
+        "mechanism": "Basel III endgame final rule lighter than proposed; buyback pace climbs 25%; EPS accretes 4-5%."}},
+      {{"name": "CRE office portfolio mark", "direction": "down",
+        "magnitude_dollar": -4.30, "source": "risk_factor",
+        "mechanism": "Office vacancy >18% in major MSAs forces additional CRE reserves; ROTCE shaved ~120bps."}}
+    ]
+    ```
     Sort by |magnitude_dollar| descending — UI consumes that order.
+
+    BEFORE constructing this array, check the briefing for a
+    `### NARRATIVE DRIVER CANDIDATES` block. When present, those
+    candidates are pre-extracted from your tool results
+    (risk_factors / opportunities / optionality.evidence) with $-converted
+    magnitudes. Your job is to SELECT, REFINE, and AUGMENT — not invent
+    from scratch. Drop or rename candidates that don't fit the thesis,
+    add scenario_delta drivers from per_scenario_assumptions, and ensure
+    the final mix has both upside and downside.
 
     The standalone `submit_narrative_sensitivity` tool also exists — it
     runs the same validation. You may either call it during Stage 6 or
@@ -720,6 +750,29 @@ def run_lead_analyst(
     except Exception as _e:
         log.debug("lead_analyst top_down_briefing failed: %s", _e)
 
+    # Bug 6 — narrative_sensitivity_drivers candidate seed (Layer 3).
+    # Pre-extract candidate drivers from risk_factors / opportunities so
+    # the agent's Stage 6b job is selection + refinement, not
+    # construction-from-scratch. Empty string when no source has data
+    # (older symbols, ETFs, or backfill in progress). Always wrapped in
+    # try so a transient engine outage can't break the briefing.
+    candidates_section = ""
+    try:
+        from .narrative_sensitivity_seed import (
+            compute_candidate_drivers,
+            render_candidates_block,
+        )
+        _cands = compute_candidate_drivers(
+            symbol,
+            current_price=price,
+            scenarios=None,
+        )
+        rendered = render_candidates_block(_cands)
+        if rendered:
+            candidates_section = "\n" + rendered + "\n"
+    except Exception as _e:
+        log.debug("lead_analyst candidate seed failed: %s", _e)
+
     # Build initial message
     initial_message = (
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
@@ -727,7 +780,8 @@ def run_lead_analyst(
         f"## EVIDENCE (SEC Filings & Other Sources)\n"
         f"{evidence_context or 'No filing evidence available.'}\n"
         f"{catalysts_section}"
-        f"{track_section}\n"
+        f"{track_section}"
+        f"{candidates_section}\n"
         f"Analyze {symbol} and produce your investment assessment. "
         f"Start by selecting the right valuation framework."
     )
@@ -1080,6 +1134,22 @@ def persist_verdict(
 
     if conn is not None:
         log.debug("persist_verdict: conn parameter is deprecated and ignored")
+
+    # Bug 6 — narrative_sensitivity_drivers hard-fail backstop. When the
+    # agentic loop burned every retry submitting empty/invalid drivers,
+    # `call_claude_agentic` marks the verdict `_finalize_failed=True` /
+    # `ok=False`. Skip persistence entirely so the prior `analyst_research`
+    # row (with valid drivers) remains the source of truth instead of
+    # being overwritten with broken data.
+    if verdict.get("_finalize_failed"):
+        log.error(
+            "persist_verdict(%s): skipping persist — _finalize_failed=True "
+            "(reason=%s, retries=%s). Prior row retained.",
+            symbol,
+            verdict.get("error") or "unknown",
+            verdict.get("_finalize_retries"),
+        )
+        return False
 
     mapped = map_verdict_to_debate_format(verdict)
     run_ts = datetime.now(timezone.utc)
