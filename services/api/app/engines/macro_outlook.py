@@ -228,10 +228,10 @@ def fetch_gdpnow_latest(*, url_override: str | None = None) -> list[dict[str, An
 def fetch_spf_latest(curated_rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Surface SPF medians as macro_outlook rows.
 
-    Because the Philly Fed XLSX file URLs change between releases, the
-    orchestrator accepts curated rows (e.g. supplied by a one-off
-    backfill script). When `curated_rows` is None and no per-series
-    URLs are configured via env vars, returns [] with a warning.
+    When `curated_rows` is supplied (tests or one-off backfills), they
+    are normalized via the parser. Otherwise we auto-discover the Phila
+    Fed median XLSX archives and pull the latest survey's annual
+    aggregates for the indicators we surface today.
     """
     from .macro_sources import spf_parser
 
@@ -254,20 +254,40 @@ def fetch_spf_latest(curated_rows: list[dict[str, Any]] | None = None) -> list[d
             ))
         return out
 
-    log.info("macro_outlook: spf fetch skipped (no curated rows; no URL config)")
-    return []
+    auto = spf_parser.fetch_spf_latest_medians()
+    if not auto.get("ok"):
+        log.warning("macro_outlook: spf auto-fetch failed: %s", auto.get("reason"))
+        return []
+    out: list[dict[str, Any]] = []
+    fallback_as_of = _today_iso()
+    for r in auto.get("rows") or []:
+        row_as_of = r.get("as_of_date") or fallback_as_of
+        out.append(_row(
+            as_of_date=row_as_of,
+            indicator=r["indicator"],
+            horizon=r.get("horizon") or "fy1",
+            value=float(r["value"]),
+            source="spf",
+        ))
+    if not out:
+        log.info("macro_outlook: spf auto-fetch returned 0 rows")
+    return out
 
 
 def fetch_cbo_outlook(curated_rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Surface CBO Budget & Economic Outlook headline projections.
 
-    Same pattern as SPF: CBO release URLs are not stable, so callers
-    pass either curated rows or rely on a separate backfill script.
+    Curated-rows path is the only auto-fetch branch we support. The CBO
+    release URL drifts between publications and the inner PDF/XLSX
+    layout drifts with it; FRED + FOMC SEP cover the equivalent forecast
+    horizon, so the default is a clean deferred no-op rather than a
+    brittle scraper that breaks every January/February.
     """
     from .macro_sources import cbo_parser
 
     if not curated_rows:
-        log.info("macro_outlook: cbo fetch skipped (no curated rows)")
+        deferred = cbo_parser.fetch_cbo_outlook_default()
+        log.info("macro_outlook: cbo deferred (%s)", deferred.get("note"))
         return []
 
     parsed = cbo_parser.parse_cbo_rows(curated_rows)
@@ -491,34 +511,31 @@ def refresh_macro_outlook(
             log.warning("macro_outlook: fomc_sep failed: %s", e)
             errors.append(f"fomc_sep:{e}")
 
-        # SPF (curated unless caller supplies rows).
+        # SPF — auto-fetches the Phila Fed median XLSX archives unless
+        # the caller supplies curated rows.
         try:
             spf_rows = fetch_spf_latest(curated_rows=spf_curated_rows)
             rows.extend(spf_rows)
             per_source["spf"] = per_source.get("spf", 0) + len(spf_rows)
             if not spf_rows and not spf_curated_rows:
                 notes["spf"] = (
-                    "deferred:no_curated_rows; SPF download URLs are not "
-                    "stable across releases — supply spf_curated_rows or "
-                    "call macro_sources.spf_parser.fetch_spf_series with "
-                    "an explicit URL"
+                    "spf auto-fetch returned 0 rows — Phila Fed XLSX archives "
+                    "may be temporarily unreachable; orchestrator continues "
+                    "without persisting SPF rows this cycle"
                 )
         except Exception as e:
             log.warning("macro_outlook: spf failed: %s", e)
             errors.append(f"spf:{e}")
 
-        # CBO (curated).
+        # CBO — explicit deferred no-op unless the caller supplies
+        # curated rows. See cbo_parser.CBO_DEFERRED_NOTE for rationale.
         try:
             cbo_rows = fetch_cbo_outlook(curated_rows=cbo_curated_rows)
             rows.extend(cbo_rows)
             per_source["cbo"] = per_source.get("cbo", 0) + len(cbo_rows)
             if not cbo_rows and not cbo_curated_rows:
-                notes["cbo"] = (
-                    "deferred:no_curated_rows; CBO Budget & Economic Outlook "
-                    "asset URLs change every release — supply cbo_curated_rows "
-                    "or call macro_sources.cbo_parser.fetch_cbo_outlook(url=...) "
-                    "with the current release artifact"
-                )
+                from .macro_sources import cbo_parser
+                notes["cbo"] = "deferred:" + cbo_parser.CBO_DEFERRED_NOTE
         except Exception as e:
             log.warning("macro_outlook: cbo failed: %s", e)
             errors.append(f"cbo:{e}")

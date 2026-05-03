@@ -22,6 +22,27 @@ log = logging.getLogger(__name__)
 
 CBO_REQUEST_TIMEOUT = float(os.getenv("CBO_REQUEST_TIMEOUT", "30.0"))
 
+CBO_DEFERRED_NOTE = (
+    "CBO parser deferred: annual cadence + per-release PDF/XLSX URL "
+    "drift make a generic auto-fetch unreliable. FRED + FOMC SEP cover "
+    "the equivalent forecast horizon. Supply curated rows via "
+    "parse_cbo_rows() or pass an explicit URL to fetch_cbo_outlook() "
+    "to opt in."
+)
+
+
+def fetch_cbo_outlook_default() -> dict[str, Any]:
+    """Return a clean deferred no-op for the orchestrator's default path.
+
+    The CBO Budget & Economic Outlook publishes once or twice a year as
+    PDFs plus accompanying XLSX supplements. Both the URL and the inner
+    table layout drift between releases, so a generic auto-fetch is
+    brittle; FRED + FOMC SEP already cover the equivalent forecast
+    horizon. This function lets the orchestrator surface the deferral
+    explicitly instead of silently emitting 0 rows.
+    """
+    return {"ok": True, "rows": [], "note": CBO_DEFERRED_NOTE}
+
 _INDICATOR_ALIASES = {
     "real gdp": "real_gdp_yoy",
     "real gross domestic product": "real_gdp_yoy",
