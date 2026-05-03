@@ -101,9 +101,11 @@ def detect_reanalysis_candidates(region: str = "us") -> dict:
         for syms in triggers.values():
             all_triggered.update(syms)
 
-        # Filter to relevant symbols (Pro holdings + universe top 500)
+        # Filter to relevant symbols (Pro holdings + universe top 500).
+        # Coerce to set for intersection — `_get_relevant_symbols` may return a list.
         relevant = _get_relevant_symbols(eng, region)
-        candidates = sorted(all_triggered & relevant) if relevant else sorted(all_triggered)
+        relevant_set = set(relevant) if relevant else set()
+        candidates = sorted(all_triggered & relevant_set) if relevant_set else sorted(all_triggered)
 
         # Cap for cost control
         candidates = candidates[:TRIGGER_MAX_CANDIDATES]
