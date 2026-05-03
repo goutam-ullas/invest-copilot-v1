@@ -94,6 +94,17 @@ select.input:focus {
   border-color: rgba(91, 143, 185, 0.4);
   box-shadow: 0 0 0 3px rgba(91, 143, 185, 0.12);
 }
+/* Mobile UX Phase 2 — bump form input touch heights to WCAG 44px floor.
+   Forms feel sparse at 44px on desktop; only apply at <= 768px. */
+@media (max-width: 768px) {
+  .input,
+  select.input,
+  textarea.input {
+    min-height: 44px;
+    padding: 12px 14px;
+    font-size: 16px; /* prevents iOS auto-zoom on focus */
+  }
+}
 select.input {
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -5851,7 +5862,9 @@ html { scroll-behavior: smooth; }
 }
 .topNavActionBtn:hover { border-color: var(--accent); color: var(--accent); }
 .topNavActionLabel { }
-@media (max-width: 768px) { .topNavActionLabel { display: none; } }
+/* Mobile UX Phase 2 — keep labels visible at 768px (icons-only is unclear).
+   Hide labels only at <= 480px where horizontal real estate is too tight. */
+@media (max-width: 480px) { .topNavActionLabel { display: none; } }
 
 /* Account filter + tab row */
 .portfolioTabRow { display: flex; align-items: center; justify-content: space-between; }
