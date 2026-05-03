@@ -106,7 +106,8 @@ def _validate_industry_view_schema(
         return None, f"cycle_position_invalid:{cp_raw}"
     cleaned["cycle_position"] = cp
 
-    # numeric growth fields with bounded ranges
+    # numeric growth fields with bounded ranges. Tolerate percentage form
+    # (e.g. Haiku emits 2.8 meaning 2.8%) by coercing |v| in (1.0, 50.0] to v/100.0.
     for key, lo, hi in (
         ("demand_growth_12m", -0.20, 0.50),
         ("demand_growth_3y", -0.10, 0.30),
@@ -122,6 +123,15 @@ def _validate_industry_view_schema(
             return None, f"{key}_not_numeric:{raw!r}"
         if math.isnan(v) or math.isinf(v):
             return None, f"{key}_nan_or_inf"
+        if abs(v) > 50.0:
+            return None, f"{key}_out_of_range:{v} not in [{lo},{hi}]"
+        if abs(v) > 1.0:
+            original = v
+            v = v / 100.0
+            log.info(
+                "industry_outlook: coerced %s %.2f%% → %.4f decimal",
+                key, original, v,
+            )
         if v < lo or v > hi:
             return None, f"{key}_out_of_range:{v} not in [{lo},{hi}]"
         cleaned[key] = v
@@ -540,6 +550,12 @@ Provide 1-5 catalysts (named, with horizon_months and sign) and 1-5
 risks (named, with severity). Keep names concrete and quotable.
 
 confidence_score should reflect how much grounding evidence you had.
+
+NUMERIC OUTPUT FORMAT (CRITICAL):
+- `demand_growth_12m`, `demand_growth_3y`, `supply_growth_3y` MUST be decimal fractions, NOT percentages.
+- Example: 5% growth → `0.05` (NOT `5` or `5.0`)
+- Example: -2% contraction → `-0.02` (NOT `-2` or `-2.0`)
+- Range: typically `-0.20` to `+0.30` for demand growth.
 
 EXAMPLE OUTPUT (for "Pharmaceuticals, Biotechnology & Life Sciences"):
 {

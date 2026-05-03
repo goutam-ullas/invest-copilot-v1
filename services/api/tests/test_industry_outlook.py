@@ -166,9 +166,9 @@ def test_validate_industry_view_schema_rules():
     cleaned, err = V(bad)
     assert cleaned is None and "cycle_position_invalid" in err
 
-    # numeric out-of-range
+    # numeric out-of-range — values >50 are rejected outright (no coercion)
     bad = _valid_view()
-    bad["demand_growth_12m"] = 2.5
+    bad["demand_growth_12m"] = 75.0
     cleaned, err = V(bad)
     assert cleaned is None and "demand_growth_12m_out_of_range" in err
 
@@ -227,6 +227,64 @@ def test_validate_industry_view_schema_rules():
     bad["catalysts"] = [{"name": "X", "horizon_months": 100, "sign": "positive"}]
     cleaned, err = V(bad)
     assert cleaned is None and "horizon_months_out_of_range" in err
+
+
+def test_validator_coerces_value_above_1():
+    """Haiku occasionally emits growth as a percentage (2.8 meaning 2.8%).
+    The validator should coerce |v| in (1.0, 50.0] to v/100.0 and re-validate."""
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+
+    view = _valid_view()
+    view["demand_growth_12m"] = 2.8
+    cleaned, err = V(view)
+    assert err is None, f"unexpected rejection: {err}"
+    assert cleaned is not None
+    assert cleaned["demand_growth_12m"] == pytest.approx(0.028)
+
+
+def test_validator_accepts_decimal_fraction_directly():
+    """Decimal-fraction inputs should pass through without coercion."""
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+
+    view = _valid_view()
+    view["demand_growth_12m"] = 0.05
+    cleaned, err = V(view)
+    assert err is None
+    assert cleaned is not None
+    assert cleaned["demand_growth_12m"] == pytest.approx(0.05)
+
+
+def test_validator_rejects_out_of_range_above_50():
+    """Values with |v| > 50 are rejected — no reasonable growth >50%."""
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+
+    view = _valid_view()
+    view["demand_growth_12m"] = 75.0
+    cleaned, err = V(view)
+    assert cleaned is None
+    assert "demand_growth_12m_out_of_range" in err
+
+
+def test_validator_handles_negative_values_correctly():
+    """Negative percentage values (e.g. -2.5 meaning -2.5%) coerce to -0.025."""
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+
+    view = _valid_view()
+    view["demand_growth_12m"] = -2.5
+    cleaned, err = V(view)
+    assert err is None, f"unexpected rejection: {err}"
+    assert cleaned is not None
+    assert cleaned["demand_growth_12m"] == pytest.approx(-0.025)
+
+
+def test_synthesis_prompt_contains_decimal_format_directive():
+    """The Haiku system prompt must explicitly direct decimal fraction output
+    so the model stops emitting raw percentages."""
+    from app.engines.industry_outlook import _SYSTEM_PROMPT
+
+    assert "NUMERIC OUTPUT FORMAT" in _SYSTEM_PROMPT
+    assert "decimal fractions" in _SYSTEM_PROMPT
+    assert "0.05" in _SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------
