@@ -155,11 +155,11 @@ def fetch_fomc_sep_latest(
     """
     from .macro_sources import fomc_sep_parser
 
-    if not date_str and not url_override:
-        date_str = _guess_latest_sep_date()
-
+    # When neither date_str nor url_override is supplied, the parser
+    # discovers the most-recent SEP via the FOMC calendar page (the
+    # day-of-month varies across meetings, so a guessed date 404s often).
     parsed = fomc_sep_parser.fetch_and_parse(
-        date_str or "", url_override=url_override
+        date_str, url_override=url_override
     )
     if not parsed.get("ok"):
         log.warning(
@@ -393,6 +393,7 @@ def refresh_macro_outlook(
             "rows_written": 0,
             "errors": [],
             "per_source": {},
+            "notes": {},
         }
 
     if not (monthly or quarterly_sep):
@@ -401,6 +402,7 @@ def refresh_macro_outlook(
             "rows_written": 0,
             "errors": [],
             "per_source": {},
+            "notes": {},
             "skipped": True,
             "reason": "no_cadence_flag_set",
         }
@@ -408,6 +410,7 @@ def refresh_macro_outlook(
     rows: list[dict[str, Any]] = []
     errors: list[str] = []
     per_source: dict[str, int] = {}
+    notes: dict[str, str] = {}
 
     if monthly:
         # FRED — keep raw histories so yield-curve + leading-index
@@ -476,6 +479,14 @@ def refresh_macro_outlook(
             )
             rows.extend(sep_rows)
             per_source["fomc_sep"] = per_source.get("fomc_sep", 0) + len(sep_rows)
+            if not sep_rows:
+                notes["fomc_sep"] = (
+                    "fetch+discovery succeeded but parser produced 0 rows; "
+                    "real Fed SEP PDFs use a single-line per-indicator layout "
+                    "that the heuristic text parser does not yet handle — "
+                    "treat as deferred until parser is hardened or supply "
+                    "rows via a curated path"
+                )
         except Exception as e:
             log.warning("macro_outlook: fomc_sep failed: %s", e)
             errors.append(f"fomc_sep:{e}")
@@ -485,6 +496,13 @@ def refresh_macro_outlook(
             spf_rows = fetch_spf_latest(curated_rows=spf_curated_rows)
             rows.extend(spf_rows)
             per_source["spf"] = per_source.get("spf", 0) + len(spf_rows)
+            if not spf_rows and not spf_curated_rows:
+                notes["spf"] = (
+                    "deferred:no_curated_rows; SPF download URLs are not "
+                    "stable across releases — supply spf_curated_rows or "
+                    "call macro_sources.spf_parser.fetch_spf_series with "
+                    "an explicit URL"
+                )
         except Exception as e:
             log.warning("macro_outlook: spf failed: %s", e)
             errors.append(f"spf:{e}")
@@ -494,6 +512,13 @@ def refresh_macro_outlook(
             cbo_rows = fetch_cbo_outlook(curated_rows=cbo_curated_rows)
             rows.extend(cbo_rows)
             per_source["cbo"] = per_source.get("cbo", 0) + len(cbo_rows)
+            if not cbo_rows and not cbo_curated_rows:
+                notes["cbo"] = (
+                    "deferred:no_curated_rows; CBO Budget & Economic Outlook "
+                    "asset URLs change every release — supply cbo_curated_rows "
+                    "or call macro_sources.cbo_parser.fetch_cbo_outlook(url=...) "
+                    "with the current release artifact"
+                )
         except Exception as e:
             log.warning("macro_outlook: cbo failed: %s", e)
             errors.append(f"cbo:{e}")
@@ -512,6 +537,7 @@ def refresh_macro_outlook(
         "rows_written": written,
         "errors": errors,
         "per_source": per_source,
+        "notes": notes,
     }
 
 
@@ -667,24 +693,3 @@ def _normal_cdf(z: float) -> float:
 
 def _today_iso() -> str:
     return datetime.now(tz=timezone.utc).date().isoformat()
-
-
-def _guess_latest_sep_date() -> str:
-    """Best-effort guess of the most recent FOMC SEP release date.
-
-    SEP releases land on the meeting date of the March, June,
-    September, and December FOMC meetings. We approximate by
-    rounding back to the latest of (Mar 20, Jun 20, Sep 20, Dec 20)
-    in the current calendar year. Callers should pass `date_str`
-    when they have the actual release date.
-    """
-    today = date.today()
-    candidates = [
-        date(today.year, 3, 20),
-        date(today.year, 6, 20),
-        date(today.year, 9, 20),
-        date(today.year, 12, 20),
-    ]
-    past = [d for d in candidates if d <= today]
-    chosen = past[-1] if past else date(today.year - 1, 12, 20)
-    return chosen.strftime("%Y%m%d")

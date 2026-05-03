@@ -260,6 +260,31 @@ def test_fomc_sep_text_parser_central_tendency():
     assert pce_lr["median"] == pytest.approx(2.0)
 
 
+def test_fomc_sep_discover_latest_url_picks_newest_link():
+    """Calendar-page discovery picks the newest fomcprojtabl<YYYYMMDD>.pdf
+    href and assembles the full URL. Regression for the hardcoded-URL 404
+    issue (SEP day-of-month varies and a guessed date frequently 404s)."""
+    fake_calendar = """
+    <html><body>
+      <a href="/monetarypolicy/files/fomcprojtabl20240612.pdf">June 2024</a>
+      <a href="/monetarypolicy/files/fomcprojtabl20250319.pdf">Mar 2025</a>
+      <a href="/monetarypolicy/files/fomcprojtabl20250917.pdf">Sep 2025</a>
+      <a href="/monetarypolicy/files/fomcprojtabl20251210.pdf">Dec 2025</a>
+      <a href="/somewhere/else/fomcminutes20260101.pdf">unrelated</a>
+    </body></html>
+    """
+    out = fomc_sep_parser.discover_latest_sep_url(calendar_html=fake_calendar)
+    assert out["ok"] is True
+    assert out["date_str"] == "20251210"
+    assert out["url"].endswith("fomcprojtabl20251210.pdf")
+
+
+def test_fomc_sep_discover_no_links_returns_clear_reason():
+    out = fomc_sep_parser.discover_latest_sep_url(calendar_html="<html>nothing here</html>")
+    assert out["ok"] is False
+    assert out["reason"] == "no_sep_links_found"
+
+
 def test_fomc_sep_pdf_fixture_when_present():
     """If a real SEP PDF is dropped at tests/fixtures/fomcprojtabl_2026.pdf,
     parse it and verify we get rows for at least one canonical indicator."""
@@ -293,6 +318,18 @@ def test_disabled_flag_short_circuits(monkeypatch, eng):
     assert res["rows_written"] == 0
     # Confirm no rows landed.
     assert _row_count(eng) == 0
+
+
+def test_refresh_macro_outlook_notes_spf_cbo_deferred(monkeypatch, eng):
+    """When SPF/CBO have no curated rows, the response surfaces a `notes`
+    entry explaining the deferral instead of silently emitting 0 rows."""
+    mo = _reload_macro_outlook(monkeypatch, enabled=True, eng=eng)
+
+    res = mo.refresh_macro_outlook(quarterly_sep=True, sep_url_override="http://invalid.local/none.pdf")
+    assert res["ok"] is True
+    notes = res.get("notes") or {}
+    assert "spf" in notes and "deferred" in notes["spf"]
+    assert "cbo" in notes and "deferred" in notes["cbo"]
 
 
 def test_no_cadence_flag_short_circuits(monkeypatch, eng):

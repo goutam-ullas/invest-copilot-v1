@@ -496,6 +496,93 @@ def test_industry_outlook_table_schema(eng):
             assert c in log_cols, f"run_log missing column: {c}"
 
 
+def test_gather_recovers_from_first_subquery_failure(monkeypatch, eng):
+    """If the first sub-query (companies) fails, subsequent sub-queries
+    must still run (savepoint isolation). Regression for the prod
+    `InFailedSqlTransaction` cascade."""
+    io = _reload_industry_outlook(monkeypatch, enabled=True, eng=eng)
+    industry = "Banks"
+
+    # Drop analyst_research so the companies sub-query fails with
+    # `no such table`. company_docs/transcript_extractions/macro_outlook
+    # remain intact, so they should still produce data.
+    with eng.connect() as conn:
+        conn.execute(text("DROP TABLE analyst_research"))
+        # Seed macro_outlook so the macro_snapshot sub-query has data.
+        conn.execute(text("""
+            INSERT INTO macro_outlook
+              (as_of_date, indicator, horizon, value, source)
+            VALUES ('2026-05-01', 'recession_prob_12m', 'fy1', 0.42, 'derived_yc')
+        """))
+        conn.commit()
+
+    inputs = io.gather_industry_inputs(industry)
+
+    # Companies sub-query failed — its error is captured.
+    assert inputs["companies"] == []
+    assert any(e.startswith("companies:") for e in inputs["fetch_errors"]), \
+        f"expected companies error in fetch_errors, got {inputs['fetch_errors']}"
+
+    # Macro snapshot sub-query ran — proves savepoint contained the failure.
+    assert "recession_prob_12m" in (inputs.get("macro_snapshot") or {}), \
+        "macro_snapshot sub-query should have run after companies failed"
+    assert inputs["macro_snapshot"]["recession_prob_12m"]["value"] == pytest.approx(0.42)
+
+
+def test_gather_persists_when_some_subqueries_empty(monkeypatch, eng):
+    """When only some sub-queries return data (no companies, no filings,
+    no transcripts) the gather still produces a usable payload and the
+    orchestrator persists the row."""
+    io = _reload_industry_outlook(monkeypatch, enabled=True, eng=eng)
+    industry = "Banks"
+
+    # Seed only the analyst_research mapping; no companies in symbol_enrichment,
+    # no filings, no transcripts, only macro_outlook context.
+    _seed_analyst_research_industry(eng, [("BAC", industry)])
+    with eng.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO macro_outlook
+              (as_of_date, indicator, horizon, value, source)
+            VALUES ('2026-05-01', 'fed_funds', 'spot', 5.0, 'fred')
+        """))
+        conn.commit()
+
+    payload = _valid_view()
+    usage = _FakeUsage(in_t=8000, out_t=600)
+    client = _FakeClient(payload, usage)
+
+    res = io.refresh_industry_outlook(force_industries=[industry], client=client)
+    assert res["ok"] is True
+    assert res["industries_succeeded"] == 1
+    assert res["rows_written"] == 1
+
+
+def test_gather_handles_pre_aborted_conn(monkeypatch, eng):
+    """If conn arrives in a pre-aborted state, the function defensively
+    rolls back and proceeds. Tests the entry-time `conn.rollback()`."""
+    io = _reload_industry_outlook(monkeypatch, enabled=True, eng=eng)
+    industry = "Banks"
+
+    _seed_analyst_research_industry(eng, [("JPM", industry)])
+
+    # Open a conn, deliberately corrupt its tx state with bad SQL, then
+    # hand it to the gather function.
+    with eng.connect() as conn:
+        try:
+            conn.execute(text("SELECT * FROM nonexistent_table_xyz"))
+        except Exception:
+            pass  # leave conn in whatever state SQLA puts it
+        # gather should defensively rollback then proceed.
+        inputs = io.gather_industry_inputs(industry, conn=conn)
+
+    assert inputs["industry"] == industry
+    # At least the macro_snapshot key must be set (empty dict acceptable).
+    assert "macro_snapshot" in inputs
+    # Companies sub-query should run — analyst_research has the seed row.
+    syms = [c["symbol"] for c in inputs.get("companies", [])]
+    assert "JPM" in syms, f"expected JPM in companies after pre-aborted entry, got {syms}"
+
+
 def test_analyst_research_industry_column_added(eng):
     with eng.connect() as conn:
         cols = {r[1] for r in conn.execute(text("PRAGMA table_info(analyst_research)")).fetchall()}
