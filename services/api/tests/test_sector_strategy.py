@@ -275,6 +275,50 @@ def test_budget_circuit_breaker(monkeypatch, eng):
 # ---------------------------------------------------------------------------
 
 
+def test_load_macro_snapshot_recovers_from_aborted_tx(monkeypatch, eng):
+    """If conn is in a failed-tx state from upstream, _load_macro_snapshot
+    rolls back defensively and still returns data. Regression test for
+    the savepoint omission that propagated from industry_outlook."""
+    from app.engines.sector_strategy import _load_macro_snapshot
+
+    _seed_macro(eng, "fed_funds", 4.5)
+
+    with eng.connect() as conn:
+        try:
+            conn.execute(text("SELECT * FROM table_does_not_exist_xyz"))
+        except Exception:
+            pass
+        snap = _load_macro_snapshot(conn)
+
+    assert "fed_funds" in snap
+    assert snap["fed_funds"]["value"] == pytest.approx(4.5)
+
+
+def test_load_industry_rows_uses_savepoint(monkeypatch, eng):
+    """_load_latest_industry_rows is wrapped in a savepoint so a failure
+    in the macro snapshot above it doesn't poison this read."""
+    from app.engines.sector_strategy import (
+        _load_latest_industry_rows,
+        _load_macro_snapshot,
+    )
+
+    _seed_industry(eng, industry="Banks", dg3y=0.05)
+
+    with eng.connect() as conn:
+        # Simulate a prior aborted statement.
+        try:
+            conn.execute(text("SELECT 1 FROM no_such_table"))
+        except Exception:
+            pass
+        # Both reads should still succeed.
+        snap = _load_macro_snapshot(conn)
+        assert isinstance(snap, dict)
+        rows = _load_latest_industry_rows(conn)
+
+    industries = {r["industry"] for r in rows}
+    assert "Banks" in industries
+
+
 def test_sector_strategy_table_schema(eng):
     with eng.connect() as conn:
         row = conn.execute(text(

@@ -475,73 +475,82 @@ def _load_snapshot(conn) -> dict[str, Any]:
     """Pack the latest macro / industry / sector context for the LLM."""
     snap: dict[str, Any] = {"macro": {}, "industries": [], "sectors": []}
 
+    # Defensive: clear any pre-aborted tx state so each sub-query can run.
     try:
-        mrows = conn.execute(text("""
-            SELECT indicator, horizon, value, central_tendency_low, central_tendency_high,
-                   source, as_of_date
-            FROM macro_outlook
-            ORDER BY as_of_date DESC
-            LIMIT 100
-        """)).fetchall()
-        seen: set[tuple[str, str]] = set()
-        for r in mrows:
-            key = (r[0], r[1])
-            if key in seen:
-                continue
-            seen.add(key)
-            snap["macro"][f"{r[0]}_{r[1]}"] = {
-                "value": float(r[2]) if r[2] is not None else None,
-                "low": float(r[3]) if r[3] is not None else None,
-                "high": float(r[4]) if r[4] is not None else None,
-                "source": r[5], "as_of_date": r[6],
-            }
+        conn.rollback()
+    except Exception:
+        pass
+
+    try:
+        with conn.begin_nested():
+            mrows = conn.execute(text("""
+                SELECT indicator, horizon, value, central_tendency_low, central_tendency_high,
+                       source, as_of_date
+                FROM macro_outlook
+                ORDER BY as_of_date DESC
+                LIMIT 100
+            """)).fetchall()
+            seen: set[tuple[str, str]] = set()
+            for r in mrows:
+                key = (r[0], r[1])
+                if key in seen:
+                    continue
+                seen.add(key)
+                snap["macro"][f"{r[0]}_{r[1]}"] = {
+                    "value": float(r[2]) if r[2] is not None else None,
+                    "low": float(r[3]) if r[3] is not None else None,
+                    "high": float(r[4]) if r[4] is not None else None,
+                    "source": r[5], "as_of_date": r[6],
+                }
     except Exception as e:
         log.debug("theme_cascade snapshot macro: %s", e)
 
     try:
-        irows = conn.execute(text("""
-            SELECT io.industry, io.demand_growth_3y, io.cycle_position,
-                   io.regulatory_pressure, io.confidence_score
-            FROM industry_outlook io
-            JOIN (
-              SELECT industry, MAX(as_of_date) AS max_dt
-              FROM industry_outlook
-              GROUP BY industry
-            ) latest ON latest.industry = io.industry AND latest.max_dt = io.as_of_date
-        """)).fetchall()
-        snap["industries"] = [
-            {
-                "industry": r[0],
-                "demand_growth_3y": float(r[1]) if r[1] is not None else None,
-                "cycle_position": r[2],
-                "regulatory_pressure": r[3],
-                "confidence_score": float(r[4]) if r[4] is not None else None,
-            }
-            for r in irows
-        ]
+        with conn.begin_nested():
+            irows = conn.execute(text("""
+                SELECT io.industry, io.demand_growth_3y, io.cycle_position,
+                       io.regulatory_pressure, io.confidence_score
+                FROM industry_outlook io
+                JOIN (
+                  SELECT industry, MAX(as_of_date) AS max_dt
+                  FROM industry_outlook
+                  GROUP BY industry
+                ) latest ON latest.industry = io.industry AND latest.max_dt = io.as_of_date
+            """)).fetchall()
+            snap["industries"] = [
+                {
+                    "industry": r[0],
+                    "demand_growth_3y": float(r[1]) if r[1] is not None else None,
+                    "cycle_position": r[2],
+                    "regulatory_pressure": r[3],
+                    "confidence_score": float(r[4]) if r[4] is not None else None,
+                }
+                for r in irows
+            ]
     except Exception as e:
         log.debug("theme_cascade snapshot industries: %s", e)
 
     try:
-        srows = conn.execute(text("""
-            SELECT ss.sector, ss.composite_score, ss.recommendation,
-                   ss.market_implied_view
-            FROM sector_strategy ss
-            JOIN (
-              SELECT sector, MAX(as_of_date) AS max_dt
-              FROM sector_strategy
-              GROUP BY sector
-            ) latest ON latest.sector = ss.sector AND latest.max_dt = ss.as_of_date
-        """)).fetchall()
-        snap["sectors"] = [
-            {
-                "sector": r[0],
-                "composite_score": float(r[1]) if r[1] is not None else None,
-                "recommendation": r[2],
-                "market_implied_view": r[3],
-            }
-            for r in srows
-        ]
+        with conn.begin_nested():
+            srows = conn.execute(text("""
+                SELECT ss.sector, ss.composite_score, ss.recommendation,
+                       ss.market_implied_view
+                FROM sector_strategy ss
+                JOIN (
+                  SELECT sector, MAX(as_of_date) AS max_dt
+                  FROM sector_strategy
+                  GROUP BY sector
+                ) latest ON latest.sector = ss.sector AND latest.max_dt = ss.as_of_date
+            """)).fetchall()
+            snap["sectors"] = [
+                {
+                    "sector": r[0],
+                    "composite_score": float(r[1]) if r[1] is not None else None,
+                    "recommendation": r[2],
+                    "market_implied_view": r[3],
+                }
+                for r in srows
+            ]
     except Exception as e:
         log.debug("theme_cascade snapshot sectors: %s", e)
 

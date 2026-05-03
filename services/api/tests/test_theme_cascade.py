@@ -351,6 +351,38 @@ def test_themes_touching_industry(monkeypatch, eng):
 # ---------------------------------------------------------------------------
 
 
+def test_load_snapshot_uses_savepoints(monkeypatch, eng):
+    """If one of the 3 snapshot sub-queries fails (e.g. industry_outlook
+    table dropped), the others must still run thanks to savepoint isolation."""
+    from app.engines.theme_cascade import _load_snapshot
+
+    # Seed macro_outlook + sector_strategy so two of three reads have data.
+    with eng.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO macro_outlook
+              (as_of_date, indicator, horizon, value, source)
+            VALUES ('2026-05-01', 'fed_funds', 'spot', 5.0, 'fred')
+        """))
+        conn.execute(text("""
+            INSERT INTO sector_strategy
+              (as_of_date, sector, composite_score, macro_fit_score,
+               cycle_fit_score, industry_aggregate_score, recommendation,
+               inputs_json)
+            VALUES ('2026-05-01', 'Energy', 0.4, 0.3, 0.2, 0.5, 'overweight', '{}')
+        """))
+        # Drop industry_outlook to force the middle sub-query to fail.
+        conn.execute(text("DROP TABLE industry_outlook"))
+        conn.commit()
+
+    with eng.connect() as conn:
+        snap = _load_snapshot(conn)
+
+    assert snap["macro"], "macro sub-query should still have run"
+    assert snap["industries"] == [], "industries sub-query failed and got rolled back"
+    assert any(s["sector"] == "Energy" for s in snap["sectors"]), \
+        "sectors sub-query should still have run after industries failed"
+
+
 def test_theme_cascade_schema(eng):
     with eng.connect() as conn:
         for tbl in ("theme_cascade", "theme_industry_impact"):

@@ -347,30 +347,38 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
         "fetch_errors": [],
     }
 
+    # Defensive: if conn arrives in a pre-aborted transaction state from
+    # upstream, roll back so subsequent sub-queries can run. No-op when clean.
+    try:
+        conn.rollback()
+    except Exception:
+        pass
+
     # --- Top companies by market cap
     try:
-        rows = conn.execute(text("""
-            SELECT ar.symbol,
-                   COALESCE(se.market_cap, 0) AS mcap,
-                   se.sector,
-                   se.industry AS se_industry
-            FROM (
-              SELECT DISTINCT symbol FROM analyst_research WHERE industry = :ind
-            ) ar
-            LEFT JOIN symbol_enrichment se USING(symbol)
-            ORDER BY mcap DESC
-            LIMIT 10
-        """), {"ind": industry}).fetchall()
-        out["companies"] = [
-            {
-                "symbol": r[0],
-                "market_cap": float(r[1] or 0),
-                "sector": r[2],
-                "se_industry": r[3],
-            }
-            for r in rows
-            if r and r[0]
-        ]
+        with conn.begin_nested():
+            rows = conn.execute(text("""
+                SELECT ar.symbol,
+                       COALESCE(se.market_cap, 0) AS mcap,
+                       se.sector,
+                       se.industry AS se_industry
+                FROM (
+                  SELECT DISTINCT symbol FROM analyst_research WHERE industry = :ind
+                ) ar
+                LEFT JOIN symbol_enrichment se USING(symbol)
+                ORDER BY mcap DESC
+                LIMIT 10
+            """), {"ind": industry}).fetchall()
+            out["companies"] = [
+                {
+                    "symbol": r[0],
+                    "market_cap": float(r[1] or 0),
+                    "sector": r[2],
+                    "se_industry": r[3],
+                }
+                for r in rows
+                if r and r[0]
+            ]
     except Exception as e:
         log.warning("industry_outlook gather companies failed for %s: %s", industry, e)
         out["fetch_errors"].append(f"companies:{e}")
@@ -380,24 +388,25 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
     # --- 10-K Item 1 excerpts
     if top_symbols:
         try:
-            placeholders = ",".join(f":s{i}" for i in range(len(top_symbols)))
-            params = {f"s{i}": s for i, s in enumerate(top_symbols)}
-            rows = conn.execute(text(f"""
-                SELECT symbol, content
-                FROM company_docs
-                WHERE symbol IN ({placeholders})
-                  AND doc_type LIKE '10-K%'
-                ORDER BY published_at DESC
-            """), params).fetchall()
-            seen: set[str] = set()
-            for r in rows:
-                sym = r[0]
-                if sym in seen:
-                    continue
-                content = (r[1] or "")[:1500]
-                if content.strip():
-                    out["filings_excerpts"][sym] = content
-                    seen.add(sym)
+            with conn.begin_nested():
+                placeholders = ",".join(f":s{i}" for i in range(len(top_symbols)))
+                params = {f"s{i}": s for i, s in enumerate(top_symbols)}
+                rows = conn.execute(text(f"""
+                    SELECT symbol, content
+                    FROM company_docs
+                    WHERE symbol IN ({placeholders})
+                      AND doc_type LIKE '10-K%'
+                    ORDER BY published_at DESC
+                """), params).fetchall()
+                seen: set[str] = set()
+                for r in rows:
+                    sym = r[0]
+                    if sym in seen:
+                        continue
+                    content = (r[1] or "")[:1500]
+                    if content.strip():
+                        out["filings_excerpts"][sym] = content
+                        seen.add(sym)
         except Exception as e:
             log.debug("industry_outlook gather filings failed: %s", e)
             out["fetch_errors"].append(f"filings:{e}")
@@ -405,31 +414,32 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
     # --- Transcript summaries
     if top_symbols:
         try:
-            placeholders = ",".join(f":s{i}" for i in range(len(top_symbols)))
-            params = {f"s{i}": s for i, s in enumerate(top_symbols)}
-            rows = conn.execute(text(f"""
-                SELECT symbol, summary_json
-                FROM transcript_extractions
-                WHERE symbol IN ({placeholders})
-                ORDER BY quarter_end DESC
-            """), params).fetchall()
-            seen_sym: set[str] = set()
-            for r in rows:
-                sym = r[0]
-                if sym in seen_sym:
-                    continue
-                seen_sym.add(sym)
-                try:
-                    summ = json.loads(r[1]) if isinstance(r[1], str) else r[1]
-                except Exception:
-                    summ = None
-                if summ:
-                    out["transcript_summaries"].append({"symbol": sym, "summary": summ})
+            with conn.begin_nested():
+                placeholders = ",".join(f":s{i}" for i in range(len(top_symbols)))
+                params = {f"s{i}": s for i, s in enumerate(top_symbols)}
+                rows = conn.execute(text(f"""
+                    SELECT symbol, summary_json
+                    FROM transcript_extractions
+                    WHERE symbol IN ({placeholders})
+                    ORDER BY quarter_end DESC
+                """), params).fetchall()
+                seen_sym: set[str] = set()
+                for r in rows:
+                    sym = r[0]
+                    if sym in seen_sym:
+                        continue
+                    seen_sym.add(sym)
+                    try:
+                        summ = json.loads(r[1]) if isinstance(r[1], str) else r[1]
+                    except Exception:
+                        summ = None
+                    if summ:
+                        out["transcript_summaries"].append({"symbol": sym, "summary": summ})
         except Exception as e:
             log.debug("industry_outlook gather transcripts failed: %s", e)
             out["fetch_errors"].append(f"transcripts:{e}")
 
-    # --- Source-dispatch fetches
+    # --- Source-dispatch fetches (network calls — no DB transaction needed)
     for spec in _SOURCE_DISPATCH.get(industry, []):
         mod_name, fn_name, args, kwargs = spec
         try:
@@ -450,28 +460,29 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
 
     # --- Macro snapshot from Phase 1
     try:
-        mrows = conn.execute(text("""
-            SELECT indicator, horizon, value, central_tendency_low, central_tendency_high, source, as_of_date
-            FROM macro_outlook
-            WHERE indicator IN ('real_gdp_yoy', 'cpi_yoy', 'fed_funds', 'ust_10y', 'recession_prob_12m', 'composite_leading_idx')
-            ORDER BY as_of_date DESC
-            LIMIT 50
-        """)).fetchall()
-        snap: dict[str, dict[str, Any]] = {}
-        for r in mrows:
-            ind = r[0]
-            if ind in snap:
-                continue
-            snap[ind] = {
-                "indicator": ind,
-                "horizon": r[1],
-                "value": float(r[2]) if r[2] is not None else None,
-                "central_tendency_low": float(r[3]) if r[3] is not None else None,
-                "central_tendency_high": float(r[4]) if r[4] is not None else None,
-                "source": r[5],
-                "as_of_date": r[6],
-            }
-        out["macro_snapshot"] = snap
+        with conn.begin_nested():
+            mrows = conn.execute(text("""
+                SELECT indicator, horizon, value, central_tendency_low, central_tendency_high, source, as_of_date
+                FROM macro_outlook
+                WHERE indicator IN ('real_gdp_yoy', 'cpi_yoy', 'fed_funds', 'ust_10y', 'recession_prob_12m', 'composite_leading_idx')
+                ORDER BY as_of_date DESC
+                LIMIT 50
+            """)).fetchall()
+            snap: dict[str, dict[str, Any]] = {}
+            for r in mrows:
+                ind = r[0]
+                if ind in snap:
+                    continue
+                snap[ind] = {
+                    "indicator": ind,
+                    "horizon": r[1],
+                    "value": float(r[2]) if r[2] is not None else None,
+                    "central_tendency_low": float(r[3]) if r[3] is not None else None,
+                    "central_tendency_high": float(r[4]) if r[4] is not None else None,
+                    "source": r[5],
+                    "as_of_date": r[6],
+                }
+            out["macro_snapshot"] = snap
     except Exception as e:
         log.debug("industry_outlook gather macro_snapshot failed: %s", e)
         out["fetch_errors"].append(f"macro_snapshot:{e}")

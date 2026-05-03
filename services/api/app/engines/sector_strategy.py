@@ -113,16 +113,22 @@ _INDUSTRY_TO_SECTOR: dict[str, str] = {
 
 def _load_macro_snapshot(conn) -> dict[str, Any]:
     """Pull the latest macro_outlook rows we need for sector scoring."""
+    # Defensive: clear any pre-aborted tx state so this read can run.
     try:
-        rows = conn.execute(text("""
-            SELECT indicator, horizon, value, central_tendency_low, central_tendency_high,
-                   source, as_of_date
-            FROM macro_outlook
-            WHERE indicator IN ('real_gdp_yoy', 'cpi_yoy', 'fed_funds', 'ust_10y',
-                                'ust_3m', 'unemployment', 'recession_prob_12m',
-                                'composite_leading_idx')
-            ORDER BY as_of_date DESC
-        """)).fetchall()
+        conn.rollback()
+    except Exception:
+        pass
+    try:
+        with conn.begin_nested():
+            rows = conn.execute(text("""
+                SELECT indicator, horizon, value, central_tendency_low, central_tendency_high,
+                       source, as_of_date
+                FROM macro_outlook
+                WHERE indicator IN ('real_gdp_yoy', 'cpi_yoy', 'fed_funds', 'ust_10y',
+                                    'ust_3m', 'unemployment', 'recession_prob_12m',
+                                    'composite_leading_idx')
+                ORDER BY as_of_date DESC
+            """)).fetchall()
     except Exception as e:
         log.debug("sector_strategy macro snapshot failed: %s", e)
         return {}
@@ -372,16 +378,17 @@ def _recommendation_from_score(score: float) -> str:
 def _load_latest_industry_rows(conn) -> list[dict[str, Any]]:
     """Latest `industry_outlook` row per industry."""
     try:
-        rows = conn.execute(text("""
-            SELECT io.industry, io.demand_growth_3y, io.regulatory_pressure,
-                   io.confidence_score, io.cycle_position, io.as_of_date
-            FROM industry_outlook io
-            JOIN (
-              SELECT industry, MAX(as_of_date) AS max_dt
-              FROM industry_outlook
-              GROUP BY industry
-            ) latest ON latest.industry = io.industry AND latest.max_dt = io.as_of_date
-        """)).fetchall()
+        with conn.begin_nested():
+            rows = conn.execute(text("""
+                SELECT io.industry, io.demand_growth_3y, io.regulatory_pressure,
+                       io.confidence_score, io.cycle_position, io.as_of_date
+                FROM industry_outlook io
+                JOIN (
+                  SELECT industry, MAX(as_of_date) AS max_dt
+                  FROM industry_outlook
+                  GROUP BY industry
+                ) latest ON latest.industry = io.industry AND latest.max_dt = io.as_of_date
+            """)).fetchall()
     except Exception as e:
         log.debug("sector_strategy industry rows failed: %s", e)
         return []
