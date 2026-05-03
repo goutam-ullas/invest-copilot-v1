@@ -366,6 +366,38 @@ def call_claude_agentic(
                     "; ".join(errors),
                 )
                 if finalize_retries > _FINALIZE_RECONCILE_RETRY_CAP:
+                    # Bug 6 — narrative_sensitivity_drivers hard-fail. When
+                    # the agent burned every retry submitting empty / invalid
+                    # drivers, force-accepting yields a row with
+                    # narrative_sensitivity=None (the salvage path validates
+                    # but has nothing to salvage). That's a silent UX gap:
+                    # the Sensitivity Drivers chart never populates. Better
+                    # to fail loud — return ok=False so callers fall back to
+                    # the prior persisted row instead of overwriting with
+                    # broken data.
+                    nsd_failure = any(
+                        "narrative_sensitivity_drivers" in (e or "")
+                        for e in errors
+                    )
+                    if nsd_failure:
+                        _agentic_log.error(
+                            "agentic loop: hard-fail — narrative_sensitivity_drivers "
+                            "missing/invalid after %d attempts. Skipping persist; "
+                            "callers will retain the prior verdict row.",
+                            finalize_retries,
+                        )
+                        verdict = dict(last_finalize_attempt)
+                        verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
+                        verdict["_finalize_failed"] = True
+                        verdict["_finalize_retries"] = finalize_retries
+                        verdict["_reconciliation_errors"] = errors
+                        verdict["ok"] = False
+                        verdict["error"] = (
+                            "narrative_sensitivity_drivers_required_after_retries"
+                        )
+                        _log_and_attach_usage(verdict, cumulative_usage, model)
+                        return verdict
+
                     _agentic_log.warning(
                         "agentic loop: reconciliation retry cap exceeded; "
                         "force-accepting last attempt"
