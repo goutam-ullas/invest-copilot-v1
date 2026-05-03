@@ -259,15 +259,28 @@ def parse_sep_pdf(content: bytes) -> dict[str, Any]:
 def _parse_sep_text(full_text: str) -> dict[str, Any]:
     """Parse the extracted text into structured rows.
 
-    The SEP table is indicator-blocked; each block has a header line
-    naming the indicator, then a column header with year labels, then
-    rows for "Median", "Central tendency", "Range". This parser walks
-    the text linearly, identifies the active indicator by alias match,
-    snaps year columns from the next numeric-rich line, and pulls
-    median + central tendency low/high values from the value rows.
+    Two layouts in the wild are supported:
 
-    Tolerant: anything that doesn't parse gets dropped silently.
+    1. Multi-row "tutorial" layout (the synthetic fixture and some
+       legacy releases): indicator header, year header, then separate
+       Median / Central tendency / Range rows.
+
+    2. Single-line "production" layout (the actual Fed SEP table 1 since
+       at least 2024): one row per indicator with all medians + CT
+       ranges + range columns concatenated, e.g.
+       `ChangeinrealGDP 2.4 2.3 2.1 2.0 2.2-2.5 ...`.
+
+    The single-line layout is tried first because it's what live PDFs
+    emit; it's strict (requires the right number of medians and CT
+    ranges) so it falls through cleanly to the multi-row parser when
+    the layout doesn't match. Anything that doesn't parse gets dropped.
     """
+    single_line_rows = _parse_sep_single_line_layout(full_text)
+    if single_line_rows:
+        # Stick to a stable horizon set so callers can index by it.
+        year_cols = sorted({r["year_label"] for r in single_line_rows})
+        return {"ok": True, "rows": single_line_rows, "year_columns": year_cols}
+
     rows: list[dict[str, Any]] = []
     year_columns: list[str] = []
 
@@ -348,6 +361,166 @@ def _parse_sep_text(full_text: str) -> dict[str, Any]:
 
 _NUMBER_RE = re.compile(r"-?\d+\.\d+")
 _RANGE_RE = re.compile(r"(-?\d+\.\d+)\s*[–\-—]\s*(-?\d+\.\d+)")
+
+# Indicator aliases for the no-space single-line layout (`extract_text`
+# typically emits "ChangeinrealGDP" — alphanum only, lowercased).
+_SINGLE_LINE_INDICATOR_ALIASES = (
+    ("changeinrealgdp", "real_gdp_yoy"),
+    ("realgdp", "real_gdp_yoy"),
+    ("unemploymentrate", "unemployment"),
+    ("corepceinflation", "core_pce_yoy"),
+    ("pceinflation", "pce_yoy"),
+    ("federalfundsrate", "fed_funds"),
+)
+
+
+def _parse_sep_single_line_layout(full_text: str) -> list[dict[str, Any]]:
+    """Parse the production single-row-per-indicator SEP layout.
+
+    Real Fed SEP Table 1 lines look like (whitespace approximate, the
+    PDF text extractor strips spaces inside indicator names):
+
+        ChangeinrealGDP 2.4 2.3 2.1 2.0 2.2-2.5 2.0-2.4 2.0-2.3 1.8-2.0 2.1-2.7 2.0-2.7 1.8-2.7 1.7-2.5
+
+    Layout: <indicator>  <median_y1..y4>  <CT_y1..y4>  <range_y1..y4>
+    where y1..y4 = next year, +1, +2, longer-run.
+
+    We discover year_labels from the first table-header line we see
+    (lines containing 4 year tokens like `2026 2027 2028 Longer run`).
+    We then scan subsequent lines for an alias match at the start; on
+    a match, the first 4 floats are medians, the next 4 ranges are CT,
+    and any leftover ranges are the (unused) range row.
+
+    Returns [] when the layout doesn't match — caller falls through to
+    the multi-row parser.
+    """
+    lines = [ln.strip() for ln in full_text.split("\n") if ln.strip()]
+    year_labels = _find_single_line_year_header(lines)
+    if not year_labels:
+        return []
+
+    rows: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
+
+    for line in lines:
+        canonical = _match_single_line_indicator(line)
+        if not canonical:
+            continue
+
+        # Strip indicator prefix so we don't capture digits from any
+        # footnote ref like "CorePCEinflation4".
+        body = re.sub(r"^[A-Za-z]+\d?", "", line, count=1).strip()
+
+        # Position-based tokenization handles the awkward case where
+        # central-tendency or range cells collapse to a point value
+        # (e.g. PCE longer-run "2.0" instead of "2.0-2.0"). We walk
+        # left-to-right and classify each token as either a (low, high)
+        # range or a standalone float, preserving order.
+        tokens = _tokenize_sep_value_line(body)
+        n = len(year_labels)
+        if len(tokens) < n:
+            continue
+
+        # First n tokens MUST be medians. If any of those are ranges
+        # something's off (median row never has ranges) — skip.
+        if any(isinstance(t, tuple) for t in tokens[:n]):
+            continue
+
+        median_floats = tokens[:n]
+        ct_tokens = tokens[n : 2 * n]
+
+        for i, year in enumerate(year_labels):
+            try:
+                median_val = float(median_floats[i])
+            except (TypeError, ValueError):
+                continue
+            ct_low: float | None = None
+            ct_high: float | None = None
+            if i < len(ct_tokens):
+                tok = ct_tokens[i]
+                if isinstance(tok, tuple):
+                    try:
+                        ct_low, ct_high = float(tok[0]), float(tok[1])
+                    except (TypeError, ValueError):
+                        pass
+                else:
+                    try:
+                        v = float(tok)
+                        ct_low = ct_high = v
+                    except (TypeError, ValueError):
+                        pass
+            horizon = _HORIZON_LABELS[i] if i < len(_HORIZON_LABELS) else f"fy{i+1}"
+            key = (canonical, horizon)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            rows.append({
+                "indicator": canonical,
+                "horizon": horizon,
+                "median": median_val,
+                "central_tendency_low": ct_low,
+                "central_tendency_high": ct_high,
+                "year_label": year,
+            })
+    return rows
+
+
+def _tokenize_sep_value_line(body: str) -> list:
+    """Walk a SEP value-row body left-to-right, returning an ordered list
+    where each entry is either a `(low_str, high_str)` tuple (a range)
+    or a single numeric string (a point value). The Fed table renders
+    collapsed-CT or collapsed-range cells as bare floats, which a
+    range-only `findall` would silently drop and shift downstream
+    indexing.
+    """
+    tokens: list = []
+    pos = 0
+    range_pat = _RANGE_RE
+    number_pat = _NUMBER_RE
+    while pos < len(body):
+        rng = range_pat.search(body, pos)
+        num = number_pat.search(body, pos)
+        if num is None:
+            break
+        if rng is not None and rng.start() == num.start():
+            tokens.append((rng.group(1), rng.group(2)))
+            pos = rng.end()
+        else:
+            tokens.append(num.group(0))
+            pos = num.end()
+    return tokens
+
+
+def _find_single_line_year_header(lines: list[str]) -> list[str]:
+    """Locate the year-column header that precedes the indicator rows.
+
+    The PDF text extractor often joins it across two physical lines
+    (e.g. `2026 2027 2028 Longer\nrun`); we scan a 2-line window.
+    """
+    for i, line in enumerate(lines):
+        joined = line + " " + (lines[i + 1] if i + 1 < len(lines) else "")
+        years = re.findall(r"\b20\d{2}\b", joined)
+        has_longer_run = "longer" in joined.lower() and "run" in joined.lower()
+        if len(years) >= 3 and has_longer_run:
+            unique_years: list[str] = []
+            for y in years:
+                if y not in unique_years:
+                    unique_years.append(y)
+            unique_years = unique_years[:3]
+            return unique_years + ["longer_run"]
+    return []
+
+
+def _match_single_line_indicator(line: str) -> str | None:
+    """Match the leading indicator alias on a SEP table line."""
+    leading = re.match(r"[A-Za-z]+\d?", line)
+    if not leading:
+        return None
+    token = leading.group(0).lower()
+    for alias, canonical in _SINGLE_LINE_INDICATOR_ALIASES:
+        if token == alias:
+            return canonical
+    return None
 
 
 def _extract_floats(line: str) -> list[float]:
