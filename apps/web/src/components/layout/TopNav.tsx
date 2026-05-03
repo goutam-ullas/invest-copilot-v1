@@ -2,7 +2,7 @@
 
 import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { Screen } from "./AppLayout";
 
 type Props = {
@@ -24,9 +24,28 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
 export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const initials = email
     ? email.slice(0, 2).toUpperCase()
     : "?";
+
+  // Close menu on outside click/touch — replaces the desktop-only onMouseLeave pattern
+  // so the menu is reachable + dismissable on touch devices.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handler = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (target && menuContainerRef.current && !menuContainerRef.current.contains(target)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    document.addEventListener("touchstart", handler);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("touchstart", handler);
+    };
+  }, [menuOpen]);
 
   const handleExitDemo = () => {
     endDemoSession();
@@ -112,16 +131,18 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
         </button>
 
         {!isDemoSession && (
-          <div className="topNavAvatar" onClick={() => setMenuOpen((p) => !p)}>
-            {initials}
-          </div>
-        )}
+          <div ref={menuContainerRef} style={{ position: "relative", display: "inline-block" }}>
+            <div className="topNavAvatar" onClick={() => setMenuOpen((p) => !p)}>
+              {initials}
+            </div>
 
-        {menuOpen && !isDemoSession && (
-          <div className="topNavMenu" onMouseLeave={() => setMenuOpen(false)}>
-            <div className="topNavMenuEmail">{email}</div>
-            <a href="/settings" className="topNavMenuItem">Settings</a>
-            <button className="topNavMenuItem" onClick={() => supabase.auth.signOut().then(() => window.location.reload())}>Sign out</button>
+            {menuOpen && (
+              <div className="topNavMenu">
+                <div className="topNavMenuEmail">{email}</div>
+                <a href="/settings" className="topNavMenuItem">Settings</a>
+                <button className="topNavMenuItem" onClick={() => supabase.auth.signOut().then(() => window.location.reload())}>Sign out</button>
+              </div>
+            )}
           </div>
         )}
       </div>
