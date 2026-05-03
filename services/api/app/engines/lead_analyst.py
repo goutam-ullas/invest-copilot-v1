@@ -1117,6 +1117,50 @@ def persist_verdict(
         _ro.get("reconciliation_insights") if isinstance(_ro, dict) else None
     )
 
+    # Phase L2 follow-up — narrative_sensitivity bridging.
+    # `_handle_finalize_report` writes drivers to `run_overrides[
+    # "narrative_sensitivity"]` only when validation passes. Under the
+    # agentic loop's force-accept path (retry cap exceeded), the loop
+    # bypasses the handler entirely and returns the agent's last
+    # `finalize_report` params verbatim — so even if the agent's final
+    # attempt carried valid drivers, they never reach run_overrides
+    # because the handler was never re-entered.
+    #
+    # Defensive backstop: when run_overrides lacks
+    # `narrative_sensitivity`, attempt to salvage drivers directly from
+    # `verdict["narrative_sensitivity_drivers"]` (the params field the
+    # agent submitted on its last finalize call). Validate via the same
+    # shared helper so we never persist malformed data — if validation
+    # fails, fall through to None and the row's checklist marks the
+    # field absent (frontend's NarrativeSensitivityChart degrades to
+    # the existing "no data yet" state).
+    _ns_drivers: list[dict] | None = (
+        _ro.get("narrative_sensitivity") if isinstance(_ro, dict) else None
+    )
+    if not _ns_drivers:
+        _last_attempt_drivers = verdict.get("narrative_sensitivity_drivers")
+        if isinstance(_last_attempt_drivers, list) and _last_attempt_drivers:
+            try:
+                from .analyst_tools import _validate_narrative_drivers
+                _cleaned, _err = _validate_narrative_drivers(_last_attempt_drivers)
+                if _cleaned and not _err:
+                    _ns_drivers = _cleaned
+                    log.info(
+                        "persist_verdict(%s): salvaged %d narrative drivers from "
+                        "verdict params (run_overrides was empty — likely "
+                        "force-accept path)", symbol, len(_cleaned),
+                    )
+                else:
+                    log.warning(
+                        "persist_verdict(%s): could not salvage drivers from "
+                        "verdict params (validation: %s)", symbol, _err,
+                    )
+            except Exception as _ns_e:
+                log.debug(
+                    "persist_verdict(%s): narrative driver salvage failed: %s",
+                    symbol, _ns_e,
+                )
+
     # Phase 7.10b — fetch sell-side consensus at persist-time so the
     # checklist carries `sell_side_pt` / `sell_side_pt_high` / `_low`
     # fields that the UI's TargetStrip + ThreeViewsPanel + FootballField
@@ -1175,12 +1219,14 @@ def persist_verdict(
             verdict.get("reconciliation_insights") or _reconciliation_insights
         ),
         # Phase L1 — narrative sensitivity drivers (business-specific tornado).
-        # Populated by submit_narrative_sensitivity tool; surfaces on the
-        # Valuation tab as a tornado chart with named drivers like "Datacenter
-        # rev growth FY27" instead of generic DCF inputs.
-        "narrative_sensitivity": (
-            _ro.get("narrative_sensitivity") if isinstance(_ro, dict) else None
-        ),
+        # Populated by submit_narrative_sensitivity tool OR finalize_report's
+        # required `narrative_sensitivity_drivers` param (Phase L2). Surfaces
+        # on the Valuation tab as a tornado chart with named drivers like
+        # "Datacenter rev growth FY27" instead of generic DCF inputs. The
+        # `_ns_drivers` resolution above prefers run_overrides (handler-write
+        # path) and falls back to validating drivers from verdict params
+        # (covers the agentic loop's force-accept path).
+        "narrative_sensitivity": _ns_drivers,
         # Phase 7.8b — cumulative LLM usage for cost telemetry. Enables
         # SELECT avg((checklist_json->'llm_usage'->>'estimated_cost_usd')::numeric)
         # FROM analyst_research WHERE run_ts > ... — closes the "what's

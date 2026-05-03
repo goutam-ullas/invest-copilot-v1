@@ -289,3 +289,337 @@ def test_validate_narrative_drivers_happy_path():
     assert len(cleaned) == 5
     assert sum(1 for d in cleaned if d["direction"] == "up") == 3
     assert sum(1 for d in cleaned if d["direction"] == "down") == 2
+
+
+# ---------------------------------------------------------------------------
+# Bug 6 — persist_verdict salvages drivers from verdict params when the
+# agentic loop's force-accept path bypasses the run_overrides bridge.
+# ---------------------------------------------------------------------------
+#
+# Failure mode (observed in prod, NVDA refresh post-`e47ac8ca`):
+# the agent submitted finalize_report missing the new required
+# `narrative_sensitivity_drivers` parameter; reconciler returned
+# `narrative_sensitivity_drivers invalid: Need 4-8 narrative drivers;
+# got 0`. The agent retried; LA completed with view=POSITIVE,
+# conviction=50; persisted `checklist_json.narrative_sensitivity` was
+# null even though the retry must have succeeded.
+#
+# Two narrow paths can produce that gap:
+#   (a) The handler writes drivers to `run_overrides[
+#       "narrative_sensitivity"]` only AFTER validation passes. Under
+#       the agentic loop's force-accept (retry cap exceeded), the loop
+#       returns the agent's last_finalize_attempt verbatim WITHOUT
+#       re-entering the handler — so even valid drivers in the last
+#       attempt never reach run_overrides if they were rejected on
+#       earlier reasons (e.g. unrelated reconciler failures).
+#   (b) The retry that finally succeeded validation but reconciler
+#       returned errors elsewhere — drivers ARE in run_overrides on the
+#       happy path, but fall back to NULL when force-accept fires.
+#
+# Persistence-layer salvage closes both paths.
+
+
+def test_persist_verdict_salvages_drivers_from_verdict_when_run_overrides_missing(
+    monkeypatch,
+):
+    """Force-accept simulation: verdict has the agent's params (drivers
+    array) but run_overrides is empty. persist_verdict must re-validate
+    drivers from verdict and surface them on checklist_json."""
+    captured: dict = {}
+
+    def _fake_write_research(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(
+        "app.engines.analyst_modules.persistence.write_research",
+        _fake_write_research,
+    )
+    # Stub fetch_consensus_signals — out of scope for this test, must
+    # not raise.
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: None,
+    )
+
+    # Mock the post-write row-existence check (uses get_engine() directly)
+    class _StubConn:
+        def execute(self, *_a, **_k):
+            class _R:
+                def fetchone(self):
+                    return (1,)
+            return _R()
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            return False
+
+    class _StubEng:
+        def connect(self):
+            return _StubConn()
+
+    monkeypatch.setattr("app.db.get_engine", lambda: _StubEng())
+
+    # Stub mark_refreshed (best-effort, must not raise in test)
+    monkeypatch.setattr(
+        "app.engines.symbol_priority.mark_refreshed",
+        lambda *a, **k: None,
+    )
+
+    from app.engines.lead_analyst import persist_verdict
+
+    drivers = _good_drivers()
+    verdict = {
+        "view": "POSITIVE",
+        "conviction_score": 50,
+        "thesis": "Test thesis",
+        "target_base": 110.0,
+        "target_low": 80.0,
+        "target_high": 140.0,
+        # Force-accept path: run_overrides is empty (handler write never
+        # happened) but the agent's last_finalize_attempt is captured
+        # verbatim on the verdict, including the drivers param.
+        "run_overrides": {},
+        "narrative_sensitivity_drivers": drivers,
+        # Diagnostic fields the loop attaches on force-accept.
+        "_reconciliation_forced": True,
+        "_finalize_retries": 3,
+    }
+
+    ok = persist_verdict("NVDA", verdict, sector="Technology", price=100.0)
+    assert ok is True
+
+    persisted_checklist = captured["checklist_json"]
+    persisted_drivers = persisted_checklist.get("narrative_sensitivity")
+    assert isinstance(persisted_drivers, list)
+    assert len(persisted_drivers) == 5
+    # Validation is the same helper used everywhere else — output is
+    # sorted by |magnitude| descending.
+    assert abs(persisted_drivers[0]["magnitude_dollar"]) >= abs(
+        persisted_drivers[-1]["magnitude_dollar"]
+    )
+
+
+def test_persist_verdict_prefers_run_overrides_when_both_present(monkeypatch):
+    """Happy path: handler-write succeeded, drivers already in
+    run_overrides. The salvage fallback must not clobber them — even if
+    `verdict.narrative_sensitivity_drivers` is also populated (the agent
+    echoes its inputs), `run_overrides` is the source of truth because
+    it carries the cleaned + validated form."""
+    captured: dict = {}
+    monkeypatch.setattr(
+        "app.engines.analyst_modules.persistence.write_research",
+        lambda **kwargs: captured.update(kwargs),
+    )
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: None,
+    )
+
+    class _StubConn:
+        def execute(self, *_a, **_k):
+            class _R:
+                def fetchone(self):
+                    return (1,)
+            return _R()
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(
+        "app.db.get_engine",
+        lambda: type("E", (), {"connect": lambda self: _StubConn()})(),
+    )
+    monkeypatch.setattr(
+        "app.engines.symbol_priority.mark_refreshed",
+        lambda *a, **k: None,
+    )
+
+    from app.engines.analyst_tools import _validate_narrative_drivers
+    from app.engines.lead_analyst import persist_verdict
+
+    cleaned, _ = _validate_narrative_drivers(_good_drivers())
+    verdict = {
+        "view": "POSITIVE",
+        "conviction_score": 65,
+        "thesis": "Test",
+        "target_base": 110.0,
+        "run_overrides": {"narrative_sensitivity": cleaned},
+        # Same drivers also on the verdict; salvage path must NOT run.
+        "narrative_sensitivity_drivers": _good_drivers(),
+    }
+    ok = persist_verdict("NVDA", verdict, sector="Technology", price=100.0)
+    assert ok is True
+
+    persisted_drivers = captured["checklist_json"].get("narrative_sensitivity")
+    # Identity check: came from run_overrides, not re-cleaned from verdict.
+    assert persisted_drivers is cleaned
+
+
+def test_persist_verdict_no_drivers_anywhere_writes_null(monkeypatch):
+    """Worst case: agent never produced valid drivers AND run_overrides
+    is empty. Persistence proceeds — checklist.narrative_sensitivity is
+    null and the frontend's NarrativeSensitivityChart degrades to its
+    existing "no data yet" state. We do NOT want to fail the LA run for
+    this — it's an observability gap, not a correctness gap."""
+    captured: dict = {}
+    monkeypatch.setattr(
+        "app.engines.analyst_modules.persistence.write_research",
+        lambda **kwargs: captured.update(kwargs),
+    )
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: None,
+    )
+
+    class _StubConn:
+        def execute(self, *_a, **_k):
+            class _R:
+                def fetchone(self):
+                    return (1,)
+            return _R()
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(
+        "app.db.get_engine",
+        lambda: type("E", (), {"connect": lambda self: _StubConn()})(),
+    )
+    monkeypatch.setattr(
+        "app.engines.symbol_priority.mark_refreshed",
+        lambda *a, **k: None,
+    )
+
+    from app.engines.lead_analyst import persist_verdict
+
+    verdict = {
+        "view": "NEUTRAL",
+        "conviction_score": 40,
+        "thesis": "Test",
+        "target_base": 100.0,
+        "run_overrides": {},
+        # Last-attempt drivers were INVALID (only 2 — below 4-minimum).
+        "narrative_sensitivity_drivers": _good_drivers()[:2],
+    }
+    ok = persist_verdict("XYZ", verdict, sector="Technology", price=95.0)
+    assert ok is True
+
+    persisted_drivers = captured["checklist_json"].get("narrative_sensitivity")
+    assert persisted_drivers is None
+
+
+def test_persist_verdict_skips_salvage_when_verdict_field_invalid_type(
+    monkeypatch,
+):
+    """Defensive: agent passes a string or dict (wrong type) instead of
+    a list. Salvage must skip cleanly and not raise."""
+    captured: dict = {}
+    monkeypatch.setattr(
+        "app.engines.analyst_modules.persistence.write_research",
+        lambda **kwargs: captured.update(kwargs),
+    )
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: None,
+    )
+
+    class _StubConn:
+        def execute(self, *_a, **_k):
+            class _R:
+                def fetchone(self):
+                    return (1,)
+            return _R()
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(
+        "app.db.get_engine",
+        lambda: type("E", (), {"connect": lambda self: _StubConn()})(),
+    )
+    monkeypatch.setattr(
+        "app.engines.symbol_priority.mark_refreshed",
+        lambda *a, **k: None,
+    )
+
+    from app.engines.lead_analyst import persist_verdict
+
+    for bad in ("not a list", {"oops": True}, 42):
+        verdict = {
+            "view": "NEUTRAL",
+            "conviction_score": 50,
+            "thesis": "Test",
+            "target_base": 100.0,
+            "run_overrides": {},
+            "narrative_sensitivity_drivers": bad,
+        }
+        ok = persist_verdict("XYZ", verdict, sector="Technology", price=95.0)
+        assert ok is True
+        assert captured["checklist_json"].get("narrative_sensitivity") is None
+
+
+# ---------------------------------------------------------------------------
+# End-to-end finalize → persistence bridging
+# ---------------------------------------------------------------------------
+
+
+def test_finalize_writes_run_overrides_then_persist_reads_them(monkeypatch):
+    """Integration: invoke `_handle_finalize_report` with valid drivers,
+    then call `persist_verdict` passing the same `run_overrides` dict on
+    the verdict. The persisted checklist must contain the cleaned drivers
+    end-to-end, exercising the production happy path one closure-step at
+    a time."""
+    captured: dict = {}
+    monkeypatch.setattr(
+        "app.engines.analyst_modules.persistence.write_research",
+        lambda **kwargs: captured.update(kwargs),
+    )
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: None,
+    )
+
+    class _StubConn:
+        def execute(self, *_a, **_k):
+            class _R:
+                def fetchone(self):
+                    return (1,)
+            return _R()
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(
+        "app.db.get_engine",
+        lambda: type("E", (), {"connect": lambda self: _StubConn()})(),
+    )
+    monkeypatch.setattr(
+        "app.engines.symbol_priority.mark_refreshed",
+        lambda *a, **k: None,
+    )
+
+    run_overrides: dict = {}
+    finalize_result = _handle_finalize_report(
+        _baseline_finalize_params(), run_overrides=run_overrides,
+    )
+    assert finalize_result["ok"] is True
+    # Phase L2 contract — cleaned drivers landed in run_overrides.
+    assert isinstance(run_overrides.get("narrative_sensitivity"), list)
+
+    from app.engines.lead_analyst import persist_verdict
+
+    verdict = dict(finalize_result.get("verdict") or {})
+    verdict["run_overrides"] = run_overrides
+
+    ok = persist_verdict("NVDA", verdict, sector="Technology", price=100.0)
+    assert ok is True
+
+    persisted_drivers = captured["checklist_json"].get("narrative_sensitivity")
+    assert isinstance(persisted_drivers, list)
+    assert len(persisted_drivers) == 5
+    # Same identity as run_overrides (no re-validation needed on happy path).
+    assert persisted_drivers is run_overrides["narrative_sensitivity"]
