@@ -10,6 +10,61 @@ from sqlalchemy import text
 from ...db import get_engine
 
 
+def _resolve_industry(symbol: str, conn) -> str | None:
+    """Resolve a symbol's GICS industry-group for `analyst_research.industry`.
+
+    Cascade (cheapest first; each falls back gracefully on miss/error):
+      1. Most recent existing `analyst_research` row with industry IS NOT NULL
+         — covers the steady state where a prior LA run or the one-time
+         backfill (`scripts/backfill_analyst_research_industry.py`) populated
+         the row. Industry is stable across LA refreshes so carry-forward is
+         correct by construction.
+      2. `symbol_enrichment.industry` — covers the cold-start case where no
+         prior `analyst_research` row has industry yet; the same backfill
+         script populates this table from FMP/Finnhub.
+
+    Phase 3 calibrator (`assumptions_researcher._lookup_industry_growth_anchor`)
+    queries `analyst_research.industry` to resolve the symbol → industry →
+    `industry_outlook` chain. Without this resolution the LA write path
+    silently breaks the calibrator's industry anchor for every freshly
+    written row.
+
+    Never raises; returns None when both sources miss.
+    """
+    try:
+        row = conn.execute(
+            text(
+                "SELECT industry FROM analyst_research "
+                "WHERE symbol = :sym AND industry IS NOT NULL "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ),
+            {"sym": symbol},
+        ).fetchone()
+        if row and row[0]:
+            cleaned = str(row[0]).strip()
+            if cleaned:
+                return cleaned
+    except Exception:
+        pass
+
+    try:
+        row = conn.execute(
+            text(
+                "SELECT industry FROM symbol_enrichment "
+                "WHERE symbol = :sym AND industry IS NOT NULL LIMIT 1"
+            ),
+            {"sym": symbol},
+        ).fetchone()
+        if row and row[0]:
+            cleaned = str(row[0]).strip()
+            if cleaned:
+                return cleaned
+    except Exception:
+        pass
+
+    return None
+
+
 def write_research(
     *,
     run_ts: datetime,
@@ -36,6 +91,7 @@ def write_research(
     json_safe: Callable[[Any], Any],
     safe_float: Callable[[Any], float | None],
     valuation_rank: int | None = None,
+    industry: str | None = None,
 ) -> None:
     thesis_s = sanitize_pg_text(thesis) or ""
     risks_s = sanitize_pg_text(risks) or ""
@@ -44,6 +100,8 @@ def write_research(
     checklist_obj = sanitize_obj(json_safe(checklist_json)) or {}
     thesis_json_obj = sanitize_obj(json_safe({"checklist": checklist_json})) or {"checklist": {}}
     eids_obj = sanitize_obj(json_safe(evidence_ids)) or []
+
+    industry_clean = sanitize_pg_text(industry) if industry else None
 
     payload: dict[str, Any] = {
         "run_ts": run_ts,
@@ -69,6 +127,7 @@ def write_research(
         "upside_pct": safe_float(upside_pct),
         "why_now": sanitize_pg_text(why_now) if why_now else None,
         "valuation_rank": int(valuation_rank) if valuation_rank is not None else None,
+        "industry": industry_clean,
     }
 
     sql = """
@@ -95,7 +154,8 @@ def write_research(
         target_range,
         upside_pct,
         why_now,
-        valuation_rank
+        valuation_rank,
+        industry
       )
       VALUES (
         :run_ts,
@@ -120,7 +180,8 @@ def write_research(
         CAST(:target_range AS jsonb),
         :upside_pct,
         :why_now,
-        :valuation_rank
+        :valuation_rank,
+        :industry
       )
       ON CONFLICT (run_ts, symbol) DO UPDATE SET
         screener_run_ts = EXCLUDED.screener_run_ts,
@@ -143,10 +204,20 @@ def write_research(
         target_range = EXCLUDED.target_range,
         upside_pct = EXCLUDED.upside_pct,
         why_now = EXCLUDED.why_now,
-        valuation_rank = EXCLUDED.valuation_rank
+        valuation_rank = EXCLUDED.valuation_rank,
+        industry = COALESCE(EXCLUDED.industry, analyst_research.industry)
     """
 
     with get_engine().begin() as conn:
+        # Resolve industry inside the same connection as the write so the
+        # carry-forward lookup sees the freshest state. The cascade prefers
+        # a prior `analyst_research` row, then `symbol_enrichment` — the
+        # backfill script populates both, so actively-covered symbols
+        # always resolve.
+        if payload["industry"] is None:
+            resolved = _resolve_industry(symbol, conn)
+            if resolved:
+                payload["industry"] = sanitize_pg_text(resolved)
         conn.execute(text(sql), payload)
         # Analysis packet is a precomputed serving row for fast consumer retrieval.
         # Keep this best-effort and non-blocking to preserve core research writes.
