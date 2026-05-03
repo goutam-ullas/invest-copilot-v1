@@ -231,7 +231,8 @@ html { scroll-behavior: smooth; }
 }
 
 .landing {
-  min-height: 100vh;
+  min-height: 100vh; /* fallback for older browsers */
+  min-height: 100dvh;
   color: var(--text);
 }
 
@@ -1200,8 +1201,12 @@ html { scroll-behavior: smooth; }
   border: none;
   color: var(--muted);
   cursor: pointer;
-  padding: 4px;
+  padding: 11px; /* 22px icon + 11px×2 = 44×44 touch target */
   margin-left: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  flex-shrink: 0; /* prevent shrinking below min-width inside flex parent */
 }
 .landingMobileMenu {
   display: none;
@@ -1259,7 +1264,8 @@ html { scroll-behavior: smooth; }
    ONBOARDING WIZARD
    ========================================== */
 .onboardingPage {
-  min-height: 100vh;
+  min-height: 100vh; /* fallback for older browsers */
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1440,7 +1446,8 @@ html { scroll-behavior: smooth; }
    PRICING PAGE
    ========================================== */
 .pricingPage {
-  min-height: 100vh;
+  min-height: 100vh; /* fallback for older browsers */
+  min-height: 100dvh;
   padding: 0 20px 80px;
 }
 
@@ -2240,7 +2247,8 @@ html { scroll-behavior: smooth; }
 .authFooter a { color: rgba(166, 176, 192, 0.6); text-decoration: none; }
 .authFooter a:hover { color: var(--muted); }
 .authPageCentered {
-  min-height: 100vh;
+  min-height: 100vh; /* fallback for older browsers */
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2367,7 +2375,8 @@ html { scroll-behavior: smooth; }
   display: grid;
   grid-template-columns: 1fr;
   grid-template-rows: 52px 1fr;
-  height: 100vh;
+  height: 100vh; /* fallback for older browsers */
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -3588,7 +3597,8 @@ html { scroll-behavior: smooth; }
 .appLayout {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100vh; /* fallback for older browsers */
+  height: 100dvh;
   background: var(--bg);
   color: var(--text);
   overflow-x: hidden;
@@ -3701,6 +3711,14 @@ html { scroll-behavior: smooth; }
   padding: 8px 0;
   min-width: 160px;
   z-index: 100;
+}
+@media (max-width: 768px) {
+  .topNavMenu {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 32px);
+  }
 }
 .topNavMenuEmail { padding: 8px 16px; font-size: 0.75rem; color: var(--muted); border-bottom: 1px solid var(--border); }
 .topNavMenuItem {
