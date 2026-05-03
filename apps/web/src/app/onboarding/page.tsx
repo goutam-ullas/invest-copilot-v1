@@ -444,7 +444,9 @@ export default function OnboardingPage() {
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [profile, setProfile] = useState<ProfileData>({
-    objective: "",
+    // Default objective populated to match the "We've suggested common defaults"
+    // copy and keep the Next button enabled by default. Users can override.
+    objective: "Long-term risk-adjusted equity growth",
     riskProfile: "moderate",
     horizonYears: 7,
   });
