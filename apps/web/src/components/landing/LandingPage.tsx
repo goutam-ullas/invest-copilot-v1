@@ -61,7 +61,7 @@ const PLANS = [
 ];
 
 const FAQS = [
-  { q: "Is the free trial really free?", a: "Yes. The Pro trial runs for 14 days with full access - no credit card required. We'll remind you before it ends." },
+  { q: "Is the free trial really free?", a: "Yes. The Pro trial runs for 30 days with full access - no credit card required. We'll remind you before it ends." },
   { q: "What can I do on the Starter plan?", a: "Track your full portfolio with holdings, P&L, sectors, performance charts, and risk analytics - all free. When you want a deep research run on a specific stock, you pay $5 per analysis from your Dawo wallet. Wallet balances never expire and you can top up any amount. Upgrade to Pro for 20 included analyses per month plus portfolio review, tax intelligence, and action recommendations." },
   { q: "How does pay-per-use pricing work?", a: "Every Dawo user has a USD wallet. On-demand deep analyses cost $5 each and are debited from your wallet when you trigger them. Pro subscribers get 20 analyses included per month - these are consumed before your wallet is charged. You can top up any amount from $5 to $500 at a time, and balances never expire. Everything else - portfolio tracking, chat, stress tests, cached research - is unmetered." },
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },

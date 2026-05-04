@@ -251,7 +251,7 @@ export default function UpgradeGate({
                   onTrial?.("pro");
                 }}
               >
-                Start 14-day free trial — no credit card
+                Start 30-day free trial — no credit card
               </button>
               <button
                 className="btn"

@@ -127,6 +127,13 @@ def ensure_analysis_for_click(
     if cached:
         return {"status": "ready", "cached": True}
 
+    # 1b. Lead Analyst paused (e.g. beta cost-control window) — short-circuit
+    #     before quota/wallet so users see a graceful "refreshing daily"
+    #     message instead of "Refresh queued ✓" that silently no-ops because
+    #     run_lead_analyst returns {ok: False, reason: 'feature_disabled'}.
+    if not os.getenv("LEAD_ANALYST_ENABLED", "0").lower() in ("1", "true", "yes"):
+        return {"status": "blocked", "reason": "la_paused"}
+
     # 2. Tier check + Starter quota
     is_pro = False
     try:

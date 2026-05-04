@@ -364,7 +364,9 @@ export function AppLayout() {
       {!isDemoSession && (
         <div className="betaBanner">
           <span className="betaBannerTag">BETA</span>
-          <span className="betaBannerText">Feedback shapes the roadmap.</span>
+          <span className="betaBannerText">
+            Research refreshes daily during beta&ensp;·&ensp;30-day Pro trial — no card required
+          </span>
           <a href="/contact" className="betaBannerLink">Send feedback →</a>
         </div>
       )}
