@@ -16,6 +16,7 @@ import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray,
 import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
+import { TrialBanner } from "@/components/billing/TrialBanner";
 import {
   parseHash,
   screenFromHash,
@@ -351,9 +352,11 @@ export function AppLayout() {
 
       {isDemoSession && (
         <div className="demoBanner">
-          <span className="demoBannerText">You&apos;re exploring a sample portfolio&ensp;·&ensp;Sign up free to analyse your own holdings</span>
-          <a href="/login" onClick={() => endDemoSession()} className="demoBannerBtn">Create account</a>
-          <a href="/login?plan=pro" onClick={() => endDemoSession()} className="demoBannerBtnPro">Start Pro trial</a>
+          <span className="demoBannerText">
+            You&apos;re exploring sample data&ensp;·&ensp;Sign up to analyze your real portfolio (Esc to exit)
+          </span>
+          <a href="/login" onClick={() => endDemoSession()} className="demoBannerBtn">Sign up free</a>
+          <a href="/login?plan=pro" onClick={() => endDemoSession()} className="demoBannerBtnPro">Start 30-day Pro trial</a>
           <button onClick={() => { endDemoSession(); window.location.href = "/"; }} className="demoBannerExit">✕ Exit demo</button>
         </div>
       )}
@@ -370,6 +373,8 @@ export function AppLayout() {
           <a href="/contact" className="betaBannerLink">Send feedback →</a>
         </div>
       )}
+
+      <TrialBanner isDemoSession={isDemoSession} />
 
       <div className="appLayoutBody">
         {/* Ask Dawo Panel — LEFT side on all tabs */}

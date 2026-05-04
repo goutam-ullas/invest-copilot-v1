@@ -5168,6 +5168,46 @@ html { scroll-behavior: smooth; }
   .betaBannerTag { font-size: 0.6rem; padding: 2px 6px; }
 }
 
+/* Trial countdown banner — sits below betaBanner.
+   Variants: trialBannerInfo (>3 days left), trialBannerWarn (≤3),
+   trialBannerExpired (post-trial, starter). */
+.trialBanner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 16px;
+  font-size: 0.78rem;
+  border-bottom: 1px solid rgba(var(--overlay-rgb), 0.08);
+  flex-wrap: wrap;
+}
+.trialBannerInfo {
+  background: rgba(26, 143, 212, 0.08);
+  color: var(--accent);
+}
+.trialBannerWarn {
+  background: rgba(251, 191, 36, 0.10);
+  color: var(--tone-warn, #fbbf24);
+}
+.trialBannerExpired {
+  background: rgba(239, 68, 68, 0.10);
+  color: var(--tone-bad, #f87171);
+}
+.trialBannerText { font-weight: 500; }
+.trialBannerLink {
+  color: inherit;
+  text-decoration: underline;
+  font-weight: 600;
+}
+.trialBannerDismiss {
+  background: transparent; border: none; color: inherit; opacity: 0.6;
+  cursor: pointer; font-size: 0.86rem; padding: 0 4px;
+}
+.trialBannerDismiss:hover { opacity: 1; }
+@media (max-width: 600px) {
+  .trialBanner { font-size: 0.72rem; gap: 8px; padding: 5px 10px; }
+}
+
 @media (max-width: 600px) {
   .demoBannerText { font-size: 0.75rem; }
   .demoBannerBtn, .demoBannerBtnPro, .demoBannerExit { padding: 3px 10px; font-size: 0.72rem; }
