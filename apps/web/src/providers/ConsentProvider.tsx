@@ -98,12 +98,9 @@ function ConsentBanner({ onGrant, onDeny }: { onGrant: () => void; onDeny: () =>
     <div className="consentBanner" role="dialog" aria-label="Cookie preferences">
       <div className="consentBannerInner">
         <div className="consentBannerText">
-          <strong>Cookies & analytics.</strong>{" "}
-          We use essential cookies to keep you signed in. With your permission, we
-          also use PostHog (product analytics) and Sentry (error monitoring) to
-          improve the product. Both scrub personally identifying fields before
-          transmission.{" "}
-          <a href="/privacy#cookies" className="consentBannerLink">Learn more</a>.
+          We use cookies to keep you signed in and, with your permission, to
+          improve the product through analytics.{" "}
+          <a href="/privacy#cookies" className="consentBannerLink">Privacy policy</a>.
         </div>
         <div className="consentBannerActions">
           <button className="consentBannerBtnSecondary" onClick={onDeny}>
