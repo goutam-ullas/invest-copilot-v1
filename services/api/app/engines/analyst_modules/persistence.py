@@ -31,34 +31,43 @@ def _resolve_industry(symbol: str, conn) -> str | None:
 
     Never raises; returns None when both sources miss.
     """
+    # Each lookup runs inside a SAVEPOINT (begin_nested) so a query failure
+    # — e.g. `symbol_enrichment` not existing in this DB, or a column-type
+    # mismatch — does not poison the outer transaction and abort the
+    # primary `analyst_research` INSERT downstream. Without this, the
+    # Python try/except still leaves Postgres in `InFailedSqlTransaction`
+    # state and the parent write fails with `current transaction is
+    # aborted, commands ignored until end of transaction block`.
     try:
-        row = conn.execute(
-            text(
-                "SELECT industry FROM analyst_research "
-                "WHERE symbol = :sym AND industry IS NOT NULL "
-                "ORDER BY run_ts DESC LIMIT 1"
-            ),
-            {"sym": symbol},
-        ).fetchone()
-        if row and row[0]:
-            cleaned = str(row[0]).strip()
-            if cleaned:
-                return cleaned
+        with conn.begin_nested():
+            row = conn.execute(
+                text(
+                    "SELECT industry FROM analyst_research "
+                    "WHERE symbol = :sym AND industry IS NOT NULL "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ),
+                {"sym": symbol},
+            ).fetchone()
+            if row and row[0]:
+                cleaned = str(row[0]).strip()
+                if cleaned:
+                    return cleaned
     except Exception:
         pass
 
     try:
-        row = conn.execute(
-            text(
-                "SELECT industry FROM symbol_enrichment "
-                "WHERE symbol = :sym AND industry IS NOT NULL LIMIT 1"
-            ),
-            {"sym": symbol},
-        ).fetchone()
-        if row and row[0]:
-            cleaned = str(row[0]).strip()
-            if cleaned:
-                return cleaned
+        with conn.begin_nested():
+            row = conn.execute(
+                text(
+                    "SELECT industry FROM symbol_enrichment "
+                    "WHERE symbol = :sym AND industry IS NOT NULL LIMIT 1"
+                ),
+                {"sym": symbol},
+            ).fetchone()
+            if row and row[0]:
+                cleaned = str(row[0]).strip()
+                if cleaned:
+                    return cleaned
     except Exception:
         pass
 
