@@ -6729,21 +6729,69 @@ html { scroll-behavior: smooth; }
   .strategyImpactGrid { grid-template-columns: 1fr 1fr; }
 }
 
-/* ── Regulatory Disclaimer ───────────────────────────────── */
+/* ── Cookie / analytics consent banner ─────────────────────
+   Pre-beta legal review B3. Sticky bottom; stays visible
+   until user picks "Accept all" or "Essential only". Always
+   loud enough that nobody clicks past it accidentally. */
+.consentBanner {
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  z-index: 11000;
+  background: #161b22;
+  border-top: 1px solid #30363d;
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.4);
+  color: #e6edf3;
+}
+.consentBannerInner {
+  max-width: 1100px; margin: 0 auto;
+  padding: 14px 20px;
+  display: flex; gap: 16px; align-items: center;
+  flex-wrap: wrap;
+}
+.consentBannerText {
+  font-size: 0.86rem; line-height: 1.45; flex: 1; min-width: 240px;
+  color: #d4d4d8;
+}
+.consentBannerLink { color: #1A8FD4; text-decoration: underline; }
+.consentBannerActions { display: flex; gap: 8px; flex-shrink: 0; }
+.consentBannerBtnPrimary,
+.consentBannerBtnSecondary {
+  padding: 8px 18px; border-radius: 6px;
+  font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.consentBannerBtnPrimary {
+  background: #1A8FD4; color: #fff; border: 1px solid #1A8FD4;
+}
+.consentBannerBtnPrimary:hover { background: #2a77b8; }
+.consentBannerBtnSecondary {
+  background: transparent; color: #d4d4d8; border: 1px solid #30363d;
+}
+.consentBannerBtnSecondary:hover { border-color: #1A8FD4; color: #fff; }
+@media (max-width: 600px) {
+  .consentBannerInner { padding: 12px 14px; gap: 10px; }
+  .consentBannerText { font-size: 0.78rem; }
+  .consentBannerActions { width: 100%; }
+  .consentBannerBtnPrimary, .consentBannerBtnSecondary { flex: 1; }
+}
+
+/* ── Regulatory Disclaimer ─────────────────────────────────
+   Pre-beta legal review B1: needs to be visible (SEC "clear
+   and conspicuous" standard), not so loud it competes with
+   product UI. Amber tone matches our existing warn palette. */
 .disclaimerBanner {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
   padding: 10px 14px;
-  background: rgba(245, 158, 11, 0.06);
-  border: 1px solid rgba(245, 158, 11, 0.15);
+  background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(245, 158, 11, 0.30);
   border-radius: 8px;
-  font-size: 0.72rem;
-  color: rgba(240, 244, 248, 0.5);
-  line-height: 1.4;
+  font-size: 0.78rem;
+  color: rgba(240, 244, 248, 0.85);
+  line-height: 1.45;
   margin-bottom: 12px;
 }
-.disclaimerBanner svg { color: rgba(245, 158, 11, 0.5); }
+.disclaimerBanner svg { color: rgba(245, 158, 11, 0.9); }
 .disclaimerCompact {
   font-size: 0.68rem;
   color: rgba(240, 244, 248, 0.3);

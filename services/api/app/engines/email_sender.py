@@ -7,6 +7,9 @@ Follows engine pattern: returns {"ok": bool, ...}, never raises.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import logging
 import os
 from datetime import datetime, timezone, timedelta
@@ -20,33 +23,144 @@ log = logging.getLogger(__name__)
 EMAIL_ENABLED = os.getenv("EMAIL_ENABLED", "1").lower() in ("1", "true", "yes")
 FROM_EMAIL = os.getenv("EMAIL_FROM_ADDRESS", "Dawo <hello@dawo.ai>")
 REPLY_TO_EMAIL = os.getenv("EMAIL_REPLY_TO", "contact@dawo.ai")
+APP_BASE_URL = os.getenv("APP_BASE_URL", "https://web-inky-tau-12.vercel.app")
+PHYSICAL_ADDRESS = os.getenv(
+    "EMAIL_PHYSICAL_ADDRESS",
+    "Dawo Inc., contact@dawo.ai",
+)
+# Pre-beta legal review B2 — HMAC secret for one-click unsubscribe tokens.
+# Falls back to RESEND_API_KEY-derived value so a missing env var doesn't
+# break sending; rotation simply invalidates outstanding links.
+UNSUBSCRIBE_SECRET = os.getenv(
+    "UNSUBSCRIBE_SECRET",
+    settings.RESEND_API_KEY or "fallback-do-not-use-in-prod",
+)
+
+
+def _redact_email(addr: str) -> str:
+    """Return a logging-safe form of an email (foo***@example.com)."""
+    if not addr or "@" not in addr:
+        return "<redacted>"
+    local, _, domain = addr.partition("@")
+    if len(local) <= 2:
+        return f"{local[:1]}***@{domain}"
+    return f"{local[:2]}***@{domain}"
+
+
+def make_unsubscribe_token(email: str) -> str:
+    """Sign an opaque token over the email so one-click unsub URLs can't
+    be guessed/forged. Token is non-expiring by design — unsubscribe
+    requests always remain valid (regulatory requirement)."""
+    if not email:
+        return ""
+    payload = email.strip().lower().encode("utf-8")
+    sig = hmac.new(UNSUBSCRIBE_SECRET.encode("utf-8"), payload, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(payload + b"." + sig).decode("ascii").rstrip("=")
+
+
+def verify_unsubscribe_token(token: str) -> str | None:
+    """Reverse make_unsubscribe_token. Returns the email iff sig matches."""
+    try:
+        padded = token + "=" * (-len(token) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        payload, _, sig = raw.rpartition(b".")
+        expected = hmac.new(UNSUBSCRIBE_SECRET.encode("utf-8"), payload, hashlib.sha256).digest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        return payload.decode("utf-8")
+    except Exception:
+        return None
+
+
+def is_email_opted_out(email: str) -> bool:
+    """True if the address has opted out via /unsubscribe."""
+    if not email:
+        return False
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT email_optout FROM app_users WHERE LOWER(email) = LOWER(:em)"
+            ), {"em": email.strip()}).fetchone()
+        return bool(row and row[0])
+    except Exception:
+        return False
+
+
+def mark_email_opted_out(email: str) -> bool:
+    """Flip email_optout=true for the given address. Returns True on success."""
+    if not email:
+        return False
+    try:
+        now = datetime.now(timezone.utc).isoformat()
+        eng = get_engine()
+        with eng.begin() as conn:
+            conn.execute(text(
+                "UPDATE app_users "
+                "SET email_optout = TRUE, email_optout_at = :ts "
+                "WHERE LOWER(email) = LOWER(:em)"
+            ), {"em": email.strip(), "ts": now})
+        return True
+    except Exception as e:
+        log.warning("mark_email_opted_out(%s) failed: %s", _redact_email(email), e)
+        return False
+
+
+def _email_footer(to: str) -> str:
+    """CAN-SPAM-compliant email footer with unsubscribe link + address."""
+    token = make_unsubscribe_token(to)
+    unsub_url = f"{APP_BASE_URL}/unsubscribe?u={token}"
+    return f"""
+    <hr style="border:none; border-top:1px solid #2a2a2a; margin:32px 0 16px;" />
+    <p style="color:#8899a6; font-size:0.74rem; margin:0;">
+      You received this because you signed up for Dawo.
+      <a href="{unsub_url}" style="color:#8899a6;">Unsubscribe</a>
+      &middot; <a href="{APP_BASE_URL}/settings" style="color:#8899a6;">Email preferences</a>
+    </p>
+    <p style="color:#8899a6; font-size:0.7rem; margin:8px 0 0;">
+      {PHYSICAL_ADDRESS}
+    </p>
+    """
 
 
 def _send(to: str, subject: str, html: str) -> bool:
     """Send a single email via Resend. Returns True on success.
 
-    Replies route to EMAIL_REPLY_TO (default: contact@dawo.ai) so users
-    reach a monitored inbox regardless of the from-domain we send under.
+    Replies route to EMAIL_REPLY_TO (default: contact@dawo.ai). Includes
+    a CAN-SPAM-compliant footer (unsubscribe link + physical address)
+    and a List-Unsubscribe header for one-click handling in Gmail/iCloud.
+    Skips the send if the recipient has previously opted out.
     """
     if not settings.RESEND_API_KEY:
-        log.warning("RESEND_API_KEY not set — skipping email to %s: %s", to, subject)
+        log.warning("RESEND_API_KEY not set — skipping email to %s: %s", _redact_email(to), subject)
+        return False
+    if is_email_opted_out(to):
+        log.info("Skipping email to opted-out recipient %s: %s", _redact_email(to), subject)
         return False
     try:
         import resend
         resend.api_key = settings.RESEND_API_KEY
+        token = make_unsubscribe_token(to)
+        unsub_url = f"{APP_BASE_URL}/unsubscribe?u={token}"
+        # Append unsubscribe footer if not already present.
+        body = html if "/unsubscribe?u=" in html else html + _email_footer(to)
         payload: dict = {
             "from": FROM_EMAIL,
             "to": [to],
             "subject": subject,
-            "html": html,
+            "html": body,
+            "headers": {
+                "List-Unsubscribe": f"<mailto:{REPLY_TO_EMAIL}?subject=unsubscribe>, <{unsub_url}>",
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            },
         }
         if REPLY_TO_EMAIL:
             payload["reply_to"] = REPLY_TO_EMAIL
         resend.Emails.send(payload)
-        log.info("Email sent to %s: %s", to, subject)
+        log.info("Email sent to %s: %s", _redact_email(to), subject)
         return True
     except Exception as e:
-        log.exception("Failed to send email to %s: %s", to, e)
+        log.exception("Failed to send email to %s: %s", _redact_email(to), e)
         return False
 
 

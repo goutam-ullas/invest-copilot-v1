@@ -312,6 +312,26 @@ def delete_account(
     return result
 
 
+@router.get("/auth/data-export", dependencies=[Depends(rate_limit("5/hour"))])
+def data_export(user_id: str = Depends(get_current_user_id)):
+    """GDPR Article 20 — return all data we hold for this user as JSON.
+
+    Pre-beta legal review B5. Sensitive token columns (broker OAuth,
+    Stripe IDs) are redacted so the user can share/audit the file
+    without accidentally leaking credentials.
+    """
+    from fastapi.responses import JSONResponse
+    from ..engines.data_export import export_user_data
+
+    bundle = export_user_data(user_id)
+    if not bundle.get("ok"):
+        raise HTTPException(status_code=500, detail="Data export failed")
+    headers = {
+        "Content-Disposition": f'attachment; filename="dawo-export-{user_id}.json"',
+    }
+    return JSONResponse(content=bundle, headers=headers)
+
+
 @router.get("/auth/login-methods")
 def login_methods():
     return {

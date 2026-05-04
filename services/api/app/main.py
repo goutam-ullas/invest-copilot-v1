@@ -14,11 +14,62 @@ from .core.config import settings
 if settings.SENTRY_DSN:
     try:
         import sentry_sdk
+
+        # Pre-beta legal review B4 — scrub PII fields from events before
+        # they leave our infra. send_default_pii=False handles common
+        # cases; this hook covers the long tail (user_id, broker tokens
+        # in stack frame locals, etc.).
+        _PII_KEYS = {
+            "email", "user_email", "auth_token", "access_token",
+            "refresh_token", "secret", "user_secret", "user_secret_enc",
+            "api_key", "password", "stripe_customer_id",
+            "stripe_subscription_id", "snaptrade_user_id",
+            "broker_account_ref", "authorization", "authorizationid",
+        }
+        _REDACTED = "[redacted]"
+
+        def _scrub(value):
+            if value is None:
+                return value
+            if isinstance(value, dict):
+                return {
+                    k: (_REDACTED if str(k).lower() in _PII_KEYS else _scrub(v))
+                    for k, v in value.items()
+                }
+            if isinstance(value, list):
+                return [_scrub(v) for v in value]
+            if isinstance(value, tuple):
+                return tuple(_scrub(v) for v in value)
+            return value
+
+        def _before_send(event, _hint):
+            try:
+                if event.get("user"):
+                    uid = event["user"].get("id") or event["user"].get("user_id")
+                    event["user"] = {"id": str(uid)} if uid else None
+                if event.get("request", {}).get("headers"):
+                    headers = event["request"]["headers"]
+                    for k in list(headers.keys()):
+                        if str(k).lower() in _PII_KEYS:
+                            headers[k] = _REDACTED
+                for key in ("extra", "contexts"):
+                    if key in event:
+                        event[key] = _scrub(event[key])
+                if isinstance(event.get("breadcrumbs"), dict):
+                    crumbs = event["breadcrumbs"].get("values") or []
+                    for crumb in crumbs:
+                        if isinstance(crumb, dict) and "data" in crumb:
+                            crumb["data"] = _scrub(crumb["data"])
+            except Exception:
+                pass  # never block error reporting on filter failure
+            return event
+
         sentry_sdk.init(
             dsn=settings.SENTRY_DSN,
             traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
             environment=os.getenv("FLY_APP_NAME", "local"),
             send_default_pii=False,
+            before_send=_before_send,
         )
     except Exception:
         pass  # Sentry init failure should never block startup
@@ -33,6 +84,7 @@ from .routes.billing import router as billing_router
 from .routes.investigations import router as investigations_router
 from .routes.feedback import router as feedback_router
 from .routes.track_record import router as track_record_router
+from .routes.unsubscribe import router as unsubscribe_router
 from .migrations import run_migrations
 from .workers.durable_jobs import reconcile_orphaned_running_jobs
 from .workers.runner import start_embedded_worker_if_enabled, stop_embedded_worker
@@ -81,6 +133,8 @@ app.include_router(investigations_router)
 app.include_router(feedback_router)
 # Phase 7.37 — public track-record page; no auth required.
 app.include_router(track_record_router)
+# Pre-beta legal review B2 — public CAN-SPAM unsubscribe.
+app.include_router(unsubscribe_router)
 
 
 @app.on_event("startup")

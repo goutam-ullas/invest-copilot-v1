@@ -2,6 +2,7 @@
 import "./globals.css";
 import { Inter } from "next/font/google";
 import type { Metadata, Viewport } from "next";
+import { ConsentProvider } from "@/providers/ConsentProvider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -45,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: `(function(){var t=localStorage.getItem("dawo_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;})();` }} />
       </head>
       <body>
-        {children}
+        <ConsentProvider>{children}</ConsentProvider>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

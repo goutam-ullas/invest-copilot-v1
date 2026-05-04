@@ -2,11 +2,15 @@
 
 import { useEffect } from "react";
 import posthog from "posthog-js";
+import { hasAnalyticsConsent } from "@/providers/ConsentProvider";
 
 let _initialized = false;
 
 function initPostHog() {
   if (_initialized) return;
+  // Pre-beta legal review B3 — gate PostHog behind explicit consent in
+  // EU/UK. Outside those regions, hasAnalyticsConsent defaults to true.
+  if (!hasAnalyticsConsent()) return;
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   if (!key) return;
   posthog.init(key, {
@@ -21,6 +25,10 @@ function initPostHog() {
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     initPostHog();
+    // Re-attempt init when the user grants consent later via the banner.
+    const onConsent = () => initPostHog();
+    window.addEventListener("dawo-consent-changed", onConsent);
+    return () => window.removeEventListener("dawo-consent-changed", onConsent);
   }, []);
 
   return <>{children}</>;

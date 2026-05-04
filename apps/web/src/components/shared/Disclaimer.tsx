@@ -28,7 +28,8 @@ export function Disclaimer({ variant = "compact" }: Props) {
 
   return (
     <p className="disclaimerCompact">
-      AI-generated analysis for informational purposes only. Not financial advice.
+      AI-generated analysis for informational purposes only. Not investment advice.
+      Verify in SEC filings before trading.
     </p>
   );
 }
