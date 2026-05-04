@@ -202,53 +202,53 @@ def _company_dte_and_tax(symbol: str) -> tuple[Optional[float], Optional[float]]
     debt: Optional[float] = None
     market_cap: Optional[float] = None
     tax_rate: Optional[float] = None
+
+    # Fresh connection per lookup — same savepoint-isolation rationale
+    # as _bottom_up_beta. Postgres aborts the entire txn on
+    # "relation does not exist", which would poison subsequent reads.
     try:
         with eng.connect() as conn:
-            # Most-recent forward_models row carries effective_tax_rate
-            try:
+            row = conn.execute(text(
+                "SELECT assumptions_json FROM forward_models "
+                "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": sym}).fetchone()
+            if row and row[0]:
+                aj = row[0] if isinstance(row[0], dict) else json.loads(row[0])
+                if "effective_tax_rate" in aj:
+                    tax_rate = float(aj["effective_tax_rate"])
+    except Exception:
+        pass
+
+    try:
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT market_cap FROM screen_results "
+                "WHERE symbol = :s AND market_cap IS NOT NULL "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": sym}).fetchone()
+            if row and row[0]:
+                market_cap = float(row[0])
+    except Exception:
+        pass
+
+    for concept in (
+        "Liabilities",
+        "LongTermDebtNoncurrent",
+        "LongTermDebt",
+        "NotesPayable",
+    ):
+        try:
+            with eng.connect() as conn:
                 row = conn.execute(text(
-                    "SELECT assumptions_json FROM forward_models "
-                    "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
-                ), {"s": sym}).fetchone()
-                if row and row[0]:
-                    aj = row[0] if isinstance(row[0], dict) else json.loads(row[0])
-                    if "effective_tax_rate" in aj:
-                        tax_rate = float(aj["effective_tax_rate"])
-            except Exception:
-                pass
-            # Market cap from screen_results (kept fresh by screener)
-            try:
-                row = conn.execute(text(
-                    "SELECT market_cap FROM screen_results "
-                    "WHERE symbol = :s AND market_cap IS NOT NULL "
-                    "ORDER BY run_ts DESC LIMIT 1"
-                ), {"s": sym}).fetchone()
-                if row and row[0]:
-                    market_cap = float(row[0])
-            except Exception:
-                pass
-            # Total debt: latest balance-sheet row from company_facts
-            # (keys vary; try the canonical XBRL concept first, then fallbacks)
-            for concept in (
-                "Liabilities",
-                "LongTermDebtNoncurrent",
-                "LongTermDebt",
-                "NotesPayable",
-            ):
-                try:
-                    row = conn.execute(text(
-                        "SELECT value FROM company_facts "
-                        "WHERE symbol = :s AND concept = :c "
-                        "ORDER BY period_end DESC LIMIT 1"
-                    ), {"s": sym, "c": concept}).fetchone()
-                    if row and row[0] is not None:
-                        debt = float(row[0])
-                        break
-                except Exception:
-                    continue
-    except Exception as e:
-        log.debug("symbol_beta._company_dte_and_tax(%s) failed: %s", sym, e)
-        return None, None
+                    "SELECT value FROM company_facts "
+                    "WHERE symbol = :s AND concept = :c "
+                    "ORDER BY period_end DESC LIMIT 1"
+                ), {"s": sym, "c": concept}).fetchone()
+            if row and row[0] is not None:
+                debt = float(row[0])
+                break
+        except Exception:
+            continue
 
     dte: Optional[float] = None
     if debt is not None and market_cap is not None and market_cap > 0:
@@ -267,25 +267,27 @@ def _bottom_up_beta(symbol: str, region: str = "us") -> Optional[dict]:
     eng = get_engine()
     sym = symbol.upper()
     sector: Optional[str] = None
-    try:
-        with eng.connect() as conn:
-            for table, col in (
-                ("symbol_enrichment", "sector"),
-                ("screen_results", "sector"),
-            ):
-                try:
-                    row = conn.execute(text(
-                        f"SELECT {col} FROM {table} "
-                        f"WHERE symbol = :s AND {col} IS NOT NULL "
-                        "ORDER BY run_ts DESC LIMIT 1"
-                    ), {"s": sym}).fetchone()
-                    if row and row[0]:
-                        sector = str(row[0])
-                        break
-                except Exception:
-                    continue
-    except Exception:
-        return None
+    # Fresh connection per query so a "relation does not exist" error on
+    # one optional table (e.g. symbol_enrichment in environments where it
+    # hasn't been created yet) doesn't poison the next lookup with
+    # InFailedSqlTransaction in psycopg2.
+    for table, col in (
+        ("symbol_enrichment", "sector"),
+        ("screen_results", "sector"),
+    ):
+        try:
+            with eng.connect() as conn:
+                row = conn.execute(text(
+                    f"SELECT {col} FROM {table} "
+                    f"WHERE symbol = :s AND {col} IS NOT NULL "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ), {"s": sym}).fetchone()
+            if row and row[0]:
+                sector = str(row[0])
+                break
+        except Exception as e:
+            log.debug("_bottom_up_beta: %s.%s lookup failed for %s: %s", table, col, sym, e)
+            continue
 
     if not sector:
         log.info("symbol_beta._bottom_up_beta(%s): no sector tag in DB", sym)
