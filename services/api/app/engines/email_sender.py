@@ -19,22 +19,30 @@ log = logging.getLogger(__name__)
 
 EMAIL_ENABLED = os.getenv("EMAIL_ENABLED", "1").lower() in ("1", "true", "yes")
 FROM_EMAIL = os.getenv("EMAIL_FROM_ADDRESS", "Dawo <contact@example.com>")
+REPLY_TO_EMAIL = os.getenv("EMAIL_REPLY_TO", "contact@example.com")
 
 
 def _send(to: str, subject: str, html: str) -> bool:
-    """Send a single email via Resend. Returns True on success."""
+    """Send a single email via Resend. Returns True on success.
+
+    Replies route to EMAIL_REPLY_TO (default: contact@example.com) so users
+    reach a monitored inbox regardless of the from-domain we send under.
+    """
     if not settings.RESEND_API_KEY:
         log.warning("RESEND_API_KEY not set — skipping email to %s: %s", to, subject)
         return False
     try:
         import resend
         resend.api_key = settings.RESEND_API_KEY
-        resend.Emails.send({
+        payload: dict = {
             "from": FROM_EMAIL,
             "to": [to],
             "subject": subject,
             "html": html,
-        })
+        }
+        if REPLY_TO_EMAIL:
+            payload["reply_to"] = REPLY_TO_EMAIL
+        resend.Emails.send(payload)
         log.info("Email sent to %s: %s", to, subject)
         return True
     except Exception as e:
