@@ -6387,7 +6387,19 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     # replacement. The agent's draft is preserved verbatim here as
     # `_thesis_finalize_draft`; the composer sees it as context.
     run_overrides = kwargs.get("run_overrides") or {}
-    per_scenario = params.get("per_scenario_assumptions") or (
+    # F8 — merge the full Stage 2 bundle (forward_pe, peer_multiples,
+    # optionality, exit_multiple) into per_scenario_assumptions before
+    # persistence. The agent's finalize_report echo typically drops the
+    # multiple fields (the bundles get reduced to 5 narrative keys —
+    # catalyst, growth_cagr, margin_y5, rationale, wacc_risk_premium_bps).
+    # Without this merge, persisted per_scenario_assumptions has no
+    # multiples — which means numeric_consistency has no candidates to
+    # match prose like "45x NTM multiple" against, even though the LA
+    # cited valid scenario-level multiples in the prose. Bundle from
+    # run_overrides is authoritative; agent's echo only OVERRIDES fields
+    # it explicitly resends, never strips a Stage 2 field.
+    agent_psa = params.get("per_scenario_assumptions") or {}
+    bundle_psa = (
         {
             k: run_overrides.get(f"scenario_{k}")
             for k in ("bear", "base", "bull")
@@ -6395,6 +6407,20 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
         }
         if isinstance(run_overrides, dict) else {}
     )
+    per_scenario: dict = {}
+    for scen in ("bear", "base", "bull"):
+        merged = dict(bundle_psa.get(scen) or {})
+        echoed = agent_psa.get(scen) if isinstance(agent_psa, dict) else None
+        if isinstance(echoed, dict):
+            merged.update(echoed)
+        if merged:
+            per_scenario[scen] = merged
+    # Write the merged version back into the persisted verdict so downstream
+    # consumers (numeric_consistency eval, frontend ScenarioAnalysisPanel,
+    # narrative_composer anchors) see the full Phase 7.6 contract — not the
+    # narrative-only echo.
+    if per_scenario:
+        enriched["per_scenario_assumptions"] = per_scenario
     try:
         canonical = _build_canonical_thesis(
             view=derived_view,
