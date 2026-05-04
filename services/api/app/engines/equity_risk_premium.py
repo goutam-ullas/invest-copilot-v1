@@ -45,34 +45,35 @@ _ERP_FALLBACK = 0.055
 
 
 def _spx_dividend_yield() -> Optional[float]:
-    """Pull current SPX dividend yield from FMP. Returns decimal (e.g. 0.014).
+    """Pull current SPX dividend yield via SPY (SPDR S&P 500 ETF) — tracks
+    the SPX with negligible drift but is queryable on FMP's stable API
+    where ^GSPC isn't. Returns decimal (e.g. 0.0125).
 
-    FMP's `^GSPC` quote endpoint exposes the trailing dividend yield. We
-    swallow errors and return None so the caller can decide on fallback.
+    FMP's `/profile` endpoint returns `price` and `lastDividend` (trailing
+    annual cash dividend per share for SPY). Yield = lastDividend / price.
     """
     try:
-        from ..integrations.fmp import _get as _fmp_get  # private but stable
-        rows = _fmp_get("/quote/%5EGSPC") or []  # %5E is URL-encoded ^
+        from ..integrations.fmp import _get as _fmp_get
+        rows = _fmp_get("/profile", {"symbol": "SPY"})
         if not rows or not isinstance(rows, list):
             return None
         q = rows[0]
-        # Field name has varied: try both. The API typically returns it as
-        # an absolute pct (e.g. 1.32 means 1.32%); divide by 100 if so.
-        for key in ("yield", "dividendYield", "lastDividend"):
-            v = q.get(key) if isinstance(q, dict) else None
-            if v is None:
-                continue
-            try:
-                fv = float(v)
-            except Exception:
-                continue
-            if 0 < fv < 1:        # already a decimal
-                return fv
-            if 0.5 < fv < 10:     # quoted as percent — common
-                return fv / 100.0
+        if not isinstance(q, dict):
+            return None
+        price = q.get("price")
+        last_div = q.get("lastDividend")
+        if not price or not last_div:
+            return None
+        try:
+            yield_decimal = float(last_div) / float(price)
+        except Exception:
+            return None
+        # Sanity: SPY's TTM dividend yield is historically 0.5-3.5%.
+        if 0.001 < yield_decimal < 0.05:
+            return yield_decimal
         return None
     except Exception as e:
-        log.warning("equity_risk_premium: SPX dividend yield fetch failed: %s", e)
+        log.warning("equity_risk_premium: SPY dividend yield fetch failed: %s", e)
         return None
 
 
