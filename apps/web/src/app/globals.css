@@ -5214,6 +5214,50 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Onboarding Checklist ─────────────────────────────────── */
+/* First-run tour — three-stop coachmarks for new authenticated users.
+   Hand-rolled (no library); halo highlights anchor, tooltip floats next
+   to it. Backdrop blocks clicks except on the tooltip itself. */
+.firstRunTour {
+  position: fixed; inset: 0; z-index: 10050; pointer-events: none;
+}
+.firstRunTourBackdrop {
+  position: absolute; inset: 0; background: rgba(0,0,0,0.55);
+  pointer-events: auto;
+}
+.firstRunTourHalo {
+  position: absolute; border-radius: 12px;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 4px rgba(26,143,212,0.25), 0 0 0 9999px rgba(0,0,0,0.0);
+  pointer-events: none; transition: top 0.18s, left 0.18s, width 0.18s, height 0.18s;
+}
+.firstRunTourTip {
+  position: absolute; padding: 14px 16px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.35); pointer-events: auto;
+  color: var(--text); font-size: 0.86rem; line-height: 1.4;
+}
+.firstRunTourStepLabel {
+  font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--accent); font-weight: 700; margin-bottom: 4px;
+}
+.firstRunTourTitle { font-size: 0.98rem; font-weight: 600; margin-bottom: 6px; }
+.firstRunTourBody { color: var(--muted); margin-bottom: 12px; }
+.firstRunTourActions { display: flex; justify-content: space-between; gap: 8px; }
+.firstRunTourSkip {
+  background: transparent; border: none; color: var(--muted);
+  font-size: 0.82rem; cursor: pointer; padding: 6px 10px;
+}
+.firstRunTourSkip:hover { color: var(--text); }
+.firstRunTourNext {
+  background: var(--accent); border: 1px solid var(--accent);
+  color: #fff; font-size: 0.82rem; font-weight: 600;
+  padding: 6px 14px; border-radius: 6px; cursor: pointer;
+}
+.firstRunTourNext:hover { background: #2a77b8; }
+@media (max-width: 600px) {
+  .firstRunTourTip { width: calc(100% - 32px) !important; left: 16px !important; }
+}
+
 /* Data warming banner — shown while backend enriches portfolio data */
 .dataWarmingBanner {
   display: flex;

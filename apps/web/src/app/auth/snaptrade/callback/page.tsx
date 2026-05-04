@@ -15,9 +15,30 @@ function SnapTradeCallbackInner() {
     const error = searchParams.get("error");
     const statusParam = searchParams.get("status");
 
-    // User cancelled or closed the portal — silently redirect home
+    // Did the user start the flow from /onboarding step 2? We persisted that
+    // intent in sessionStorage right before calling snaptradeConnectUrl so we
+    // can route back to the right place even though SnapTrade only honors a
+    // single fixed redirect URI.
+    let returnTarget = "/";
+    let returnLabel = "back to the app";
+    try {
+      const stored = sessionStorage.getItem("dawo_snap_return");
+      if (stored === "onboarding-step-2") {
+        returnTarget = "/onboarding?step=2";
+        returnLabel = "back to onboarding";
+      }
+      sessionStorage.removeItem("dawo_snap_return");
+    } catch {}
+
+    // User cancelled or closed the portal — friendly message + bounce back
     if (!authorizationId && !error) {
-      router.replace("/");
+      if (returnTarget !== "/") {
+        setStatus("error");
+        setMessage("Looks like the broker connect didn't finish — try CSV instead?");
+        setTimeout(() => router.replace(returnTarget), 1800);
+        return;
+      }
+      router.replace(returnTarget);
       return;
     }
 
@@ -30,8 +51,8 @@ function SnapTradeCallbackInner() {
     snaptradeCallback(authorizationId!)
       .then((res) => {
         setStatus("success");
-        setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}.`);
-        setTimeout(() => router.push("/"), 2000);
+        setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}. Heading ${returnLabel}…`);
+        setTimeout(() => router.push(returnTarget), 1500);
       })
       .catch((err) => {
         setStatus("error");
