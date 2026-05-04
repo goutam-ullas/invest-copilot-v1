@@ -651,6 +651,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0125",
         module="app.migrations.versions.v20260504_0126_trial_email_stage",
     ),
+    # Pre-beta legal review B2 — email_optout flag for CAN-SPAM unsubscribe.
+    Migration(
+        revision="20260504_0127",
+        down_revision="20260504_0126",
+        module="app.migrations.versions.v20260504_0127_email_optout",
+    ),
 ]
 
 

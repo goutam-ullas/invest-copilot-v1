@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const EFFECTIVE_DATE = "February 25, 2026";
+const EFFECTIVE_DATE = "May 4, 2026";
 const CONTACT_EMAIL = "contact@example.com";
 
 export default function PrivacyPage() {
@@ -100,10 +100,15 @@ export default function PrivacyPage() {
               ["Supabase", "Authentication & user management", "Email, auth tokens"],
               ["Neon (Postgres)", "Database hosting", "All structured data"],
               ["Fly.io", "Application hosting", "Request traffic, logs"],
-              ["Plaid", "Broker account linking", "OAuth tokens, account IDs"],
-              ["Schwab", "Direct broker OAuth", "OAuth tokens, account IDs"],
-              ["OpenAI", "AI analysis & summaries", "Anonymized market data, portfolio metrics — not PII"],
-              ["Anthropic (Claude)", "AI analysis, chat, & portfolio strategy", "Anonymized portfolio metrics, market data — not PII"],
+              ["Vercel", "Frontend hosting + edge", "Request traffic, IP"],
+              ["Resend", "Transactional email (welcome, trial, reminders)", "Email address, email content"],
+              ["Sentry", "Error monitoring", "Stack traces, request context (PII fields scrubbed)"],
+              ["PostHog", "Product analytics", "Anonymized events, user_id (only after consent)"],
+              ["Stripe", "Subscription billing & wallet top-ups", "Stripe customer/subscription IDs (no card data stored)"],
+              ["SnapTrade", "Brokerage account linking", "Encrypted OAuth tokens, broker account IDs"],
+              ["OpenAI", "AI analysis & chat (fallback when Claude unavailable)", "Your questions, portfolio symbols, and analysis context. We do not send your email or auth tokens. OpenAI retains prompts for up to 30 days for abuse monitoring per their DPA."],
+              ["Anthropic (Claude)", "AI analysis, chat, & portfolio strategy (primary)", "Your questions, portfolio symbols, holdings context, thesis text. We do not send your email or auth tokens. Anthropic retains prompts for up to 30 days for abuse monitoring per their DPA."],
+              ["FMP / Polygon / Finnhub / SEC EDGAR / API Ninjas", "Market data + filings", "Stock symbols only — no user identifiers"],
             ].map(([svc, purpose, data]) => (
               <tr key={svc} style={{ borderBottom: "1px solid var(--border-soft)" }}>
                 <td style={tdStyle}><strong>{svc}</strong></td>
@@ -114,7 +119,13 @@ export default function PrivacyPage() {
           </tbody>
         </table>
         <p style={{ marginTop: 12, fontSize: 13, color: "var(--muted)" }}>
-          Each sub-processor is bound by their own privacy policy and data processing agreements.
+          Each sub-processor is bound by their own privacy policy and data processing
+          agreements. Note on AI providers: when you ask Dawo a question or run analysis
+          on a holding, the question text and portfolio context (symbols, holdings,
+          analysis history) are sent to Anthropic and/or OpenAI to generate a response.
+          We do not transmit your email, auth tokens, or payment information to AI
+          providers. Both providers contractually limit retention to abuse-monitoring
+          windows (typically 30 days).
         </p>
       </Section>
 
@@ -161,10 +172,23 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="9. Cookies and local storage">
+      <Section title="9. Cookies, local storage, and analytics">
         <p>
-          Dawo uses browser local storage to cache your authentication session token (managed by Supabase).
-          We do not use third-party advertising cookies or tracking pixels.
+          <strong>Strictly necessary (always on):</strong> Dawo uses browser local
+          storage to cache your authentication session token (managed by Supabase).
+          We do not set third-party advertising cookies or tracking pixels.
+        </p>
+        <p style={{ marginTop: 8 }}>
+          <strong>Analytics (consent required in EU/UK):</strong> we use PostHog for
+          product analytics (which pages you visit, which features you use) and Sentry
+          for error monitoring. In the EU and UK, these only run after you grant
+          consent via the cookie banner; elsewhere they default to on. You can change
+          your choice anytime from the &ldquo;Cookie preferences&rdquo; link in the
+          footer.
+        </p>
+        <p style={{ marginTop: 8 }}>
+          PostHog and Sentry are configured to scrub personally identifying fields
+          (email, auth tokens, broker IDs) before transmission.
         </p>
       </Section>
 
