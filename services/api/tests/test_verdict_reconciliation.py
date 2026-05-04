@@ -697,3 +697,180 @@ def test_finalize_report_canonical_thesis_attached_even_without_override(monkeyp
     # But canonical is still attached for UI flexibility
     assert "thesis_canonical" in v
     assert v["thesis_canonical"].startswith("NEGATIVE")
+
+
+# ---------------------------------------------------------------------------
+# F8 — _handle_finalize_report merges Stage 2 bundle into per_scenario_assumptions
+# ---------------------------------------------------------------------------
+
+
+def test_f8_merges_stage2_bundle_when_agent_strips_multiples(monkeypatch):
+    """COST/KO root cause: agent's finalize echo strips forward_pe / peer_multiples /
+    optionality from per_scenario_assumptions even though propose_scenarios stored
+    them in run_overrides. Without the merge, persisted per_scenario_assumptions
+    carries only [catalyst, growth_cagr, margin_y5, rationale,
+    wacc_risk_premium_bps] — and numeric_consistency has no candidate refs for
+    prose like '45x NTM multiple', '24x forward P/E'. The merge restores the
+    full Phase 7.6 contract.
+    """
+    monkeypatch.setenv("LA_RECONCILE_VERDICT", "1")
+
+    # Full Stage 2 bundles (what propose_scenarios stored)
+    run_overrides = {
+        "scenario_bear": {
+            "catalyst": "Comp deceleration to 3% and consumer slowdown",
+            "growth_cagr": 0.04,
+            "margin_y5": 0.08,
+            "rationale": "Multiple compresses to 35x as comp growth slows.",
+            "wacc_risk_premium_bps": 100,
+            "forward_pe": {
+                "mode": "custom",
+                "multiple": 35.0,
+                "rationale": "Bear-case multiple anchored by historical recession lows.",
+                "evidence_citations": ["historical_pe_recession_low"],
+            },
+            "peer_multiples": {
+                "mode": "custom",
+                "ev_ebitda_multiple": 18.0,
+                "rationale": "Peer median floor under stress.",
+            },
+        },
+        "scenario_base": {
+            "catalyst": "Steady international expansion",
+            "growth_cagr": 0.06,
+            "margin_y5": 0.10,
+            "rationale": "Base case at 45x NTM multiple — premium to sector justified.",
+            "wacc_risk_premium_bps": 0,
+            "forward_pe": {
+                "mode": "custom",
+                "multiple": 45.0,
+                "rationale": "Custom premium to sector reflects structural moat.",
+                "evidence_citations": ["sector_pe_premium_history"],
+            },
+            "peer_multiples": {
+                "mode": "auto_approved",
+                "rationale": "Use sector median.",
+            },
+        },
+        "scenario_bull": {
+            "catalyst": "FY27 fee hike + multiple expansion",
+            "growth_cagr": 0.08,
+            "margin_y5": 0.11,
+            "rationale": "Multiple expansion to 52x as comp growth accelerates.",
+            "wacc_risk_premium_bps": -50,
+            "forward_pe": {
+                "mode": "custom",
+                "multiple": 52.0,
+                "rationale": "Bull-case re-rating supported by historical peaks.",
+                "evidence_citations": ["sector_peak_multiple_5y"],
+            },
+            "peer_multiples": {
+                "mode": "auto_approved",
+                "rationale": "Use sector median.",
+            },
+        },
+    }
+
+    # Agent's finalize_report params — stripped per_scenario_assumptions (the bug shape)
+    stripped_psa = {
+        scen: {
+            "catalyst": run_overrides[f"scenario_{scen}"]["catalyst"],
+            "growth_cagr": run_overrides[f"scenario_{scen}"]["growth_cagr"],
+            "margin_y5": run_overrides[f"scenario_{scen}"]["margin_y5"],
+            "rationale": run_overrides[f"scenario_{scen}"]["rationale"],
+            "wacc_risk_premium_bps": run_overrides[f"scenario_{scen}"]["wacc_risk_premium_bps"],
+        }
+        for scen in ("bear", "base", "bull")
+    }
+    params = {
+        "view": "NEUTRAL",
+        "target_low": 769.0, "target_base": 1019.0, "target_high": 1175.0,
+        "scenario_probabilities": {"bull": 0.3, "base": 0.5, "bear": 0.2, "rationale": "balanced"},
+        "conviction_score": 55,
+        "thesis": "COST trades at a structural premium with steady comps.",
+        "per_scenario_assumptions": stripped_psa,
+        "narrative_sensitivity_drivers": [
+            {"name": "Comp growth comp algo", "mechanism": "Comp growth deceleration impacts gross margin and SG&A leverage materially.", "magnitude_dollar": 80.0, "direction": "up", "source": "scenario_assumptions"},
+            {"name": "Membership fee hike FY27", "mechanism": "Annual fee increase to $130 lifts membership revenue and operating margin.", "magnitude_dollar": 60.0, "direction": "up", "source": "filing_opportunities"},
+            {"name": "International unit growth", "mechanism": "International new-warehouse openings expand square footage and capture new markets.", "magnitude_dollar": 40.0, "direction": "up", "source": "filing_opportunities"},
+            {"name": "Consumer slowdown risk", "mechanism": "Recession-driven trade-down in discretionary categories compresses comp growth and margin.", "magnitude_dollar": -120.0, "direction": "down", "source": "filing_risk_factors"},
+        ],
+    }
+
+    result = _handle_finalize_report(
+        params, symbol="COST", current_price=1019.0,
+        run_overrides=run_overrides,
+    )
+    assert result["reconciliation_ok"] is True, result.get("errors")
+    persisted_psa = result["verdict"]["per_scenario_assumptions"]
+    # Each scenario must retain BOTH the narrative keys AND the multiple blocks.
+    for scen in ("bear", "base", "bull"):
+        bundle = persisted_psa[scen]
+        # Narrative fields preserved
+        assert "catalyst" in bundle
+        assert "growth_cagr" in bundle
+        # Phase 7.6 multiples merged in from Stage 2
+        assert "forward_pe" in bundle, (
+            f"{scen}.forward_pe missing — F8 merge broke or didn't fire"
+        )
+        assert isinstance(bundle["forward_pe"], dict)
+        assert "multiple" in bundle["forward_pe"] or bundle["forward_pe"].get("mode") == "auto_approved"
+        assert "peer_multiples" in bundle
+    # Specifically: bear=35, base=45, bull=52 from prose match the persisted multiples.
+    assert persisted_psa["bear"]["forward_pe"]["multiple"] == 35.0
+    assert persisted_psa["base"]["forward_pe"]["multiple"] == 45.0
+    assert persisted_psa["bull"]["forward_pe"]["multiple"] == 52.0
+
+
+def test_f8_agent_echo_overrides_stage2_field(monkeypatch):
+    """If the agent does echo a forward_pe value in finalize, that should
+    still win over the Stage 2 bundle (the agent retains authority to
+    refine the multiple between Stage 2 and Stage 6)."""
+    monkeypatch.setenv("LA_RECONCILE_VERDICT", "1")
+    run_overrides = {
+        "scenario_bear": {
+            "catalyst": "Comp deceleration", "growth_cagr": 0.04, "margin_y5": 0.08,
+            "rationale": "x" * 60, "wacc_risk_premium_bps": 100,
+            "forward_pe": {"mode": "custom", "multiple": 30.0, "rationale": "stage2-bear"},
+        },
+        "scenario_base": {
+            "catalyst": "Steady", "growth_cagr": 0.06, "margin_y5": 0.10,
+            "rationale": "x" * 60, "wacc_risk_premium_bps": 0,
+            "forward_pe": {"mode": "custom", "multiple": 40.0, "rationale": "stage2-base"},
+        },
+        "scenario_bull": {
+            "catalyst": "Re-rating", "growth_cagr": 0.08, "margin_y5": 0.11,
+            "rationale": "x" * 60, "wacc_risk_premium_bps": -50,
+            "forward_pe": {"mode": "custom", "multiple": 50.0, "rationale": "stage2-bull"},
+        },
+    }
+    # Agent echoes a refined base-case multiple in finalize
+    params = {
+        "target_low": 100.0, "target_base": 200.0, "target_high": 300.0,
+        "scenario_probabilities": {"bull": 0.3, "base": 0.5, "bear": 0.2, "rationale": "x"},
+        "conviction_score": 55,
+        "thesis": "x" * 50,
+        "per_scenario_assumptions": {
+            "base": {
+                "catalyst": "Steady", "growth_cagr": 0.06, "margin_y5": 0.10,
+                "rationale": "x" * 60, "wacc_risk_premium_bps": 0,
+                "forward_pe": {"mode": "custom", "multiple": 42.0, "rationale": "refined-in-finalize"},
+            },
+        },
+        "narrative_sensitivity_drivers": [
+            {"name": "Driver one alpha", "mechanism": "First mechanism description with at least twenty characters of detail.", "magnitude_dollar": 5.0, "direction": "up", "source": "scenario_assumptions"},
+            {"name": "Driver two beta", "mechanism": "Second mechanism description with at least twenty characters of detail.", "magnitude_dollar": 4.0, "direction": "up", "source": "scenario_assumptions"},
+            {"name": "Driver three gamma", "mechanism": "Third mechanism description with at least twenty characters of detail.", "magnitude_dollar": -3.0, "direction": "down", "source": "filing_risk_factors"},
+            {"name": "Driver four delta", "mechanism": "Fourth mechanism description with at least twenty characters of detail.", "magnitude_dollar": -2.0, "direction": "down", "source": "filing_risk_factors"},
+        ],
+    }
+    result = _handle_finalize_report(
+        params, symbol="X", current_price=200.0, run_overrides=run_overrides,
+    )
+    assert result["reconciliation_ok"] is True, result.get("errors")
+    persisted = result["verdict"]["per_scenario_assumptions"]
+    # base: agent's refined 42.0 wins over stage2's 40.0
+    assert persisted["base"]["forward_pe"]["multiple"] == 42.0
+    # bear/bull: stage2's values survive (agent didn't echo them)
+    assert persisted["bear"]["forward_pe"]["multiple"] == 30.0
+    assert persisted["bull"]["forward_pe"]["multiple"] == 50.0
