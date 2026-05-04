@@ -1484,6 +1484,17 @@ def job_trial_expiry_emails():
         log.exception("scheduler: trial_expiry_emails failed: %s", e)
 
 
+def job_onboarding_reminder_emails():
+    """Nudge users who haven't finished onboarding 24h after signup."""
+    log.info("scheduler: starting onboarding_reminder_emails")
+    try:
+        from app.engines.email_sender import check_onboarding_reminder_emails
+        result = check_onboarding_reminder_emails()
+        log.info("scheduler: onboarding_reminder_emails done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: onboarding_reminder_emails failed: %s", e)
+
+
 def job_intraday_price_poll():
     """Poll Polygon for last-trade prices on the eligible universe (Pro
     holdings + top-50 opportunities) every 15 min during US market hours.
@@ -2327,6 +2338,16 @@ def start_scheduler():
         job_trial_expiry_emails,
         CronTrigger(hour=9, minute=0),
         id="trial_expiry_emails",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Onboarding-incomplete reminder — hourly; idempotent (one email per user).
+    sched.add_job(
+        job_onboarding_reminder_emails,
+        CronTrigger(minute=15),
+        id="onboarding_reminder_emails",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

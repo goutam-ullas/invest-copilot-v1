@@ -307,9 +307,10 @@ function StepConnect({
       <div className="onboardingConnectRow">
         <div className="onboardingConnectOption">
           <div className="onboardingConnectMeta">
-            <div className="onboardingConnectLabel">Upload CSV</div>
+            <div className="onboardingConnectLabel">Drop a screenshot or CSV</div>
             <div className="onboardingConnectSub">
-              Fastest way to try Dawo. Paste holdings from any spreadsheet — we&apos;ll map the columns.
+              Fastest way to try Dawo. Drag in screenshots of your brokerage app — we&apos;ll
+              read positions automatically. CSV from any spreadsheet works too.
             </div>
           </div>
           <button
@@ -317,7 +318,7 @@ function StepConnect({
             onClick={() => setShowCsvModal(true)}
             style={{ flexShrink: 0 }}
           >
-            Upload CSV
+            Upload
           </button>
         </div>
 
