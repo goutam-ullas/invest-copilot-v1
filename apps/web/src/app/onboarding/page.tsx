@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import {
   userStrategyPlan,
@@ -281,6 +281,9 @@ function StepConnect({
     setBusy(true);
     setMsg(null);
     try {
+      // Persist origin so the callback page knows to route back to onboarding
+      // step 2 instead of dropping the user on the dashboard.
+      try { sessionStorage.setItem("dawo_snap_return", "onboarding-step-2"); } catch {}
       const res = await snaptradeConnectUrl();
       if (res?.redirect_url) {
         window.location.href = res.redirect_url;
@@ -395,7 +398,7 @@ function StepReady({ email, onFinish }: { email: string | null; onFinish: () => 
       <p className="onboardingSubtitle">
         {email ? `Welcome, ${email.split("@")[0]}.` : "Welcome."}{" "}
         You have <strong>30 days of full Pro access</strong> — unlimited research, AI chat,
-        and risk analytics. Your AI analysts are ready.
+        and risk analytics. No credit card needed, no auto-charge. Your AI analysts are ready.
       </p>
 
       <div className="onboardingReadyGrid">
@@ -441,7 +444,12 @@ function StepReady({ email, onFinish }: { email: string | null; onFinish: () => 
 // ─────────────────────────────────────────────────────────────
 export default function OnboardingPage() {
   const router = useRouter();
-  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
+  const searchParams = useSearchParams();
+  const initialStep = ((): 0 | 1 | 2 | 3 => {
+    const v = parseInt(searchParams.get("step") || "", 10);
+    return v === 1 || v === 2 || v === 3 ? (v as 1 | 2 | 3) : 0;
+  })();
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(initialStep);
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);

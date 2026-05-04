@@ -17,6 +17,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { TrialBanner } from "@/components/billing/TrialBanner";
+import { FirstRunTour } from "@/components/onboarding/FirstRunTour";
 import {
   parseHash,
   screenFromHash,
@@ -380,7 +381,7 @@ export function AppLayout() {
         {/* Ask Dawo Panel — LEFT side on all tabs */}
         {copilotOpen ? (
           <>
-            <aside className="copilotZone" style={copilotExpanded ? { flex: 1 } : { width: copilotWidth }}>
+            <aside className="copilotZone" data-tour="copilot" style={copilotExpanded ? { flex: 1 } : { width: copilotWidth }}>
               <CopilotPanel
                 screen={screen}
                 onOpenResearch={openResearch}
@@ -555,6 +556,9 @@ export function AppLayout() {
       )}
 
       {/* BetaWelcomeModal retired — Pro trial now auto-activated during onboarding */}
+
+      {/* First-run 3-stop tour (suppressed in demo, runs once per user) */}
+      <FirstRunTour enabled={!isDemoSession && screen === "portfolio" && !selectedSymbol} />
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />

@@ -836,7 +836,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
             // ── Normal row ──
             return (
-              <div key={h.symbol} className="htRow" onClick={() => onHoldingClick(h)}>
+              <div key={h.symbol} className="htRow" data-tour="holdings" onClick={() => onHoldingClick(h)}>
                 <div className="htCellSymbol">
                   <span className="htSymbol">{h.symbol}</span>
                   <span className="htSector">
@@ -937,7 +937,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   };
 
   return (
-    <div className="portfolioScreen">
+    <div className="portfolioScreen" data-tour="portfolio">
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
