@@ -43,21 +43,23 @@ def _send(to: str, subject: str, html: str) -> bool:
 
 
 def send_welcome_email(email: str, name: str | None = None) -> dict:
-    """Send welcome email to a new user."""
+    """Send welcome email to a new user. Beta-mode messaging assumes the
+    user is auto-enrolled in the 30-day Pro trial after onboarding."""
     if not EMAIL_ENABLED:
         return {"ok": True, "skipped": True, "reason": "email_disabled"}
     display = name or email.split("@")[0]
-    subject = "Welcome to Dawo"
+    trial_days = settings.TRIAL_DAYS_PRO if hasattr(settings, "TRIAL_DAYS_PRO") else 30
+    subject = f"Welcome to Dawo — your {trial_days}-day Pro trial is active"
     html = f"""
     <div style="font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; color: #e2e8f0;">
       <h2 style="color: #3388CC;">Welcome to Dawo, {display}!</h2>
-      <p>Your portfolio intelligence platform is ready. Here's how to get started:</p>
+      <p>Your <strong>{trial_days}-day Pro trial</strong> is active — no credit card needed. Here's how to get started in under 2 minutes:</p>
       <ol>
-        <li><strong>Import your portfolio</strong> — CSV upload or connect your broker</li>
-        <li><strong>Get your first diagnosis</strong> — Dawo will analyze every holding for risks and opportunities</li>
-        <li><strong>Ask Dawo anything</strong> — "Should I rebalance?", "What are the risks in my portfolio?"</li>
+        <li><strong>Import your portfolio</strong> — drop a screenshot of your brokerage app, paste a CSV, or connect a broker. (Or load our sample mega-cap portfolio to look around first.)</li>
+        <li><strong>See your first diagnosis</strong> — Dawo's Lead Analyst evaluates every holding across valuation, quality, momentum, and risk.</li>
+        <li><strong>Ask Dawo anything</strong> — "What's my biggest concentration risk?", "Compare AAPL vs MSFT", "Should I rebalance?"</li>
       </ol>
-      <p>You're on the <strong>Starter plan</strong> with access to core portfolio analysis. Upgrade to Pro for unlimited research, risk analytics, and deep coverage.</p>
+      <p>During beta, research refreshes daily. You can re-trigger analysis on any holding from the research card.</p>
       <p style="margin-top: 24px;">
         <a href="https://dawo.ai" style="background: #3388CC; color: #fff; padding: 10px 24px; border-radius: 6px; text-decoration: none; font-weight: 500;">Open Dawo</a>
       </p>
@@ -114,73 +116,84 @@ def send_trial_expired_email(email: str, tier: str = "Pro") -> dict:
     return {"ok": True, "sent": sent}
 
 
+# Stage progression — once we send '3d' we never send '7d' again, etc.
+_STAGE_RANK = {None: 0, "": 0, "7d": 1, "3d": 2, "1d": 3, "expired": 4}
+
+
+def _bucket_for(days_left: float | None) -> str | None:
+    """Map days_left → notification stage. None when no email is due yet."""
+    if days_left is None:
+        return None
+    if days_left <= 0:
+        return "expired"
+    if days_left <= 1:
+        return "1d"
+    if days_left <= 3:
+        return "3d"
+    if days_left <= 7:
+        return "7d"
+    return None
+
+
 def check_trial_expiry_emails() -> dict:
-    """
-    Scheduler job: find users with trials expiring in 3 days or expired today,
-    and send appropriate emails. Idempotent via trial_email_sent_at column.
-    """
+    """Scheduler job: find users with trials expiring within 7 days and send
+    the appropriate stage email (7d / 3d / 1d / expired). Idempotent via
+    trial_email_last_stage so each stage fires at most once per user."""
     if not EMAIL_ENABLED:
         return {"ok": True, "skipped": True, "reason": "email_disabled"}
     try:
         eng = get_engine()
         now = datetime.now(timezone.utc)
-        expiring_soon = now + timedelta(days=3)
+        cutoff = now + timedelta(days=8)  # any trial ending within 8d is in scope
         sent_count = 0
 
         with eng.connect() as conn:
-            # Users with trials expiring in ~3 days (between 2.5 and 3.5 days)
             rows = conn.execute(text("""
-                SELECT us.user_id, us.plan_tier, us.trial_ends_at, au.email
+                SELECT us.user_id, us.plan_tier, us.trial_ends_at,
+                       us.trial_email_last_stage, au.email
                 FROM user_subscriptions us
-                JOIN app_users au ON au.user_id = us.user_id
-                WHERE us.status = 'trialing'
-                  AND us.trial_ends_at IS NOT NULL
-                  AND us.trial_ends_at > :now
+                JOIN app_users au ON au.id = us.user_id
+                WHERE us.trial_ends_at IS NOT NULL
                   AND us.trial_ends_at <= :cutoff
-                  AND (us.trial_email_sent_at IS NULL
-                       OR us.trial_email_sent_at < :now_minus_day)
-            """), {
-                "now": now.isoformat(),
-                "cutoff": expiring_soon.isoformat(),
-                "now_minus_day": (now - timedelta(days=1)).isoformat(),
-            }).fetchall()
+                  AND COALESCE(us.trial_email_last_stage, '') <> 'expired'
+            """), {"cutoff": cutoff.isoformat()}).fetchall()
 
             for row in rows:
                 d = dict(row._mapping)
                 email = d.get("email")
                 if not email:
                     continue
-                tier = (d.get("plan_tier") or "pro").capitalize()
-                trial_end = d.get("trial_ends_at")
-                days_left = max(1, (expiring_soon - now).days) if trial_end else 3
-                send_trial_expiring_email(email, days_left, tier)
-                conn.execute(text("""
-                    UPDATE user_subscriptions SET trial_email_sent_at = :now
-                    WHERE user_id = :uid
-                """), {"now": now.isoformat(), "uid": d["user_id"]})
-                sent_count += 1
-
-            # Users whose trial expired in the last 24 hours
-            expired_rows = conn.execute(text("""
-                SELECT us.user_id, us.plan_tier, au.email
-                FROM user_subscriptions us
-                JOIN app_users au ON au.user_id = us.user_id
-                WHERE us.status = 'trialing'
-                  AND us.trial_ends_at IS NOT NULL
-                  AND us.trial_ends_at <= :now
-                  AND us.trial_ends_at > :yesterday
-            """), {
-                "now": now.isoformat(),
-                "yesterday": (now - timedelta(days=1)).isoformat(),
-            }).fetchall()
-
-            for row in expired_rows:
-                d = dict(row._mapping)
-                email = d.get("email")
-                if not email:
+                trial_end_raw = d.get("trial_ends_at")
+                if trial_end_raw is None:
                     continue
+                # trial_end is either ISO string (sqlite) or datetime (postgres)
+                trial_end = (
+                    trial_end_raw
+                    if isinstance(trial_end_raw, datetime)
+                    else datetime.fromisoformat(str(trial_end_raw).replace("Z", "+00:00"))
+                )
+                if trial_end.tzinfo is None:
+                    trial_end = trial_end.replace(tzinfo=timezone.utc)
+                days_left = (trial_end - now).total_seconds() / 86400.0
+
+                target_stage = _bucket_for(days_left)
+                last_stage = d.get("trial_email_last_stage") or None
+                if target_stage is None:
+                    continue
+                if _STAGE_RANK[target_stage] <= _STAGE_RANK[last_stage]:
+                    continue
+
                 tier = (d.get("plan_tier") or "pro").capitalize()
-                send_trial_expired_email(email, tier)
+                if target_stage == "expired":
+                    send_trial_expired_email(email, tier)
+                else:
+                    send_trial_expiring_email(email, max(1, int(round(days_left))), tier)
+
+                conn.execute(text("""
+                    UPDATE user_subscriptions
+                    SET trial_email_last_stage = :stage, trial_email_sent_at = :now
+                    WHERE user_id = :uid
+                """), {"stage": target_stage, "now": now.isoformat(), "uid": d["user_id"]})
                 sent_count += 1
 
             conn.commit()
@@ -188,4 +201,78 @@ def check_trial_expiry_emails() -> dict:
         return {"ok": True, "emails_sent": sent_count}
     except Exception as e:
         log.exception("check_trial_expiry_emails failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def send_onboarding_reminder_email(email: str, name: str | None = None) -> dict:
+    """Nudge users who created an account but didn't finish onboarding."""
+    if not EMAIL_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "email_disabled"}
+    display = name or email.split("@")[0]
+    subject = "Finish setting up Dawo (60 seconds)"
+    html = f"""
+    <div style="font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; color: #e2e8f0;">
+      <h2 style="color: #3388CC;">Hey {display}, your Pro trial is waiting</h2>
+      <p>You signed up but didn't finish — it takes about 60 seconds and unlocks the full product:</p>
+      <ul>
+        <li>Drop a screenshot of your brokerage app and we'll read your positions</li>
+        <li>See concentration risks, quality flags, and rebalancing suggestions</li>
+        <li>Ask Dawo any question about your portfolio or any stock</li>
+      </ul>
+      <p style="margin-top: 24px;">
+        <a href="https://dawo.ai/onboarding" style="background: #3388CC; color: #fff; padding: 10px 24px; border-radius: 6px; text-decoration: none; font-weight: 500;">Finish setup</a>
+      </p>
+      <p style="color: #8899a6; font-size: 0.85rem; margin-top: 32px;">
+        Don't want these emails? You can unsubscribe from Settings.
+      </p>
+    </div>
+    """
+    sent = _send(email, subject, html)
+    return {"ok": True, "sent": sent}
+
+
+def check_onboarding_reminder_emails() -> dict:
+    """Scheduler job: nudge users who created an account >24h ago and haven't
+    completed onboarding. Sends at most one reminder per user (idempotent via
+    onboarding_reminder_sent_at)."""
+    if not EMAIL_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "email_disabled"}
+    try:
+        eng = get_engine()
+        now = datetime.now(timezone.utc)
+        twenty_four_hours_ago = now - timedelta(hours=24)
+        seven_days_ago = now - timedelta(days=7)
+        sent_count = 0
+
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT id, email
+                FROM app_users
+                WHERE COALESCE(onboarding_done, FALSE) = FALSE
+                  AND email IS NOT NULL
+                  AND created_at <= :gate
+                  AND created_at >= :floor
+                  AND onboarding_reminder_sent_at IS NULL
+            """), {
+                "gate": twenty_four_hours_ago.isoformat(),
+                "floor": seven_days_ago.isoformat(),
+            }).fetchall()
+
+            for row in rows:
+                d = dict(row._mapping)
+                email = d.get("email")
+                if not email:
+                    continue
+                send_onboarding_reminder_email(email)
+                conn.execute(text("""
+                    UPDATE app_users SET onboarding_reminder_sent_at = :now
+                    WHERE id = :uid
+                """), {"now": now.isoformat(), "uid": d["id"]})
+                sent_count += 1
+
+            conn.commit()
+
+        return {"ok": True, "emails_sent": sent_count}
+    except Exception as e:
+        log.exception("check_onboarding_reminder_emails failed: %s", e)
         return {"ok": False, "error": str(e)}

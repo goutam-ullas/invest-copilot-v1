@@ -645,6 +645,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260527_0124",
         module="app.migrations.versions.v20260528_0125_news_event_symbol_link",
     ),
+    # Beta launch Phase 3 — trial-warning stage tracking + onboarding-reminder timestamp.
+    Migration(
+        revision="20260504_0126",
+        down_revision="20260528_0125",
+        module="app.migrations.versions.v20260504_0126_trial_email_stage",
+    ),
 ]
 
 
