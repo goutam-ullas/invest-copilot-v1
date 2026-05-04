@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import {
@@ -442,7 +442,7 @@ function StepReady({ email, onFinish }: { email: string | null; onFinish: () => 
 // Onboarding page — 4 steps (profile → tax → portfolio → ready)
 // During beta, all users auto-get 30-day Pro trial.
 // ─────────────────────────────────────────────────────────────
-export default function OnboardingPage() {
+function OnboardingPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialStep = ((): 0 | 1 | 2 | 3 => {
@@ -590,5 +590,15 @@ export default function OnboardingPage() {
         )}
       </div>
     </div>
+  );
+}
+
+// Suspense wrapper required by Next.js 15 — useSearchParams() inside the inner
+// component triggers a CSR bailout during static prerender otherwise.
+export default function OnboardingPage() {
+  return (
+    <Suspense fallback={<div className="onboardingShell" />}>
+      <OnboardingPageInner />
+    </Suspense>
   );
 }
