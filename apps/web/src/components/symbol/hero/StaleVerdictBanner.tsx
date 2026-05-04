@@ -85,6 +85,8 @@ export function StaleVerdictBanner({
         const reason = (resp as any)?.reason;
         if (reason === "starter_quota") {
           setErrMsg("Daily research limit reached — upgrade to Pro for unlimited refreshes.");
+        } else if (reason === "la_paused") {
+          setErrMsg("Analysis refreshing daily during beta — check back tomorrow.");
         } else {
           setErrMsg("Could not queue the refresh. Try again in a moment.");
         }

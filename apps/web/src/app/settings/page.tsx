@@ -369,7 +369,7 @@ function SettingsPageInner() {
     try {
       await activateTrial(tier);
       await loadPlan();
-      setBillingMsg(`Pro trial activated! 14 days free.`);
+      setBillingMsg(`Pro trial activated! 30 days free.`);
     } catch (e: any) {
       setBillingMsg(`Trial error: ${e?.message || "unknown"}`);
     } finally { setBillingBusy(false); }
@@ -550,7 +550,7 @@ function SettingsPageInner() {
                 {plan.tier === "starter" && (
                   <>
                     <button className="btn btnPrimary" onClick={() => void handleStartTrial("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
-                      Start 14-day Pro trial
+                      Start 30-day Pro trial
                     </button>
                     <button className="btn" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
                       Upgrade to Pro

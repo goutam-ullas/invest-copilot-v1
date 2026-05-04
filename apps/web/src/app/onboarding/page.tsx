@@ -307,30 +307,32 @@ function StepConnect({
       <div className="onboardingConnectRow">
         <div className="onboardingConnectOption">
           <div className="onboardingConnectMeta">
-            <div className="onboardingConnectLabel">Connect Brokerage</div>
-            <div className="onboardingConnectSub">Fidelity, Schwab, Vanguard, IBKR, and 400+ brokers</div>
+            <div className="onboardingConnectLabel">Upload CSV</div>
+            <div className="onboardingConnectSub">
+              Fastest way to try Dawo. Paste holdings from any spreadsheet — we&apos;ll map the columns.
+            </div>
           </div>
           <button
             className="btn btnPrimary"
-            onClick={handleSnapTrade}
-            disabled={busy}
+            onClick={() => setShowCsvModal(true)}
             style={{ flexShrink: 0 }}
           >
-            {busy ? "Connecting..." : "Connect"}
+            Upload CSV
           </button>
         </div>
 
         <div className="onboardingConnectOption">
           <div className="onboardingConnectMeta">
-            <div className="onboardingConnectLabel">Upload CSV</div>
-            <div className="onboardingConnectSub">Import positions from any broker via spreadsheet</div>
+            <div className="onboardingConnectLabel">Or connect your broker</div>
+            <div className="onboardingConnectSub">Live sync via SnapTrade — Fidelity, Schwab, Vanguard, IBKR, and 400+ brokers</div>
           </div>
           <button
             className="btn"
-            onClick={() => setShowCsvModal(true)}
+            onClick={handleSnapTrade}
+            disabled={busy}
             style={{ flexShrink: 0 }}
           >
-            Upload CSV
+            {busy ? "Connecting..." : "Connect"}
           </button>
         </div>
       </div>
@@ -391,7 +393,7 @@ function StepReady({ email, onFinish }: { email: string | null; onFinish: () => 
       <h1 className="onboardingTitle">You&apos;re all set{email ? " \u{1F44B}" : "!"}</h1>
       <p className="onboardingSubtitle">
         {email ? `Welcome, ${email.split("@")[0]}.` : "Welcome."}{" "}
-        You have <strong>14 days of full Pro access</strong> — unlimited research, AI chat,
+        You have <strong>30 days of full Pro access</strong> — unlimited research, AI chat,
         and risk analytics. Your AI analysts are ready.
       </p>
 
@@ -434,7 +436,7 @@ function StepReady({ email, onFinish }: { email: string | null; onFinish: () => 
 
 // ─────────────────────────────────────────────────────────────
 // Onboarding page — 4 steps (profile → tax → portfolio → ready)
-// During beta, all users auto-get 14-day Pro trial.
+// During beta, all users auto-get 30-day Pro trial.
 // ─────────────────────────────────────────────────────────────
 export default function OnboardingPage() {
   const router = useRouter();

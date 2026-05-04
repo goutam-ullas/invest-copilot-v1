@@ -59,6 +59,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // Add position form + CSV import + account filter
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCsvImport, setShowCsvImport] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
+  const [sampleError, setSampleError] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [accountTypeMap, setAccountTypeMap] = useState<Record<string, string>>({});
   const [accountNameMap, setAccountNameMap] = useState<Record<string, string>>({});
@@ -667,6 +669,35 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
 
   // ── Empty state for new users with no holdings ────────────────────────
+  async function loadSamplePortfolio() {
+    setSampleError(null);
+    setLoadingSample(true);
+    try {
+      // Curated mega-cap sample (~$10K notional each, 7 holdings, cross-sector)
+      const csv =
+        "symbol,quantity,avg_cost_usd\n" +
+        "AAPL,50,200\n" +
+        "MSFT,25,400\n" +
+        "GOOGL,60,170\n" +
+        "NVDA,80,120\n" +
+        "AMZN,55,185\n" +
+        "TSLA,40,250\n" +
+        "JPM,50,200\n";
+      const blob = new Blob([csv], { type: "text/csv" });
+      const file = new File([blob], "dawo-sample-portfolio.csv", { type: "text/csv" });
+      const res = await portfolioImportCsv(file, undefined, "replace");
+      if (!res?.ok) {
+        throw new Error(res?.error || "Sample import failed");
+      }
+      clearApiCache();
+      window.dispatchEvent(new Event("portfolio-imported"));
+    } catch (e: any) {
+      setSampleError(e?.message || "Couldn't load sample portfolio");
+    } finally {
+      setLoadingSample(false);
+    }
+  }
+
   if (!loading && holdings.length === 0) {
     return (
       <div className="portfolioScreen">
@@ -679,7 +710,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             Import your portfolio to unlock research, analysis, and AI-powered recommendations.
           </p>
           <div className="portfolioEmptyActions">
-            <button className="portfolioEmptyBtn portfolioEmptyBtnPrimary" onClick={() => setShowCsvImport(true)}>
+            <button
+              className="portfolioEmptyBtn portfolioEmptyBtnPrimary"
+              onClick={loadSamplePortfolio}
+              disabled={loadingSample}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg>
+              {loadingSample ? "Loading sample..." : "Try a sample portfolio"}
+            </button>
+            <button className="portfolioEmptyBtn portfolioEmptyBtnSecondary" onClick={() => setShowCsvImport(true)}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               Upload CSV
             </button>
@@ -691,6 +730,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               Connect Broker
             </button>
           </div>
+          <p className="portfolioEmptySampleHint">
+            Sample loads 7 mega-caps (AAPL, MSFT, GOOGL, NVDA, AMZN, TSLA, JPM) so you can explore Dawo immediately. You can replace it later from the top bar.
+          </p>
+          {sampleError && (
+            <div className="portfolioEmptyError">{sampleError}</div>
+          )}
         </div>
         {showCsvImport && (
           <CsvUploadModal

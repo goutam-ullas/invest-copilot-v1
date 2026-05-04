@@ -473,6 +473,29 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         {messages.length === 0 && !sessionLoading && (
           <div className="copilotEmpty">
             Ask Dawo anything about your portfolio, strategy, or any stock.
+            <div className="copilotSuggestPrompts">
+              {(portfolioSymbols.length > 0
+                ? [
+                    "What's my biggest concentration risk?",
+                    "Rate my portfolio's quality",
+                    "What should I add to balance my sectors?",
+                  ]
+                : [
+                    "What's the most overvalued mega-cap right now?",
+                    "Compare AAPL vs MSFT",
+                    "How do I diversify a tech-heavy portfolio?",
+                  ]
+              ).map((prompt) => (
+                <button
+                  key={prompt}
+                  className="copilotSuggestChip"
+                  onClick={() => { sendMessage(prompt); setChatSendCount((c) => c + 1); }}
+                  disabled={streaming}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
             <div className="copilotEmptyHint">
               Drop a CSV or screenshot of your portfolio here, or{" "}
               <button className="copilotTemplateLink" onClick={downloadTemplate}>download template</button>
