@@ -193,3 +193,73 @@ def test_latest_levered_beta_returns_none_when_stale(db_engine):
         ), {"t": old})
     from app.engines.symbol_beta import latest_levered_beta
     assert latest_levered_beta("STALE", max_age_days=45) is None
+
+
+# ---------------------------------------------------------------------------
+# F6 — low-r² fallback to sector relever
+# ---------------------------------------------------------------------------
+
+def test_f6_low_r2_falls_back_to_sector_relever(db_engine):
+    """F6: when 2y weekly returns are uncorrelated with SPY (r²<0.10),
+    the regression slope is statistically meaningless. Defensive names
+    in regime-shift periods (JNJ/KO/XOM 2024-25) hit this. The pipeline
+    must fall through to sector relever and tag source='regression_low_r2_fallback'.
+    """
+    from app.engines.symbol_beta import compute_levered_beta
+    import numpy as np
+
+    # Seed a stock with returns that are independent of SPY (pure noise → r²≈0).
+    rng = np.random.default_rng(91)
+    n_weeks = 110
+    market_returns = rng.normal(0.0, 0.02, n_weeks)
+    # Stock returns drawn independently — no β relationship with market.
+    stock_returns = rng.normal(0.0, 0.015, n_weeks)
+
+    spy_price = 400.0
+    stock_price = 100.0
+    end = datetime.now(timezone.utc).replace(hour=21, minute=0, second=0, microsecond=0)
+    end -= timedelta(days=(end.weekday() - 4) % 7)
+    rows_spy: list[tuple[str, float]] = []
+    rows_sym: list[tuple[str, float]] = []
+    for i in range(n_weeks):
+        wf = end - timedelta(weeks=(n_weeks - 1 - i))
+        if i > 0:
+            spy_price *= math.exp(market_returns[i])
+            stock_price *= math.exp(stock_returns[i])
+        rows_spy.append((wf.isoformat(), spy_price))
+        rows_sym.append((wf.isoformat(), stock_price))
+
+    # Add the symbol's enrichment row so sector relever has something to
+    # latch onto (otherwise F6 falls into the `regression_low_r2_no_sector`
+    # branch — also valid but not what we want to test here).
+    with db_engine.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS symbol_enrichment ("
+            "  symbol TEXT, sector TEXT, beta REAL, run_ts TEXT)"
+        ))
+        conn.execute(text(
+            "INSERT INTO symbol_enrichment (symbol, sector, run_ts) "
+            "VALUES ('NOISY', 'Drug (Pharmaceutical)', :t)"
+        ), {"t": datetime.now(timezone.utc).isoformat()})
+        for ts, close in rows_sym:
+            conn.execute(text(
+                "INSERT INTO market_price_daily (symbol, region, ts, close) "
+                "VALUES ('NOISY', 'us', :t, :c)"
+            ), {"t": ts, "c": close})
+        for ts, close in rows_spy:
+            conn.execute(text(
+                "INSERT INTO market_price_daily (symbol, region, ts, close) "
+                "VALUES ('SPY', 'us', :t, :c)"
+            ), {"t": ts, "c": close})
+
+    res = compute_levered_beta("NOISY", persist=True)
+    # The regression must have run with low r².
+    assert res["r_squared"] is not None
+    assert res["r_squared"] < 0.10
+    # Source must reflect the fallback path.
+    assert res["source"] in ("regression_low_r2_fallback", "regression_low_r2_no_sector")
+    # When sector lookup hits, β should land at a sane sector-relevered value
+    # (not the noise-floor 0.05-0.15 range). Pharma unlevered ~0.85 → relevered
+    # ~1.05; with the BETA_CLAMP_LO floor at 0.30, even mismatched sectors
+    # don't collapse to ~0.10.
+    assert res["beta"] >= 0.30

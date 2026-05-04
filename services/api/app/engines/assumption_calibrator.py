@@ -353,6 +353,9 @@ def _gather_inputs(symbol: str, region: str, conn) -> dict:
     out: dict[str, Any] = {
         "sector": None,
         "beta_enrich": None,
+        # F1: regression β from `symbol_beta` (Damodaran-style 2y weekly returns).
+        # Calibrator prefers this over FMP profile β when fresh.
+        "regression_beta": None,
         "ebitda_margin": None,
         "rev_cagr_3y": None,
         "roe": None,
@@ -365,6 +368,16 @@ def _gather_inputs(symbol: str, region: str, conn) -> dict:
         # Phase 7.3: worst observed YoY revenue growth — bear calibration signal.
         "hist_min_yoy": None,
     }
+
+    # 0. F1 — regression β (audit fix #3). Read latest_levered_beta upstream
+    # of the FMP profile β so the calibrator picks up the regression-based
+    # signal automatically when it's fresh. Without this, the calibrator
+    # silently shadows audit fix #3 with a stale FMP profile β.
+    try:
+        from .symbol_beta import latest_levered_beta
+        out["regression_beta"] = latest_levered_beta(symbol, max_age_days=45)
+    except Exception as e:
+        log.debug("assumption_calibrator: regression_beta lookup failed for %s: %s", symbol, e)
 
     # 1. Symbol enrichment — canonical per-symbol metadata
     try:
@@ -561,6 +574,20 @@ def _compute_assumptions(
             + sect_w * sect_g
         ) / total_w
 
+        # F4 — consensus-blended growth for re-rating compounders.
+        # Stable compounders (COST, KO, PG, JNJ class) where consensus has
+        # been raised above trailing 5y systematically get understated by
+        # the default 0.5/0.3/0.2 trio (sector pulls toward median, trailing
+        # toward old regime). When consensus exceeds trailing by >2pp, the
+        # blend should be ~50/50 between trailing and consensus; that
+        # captures the re-rating without throwing away historical anchor.
+        # Conservative consensus (delta < 2pp) leaves the original blend
+        # alone — avoids downward drag from cautious analyst forecasts.
+        if (rev_cagr_3y is not None
+                and consensus_g is not None
+                and consensus_g - rev_cagr_3y > 0.02):
+            g_raw = 0.5 * rev_cagr_3y + 0.5 * consensus_g
+
         # Level 4: subtract sector bias if available. Positive bias means
         # the calibrator has been overestimating — so growth_base_final =
         # raw - bias. The _aggregate_bias helper already clamps bias to
@@ -719,10 +746,19 @@ def _compute_assumptions(
     values["wacc_risk_free"] = None  # forward_model reads its module global
     prov["wacc_risk_free"] = "default"
 
-    beta = inputs.get("beta_enrich")
-    if beta is not None:
-        values["wacc_beta"] = round(_clamp(beta, 0.3, 2.5), 3)
-        prov["wacc_beta"] = "calibrator"
+    # F1 — β resolver chain: regression > FMP profile > sector default.
+    # `latest_levered_beta` returns None when the regression row is missing
+    # or stale beyond 45d; in that case fall through to the prior FMP/sector
+    # path. Provenance flips so an audit on `symbol_assumptions` can see
+    # which path ran without needing to re-derive it.
+    reg_beta = inputs.get("regression_beta")
+    if reg_beta is not None:
+        values["wacc_beta"] = round(_clamp(reg_beta, 0.3, 2.5), 3)
+        prov["wacc_beta"] = "regression"
+        availability.append(1.0)
+    elif inputs.get("beta_enrich") is not None:
+        values["wacc_beta"] = round(_clamp(inputs["beta_enrich"], 0.3, 2.5), 3)
+        prov["wacc_beta"] = "calibrator_fmp"
         availability.append(1.0)
     else:
         # Fall through to a sector-typical beta rather than leaving wacc_beta

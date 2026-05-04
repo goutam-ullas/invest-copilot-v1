@@ -260,6 +260,30 @@ def get_key_metrics(symbol: str, period: str = "annual", limit: int = 5) -> list
     return data
 
 
+def get_market_cap_from_key_metrics(symbol: str) -> float | None:
+    """F2 — extract `marketCap` from FMP key-metrics. Used by the screener's
+    `resolve_market_cap` chain when the profile endpoint returns null.
+
+    FMP's profile and key-metrics endpoints sometimes disagree on staleness;
+    one being null does not mean the other is. Returns None if either the
+    call fails or every available row's marketCap is null.
+    """
+    try:
+        rows = get_key_metrics(symbol, period="annual", limit=2) or []
+        for row in rows:
+            mc = row.get("marketCap") if isinstance(row, dict) else None
+            if mc is not None:
+                try:
+                    mc_f = float(mc)
+                    if mc_f > 0:
+                        return mc_f
+                except (TypeError, ValueError):
+                    continue
+    except Exception:
+        return None
+    return None
+
+
 def get_ratios(symbol: str, period: str = "annual", limit: int = 5) -> list[dict[str, Any]] | None:
     """Fetch financial ratios (current ratio, quick ratio, debt/equity, etc.)."""
     data = _get("ratios", {"symbol": symbol, "period": period, "limit": limit})

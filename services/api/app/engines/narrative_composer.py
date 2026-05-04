@@ -931,6 +931,16 @@ def _validate_narrative(
     if isinstance(pb, (int, float)):
         pct_anchors.append(float(pb) * 100.0)
 
+    # F3 — sign-paired anchors. Reconciled rows often expose both a bull
+    # upside (+10.9%) and a bear downside (-10.9%) but the validator only
+    # sees whichever sign happens to be in the persisted columns. Prose
+    # legitimately cites the same magnitude with the opposite sign ("10.9%
+    # downside" framed as the bear case). Pair every anchor with its negation
+    # so the validator accepts the legitimate sign-flipped framing without
+    # widening the magnitude tolerance — drift detection is unchanged.
+    if pct_anchors:
+        pct_anchors = pct_anchors + [-a for a in pct_anchors if a != 0]
+
     if pct_anchors:
         # Restrict checks to UPSIDE-context percentages (see
         # _extract_upside_percent_figures). FCF yields, ROE, margins,

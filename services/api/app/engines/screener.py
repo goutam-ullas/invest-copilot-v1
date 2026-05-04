@@ -127,6 +127,62 @@ def _to_float(x: Any) -> Optional[float]:
     return screener_math.to_float(x)
 
 
+def resolve_market_cap(
+    symbol: str,
+    primary: Optional[float] = None,
+    price: Optional[float] = None,
+    shares_outstanding: Optional[float] = None,
+) -> Optional[float]:
+    """F2 — resilient market cap resolver.
+
+    Try (in order):
+      1. `primary` — whatever upstream extraction (FMP profile mktCap) found.
+      2. FMP key-metrics `marketCap` field.
+      3. Computed `price × shares_outstanding` (from caller, typically SEC
+         company_facts shares_outstanding × the latest price).
+      4. Prior `screen_results` row's `market_cap` if non-null. The previous
+         pass's resolved value is a better default than NULL — concentration
+         flags and screening filters should not silently drop a holding.
+
+    Returns float (always > 0) or None when every path fails.
+    """
+    if primary is not None and primary > 0:
+        return float(primary)
+
+    # Step 2 — FMP key-metrics fallback. FMP profile sometimes returns null
+    # for mktCap during regimes where one endpoint is stale; key-metrics is
+    # a different endpoint that frequently has fresh values.
+    try:
+        from ..integrations import fmp as _fmp
+        km = _fmp.get_market_cap_from_key_metrics(symbol)
+        if km is not None and km > 0:
+            return float(km)
+    except Exception:
+        pass
+
+    # Step 3 — computed from supplied price × shares.
+    if (price is not None and price > 0
+            and shares_outstanding is not None and shares_outstanding > 0):
+        return float(price) * float(shares_outstanding)
+
+    # Step 4 — prior persisted screen_results row.
+    try:
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT market_cap FROM screen_results "
+                "WHERE symbol = :sym AND market_cap IS NOT NULL "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"sym": symbol.upper()}).fetchone()
+            if row and row[0] is not None and row[0] > 0:
+                return float(row[0])
+    except Exception:
+        pass
+
+    return None
+
+
 def _safe_div(a: Optional[float], b: Optional[float]) -> Optional[float]:
     return screener_math.safe_div(a, b)
 
@@ -1852,7 +1908,16 @@ def run_hybrid_screener_configurable(
                 "industry": r.get("industry"),
                 "country": r.get("country"),
                 "currency": r.get("currency"),
-                "market_cap": _to_float(r.get("market_cap")),
+                # F2 — resilient resolver. Never write NULL when a prior
+                # screen_results row has a non-null mcap or when FMP
+                # key-metrics returns one. Without this, NULL-mcap symbols
+                # silently fall out of downstream filters (concentration
+                # flags, batch scripts that drop on `if mcap and mcap > 0`).
+                "market_cap": resolve_market_cap(
+                    str(r.get("symbol") or "").upper(),
+                    primary=_to_float(r.get("market_cap")),
+                    price=_to_float(r.get("price")),
+                ),
                 "pe_fwd": _to_float(r.get("pe_fwd")),
                 "ps_fwd": _to_float(r.get("ps_fwd")),
                 "ev_ebitda": _to_float(r.get("ev_ebitda")),

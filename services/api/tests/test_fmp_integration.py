@@ -173,3 +173,46 @@ class TestConsensusFMP:
             rev = compute_revision_momentum("AAPL", conn)
         assert rev is not None
         assert rev > 0  # positive revision momentum (2.27 + 3.44 = 5.71)
+
+
+# ---------------------------------------------------------------------------
+# F2 — resolve_market_cap resolver chain
+# ---------------------------------------------------------------------------
+
+def test_f2_resolve_market_cap_uses_primary_when_present():
+    """When upstream extraction (FMP profile) returned a positive value,
+    the resolver returns it unchanged — no extra API call."""
+    from app.engines.screener import resolve_market_cap
+    out = resolve_market_cap("AAPL", primary=3_500_000_000_000)
+    assert out == 3_500_000_000_000
+
+
+def test_f2_resolve_market_cap_falls_back_to_key_metrics(monkeypatch):
+    """Primary is None → resolver hits FMP key-metrics. This is the MSFT
+    case: profile mktCap was null but key-metrics carries the value."""
+    from app.engines import screener as screener_mod
+    # Monkeypatch the FMP integration's get_market_cap_from_key_metrics.
+    import app.integrations.fmp as fmp_mod
+    monkeypatch.setattr(fmp_mod, "get_market_cap_from_key_metrics", lambda sym: 3_100_000_000_000.0)
+    out = screener_mod.resolve_market_cap("MSFT", primary=None)
+    assert out == 3_100_000_000_000.0
+
+
+def test_f2_resolve_market_cap_computes_from_price_x_shares(monkeypatch):
+    """Both FMP paths fail → fall through to price × shares_outstanding."""
+    from app.engines import screener as screener_mod
+    import app.integrations.fmp as fmp_mod
+    monkeypatch.setattr(fmp_mod, "get_market_cap_from_key_metrics", lambda sym: None)
+    out = screener_mod.resolve_market_cap(
+        "ZZZ", primary=None, price=100.0, shares_outstanding=1_000_000_000
+    )
+    assert out == 100_000_000_000
+
+
+def test_f2_resolve_market_cap_returns_none_when_all_paths_fail(monkeypatch):
+    """All resolvers exhausted → None (caller writes NULL with a warning)."""
+    from app.engines import screener as screener_mod
+    import app.integrations.fmp as fmp_mod
+    monkeypatch.setattr(fmp_mod, "get_market_cap_from_key_metrics", lambda sym: None)
+    out = screener_mod.resolve_market_cap("UNKNOWN", primary=None)
+    assert out is None

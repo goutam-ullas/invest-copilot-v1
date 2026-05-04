@@ -654,3 +654,62 @@ def test_build_source_pool_empty_verdict():
     assert pool == []
     block = _format_source_pool_block(pool)
     assert "no structured sources" in block.lower()
+
+
+# ---------------------------------------------------------------------------
+# F3 — sign-paired anchor set
+# ---------------------------------------------------------------------------
+
+def test_f3_validator_accepts_negative_sign_for_positive_anchor(reconciled_pypl_verdict):
+    """F3: prose may cite the bear-case magnitude with a negative sign even
+    when the persisted anchor list only carries the positive value. This is
+    the MSFT-style failure: anchor list = [+10.9, +35.4, +20.0], prose says
+    "-10.9% downside" → previously rejected; now passes via sign-paired
+    expansion. Drift detection is preserved (magnitude must still match
+    within 1pp).
+    """
+    # Customize the verdict so target_high implies +50% (60.55 vs 40.29)
+    # and we craft prose citing the bear case as "-41% downside" which
+    # matches the |downside| of target_low (28.86 vs 40.29 = -28.4%).
+    out = {
+        "thesis": (
+            "PYPL screens POSITIVE with expected price $49.27 implying +22% "
+            "upside. Bull case at $60.55 reaches +50% return. Our bear case "
+            "$28.86 returning -28% is fully discounted by current levels."
+        ),
+        "explanation_short": "POSITIVE: $49.27 expected.",
+        "why_now": "Q1 earnings catalyst.",
+        "primary_risk": "Persistent negative momentum.",
+        "variant_perception": (
+            "Street treats PYPL as challenged; our scenarios show Venmo "
+            "monetization and stable branded-checkout share underwriting "
+            "durable mid-teens upside that consensus does not model."
+        ),
+    }
+    # current=40.29 → bear -28.4%, base +22.4%, bull +50.3%.
+    # Without F3, "-28%" might fail because anchor list only has positives.
+    # With F3, sign-paired anchors include -28.4 → match.
+    _validate_narrative(out, reconciled_pypl_verdict, "PYPL", current_price=40.29)
+
+
+def test_f3_drift_still_detected_after_sign_pairing(reconciled_pypl_verdict):
+    """F3 must NOT widen the magnitude tolerance. A drifted "+64%" upside
+    against a real +22% anchor is still rejected — sign-pairing only
+    accepts the same magnitude with the opposite sign, not a different
+    magnitude. This is the regression guard.
+    """
+    bad = {
+        "thesis": (
+            "PYPL is undervalued at $40.29 with our base case at $49.33; "
+            "this implies +64% upside which would re-rate the multiple."
+        ),
+        "explanation_short": "POSITIVE",
+        "why_now": "Catalyst landing soon",
+        "primary_risk": "Execution risk",
+        "variant_perception": (
+            "The Street treats PYPL as challenged but Venmo and branded "
+            "checkout both offer durable monetization."
+        ),
+    }
+    with pytest.raises(NarrativeValidationError, match="upside/return"):
+        _validate_narrative(bad, reconciled_pypl_verdict, "PYPL", current_price=40.29)
