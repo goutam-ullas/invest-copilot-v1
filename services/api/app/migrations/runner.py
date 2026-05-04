@@ -663,6 +663,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260504_0127",
         module="app.migrations.versions.v20260504_0128_equity_risk_premium",
     ),
+    # Damodaran-aligned DCF — per-symbol levered beta from market data.
+    Migration(
+        revision="20260504_0129",
+        down_revision="20260504_0128",
+        module="app.migrations.versions.v20260504_0129_symbol_beta",
+    ),
 ]
 
 

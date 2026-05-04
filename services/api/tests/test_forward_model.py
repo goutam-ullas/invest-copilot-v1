@@ -757,8 +757,14 @@ def test_beta_from_db_no_sources_returns_none(db_engine):
 # Test 21–22: WACC bounds
 # ---------------------------------------------------------------------------
 
-def test_wacc_capped_at_15_percent(db_engine):
+def test_wacc_capped_at_15_percent(db_engine, monkeypatch):
     """Very high beta + small cap → WACC should be capped at 15%."""
+    # Pin ERP to the legacy 5.5% so this clamp test is isolated from the
+    # data-driven ERP path (audit fix #1) added in Phase Damodaran.
+    monkeypatch.setattr(
+        "app.engines.equity_risk_premium.get_erp_with_fallback",
+        lambda region="us", max_age_days=14: 0.055,
+    )
     with db_engine.connect() as conn:
         conn.execute(text(
             "INSERT INTO symbol_enrichment (symbol, beta) VALUES ('HBETA', 1.95)"
