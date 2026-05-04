@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 
 # MVP-tunables: hardcoded with clear rationale; can move to config later.
 LT_REAL_GROWTH = float(os.getenv("ERP_LT_REAL_GROWTH", "0.020"))         # Damodaran's published US real GDP assumption
-SPX_BUYBACK_YIELD = float(os.getenv("ERP_SPX_BUYBACK_YIELD", "0.022"))   # 5y SPX average; drift ~30 bps yr-over-yr
+SPX_BUYBACK_YIELD = float(os.getenv("ERP_SPX_BUYBACK_YIELD", "0.025"))   # SPX gross buyback yield 2024-2026 has run 2.4-2.8%; 2.5% is the rolling midpoint per Damodaran's recent data updates
 
 # Final-output safety clamp. Outside this band, an input is broken.
 _ERP_CLAMP_LO = 0.03
