@@ -1431,8 +1431,8 @@ html { scroll-behavior: smooth; }
 }
 
 .onboardingReadyCard {
-  background: rgba(var(--overlay-rgb), 0.04);
-  border: 1px solid var(--border);
+  background: rgba(var(--overlay-rgb), 0.10);
+  border: 1px solid rgba(var(--overlay-rgb), 0.15);
   border-radius: 13px;
   padding: 18px 14px;
   text-align: center;
@@ -2146,6 +2146,25 @@ html { scroll-behavior: smooth; }
 
   /* ── Onboarding card padding */
   .onboardingCard { padding: 24px 18px !important; }
+
+  /* Mobile: action row stretches buttons to full width so Next is never
+     clipped on the right edge of small viewports. Skip stays on its own
+     line above (column-reverse so Next sits at the bottom — primary
+     action closest to the thumb). */
+  .onboardingActions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .onboardingActions .btn,
+  .onboardingActions button {
+    width: 100%;
+  }
+  .onboardingActions .onboardingSkip {
+    margin: 0;
+    text-align: center;
+    padding: 8px 0;
+  }
 }
 
 /* ── Auth / Login page styles ── */
@@ -5289,8 +5308,8 @@ html { scroll-behavior: smooth; }
 .onboardChecklist {
   margin: 0 8px 8px;
   padding: 10px 12px;
-  background: rgba(51,136,204,0.06);
-  border: 1px solid rgba(51,136,204,0.15);
+  background: rgba(51,136,204,0.12);
+  border: 1px solid rgba(51,136,204,0.30);
   border-radius: 10px;
   flex-shrink: 0;
 }
