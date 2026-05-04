@@ -379,3 +379,79 @@ def test_eval_passes_when_force_disabled(sqlite_eng):
     assert result["ok"] is True
     # Now scored despite missing scenario contract.
     assert result["metrics"]["symbols_evaluated"] == 1
+
+
+# ── F5: categorical scoping — method_weights excluded from multiple refs ───
+
+def test_f5_method_weights_excluded_from_multiple_refs():
+    """F5: method_weights are 0-1 blend weights, semantically NOT multiples.
+    A row with method_weights {dcf:0.30, peer:0.37} must NOT seed any
+    candidate in the multiple-ref set, otherwise prose like '5x EBITDA'
+    falsely matches against 0.37 when relative tolerance is loose.
+    """
+    from app.evals.numeric_consistency import _gather_multiple_refs
+    row = {
+        "checklist_json": json.dumps({
+            "modeling_frame": {
+                "valuation_method_weights": {
+                    "dcf": 0.30, "forward_pe": 0.25, "peer": 0.37,
+                    "consensus_pt": 0.08,
+                }
+            },
+            "valuation_metrics": {"pe_fwd": 28.5, "ev_ebitda": 14.2},
+        }),
+    }
+    refs = _gather_multiple_refs(row)
+    # Valid refs (P/E, EV/EBITDA) ARE present.
+    sources = [src for _, src in refs]
+    assert any("valuation_metrics.pe_fwd" in s for s in sources)
+    assert any("valuation_metrics.ev_ebitda" in s for s in sources)
+    # method_weights MUST NOT show up.
+    for value, src in refs:
+        assert "method_weights" not in src, f"method_weights leaked: {src}={value}"
+
+
+def test_f5_per_scenario_exit_multiple_included():
+    """F5: per_scenario_assumptions.{scenario}.exit_multiple is a legitimate
+    multiple anchor — prose '12x exit' should be matchable here."""
+    from app.evals.numeric_consistency import _gather_multiple_refs
+    row = {
+        "checklist_json": json.dumps({
+            "per_scenario_assumptions": {
+                "base": {"exit_multiple": 12.0, "forward_pe": {"multiple": 22.0}},
+                "bull": {"exit_multiple": 16.0},
+            }
+        }),
+    }
+    refs = _gather_multiple_refs(row)
+    values = [v for v, _ in refs]
+    sources = [s for _, s in refs]
+    assert 12.0 in values
+    assert 16.0 in values
+    assert 22.0 in values
+    assert any("exit_multiple" in s for s in sources)
+
+
+def test_f5_no_false_match_against_method_weight():
+    """End-to-end: prose '5x EBITDA' with method_weights.peer=0.37 in row
+    must produce a MISS (no false-match), not a spurious match."""
+    row = {
+        "symbol": "TEST",
+        "thesis": "Trades at 5x EBITDA, well below peer median.",
+        "checklist_json": json.dumps({
+            "modeling_frame": {
+                "valuation_method_weights": {"peer": 0.37, "dcf": 0.30},
+            },
+            "_narrative_source": "canonical_template",
+            "per_scenario_assumptions": {"base": {"growth_cagr": 0.05}},
+        }),
+        "target_range": json.dumps({"target_base": 100.0}),
+    }
+    result = _check_symbol(row)
+    # The 5x prose anchor should be scored but unmatched (no real refs).
+    multiple_anchors = [a for a in result["anchors"] if a["kind"] == "multiple"]
+    five_x = [a for a in multiple_anchors if abs(a["value"] - 5.0) < 0.01]
+    assert len(five_x) == 1
+    # And it must NOT have falsely matched against method_weights.peer=0.37.
+    if five_x[0]["matched"]:
+        assert "method_weights" not in (five_x[0].get("matched_to") or "")

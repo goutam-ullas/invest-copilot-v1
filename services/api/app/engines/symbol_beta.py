@@ -320,9 +320,24 @@ def compute_levered_beta(symbol: str, region: str = "us", persist: bool = True) 
     sym = symbol.upper()
     out: dict = {"ok": True, "symbol": sym, "region": region}
 
+    # F6 — quality gate. Regressions where the symbol's 2y returns are
+    # statistically uncorrelated with SPY (r²<0.10) yield betas with no
+    # explanatory power; the slope is dominated by noise. JNJ/XOM/KO during
+    # the 2024-25 defensive-rotation regime are the canonical examples —
+    # raw β collapses to 0.08-0.14 when the true asset risk is 0.55-0.85.
+    # When r² is below the gate, fall through to the bottom-up path
+    # (sector unlevered β + Hamada relever) and tag the source so audits
+    # can see which symbols took the fallback.
+    LOW_R2_THRESHOLD = 0.10
+
     # Path A
     reg = _regression_beta(sym, region)
-    if reg is not None:
+    reg_low_r2 = (
+        reg is not None
+        and reg.get("r_squared") is not None
+        and reg["r_squared"] < LOW_R2_THRESHOLD
+    )
+    if reg is not None and not reg_low_r2:
         beta = _clamp(reg["raw_beta"], BETA_CLAMP_LO, BETA_CLAMP_HI)
         out.update({
             "beta": beta,
@@ -332,6 +347,34 @@ def compute_levered_beta(symbol: str, region: str = "us", persist: bool = True) 
             "r_squared": reg["r_squared"],
             "n_obs": reg["n_obs"],
         })
+    elif reg_low_r2:
+        # Regression ran but is statistically meaningless — fall through to
+        # Path B and tag the result for audit traceability.
+        bot = _bottom_up_beta(sym, region)
+        if bot is not None:
+            beta = _clamp(bot["beta"], BETA_CLAMP_LO, BETA_CLAMP_HI)
+            out.update({
+                "beta": beta,
+                "source": "regression_low_r2_fallback",
+                "raw_beta": reg["raw_beta"],
+                "r_squared": reg["r_squared"],
+                "n_obs": reg["n_obs"],
+                "sector": bot["sector"],
+                "sector_unlevered_beta": bot["sector_unlevered_beta"],
+                "debt_to_equity": bot["debt_to_equity"],
+                "tax_rate": bot["tax_rate"],
+            })
+        else:
+            # No sector either — final fallback. Keep the regression β but
+            # tag the low-r² flag so downstream consumers know.
+            beta = _clamp(reg["raw_beta"], BETA_CLAMP_LO, BETA_CLAMP_HI)
+            out.update({
+                "beta": beta,
+                "source": "regression_low_r2_no_sector",
+                "raw_beta": reg["raw_beta"],
+                "r_squared": reg["r_squared"],
+                "n_obs": reg["n_obs"],
+            })
     else:
         # Path B
         bot = _bottom_up_beta(sym, region)

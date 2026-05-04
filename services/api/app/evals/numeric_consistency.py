@@ -479,11 +479,27 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
 
 
 def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
-    """Multiple values (P/E, EV/EBITDA, PEG) the prose's NNx anchors should match."""
+    """Multiple values (P/E, EV/EBITDA, PEG) the prose's NNx anchors should match.
+
+    F5 — categorical scoping. Prose multiples ("5x EBITDA", "50× P/E",
+    "12x exit") may match ONLY against semantically-multiple references:
+      - valuation_metrics.{pe_fwd, ev_ebitda, peg_ratio, ...}
+      - per_scenario_assumptions.{scenario}.forward_pe.multiple
+      - per_scenario_assumptions.{scenario}.peer_multiples.ev_ebitda_multiple
+      - per_scenario_assumptions.{scenario}.exit_multiple
+      - risk_reward_ratio (dimensionless, prose cites "R/R 7.5x")
+
+    Explicitly EXCLUDED:
+      - method_weights.* — these are 0-1 blend weights, not multiples.
+        They previously leaked into the candidate set and produced false
+        matches against prose like "5x EBITDA" → method_weights.peer=0.37
+        when the matcher's relative-distance fallback fired (AAPL/JPM/XOM/
+        COST/KO failed G4b for this reason).
+      - target_range.* — dollar prices, never multiples.
+      - scenario_probabilities.* — probabilities, never multiples.
+    """
     refs: list[tuple[float, str]] = []
 
-    # Risk/reward ratio is dimensionless and gets cited as "Nx" in prose
-    # ("R/R of 7.5x"). Treat as a multiple ref.
     rr = _safe_float(row.get("risk_reward_ratio"))
     if rr is not None and rr > 0:
         refs.append((rr, "risk_reward_ratio"))
@@ -516,16 +532,16 @@ def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
             v = _safe_float(pm.get("ev_ebitda_multiple"))
             if v is not None and v > 0:
                 refs.append((v, f"per_scenario.{scenario}.peer.ev_ebitda"))
+        # F5: terminal-value exit multiple (when LA chose method=exit_multiple).
+        # Prose like "12x exit" / "8x terminal" should anchor here, not on
+        # method_weights.
+        v = _safe_float(blob.get("exit_multiple"))
+        if v is not None and v > 0:
+            refs.append((v, f"per_scenario.{scenario}.exit_multiple"))
 
-    # Modeling frame method weights — surfaced per Phase 7.5+
-    mf = ck.get("modeling_frame") or {}
-    weights = mf.get("valuation_method_weights") or {}
-    if isinstance(weights, dict):
-        for k, v in weights.items():
-            vf = _safe_float(v)
-            if vf is not None and vf > 0:
-                # Weights stored as fractions but sometimes prose says "0.30"
-                refs.append((vf, f"method_weights.{k}"))
+    # F5: method_weights deliberately omitted. They are 0-1 blend weights,
+    # categorically not multiples, and produced false matches against prose
+    # multiples whenever the relative-tolerance bound was loose.
 
     return refs
 

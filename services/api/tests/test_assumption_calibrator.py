@@ -48,11 +48,15 @@ def test_compute_assumptions_all_inputs_available():
     assert values["exit_multiple"] == 22.0
     assert values["wacc_beta"] == 1.25
     assert values["terminal_growth"] in (0.045, 0.035)  # depends on blended growth bucket
-    # Provenance: every field should be "calibrator"
+    # F1: provenance flips to "calibrator_fmp" when only the FMP profile β
+    # is available (no regression_beta). Other fields still "calibrator".
     for k in ("growth_base", "growth_bull", "growth_bear",
               "margin_start", "margin_y5", "exit_multiple",
-              "terminal_growth", "wacc_beta"):
+              "terminal_growth"):
         assert prov[k] == "calibrator", f"{k} should be calibrator, got {prov[k]}"
+    assert prov["wacc_beta"] == "calibrator_fmp", (
+        f"wacc_beta should be calibrator_fmp (F1), got {prov['wacc_beta']}"
+    )
     # Risk-free stays as a module default — calibrator doesn't invent macro rates
     assert prov["wacc_risk_free"] == "default"
     assert conf >= 0.8
@@ -130,6 +134,107 @@ def test_wacc_beta_sector_default_when_enrichment_missing():
     values, prov, _ = _compute_assumptions(inputs)
     assert values["wacc_beta"] == _SECTOR_BETA_DEFAULT["Technology"]
     assert prov["wacc_beta"] == "sector_default"
+
+
+# ---------------------------------------------------------------------------
+# F1 — calibrator wires symbol_beta as the primary β source
+# ---------------------------------------------------------------------------
+
+@pytest.mark.unit
+def test_f1_regression_beta_wins_over_fmp_profile():
+    """When `regression_beta` is set, calibrator uses it and provenance reads
+    "regression". This is the audit-fix-#3 propagation path that was
+    previously shadowed by FMP profile β."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+    inputs = {
+        "sector": "Technology",
+        "regression_beta": 2.05,  # NVDA-like — what audit fix #3 produces
+        "beta_enrich": 1.25,       # stale FMP profile that used to shadow it
+        "ebitda_margin": 0.30,
+        "rev_cagr_3y": 0.25,
+        "consensus_rev_growth": 0.20,
+    }
+    values, prov, _ = _compute_assumptions(inputs)
+    assert values["wacc_beta"] == 2.05
+    assert prov["wacc_beta"] == "regression"
+
+
+@pytest.mark.unit
+def test_f1_fmp_used_when_regression_missing():
+    """When regression_beta is None, fall through to FMP profile and tag
+    provenance "calibrator_fmp" so audit can see which path ran."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+    inputs = {
+        "sector": "Technology",
+        "regression_beta": None,
+        "beta_enrich": 1.25,
+        "ebitda_margin": 0.30,
+        "rev_cagr_3y": 0.25,
+        "consensus_rev_growth": 0.20,
+    }
+    values, prov, _ = _compute_assumptions(inputs)
+    assert values["wacc_beta"] == 1.25
+    assert prov["wacc_beta"] == "calibrator_fmp"
+
+
+@pytest.mark.unit
+def test_f1_sector_used_when_both_missing():
+    """No regression β, no FMP β → sector default. Same provenance as today."""
+    from app.engines.assumption_calibrator import (
+        _compute_assumptions, _SECTOR_BETA_DEFAULT,
+    )
+    inputs = {
+        "sector": "Technology",
+        "regression_beta": None,
+        "beta_enrich": None,
+        "ebitda_margin": 0.30,
+        "rev_cagr_3y": 0.25,
+        "consensus_rev_growth": 0.20,
+    }
+    values, prov, _ = _compute_assumptions(inputs)
+    assert values["wacc_beta"] == _SECTOR_BETA_DEFAULT["Technology"]
+    assert prov["wacc_beta"] == "sector_default"
+
+
+# ---------------------------------------------------------------------------
+# F4 — consensus-blended growth_base for re-rating compounders
+# ---------------------------------------------------------------------------
+
+@pytest.mark.unit
+def test_f4_consensus_blend_fires_when_consensus_above_trailing():
+    """COST-like: trailing 7%, consensus 10%. Delta > 2pp → 50/50 blend
+    pushes growth_base to ~8.5% (was ~7.3% under the 0.5/0.3/0.2 trio)."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+    inputs = {
+        "sector": "Consumer Staples",
+        "rev_cagr_3y": 0.07,
+        "consensus_rev_growth": 0.10,  # 3pp ahead of trailing
+        "ebitda_margin": 0.10,
+        "latest_revenue": 250_000_000_000,
+        "margin_trend": 0.0,
+    }
+    values, _, _ = _compute_assumptions(inputs)
+    # 0.5*0.07 + 0.5*0.10 = 0.085
+    assert values["growth_base"] == pytest.approx(0.085, abs=0.005)
+
+
+@pytest.mark.unit
+def test_f4_consensus_blend_skips_when_delta_below_threshold():
+    """KO-like: trailing 4%, consensus 5% (delta=1pp < 2pp). Original blend
+    used; conservative consensus does not pull growth_base around."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+    inputs = {
+        "sector": "Consumer Staples",
+        "rev_cagr_3y": 0.04,
+        "consensus_rev_growth": 0.05,
+        "ebitda_margin": 0.30,
+        "latest_revenue": 50_000_000_000,
+        "margin_trend": 0.0,
+    }
+    values, _, _ = _compute_assumptions(inputs)
+    # Original trio: 0.5*0.04 + 0.3*0.05 + 0.2*sector_reversion → ~0.04
+    # Important assertion: growth_base is NOT 0.045 (the F4 50/50 blend).
+    assert values["growth_base"] != pytest.approx(0.045, abs=0.001)
 
 
 @pytest.mark.unit

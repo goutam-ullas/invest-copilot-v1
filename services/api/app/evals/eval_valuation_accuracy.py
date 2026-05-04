@@ -30,6 +30,11 @@ def eval_valuation_accuracy(min_age_days: int = _MIN_AGE_DAYS) -> dict:
             # agent, automated labelers) and includes rows with upside_pct +
             # target_range that aren't LA v2 outputs. analyst_research WHERE
             # thesis IS NOT NULL is the authoritative LA v2 set.
+            # F7: filter to lead_analyst:v1 only. Without this, the sample is
+            # dominated by legacy analyst.py rows (methods sector_pe /
+            # self_relative_pe) — the eval was measuring stale legacy verdicts,
+            # not LA v2 quality. Until LA accumulates 30+ days of history, this
+            # eval will mark itself `skipped` (correct: not yet measurable).
             rows = conn.execute(text("""
                 SELECT ar.symbol, ar.run_ts, ar.upside_pct,
                        ar.target_range
@@ -37,6 +42,7 @@ def eval_valuation_accuracy(min_age_days: int = _MIN_AGE_DAYS) -> dict:
                 WHERE ar.run_ts < :cutoff
                   AND ar.upside_pct IS NOT NULL
                   AND ar.thesis IS NOT NULL AND ar.thesis != ''
+                  AND ar.model_version = 'lead_analyst:v1'
                 ORDER BY ar.run_ts DESC
                 LIMIT 500
             """), {"cutoff": cutoff.isoformat()}).fetchall()
