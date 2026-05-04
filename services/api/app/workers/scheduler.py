@@ -1508,6 +1508,19 @@ def job_compute_implied_erp():
         log.exception("scheduler: compute_implied_erp failed: %s", e)
 
 
+def job_refresh_symbol_betas():
+    """Monthly cron: refresh per-symbol levered beta for the active
+    coverage universe via raw regression vs SPY (Damodaran's method).
+    Audit fix #3."""
+    log.info("scheduler: starting refresh_symbol_betas")
+    try:
+        from app.engines.symbol_beta import refresh_all_betas
+        result = refresh_all_betas(region="us")
+        log.info("scheduler: refresh_symbol_betas done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: refresh_symbol_betas failed: %s", e)
+
+
 def job_intraday_price_poll():
     """Poll Polygon for last-trade prices on the eligible universe (Pro
     holdings + top-50 opportunities) every 15 min during US market hours.
@@ -2372,6 +2385,17 @@ def start_scheduler():
         job_compute_implied_erp,
         CronTrigger(hour=6, minute=0),
         id="compute_implied_erp",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Monthly per-symbol levered beta refresh (audit fix #3).
+    # 1st of month, 04:30 UTC; ~30 seconds total for ~500 symbols.
+    sched.add_job(
+        job_refresh_symbol_betas,
+        CronTrigger(day=1, hour=4, minute=30),
+        id="refresh_symbol_betas",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

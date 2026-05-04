@@ -582,9 +582,16 @@ def _compute_wacc(
     except Exception:
         erp = WACC_ERP
 
-    # Prefer the calibrated beta when present; otherwise fall back to the
-    # DB-derived beta (volatility-based), then to 1.0.
+    # Prefer the calibrated beta when present; otherwise prefer the live
+    # Damodaran-style regression β from symbol_beta table (audit fix #3),
+    # then the legacy DB-derived volatility proxy, then 1.0.
     beta = a.get("wacc_beta")
+    if beta is None:
+        try:
+            from .symbol_beta import latest_levered_beta
+            beta = latest_levered_beta(symbol, region="us", max_age_days=45)
+        except Exception:
+            beta = None
     if beta is None:
         beta = _beta_from_db(symbol, conn) or 1.0
 
