@@ -970,7 +970,10 @@ def test_exit_multiple_blended_terminal_value():
 # ---------------------------------------------------------------------------
 
 def test_terminal_growth_tiered():
-    """Terminal growth should vary by company growth tier."""
+    """Terminal growth should vary by company growth tier — and be capped
+    at the risk-free rate per Damodaran's discipline (audit fix #2). Tests
+    pass `risk_free=0.10` so the rf cap is non-binding and the underlying
+    tier logic is the part being asserted."""
     base_hist = {
         "latest_revenue": 10e9, "ebitda_margin_avg": 0.15,
         "ebitda_margin_latest": 0.15, "ebitda_margin_trend": 0.0,
@@ -978,25 +981,32 @@ def test_terminal_growth_tiered():
         "rev_std_dev": 0.05, "shares_outstanding": 1e9,
     }
 
-    # High growth (>20% CAGR) → 4%
+    # High growth (>20% CAGR) → 4.5% (uncapped because rf=0.10 here)
     hist_high = {**base_hist, "rev_cagr_5y": 0.25}
-    r = _project_scenario(hist_high, "base", None, wacc=0.10)
+    r = _project_scenario(hist_high, "base", None, wacc=0.12, risk_free=0.10)
     assert r["terminal_growth"] == 0.045, f"High growth tg: expected 0.045, got {r['terminal_growth']}"
+    assert r["terminal_growth_capped_at_rf"] is False
 
     # Moderate growth (10-20% CAGR) → 3.5%
     hist_mod = {**base_hist, "rev_cagr_5y": 0.15}
-    r = _project_scenario(hist_mod, "base", None, wacc=0.10)
+    r = _project_scenario(hist_mod, "base", None, wacc=0.12, risk_free=0.10)
     assert r["terminal_growth"] == 0.035, f"Moderate growth tg: expected 0.035, got {r['terminal_growth']}"
 
     # Stable growth (0-10% CAGR) → 2.5%
     hist_stable = {**base_hist, "rev_cagr_5y": 0.05}
-    r = _project_scenario(hist_stable, "base", None, wacc=0.10)
+    r = _project_scenario(hist_stable, "base", None, wacc=0.10, risk_free=0.10)
     assert r["terminal_growth"] == 0.025, f"Stable growth tg: expected 0.025, got {r['terminal_growth']}"
 
     # Declining (negative CAGR) → 1.5%
     hist_decl = {**base_hist, "rev_cagr_5y": -0.02}
-    r = _project_scenario(hist_decl, "base", None, wacc=0.10)
+    r = _project_scenario(hist_decl, "base", None, wacc=0.10, risk_free=0.10)
     assert r["terminal_growth"] == 0.015, f"Declining tg: expected 0.015, got {r['terminal_growth']}"
+
+    # With rf=0.042, the high-growth tier (4.5% requested) gets capped to 4.2%.
+    r = _project_scenario(hist_high, "base", None, wacc=0.12, risk_free=0.042)
+    assert r["terminal_growth"] == pytest.approx(0.042, abs=1e-3)
+    assert r["terminal_growth_capped_at_rf"] is True
+    assert r["terminal_growth_requested"] == 0.045
 
 
 # ---------------------------------------------------------------------------

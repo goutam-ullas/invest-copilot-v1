@@ -1,0 +1,186 @@
+# app/engines/equity_risk_premium.py
+"""Daily-computed implied equity risk premium for the DCF engine.
+
+Replicates the closed-form Gordon-Growth equivalent of Damodaran's
+implied ERP (per his Spring valuation lecture packet):
+
+    ERP = (cash_yield + LT_growth) - risk_free_rate
+
+where:
+    cash_yield  = SPX dividend yield + SPX buyback yield ("augmented div yield")
+    LT_growth   = LT_real_growth + 10y_breakeven_inflation
+    risk_free   = 10y UST yield
+
+Inputs come from FRED (free) and FMP (already wired). LT real growth and
+SPX buyback yield are MVP constants — see the audit + plan for the
+trade-offs.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from ..integrations import fred
+
+log = logging.getLogger(__name__)
+
+# MVP-tunables: hardcoded with clear rationale; can move to config later.
+LT_REAL_GROWTH = float(os.getenv("ERP_LT_REAL_GROWTH", "0.020"))         # Damodaran's published US real GDP assumption
+SPX_BUYBACK_YIELD = float(os.getenv("ERP_SPX_BUYBACK_YIELD", "0.022"))   # 5y SPX average; drift ~30 bps yr-over-yr
+
+# Final-output safety clamp. Outside this band, an input is broken.
+_ERP_CLAMP_LO = 0.03
+_ERP_CLAMP_HI = 0.07
+
+# Fallback ERP when no row exists in the table (boot/first-deploy).
+# Matches the previous hardcoded constant in forward_model.py for
+# behavioural continuity if the cron has never run.
+_ERP_FALLBACK = 0.055
+
+
+def _spx_dividend_yield() -> Optional[float]:
+    """Pull current SPX dividend yield from FMP. Returns decimal (e.g. 0.014).
+
+    FMP's `^GSPC` quote endpoint exposes the trailing dividend yield. We
+    swallow errors and return None so the caller can decide on fallback.
+    """
+    try:
+        from ..integrations.fmp import _get as _fmp_get  # private but stable
+        rows = _fmp_get("/quote/%5EGSPC") or []  # %5E is URL-encoded ^
+        if not rows or not isinstance(rows, list):
+            return None
+        q = rows[0]
+        # Field name has varied: try both. The API typically returns it as
+        # an absolute pct (e.g. 1.32 means 1.32%); divide by 100 if so.
+        for key in ("yield", "dividendYield", "lastDividend"):
+            v = q.get(key) if isinstance(q, dict) else None
+            if v is None:
+                continue
+            try:
+                fv = float(v)
+            except Exception:
+                continue
+            if 0 < fv < 1:        # already a decimal
+                return fv
+            if 0.5 < fv < 10:     # quoted as percent — common
+                return fv / 100.0
+        return None
+    except Exception as e:
+        log.warning("equity_risk_premium: SPX dividend yield fetch failed: %s", e)
+        return None
+
+
+def compute_implied_erp(region: str = "us", persist: bool = True) -> dict:
+    """Pull live inputs, compute Gordon-Growth implied ERP, optionally
+    persist to the equity_risk_premium table. Returns the structured
+    result. Never raises — failed input fetches surface as ok=False.
+    """
+    rf_10y = fred.ten_year_treasury_yield()
+    breakeven = fred.ten_year_breakeven_inflation()
+    div_yield = _spx_dividend_yield()
+
+    inputs = {
+        "rf_10y": rf_10y,
+        "breakeven_inflation_10y": breakeven,
+        "spx_dividend_yield": div_yield,
+        "spx_buyback_yield": SPX_BUYBACK_YIELD,
+        "lt_real_growth": LT_REAL_GROWTH,
+        "as_of": datetime.now(timezone.utc).isoformat(),
+    }
+
+    if rf_10y is None or breakeven is None or div_yield is None:
+        log.warning("equity_risk_premium: missing inputs %s — not persisting", inputs)
+        return {"ok": False, "reason": "missing_inputs", "inputs": inputs}
+
+    if rf_10y < 0:
+        rf_10y = 0.0  # extreme regime guard
+
+    cash_yield = div_yield + SPX_BUYBACK_YIELD
+    lt_growth = LT_REAL_GROWTH + breakeven
+    erp_raw = (cash_yield + lt_growth) - rf_10y
+
+    if not (_ERP_CLAMP_LO <= erp_raw <= _ERP_CLAMP_HI):
+        log.warning(
+            "equity_risk_premium: clamp triggered, erp_raw=%.4f outside [%.2f, %.2f] — not persisting; inputs=%s",
+            erp_raw, _ERP_CLAMP_LO, _ERP_CLAMP_HI, inputs,
+        )
+        return {"ok": False, "reason": "clamp_triggered", "erp_raw": erp_raw, "inputs": inputs}
+
+    erp = round(erp_raw, 4)
+
+    if persist:
+        try:
+            eng = get_engine()
+            is_sqlite = eng.dialect.name == "sqlite"
+            blob = json.dumps(inputs)
+            with eng.begin() as conn:
+                conn.execute(text(
+                    "INSERT INTO equity_risk_premium "
+                    "  (computed_at, region, erp, rf_10y, cash_yield, lt_growth, source_blob) "
+                    "VALUES (:ts, :region, :erp, :rf, :cy, :lg, :blob)"
+                ), {
+                    "ts": datetime.now(timezone.utc).isoformat() if is_sqlite else datetime.now(timezone.utc),
+                    "region": region,
+                    "erp": erp,
+                    "rf": round(rf_10y, 4),
+                    "cy": round(cash_yield, 4),
+                    "lg": round(lt_growth, 4),
+                    "blob": blob,
+                })
+        except Exception as e:
+            log.exception("equity_risk_premium: persist failed: %s", e)
+            return {"ok": False, "reason": "persist_failed", "erp": erp, "inputs": inputs}
+
+    log.info(
+        "equity_risk_premium: erp=%.4f (cash=%.4f + ltg=%.4f - rf=%.4f) for region=%s",
+        erp, cash_yield, lt_growth, rf_10y, region,
+    )
+    return {
+        "ok": True,
+        "erp": erp,
+        "rf_10y": round(rf_10y, 4),
+        "cash_yield": round(cash_yield, 4),
+        "lt_growth": round(lt_growth, 4),
+        "inputs": inputs,
+    }
+
+
+def latest_implied_erp(region: str = "us", max_age_days: int = 14) -> Optional[float]:
+    """Return freshest persisted ERP for `region` if younger than
+    `max_age_days`. None if missing/stale — caller decides on fallback.
+    """
+    try:
+        eng = get_engine()
+        cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+        is_sqlite = eng.dialect.name == "sqlite"
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT erp, computed_at FROM equity_risk_premium "
+                "WHERE region = :r AND computed_at >= :cutoff "
+                "ORDER BY computed_at DESC LIMIT 1"
+            ), {
+                "r": region,
+                "cutoff": cutoff.isoformat() if is_sqlite else cutoff,
+            }).fetchone()
+        if not row:
+            return None
+        return float(row[0])
+    except Exception as e:
+        log.warning("latest_implied_erp(%s) failed: %s", region, e)
+        return None
+
+
+def get_erp_with_fallback(region: str = "us", max_age_days: int = 14) -> float:
+    """Convenience wrapper: live ERP if fresh, else hardcoded fallback.
+
+    This is the function `forward_model._compute_wacc` calls; keeps the
+    fallback policy in one place.
+    """
+    erp = latest_implied_erp(region=region, max_age_days=max_age_days)
+    return erp if erp is not None else _ERP_FALLBACK
