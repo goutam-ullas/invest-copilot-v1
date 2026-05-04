@@ -572,7 +572,15 @@ def _compute_wacc(
     a = assumptions or {}
 
     risk_free = a.get("wacc_risk_free") if a.get("wacc_risk_free") is not None else WACC_RISK_FREE
-    erp = WACC_ERP  # ERP isn't per-symbol — stays a module global for now
+    # Damodaran-aligned daily-computed implied ERP. Falls back to the
+    # WACC_ERP module constant when the equity_risk_premium table is empty
+    # (boot/first-deploy) or stale (>14d). See audit at
+    # ~/Desktop/dawo-dcf-vs-damodaran.md and the equity_risk_premium engine.
+    try:
+        from .equity_risk_premium import get_erp_with_fallback
+        erp = get_erp_with_fallback(region="us")
+    except Exception:
+        erp = WACC_ERP
 
     # Prefer the calibrated beta when present; otherwise fall back to the
     # DB-derived beta (volatility-based), then to 1.0.
@@ -611,6 +619,7 @@ def _project_scenario(
     wacc: float,
     assumptions: dict | None = None,
     wacc_curve_bps: list[int] | None = None,
+    risk_free: float | None = None,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
@@ -850,7 +859,20 @@ def _project_scenario(
     # (premiums for tail-year risks affect both the discount AND the
     # capitalisation rate). Falls back to base wacc when no curve provided.
     wacc_terminal = _wacc_at(n_years)
-    tg_eff = tg
+    # Damodaran-aligned terminal-growth cap (audit fix #2): perpetual growth
+    # cannot exceed the long-run nominal-economy proxy (10y UST). Without
+    # this guard, a hot calibrator can produce terminal values that imply
+    # the asset grows faster than the economy forever — single biggest
+    # source of DCF over-valuation. The wacc <= tg division-zero guard
+    # below remains as a final safety net.
+    tg_requested = tg
+    risk_free_cap = risk_free if risk_free is not None else WACC_RISK_FREE
+    tg_eff = min(tg, risk_free_cap)
+    if tg_eff != tg:
+        log.info(
+            "forward_model: terminal_growth capped at rf %.4f (requested %.4f) for %s",
+            risk_free_cap, tg, scenario,
+        )
     if wacc_terminal <= tg_eff:
         tg_eff = wacc_terminal - 0.01  # prevent division by zero
     tv_gordon = yearN_fcf * (1.0 + tg_eff) / (wacc_terminal - tg_eff)
@@ -911,7 +933,9 @@ def _project_scenario(
         "share_dilution_annual": round(share_growth, 4),
         "year5_fcf": round(yearN_fcf, 0),
         "terminal_value": round(terminal_value, 0),
-        "terminal_growth": round(tg, 4),
+        "terminal_growth": round(tg_eff, 4),
+        "terminal_growth_requested": round(tg_requested, 4),
+        "terminal_growth_capped_at_rf": tg_eff != tg_requested,
         "projection_years": n_years,
         "tv_gordon": round(tv_gordon, 0),
         "tv_exit_multiple": round(tv_exit, 0),
@@ -1107,6 +1131,7 @@ def build_forward_model(
         try:
             scenarios[sc] = _project_scenario(
                 historical, sc, consensus_anchor, wacc, assumptions=calibrated,
+                risk_free=wacc_info.get("risk_free"),
             )
         except Exception as e:
             log.warning("build_forward_model(%s): scenario %s failed: %s", sym, sc, e)

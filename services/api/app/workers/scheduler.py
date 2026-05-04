@@ -1495,6 +1495,19 @@ def job_onboarding_reminder_emails():
         log.exception("scheduler: onboarding_reminder_emails failed: %s", e)
 
 
+def job_compute_implied_erp():
+    """Refresh the daily implied equity risk premium used by forward_model
+    for WACC. See ~/Desktop/dawo-dcf-vs-damodaran.md for the methodology
+    rationale (audit fix #1)."""
+    log.info("scheduler: starting compute_implied_erp")
+    try:
+        from app.engines.equity_risk_premium import compute_implied_erp
+        result = compute_implied_erp(region="us", persist=True)
+        log.info("scheduler: compute_implied_erp done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: compute_implied_erp failed: %s", e)
+
+
 def job_intraday_price_poll():
     """Poll Polygon for last-trade prices on the eligible universe (Pro
     holdings + top-50 opportunities) every 15 min during US market hours.
@@ -2348,6 +2361,17 @@ def start_scheduler():
         job_onboarding_reminder_emails,
         CronTrigger(minute=15),
         id="onboarding_reminder_emails",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Daily-computed implied ERP — feeds forward_model._compute_wacc.
+    # 06:00 UTC = before NA market open; FRED has same-day yields by then.
+    sched.add_job(
+        job_compute_implied_erp,
+        CronTrigger(hour=6, minute=0),
+        id="compute_implied_erp",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
