@@ -52,6 +52,9 @@ export type SymbolHeroProps = {
   /** Phase J2 — guidance trajectory (lazy `guidance_trajectory`) paired with
    *  earnings rows index-wise to surface `raise/cut` dots. */
   guidanceTrajectory?: any | null;
+  /** When the price-history fetch hit a recoverable auth-expiry, surfaces
+   *  a re-auth prompt in the chart instead of the empty-state message. */
+  priceSeriesError?: "auth" | null;
 };
 
 // Phase 7.38 — the range-first hero is a desktop-only experience. On
@@ -91,6 +94,7 @@ export function SymbolHero({
   onClose,
   earningsHistory,
   guidanceTrajectory,
+  priceSeriesError,
 }: SymbolHeroProps) {
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -460,6 +464,7 @@ export function SymbolHero({
             variant="primary"
             markers={priceMarkers}
             events={priceEvents}
+            error={priceSeriesError ?? null}
           />
 
           {/* Row 4 — target strip spine. Promoted to primary visual. */}
@@ -530,6 +535,7 @@ export function SymbolHero({
                 view={view}
                 markers={priceMarkers}
                 events={priceEvents}
+                error={priceSeriesError ?? null}
               />
             </div>
             <div

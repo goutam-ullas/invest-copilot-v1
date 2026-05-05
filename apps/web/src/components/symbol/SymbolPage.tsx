@@ -53,6 +53,7 @@ export function SymbolPage({
   const {
     data,
     priceSeries,
+    priceSeriesError,
     loading,
     lazyLoad,
     filingRisks,
@@ -124,6 +125,7 @@ export function SymbolPage({
         symbol={symbol}
         data={data}
         priceSeries={priceSeries}
+        priceSeriesError={priceSeriesError}
         holding={holding}
         onCatalystClick={() => handleTabChange("catalysts")}
         onRefresh={onRefresh}

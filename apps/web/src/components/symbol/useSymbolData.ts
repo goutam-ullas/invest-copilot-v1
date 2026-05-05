@@ -9,6 +9,7 @@ import {
   fetchGuidanceTrajectory, fetchGuidanceTrackRecord, fetchSegments,
   fetchCatalystsPlus,
   fetchEarningsHistory,
+  isAuthExpiredError,
 } from "@/lib/client";
 import type {
   ForensicSignalsResponse, CatalystItem, FilingSentimentResponse,
@@ -40,6 +41,10 @@ export type SymbolData = {
   etfData: EtfAnalysisResponse | null;
   /** Price history series for the chart (everyone gets it) */
   priceSeries: Array<{ date: string; close: number }>;
+  /** When the price-history fetch fails distinctly from "no data": flags
+   *  an expired-session 401 so the chart can show a re-auth prompt instead
+   *  of "Insufficient price history" (the default empty-state message). */
+  priceSeriesError: "auth" | null;
   /** Lazy-loaded: forensic signals */
   forensic: ForensicSignalsResponse | null;
   /** Lazy-loaded: upcoming catalysts */
@@ -82,6 +87,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   const [isEtf, setIsEtf] = useState(false);
   const [etfData, setEtfData] = useState<EtfAnalysisResponse | null>(null);
   const [priceSeries, setPriceSeries] = useState<Array<{ date: string; close: number }>>([]);
+  const [priceSeriesError, setPriceSeriesError] = useState<"auth" | null>(null);
   const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
   const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
   const [sentiment, setSentiment] = useState<FilingSentimentResponse | null>(null);
@@ -114,6 +120,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     setTaxLots([]);
     setEtfData(null);
     setPriceSeries([]);
+    setPriceSeriesError(null);
     setFilingRisks(null);
     setFilingOpportunities(null);
     setTranscriptSignals(null);
@@ -147,6 +154,12 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         const dates: string[] = resp.dates || [];
         const prices: number[] = resp.price_series || [];
         setPriceSeries(dates.map((d, i) => ({ date: d, close: prices[i] })));
+      } else if (pRes.status === "rejected" && isAuthExpiredError(pRes.reason)) {
+        // Surface auth-expiry as a distinct state. Without this, an
+        // expired Supabase JWT silently leaves priceSeries=[] and the
+        // chart renders "Insufficient price history" — confusing UX
+        // when the real problem is a recoverable session expiry.
+        setPriceSeriesError("auth");
       }
 
       // Merge the live price_snapshot on top of the research row's stale copy
@@ -370,7 +383,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   }, [symbol, held]);
 
   return {
-    data, isEtf, etfData, priceSeries,
+    data, isEtf, etfData, priceSeries, priceSeriesError,
     forensic, catalysts, sentiment, insider, forwardModel, taxLots,
     filingRisks, filingOpportunities, transcriptSignals,
     guidanceTrajectory, guidanceTrackRecord, segments, catalystsPlus,
