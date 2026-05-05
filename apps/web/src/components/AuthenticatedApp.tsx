@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { PostHogProvider } from "@/providers/PostHogProvider";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { AuthExpiredBanner } from "@/components/AuthExpiredBanner";
 
 function LoadingOverlay() {
   return (
@@ -53,6 +54,7 @@ function AuthGate() {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "var(--bg)" }}>
       <ChatProvider>
+        <AuthExpiredBanner />
         <AppLayout />
       </ChatProvider>
     </div>

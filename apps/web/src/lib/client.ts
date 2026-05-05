@@ -373,6 +373,19 @@ async function _fetchJsonInner<T>(
       throw new InsufficientBalanceError(detail);
     }
 
+    // Post-retry 401: the session is expired and the refresh attempt above
+    // already failed. Throw a typed error so callers swallowing rejected
+    // Promise.allSettled siblings can distinguish auth-expiry from absent
+    // data (which would otherwise render as "no data available"). Also
+    // dispatch a global event so a top-level banner / toast can react
+    // without every call site needing its own catch.
+    if (res.status === 401 && requireAuth) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("dawo:auth-expired", { detail: { path } }));
+      }
+      throw new AuthExpiredError(path);
+    }
+
     const msg = userFacingHttpError(res.status, res.statusText, text);
     // Plan-limit 403s are expected for Starter/demo users — swallow silently.
     // The UpgradeGate component already handles the UI for gated features.
@@ -403,6 +416,29 @@ export class InsufficientBalanceError extends Error {
     this.name = "InsufficientBalanceError";
     this.detail = detail || {};
   }
+}
+
+/**
+ * Thrown when an authenticated request returns 401 even after the
+ * one-shot session-refresh retry. Indicates the Supabase session has
+ * truly expired and the user needs to re-auth.
+ *
+ * Callers using Promise.allSettled should inspect rejected reasons via
+ * `isAuthExpiredError(reason)` and surface a re-auth prompt rather than
+ * letting the empty data state render as "no data available".
+ */
+export class AuthExpiredError extends Error {
+  code = "auth_expired" as const;
+  path: string;
+  constructor(path: string) {
+    super("Session expired. Please refresh to sign in again.");
+    this.name = "AuthExpiredError";
+    this.path = path;
+  }
+}
+
+export function isAuthExpiredError(err: unknown): err is AuthExpiredError {
+  return !!err && typeof err === "object" && (err as any).code === "auth_expired";
 }
 
 function _extractDetailObject(bodyText: string): any {
