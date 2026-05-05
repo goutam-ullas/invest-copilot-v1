@@ -1878,13 +1878,20 @@ def get_portfolio_xray(
 ):
     from ..engines.portfolio_xray import compute_portfolio_xray
     result = compute_portfolio_xray(user_id=user_id, account_id=account_id, region=region, display_currency=display_currency, skip_cache=no_cache)
+    # Engine convention is `{"ok": bool, ...}` but some failure modes
+    # have returned None historically (e.g. an unhandled exception
+    # masked behind a try/except). Surface as a clean 500 instead of
+    # AttributeError: 'NoneType' object has no attribute 'get' (was the
+    # #1 NoneType.get error in Sentry, 54 events / 14d).
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=500, detail="X-Ray computation returned no result")
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "X-Ray computation failed"))
     # If xray has mostly empty sectors, trigger background data refresh
     # so the next request returns real data
-    xray = result.get("xray", {})
-    sector_weights = xray.get("sector_weights", [])
-    if not sector_weights or all(s.get("sector") == "Unknown" for s in sector_weights):
+    xray = result.get("xray") or {}
+    sector_weights = xray.get("sector_weights") or []
+    if not sector_weights or all((s or {}).get("sector") == "Unknown" for s in sector_weights):
         result["data_warming"] = True
         background_tasks.add_task(_warm_and_invalidate, user_id, account_id)
     return result

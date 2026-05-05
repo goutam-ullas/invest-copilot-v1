@@ -1056,9 +1056,13 @@ def job_advisor_insights():
         from ..db import get_engine
         from sqlalchemy import text
         with get_engine().connect() as conn:
+            # `removed_at` doesn't exist on portfolio_positions in
+            # production; rows are deleted, not soft-deleted. Filtering
+            # for active users by qty>0 mirrors what other scheduler
+            # jobs use (see ~line 1342).
             rows = conn.execute(text(
                 "SELECT DISTINCT user_id FROM portfolio_positions "
-                "WHERE removed_at IS NULL OR removed_at = '' "
+                "WHERE qty > 0 AND user_id IS NOT NULL "
                 "LIMIT 500"
             )).fetchall()
         user_ids = [str(r[0]) for r in rows if r[0]]
@@ -1080,12 +1084,22 @@ def job_broker_auto_sync():
         from ..engines.action_loop import reconcile_broker_sync
 
         eng = get_engine()
+        is_pg = eng.dialect.name != "sqlite"
+        cutoff_clause = (
+            "(last_sync_at IS NULL OR last_sync_at < NOW() - INTERVAL '4 hours')"
+            if is_pg
+            else "(last_sync_at IS NULL OR last_sync_at < datetime('now', '-4 hours'))"
+        )
         with eng.connect() as conn:
-            rows = conn.execute(text("""
-                SELECT DISTINCT user_id, connection_id, provider
+            # Column is `broker`, not `provider` — production schema uses
+            # the broker name directly (plaid / schwab / snaptrade).
+            # Aliased to `provider` so the downstream loop's reads are
+            # unchanged.
+            rows = conn.execute(text(f"""
+                SELECT DISTINCT user_id, connection_id, broker AS provider
                 FROM broker_connections
                 WHERE status = 'active'
-                  AND (last_sync_at IS NULL OR last_sync_at < datetime('now', '-4 hours'))
+                  AND {cutoff_clause}
                 LIMIT 100
             """)).fetchall()
 
@@ -1100,7 +1114,7 @@ def job_broker_auto_sync():
                     old_pos = [
                         dict(p) for p in conn.execute(text(
                             "SELECT symbol, qty FROM portfolio_positions "
-                            "WHERE user_id = :uid AND removed_at IS NULL"
+                            "WHERE user_id = :uid AND qty > 0"
                         ), {"uid": uid}).mappings().all()
                     ]
 
@@ -1120,7 +1134,7 @@ def job_broker_auto_sync():
                     new_pos = [
                         dict(p) for p in conn.execute(text(
                             "SELECT symbol, qty FROM portfolio_positions "
-                            "WHERE user_id = :uid AND removed_at IS NULL"
+                            "WHERE user_id = :uid AND qty > 0"
                         ), {"uid": uid}).mappings().all()
                     ]
 
