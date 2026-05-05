@@ -570,7 +570,7 @@ export default function BenchmarksPage() {
               {
                 title: "Methodology",
                 badge: "7-stage pipeline",
-                desc: "Every stock runs through a Lead Analyst agentic loop (Claude Opus 4.7). Bull / base / bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, Forward P/E, peer multiples, and sell-side consensus before the research view publishes.",
+                desc: "Every stock runs through a Lead Analyst agentic loop. Bull / base / bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, Forward P/E, peer multiples, and sell-side consensus before the research view publishes.",
                 color: "#a855f7",
               },
               {
@@ -892,7 +892,7 @@ export default function BenchmarksPage() {
               },
               {
                 title: "Analyst Scenario Rigor",
-                desc: "Every stock is analyzed by our Lead Analyst (Claude Opus 4.7) with a 7-stage tool pipeline: bull/base/bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, peer multiples, sell-side consensus, and reverse-DCF before the research view is published.",
+                desc: "Every stock is analyzed by our Lead Analyst with a 7-stage tool pipeline: bull/base/bear scenarios each carry their own growth, WACC premium, and catalyst — triangulated across DCF, peer multiples, sell-side consensus, and reverse-DCF before the research view is published.",
               },
               {
                 title: "Every Research View is Traceable",
