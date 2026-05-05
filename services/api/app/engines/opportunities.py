@@ -334,13 +334,17 @@ def _batch_lookup_sectors(eng: Any, symbols: list[str], region: str) -> dict[str
                     "upside_pct": float(r[3]) if r[3] is not None else None,
                 }
 
-            # Fallback: try user_screener_rankings for any still missing
+            # Fallback: pull sector from screen_results for any still missing.
+            # Previously queried user_screener_rankings, which has no `sector`
+            # column (only score columns) — that was a Sentry-firing bug:
+            # `column "sector" does not exist`. screen_results carries the
+            # canonical sector + industry tags from the screener pass.
             missing = [s for s in symbols if s not in result]
             if missing:
                 if is_pg:
                     rows2 = conn.execute(text("""
-                        SELECT DISTINCT ON (symbol) symbol, sector
-                        FROM user_screener_rankings
+                        SELECT DISTINCT ON (symbol) symbol, sector, industry
+                        FROM screen_results
                         WHERE symbol = ANY(:syms)
                         ORDER BY symbol, run_ts DESC
                     """), {"syms": missing}).fetchall()
@@ -348,12 +352,16 @@ def _batch_lookup_sectors(eng: Any, symbols: list[str], region: str) -> dict[str
                     ph2 = ", ".join(f":m{i}" for i in range(len(missing)))
                     params2 = {f"m{i}": s for i, s in enumerate(missing)}
                     rows2 = conn.execute(text(f"""
-                        SELECT symbol, sector FROM user_screener_rankings
+                        SELECT symbol, sector, industry FROM screen_results
                         WHERE symbol IN ({ph2}) GROUP BY symbol
                     """), params2).fetchall()
                 for r in rows2:
                     if r[0] not in result:
-                        result[r[0]] = {"sector": r[1], "industry": None, "upside_pct": None}
+                        result[r[0]] = {
+                            "sector": r[1],
+                            "industry": r[2],
+                            "upside_pct": None,
+                        }
     except Exception as e:
         log.warning("_batch_lookup_sectors failed: %s", e)
     return result
