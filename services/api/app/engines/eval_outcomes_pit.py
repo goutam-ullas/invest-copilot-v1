@@ -138,6 +138,15 @@ def fetch_pit_outcomes(
     if conn.engine.dialect.name == "sqlite":
         mature_true = 1
         proxy_false = 0
+    # Each chunk runs as its own short-lived query. If Neon drops the
+    # SSL connection mid-loop (typical on idle pgbouncer connections),
+    # we transparently re-acquire from the pool and retry the chunk.
+    # Without this, a single multi-minute backtest sweep would surface
+    # `psycopg2.OperationalError: SSL connection has been closed
+    # unexpectedly` as a Sentry error and fail the whole eval.
+    from psycopg2 import OperationalError as _PgOperationalError  # type: ignore
+    from sqlalchemy.exc import OperationalError as _SAOperationalError
+
     for i in range(0, len(ids), 500):
         chunk = ids[i : i + 500]
         binds = ", ".join(f":rid_{j}" for j in range(len(chunk)))
@@ -160,7 +169,13 @@ def fetch_pit_outcomes(
             sql += " AND COALESCE(outcome_proxy, :proxy_false) = :proxy_false"
             params["mature_true"] = mature_true
             params["proxy_false"] = proxy_false
-        rows = conn.execute(text(sql), params).mappings().all()
+        try:
+            rows = conn.execute(text(sql), params).mappings().all()
+        except (_SAOperationalError, _PgOperationalError):
+            # Re-acquire from a fresh connection. The caller's `conn`
+            # is dead; pull a new one from the pool for this chunk.
+            with get_engine().connect() as fresh:
+                rows = fresh.execute(text(sql), params).mappings().all()
         for r in rows:
             out[str(r.get("recommendation_id") or "")] = dict(r)
     return out

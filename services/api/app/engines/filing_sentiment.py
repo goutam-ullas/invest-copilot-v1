@@ -288,10 +288,14 @@ def _persist_sentiment(conn, symbol: str, region: str, run_ts: str,
         "rsd": rd.get("risk_score_delta"),
         "nt": json.dumps(rd.get("new_themes")) if rd.get("new_themes") else None,
         "rt": json.dumps(rd.get("removed_themes")) if rd.get("removed_themes") else None,
-        # Depth fields — material flags from LLM result
-        "lpf": 1 if result.get("legal_proceedings_flag") else (0 if "legal_proceedings_flag" in result else None),
-        "mcf": 1 if result.get("management_change_flag") else (0 if "management_change_flag" in result else None),
-        "mwf": 1 if result.get("material_weakness_flag") else (0 if "material_weakness_flag" in result else None),
+        # Depth fields — material flags from LLM result. Stored as native
+        # bool because the production column is BOOLEAN; previously this
+        # wrote 1/0 ints which Postgres rejects with DatatypeMismatch
+        # (SQLite is forgiving and accepts the int → boolean coercion,
+        # masking the bug in tests).
+        "lpf": bool(result["legal_proceedings_flag"]) if "legal_proceedings_flag" in result and result["legal_proceedings_flag"] is not None else None,
+        "mcf": bool(result["management_change_flag"]) if "management_change_flag" in result and result["management_change_flag"] is not None else None,
+        "mwf": bool(result["material_weakness_flag"]) if "material_weakness_flag" in result and result["material_weakness_flag"] is not None else None,
     })
 
 

@@ -41,12 +41,29 @@ def _sanitize_neon_url(url: str) -> str:
 def get_engine() -> Engine:
     url = _sanitize_neon_url(settings.NEON_CONN_STR)
 
-    # Basic, stable SQLAlchemy engine config for Fly
-    # pool_pre_ping disabled — saves 100-150ms per connection (geographic round-trip).
-    # pool_recycle=300 handles stale connections; rare disconnects caught by callers.
-    eng = create_engine(
-        url,
-        pool_pre_ping=False,
-        pool_recycle=300,
-    )
+    # Basic, stable SQLAlchemy engine config for Fly + Neon.
+    #   pool_pre_ping=False — saves 100-150ms per pool checkout vs the
+    #     pre-ping `SELECT 1` round-trip. We pay for that perf with
+    #     occasional `SSL connection has been closed unexpectedly`
+    #     errors when Neon kills idle connections, BUT we mitigate
+    #     those via the keepalive args + a more aggressive recycle.
+    #   pool_recycle=180 — proactively close + reopen connections after
+    #     3 minutes (was 5). Neon's serverless pooler tends to drop
+    #     idle connections around the 5-10 min mark; recycling under
+    #     the floor avoids the SSL drop in the first place.
+    #   connect_args.keepalives — TCP keepalives (psycopg2 only) so
+    #     the OS keeps the connection alive even when SQLAlchemy isn't
+    #     issuing queries. Canonical fix for Neon SSL drops on
+    #     long-running batch queries (recommendation_backtest_offline
+    #     scrolling evaluation_outcomes_pit, calibrate_assumptions
+    #     sweeping the active universe, etc.). Skipped for sqlite tests.
+    kwargs: dict = {"pool_pre_ping": False, "pool_recycle": 180}
+    if not url.startswith("sqlite"):
+        kwargs["connect_args"] = {
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 5,
+        }
+    eng = create_engine(url, **kwargs)
     return eng
