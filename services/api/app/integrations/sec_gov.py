@@ -10,7 +10,6 @@ SEC_HEADERS = {
     # REQUIRED by SEC policy
     "User-Agent": "InvestCopilot/0.1 (contact@example.com)",
     "Accept-Encoding": "gzip, deflate",
-    "Host": "data.sec.gov",
 }
 
 TICKER_CIK_URL = "https://www.sec.gov/files/company_tickers.json"
@@ -41,9 +40,7 @@ def _load_ticker_cik_map() -> dict[str, str]:
         return _TICKER_CIK_CACHE
 
     log.info("Loading SEC ticker → CIK mapping")
-    # TICKER_CIK_URL is on www.sec.gov — use headers without data.sec.gov Host
-    www_headers = {k: v for k, v in SEC_HEADERS.items() if k != "Host"}
-    r = requests.get(TICKER_CIK_URL, headers=www_headers, timeout=30)
+    r = requests.get(TICKER_CIK_URL, headers=SEC_HEADERS, timeout=30)
     r.raise_for_status()
 
     data = r.json()
