@@ -5651,8 +5651,24 @@ def get_research(
             if region and _table_has_column("analyst_analysis_packets", "region"):
                 sql += " AND region = :region"
                 params["region"] = region
+            # F12 — pick the freshest packet across (scope_user, 'default').
+            # Previously the filter was `user_id = :user_id` and only fell
+            # back to 'default' when the scope user had ZERO rows. Result:
+            # if a user had ANY personal packet (e.g. a stale May 3
+            # canonical_template row), the system-wide 'default' fresh row
+            # (May 5 LLM-prose, post-F8) was never surfaced to that user.
+            # By widening the filter to BOTH user_ids and letting
+            # `ORDER BY run_ts DESC LIMIT 1` win, the freshest packet is
+            # always served — regardless of which user_id wrote it.
+            # (Both 'default' and per-user packets come from the same LA
+            # pipeline; there's no per-user personalization in the LA
+            # output that would justify preferring stale-personal over
+            # fresh-default.)
             if _table_has_column("analyst_analysis_packets", "user_id"):
-                sql += " AND user_id = :user_id"
+                if scope_user_id and scope_user_id != "default":
+                    sql += " AND user_id IN (:user_id, 'default')"
+                else:
+                    sql += " AND user_id = :user_id"
                 params["user_id"] = scope_user_id
 
             # Strict gating (added 2026-04-17): only fresh `lead_analyst:v1`
@@ -5671,9 +5687,6 @@ def get_research(
                 sql += " LIMIT 1"
 
             row = conn.execute(text(sql), params).mappings().first()
-            if not row and scope_user_id != "default" and _table_has_column("analyst_analysis_packets", "user_id"):
-                params["user_id"] = "default"
-                row = conn.execute(text(sql), params).mappings().first()
             if not row:
                 return None
 
@@ -5772,8 +5785,24 @@ def get_research(
             if region and has_region:
                 sql += " AND region = :region"
                 params["region"] = region
+            # F12 — pick the freshest row across (scope_user, 'default').
+            # Previously the filter was `user_id = :user_id` and only fell
+            # back to 'default' (line below) when the scope user had ZERO
+            # rows. Result: a user with ANY personal row (e.g. a stale
+            # canonical_template fallback row from a previous LA run that
+            # rejected the LLM draft) was permanently stuck on that stale
+            # row, never seeing the system-wide 'default' fresh row from
+            # the most recent panel batch. By widening to BOTH user_ids
+            # and letting `ORDER BY run_ts DESC LIMIT 1` win, the freshest
+            # LA-v2 row is always served. (Both 'default' and per-user
+            # rows come from the same Lead Analyst pipeline; no per-user
+            # personalization in the LA output that would justify
+            # preferring stale-personal over fresh-default.)
             if has_user:
-                sql += " AND user_id = :user_id"
+                if scope_user_id and scope_user_id != "default":
+                    sql += " AND user_id IN (:user_id, 'default')"
+                else:
+                    sql += " AND user_id = :user_id"
                 params["user_id"] = scope_user_id
             # LA-only + recency gate (only when model_version column exists,
             # which it does in prod; defensive check for legacy migrations).
@@ -5784,7 +5813,11 @@ def get_research(
             sql += " ORDER BY run_ts DESC LIMIT 1"
             row = conn.execute(text(sql), params).mappings().first()
 
-        if not row and has_user and scope_user_id != "default":
+        # Legacy fallback for the explicit-run_ts path (which intentionally
+        # filters strictly by user_id). When no row is found and we're not
+        # already querying 'default', re-try as 'default'. The non-run_ts
+        # branch above already searches both user_ids in a single query.
+        if not row and has_user and scope_user_id != "default" and run_ts:
             params["user_id"] = "default"
             row = conn.execute(text(sql), params).mappings().first()
         if not row:
