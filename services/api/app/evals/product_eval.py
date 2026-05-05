@@ -1544,15 +1544,29 @@ def eval_auth_session_health() -> dict:
 
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
         with eng.connect() as conn:
+            # Compute two cohorts in one pass:
+            #   - token_bearing: requests that supplied an Authorization
+            #     header. The success rate for THIS cohort is the real
+            #     user-facing auth-health metric.
+            #   - missing_token: requests that arrived with no header at
+            #     all (anonymous bots, CORS preflights, race-window
+            #     polls between sign-out and sign-in). NOT a failed
+            #     login — surfaced for visibility but excluded from the
+            #     success-rate denominator. Including it inflated the
+            #     reported failure count without reflecting any real
+            #     user-facing bug (e.g. 2026-05-04 reported 94.7% while
+            #     100% of token-bearing requests had succeeded).
             row = conn.execute(text("""
                 SELECT
-                    COUNT(*) AS total,
-                    COUNT(*) FILTER (WHERE outcome = 'success') AS successes
+                    COUNT(*) FILTER (WHERE outcome != 'missing_token') AS token_bearing,
+                    COUNT(*) FILTER (WHERE outcome = 'success') AS successes,
+                    COUNT(*) FILTER (WHERE outcome = 'missing_token') AS missing_token
                 FROM auth_event_log
                 WHERE ts >= :cutoff
             """), {"cutoff": cutoff}).fetchone()
         total = int(row[0]) if row else 0
         successes = int(row[1]) if row else 0
+        missing_token = int(row[2]) if row else 0
         # Phase EE5 — lowered min from 20 to 5. Pre-launch traffic volume
         # is light (the table just got instrumented in Phase DD2 T3); the
         # eval still measures real auth health, just with less precision
@@ -1573,10 +1587,17 @@ def eval_auth_session_health() -> dict:
                 "successes_24h": successes,
                 "success_rate": round(success_rate, 4),
                 "threshold": threshold,
+                # Surfaced for ops visibility — anonymous traffic should
+                # NOT count against user-facing auth health, but a
+                # sustained high anonymous-request rate could indicate a
+                # frontend bug (failing to attach the header) or
+                # external bot pressure.
+                "missing_token_24h": missing_token,
+                "denominator_definition": "token_bearing_only",
             },
             "failures": [] if success_rate >= threshold else [
                 f"auth success rate {success_rate:.2%} < {threshold:.0%} "
-                f"({successes}/{total})"
+                f"({successes}/{total} token-bearing requests)"
             ],
         }
     except Exception as e:
