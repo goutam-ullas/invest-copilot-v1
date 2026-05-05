@@ -575,8 +575,8 @@ export default function BenchmarksPage() {
               },
               {
                 title: "Data provenance",
-                badge: "4 primary sources",
-                desc: "SEC EDGAR for filings and insider activity. FMP for analyst consensus, earnings, and segmentation. Polygon for intraday prices. Finnhub for earnings calendar and fallback quotes. Every data point is traceable to its source in the UI.",
+                badge: "Primary sources",
+                desc: "SEC EDGAR for filings and insider activity, plus tier-1 market data, analyst consensus, and earnings feeds for prices, estimates, and segmentation. Every data point is traceable to its source in the UI.",
                 color: "#1A8FD4",
               },
               {
