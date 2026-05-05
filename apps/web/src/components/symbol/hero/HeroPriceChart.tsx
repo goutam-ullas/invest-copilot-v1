@@ -118,6 +118,13 @@ export type HeroPriceChartProps = {
    * defensively. Empty/undefined → no dots, no legend (graceful).
    */
   events?: PriceEvent[];
+  /**
+   * When the price-history fetch failed for a recoverable reason (e.g.
+   * an expired Supabase session), the chart falls back to a re-auth
+   * prompt instead of the generic "Insufficient price history" message.
+   * Distinguishes a session-expiry UX bug from a real data gap.
+   */
+  error?: "auth" | null;
 };
 
 // Phase J2 follow-up — Recharts' ReferenceLine sets `stroke` as an SVG
@@ -158,7 +165,7 @@ function daysBetween(aIso: string, bIso: string): number {
 }
 
 export function HeroPriceChart(props: HeroPriceChartProps) {
-  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default", markers, events } = props;
+  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default", markers, events, error } = props;
   const [range, setRange] = useState<Range>("1y");
   const isPrimary = variant === "primary";
   const chartHeight = isPrimary ? 260 : 200;
@@ -430,6 +437,42 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                   See the HTML overlay below the chart wrapper. */}
             </ComposedChart>
           </ResponsiveContainer>
+        ) : error === "auth" ? (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              height: "100%",
+              color: "var(--muted)",
+              fontSize: "0.8rem",
+              textAlign: "center",
+              padding: "0 16px",
+            }}
+          >
+            <span>Session expired. Refresh to continue.</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") window.location.reload();
+              }}
+              style={{
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                color: "var(--accent, #1A8FD4)",
+                background: "rgba(26,143,212,0.12)",
+                border: "1px solid rgba(26,143,212,0.30)",
+                borderRadius: 6,
+                padding: "4px 10px",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Refresh page
+            </button>
+          </div>
         ) : (
           <div
             style={{
