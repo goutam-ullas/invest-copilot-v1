@@ -478,6 +478,96 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
     return refs
 
 
+# F9 — sector median P/E for auto_approved scenario fallback. Mirrors
+# `analyst_tools._SECTOR_MEDIAN_PE` (kept duplicated here to avoid pulling
+# the heavy analyst_tools module into eval imports). When the LA picks
+# `forward_pe.mode='auto_approved'` for a scenario, no `multiple` is
+# persisted — the agent is accepting the sector default. Prose may then
+# legitimately cite "sector median 28x" / "applies sector P/E ~22x". We
+# surface the sector median as a candidate so those references match.
+_SECTOR_MEDIAN_PE_FALLBACK: dict[str, float] = {
+    "Technology": 28.0,
+    "Communication Services": 22.0,
+    "Healthcare": 22.0,
+    "Consumer Cyclical": 20.0,
+    "Consumer Defensive": 20.0,
+    "Industrials": 19.0,
+    "Basic Materials": 15.0,
+    "Energy": 12.0,
+    "Utilities": 17.0,
+    "Real Estate": 35.0,
+    "Financial Services": 12.0,
+    "Financial": 12.0,
+}
+
+
+def _sector_median_pe_for(sector: str | None) -> float | None:
+    """Return approximate sector median P/E, or None if sector is unknown.
+
+    Returns None (not a fallback default) so callers can distinguish "no
+    sector → no candidate" from "sector matched → emit candidate". The
+    answer is intentionally the same as the LA's runtime default for
+    auto_approved P/E (analyst_tools._get_sector_median_pe).
+    """
+    if not sector:
+        return None
+    if sector in _SECTOR_MEDIAN_PE_FALLBACK:
+        return _SECTOR_MEDIAN_PE_FALLBACK[sector]
+    s_lower = sector.lower()
+    for key, val in _SECTOR_MEDIAN_PE_FALLBACK.items():
+        if key.lower() in s_lower or s_lower in key.lower():
+            return val
+    return None
+
+
+def _resolve_sector_for_row(row: dict, ck: dict | None) -> str | None:
+    """Best-effort sector lookup. Cascade:
+      1. `modeling_frame.sector` from persisted checklist (cheapest, no DB)
+      2. `screen_results.sector` (canonical source — populated by screener)
+      3. `symbol_enrichment.sector` (legacy — table may not exist in prod)
+
+    All paths are best-effort — if none find a sector, return None and the
+    caller suppresses the auto_approved candidate (better to miss than to
+    fabricate).
+    """
+    if isinstance(ck, dict):
+        mf = ck.get("modeling_frame") or {}
+        if isinstance(mf, dict):
+            sec = mf.get("sector")
+            if sec:
+                return str(sec)
+    sym = row.get("symbol")
+    if not sym:
+        return None
+    eng = get_engine()
+    # Try screen_results first — it's the canonical source. Used a fresh
+    # connection per query so a missing-table failure on one path doesn't
+    # poison the other.
+    try:
+        with eng.connect() as conn:
+            r = conn.execute(text(
+                "SELECT sector FROM screen_results "
+                "WHERE symbol = :s AND sector IS NOT NULL "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": sym}).fetchone()
+        if r and r[0]:
+            return str(r[0])
+    except Exception:
+        pass
+    try:
+        with eng.connect() as conn:
+            r = conn.execute(text(
+                "SELECT sector FROM symbol_enrichment "
+                "WHERE symbol = :s AND sector IS NOT NULL "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": sym}).fetchone()
+        if r and r[0]:
+            return str(r[0])
+    except Exception:
+        pass
+    return None
+
+
 def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
     """Multiple values (P/E, EV/EBITDA, PEG) the prose's NNx anchors should match.
 
@@ -488,6 +578,7 @@ def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
       - per_scenario_assumptions.{scenario}.peer_multiples.ev_ebitda_multiple
       - per_scenario_assumptions.{scenario}.exit_multiple
       - risk_reward_ratio (dimensionless, prose cites "R/R 7.5x")
+      - F9: sector median P/E when scenario.forward_pe.mode='auto_approved'
 
     Explicitly EXCLUDED:
       - method_weights.* — these are 0-1 blend weights, not multiples.
@@ -519,6 +610,16 @@ def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
 
     # Per-scenario method assumptions (Phase 7.6)
     psa = ck.get("per_scenario_assumptions") or {}
+    # F9: resolve sector once per row so we can fall back to the sector
+    # median P/E whenever a scenario picks `forward_pe.mode='auto_approved'`.
+    # Lazy-evaluated so rows that don't need it don't pay the lookup cost.
+    _sector_cache: list[str | None] = []  # acts as a memoized Optional
+
+    def _sector_median_for_auto_approved() -> float | None:
+        if not _sector_cache:
+            _sector_cache.append(_resolve_sector_for_row(row, ck))
+        return _sector_median_pe_for(_sector_cache[0])
+
     for scenario, blob in psa.items():
         if not isinstance(blob, dict):
             continue
@@ -527,6 +628,13 @@ def _gather_multiple_refs(row: dict) -> list[tuple[float, str]]:
             v = _safe_float(fpe.get("multiple"))
             if v is not None and v > 0:
                 refs.append((v, f"per_scenario.{scenario}.forward_pe.multiple"))
+            elif fpe.get("mode") == "auto_approved":
+                # F9: surface the sector median P/E as a candidate so prose
+                # like "base case applies sector median 28x" anchors here
+                # instead of being a structural miss.
+                sm = _sector_median_for_auto_approved()
+                if sm is not None and sm > 0:
+                    refs.append((sm, f"per_scenario.{scenario}.forward_pe.sector_median_auto_approved"))
         pm = blob.get("peer_multiples") or {}
         if isinstance(pm, dict):
             v = _safe_float(pm.get("ev_ebitda_multiple"))

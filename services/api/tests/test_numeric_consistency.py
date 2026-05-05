@@ -455,3 +455,95 @@ def test_f5_no_false_match_against_method_weight():
     # And it must NOT have falsely matched against method_weights.peer=0.37.
     if five_x[0]["matched"]:
         assert "method_weights" not in (five_x[0].get("matched_to") or "")
+
+
+# ── F9: auto_approved sector-median surfaces as candidate ───────────────────
+
+def test_f9_auto_approved_sector_median_matches_prose():
+    """F9: when scenario.forward_pe.mode='auto_approved' (no multiple field),
+    the sector median P/E should still be a valid candidate so prose like
+    'base case applies sector median 28x' anchors cleanly. Without F9, this
+    was a structural miss (no candidate → unmatched).
+    """
+    # Row resembling MSFT post-F8 — base scenario uses auto_approved
+    # (sector default), bear/bull are custom multiples.
+    row = {
+        "symbol": "MSFT",
+        "thesis": (
+            "Sector median Tech P/E 28x is appropriate for MSFT base case. "
+            "Bear at 24x reflects deceleration; bull at 33x rewards Azure mix."
+        ),
+        "checklist_json": json.dumps({
+            "modeling_frame": {"sector": "Technology"},
+            "_narrative_source": "canonical_template",
+            "per_scenario_assumptions": {
+                "bear": {"forward_pe": {"mode": "custom", "multiple": 24.0}},
+                "base": {"forward_pe": {"mode": "auto_approved"}},
+                "bull": {"forward_pe": {"mode": "custom", "multiple": 33.0}},
+            },
+        }),
+        "target_range": json.dumps({"target_base": 414.0}),
+    }
+    from app.evals.numeric_consistency import _gather_multiple_refs, _check_symbol
+    refs = _gather_multiple_refs(row)
+    sources = [s for _, s in refs]
+    values = [v for v, _ in refs]
+    # All three multiples should now be candidates: 24, 28 (sector), 33
+    assert 24.0 in values
+    assert 28.0 in values, f"sector median 28x should be a candidate, got {values}"
+    assert 33.0 in values
+    assert any("sector_median_auto_approved" in s for s in sources)
+
+    # End-to-end: prose's "28x" anchor should now match
+    result = _check_symbol(row)
+    multiple_anchors = [a for a in (result.get("anchors") or []) if a.get("kind") == "multiple"]
+    twentyeight = [a for a in multiple_anchors if abs(a["value"] - 28.0) < 0.01]
+    assert len(twentyeight) >= 1
+    assert twentyeight[0]["matched"], (
+        f"prose '28x' should match the sector median candidate; "
+        f"got {twentyeight[0]}"
+    )
+
+
+def test_f9_auto_approved_no_sector_falls_back_to_no_candidate():
+    """When sector cannot be resolved (no modeling_frame, no enrichment),
+    auto_approved should NOT emit a fabricated candidate. Better to miss
+    legitimately than to hallucinate a default."""
+    row = {
+        "symbol": "UNKNOWN_TICKER_XYZ",  # not in symbol_enrichment
+        "thesis": "Base case applies sector median.",
+        "checklist_json": json.dumps({
+            "_narrative_source": "canonical_template",
+            "per_scenario_assumptions": {
+                "base": {"forward_pe": {"mode": "auto_approved"}},
+            },
+        }),
+        "target_range": json.dumps({"target_base": 100.0}),
+    }
+    from app.evals.numeric_consistency import _gather_multiple_refs
+    refs = _gather_multiple_refs(row)
+    sources = [s for _, s in refs]
+    assert not any("sector_median_auto_approved" in s for s in sources), (
+        f"no sector → no fabricated sector-median candidate; got {sources}"
+    )
+
+
+def test_f9_custom_mode_unchanged():
+    """F9 must not alter the existing custom-mode path: when mode='custom'
+    with a multiple, the explicit value is the candidate (not the sector
+    median)."""
+    row = {
+        "symbol": "TSLA",
+        "checklist_json": json.dumps({
+            "modeling_frame": {"sector": "Consumer Cyclical"},
+            "per_scenario_assumptions": {
+                "base": {"forward_pe": {"mode": "custom", "multiple": 65.0}},
+            },
+        }),
+    }
+    from app.evals.numeric_consistency import _gather_multiple_refs
+    refs = _gather_multiple_refs(row)
+    values = [v for v, _ in refs]
+    assert 65.0 in values
+    # Sector median should NOT also be added when an explicit custom multiple is set
+    assert 20.0 not in values  # Consumer Cyclical sector median
