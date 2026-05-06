@@ -1276,12 +1276,109 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
     return result
 
 
+def _enrich_price_snapshot_fundamentals(symbol: str, ps: Any) -> dict[str, Any]:
+    """F13 — enrich `price_snapshot` with beta, market_cap, 52w range, and
+    div_yield from FMP profile (with Finnhub fallback) when missing.
+
+    The Lead Analyst only persists `{"price": <px>}` to the row's
+    price_snapshot. The frontend relies on a separate
+    /engines/price-snapshot fetch + client-side merge to populate the
+    Key Metrics grid. When that live fetch fails (auth-expiry, transient
+    error, or any rendering-pipeline issue), the user sees an empty
+    Key Metrics section. Enriching here at read-time makes the response
+    self-contained — Key Metrics renders even without the parallel
+    live-snapshot fetch succeeding.
+
+    FMP integrations are cached, so per-request cost is minimal in
+    steady state. Errors fall through silently — degrade to
+    pre-enrichment shape on any provider failure.
+    """
+    base = ps if isinstance(ps, dict) else {}
+    out: dict[str, Any] = dict(base)
+    needs = (
+        out.get("beta") is None
+        or out.get("market_cap") is None
+        or out.get("52w_high") is None
+        or out.get("52w_low") is None
+        or out.get("div_yield") is None
+    )
+    if not needs:
+        return out
+
+    def _sf(v: Any) -> float | None:
+        try:
+            return float(v) if v is not None else None
+        except Exception:
+            return None
+
+    # Primary: FMP profile
+    try:
+        from app.integrations.fmp import get_company_profile as _fmp_profile
+        prof = _fmp_profile(symbol) or {}
+        if out.get("beta") is None:
+            out["beta"] = _sf(prof.get("beta"))
+        if out.get("market_cap") is None:
+            out["market_cap"] = _sf(prof.get("marketCap")) or _sf(prof.get("mktCap"))
+        rng = prof.get("range", "")
+        if isinstance(rng, str) and "-" in rng:
+            lo, hi = rng.split("-", 1)
+            if out.get("52w_low") is None:
+                out["52w_low"] = _sf(lo.strip())
+            if out.get("52w_high") is None:
+                out["52w_high"] = _sf(hi.strip())
+    except Exception:
+        pass
+
+    # Fallback: Finnhub basic_financials. FMP free tier sometimes drops
+    # market_cap; Finnhub is the canonical fallback for div_yield.
+    try:
+        if (
+            out.get("beta") is None
+            or out.get("market_cap") is None
+            or out.get("52w_high") is None
+            or out.get("52w_low") is None
+            or out.get("div_yield") is None
+        ):
+            from app.integrations.finnhub import get_basic_financials as _fh_basic
+            bf = _fh_basic(symbol) or {}
+            if out.get("beta") is None:
+                out["beta"] = _sf(bf.get("beta"))
+            if out.get("market_cap") is None:
+                # Finnhub returns marketCapitalization in millions
+                mc_mil = _sf(bf.get("marketCapitalization"))
+                if mc_mil and mc_mil > 0:
+                    out["market_cap"] = mc_mil * 1_000_000.0
+            if out.get("52w_high") is None:
+                out["52w_high"] = _sf(bf.get("52WeekHigh"))
+            if out.get("52w_low") is None:
+                out["52w_low"] = _sf(bf.get("52WeekLow"))
+            if out.get("div_yield") is None:
+                out["div_yield"] = _sf(bf.get("dividendYieldIndicatedAnnual"))
+    except Exception:
+        pass
+
+    return out
+
+
 def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     """
     Research endpoint is richer: includes thesis/risks plus the same facts panel.
     """
     out = dict(row or {})
     checklist = _as_dict(out.get("checklist_json"))
+
+    # F13 — backfill the LA-persisted price_snapshot with fundamental
+    # fields (beta, market_cap, 52w range, div_yield) so the frontend's
+    # Key Metrics grid renders independent of the parallel live-snapshot
+    # fetch outcome. Symbol may be missing on legacy/ETF rows; skip.
+    _sym_for_enrich = (out.get("symbol") or "").strip().upper() if out.get("symbol") else ""
+    if _sym_for_enrich:
+        try:
+            out["price_snapshot"] = _enrich_price_snapshot_fundamentals(
+                _sym_for_enrich, out.get("price_snapshot")
+            )
+        except Exception:
+            pass
 
     facts_series = checklist.get("facts") if isinstance(checklist.get("facts"), dict) else None
     facts_availability = checklist.get("facts_availability") if isinstance(checklist.get("facts_availability"), dict) else None
