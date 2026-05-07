@@ -1307,24 +1307,7 @@ def test_scorecard_omits_consensus_reminder_when_no_stored(monkeypatch):
     assert "consensus_reminder" not in result
 
 
-def test_la_loop_temperature_env_var_parsing(monkeypatch):
-    """LEAD_ANALYST_TEMPERATURE env var controls the temperature passed
-    to Anthropic. Defaults to 0.5; non-numeric values fall back to 0.5."""
-    import os
-
-    # Default (env unset).
-    monkeypatch.delenv("LEAD_ANALYST_TEMPERATURE", raising=False)
-    assert float(os.getenv("LEAD_ANALYST_TEMPERATURE", "0.5")) == 0.5
-
-    # Override.
-    monkeypatch.setenv("LEAD_ANALYST_TEMPERATURE", "0.3")
-    assert float(os.getenv("LEAD_ANALYST_TEMPERATURE", "0.5")) == 0.3
-
-    # Malformed → caller falls back to 0.5 (matches openai_llm.py logic).
-    monkeypatch.setenv("LEAD_ANALYST_TEMPERATURE", "not-a-number")
-    try:
-        val = float(os.getenv("LEAD_ANALYST_TEMPERATURE", "0.5"))
-    except (TypeError, ValueError):
-        val = 0.5
-    assert val == 0.5
+# NOTE: temperature env-var test removed — Opus 4.7 doesn't accept the
+# parameter (Anthropic API returns 400). Phase GG3 attempt to lower
+# temperature was reverted in `aaff593c` followup.
 
