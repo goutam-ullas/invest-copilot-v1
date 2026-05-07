@@ -632,6 +632,20 @@ export async function triggerSymbolReanalysis(symbol: string, region?: string | 
   );
 }
 
+/** Look up whether `symbol` had a confirmed corporate-action split since
+ *  the given ISO timestamp. Used by the symbol page's stale-verdict banner
+ *  to pick "split detected" wording vs neutral "large price move" wording.
+ *  Reads from `stock_splits` (populated from FMP). */
+export async function fetchRecentSplit(symbol: string, sinceIso?: string | null) {
+  const qs = sinceIso ? `?since=${encodeURIComponent(sinceIso)}` : "";
+  return fetchJson<{
+    has_split: boolean;
+    split_date: string | null;
+    ratio_label: string | null;
+    factor: number | null;
+  }>(`/engines/symbols/${encodeURIComponent(symbol.toUpperCase())}/recent-split${qs}`);
+}
+
 export async function runAnalystWithIdeas(
   topN: number | null = null,
   ideasLimit: number | null = 10,

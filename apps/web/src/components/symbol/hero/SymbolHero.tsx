@@ -55,6 +55,19 @@ export type SymbolHeroProps = {
   /** When the price-history fetch hit a recoverable auth-expiry, surfaces
    *  a re-auth prompt in the chart instead of the empty-state message. */
   priceSeriesError?: "auth" | null;
+  /** Reanalyse state machine (queued → polling → ready/timeout). When
+   *  provided, StaleVerdictBanner subscribes to it so the user sees live
+   *  progress instead of a stuck "Refresh queued" toast. */
+  reanalysis?: {
+    status: "idle" | "queued" | "polling" | "ready" | "timeout" | "blocked";
+    startedAt: number | null;
+    runId: string | null;
+    error: string | null;
+  };
+  /** Imperative reanalyse trigger from useSymbolData. When provided,
+   *  StaleVerdictBanner uses it (instead of calling the API directly)
+   *  so polling can pick up the result and refresh the page in place. */
+  triggerReanalysis?: () => Promise<void>;
 };
 
 // Phase 7.38 — the range-first hero is a desktop-only experience. On
@@ -95,6 +108,8 @@ export function SymbolHero({
   earningsHistory,
   guidanceTrajectory,
   priceSeriesError,
+  reanalysis,
+  triggerReanalysis,
 }: SymbolHeroProps) {
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -384,6 +399,8 @@ export function SymbolHero({
           analysisTs={analysisTs}
           reasonHint={staleReasonHint}
           reasonText={staleReasonText}
+          reanalysis={reanalysis}
+          triggerReanalysis={triggerReanalysis}
         />
       )}
 

@@ -9,6 +9,8 @@ import {
   fetchGuidanceTrajectory, fetchGuidanceTrackRecord, fetchSegments,
   fetchCatalystsPlus,
   fetchEarningsHistory,
+  fetchRecentSplit,
+  triggerSymbolReanalysis,
   isAuthExpiredError,
 } from "@/lib/client";
 import type {
@@ -72,7 +74,29 @@ export type SymbolData = {
   loading: boolean;
   /** Trigger a lazy section fetch (idempotent) */
   lazyLoad: (section: LazySection) => void;
+  /** State of an in-flight reanalyse triggered by the user. Drives the
+   *  StaleVerdictBanner state machine (queued → polling → ready/timeout). */
+  reanalysis: {
+    /** "idle" — no reanalyse has been triggered.
+     *  "queued" — POST succeeded; waiting for first poll.
+     *  "polling" — polls in flight; spinner UI.
+     *  "ready" — fresh row arrived; brief success state before idle.
+     *  "timeout" — 10 min elapsed without a new row.
+     *  "blocked" — backend refused (e.g. starter quota). */
+    status: "idle" | "queued" | "polling" | "ready" | "timeout" | "blocked";
+    /** When the user clicked Reanalyse (ms epoch). */
+    startedAt: number | null;
+    /** Run ID returned by the enqueue (null when status === "idle"). */
+    runId: string | null;
+    /** Reason string for blocked / timeout states. */
+    error: string | null;
+  };
+  /** Imperatively trigger a reanalyse + start polling for the result. */
+  triggerReanalysis: () => Promise<void>;
 };
+
+const REANALYSE_POLL_INTERVAL_MS = 20_000;
+const REANALYSE_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * Consolidated data hook for SymbolCard. Replaces the two separate effects
@@ -103,6 +127,19 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   const [catalystsPlus, setCatalystsPlus] = useState<any | null>(null);
   const [earningsHistory, setEarningsHistory] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // Reanalyse state machine. Idle until the user clicks Reanalyse, then
+  // queued → polling → (ready | timeout | blocked).
+  const [reanalysis, setReanalysis] = useState<SymbolData["reanalysis"]>({
+    status: "idle",
+    startedAt: null,
+    runId: null,
+    error: null,
+  });
+  // Stash the run_ts at the moment Reanalyse was clicked so the polling
+  // loop can detect "freshness" by comparing against this baseline. A
+  // ref (not state) so updates inside setInterval don't restart it.
+  const reanalysisBaselineRunTs = useRef<string | null>(null);
 
   // Track which lazy fetches have been triggered (symbol-scoped)
   const fetched = useRef<Set<string>>(new Set());
@@ -141,7 +178,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
       fetchEtfReference(symbol),
       stockPriceHistory(symbol),
       fetchPriceSnapshot(symbol),
-    ]).then(([rRes, eRes, pRes, snapRes]) => {
+    ]).then(async ([rRes, eRes, pRes, snapRes]) => {
       if (cancelled) return;
 
       const resData = rRes.status === "fulfilled" ? (rRes.value as any) : null;
@@ -219,30 +256,31 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         const REBASE_MIN_DRIFT = 0.05;
         const SCRUB_MIN_DRIFT = 0.40;
 
-        // Split-ratio detection: when live/analysis lands near 1/N or N
-        // for small-integer N in {2,3,5,10,20,30}, the drift is almost
-        // certainly a split (forward or reverse) rather than a market
-        // move. Surface the ratio so the banner can say "possible 10:1
-        // split" instead of the generic "price moved 95%".
+        // Split detection: previously a pure ratio heuristic — any 2x
+        // price move tripped a confident "possible 1:2 reverse split"
+        // assertion (e.g. AMD's $207 → $421 rally on 2026-05-06 was
+        // misclassified as a split because reverseRatio = 2.03 fell in
+        // the ±15% band). Now anchored to the `stock_splits` table
+        // (populated by splits_engine from FMP). If the DB confirms a
+        // split since `analysisTs`, surface the actual ratio. Otherwise
+        // surface a neutral "large price move" reason.
         let splitHint: string | null = null;
+        let splitConfirmed = false;
         if (
           priceDrift !== null && priceDrift > SCRUB_MIN_DRIFT &&
           typeof analysisPrice === "number" && analysisPrice > 0 &&
           typeof liveSnap.price === "number" && liveSnap.price > 0
         ) {
-          const forwardRatio = analysisPrice / liveSnap.price; // pre/post for forward split
-          const reverseRatio = liveSnap.price / analysisPrice; // pre/post for reverse split
-          const CANDIDATES = [2, 3, 4, 5, 7, 10, 15, 20, 30];
-          const TOLERANCE = 0.15; // within 15% of an integer ratio
-          for (const n of CANDIDATES) {
-            if (Math.abs(forwardRatio - n) / n <= TOLERANCE) {
-              splitHint = `possible ${n}:1 forward split`;
-              break;
+          try {
+            const splitInfo = await fetchRecentSplit(symbol, analysisTs);
+            if (splitInfo?.has_split && splitInfo.ratio_label) {
+              splitConfirmed = true;
+              const direction = (splitInfo.factor ?? 1) >= 1 ? "forward" : "reverse";
+              splitHint = `${splitInfo.ratio_label} ${direction} split on ${splitInfo.split_date}`;
             }
-            if (Math.abs(reverseRatio - n) / n <= TOLERANCE) {
-              splitHint = `possible 1:${n} reverse split`;
-              break;
-            }
+          } catch {
+            // DB lookup failed — fall through to neutral wording (no
+            // false-positive split assertion).
           }
         }
 
@@ -281,10 +319,10 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
                   upside_pct: null,
                   checklist_json: scrub(shaped.research.checklist_json),
                   _stale_verdict: true,
-                  _stale_reason: splitHint
-                    ? `${splitHint}; targets above may reflect pre-split values`
-                    : `price drifted ${(priceDrift * 100).toFixed(0)}% since analysis`,
-                  _stale_reason_hint: splitHint ? "possible_split" : "large_drift",
+                  _stale_reason: splitConfirmed && splitHint
+                    ? `${splitHint}; targets above reflect pre-split values`
+                    : `large price move (${priceDrift > 0 ? "+" : ""}${(priceDrift * 100).toFixed(0)}% since analysis)`,
+                  _stale_reason_hint: splitConfirmed ? "confirmed_split" : "large_drift",
                 },
                 checklist_json: scrub(shaped.checklist_json),
               };
@@ -382,6 +420,134 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     }
   }, [symbol, held]);
 
+  // Reset the reanalyse state machine when the user navigates between
+  // symbols — we don't want a stale "polling" badge on the new symbol.
+  useEffect(() => {
+    setReanalysis({ status: "idle", startedAt: null, runId: null, error: null });
+    reanalysisBaselineRunTs.current = null;
+  }, [symbol]);
+
+  // Poll for fresh analysis after a reanalyse enqueue. Fires every 20s
+  // while status ∈ {queued, polling}; bails on a fresher run_ts (success)
+  // or after the 10-min timeout. Cleans up on unmount + symbol change.
+  useEffect(() => {
+    if (reanalysis.status !== "queued" && reanalysis.status !== "polling") return;
+    if (!reanalysis.startedAt) return;
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled) return;
+      // Timeout check first — give the user a manual escape hatch.
+      if (Date.now() - (reanalysis.startedAt ?? 0) >= REANALYSE_TIMEOUT_MS) {
+        setReanalysis((prev) => ({
+          ...prev,
+          status: "timeout",
+          error: "Analysis still running after 10 minutes. Refresh the page in a few minutes.",
+        }));
+        return;
+      }
+      try {
+        const fresh: any = await analystResearch(symbol);
+        if (cancelled) return;
+        const newTs: string | null = fresh?.research?.run_ts ?? null;
+        const baseline = reanalysisBaselineRunTs.current;
+        // A fresh row arrived if either:
+        //   (a) we had a baseline and the new row is strictly newer, OR
+        //   (b) we had no baseline (cold start) and a row exists at all.
+        const isFresh =
+          (baseline && newTs && newTs > baseline) ||
+          (!baseline && newTs);
+        if (isFresh) {
+          setData(fresh);
+          setReanalysis({
+            status: "ready",
+            startedAt: reanalysis.startedAt,
+            runId: reanalysis.runId,
+            error: null,
+          });
+          // Auto-clear the "ready" state after 4s so the banner dismisses.
+          setTimeout(() => {
+            if (!cancelled) {
+              setReanalysis((prev) =>
+                prev.status === "ready"
+                  ? { status: "idle", startedAt: null, runId: null, error: null }
+                  : prev
+              );
+            }
+          }, 4_000);
+          return;
+        }
+        // Still waiting — flip queued → polling on the first round.
+        if (!cancelled) {
+          setReanalysis((prev) =>
+            prev.status === "queued" ? { ...prev, status: "polling" } : prev
+          );
+        }
+      } catch {
+        // Single-poll failure is non-fatal; keep polling.
+      }
+    };
+    // Fire one poll immediately then every interval.
+    poll();
+    const id = setInterval(poll, REANALYSE_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [reanalysis.status, reanalysis.startedAt, reanalysis.runId, symbol]);
+
+  const triggerReanalysis = useCallback(async () => {
+    // Capture baseline BEFORE the network call so a slow POST can't race
+    // with a backend write under the same run_ts.
+    const baseline: string | null = data?.research?.run_ts ?? null;
+    reanalysisBaselineRunTs.current = baseline;
+    setReanalysis({
+      status: "queued",
+      startedAt: Date.now(),
+      runId: null,
+      error: null,
+    });
+    try {
+      const resp = await triggerSymbolReanalysis(symbol);
+      if (resp?.status === "blocked") {
+        setReanalysis({
+          status: "blocked",
+          startedAt: null,
+          runId: null,
+          error: resp.reason || "blocked",
+        });
+        return;
+      }
+      // status === "ready" (cache hit) → we already have a row; refetch
+      // to surface it. status === "pending" → start polling.
+      if (resp?.status === "ready") {
+        try {
+          const fresh: any = await analystResearch(symbol);
+          setData(fresh);
+        } catch {}
+        setReanalysis((prev) => ({ ...prev, status: "ready", runId: resp.run_id ?? null }));
+        setTimeout(() => {
+          setReanalysis((prev) =>
+            prev.status === "ready"
+              ? { status: "idle", startedAt: null, runId: null, error: null }
+              : prev
+          );
+        }, 3_000);
+        return;
+      }
+      setReanalysis((prev) => ({
+        ...prev,
+        runId: resp?.run_id ?? null,
+      }));
+    } catch (e: any) {
+      setReanalysis({
+        status: "blocked",
+        startedAt: null,
+        runId: null,
+        error: e?.message || "Failed to enqueue reanalysis",
+      });
+    }
+  }, [symbol, data?.research?.run_ts]);
+
   return {
     data, isEtf, etfData, priceSeries, priceSeriesError,
     forensic, catalysts, sentiment, insider, forwardModel, taxLots,
@@ -389,5 +555,6 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     guidanceTrajectory, guidanceTrackRecord, segments, catalystsPlus,
     earningsHistory,
     loading, lazyLoad,
+    reanalysis, triggerReanalysis,
   };
 }

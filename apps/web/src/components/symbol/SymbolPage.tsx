@@ -65,6 +65,8 @@ export function SymbolPage({
     catalystsPlus,
     forensic,
     earningsHistory,
+    reanalysis,
+    triggerReanalysis,
   } = useSymbolData(symbol, held);
 
   // Phase J2 — the price chart in the hero needs past earnings + guidance
@@ -132,6 +134,8 @@ export function SymbolPage({
         onClose={onClose}
         earningsHistory={earningsHistory}
         guidanceTrajectory={guidanceTrajectory}
+        reanalysis={reanalysis}
+        triggerReanalysis={triggerReanalysis}
       />
 
       {/* Pre-beta legal review B1 — disclaimer must accompany the verdict

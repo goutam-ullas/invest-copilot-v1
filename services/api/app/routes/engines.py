@@ -7461,6 +7461,75 @@ def ops_eval_benchmarks():
     return run_benchmark_report()
 
 
+@router.get("/symbols/{symbol}/recent-split")
+def symbols_recent_split(
+    symbol: str,
+    since: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return whether `symbol` had a confirmed corporate-action split since
+    `since` (ISO timestamp). Reads from `stock_splits` (populated by
+    splits_engine from FMP).
+
+    Used by the symbol page's stale-verdict banner: when the price drift
+    between `analysis_price` and `live_price` exceeds the SCRUB threshold
+    (40%), the frontend asks this endpoint whether a real split happened.
+    If yes → confident "split detected" wording with the actual ratio.
+    If no → neutral "large price move" wording (no false split assertion).
+
+    Response shape:
+      { "has_split": bool, "split_date": "YYYY-MM-DD" | null,
+        "ratio_label": "10:1" | "1:2" | null,
+        "factor": 10.0 | 0.1 | null }
+
+    factor = numerator / denominator (>1 forward, <1 reverse).
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"has_split": False, "split_date": None, "ratio_label": None, "factor": None}
+    try:
+        cutoff_iso = since.strip() if isinstance(since, str) and since.strip() else None
+        eng = get_engine()
+        with eng.connect() as conn:
+            params: dict[str, Any] = {"sym": sym}
+            sql = (
+                "SELECT ex_date, numerator, denominator FROM stock_splits "
+                "WHERE symbol = :sym"
+            )
+            if cutoff_iso:
+                # Accept either bare YYYY-MM-DD or full ISO timestamp.
+                # `ex_date` is a DATE column — compare against the date part.
+                sql += " AND ex_date >= CAST(:cutoff AS DATE)"
+                params["cutoff"] = cutoff_iso[:10]
+            sql += " ORDER BY ex_date DESC LIMIT 1"
+            row = conn.execute(text(sql), params).fetchone()
+        if not row:
+            return {"has_split": False, "split_date": None, "ratio_label": None, "factor": None}
+        ex_date, num, den = row
+        try:
+            num_i = int(num) if num is not None else None
+            den_i = int(den) if den is not None else None
+        except (TypeError, ValueError):
+            num_i = den_i = None
+        factor = (num_i / den_i) if (num_i and den_i) else None
+        # Label: forward (factor > 1) → "10:1"; reverse (factor < 1) → "1:N"
+        if factor is None:
+            label = None
+        elif factor >= 1:
+            label = f"{num_i}:{den_i}"
+        else:
+            label = f"{num_i}:{den_i}"
+        return {
+            "has_split": True,
+            "split_date": ex_date.isoformat() if hasattr(ex_date, "isoformat") else str(ex_date),
+            "ratio_label": label,
+            "factor": factor,
+        }
+    except Exception as e:
+        log.debug("symbols_recent_split(%s) failed: %s", sym, e)
+        return {"has_split": False, "split_date": None, "ratio_label": None, "factor": None}
+
+
 @router.get("/ops/eval/latest-pipeline-cohort", dependencies=[Depends(require_api_key)])
 def ops_eval_latest_pipeline_cohort(
     region: str = "us",
