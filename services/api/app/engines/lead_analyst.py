@@ -1149,6 +1149,46 @@ def _safe_float(v: Any) -> float | None:
         return None
 
 
+def _resolve_risk_reward_ratio(
+    verdict: dict, current_price: float | None
+) -> float | None:
+    """
+    Pick or derive the risk_reward_ratio for the VariantPerceptionBanner chip.
+
+    Priority:
+      1. Agent-authored `verdict.risk_reward_ratio` (when present and finite).
+      2. Deterministic fallback computed from `target_high`, `target_low`,
+         and `current_price`: (target_high - price) / (price - target_low).
+         Returns None when downside (price - target_low) is non-positive.
+      3. None when no scenarios exist — frontend silently omits the chip.
+
+    Audit: 68% of LA-v2 rows had agent-authored ratio. The 32% gap was
+    symbols where the agent skipped the field on finalize_report despite
+    having complete scenarios. Computing deterministically closes the gap.
+    """
+    agent_val = verdict.get("risk_reward_ratio")
+    try:
+        if isinstance(agent_val, (int, float)) and agent_val == agent_val:  # not NaN
+            return float(agent_val)
+    except (TypeError, ValueError):
+        pass
+    try:
+        tl = verdict.get("target_low")
+        th = verdict.get("target_high")
+        if tl is None or th is None or current_price is None:
+            return None
+        tl_f = float(tl)
+        th_f = float(th)
+        cp_f = float(current_price)
+        upside = th_f - cp_f
+        downside = cp_f - tl_f
+        if downside <= 0 or not (upside == upside):
+            return None
+        return round(upside / downside, 2)
+    except (TypeError, ValueError):
+        return None
+
+
 def _synthesize_caveats_from_adversarial(
     verdict: dict,
 ) -> list[dict]:
@@ -1403,8 +1443,20 @@ def persist_verdict(
         "catalysts": verdict.get("catalysts", []),
         "quality_adjustment": verdict.get("quality_adjustment", 0),
         "variant_perception": verdict.get("variant_perception"),
-        "risk_reward_ratio": verdict.get("risk_reward_ratio"),
+        # risk_reward_ratio: agent computes when scenarios exist (68% audit
+        # coverage). When agent skips, derive deterministically from
+        # target_low/base/high vs current price so the VariantPerceptionBanner
+        # chip always renders.
+        "risk_reward_ratio": _resolve_risk_reward_ratio(verdict, price),
         "time_to_catalyst_days": verdict.get("time_to_catalyst_days"),
+        # primary_risk: never written to checklist before (audit: 0/111 rows).
+        # Agent submits in finalize_report params; the Phase 7.23 narrative
+        # composer overwrites with a regenerated version onto
+        # verdict["primary_risk"]. Frontend BullBearEvidence + RisksTab read
+        # ck.primary_risk — populating closes the systemic gap.
+        "primary_risk": (
+            (verdict.get("primary_risk") or "").strip() or None
+        ),
         # Phase 7.2 — verdict reconciliation artifacts
         "scenario_probabilities": verdict.get("scenario_probabilities"),
         "expected_price": verdict.get("expected_price"),
