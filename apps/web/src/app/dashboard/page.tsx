@@ -2073,24 +2073,30 @@ function PipelineCohortPanel({ data }: { data: any }) {
                     <NarrativeSourceBadge source={r.narrative_source} reason={r.narrative_fallback_reason} />
                   </Td>
                   <Td>
-                    {r.pipeline_compliant_ok ? (
-                      <span style={{ color: "var(--tone-good)" }} title="All 10 compliance gates pass">✓</span>
-                    ) : (
-                      <span
-                        style={{ color: "var(--tone-bad)", cursor: "help" }}
-                        title={(() => {
-                          const cb = r.compliance_breakdown || {};
-                          const failed = Object.entries(cb)
-                            .filter(([, v]) => !v)
-                            .map(([k]) => GATE_LABELS[k] || k);
-                          return failed.length
-                            ? `Failing gates:\n  • ${failed.join("\n  • ")}`
-                            : "Failing gates";
-                        })()}
-                      >
-                        ✗
-                      </span>
-                    )}
+                    {(() => {
+                      const cb = r.compliance_breakdown || {};
+                      const entries = Object.entries(cb);
+                      const total = entries.length || 10;
+                      const passed = entries.filter(([, v]) => v).length;
+                      const failed = entries.filter(([, v]) => !v).map(([k]) => GATE_LABELS[k] || k);
+                      const tone =
+                        passed === total
+                          ? "var(--tone-good)"
+                          : passed >= total - 1
+                          ? "var(--tone-warn)"
+                          : passed >= total - 3
+                          ? "var(--tone-warn)"
+                          : "var(--tone-bad)";
+                      const tooltip =
+                        passed === total
+                          ? `All ${total} compliance gates pass`
+                          : `${passed}/${total} gates pass · failing:\n  • ${failed.join("\n  • ")}`;
+                      return (
+                        <span style={{ color: tone, cursor: "help", fontVariantNumeric: "tabular-nums" }} title={tooltip}>
+                          {passed}/{total}
+                        </span>
+                      );
+                    })()}
                   </Td>
                   <Td align="right" style={{ color: r.narrative_sensitivity_count > 0 ? "var(--text)" : "var(--muted)" }}>
                     {r.narrative_sensitivity_count}
