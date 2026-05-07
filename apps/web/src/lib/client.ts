@@ -2449,6 +2449,18 @@ export async function opsPitBacktestRecent(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/pit-backtest/recent?region=${region}`, undefined, { timeoutMs: 30_000 });
 }
 
+/** Section A — list every symbol with a fresh `lead_analyst:v1` row in the
+ *  last `lookback_days` and report per-symbol prereq matrix + verdict +
+ *  narrative source + F8 contract status. Used by /dashboard's
+ *  "Latest pipeline cohort" panel. */
+export async function opsLatestPipelineCohort(lookbackDays = 7, region = "us") {
+  return fetchJsonOps<any>(
+    `/engines/ops/eval/latest-pipeline-cohort?region=${region}&lookback_days=${lookbackDays}`,
+    undefined,
+    { timeoutMs: 60_000 },
+  );
+}
+
 export async function opsStaleJobs(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/stale-jobs?region=${region}`, undefined, { timeoutMs: 15_000 });
 }

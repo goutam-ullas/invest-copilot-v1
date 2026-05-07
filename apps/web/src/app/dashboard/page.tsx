@@ -28,6 +28,7 @@ import {
   opsLlmCost,
   opsLlmJudgeRecent,
   opsPitBacktestRecent,
+  opsLatestPipelineCohort,
   opsStaleJobs,
   opsCoveredUniverse,
   opsRunScreener,
@@ -97,6 +98,7 @@ export default function FounderDashboard() {
   const [llmCost, setLlmCost] = useState<any>(null);
   const [llmJudge, setLlmJudge] = useState<any>(null);
   const [pitBacktest, setPitBacktest] = useState<any>(null);
+  const [pipelineCohort, setPipelineCohort] = useState<any>(null);
   const [staleJobs, setStaleJobs] = useState<any>(null);
   const [staleExpanded, setStaleExpanded] = useState(false);
   const [coveredUniverse, setCoveredUniverse] = useState<any>(null);
@@ -122,6 +124,7 @@ export default function FounderDashboard() {
     opsLlmCost(7).then(setLlmCost).catch(() => {});
     opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});
     opsPitBacktestRecent().then(setPitBacktest).catch(() => {});
+    opsLatestPipelineCohort(7).then(setPipelineCohort).catch(() => {});
     opsStaleJobs().then(setStaleJobs).catch(() => {});
     opsCoveredUniverse().then(setCoveredUniverse).catch(() => {});
   }, []);
@@ -542,6 +545,15 @@ export default function FounderDashboard() {
         ) : (
           <EmptyState label="Loading holistic eval …" />
         )}
+      </section>
+
+      {/* ─── Section 1.5: Latest pipeline cohort ──────────────────────────── */}
+      <SectionHeader
+        title="Latest pipeline cohort"
+        subtitle="Symbols with full data + post-F8 LA-v2 row in the last 7 days"
+      />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <PipelineCohortPanel data={pipelineCohort} />
       </section>
 
       {/* ─── Section 2: Analysis quality ─────────────────────────────────── */}
@@ -1567,6 +1579,259 @@ function _fmtAnchor(iso: string): string {
   return `${months[mi] || mo} '${yy}`;
 }
 
+// ── PipelineCohortPanel — Section 1.5: full-data + post-F8 cohort table ──
+
+const PREREQ_COLS: { key: string; label: string; tooltip: string }[] = [
+  { key: "screen", label: "scr", tooltip: "screen_results — sector + price + market cap (BLOCKING)" },
+  { key: "beta", label: "β", tooltip: "symbol_beta — Damodaran-style regression β (audit fix #3)" },
+  { key: "risks", label: "rsk", tooltip: "filing_risk_factors — Item 1A Haiku extract" },
+  { key: "opps", label: "opp", tooltip: "filing_opportunities — Item 7 MD&A Haiku extract" },
+  { key: "transc", label: "trx", tooltip: "earnings_transcript_signals — last 4 quarters" },
+  { key: "segm", label: "seg", tooltip: "company_segments — FMP segmentation feed" },
+  { key: "assump", label: "asm", tooltip: "symbol_assumptions — calibrator output" },
+  { key: "prices", label: "px", tooltip: "market_price_daily — ≥250 rows for clean β regression" },
+];
+
+function PipelineCohortPanel({ data }: { data: any }) {
+  const [showOnlyFullData, setShowOnlyFullData] = useState(false);
+  const [showOnlyFallback, setShowOnlyFallback] = useState(false);
+
+  if (!data) return <EmptyState label="Loading pipeline cohort …" />;
+  if (data.ok === false) return <EmptyState label={`Cohort lookup failed: ${data?.error || "unknown"}`} />;
+
+  const summary = data.summary || {};
+  const cohort: any[] = Array.isArray(data.cohort) ? data.cohort : [];
+
+  let filtered = cohort;
+  if (showOnlyFullData) filtered = filtered.filter((r) => r.prereqs_complete);
+  if (showOnlyFallback) filtered = filtered.filter((r) => r.narrative_source === "canonical_template");
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Summary tiles */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+          gap: 10,
+        }}
+      >
+        <CoverageTile label="Total in cohort" pct={null} valueOverride={String(summary.total_symbols ?? 0)} />
+        <CoverageTile
+          label="Full data ✓"
+          pct={summary.total_symbols ? summary.full_data / summary.total_symbols : null}
+          valueOverride={`${summary.full_data ?? 0}/${summary.total_symbols ?? 0}`}
+        />
+        <CoverageTile
+          label="Rich thesis ✓"
+          pct={summary.total_symbols ? summary.rich_thesis / summary.total_symbols : null}
+          valueOverride={`${summary.rich_thesis ?? 0}/${summary.total_symbols ?? 0}`}
+        />
+        <CoverageTile
+          label="Canonical fallback ✗"
+          pct={null}
+          valueOverride={String(summary.canonical_fallback ?? 0)}
+          tone={summary.canonical_fallback > 0 ? "warn" : "ok"}
+        />
+        <CoverageTile
+          label="F8 contract ✓"
+          pct={summary.total_symbols ? summary.f8_compliant / summary.total_symbols : null}
+          valueOverride={`${summary.f8_compliant ?? 0}/${summary.total_symbols ?? 0}`}
+        />
+      </div>
+
+      {/* Filter chips */}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.78rem" }}>
+        <span style={{ color: "var(--muted)" }}>Filter:</span>
+        <button
+          type="button"
+          onClick={() => setShowOnlyFullData((v) => !v)}
+          style={{
+            padding: "3px 9px",
+            borderRadius: 999,
+            border: showOnlyFullData ? "1px solid var(--accent)" : "1px solid var(--border-soft)",
+            background: showOnlyFullData ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent",
+            color: showOnlyFullData ? "var(--accent)" : "var(--text)",
+            cursor: "pointer",
+            fontSize: "0.74rem",
+            fontFamily: "inherit",
+          }}
+        >
+          full data only
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowOnlyFallback((v) => !v)}
+          style={{
+            padding: "3px 9px",
+            borderRadius: 999,
+            border: showOnlyFallback ? "1px solid var(--tone-warn)" : "1px solid var(--border-soft)",
+            background: showOnlyFallback ? "color-mix(in srgb, var(--tone-warn) 12%, transparent)" : "transparent",
+            color: showOnlyFallback ? "var(--tone-warn)" : "var(--text)",
+            cursor: "pointer",
+            fontSize: "0.74rem",
+            fontFamily: "inherit",
+          }}
+        >
+          canonical fallback only
+        </button>
+        <span style={{ marginLeft: "auto", color: "var(--muted)", fontSize: "0.74rem" }}>
+          showing {filtered.length} / {cohort.length}
+        </span>
+      </div>
+
+      {/* Table */}
+      <div
+        style={{
+          maxHeight: 480,
+          overflowY: "auto",
+          border: "1px solid var(--border-soft)",
+          borderRadius: 6,
+          fontSize: "0.78rem",
+          fontFamily: "var(--mono, ui-monospace, SFMono-Regular, monospace)",
+        }}
+      >
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead style={{ position: "sticky", top: 0, background: "var(--card, #16181c)", zIndex: 1 }}>
+            <tr style={{ borderBottom: "1px solid var(--border-soft)" }}>
+              <Th>Sym</Th>
+              <Th>View</Th>
+              <Th align="right">Conv</Th>
+              <Th title="Narrative source: llm_post_reconcile (rich) vs canonical_template (mechanical fallback)">Thesis</Th>
+              <Th title="F8 contract — every scenario has forward_pe.{multiple|mode='auto_approved'}">F8</Th>
+              <Th align="right" title="narrative_sensitivity drivers (Phase L1 — business-specific tornado on Valuation tab)">NS</Th>
+              {PREREQ_COLS.map((c) => (
+                <Th key={c.key} title={c.tooltip} align="center">{c.label}</Th>
+              ))}
+              <Th align="right">Run</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((r) => {
+              const fb = r.narrative_source === "canonical_template";
+              return (
+                <tr
+                  key={r.symbol}
+                  style={{
+                    borderBottom: "1px solid var(--border-soft)",
+                    background: fb
+                      ? "color-mix(in srgb, var(--tone-warn) 6%, transparent)"
+                      : "transparent",
+                  }}
+                >
+                  <Td>
+                    <a
+                      href={`/?symbol=${r.symbol}`}
+                      style={{ color: "var(--accent)", textDecoration: "none" }}
+                    >
+                      {r.symbol}
+                    </a>
+                  </Td>
+                  <Td>
+                    <ViewBadge view={r.view} />
+                  </Td>
+                  <Td align="right">{r.conviction ?? "—"}</Td>
+                  <Td>
+                    <NarrativeSourceBadge source={r.narrative_source} reason={r.narrative_fallback_reason} />
+                  </Td>
+                  <Td>{r.f8_contract_ok ? <span style={{ color: "var(--tone-good)" }}>✓</span> : <span style={{ color: "var(--tone-bad)" }}>✗</span>}</Td>
+                  <Td align="right" style={{ color: r.narrative_sensitivity_count > 0 ? "var(--text)" : "var(--muted)" }}>
+                    {r.narrative_sensitivity_count}
+                  </Td>
+                  {PREREQ_COLS.map((c) => (
+                    <Td key={c.key} align="center">
+                      {r.prereqs?.[c.key] ? (
+                        <span style={{ color: "var(--tone-good)" }}>✓</span>
+                      ) : (
+                        <span style={{ color: "var(--tone-bad)" }}>✗</span>
+                      )}
+                    </Td>
+                  ))}
+                  <Td align="right" style={{ color: "var(--muted)", fontSize: "0.72rem" }}>
+                    {ago(r.run_ts)}
+                  </Td>
+                </tr>
+              );
+            })}
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={6 + PREREQ_COLS.length + 1} style={{ padding: 12, color: "var(--muted)", textAlign: "center" }}>
+                  No symbols match the current filter.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+        scr=screen · β=symbol_beta · rsk=risk_factors · opp=opportunities · trx=transcripts · seg=segments · asm=assumptions · px=≥250 daily prices.
+        Hover any column header for the underlying table.
+      </div>
+    </div>
+  );
+}
+
+function Th({ children, align, title }: { children: React.ReactNode; align?: "left" | "right" | "center"; title?: string }) {
+  return (
+    <th
+      title={title}
+      style={{
+        textAlign: align ?? "left",
+        padding: "6px 8px",
+        fontWeight: 600,
+        fontSize: "0.72rem",
+        color: "var(--muted)",
+        borderBottom: "1px solid var(--border-soft)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {children}
+    </th>
+  );
+}
+
+function Td({ children, align, style }: { children: React.ReactNode; align?: "left" | "right" | "center"; style?: React.CSSProperties }) {
+  return (
+    <td
+      style={{
+        textAlign: align ?? "left",
+        padding: "5px 8px",
+        whiteSpace: "nowrap",
+        ...(style || {}),
+      }}
+    >
+      {children}
+    </td>
+  );
+}
+
+function ViewBadge({ view }: { view: string | null | undefined }) {
+  const v = (view || "").toUpperCase();
+  const tone =
+    v === "POSITIVE" ? "var(--tone-good)" :
+    v === "NEGATIVE" ? "var(--tone-bad)" :
+    v === "NEUTRAL" ? "var(--muted)" : "var(--muted)";
+  return (
+    <span style={{ color: tone, fontWeight: 600, fontSize: "0.72rem" }}>
+      {v || "—"}
+    </span>
+  );
+}
+
+function NarrativeSourceBadge({ source, reason }: { source: string | null | undefined; reason?: string | null }) {
+  if (!source) return <span style={{ color: "var(--muted)", fontSize: "0.7rem" }}>—</span>;
+  const isRich = source === "llm_post_reconcile";
+  const isCanonical = source === "canonical_template";
+  const label = isRich ? "rich" : isCanonical ? "canonical" : source;
+  const tone = isRich ? "var(--tone-good)" : isCanonical ? "var(--tone-warn)" : "var(--muted)";
+  return (
+    <span title={reason ? `Fallback reason: ${reason}` : source} style={{ color: tone, fontSize: "0.72rem" }}>
+      {label}
+    </span>
+  );
+}
+
 function PitBacktestBlock({ data }: { data: any }) {
   const [horizon, setHorizon] = useState<"90" | "180" | "365">("90");
 
@@ -1872,11 +2137,24 @@ function LlmJudgeRow({ data }: { data: any }) {
   );
 }
 
-function CoverageTile({ label, pct }: { label: string; pct: number | null }) {
+function CoverageTile({
+  label,
+  pct,
+  valueOverride,
+  tone: toneOverride,
+}: {
+  label: string;
+  pct: number | null;
+  /** Phase 7.34 — when set, displays this string in the tile's value slot
+   *  instead of the percentage. Used by PipelineCohortPanel to surface
+   *  raw counts ("13/27", "3") without invented percentages. */
+  valueOverride?: string;
+  tone?: Tone;
+}) {
   // pct may come through as 0-1 or 0-100; normalize to 0-100
   let normalized: number | null = null;
   if (typeof pct === "number") normalized = pct <= 1 ? pct * 100 : pct;
-  const tone = pctTone(normalized);
+  const tone = toneOverride ?? pctTone(normalized);
   return (
     <div
       style={{
@@ -1897,7 +2175,7 @@ function CoverageTile({ label, pct }: { label: string; pct: number | null }) {
           marginTop: 2,
         }}
       >
-        {normalized != null ? `${normalized.toFixed(0)}%` : "—"}
+        {valueOverride ?? (normalized != null ? `${normalized.toFixed(0)}%` : "—")}
       </div>
     </div>
   );

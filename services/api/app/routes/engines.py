@@ -7461,6 +7461,181 @@ def ops_eval_benchmarks():
     return run_benchmark_report()
 
 
+@router.get("/ops/eval/latest-pipeline-cohort", dependencies=[Depends(require_api_key)])
+def ops_eval_latest_pipeline_cohort(
+    region: str = "us",
+    lookback_days: int = 7,
+):
+    """Section A — list every symbol with a fresh `lead_analyst:v1` row in
+    the last `lookback_days` and report:
+      - per-symbol prereq matrix (the 8 columns from bundle_precheck:
+        screen_results, symbol_beta, filing_risk_factors, filing_opportunities,
+        earnings_transcript_signals, company_segments, symbol_assumptions,
+        market_price_daily)
+      - per-symbol verdict (view, conviction, run_ts)
+      - narrative source (`llm_post_reconcile` = rich, `canonical_template` = fallback)
+      - F8 contract: per_scenario_assumptions has either `forward_pe.multiple`
+        (custom mode) or `mode='auto_approved'` for all three scenarios
+
+    Used by /dashboard's "Latest pipeline cohort" panel — single source of
+    truth for which symbols are CURRENTLY on the post-F8 pipeline with
+    full data, and which have soft prereq gaps or fell back to the
+    canonical_template.
+    """
+    import json as _json
+    from datetime import datetime, timedelta, timezone
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=int(lookback_days))
+    eng = get_engine()
+
+    # Pull latest LA-v2 row per symbol within the window. DISTINCT ON for
+    # Postgres; a SELECT MAX subquery for SQLite (test fixtures).
+    is_pg = eng.dialect.name != "sqlite"
+    if is_pg:
+        sql = """
+            SELECT DISTINCT ON (symbol)
+                symbol, run_ts, view, conviction, thesis_json
+            FROM analyst_research
+            WHERE model_version = 'lead_analyst:v1'
+              AND run_ts >= :cutoff
+            ORDER BY symbol, run_ts DESC
+        """
+    else:
+        sql = """
+            SELECT ar.symbol, ar.run_ts, ar.view, ar.conviction, ar.thesis_json
+            FROM analyst_research ar
+            JOIN (
+                SELECT symbol, MAX(run_ts) AS run_ts
+                FROM analyst_research
+                WHERE model_version = 'lead_analyst:v1'
+                  AND run_ts >= :cutoff
+                GROUP BY symbol
+            ) latest USING (symbol, run_ts)
+            ORDER BY ar.run_ts DESC
+        """
+
+    with eng.connect() as conn:
+        rows = conn.execute(text(sql), {"cutoff": cutoff}).fetchall()
+
+    # Per-prereq counts via a single query each — runs scale linearly with
+    # cohort size but each prereq is a cheap COUNT.
+    def _prereqs_for(symbol: str) -> dict[str, bool]:
+        out: dict[str, bool] = {}
+        sym = symbol.upper()
+        checks = (
+            ("screen", "screen_results", {"symbol": sym}),
+            ("beta", "symbol_beta", {"symbol": sym, "region": region}),
+            ("risks", "filing_risk_factors", {"symbol": sym}),
+            ("opps", "filing_opportunities", {"symbol": sym}),
+            ("transc", "earnings_transcript_signals", {"symbol": sym}),
+            ("segm", "company_segments", {"symbol": sym}),
+            ("assump", "symbol_assumptions", {"symbol": sym, "region": region}),
+        )
+        for label, table, params in checks:
+            try:
+                # Each in a fresh connection — Postgres aborts the txn
+                # on any UndefinedTable / UndefinedColumn error.
+                with eng.connect() as c2:
+                    where = " AND ".join(f"{k}=:{k}" for k in params.keys())
+                    n = c2.execute(
+                        text(f"SELECT count(*) FROM {table} WHERE {where}"),
+                        params,
+                    ).scalar()
+                out[label] = bool(n and int(n) > 0)
+            except Exception:
+                out[label] = False
+        # market_price_daily — needs ≥250 rows for a clean beta regression
+        try:
+            with eng.connect() as c2:
+                n = c2.execute(
+                    text(
+                        "SELECT count(*) FROM market_price_daily "
+                        "WHERE symbol=:s AND region=:r"
+                    ),
+                    {"s": sym, "r": region},
+                ).scalar()
+            out["prices"] = bool(n and int(n) >= 250)
+        except Exception:
+            out["prices"] = False
+        return out
+
+    cohort: list[dict[str, Any]] = []
+    for r in rows:
+        sym, run_ts, view, conviction, tj = r
+        try:
+            ck = _json.loads(tj) if isinstance(tj, str) else (tj or {})
+        except Exception:
+            ck = {}
+        # thesis_json carries a nested "checklist" wrapper for some writes
+        if isinstance(ck, dict) and "checklist" in ck and isinstance(ck["checklist"], dict):
+            ck = ck["checklist"]
+        narrative_source = (ck or {}).get("_narrative_source")
+        narrative_fallback_reason = (ck or {}).get("_narrative_fallback_reason")
+        psa = (ck or {}).get("per_scenario_assumptions") or {}
+
+        # F8 contract — every scenario must have a valid forward_pe block
+        # (custom + multiple, OR auto_approved with sector default)
+        f8_ok = True
+        for scen in ("bear", "base", "bull"):
+            blob = psa.get(scen) or {}
+            fpe = blob.get("forward_pe")
+            if not isinstance(fpe, dict):
+                f8_ok = False
+                break
+            mode = fpe.get("mode")
+            mult = fpe.get("multiple")
+            if mode == "custom" and (mult is None or mult <= 0):
+                f8_ok = False
+                break
+            if mode not in ("custom", "auto_approved"):
+                f8_ok = False
+                break
+
+        # narrative_sensitivity drivers (Phase L1 — business-specific
+        # tornado on Valuation tab). 4-8 expected; populated → green.
+        ns = (ck or {}).get("narrative_sensitivity")
+        ns_count = len(ns) if isinstance(ns, list) else 0
+
+        prereqs = _prereqs_for(sym)
+        prereqs_complete = all(prereqs.get(k) for k in
+                               ("screen", "beta", "risks", "opps",
+                                "transc", "segm", "assump", "prices"))
+
+        cohort.append({
+            "symbol": sym,
+            "run_ts": run_ts.isoformat() if hasattr(run_ts, "isoformat") else str(run_ts),
+            "view": view,
+            "conviction": int(conviction) if conviction is not None else None,
+            "narrative_source": narrative_source,
+            "narrative_fallback_reason": narrative_fallback_reason,
+            "f8_contract_ok": f8_ok,
+            "narrative_sensitivity_count": ns_count,
+            "prereqs": prereqs,
+            "prereqs_complete": prereqs_complete,
+        })
+
+    # Aggregate counts for the panel header
+    total = len(cohort)
+    full_data = sum(1 for r in cohort if r["prereqs_complete"])
+    rich_thesis = sum(1 for r in cohort if r["narrative_source"] == "llm_post_reconcile")
+    canonical_fallback = sum(1 for r in cohort if r["narrative_source"] == "canonical_template")
+    f8_compliant = sum(1 for r in cohort if r["f8_contract_ok"])
+
+    return {
+        "ok": True,
+        "lookback_days": lookback_days,
+        "region": region,
+        "summary": {
+            "total_symbols": total,
+            "full_data": full_data,            # all 8 prereqs ✓
+            "rich_thesis": rich_thesis,         # llm_post_reconcile
+            "canonical_fallback": canonical_fallback,
+            "f8_compliant": f8_compliant,
+        },
+        "cohort": cohort,
+    }
+
+
 @router.get("/ops/eval/suite/categories", dependencies=[Depends(require_api_key)])
 def ops_eval_suite_categories():
     """List all test suite categories with metadata (no test execution)."""
