@@ -161,10 +161,26 @@ _SEGMENT_CONTEXT_PATTERNS = re.compile(
 
 # Aggregate-$ range patterns ("$25-30B", "$1.2-1.5 billion", "$6-12M").
 # Stripped before extraction so the dollar regex doesn't pick up the
-# left-side number as a per-share anchor.
+# left-side number as a per-share anchor. Phase DD1 T2(d) — also strips
+# consumer-price / ASP / unit-price contexts ("sub-$600 phones", "$200
+# MSRP", "$1500 ASP") that are clearly NOT per-share targets but pass
+# the per-share floor for high-priced consumer goods. Observed AAPL
+# false positive (2026-05-07): "India ASP compression from sub-$600
+# competitive entries" was extracted as a $600 anchor and flagged
+# inconsistent vs target_high=$308.85.
 _DOLLAR_NOISE_PATTERNS = re.compile(
     r"\$\s?\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*"
-    r"(?:B|M|m|k|K|bn|billion|million|trillion|thousand)\b",
+    r"(?:B|M|m|k|K|bn|billion|million|trillion|thousand)\b"
+    r"|"
+    # ASP / consumer-price contexts — $NN within 30 chars of a unit/retail keyword.
+    r"\$\s?\d+(?:\.\d+)?[^.;\n]{0,30}"
+    r"(?:ASP|MSRP|retail|wholesale|sticker|"
+    r"phone|smartphone|tablet|laptop|handset|device|"
+    r"competitive\s+entries|consumer\s+entries|premium\s+(?:phone|tier))"
+    r"|"
+    # Inverse — keyword precedes the $NN.
+    r"(?:ASP|MSRP|sub-|under\s+|below\s+|priced\s+at\s+)"
+    r"\$\s?\d+(?:\.\d+)?",
     re.IGNORECASE,
 )
 
@@ -380,6 +396,19 @@ def _gather_dollar_refs(row: dict) -> list[tuple[float, str]]:
         if v is not None and v > 0:
             refs.append((v, f"consensus.{key}"))
 
+    # Phase 7.10b — sell-side consensus targets persisted directly on the
+    # checklist (`sell_side_pt`, `sell_side_pt_low`, `sell_side_pt_high`).
+    # The agent legitimately cites these in why_now / variant_perception
+    # ("sell-side targets ($584, +45%) imply analysts see..."). Without
+    # including them as dollar refs the eval flags every consensus-target
+    # citation as inconsistent with the agent's own target_range.
+    # Observed MSFT false positive (2026-05-07): $584 sell_side_pt cited
+    # in why_now matched against target_high=$653.59.
+    for key in ("sell_side_pt", "sell_side_pt_low", "sell_side_pt_high"):
+        v = _safe_float(ck.get(key))
+        if v is not None and v > 0:
+            refs.append((v, f"sell_side.{key}"))
+
     return refs
 
 
@@ -427,6 +456,18 @@ def _gather_percent_refs(row: dict) -> list[tuple[float, str]]:
                 refs.append((implied, f"upside.{key}_at_snapshot"))
 
     ck = _row_get_json(row, "checklist_json")
+
+    # Phase DD1 T2(d) — upside implied by sell-side consensus targets.
+    # When the agent prose says "sell-side targets ($584, +45%) imply
+    # analysts see..." the +45% is the upside of $584 vs the snapshot
+    # price. Without this ref, the eval matches +45% against
+    # scenario_probabilities (irrelevant) and flags inconsistent.
+    if snapshot_price and snapshot_price > 0:
+        for key in ("sell_side_pt", "sell_side_pt_low", "sell_side_pt_high"):
+            tgt = _safe_float(ck.get(key))
+            if tgt is not None and tgt > 0:
+                implied = (tgt - snapshot_price) / snapshot_price * 100.0
+                refs.append((implied, f"upside.{key}_at_snapshot"))
 
     # Scenario probabilities (fractions → percentages)
     probs = ck.get("scenario_probabilities") or {}

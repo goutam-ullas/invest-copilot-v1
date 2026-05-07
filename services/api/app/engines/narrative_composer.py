@@ -667,13 +667,39 @@ def _normalize_narrative(
 # Number-like pattern: captures $12, $12.34, $1,234, $1.2K, $5M, etc.
 # Accepts optional thousand-separators and decimals; strips trailing
 # suffix letters so we can coerce to float.
+# `$NN` — per-share dollar figures only. Negative lookaheads exclude:
+#   - aggregate suffixes ("$25B", "$1.2 billion", "$300M", "$56.25-57.75B")
+#   - commodity per-unit prices ("$70/bbl", "$85/oz", "$1500/oz", "$5/MWh")
+#   - consumer/ASP unit references ("$600 phone", "$200 MSRP")
+# Bug observed (2026-05-07): UBER thesis "$56.25-57.75B booking guidance"
+# was extracted as $56.25 and flagged inconsistent vs target_high=$108.93.
+# Same anchor-extraction blind spot that the numeric_consistency eval has;
+# both validators now mirror the same exclusion set.
 _DOLLAR_PATTERN = re.compile(
-    r"\$\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*(?:K|M|B|k|m|b))?"
+    r"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)"
+    # Block backtracking into a partial number — `$4.5 billion` must not
+    # match as `$4` once `$4.5` is rejected by the suffix lookahead, and
+    # `$1,500/oz` must not match as `$1` once `$1,500` is rejected by the
+    # commodity-unit lookahead. Reject any continuation that looks like
+    # part of the same number (decimal point + digit, or comma + digit).
+    r"(?![.,]?\d)"
+    r"(?!\s*(?:B|M|m|k|K|bn|billion|million|trillion|thousand|"
+    r"[Bb]illion|[Mm]illion))"
+    r"(?!\s*[-–—]\s*\d+(?:\.\d+)?\s*"
+    r"(?:B|M|m|k|K|bn|billion|million|trillion|thousand))"
+    r"(?!\s*/\s*(?:bbl|oz|MWh|kg|ton|sqft|share|sh|kWh|barrel|gallon))"
 )
 
 
 def _extract_dollar_figures(text: str) -> list[float]:
-    """Extract all `$N` figures from prose; return list of floats."""
+    """Extract all per-share `$N` figures from prose; return list of floats.
+
+    Excludes aggregate ($N B/M), range-aggregate ($N-N B), commodity
+    per-unit ($N/bbl), and consumer-price contexts so the composer's
+    anchor validator doesn't flag legitimate citations of revenue,
+    booking guidance, oil prices, or product MSRPs as inconsistent
+    with per-share targets.
+    """
     figs: list[float] = []
     for m in _DOLLAR_PATTERN.finditer(text or ""):
         num_s = m.group(1).replace(",", "")

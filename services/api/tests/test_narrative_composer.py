@@ -127,11 +127,34 @@ def test_extract_dollar_figures_simple():
 
 
 def test_extract_dollar_figures_with_commas():
+    """Comma-separated numbers (e.g. $12,345) extract correctly, but
+    aggregate suffixes (B/M/billion/million) are EXCLUDED — those are
+    revenue/market cap references, not per-share targets."""
     text = "Market cap $1,234.5B, small figure $4.20, and $12,345 elsewhere."
     figs = _extract_dollar_figures(text)
-    assert 1234.5 in figs
+    # $1,234.5B is now correctly excluded (aggregate market cap).
+    assert 1234.5 not in figs
     assert 4.20 in figs
     assert 12345.0 in figs
+
+
+def test_extract_dollar_figures_excludes_aggregates_and_units():
+    """$N B/M/billion/million → excluded (aggregate). $N/bbl /oz → excluded
+    (commodity per-unit). $N range-aggregate ($N-N B) → excluded."""
+    cases = [
+        ("Revenue grew to $25B last quarter", []),
+        ("Buyback authorization of $4.5 billion approved", []),
+        ("Q2 booking guidance $56.25-57.75B above consensus", []),
+        ("Brent firms at $85/bbl on supply tightness", []),
+        ("Gold trades $1,500/oz", []),
+        # Per-share targets pass through.
+        ("Bull case $654 vs base $382", [654.0, 382.0]),
+        # Mixed — only per-share figures kept.
+        ("Target $420 vs $40B revenue base", [420.0]),
+    ]
+    for text, expected in cases:
+        result = _extract_dollar_figures(text)
+        assert result == expected, f"input={text!r} expected={expected} got={result}"
 
 
 def test_extract_dollar_figures_none():
