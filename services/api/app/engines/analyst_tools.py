@@ -2651,6 +2651,14 @@ def _handle_segment_model(params: dict, **kwargs) -> dict:
     equity_value = total_ev - net_debt
     implied_price = equity_value / shares if shares and shares > 0 else None
 
+    # Mark segment_model as called so the Stage 7 reconciler can verify
+    # the mandatory Stage 1b happened on multi-segment names. Mirror of
+    # the `_stress_called` pattern. Flag only set on success path (when
+    # implied_price computed) — partial/failed runs don't set it.
+    run_overrides = kwargs.get("run_overrides")
+    if isinstance(run_overrides, dict) and implied_price:
+        run_overrides["_segment_model_called"] = True
+
     return {
         "segments": segment_results,
         "total_enterprise_value": round(total_ev, 0),
@@ -4273,14 +4281,53 @@ def _handle_understand_symbol(params: dict, **kwargs) -> dict:
         frame["valuation_method_weights"] = _normalize_method_weights(w)
 
     run_overrides["modeling_frame"] = frame
+
+    # Stage 1b — multi-segment detection. Query company_segments and set
+    # `_segment_required` flag when the symbol has >=2 distinct segments.
+    # The reconciler reads this flag at finalize_report to gate the
+    # mandatory segment_model call (mirror of `_stress_called` pattern).
+    # Defensive: ANY DB error → flag stays False (gate doesn't fire).
+    symbol = kwargs.get("symbol", "")
+    if symbol:
+        try:
+            from sqlalchemy import text as _text
+            from ..db import get_engine
+            eng = kwargs.get("db_engine") or get_engine()
+            with eng.connect() as c:
+                n = c.execute(
+                    _text(
+                        "SELECT COUNT(DISTINCT segment_name) "
+                        "FROM company_segments WHERE symbol=:s"
+                    ),
+                    {"s": symbol.upper()},
+                ).scalar()
+            if n is not None and int(n) >= 2:
+                run_overrides["_segment_required"] = True
+                run_overrides["_segment_count"] = int(n)
+        except Exception as _e:
+            log.debug("segment count probe(%s) failed: %s", symbol, _e)
+
+    next_step_msg = (
+        "Stage 2: call propose_scenarios with named catalysts + evidence "
+        "citations for bear, base, and bull. Bull growth must exceed bear "
+        "growth; bear WACC premium must exceed bull."
+    )
+    if run_overrides.get("_segment_required"):
+        next_step_msg = (
+            f"Stage 1b REQUIRED: this symbol has "
+            f"{run_overrides.get('_segment_count')} business segments — "
+            f"call segment_model (auto_seed=True default) for sum-of-parts "
+            f"valuation BEFORE propose_scenarios. The Valuation tab's "
+            f"Sum-of-parts panel needs its implied_price.\n\n"
+            + next_step_msg
+        )
+
     return {
         "ok": True,
         "frame_recorded": frame,
-        "next_step": (
-            "Stage 2: call propose_scenarios with named catalysts + evidence "
-            "citations for bear, base, and bull. Bull growth must exceed bear "
-            "growth; bear WACC premium must exceed bull."
-        ),
+        "segment_required": bool(run_overrides.get("_segment_required")),
+        "segment_count": run_overrides.get("_segment_count"),
+        "next_step": next_step_msg,
     }
 
 
@@ -6097,6 +6144,40 @@ def _reconcile_scenario_pipeline_checks(
         errors.append(
             "Stage 1 incomplete: call `understand_symbol` first to declare "
             "business_model + method_weights + method_limits."
+        )
+
+    # Stage 1 detail — modeling_frame.key_opportunities_to_model[] must
+    # have >=2 items. The agent declares them in understand_symbol; the
+    # RisksTab "Opportunities to watch" panel reads from this. Audit
+    # showed 41% of rows had empty/missing list because the prompt didn't
+    # have a reconciler gate.
+    mf = run_overrides.get("modeling_frame") or {}
+    if isinstance(mf, dict):
+        key_opps = mf.get("key_opportunities_to_model") or []
+        if not isinstance(key_opps, list) or len(key_opps) < 2:
+            errors.append(
+                f"Stage 1 incomplete: declare >=2 `key_opportunities_to_model` "
+                f"(have {len(key_opps) if isinstance(key_opps, list) else 0}). "
+                f"These are upside drivers anchoring your base/bull case. "
+                f"Pull from filing_opportunities, optionality.evidence, or "
+                f"scenario growth/margin deltas. Each item: "
+                f"{{name, mechanism, magnitude_hint?}}."
+            )
+
+    # Stage 1b — segment_model required for multi-segment companies.
+    # `_segment_required` is set by `_handle_understand_symbol` when
+    # `company_segments` has >=2 distinct segments for this symbol.
+    # `_segment_model_called` is set by `_handle_segment_model` on
+    # successful invocation. Audit showed 0/111 LA-v2 rows had
+    # ck.segment_model populated because there was no gate.
+    if (run_overrides.get("_segment_required")
+            and not run_overrides.get("_segment_model_called")):
+        n_seg = run_overrides.get("_segment_count") or "multiple"
+        errors.append(
+            f"Stage 1b incomplete: this symbol has {n_seg} business segments "
+            f"in company_segments — `segment_model` is REQUIRED. Call "
+            f"segment_model with auto_seed=True (default) before finalize_report. "
+            f"The Valuation tab's Sum-of-parts panel needs its implied_price."
         )
 
     missing_bundles = [

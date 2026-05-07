@@ -877,6 +877,11 @@ def run_lead_analyst(
             verdict["run_overrides"] = run_overrides
         if researcher_packet is not None:
             verdict["researcher_packet"] = researcher_packet
+        # Phase L3 — thread the upcoming_catalysts list onto the verdict so
+        # `_resolve_time_to_catalyst_days` can fall back to soonest days_out
+        # at persist time when the agent skipped the field.
+        if upcoming_catalysts:
+            verdict["_upcoming_catalysts"] = upcoming_catalysts
 
         # Ensure required fields have defaults
         verdict.setdefault("view", "NEUTRAL")
@@ -1147,6 +1152,74 @@ def _safe_float(v: Any) -> float | None:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def _resolve_time_to_catalyst_days(verdict: dict) -> int | None:
+    """
+    Pick or derive `time_to_catalyst_days` for the SymbolHero NextCatalyst chip.
+
+    Priority:
+      1. Agent-authored `verdict.time_to_catalyst_days` (when present + int).
+      2. Deterministic fallback computed from `verdict._upcoming_catalysts`
+         (threaded onto verdict at the start of `run_lead_analyst`):
+         use the soonest `days_out` value across the catalysts list.
+      3. None when neither path produces a value (legitimate null —
+         no scheduled catalyst within window).
+
+    Audit: 65/111 LA-v2 rows had this field (59%). The 41% gap is a mix of
+    legitimate-null cases and agent-skipped cases. Computing deterministically
+    closes the agent-skipped subset.
+    """
+    agent_val = verdict.get("time_to_catalyst_days")
+    if isinstance(agent_val, int):
+        return agent_val
+    catalysts = verdict.get("_upcoming_catalysts") or []
+    if not isinstance(catalysts, list) or not catalysts:
+        return None
+    days_out_values: list[int] = []
+    for c in catalysts:
+        if not isinstance(c, dict):
+            continue
+        d = c.get("days_out")
+        if isinstance(d, int):
+            days_out_values.append(d)
+    if not days_out_values:
+        return None
+    return min(days_out_values)
+
+
+def _resolve_methodology_used(verdict: dict) -> list[str]:
+    """
+    Pick or auto-derive `methodology_used` from per_scenario_method_prices.
+
+    Priority:
+      1. Agent-authored `verdict.methodology_used` (when non-empty list).
+      2. Deterministic auto-derive: walk `per_scenario_method_prices`
+         (shape: {bear: {dcf, forward_pe, peer, ...}, base: {...}, bull: {...}})
+         and collect unique non-null method keys. Returns sorted list.
+      3. Empty list when no scenarios are available.
+
+    Audit: 24/111 LA-v2 rows had this populated (22%). The field is
+    currently not consumed by any frontend component, but persisting it
+    consistently lets downstream eval/UI work read it without re-running
+    the LA. Strictly additive: agent-authored value wins when present.
+    """
+    agent_val = verdict.get("methodology_used")
+    if isinstance(agent_val, list) and agent_val:
+        return [str(m) for m in agent_val if m]
+    psmp = verdict.get("per_scenario_method_prices") or {}
+    if not isinstance(psmp, dict):
+        return []
+    seen: set[str] = set()
+    for scen in ("bear", "base", "bull"):
+        bundle = psmp.get(scen) or {}
+        if not isinstance(bundle, dict):
+            continue
+        for method_key, method_val in bundle.items():
+            if method_val is None:
+                continue
+            seen.add(str(method_key))
+    return sorted(seen)
 
 
 def _resolve_risk_reward_ratio(
@@ -1437,7 +1510,10 @@ def persist_verdict(
         log.debug("persist_verdict: fetch_consensus_signals(%s) failed: %s", symbol, e)
 
     checklist = {
-        "methodology_used": verdict.get("methodology_used", []),
+        # methodology_used: agent inconsistently authors this (audit: 22%).
+        # Auto-derive from per_scenario_method_prices keys when agent skips,
+        # so the field is consistently populated for downstream consumers.
+        "methodology_used": _resolve_methodology_used(verdict),
         "bull_cases": verdict.get("bull_cases", []),
         "bear_cases": verdict.get("bear_cases", []),
         "catalysts": verdict.get("catalysts", []),
@@ -1448,7 +1524,15 @@ def persist_verdict(
         # target_low/base/high vs current price so the VariantPerceptionBanner
         # chip always renders.
         "risk_reward_ratio": _resolve_risk_reward_ratio(verdict, price),
-        "time_to_catalyst_days": verdict.get("time_to_catalyst_days"),
+        # time_to_catalyst_days: prefer agent-authored. Fall back to soonest
+        # `_upcoming_catalysts[].days_out` (threaded onto verdict at run
+        # start so it's available at persist time). Returns None when no
+        # scheduled catalysts (legitimate null).
+        "time_to_catalyst_days": _resolve_time_to_catalyst_days(verdict),
+        # segment_model: Phase 6.1a sum-of-parts. Pulled from
+        # `_tool_derived.segment_model` (captured in `_summarize_tool_results`).
+        # Drives ValuationTab FootballField + SotpWaterfall panels.
+        "segment_model": (verdict.get("_tool_derived") or {}).get("segment_model"),
         # primary_risk: never written to checklist before (audit: 0/111 rows).
         # Agent submits in finalize_report params; the Phase 7.23 narrative
         # composer overwrites with a regenerated version onto

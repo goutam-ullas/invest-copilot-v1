@@ -292,9 +292,24 @@ def main():
         mcap = float(mcap) if mcap else None
         print(f"\n[{i+1}/{len(real_rows)}] {sym} (sector={sector})")
 
-        # Build rich briefing from all available data
+        # Build rich briefing + fetch upcoming catalysts + guidance track
+        # record so the LA's Phase 5.5c/e blocks render and
+        # time_to_catalyst_days resolves on the persisted row. Production
+        # batch path (analyst.py:_la_verdict) already passes these; the
+        # standalone script needs to mirror.
+        upcoming = None
+        track_rec = None
         with eng.connect() as conn:
             briefing = _build_rich_briefing(sym, sector, price, mcap, conn)
+            try:
+                from app.engines.quant_briefing import (
+                    get_upcoming_catalysts as _get_upc,
+                    get_guidance_track_record as _get_track,
+                )
+                upcoming = _get_upc(sym, conn, limit=4)
+                track_rec = _get_track(sym, conn, lookback_quarters=8)
+            except Exception as _e:
+                print(f"  warn: catalysts/track fetch failed: {_e}")
 
         t0 = time.time()
         result = run_lead_analyst(
@@ -304,6 +319,8 @@ def main():
             sector=sector,
             price=price,
             market_cap=mcap,
+            upcoming_catalysts=upcoming,
+            guidance_track_record=track_rec,
         )
         elapsed = time.time() - t0
 

@@ -619,6 +619,21 @@ def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
             "thesis_challenge": ac.get("thesis_challenge"),
         }
 
+    # segment_model — Phase 6.1a sum-of-parts. Captures implied_price +
+    # per-segment breakdown so the frontend FootballField + SotpWaterfall
+    # panels can render. Without this capture, the tool runs but its
+    # return value disappears (audit: 0/111 LA-v2 rows had ck.segment_model).
+    sm = tool_results.get("segment_model") or {}
+    if isinstance(sm, dict) and sm.get("implied_price") is not None:
+        summary["segment_model"] = {
+            "implied_price": sm.get("implied_price"),
+            "total_enterprise_value": sm.get("total_enterprise_value"),
+            "equity_value": sm.get("equity_value"),
+            "net_debt": sm.get("net_debt"),
+            "segments": sm.get("segments") or [],
+            "auto_seed_meta": sm.get("auto_seed_meta"),
+        }
+
     return summary
 
 

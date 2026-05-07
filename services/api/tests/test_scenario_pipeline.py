@@ -890,3 +890,220 @@ def test_handle_run_scenario_stress_writes_called_flag_on_success():
     # negative-confirmation of the path under test.
     if "summary" in result:
         assert run_overrides.get("_stress_called") is True
+
+
+# ---------------------------------------------------------------------------
+# Stage 1 detail — modeling_frame.key_opportunities_to_model[] >=2 mandate.
+# ---------------------------------------------------------------------------
+
+
+def test_reconciler_rejects_modeling_frame_without_key_opportunities():
+    """Reconciler rejects when key_opportunities_to_model has <2 items."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {
+            "business_model": "moated_cashflow_compounder",
+            "key_opportunities_to_model": [],
+        },
+        "scenario_bear": {"catalyst": "Bear scenario sample text"},
+        "scenario_base": {"catalyst": "Base scenario continuation steady"},
+        "scenario_bull": {"catalyst": "Bull scenario buyback acceleration"},
+        "_stress_called": True,
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+        ],
+        "variant_perception": "Bear scenario priced; bull scenario underpriced.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert any("key_opportunities_to_model" in e for e in errors)
+
+
+def test_reconciler_accepts_modeling_frame_with_two_key_opportunities():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {
+            "business_model": "moated_cashflow_compounder",
+            "key_opportunities_to_model": [
+                {"name": "Margin expansion", "mechanism": "scale leverage"},
+                {"name": "Buyback yield", "mechanism": "consistent CFO use"},
+            ],
+        },
+        "scenario_bear": {"catalyst": "Bear scenario sample text"},
+        "scenario_base": {"catalyst": "Base scenario continuation steady"},
+        "scenario_bull": {"catalyst": "Bull scenario buyback acceleration"},
+        "_stress_called": True,
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+        ],
+        "variant_perception": "Bear scenario priced; bull scenario underpriced.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert not any("key_opportunities_to_model" in e for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# Stage 1b — segment_model required when company has >=2 segments.
+# ---------------------------------------------------------------------------
+
+
+def test_reconciler_rejects_finalize_when_segment_required_but_not_called():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {
+            "business_model": "platform_network_effects",
+            "key_opportunities_to_model": [
+                {"name": "Mobility ARPU"}, {"name": "Delivery scale"},
+            ],
+        },
+        "scenario_bear": {"catalyst": "Bear delivery margin compression"},
+        "scenario_base": {"catalyst": "Base mobility take rate steady"},
+        "scenario_bull": {"catalyst": "Bull autonomy partnership"},
+        "_stress_called": True,
+        "_segment_required": True,
+        "_segment_count": 3,
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+        ],
+        "variant_perception": "Bear delivery margin; bull autonomy.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert any("Stage 1b" in e and "segment_model" in e for e in errors)
+
+
+def test_reconciler_accepts_finalize_when_segment_required_and_called():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {
+            "business_model": "platform_network_effects",
+            "key_opportunities_to_model": [
+                {"name": "Mobility ARPU"}, {"name": "Delivery scale"},
+            ],
+        },
+        "scenario_bear": {"catalyst": "Bear delivery compression"},
+        "scenario_base": {"catalyst": "Base mobility steady"},
+        "scenario_bull": {"catalyst": "Bull autonomy partnership"},
+        "_stress_called": True,
+        "_segment_required": True,
+        "_segment_model_called": True,
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+        ],
+        "variant_perception": "Bear compression; bull autonomy.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert not any("Stage 1b" in e for e in errors)
+
+
+def test_reconciler_skips_segment_gate_when_not_required():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {
+            "business_model": "moated_cashflow_compounder",
+            "key_opportunities_to_model": [
+                {"name": "International expansion"}, {"name": "Margin scaling"},
+            ],
+        },
+        "scenario_bear": {"catalyst": "Bear continuation"},
+        "scenario_base": {"catalyst": "Base steady margins"},
+        "scenario_bull": {"catalyst": "Bull product launch"},
+        "_stress_called": True,
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+            {"severity": "MEDIUM", "category": "x", "description": "y", "signal_source": "z"},
+        ],
+        "variant_perception": "Bear pricing; bull margin.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert not any("Stage 1b" in e for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# Persist-time resolvers — time_to_catalyst_days + methodology_used.
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_time_to_catalyst_prefers_agent_value():
+    from app.engines.lead_analyst import _resolve_time_to_catalyst_days
+    verdict = {
+        "time_to_catalyst_days": 14,
+        "_upcoming_catalysts": [{"days_out": 30}],
+    }
+    assert _resolve_time_to_catalyst_days(verdict) == 14
+
+
+def test_resolve_time_to_catalyst_falls_back_to_soonest_days_out():
+    from app.engines.lead_analyst import _resolve_time_to_catalyst_days
+    verdict = {
+        "time_to_catalyst_days": None,
+        "_upcoming_catalysts": [
+            {"days_out": 45, "type": "earnings"},
+            {"days_out": 12, "type": "analyst_day"},
+            {"days_out": 90, "type": "regulatory"},
+        ],
+    }
+    assert _resolve_time_to_catalyst_days(verdict) == 12
+
+
+def test_resolve_time_to_catalyst_returns_none_with_no_catalysts():
+    from app.engines.lead_analyst import _resolve_time_to_catalyst_days
+    assert _resolve_time_to_catalyst_days({"time_to_catalyst_days": None}) is None
+
+
+def test_resolve_methodology_used_prefers_agent_list():
+    from app.engines.lead_analyst import _resolve_methodology_used
+    verdict = {"methodology_used": ["dcf", "forward_pe"]}
+    assert _resolve_methodology_used(verdict) == ["dcf", "forward_pe"]
+
+
+def test_resolve_methodology_used_derives_from_per_scenario_method_prices():
+    from app.engines.lead_analyst import _resolve_methodology_used
+    verdict = {
+        "methodology_used": [],
+        "per_scenario_method_prices": {
+            "bear": {"dcf": 50, "forward_pe": 60, "peer": None},
+            "base": {"dcf": 100, "forward_pe": 105, "peer": 102},
+            "bull": {"dcf": 200, "forward_pe": 210, "peer": 195},
+        },
+    }
+    result = _resolve_methodology_used(verdict)
+    assert "dcf" in result and "forward_pe" in result and "peer" in result
+    assert result == sorted(result)
+
+
+def test_resolve_methodology_used_returns_empty_when_no_data():
+    from app.engines.lead_analyst import _resolve_methodology_used
+    assert _resolve_methodology_used({}) == []
