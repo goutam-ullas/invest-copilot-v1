@@ -623,3 +623,62 @@ def test_finalize_writes_run_overrides_then_persist_reads_them(monkeypatch):
     assert len(persisted_drivers) == 5
     # Same identity as run_overrides (no re-validation needed on happy path).
     assert persisted_drivers is run_overrides["narrative_sensitivity"]
+
+
+# ---------------------------------------------------------------------------
+# Phase L2 follow-up — seed candidates surface in retry error response so the
+# agent has them in its current turn's context without re-reading the briefing.
+# ---------------------------------------------------------------------------
+
+
+def test_finalize_retry_error_includes_seed_candidates_when_present():
+    """When `run_overrides["_narrative_seed_candidates"]` is populated and
+    the agent submits empty drivers, the rejection response must echo the
+    candidates so the retry has them inline."""
+    seed = [
+        {
+            "name": "Datacenter rev growth FY27",
+            "direction": "up",
+            "magnitude_dollar": 28.5,
+            "source": "scenario_delta",
+            "mechanism": "Bull case models 45% datacenter CAGR vs base 32%; +13pp lifts FY27 rev.",
+        },
+        {
+            "name": "Blackwell ASP discount risk",
+            "direction": "down",
+            "magnitude_dollar": -14.2,
+            "source": "risk_factor",
+            "mechanism": "Custom-silicon competition forces 8-12% Blackwell ASP cuts.",
+        },
+        {
+            "name": "AI capex deceleration FY27",
+            "direction": "down",
+            "magnitude_dollar": -11.4,
+            "source": "risk_factor",
+            "mechanism": "Hyperscaler digestion phase cuts industry capex 15% YoY.",
+        },
+    ]
+    params = _baseline_finalize_params(drivers=[])  # empty → reject
+    run_overrides: dict = {"_narrative_seed_candidates": seed}
+
+    result = _handle_finalize_report(params, run_overrides=run_overrides)
+
+    assert result["ok"] is False
+    assert "seed_candidates" in result
+    assert result["seed_candidates"] == seed
+    # Instruction now references the seed_candidates field.
+    assert "seed_candidates" in result["instruction"].lower() or "VERBATIM" in result["instruction"]
+
+
+def test_finalize_retry_error_omits_seed_candidates_when_absent():
+    """When run_overrides has no seed candidates, the response carries no
+    seed_candidates field — graceful degradation."""
+    params = _baseline_finalize_params(drivers=[])
+    run_overrides: dict = {}  # no seed list
+
+    result = _handle_finalize_report(params, run_overrides=run_overrides)
+
+    assert result["ok"] is False
+    assert "seed_candidates" not in result
+    # Original instruction still present, no VERBATIM language.
+    assert "narrative_sensitivity_drivers" in result["instruction"]

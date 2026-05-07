@@ -2073,6 +2073,15 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
             summary["macro_recession_prob_12m"] = macro_scenarios.get("recession_prob_12m")
             summary["macro_source_as_of"] = (macro_scenarios.get("base") or {}).get("source_as_of")
 
+        # Mark stress as called so the Stage 7 reconciler can verify the
+        # mandatory Stage 3.5 happened before finalize_report. The flag
+        # only requires the tool to return successfully — actual stress
+        # quality is captured by `summary` itself, which downstream
+        # consumers (frontend Scenario Stress panel) read directly.
+        run_overrides = kwargs.get("run_overrides")
+        if isinstance(run_overrides, dict):
+            run_overrides["_stress_called"] = True
+
         return {"scenarios": results, "summary": summary}
 
     finally:
@@ -6100,6 +6109,17 @@ def _reconcile_scenario_pipeline_checks(
             f"Missing: {missing_bundles}."
         )
 
+    # Stage 3.5 — mandatory stress test. The Valuation tab's "Scenario Stress"
+    # panel reads `checklist_json.stress_summary` populated from the tool's
+    # return. Without this call, the panel renders a data-gap on every row
+    # (was 0/168 in the audit before the gate landed).
+    if not run_overrides.get("_stress_called"):
+        errors.append(
+            "Stage 3.5 incomplete: call `run_scenario_stress` with your "
+            "bear/base/bull bundles before finalize_report. The Scenario Stress "
+            "panel needs its summary."
+        )
+
     # Per-scenario assumptions should match what the agent submitted in params.
     psa = params.get("per_scenario_assumptions") or {}
     if not psa and run_overrides.get("scenario_bear"):
@@ -6248,24 +6268,44 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     nsd_raw = params.get("narrative_sensitivity_drivers")
     nsd_cleaned, nsd_err = _validate_narrative_drivers(nsd_raw or [])
     if nsd_err:
-        return {
+        # Inject the pre-extracted seed candidates into the retry response so
+        # the agent has them in its current turn's context — without forcing
+        # it to re-read the briefing's NARRATIVE DRIVER CANDIDATES section
+        # from earlier in the conversation. Empty seed list is fine; the
+        # retry just gets the validation rule without seed assistance.
+        seed_candidates = (
+            run_overrides.get("_narrative_seed_candidates")
+            if isinstance(run_overrides, dict) else None
+        )
+        instruction = (
+            "finalize_report rejected: narrative_sensitivity_drivers is REQUIRED. "
+            "Supply 4-8 BUSINESS-SPECIFIC drivers (>=2-word names like "
+            "'Datacenter rev growth FY27', NOT 'Growth'), each with mechanism "
+            "(>=20 chars), signed magnitude_dollar (>$0.50), direction "
+            "('up' or 'down'), and source. Required: at least one upside "
+            "AND one downside driver. Fix the listed error and call "
+            "finalize_report again."
+        )
+        response: dict = {
             "ok": False,
             "finalized": False,
             "reconciliation_ok": False,
             "errors": [
                 f"narrative_sensitivity_drivers invalid: {nsd_err}"
             ],
-            "instruction": (
-                "finalize_report rejected: narrative_sensitivity_drivers is REQUIRED. "
-                "Supply 4-8 BUSINESS-SPECIFIC drivers (>=2-word names like "
-                "'Datacenter rev growth FY27', NOT 'Growth'), each with mechanism "
-                "(>=20 chars), signed magnitude_dollar (>$0.50), direction "
-                "('up' or 'down'), and source. Required: at least one upside "
-                "AND one downside driver. Fix the listed error and call "
-                "finalize_report again."
-            ),
+            "instruction": instruction,
             "last_attempt": params,
         }
+        if isinstance(seed_candidates, list) and seed_candidates:
+            response["seed_candidates"] = seed_candidates
+            response["instruction"] = (
+                instruction
+                + " Use the `seed_candidates` field below as your starting "
+                "submission — they are already pre-validated against THIS "
+                "symbol's risk/opportunity/optionality data and conform to "
+                "the schema. Submit them VERBATIM, then optionally refine."
+            )
+        return response
     # Persist for downstream — same path the standalone tool uses.
     if isinstance(run_overrides, dict):
         run_overrides["narrative_sensitivity"] = nsd_cleaned

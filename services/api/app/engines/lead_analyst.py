@@ -60,6 +60,22 @@ You produce valuation assessments, not trade recommendations. A POSITIVE assessm
 A POSITIVE assessment in a bear market is still valid — it means the stock is cheap relative
 to fundamentals.
 
+## Two outputs `finalize_report` will REJECT if missing
+
+Both are validated server-side. Plan for them from turn 1, not at finalize time.
+
+1. **`narrative_sensitivity_drivers`** — REQUIRED. 4-8 business-specific drivers with
+   signed dollar price impacts. Names must be ≥2 words and read like a sell-side note
+   ("Datacenter rev growth FY27", "Blackwell ASP discount risk") — NOT single words.
+   Mix REQUIRED: ≥1 upside AND ≥1 downside. The briefing's `### NARRATIVE DRIVER
+   CANDIDATES` block contains pre-extracted drivers in the EXACT submission schema —
+   start there, refine for your final thesis. **An empty list is a rejection.**
+
+2. **`run_scenario_stress` result** — REQUIRED in the tool flow (Stage 3.5). Call
+   `run_scenario_stress` once with your bear/base/bull bundles before `finalize_report`.
+   The Valuation tab's Scenario Stress panel reads its summary; the reconciler will
+   reject finalize_report if stress wasn't called.
+
 ## Your Process
 
 1. **Understand the business**: Read the quant briefing carefully. Identify the business model type
@@ -303,6 +319,14 @@ Each call runs DCF + Forward P/E + peer multiples with that scenario's
 assumption bundle, then blends using your Stage 1 method weights (method_limits
 already excluded). Returns per-method prices + blended price +
 method_disagreement_pct.
+
+### Stage 3.5 — Stress test (REQUIRED before finalize)
+Call `run_scenario_stress` once with `scenarios=[bear, base, bull]` echoing your
+Stage 2 bundles. The tool returns
+`{{summary: {{min_price, max_price, mean_price, expected_price, probability_weights,
+risk_reward_ratio, upside_pct, downside_pct, ...}}}}`. The Valuation tab's
+"Scenario Stress" panel reads this summary; the reconciler will reject
+`finalize_report` if `run_scenario_stress` was not called.
 
 ### Stage 4 — (inside Stage 3) handled automatically
 Each run_scenario_valuation already blends. You see per-method prices so you
@@ -757,21 +781,23 @@ def run_lead_analyst(
     # (older symbols, ETFs, or backfill in progress). Always wrapped in
     # try so a transient engine outage can't break the briefing.
     candidates_section = ""
+    seed_candidates: list[dict] = []
     try:
         from .narrative_sensitivity_seed import (
             compute_candidate_drivers,
             render_candidates_block,
         )
-        _cands = compute_candidate_drivers(
+        seed_candidates = compute_candidate_drivers(
             symbol,
             current_price=price,
             scenarios=None,
-        )
-        rendered = render_candidates_block(_cands)
+        ) or []
+        rendered = render_candidates_block(seed_candidates)
         if rendered:
             candidates_section = "\n" + rendered + "\n"
     except Exception as _e:
         log.debug("lead_analyst candidate seed failed: %s", _e)
+        seed_candidates = []
 
     # Build initial message
     initial_message = (
@@ -799,6 +825,13 @@ def run_lead_analyst(
     # seeded here. The agent can still override any field mid-run via
     # `propose_assumption_override`.
     run_overrides: dict[str, Any] = dict(_preloaded_overrides)
+
+    # Phase L2 follow-up — persist the structured seed candidates list so the
+    # finalize_report retry path can re-surface them in the rejection error
+    # without forcing the agent to re-read the briefing from history. Empty
+    # list is fine; the retry handler treats it as "no candidates available".
+    if seed_candidates:
+        run_overrides["_narrative_seed_candidates"] = seed_candidates
 
     # Build tool executor that passes symbol context + the run-scoped state.
     # `current_price` is threaded through so `_handle_finalize_report` can

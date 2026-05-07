@@ -426,14 +426,17 @@ def render_candidates_block(candidates: list[dict]) -> str:
         return ""
 
     lines: list[str] = [
-        "### NARRATIVE DRIVER CANDIDATES (refine these for finalize_report)",
+        "### NARRATIVE DRIVER CANDIDATES (use these on `finalize_report`)",
         (
-            "_Pre-extracted from your tool inputs (risk_factors / "
-            "opportunities / optionality.evidence) using the convention "
-            "in the prompt's Stage 6b. SELECT, REFINE, AUGMENT — don't "
-            "copy verbatim. You may rename, drop, or replace any candidate; "
-            "you must add scenario_delta drivers from per_scenario_assumptions "
-            "if the candidates below don't cover the full thesis._"
+            "_These are READY-TO-USE drivers in the exact "
+            "`narrative_sensitivity_drivers` schema, pre-extracted from THIS "
+            "symbol's risk_factors / opportunities / optionality.evidence with "
+            "$-converted magnitudes. **Submit them VERBATIM on `finalize_report` "
+            "as your starting point**, then refine or replace any that don't "
+            "fit your final thesis. You MUST NOT submit an empty list — "
+            "validation will reject and you'll burn a retry. Optionally augment "
+            "with scenario_delta drivers from `per_scenario_assumptions` (bear→bull "
+            "deltas on growth/margin) for richer coverage._"
         ),
         "",
     ]
