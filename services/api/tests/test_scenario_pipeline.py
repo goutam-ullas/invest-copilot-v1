@@ -660,8 +660,9 @@ def test_reconciler_rejects_high_variance_with_zero_caveats():
     assert any("diverges" in e and "caveats" in e.lower() for e in errors)
 
 
-def test_reconciler_accepts_high_variance_with_caveat_present():
-    """Same divergence as above but caveats=[{...}] \u2192 accept."""
+def test_reconciler_accepts_high_variance_with_three_caveats():
+    """Same divergence as above but caveats=[3 items] \u2192 accept the
+    high-variance gate. (Floor of 2 + bonus +1 for high variance.)"""
     from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
 
     run_overrides = {
@@ -669,6 +670,7 @@ def test_reconciler_accepts_high_variance_with_caveat_present():
         "scenario_bear": {"catalyst": "Bear FSD delayed past 2030 scenario"},
         "scenario_base": {"catalyst": "Base scenario Model 2 energy ramp"},
         "scenario_bull": {"catalyst": "Bull catalyst FSD approval Robotaxi launch"},
+        "_stress_called": True,
     }
     params = {
         "target_base": 300.0,
@@ -678,18 +680,34 @@ def test_reconciler_accepts_high_variance_with_caveat_present():
                 "category": "optionality_model_gap",
                 "description": "FSD approval timing is binary",
                 "signal_source": "regulatory_history",
-            }
+            },
+            {
+                "severity": "MEDIUM",
+                "category": "consensus_revision",
+                "description": "Sell-side estimate revisions trending negative for 2 consecutive quarters",
+                "signal_source": "consensus_estimates",
+            },
+            {
+                "severity": "MEDIUM",
+                "category": "momentum",
+                "description": "RSI dropped below 30 for 3 consecutive weeks suggesting oversold",
+                "signal_source": "technical_signals",
+            },
         ],
         "variant_perception": "Consensus underweights bear delayed scenario and bull approval catalysts.",
     }
     errors = _reconcile_scenario_pipeline_checks(
         params, run_overrides, current_price=417.0,
     )
+    # Neither the always-required floor nor the high-variance bonus check fires.
+    assert not any("caveats list has" in e for e in errors)
     assert not any("diverges" in e and "caveats" in e.lower() for e in errors)
 
 
-def test_reconciler_no_caveat_requirement_when_low_variance():
-    """Target within 25% of current \u2192 no caveat requirement."""
+def test_reconciler_rejects_low_variance_with_zero_caveats():
+    """Target within 25% of current still requires the caveats floor.
+    Previously the gate skipped low-variance calls; now the floor of >=2
+    fires unconditionally so every research card has Risks to watch."""
     from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
 
     run_overrides = {
@@ -697,16 +715,57 @@ def test_reconciler_no_caveat_requirement_when_low_variance():
         "scenario_bear": {"catalyst": "Bear Stelara erosion scenario"},
         "scenario_base": {"catalyst": "Base pipeline replacement scenario"},
         "scenario_bull": {"catalyst": "Bull pipeline over-delivery scenario"},
+        "_stress_called": True,
     }
     params = {
-        "target_base": 196.0,  # vs current 242 \u2192 variance = 19%
+        "target_base": 196.0,  # vs current 242 \u2192 variance = 19%, well below 25%
         "caveats": [],
         "variant_perception": "Consensus prices Stelara bear scenario; bull scenario underpriced.",
     }
     errors = _reconcile_scenario_pipeline_checks(
         params, run_overrides, current_price=242.0,
     )
-    assert not any("diverges" in e and "caveats" in e.lower() for e in errors)
+    # Low variance \u2014 high-variance bonus check NOT firing.
+    assert not any("diverges" in e for e in errors)
+    # But always-required floor IS firing.
+    assert any("caveats list has 0 items" in e and "need >=2" in e for e in errors)
+
+
+def test_reconciler_accepts_low_variance_with_two_caveats():
+    """Low-variance flat call with 2 caveats \u2014 minimum floor met, no
+    high-variance bonus check needed."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Bear Stelara erosion scenario"},
+        "scenario_base": {"catalyst": "Base pipeline replacement scenario"},
+        "scenario_bull": {"catalyst": "Bull pipeline over-delivery scenario"},
+        "_stress_called": True,
+    }
+    params = {
+        "target_base": 196.0,  # vs current 242 \u2192 variance = 19%
+        "caveats": [
+            {
+                "severity": "MEDIUM",
+                "category": "consensus_revision",
+                "description": "Consensus EPS revisions down 3% over the trailing 90 days",
+                "signal_source": "consensus_estimates",
+            },
+            {
+                "severity": "LOW",
+                "category": "regulatory",
+                "description": "FDA review of pipeline asset extends beyond Q3 2026",
+                "signal_source": "fda_calendar",
+            },
+        ],
+        "variant_perception": "Consensus prices Stelara bear scenario; bull scenario underpriced.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=242.0,
+    )
+    assert not any("caveats list has" in e for e in errors)
+    assert not any("diverges" in e for e in errors)
 
 
 # ---------------------------------------------------------------------------

@@ -452,10 +452,14 @@ Call `finalize_report` with:
     (e.g. "Consensus underweights 'FSD unsupervised approval' bull optionality
     while overweighting 'Demand compression 20% YoY' bear risk"). Do not invent
     disagreement — if you agree with consensus, say so.
-  • `caveats` — unquantifiable risks OUTSIDE the per-scenario frame (momentum,
+  • `caveats` — REQUIRED, ≥2 entries (high-variance calls need ≥3).
+    Unquantifiable risks OUTSIDE the per-scenario frame (momentum,
     consensus revision direction, governance, binary regulatory). Each caveat
     has severity (HIGH/MEDIUM/LOW), category, description, signal_source.
-    Caveats do NOT flip the view; they lower conviction.
+    Caveats do NOT flip the view; they populate the "Risks to watch" panel
+    and lower conviction. Even flat NEUTRAL calls have real watchlist risks
+    — surface them. Pull from `adversarial_challenge.items`, top-down macro
+    briefing, or governance/regulatory factors not already in scenarios.
 
     Each `description` MUST be TESTABLE — i.e., contain ALL THREE of:
       (a) a NUMERIC THRESHOLD (e.g., "below 5%", "above 35x P/E", "200bps")

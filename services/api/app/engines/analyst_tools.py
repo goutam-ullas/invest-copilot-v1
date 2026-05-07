@@ -6174,31 +6174,50 @@ def _reconcile_scenario_pipeline_checks(
                 "Mention the specific events you proposed in Stage 2."
             )
 
-    # Phase 7.6d \u2014 high-variance calls MUST surface \u22651 caveat. If the
-    # target_base differs from current_price by >25% (either direction),
-    # something non-obvious is driving the gap and the LA owes the reader
-    # an explicit uncertainty note. Zero caveats on a 30%+ divergence is a
-    # narrative gap, not a clean thesis. Observed in Phase 7.6 smoke: TSLA
-    # blended target $307 vs $417 market (\u221126.4%) produced zero caveats
-    # because the agent absorbed methodology critique INTO the scenarios
-    # via custom multiples + optionality \u2014 but the remaining $110 gap is
-    # still unexplained narrative risk.
+    # Caveats are always-required (>=2) to populate the "Risks to watch"
+    # surface on every research card. Previous Phase 7.6d gate only
+    # enforced when |target - spot| > 25%, which let low-variance NEUTRAL
+    # calls (e.g. AMD with target ~ spot) ship with zero caveats - the
+    # Thesis tab's risk panel rendered empty. Even on flat calls there
+    # are real risks worth flagging (consensus revision direction,
+    # momentum, governance, regulatory). The agent has the source
+    # material from adversarial_challenge.items, top-down briefing
+    # macro context, and primary_risk drafts - surface them as caveats.
+    caveats = params.get("caveats") or []
+    if not isinstance(caveats, list) or len(caveats) < 2:
+        n = len(caveats) if isinstance(caveats, list) else 0
+        errors.append(
+            f"caveats list has {n} items, need >=2. Author at least 2 "
+            f"caveats describing unquantifiable risks OUTSIDE the "
+            f"per-scenario frame (momentum, consensus revision direction, "
+            f"governance, binary regulatory). Pull from "
+            f"adversarial_challenge.items or the top-down macro/sector "
+            f"briefing. Each caveat needs severity (HIGH/MEDIUM/LOW), "
+            f"category, description, signal_source. Description must be "
+            f"TESTABLE - numeric threshold + directional verb + time horizon."
+        )
+
+    # High-variance bonus check - when target_base diverges materially
+    # from spot, demand additional explanatory caveats beyond the >=2 floor.
+    # TSLA at $307 vs $417 spot (-26%) needs at least one caveat naming
+    # the methodology gap; this gate is now additive on top of the
+    # always-required floor.
     if current_price and current_price > 0:
         tb = params.get("target_base")
-        caveats = params.get("caveats") or []
         try:
             tb_f = float(tb) if tb is not None else None
         except (TypeError, ValueError):
             tb_f = None
         if tb_f is not None:
             variance = abs(tb_f - current_price) / current_price
-            if variance > 0.25 and (not isinstance(caveats, list) or len(caveats) < 1):
+            if variance > 0.25 and (not isinstance(caveats, list) or len(caveats) < 3):
+                n = len(caveats) if isinstance(caveats, list) else 0
                 errors.append(
                     f"target_base ({tb_f:.2f}) diverges {variance*100:.1f}% "
-                    f"from current_price ({current_price:.2f}) but caveats "
-                    f"list is empty. High-variance calls require \u22651 caveat "
-                    f"articulating the unquantifiable risks or optionality "
-                    f"driving the gap."
+                    f"from current_price ({current_price:.2f}); "
+                    f"high-variance calls require >=3 caveats (have {n}). "
+                    f"Add at least one more caveat articulating the "
+                    f"unquantifiable risk or optionality driving the gap."
                 )
 
     # Phase 7.6 Commit C \u2014 when ANY scenario declared optionality.value_per_share > 0,
