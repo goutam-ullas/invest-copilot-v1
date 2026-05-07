@@ -7644,26 +7644,96 @@ def ops_eval_latest_pipeline_cohort(
 
         # F8 contract — every scenario must have a valid forward_pe block
         # (custom + multiple, OR auto_approved with sector default)
-        f8_ok = True
+        f8_forward_pe_ok = True
         for scen in ("bear", "base", "bull"):
             blob = psa.get(scen) or {}
             fpe = blob.get("forward_pe")
             if not isinstance(fpe, dict):
-                f8_ok = False
+                f8_forward_pe_ok = False
                 break
             mode = fpe.get("mode")
             mult = fpe.get("multiple")
             if mode == "custom" and (mult is None or mult <= 0):
-                f8_ok = False
+                f8_forward_pe_ok = False
                 break
             if mode not in ("custom", "auto_approved"):
-                f8_ok = False
+                f8_forward_pe_ok = False
                 break
 
-        # narrative_sensitivity drivers (Phase L1 — business-specific
-        # tornado on Valuation tab). 4-8 expected; populated → green.
+        # F8b — every scenario must also have a valid peer_multiples block
+        # (added at the same time as forward_pe but never gated separately).
+        f8_peer_multiples_ok = True
+        for scen in ("bear", "base", "bull"):
+            blob = psa.get(scen) or {}
+            pm = blob.get("peer_multiples")
+            if not isinstance(pm, dict):
+                f8_peer_multiples_ok = False
+                break
+            mode = pm.get("mode")
+            mult = pm.get("ev_ebitda_multiple")
+            if mode == "custom" and (mult is None or mult <= 0):
+                f8_peer_multiples_ok = False
+                break
+            if mode not in ("custom", "auto_approved"):
+                f8_peer_multiples_ok = False
+                break
+
+        # narrative_sensitivity drivers (Phase L1/L2 — business-specific
+        # tornado on Valuation tab). 4-8 expected; reconciler-required.
         ns = (ck or {}).get("narrative_sensitivity")
         ns_count = len(ns) if isinstance(ns, list) else 0
+        narrative_sensitivity_ok = ns_count >= 4
+
+        # caveats >= 2 (always-required floor for "Risks to watch" panel)
+        caveats = (ck or {}).get("caveats") or []
+        caveats_ok = isinstance(caveats, list) and len(caveats) >= 2
+
+        # Bull / bear evidence persistence (bull_champion + adversarial_challenge
+        # items). Persisted from _tool_derived since cfad729c. Frontend
+        # BullBearEvidence reads from these.
+        bc = (ck or {}).get("bull_champion") or {}
+        adv = (ck or {}).get("adversarial_challenge") or {}
+        bull_bear_evidence_ok = (
+            isinstance(bc.get("items"), list) and len(bc.get("items") or []) > 0
+            and isinstance(adv.get("items"), list) and len(adv.get("items") or []) > 0
+        )
+
+        # primary_risk in checklist (was 0% before b2496d0d; now persisted).
+        primary_risk_ok = bool(((ck or {}).get("primary_risk") or "").strip())
+
+        # modeling_frame populated (Phase 7.5 Stage 1).
+        modeling_frame = (ck or {}).get("modeling_frame") or {}
+        modeling_frame_ok = bool(modeling_frame and modeling_frame.get("business_model"))
+
+        # key_opportunities_to_model >= 2 (Stage 1 detail; reconciler-required
+        # since ba706837).
+        key_opps = modeling_frame.get("key_opportunities_to_model") or []
+        key_opps_ok = isinstance(key_opps, list) and len(key_opps) >= 2
+
+        # stress_summary populated (Stage 3.5; reconciler-required since
+        # c082005a). Was 0/168 before; should now be near-100% on new rows.
+        stress_summary_ok = bool((ck or {}).get("stress_summary"))
+
+        # narrative_source = llm_post_reconcile (preferred) or canonical_template
+        # (acceptable safety fallback). agent_draft_fallback indicates the
+        # composer's validator rejected the LLM draft AND no canonical exists
+        # — last-resort path; flag separately.
+        narrative_ok = narrative_source in ("llm_post_reconcile", "canonical_template")
+
+        # Composite — full Phase GG3 / current pipeline contract.
+        compliance_breakdown = {
+            "f8_forward_pe": f8_forward_pe_ok,
+            "f8_peer_multiples": f8_peer_multiples_ok,
+            "modeling_frame": modeling_frame_ok,
+            "key_opportunities_2plus": key_opps_ok,
+            "stress_summary": stress_summary_ok,
+            "narrative_sensitivity_4plus": narrative_sensitivity_ok,
+            "caveats_2plus": caveats_ok,
+            "bull_bear_evidence": bull_bear_evidence_ok,
+            "primary_risk": primary_risk_ok,
+            "narrative_llm_or_canonical": narrative_ok,
+        }
+        pipeline_compliant_ok = all(compliance_breakdown.values())
 
         prereqs = _prereqs_for(sym)
         prereqs_complete = all(prereqs.get(k) for k in
@@ -7677,7 +7747,11 @@ def ops_eval_latest_pipeline_cohort(
             "conviction": int(conviction) if conviction is not None else None,
             "narrative_source": narrative_source,
             "narrative_fallback_reason": narrative_fallback_reason,
-            "f8_contract_ok": f8_ok,
+            # Legacy field retained for backwards-compat (older clients).
+            "f8_contract_ok": f8_forward_pe_ok,
+            # Phase GG3 — composite + per-gate breakdown.
+            "pipeline_compliant_ok": pipeline_compliant_ok,
+            "compliance_breakdown": compliance_breakdown,
             "narrative_sensitivity_count": ns_count,
             "prereqs": prereqs,
             "prereqs_complete": prereqs_complete,
@@ -7689,6 +7763,16 @@ def ops_eval_latest_pipeline_cohort(
     rich_thesis = sum(1 for r in cohort if r["narrative_source"] == "llm_post_reconcile")
     canonical_fallback = sum(1 for r in cohort if r["narrative_source"] == "canonical_template")
     f8_compliant = sum(1 for r in cohort if r["f8_contract_ok"])
+    pipeline_compliant = sum(1 for r in cohort if r["pipeline_compliant_ok"])
+
+    # Per-gate counts for diagnostic drilldown (which gates fail most often?).
+    gate_counts: dict[str, int] = {}
+    if cohort:
+        gate_keys = list(cohort[0]["compliance_breakdown"].keys())
+        for k in gate_keys:
+            gate_counts[k] = sum(
+                1 for r in cohort if r["compliance_breakdown"].get(k)
+            )
 
     return {
         "ok": True,
@@ -7699,7 +7783,13 @@ def ops_eval_latest_pipeline_cohort(
             "full_data": full_data,            # all 8 prereqs ✓
             "rich_thesis": rich_thesis,         # llm_post_reconcile
             "canonical_fallback": canonical_fallback,
+            # Legacy field — F8 forward_pe block check only. Retained for
+            # backwards-compat with any external dashboard or eval that
+            # reads this name.
             "f8_compliant": f8_compliant,
+            # Phase GG3 — composite of all current pipeline gates.
+            "pipeline_compliant": pipeline_compliant,
+            "gate_counts": gate_counts,
         },
         "cohort": cohort,
     }

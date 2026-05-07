@@ -553,7 +553,7 @@ export default function FounderDashboard() {
       {/* ─── Section 1.5: Latest pipeline cohort ──────────────────────────── */}
       <SectionHeader
         title="Latest pipeline cohort"
-        subtitle="Symbols with full data + post-F8 LA-v2 row in the last 7 days"
+        subtitle="Symbols with LA-v2 rows in the last 7 days · pipeline-compliant = all 10 current gates pass"
       />
       <section className="opsPanel" style={{ marginBottom: 20 }}>
         <PipelineCohortPanel data={pipelineCohort} />
@@ -1837,7 +1837,36 @@ function ForwardPredictionPanel({ data }: { data: any }) {
 }
 
 
-// ── PipelineCohortPanel — Section 1.5: full-data + post-F8 cohort table ──
+// ── PipelineCohortPanel — Section 1.5: full-data + pipeline-compliant cohort table ──
+
+// Phase GG3 — composite "pipeline_compliant" gate breakdown. The cohort
+// endpoint returns a `compliance_breakdown` per row + aggregate
+// `gate_counts` in the summary; these maps render labels + tooltips.
+const GATE_LABELS: Record<string, string> = {
+  f8_forward_pe: "F8 forward_pe",
+  f8_peer_multiples: "F8 peer_multiples",
+  modeling_frame: "Modeling frame",
+  key_opportunities_2plus: "Key opps ≥ 2",
+  stress_summary: "Stress summary",
+  narrative_sensitivity_4plus: "Narrative drivers ≥ 4",
+  caveats_2plus: "Caveats ≥ 2",
+  bull_bear_evidence: "Bull/bear evidence",
+  primary_risk: "Primary risk",
+  narrative_llm_or_canonical: "Composer non-fallback",
+};
+
+const GATE_TOOLTIPS: Record<string, string> = {
+  f8_forward_pe: "Phase 7.6 F8 — every scenario has forward_pe.{multiple|mode='auto_approved'}",
+  f8_peer_multiples: "Phase 7.6 — every scenario has peer_multiples.{ev_ebitda_multiple|mode='auto_approved'}",
+  modeling_frame: "Phase 7.5 Stage 1 — modeling_frame.business_model populated",
+  key_opportunities_2plus: "Phase GG3 — modeling_frame.key_opportunities_to_model has ≥2 items",
+  stress_summary: "Phase GG3 Stage 3.5 — run_scenario_stress called; stress_summary persisted",
+  narrative_sensitivity_4plus: "Phase L2 — narrative_sensitivity_drivers has ≥4 items (reconciler-required)",
+  caveats_2plus: "Phase GG3 — caveats list has ≥2 testable risks (reconciler-required)",
+  bull_bear_evidence: "bull_champion + adversarial_challenge items present (Thesis tab evidence panel)",
+  primary_risk: "checklist.primary_risk populated (BullBearEvidence + RisksTab callout)",
+  narrative_llm_or_canonical: "Composer used llm_post_reconcile or canonical_template (NOT agent_draft_fallback)",
+};
 
 const PREREQ_COLS: { key: string; label: string; tooltip: string }[] = [
   { key: "screen", label: "scr", tooltip: "screen_results — sector + price + market cap (BLOCKING)" },
@@ -1892,11 +1921,62 @@ function PipelineCohortPanel({ data }: { data: any }) {
           tone={summary.canonical_fallback > 0 ? "warn" : "ok"}
         />
         <CoverageTile
-          label="F8 contract ✓"
-          pct={summary.total_symbols ? summary.f8_compliant / summary.total_symbols : null}
-          valueOverride={`${summary.f8_compliant ?? 0}/${summary.total_symbols ?? 0}`}
+          label="Pipeline compliant ✓"
+          pct={summary.total_symbols ? summary.pipeline_compliant / summary.total_symbols : null}
+          valueOverride={`${summary.pipeline_compliant ?? 0}/${summary.total_symbols ?? 0}`}
         />
       </div>
+
+      {/* Per-gate drilldown — what's blocking compliance? */}
+      {summary.gate_counts && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginBottom: 2 }}>
+            Compliance gates (passes / total):
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: 6,
+            }}
+          >
+            {Object.entries(summary.gate_counts).map(([gate, passed]) => {
+              const total = summary.total_symbols || 0;
+              const pct = total > 0 ? (passed as number) / total : 0;
+              const tone: Tone = pct >= 0.9 ? "ok" : pct >= 0.6 ? "warn" : "bad";
+              const color =
+                tone === "ok"
+                  ? "var(--tone-good)"
+                  : tone === "warn"
+                  ? "var(--tone-warn)"
+                  : "var(--tone-bad)";
+              return (
+                <div
+                  key={gate}
+                  title={GATE_TOOLTIPS[gate] || gate}
+                  style={{
+                    fontSize: "0.72rem",
+                    padding: "4px 8px",
+                    background: "var(--card2, #1a1c20)",
+                    border: "1px solid var(--border-soft)",
+                    borderRadius: 4,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                  }}
+                >
+                  <span style={{ color: "var(--muted)" }}>
+                    {GATE_LABELS[gate] || gate}
+                  </span>
+                  <span style={{ color, fontFamily: "var(--mono, ui-monospace)", fontWeight: 600 }}>
+                    {passed}/{total}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Filter chips */}
       <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.78rem" }}>
@@ -1956,7 +2036,7 @@ function PipelineCohortPanel({ data }: { data: any }) {
               <Th>View</Th>
               <Th align="right">Conv</Th>
               <Th title="Narrative source: llm_post_reconcile (rich) vs canonical_template (mechanical fallback)">Thesis</Th>
-              <Th title="F8 contract — every scenario has forward_pe.{multiple|mode='auto_approved'}">F8</Th>
+              <Th title="Phase GG3 pipeline-compliant: 10 gates (forward_pe + peer_multiples + modeling_frame + key_opportunities>=2 + stress_summary + narrative_sensitivity>=4 + caveats>=2 + bull/bear evidence + primary_risk + composer-non-fallback)">Comp</Th>
               <Th align="right" title="narrative_sensitivity drivers (Phase L1 — business-specific tornado on Valuation tab)">NS</Th>
               {PREREQ_COLS.map((c) => (
                 <Th key={c.key} title={c.tooltip} align="center">{c.label}</Th>
@@ -1992,7 +2072,26 @@ function PipelineCohortPanel({ data }: { data: any }) {
                   <Td>
                     <NarrativeSourceBadge source={r.narrative_source} reason={r.narrative_fallback_reason} />
                   </Td>
-                  <Td>{r.f8_contract_ok ? <span style={{ color: "var(--tone-good)" }}>✓</span> : <span style={{ color: "var(--tone-bad)" }}>✗</span>}</Td>
+                  <Td>
+                    {r.pipeline_compliant_ok ? (
+                      <span style={{ color: "var(--tone-good)" }} title="All 10 compliance gates pass">✓</span>
+                    ) : (
+                      <span
+                        style={{ color: "var(--tone-bad)", cursor: "help" }}
+                        title={(() => {
+                          const cb = r.compliance_breakdown || {};
+                          const failed = Object.entries(cb)
+                            .filter(([, v]) => !v)
+                            .map(([k]) => GATE_LABELS[k] || k);
+                          return failed.length
+                            ? `Failing gates:\n  • ${failed.join("\n  • ")}`
+                            : "Failing gates";
+                        })()}
+                      >
+                        ✗
+                      </span>
+                    )}
+                  </Td>
                   <Td align="right" style={{ color: r.narrative_sensitivity_count > 0 ? "var(--text)" : "var(--muted)" }}>
                     {r.narrative_sensitivity_count}
                   </Td>
