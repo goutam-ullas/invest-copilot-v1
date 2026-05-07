@@ -1422,6 +1422,19 @@ def persist_verdict(
             (verdict.get("_tool_derived") or {}).get("stress_summary")
             or verdict.get("stress_summary")
         ),
+        # Bull champion + adversarial challenge — captured by
+        # _summarize_tool_results (openai_llm.py:603-620) into verdict._tool_derived.
+        # The Phase 7.23 narrative composer regenerates prose so the prompt
+        # deprioritized bull_cases/bear_cases as agent-authored params, but
+        # the bull_champion/adversarial_challenge tool diagnostics carry
+        # filing-cited evidence that the BullBearEvidence frontend renders
+        # in preference to plain bull_cases. blend_analyst_verdict
+        # (evidence.py:672-680) handles this on the legacy debate path; the
+        # LA's direct persist_verdict needs the same copy. Without this,
+        # the Thesis tab's Bull/Bear panel renders "Limited coverage" on
+        # every recent row despite the agent calling both tools.
+        "bull_champion": (verdict.get("_tool_derived") or {}).get("bull_champion"),
+        "adversarial_challenge": (verdict.get("_tool_derived") or {}).get("adversarial_challenge"),
         # Phase 7.10b — sell-side consensus for TargetStrip + ThreeViews
         # + FootballField. Legacy analyst.py:4534 sets these; the LA path
         # didn't. FMP already returns values for most symbols.
