@@ -1231,6 +1231,40 @@ def persist_verdict(
                     symbol, _ns_e,
                 )
 
+    # Diagnostic — when finalize completes cleanly (no retries, no
+    # force-accept) but neither path produced narrative drivers, capture
+    # enough state to debug the silent miss. AMD has hit this ~8 times
+    # since the L2 enforcement landed, and we couldn't tell from the
+    # persisted row alone whether (a) the agent skipped the param, (b)
+    # validation accepted-then-dropped it, or (c) run_overrides got
+    # mutated between handler return and persist. This logs the raw
+    # keys without dumping the full verdict (privacy + log-volume).
+    if not _ns_drivers and not verdict.get("_finalize_failed"):
+        try:
+            _ro_keys = sorted(_ro.keys()) if isinstance(_ro, dict) else []
+            _verdict_drivers_type = type(
+                verdict.get("narrative_sensitivity_drivers")
+            ).__name__
+            _verdict_drivers_len = (
+                len(verdict.get("narrative_sensitivity_drivers"))
+                if isinstance(verdict.get("narrative_sensitivity_drivers"), list)
+                else None
+            )
+            log.warning(
+                "persist_verdict(%s): narrative_sensitivity missing on clean "
+                "finalize. retries=%s reconciliation_forced=%s "
+                "run_overrides_keys=%s verdict.narrative_sensitivity_drivers "
+                "type=%s len=%s",
+                symbol,
+                verdict.get("_finalize_retries"),
+                verdict.get("_reconciliation_forced"),
+                _ro_keys,
+                _verdict_drivers_type,
+                _verdict_drivers_len,
+            )
+        except Exception:
+            pass
+
     # Phase 7.10b — fetch sell-side consensus at persist-time so the
     # checklist carries `sell_side_pt` / `sell_side_pt_high` / `_low`
     # fields that the UI's TargetStrip + ThreeViewsPanel + FootballField
@@ -1341,6 +1375,19 @@ def persist_verdict(
         "sensitivity_analysis": (
             (verdict.get("_tool_derived") or {}).get("sensitivity_analysis")
             or verdict.get("sensitivity_analysis")
+        ),
+        # Stress summary — pull from the agent-loop tool diagnostics so the
+        # Valuation tab's Scenario Stress panel has data to render. Earlier
+        # code path comment claimed blend_analyst_verdict unpacked this,
+        # but blend_analyst_verdict only runs on the legacy debate-agent
+        # path; the LA's direct persist_verdict bypassed it, leaving
+        # stress_summary=None on 100% of LA rows. Mirror the
+        # sensitivity_analysis pattern and read from _tool_derived first,
+        # fall back to verdict.stress_summary if the agent attached it
+        # directly.
+        "stress_summary": (
+            (verdict.get("_tool_derived") or {}).get("stress_summary")
+            or verdict.get("stress_summary")
         ),
         # Phase 7.10b — sell-side consensus for TargetStrip + ThreeViews
         # + FootballField. Legacy analyst.py:4534 sets these; the LA path

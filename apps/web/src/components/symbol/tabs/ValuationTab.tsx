@@ -155,7 +155,14 @@ export function ValuationTab({ data }: ValuationTabProps) {
 
       {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
 
-      <TornadoChart sensitivity={ck?.sensitivity_analysis} />
+      <TornadoChart
+        sensitivity={ck?.sensitivity_analysis}
+        modelingFrame={scenarioDetail?.modeling_frame}
+        hasNarrativeDrivers={
+          Array.isArray(scenarioDetail?.narrative_sensitivity) &&
+          scenarioDetail.narrative_sensitivity.length > 0
+        }
+      />
 
       {/* Phase L1 — narrative sensitivity drivers (business-specific
           tornado). Renders nothing for pre-Phase-L1 rows + ETFs. */}

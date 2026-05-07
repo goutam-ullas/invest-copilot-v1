@@ -15,6 +15,19 @@ import { DataGapBand } from "./DataGapBand";
 
 export type TornadoChartProps = {
   sensitivity?: SensitivityAnalysis | null;
+  /** Phase 7.5 modeling_frame from scenario_detail. Used to detect when the
+   *  Lead Analyst zeroed DCF in `valuation_method_weights` (e.g. AI-optionality
+   *  semis where DCF terminal value isn't diagnostic). When DCF is excluded
+   *  from the blend, the tornado tool correctly suppresses itself — the
+   *  data-gap message should explain that's a methodology choice, not a bug. */
+  modelingFrame?: {
+    valuation_method_weights?: Record<string, number> | null;
+    method_limits?: { method?: string; why?: string }[] | null;
+  } | null;
+  /** True when the symbol has a populated narrative_sensitivity payload — the
+   *  business-specific driver tornado below this card still gives the user
+   *  actionable sensitivity even when the DCF tornado is suppressed. */
+  hasNarrativeDrivers?: boolean;
 };
 
 function fmtSignedDollar(v: number): string {
@@ -35,15 +48,41 @@ const LABEL_MAP: Record<string, string> = {
   wacc_risk_premium_bps: "WACC risk premium",
 };
 
-export function TornadoChart({ sensitivity }: TornadoChartProps) {
+export function TornadoChart({
+  sensitivity,
+  modelingFrame,
+  hasNarrativeDrivers,
+}: TornadoChartProps) {
   if (!sensitivity?.ranked || sensitivity.ranked.length === 0) {
+    // When the analyst deliberately zeroed DCF in the blend, the tornado
+    // tool suppresses itself — the message below should reflect that
+    // methodology choice instead of reading like a pipeline failure.
+    const dcfWeight = modelingFrame?.valuation_method_weights?.dcf;
+    const dcfExcluded = typeof dcfWeight === "number" && dcfWeight < 0.05;
+    const dcfRationale =
+      modelingFrame?.method_limits?.find((l) => l?.method === "dcf")?.why ?? null;
+
+    let gap: string;
+    if (dcfExcluded) {
+      gap = `Lead Analyst excluded DCF from the valuation blend (weight ${(
+        dcfWeight! * 100
+      ).toFixed(0)}%). Tornado analysis shocks DCF inputs ±10%, so it's only meaningful when DCF carries weight in the blend.`;
+      if (dcfRationale) gap += ` Analyst rationale: "${dcfRationale}"`;
+      if (hasNarrativeDrivers) {
+        gap += " See Scenario sensitivity drivers below for the business-specific levers that move the target.";
+      }
+    } else {
+      gap =
+        "Tornado tool didn't run on this row. The agent skipped run_tornado_analysis (it's an optional Step 3b tool, fired when bull-bear spread > 40% of price). Re-analysis will pick this up if the spread widens.";
+    }
+
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <SectionHeader title="Tornado sensitivity" hint="Which assumption moves the target most" />
         <DataGapBand
           title="Tornado sensitivity"
           explains="Ranks how much the price target would change if each assumption (growth, margin, WACC, exit multiple) shifted ±10%. Readers instantly see whether the model is most exposed to growth risk vs margin risk vs discount-rate risk."
-          gap="Requires the tornado tool to run during Lead Analyst execution, or the deterministic fallback in blend_analyst_verdict. Missing here typically means the pipeline skipped both paths."
+          gap={gap}
         />
       </div>
     );
