@@ -185,9 +185,28 @@ class QuantBriefing:
                     f"({buy/total:.0%} Buy)" if total > 0 else "  No ratings"
                 )
             if ss.get("target_mean"):
+                # Surface freshness so the LLM can recognize the briefing
+                # is post-its-training-cutoff and defer to it over its
+                # prior. Format: "PT: $L - $M - $H (n=N, as of YYYY-MM-DD)".
+                # Without the (as of) annotation the agent often pulls from
+                # training-data prior on a symbol's analyst targets and
+                # editorializes — observed MSFT case (2026-05-07) where
+                # agent cited "$584" while stored mean was $551.75 from
+                # 2026-04-09.
+                meta_parts: list[str] = []
+                n_analysts = ss.get("num_analysts")
+                if n_analysts:
+                    meta_parts.append(f"n={n_analysts}")
+                last_updated = ss.get("last_updated") or ss.get("ratings_fetched_at")
+                if last_updated:
+                    # Truncate to YYYY-MM-DD for readability.
+                    date_str = str(last_updated)[:10]
+                    if date_str:
+                        meta_parts.append(f"as of {date_str}")
+                meta_suffix = f" ({', '.join(meta_parts)})" if meta_parts else ""
                 lines.append(
                     f"  PT: ${ss.get('target_low', 0):.0f} - ${ss.get('target_mean', 0):.0f} - "
-                    f"${ss.get('target_high', 0):.0f}"
+                    f"${ss.get('target_high', 0):.0f}{meta_suffix}"
                 )
 
         # ── Technical ───────────────────────────────────────────────

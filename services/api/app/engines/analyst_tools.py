@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -6345,6 +6346,113 @@ def _reconcile_scenario_pipeline_checks(
     return errors
 
 
+# Module-level so the regex compiles once. Looks for $-figure within 40
+# characters of a consensus keyword (either direction).
+_CONSENSUS_CITATION_RE = re.compile(
+    r"(?i)"
+    r"(?:sell-?side|consensus|analyst\s+(?:target|estimate|mean|consensus)|street)"
+    r"[^.;\n]{0,40}\$\s?(\d{1,4}(?:\.\d+)?)"
+    r"|"
+    r"\$\s?(\d{1,4}(?:\.\d+)?)[^.;\n]{0,40}"
+    r"(?:sell-?side|consensus|analyst\s+(?:target|estimate|mean|consensus)|street)"
+)
+
+
+def _validate_consensus_citations(
+    params: dict, symbol: str | None = None,
+) -> list[str]:
+    """Detect prose citations of consensus $-values that don't match stored.
+
+    Reads `params.{thesis, why_now, variant_perception, primary_risk}` and
+    searches for the `_CONSENSUS_CITATION_RE` pattern. For each cited
+    dollar figure, verifies it matches `sell_side_pt_mean`,
+    `sell_side_pt_low`, or `sell_side_pt_high` within ±10%. Stored
+    consensus is fetched via `consensus_engine.fetch_consensus_signals`
+    when symbol is provided; falls back to params-echoed values.
+
+    Per-share-ratio carve-out: cited values <$20 are ignored (likely EPS,
+    FCF/share, dividend — not target prices the agent could fabricate).
+
+    Returns list of error strings; empty when all citations check out or
+    when there's no stored consensus to compare against.
+    """
+    errors: list[str] = []
+
+    # Collect stored consensus values. Try fetch_consensus_signals first
+    # (canonical source), fall back to params-echoed values when symbol
+    # is missing or the fetch fails.
+    stored_refs: list[tuple[float, str]] = []
+    if symbol:
+        try:
+            from .consensus_engine import fetch_consensus_signals
+            sig = fetch_consensus_signals(symbol) or {}
+            for key in ("sell_side_pt_mean", "sell_side_pt_low", "sell_side_pt_high"):
+                v = sig.get(key)
+                try:
+                    fv = float(v) if v is not None else None
+                except (TypeError, ValueError):
+                    fv = None
+                if fv is not None and fv > 0:
+                    stored_refs.append((fv, key))
+        except Exception:
+            pass
+    if not stored_refs:
+        # Fall back to params-echoed values (rare).
+        for key in ("sell_side_pt", "sell_side_pt_mean",
+                    "sell_side_pt_low", "sell_side_pt_high"):
+            v = params.get(key)
+            try:
+                fv = float(v) if v is not None else None
+            except (TypeError, ValueError):
+                fv = None
+            if fv is not None and fv > 0:
+                stored_refs.append((fv, key))
+
+    if not stored_refs:
+        # No stored consensus to compare against; agent is free to cite.
+        return errors
+
+    # Scan each prose field for consensus-paired $-figures.
+    for fname in ("thesis", "why_now", "variant_perception", "primary_risk"):
+        text_val = params.get(fname)
+        if not isinstance(text_val, str) or not text_val:
+            continue
+        for m in _CONSENSUS_CITATION_RE.finditer(text_val):
+            raw = m.group(1) or m.group(2)
+            if not raw:
+                continue
+            try:
+                cited = float(raw)
+            except (TypeError, ValueError):
+                continue
+            # Per-share-ratio carve-out — small figures are EPS / FCF / div.
+            if cited < 20.0:
+                continue
+            # Compare against any stored consensus value within ±5%.
+            # Tighter than the composer's 2% target-anchor tolerance because
+            # citations of stored consensus should be near-verbatim — but
+            # looser than 2% to allow rounded prose like "~$550 consensus
+            # mean" for stored $551.75. The MSFT case ($584 vs stored
+            # $551.75 = 5.8% drift) lies just outside this band.
+            ok = any(
+                abs(cited - ref) / ref <= 0.05
+                for ref, _label in stored_refs
+            )
+            if ok:
+                continue
+            stored_summary = ", ".join(
+                f"{lbl}=${ref:.2f}" for ref, lbl in stored_refs
+            )
+            errors.append(
+                f"{fname} cites ${cited:.2f} as a consensus/sell-side/analyst "
+                f"target, but stored sell-side targets are: {stored_summary}. "
+                f"The briefing's PT line is the canonical current consensus. "
+                f"Cite those values verbatim (or omit the citation if you "
+                f"disagree qualitatively)."
+            )
+    return errors
+
+
 def _handle_finalize_report(params: dict, **kwargs) -> dict:
     """Terminal tool — captures the Lead's final verdict.
 
@@ -6430,8 +6538,20 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             params, run_overrides, current_price=current_price,
         )
 
-    if (not result["ok"]) or pipeline_errors:
-        combined = list(result["errors"]) + list(pipeline_errors)
+    # Phase GG2 — sell-side citation reconciler. Detects the MSFT-class
+    # drift where the agent's prose cites a $-figure paired with a
+    # consensus keyword (sell-side / consensus / analyst target / street)
+    # but the cited value doesn't match the row's stored sell_side_pt
+    # values. Most likely cause: the agent's training-data prior leaks
+    # past the briefing's actual stored value. The 2-retry budget gives
+    # the agent one chance to fix the citation before persisting.
+    symbol = kwargs.get("symbol")
+    citation_errors: list[str] = []
+    if symbol:
+        citation_errors = _validate_consensus_citations(params, symbol)
+
+    if (not result["ok"]) or pipeline_errors or citation_errors:
+        combined = list(result["errors"]) + list(pipeline_errors) + list(citation_errors)
         return {
             "ok": False,
             "finalized": False,

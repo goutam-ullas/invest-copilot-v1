@@ -736,3 +736,44 @@ def test_f3_drift_still_detected_after_sign_pairing(reconciled_pypl_verdict):
     }
     with pytest.raises(NarrativeValidationError, match="upside/return"):
         _validate_narrative(bad, reconciled_pypl_verdict, "PYPL", current_price=40.29)
+
+
+# ---------------------------------------------------------------------------
+# Phase GG2 — why_now is now in the dollar-anchor validation loop with
+# a per-share-ratio carve-out. Target-price citations in why_now must
+# match anchors; small per-share ratios (EPS, dividend, FCF/share) pass.
+# ---------------------------------------------------------------------------
+
+
+def test_validator_rejects_fabricated_consensus_in_why_now(reconciled_pypl_verdict, llm_success_output):
+    """why_now citing a target-price-sized $-figure that does not match
+    any reconciled anchor must trigger NarrativeValidationError. Mirrors
+    the MSFT $584 vs stored $551.75 fabrication pattern."""
+    bad = dict(llm_success_output)
+    # PYPL anchors are 28.86/49.33/60.55 — $112 is in target range,
+    # ~85% above target_high — clearly drifted.
+    bad["why_now"] = (
+        "Sell-side targets ($112, +175%) imply analysts see what "
+        "consensus has not fully captured yet."
+    )
+    with pytest.raises(NarrativeValidationError, match="why_now"):
+        _validate_narrative(
+            bad, reconciled_pypl_verdict, "PYPL", current_price=40.29,
+        )
+
+
+def test_validator_allows_per_share_ratios_in_why_now(reconciled_pypl_verdict, llm_success_output):
+    """why_now legitimately cites per-share ratios (EPS, dividend) that
+    are far below per-share targets — those pass through unchecked
+    via the ratio-ceiling carve-out."""
+    ok = dict(llm_success_output)
+    # PYPL anchors min ~$28 → ratio ceiling = $20. Cite $4.20 EPS,
+    # $1.80 dividend — both below floor, neither flagged.
+    ok["why_now"] = (
+        "Q1 earnings 2026-04-29: consensus EPS guidance $4.20, $1.80 "
+        "annual buyback authorization expanded; both could re-rate the "
+        "branded checkout multiple."
+    )
+    # Should NOT raise.
+    _validate_narrative(ok, reconciled_pypl_verdict, "PYPL", current_price=40.29)
+

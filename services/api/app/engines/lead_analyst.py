@@ -134,8 +134,15 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
   (b) EV/EBITDA or EV/Revenue multiples vs sector medians
   (c) DCF from run_custom_dcf (if historical data supports it)
   If your DCF target is <40% or >250% of current price, it's likely unreliable — weight peer multiples
-  and forward earnings more heavily. If sell-side targets are not available in the briefing, compute
-  your OWN target using consensus forward EPS × sector-appropriate P/E multiple.
+  and forward earnings more heavily.
+- **Sell-side citation discipline**: The briefing's `PT: $L - $M - $H (n=N, as of DATE)` line is the
+  *current stored* sell-side consensus, fetched within the last ~30 days. Your training-data
+  knowledge of analyst targets is by definition older than the briefing — DEFER to the briefing
+  values. **Cite $L / $M / $H verbatim** when referencing consensus. Frame disagreement as
+  "*our $A vs consensus mean $M*" or "*we exceed consensus high of $H*", NEVER as
+  "*sell-side target $invented*". Inventing analyst-labeled $ figures when stored consensus
+  exists will be rejected by the reconciler. Compute your own price target only when no PT
+  line is shown for this symbol (Forward P/E × consensus EPS × sector multiple is fine in that case).
 - **Conviction calibration**: 70+ conviction means high confidence backed by multiple confirming signals.
   50-69 is moderate. Below 50 means significant uncertainty. Match your conviction to the actual
   evidence quality, not a default caution level.

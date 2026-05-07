@@ -1107,3 +1107,106 @@ def test_resolve_methodology_used_derives_from_per_scenario_method_prices():
 def test_resolve_methodology_used_returns_empty_when_no_data():
     from app.engines.lead_analyst import _resolve_methodology_used
     assert _resolve_methodology_used({}) == []
+
+
+# ---------------------------------------------------------------------------
+# Phase GG2 — sell-side citation reconciler. Detects training-prior
+# drift where the agent cites $-figures paired with consensus keywords
+# that do not match the row stored sell_side_pt values.
+# ---------------------------------------------------------------------------
+
+
+def test_consensus_citation_reconciler_rejects_drift_from_stored(monkeypatch):
+    """When stored sell_side_pt_mean=$551.75 but prose cites $584 as
+    sell-side target, the reconciler must flag the drift."""
+    from app.engines import analyst_tools
+
+    # Stub fetch_consensus_signals to return MSFT-shaped data.
+    def _fake_fetch(sym):
+        return {
+            "sell_side_pt_mean": 551.75,
+            "sell_side_pt_low": 415.0,
+            "sell_side_pt_high": 675.0,
+        }
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals", _fake_fetch
+    )
+    params = {
+        "thesis": "POSITIVE on MSFT.",
+        "why_now": (
+            "Three converging catalysts: Azure AI inflection; M365 Copilot scale; "
+            "sell-side targets ($584, +45%) imply analysts see what consensus has not fully captured."
+        ),
+    }
+    errors = analyst_tools._validate_consensus_citations(params, symbol="MSFT")
+    assert any("584" in e and "551" in e for e in errors)
+
+
+def test_consensus_citation_reconciler_accepts_matching_value(monkeypatch):
+    """When prose cites a value within 10% of stored sell_side_pt, accept.
+    Verbatim citation is the happy path."""
+    from app.engines import analyst_tools
+
+    def _fake_fetch(sym):
+        return {
+            "sell_side_pt_mean": 551.75,
+            "sell_side_pt_low": 415.0,
+            "sell_side_pt_high": 675.0,
+        }
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals", _fake_fetch
+    )
+    # Cite the stored mean verbatim.
+    params = {
+        "thesis": "POSITIVE on MSFT.",
+        "why_now": (
+            "Sell-side mean target ($552, +37%) plus high of $675 underwrite "
+            "the multi-step fair value bridge."
+        ),
+    }
+    errors = analyst_tools._validate_consensus_citations(params, symbol="MSFT")
+    assert errors == []
+
+
+def test_consensus_citation_reconciler_skips_when_no_stored(monkeypatch):
+    """When fetch_consensus_signals returns empty, agent is free to cite
+    anything — eval cannot validate."""
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: {},
+    )
+    params = {
+        "thesis": "POSITIVE on UNKNOWN.",
+        "why_now": "Sell-side targets ($999) imply massive upside.",
+    }
+    errors = analyst_tools._validate_consensus_citations(params, symbol="UNKNOWN")
+    assert errors == []
+
+
+def test_consensus_citation_reconciler_carve_out_for_eps(monkeypatch):
+    """Per-share ratios <$20 (EPS, dividend, FCF/share) are exempt — the
+    reconciler skips them so legitimate consensus EPS citations pass."""
+    from app.engines import analyst_tools
+
+    def _fake_fetch(sym):
+        return {
+            "sell_side_pt_mean": 551.75,
+            "sell_side_pt_low": 415.0,
+            "sell_side_pt_high": 675.0,
+        }
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals", _fake_fetch
+    )
+    params = {
+        "thesis": "POSITIVE on MSFT.",
+        "why_now": (
+            "Consensus EPS estimate of $16.69 for FY27 underwrites a "
+            "32x multiple-driven re-rating."
+        ),
+    }
+    errors = analyst_tools._validate_consensus_citations(params, symbol="MSFT")
+    # $16.69 is per-share ratio (EPS), under $20 floor — should pass.
+    assert errors == []
+

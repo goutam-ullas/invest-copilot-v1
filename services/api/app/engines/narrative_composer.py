@@ -880,33 +880,36 @@ def _validate_narrative(
     if not anchors:
         return
 
-    # Phase GG1 — extend dollar-anchor validation to `variant_perception`
-    # as well as `thesis`. Pre-GG, only thesis was validated → the LLM
-    # could editorialize sub-scenario what-ifs in variant_perception
-    # ("$266 fair value if multiple compresses") that bypassed the
-    # composer's reject→fallback path and persisted to production, where
-    # the eval (eval_numeric_consistency) downstream caught the drift.
-    # Now both fields share the same dollar-anchor contract.
+    # Phase GG1 — dollar-anchor validation. Originally only `thesis` was
+    # validated; Phase GG1 added `variant_perception`; Phase GG2 (this
+    # change) adds `why_now`. Why include why_now: agents legitimately
+    # cite per-share ratios (EPS, FCF/share, dividend, book value) here,
+    # but they ALSO cite target prices ("sell-side targets $584") that
+    # should match anchors. The per-share-ratio carve-out below
+    # (RATIO_CEILING) lets ratios pass freely while catching target-range
+    # citations. Observed MSFT case (2026-05-07): why_now cited "$584
+    # sell-side targets" while stored consensus mean was $551.75. The
+    # exemption was too broad.
     #
-    # why_now / primary_risk / explanation_short stay exempt because they
-    # may cite consensus/peer/dividend/FCF figures outside the target
-    # triad (per-share ratios). variant_perception, by contrast, is meant
-    # to articulate "what consensus is missing" qualitatively — not
-    # introduce new prices or sub-scenario calculations.
+    # primary_risk / explanation_short stay exempt — those fields are
+    # short-form prose and rarely carry per-share figures at all.
     min_anchor = min(anchors) if anchors else 0.0
     per_share_floor = max(1.0, min_anchor * 0.5)
+    # Per-share-ratio carve-out: figures < 10% of min anchor are likely
+    # EPS / FCF/share / dividend / book value. Floor at $20 absolute so
+    # we don't accidentally validate $5 EPS on a $400 stock.
+    ratio_ceiling = max(20.0, min_anchor * 0.10) if min_anchor > 0 else 20.0
     for fname, ftext in (
         ("thesis", thesis),
         ("variant_perception", variant),
+        ("why_now", why_now),
     ):
         figs = _extract_dollar_figures(ftext)
-        # Skip figures that are implausibly small or large to be a per-share
-        # price target. For a stock whose bear case is $X, a mention of a
-        # dollar figure less than X/2 is almost certainly a per-share ratio
-        # (EPS, dividend, book value, FCF/share) — legitimate to cite without
-        # matching target anchors. Similarly figures >$10k are company-scale
-        # ($5B buyback, $40B revenue), not per-share targets.
-        figs = [f for f in figs if per_share_floor <= f <= 10000.0]
+        # For thesis/variant: tight floor (X/2) — these MUST cite target prices.
+        # For why_now: looser floor (ratio_ceiling) — exempt small per-share
+        # ratios so EPS/dividend/FCF citations pass freely.
+        floor = ratio_ceiling if fname == "why_now" else per_share_floor
+        figs = [f for f in figs if floor <= f <= 10000.0]
         for f in figs:
             if not _within_tolerance(f, anchors, DOLLAR_DRIFT_TOLERANCE):
                 raise NarrativeValidationError(
