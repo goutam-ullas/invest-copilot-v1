@@ -7705,6 +7705,101 @@ def ops_eval_latest_pipeline_cohort(
     }
 
 
+@router.get("/ops/eval/forward-prediction-accuracy", dependencies=[Depends(require_api_key)])
+def ops_eval_forward_prediction_accuracy(
+    region: str = "us",
+    benchmark: str = "SPY",
+    min_samples: int = 5,
+):
+    """Section C — multi-horizon directional accuracy of LA-v2 POSITIVE / NEGATIVE
+    calls vs benchmark.
+
+    Wraps `eval_view_direction_accuracy` from product_eval at four standard
+    horizons (30 / 60 / 90 / 180 days) so the dashboard can show how the
+    LA's directional calls play out as predictions mature. Each horizon
+    independently filters analyst_research rows where (run_ts <= now -
+    horizon_days), so 30d covers the most-recent batch while 180d is
+    diluted by older rows still maturing.
+
+    Returns:
+      {
+        "ok": True,
+        "benchmark": "SPY",
+        "horizons": {
+          "30d": {hit_rate, positive_hit_rate, negative_hit_rate, total_evaluated,
+                   positive_total, negative_total, skipped_no_price, ...},
+          "60d": {...}, "90d": {...}, "180d": {...}
+        },
+        "summary": {
+          "ready_horizons": int,    # how many produced ≥min_samples evaluable rows
+          "best_horizon": "30d",    # highest hit rate among ready horizons
+          "best_hit_rate": float,
+        }
+      }
+
+    Used by /dashboard's "Forward prediction tracker" panel — surfaces
+    how the LA's directional calls actually played out vs benchmark.
+    """
+    from ..evals.product_eval import eval_view_direction_accuracy
+
+    horizons_days = [30, 60, 90, 180]
+    horizons: dict[str, Any] = {}
+    ready_horizons = 0
+    best_horizon: str | None = None
+    best_hit_rate: float = -1.0
+
+    for h in horizons_days:
+        try:
+            res = eval_view_direction_accuracy(
+                horizon_days=h, min_samples=min_samples, benchmark=benchmark,
+            )
+            metrics = res.get("metrics") or {}
+            skipped = bool(res.get("skipped"))
+            label = f"{h}d"
+            horizons[label] = {
+                "horizon_days": h,
+                "ready": not skipped,
+                "skipped_reason": metrics.get("reason") if skipped else None,
+                "total_evaluated": metrics.get("total_evaluated"),
+                "correct": metrics.get("correct"),
+                "hit_rate": metrics.get("hit_rate"),
+                "positive_total": metrics.get("positive_total"),
+                "positive_correct": metrics.get("positive_correct"),
+                "positive_hit_rate": metrics.get("positive_hit_rate"),
+                "negative_total": metrics.get("negative_total"),
+                "negative_correct": metrics.get("negative_correct"),
+                "negative_hit_rate": metrics.get("negative_hit_rate"),
+                "rows_scanned": metrics.get("rows_scanned"),
+                "skipped_no_price": metrics.get("skipped_no_price"),
+                "threshold": metrics.get("threshold", 0.55),
+            }
+            if not skipped:
+                ready_horizons += 1
+                hr = metrics.get("hit_rate")
+                if isinstance(hr, (int, float)) and hr > best_hit_rate:
+                    best_hit_rate = float(hr)
+                    best_horizon = label
+        except Exception as e:
+            log.warning("forward_prediction_accuracy(%dd) failed: %s", h, e)
+            horizons[f"{h}d"] = {
+                "horizon_days": h,
+                "ready": False,
+                "skipped_reason": f"error: {e}",
+            }
+
+    return {
+        "ok": True,
+        "benchmark": benchmark,
+        "min_samples": min_samples,
+        "horizons": horizons,
+        "summary": {
+            "ready_horizons": ready_horizons,
+            "best_horizon": best_horizon,
+            "best_hit_rate": best_hit_rate if best_hit_rate >= 0 else None,
+        },
+    }
+
+
 @router.get("/ops/eval/suite/categories", dependencies=[Depends(require_api_key)])
 def ops_eval_suite_categories():
     """List all test suite categories with metadata (no test execution)."""

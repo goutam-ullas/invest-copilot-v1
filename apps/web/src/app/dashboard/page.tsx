@@ -29,6 +29,7 @@ import {
   opsLlmJudgeRecent,
   opsPitBacktestRecent,
   opsLatestPipelineCohort,
+  opsForwardPredictionAccuracy,
   opsStaleJobs,
   opsCoveredUniverse,
   opsRunScreener,
@@ -99,6 +100,7 @@ export default function FounderDashboard() {
   const [llmJudge, setLlmJudge] = useState<any>(null);
   const [pitBacktest, setPitBacktest] = useState<any>(null);
   const [pipelineCohort, setPipelineCohort] = useState<any>(null);
+  const [forwardAccuracy, setForwardAccuracy] = useState<any>(null);
   const [staleJobs, setStaleJobs] = useState<any>(null);
   const [staleExpanded, setStaleExpanded] = useState(false);
   const [coveredUniverse, setCoveredUniverse] = useState<any>(null);
@@ -125,6 +127,7 @@ export default function FounderDashboard() {
     opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});
     opsPitBacktestRecent().then(setPitBacktest).catch(() => {});
     opsLatestPipelineCohort(7).then(setPipelineCohort).catch(() => {});
+    opsForwardPredictionAccuracy("SPY").then(setForwardAccuracy).catch(() => {});
     opsStaleJobs().then(setStaleJobs).catch(() => {});
     opsCoveredUniverse().then(setCoveredUniverse).catch(() => {});
   }, []);
@@ -554,6 +557,24 @@ export default function FounderDashboard() {
       />
       <section className="opsPanel" style={{ marginBottom: 20 }}>
         <PipelineCohortPanel data={pipelineCohort} />
+      </section>
+
+      {/* ─── Section 1.6: Pipeline data coverage ──────────────────────────── */}
+      <SectionHeader
+        title="Pipeline data coverage"
+        subtitle="What % of the recent LA-v2 cohort has each upstream signal source populated"
+      />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <PipelineCoverageBars data={pipelineCohort} />
+      </section>
+
+      {/* ─── Section 1.7: Forward prediction tracker ──────────────────────── */}
+      <SectionHeader
+        title="Forward prediction tracker"
+        subtitle="Directional accuracy of LA-v2 POSITIVE / NEGATIVE calls vs SPY at 30 / 60 / 90 / 180 days"
+      />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <ForwardPredictionPanel data={forwardAccuracy} />
       </section>
 
       {/* ─── Section 2: Analysis quality ─────────────────────────────────── */}
@@ -1578,6 +1599,243 @@ function _fmtAnchor(iso: string): string {
   const yy = yr.slice(-2);
   return `${months[mi] || mo} '${yy}`;
 }
+
+// ── PipelineCoverageBars — Section 1.6: aggregate coverage by source ──────
+//
+// Reuses the per-symbol prereq matrix from /eval/latest-pipeline-cohort.
+// PipelineCohortPanel above shows symbol-by-symbol; this aggregates the
+// SAME data into one row per source, answering "how widely populated is
+// each upstream signal across the recently-analyzed universe?". No
+// new endpoint — pure frontend rollup.
+
+function PipelineCoverageBars({ data }: { data: any }) {
+  if (!data) return <EmptyState label="Loading pipeline coverage …" />;
+  if (data.ok === false) return <EmptyState label={`Coverage lookup failed: ${data?.error || "unknown"}`} />;
+
+  const cohort: any[] = Array.isArray(data.cohort) ? data.cohort : [];
+  const total = cohort.length;
+  if (total === 0) return <EmptyState label="No symbols in the recent cohort window." />;
+
+  const rows = PREREQ_COLS.map(({ key, label, tooltip }) => {
+    const populated = cohort.filter((c) => c?.prereqs?.[key] === true).length;
+    const pct = total > 0 ? populated / total : 0;
+    return { key, label, tooltip, populated, pct };
+  }).sort((a, b) => b.pct - a.pct);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+        {total} symbol{total === 1 ? "" : "s"} in the LA-v2 cohort (last 7 days). Sources sorted by coverage.
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {rows.map((r) => {
+          const tone: Tone = r.pct >= 0.85 ? "ok" : r.pct >= 0.6 ? "warn" : "bad";
+          const barColor =
+            tone === "ok"
+              ? "var(--tone-good, #4ade80)"
+              : tone === "warn"
+              ? "var(--tone-warn, #fbbf24)"
+              : "var(--tone-bad, #f87171)";
+          return (
+            <div
+              key={r.key}
+              title={r.tooltip}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "120px 1fr 100px",
+                gap: 10,
+                alignItems: "center",
+                padding: "5px 0",
+              }}
+            >
+              <div style={{ fontSize: "0.78rem", fontWeight: 600 }}>
+                {r.tooltip.split(" — ")[0] || r.label}
+              </div>
+              <div
+                style={{
+                  position: "relative",
+                  height: 14,
+                  background: "var(--border-soft, rgba(255,255,255,0.06))",
+                  borderRadius: 4,
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: `${r.pct * 100}%`,
+                    background: barColor,
+                    opacity: 0.85,
+                    transition: "width 0.3s ease",
+                  }}
+                />
+              </div>
+              <div
+                style={{
+                  fontSize: "0.78rem",
+                  fontVariantNumeric: "tabular-nums",
+                  textAlign: "right",
+                  fontFamily: "var(--mono, ui-monospace, monospace)",
+                  color: tone === "bad" ? "var(--tone-bad, #f87171)" : "var(--text)",
+                }}
+              >
+                {(r.pct * 100).toFixed(0)}% · {r.populated}/{total}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+
+// ── ForwardPredictionPanel — Section 1.7: directional accuracy by horizon ──
+
+function ForwardPredictionPanel({ data }: { data: any }) {
+  if (!data) return <EmptyState label="Loading forward prediction tracker …" />;
+  if (data.ok === false) return <EmptyState label={`Forward accuracy lookup failed: ${data?.error || "unknown"}`} />;
+
+  const horizons = data.horizons || {};
+  const summary = data.summary || {};
+  const order = ["30d", "60d", "90d", "180d"] as const;
+  const benchmark: string = data.benchmark || "SPY";
+
+  const readyCount = summary.ready_horizons ?? 0;
+  if (readyCount === 0) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
+          No horizons have enough matured POS / NEG predictions yet to evaluate.
+        </div>
+        <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+          Each row needs a price ~30 / 60 / 90 / 180 days after the LA ran AND a
+          matching SPY price. Will populate as the LA-v2 row history matures.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Summary */}
+      <div style={{ display: "flex", gap: 16, alignItems: "baseline", flexWrap: "wrap" }}>
+        <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+          Benchmark: <strong>{benchmark}</strong>
+        </div>
+        <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+          Ready horizons: <strong>{readyCount}/4</strong>
+        </div>
+        {summary.best_horizon && summary.best_hit_rate != null && (
+          <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+            Best horizon: <strong>{summary.best_horizon}</strong> at{" "}
+            <strong>{(summary.best_hit_rate * 100).toFixed(0)}%</strong>
+          </div>
+        )}
+      </div>
+
+      {/* Per-horizon tiles */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+          gap: 10,
+        }}
+      >
+        {order.map((h) => {
+          const row = horizons[h] || {};
+          const ready = !!row.ready;
+          const hr = row.hit_rate;
+          const total = row.total_evaluated;
+          const posHit = row.positive_hit_rate;
+          const negHit = row.negative_hit_rate;
+          const threshold = row.threshold ?? 0.55;
+          const tone: Tone = !ready
+            ? "neutral"
+            : typeof hr === "number" && hr >= threshold
+            ? "ok"
+            : typeof hr === "number" && hr >= threshold - 0.05
+            ? "warn"
+            : "bad";
+          const toneColor =
+            tone === "ok"
+              ? "var(--tone-good, #4ade80)"
+              : tone === "warn"
+              ? "var(--tone-warn, #fbbf24)"
+              : tone === "bad"
+              ? "var(--tone-bad, #f87171)"
+              : "var(--muted)";
+          return (
+            <div
+              key={h}
+              style={{
+                padding: "12px 14px",
+                background: "var(--card, #16181c)",
+                border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                borderRadius: 8,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                <div style={{ fontSize: "0.84rem", fontWeight: 700, letterSpacing: "0.04em" }}>{h}</div>
+                {ready && (
+                  <Pill
+                    label={typeof hr === "number" && hr >= threshold ? "above target" : "below target"}
+                    tone={tone}
+                  />
+                )}
+              </div>
+              {ready ? (
+                <>
+                  <div
+                    style={{
+                      fontSize: "1.5rem",
+                      fontWeight: 800,
+                      color: toneColor,
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {typeof hr === "number" ? `${(hr * 100).toFixed(0)}%` : "—"}
+                  </div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
+                    {row.correct ?? 0}/{total ?? 0} correct vs {benchmark}
+                  </div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", lineHeight: 1.5 }}>
+                    POS{" "}
+                    <strong style={{ color: "var(--text)" }}>
+                      {typeof posHit === "number" ? `${(posHit * 100).toFixed(0)}%` : "—"}
+                    </strong>{" "}
+                    ({row.positive_correct ?? 0}/{row.positive_total ?? 0})
+                    {" · "}NEG{" "}
+                    <strong style={{ color: "var(--text)" }}>
+                      {typeof negHit === "number" ? `${(negHit * 100).toFixed(0)}%` : "—"}
+                    </strong>{" "}
+                    ({row.negative_correct ?? 0}/{row.negative_total ?? 0})
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.4 }}>
+                  Not ready · {row.skipped_reason || "insufficient_data"}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: "0.7rem", color: "var(--muted)", lineHeight: 1.5 }}>
+        Methodology: for each LA-v2 POSITIVE / NEGATIVE call where (run_ts ≤ now − horizon),
+        compare symbol return vs {benchmark} return over the horizon. POSITIVE is correct
+        when symbol outperforms {benchmark}; NEGATIVE is correct when symbol underperforms.
+        NEUTRAL rows aren't graded. Threshold for "above target" is 55%.
+      </div>
+    </div>
+  );
+}
+
 
 // ── PipelineCohortPanel — Section 1.5: full-data + post-F8 cohort table ──
 

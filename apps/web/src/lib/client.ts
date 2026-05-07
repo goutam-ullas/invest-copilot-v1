@@ -2475,6 +2475,17 @@ export async function opsLatestPipelineCohort(lookbackDays = 7, region = "us") {
   );
 }
 
+/** Section C — multi-horizon directional accuracy of LA-v2 POSITIVE/NEGATIVE
+ *  calls vs benchmark. Returns hit-rate breakdowns at 30/60/90/180-day
+ *  horizons. Used by /dashboard's "Forward prediction tracker" panel. */
+export async function opsForwardPredictionAccuracy(benchmark = "SPY", region = "us") {
+  return fetchJsonOps<any>(
+    `/engines/ops/eval/forward-prediction-accuracy?region=${region}&benchmark=${benchmark}`,
+    undefined,
+    { timeoutMs: 60_000 },
+  );
+}
+
 export async function opsStaleJobs(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/stale-jobs?region=${region}`, undefined, { timeoutMs: 15_000 });
 }
