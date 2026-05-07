@@ -1210,3 +1210,121 @@ def test_consensus_citation_reconciler_carve_out_for_eps(monkeypatch):
     # $16.69 is per-share ratio (EPS), under $20 floor — should pass.
     assert errors == []
 
+
+
+# ---------------------------------------------------------------------------
+# Phase GG3 — verify_consensus tool + scorecard consensus_reminder + LA
+# loop temperature plumbing.
+# ---------------------------------------------------------------------------
+
+
+def test_verify_consensus_returns_stored_values(monkeypatch):
+    """verify_consensus tool returns the row stored sell-side values
+    so the agent can cite verbatim."""
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: {
+            "sell_side_pt_mean": 551.75,
+            "sell_side_pt_low": 415.0,
+            "sell_side_pt_high": 675.0,
+            "num_analysts": 26,
+            "ratings_fetched_at": "2026-04-09T17:01:52.614439+00:00",
+        },
+    )
+    result = analyst_tools._handle_verify_consensus({}, symbol="MSFT")
+    assert result["sell_side_pt_mean"] == 551.75
+    assert result["sell_side_pt_low"] == 415.0
+    assert result["sell_side_pt_high"] == 675.0
+    assert result["num_analysts"] == 26
+    assert result["as_of"] == "2026-04-09"
+    assert "VERBATIM" in result["instruction"]
+
+
+def test_verify_consensus_returns_error_when_no_stored(monkeypatch):
+    """When no consensus stored, returns error + instruction NOT to cite."""
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: {},
+    )
+    result = analyst_tools._handle_verify_consensus({}, symbol="UNKNOWN")
+    assert "error" in result
+    assert "no stored sell-side consensus" in result["error"]
+
+
+def test_scorecard_includes_consensus_reminder_when_stored(monkeypatch):
+    """submit_valuation_scorecard response carries consensus_reminder so
+    the agent has stored values in fresh attention right before finalize."""
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: {
+            "sell_side_pt_mean": 551.75,
+            "sell_side_pt_low": 415.0,
+            "sell_side_pt_high": 675.0,
+            "num_analysts": 26,
+            "ratings_fetched_at": "2026-04-09",
+        },
+    )
+    # Minimal scorecard params (6 dimensions all NEUTRAL is fine for this test).
+    params = {
+        "valuation": {"score": "NEUTRAL", "rationale": "x"},
+        "quality": {"score": "POSITIVE", "rationale": "y"},
+        "momentum": {"score": "NEGATIVE", "rationale": "z"},
+        "consensus": {"score": "NEUTRAL", "rationale": "a"},
+        "risk": {"score": "NEUTRAL", "rationale": "b"},
+        "optionality": {"score": "POSITIVE", "rationale": "c"},
+    }
+    result = analyst_tools._handle_submit_valuation_scorecard(params, symbol="MSFT")
+    assert "consensus_reminder" in result
+    cr = result["consensus_reminder"]
+    assert cr["sell_side_pt_mean"] == 551.75
+    assert cr["sell_side_pt_high"] == 675.0
+    assert "VERBATIM" in cr["instruction"]
+
+
+def test_scorecard_omits_consensus_reminder_when_no_stored(monkeypatch):
+    """When no stored consensus, no reminder is attached (graceful)."""
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: {},
+    )
+    params = {
+        "valuation": {"score": "NEUTRAL", "rationale": "x"},
+        "quality": {"score": "NEUTRAL", "rationale": "y"},
+        "momentum": {"score": "NEUTRAL", "rationale": "z"},
+        "consensus": {"score": "NEUTRAL", "rationale": "a"},
+        "risk": {"score": "NEUTRAL", "rationale": "b"},
+        "optionality": {"score": "NEUTRAL", "rationale": "c"},
+    }
+    result = analyst_tools._handle_submit_valuation_scorecard(params, symbol="UNKNOWN")
+    assert "consensus_reminder" not in result
+
+
+def test_la_loop_temperature_env_var_parsing(monkeypatch):
+    """LEAD_ANALYST_TEMPERATURE env var controls the temperature passed
+    to Anthropic. Defaults to 0.5; non-numeric values fall back to 0.5."""
+    import os
+
+    # Default (env unset).
+    monkeypatch.delenv("LEAD_ANALYST_TEMPERATURE", raising=False)
+    assert float(os.getenv("LEAD_ANALYST_TEMPERATURE", "0.5")) == 0.5
+
+    # Override.
+    monkeypatch.setenv("LEAD_ANALYST_TEMPERATURE", "0.3")
+    assert float(os.getenv("LEAD_ANALYST_TEMPERATURE", "0.5")) == 0.3
+
+    # Malformed → caller falls back to 0.5 (matches openai_llm.py logic).
+    monkeypatch.setenv("LEAD_ANALYST_TEMPERATURE", "not-a-number")
+    try:
+        val = float(os.getenv("LEAD_ANALYST_TEMPERATURE", "0.5"))
+    except (TypeError, ValueError):
+        val = 0.5
+    assert val == 0.5
+

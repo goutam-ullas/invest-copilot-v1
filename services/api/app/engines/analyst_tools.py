@@ -5427,6 +5427,64 @@ _register(
 
 # ===========================================================================
 # ===========================================================================
+# Tool 8b: verify_consensus (Phase GG3 — citation grounding)
+# ===========================================================================
+
+def _handle_verify_consensus(params: dict, **kwargs) -> dict:
+    """
+    Return the row's stored sell-side consensus values so the agent can
+    cite them verbatim and avoid stale-prior drift. Mirrors the briefing's
+    PT line and the scorecard's `consensus_reminder` payload.
+    """
+    symbol = kwargs.get("symbol")
+    if not symbol:
+        return {"error": "symbol not threaded into tool kwargs"}
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        sig = fetch_consensus_signals(symbol) or {}
+    except Exception as e:
+        return {"error": f"fetch_consensus_signals failed: {e}"}
+    pt_mean = sig.get("sell_side_pt_mean")
+    if not pt_mean or float(pt_mean) <= 0:
+        return {
+            "error": "no stored sell-side consensus for this symbol",
+            "instruction": (
+                "Stored consensus is unavailable; you may compute your own "
+                "target using consensus EPS x sector multiple. Do NOT cite "
+                "an analyst-labeled $ figure when none is stored."
+            ),
+        }
+    return {
+        "sell_side_pt_mean": pt_mean,
+        "sell_side_pt_low": sig.get("sell_side_pt_low"),
+        "sell_side_pt_high": sig.get("sell_side_pt_high"),
+        "num_analysts": sig.get("num_analysts"),
+        "as_of": str(sig.get("ratings_fetched_at", ""))[:10] or None,
+        "instruction": (
+            "These are the row's stored sell-side targets. Cite them VERBATIM "
+            "in any prose that references consensus / sell-side / analyst "
+            "targets. The citation reconciler rejects values >5% off."
+        ),
+    }
+
+
+_register(
+    name="verify_consensus",
+    description=(
+        "Return the stored sell-side consensus values for THIS symbol "
+        "(mean, low, high, num_analysts, as-of date). Call this tool BEFORE "
+        "citing any sell-side / consensus / analyst target $-figure in your "
+        "finalize_report prose. Returns the same data shown in the briefing "
+        "PT line + scorecard reminder; cite verbatim to avoid stale-prior "
+        "drift. Returns an error if no consensus is stored — in that case "
+        "do not cite an analyst-labeled $ figure."
+    ),
+    input_schema={"type": "object", "properties": {}, "required": []},
+    handler=_handle_verify_consensus,
+)
+
+
+# ===========================================================================
 # Tool 9: submit_valuation_scorecard (PRE-FINALIZE GATE)
 # ===========================================================================
 
@@ -5485,7 +5543,42 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
 
     evidence = params.get("evidence", {})
 
-    return {
+    # Phase GG3 — pre-finalize consensus reminder. The scorecard is the
+    # last mandatory tool before finalize_report, so its response is the
+    # freshest context the agent reads when composing prose. Re-surface
+    # the row's stored sell-side values here to counter attention decay
+    # over the 8-12 iteration loop. Mitigates the MSFT-class drift where
+    # the agent's training-data prior (Jan 2026 cutoff) overrode the
+    # briefing's stored values (fetched ~30 days ago, post-cutoff).
+    consensus_reminder = None
+    symbol = kwargs.get("symbol")
+    if symbol:
+        try:
+            from .consensus_engine import fetch_consensus_signals
+            sig = fetch_consensus_signals(symbol) or {}
+            pt_mean = sig.get("sell_side_pt_mean")
+            if pt_mean and float(pt_mean) > 0:
+                consensus_reminder = {
+                    "sell_side_pt_mean": pt_mean,
+                    "sell_side_pt_low": sig.get("sell_side_pt_low"),
+                    "sell_side_pt_high": sig.get("sell_side_pt_high"),
+                    "num_analysts": sig.get("num_analysts"),
+                    "as_of": str(sig.get("ratings_fetched_at", ""))[:10] or None,
+                    "instruction": (
+                        "REMINDER before finalize_report: if your prose "
+                        "(thesis / why_now / variant_perception) references "
+                        "consensus / sell-side / analyst targets, cite these "
+                        "stored values VERBATIM. The citation reconciler will "
+                        "reject prose-cited dollar figures that don't match "
+                        "stored within 5%. You may also call `verify_consensus` "
+                        "for the same data (this reminder + that tool return "
+                        "identical content)."
+                    ),
+                }
+        except Exception:
+            pass
+
+    response = {
         "scorecard": scores,
         "vote_summary": f"{positive_count} POSITIVE, {neutral_count} NEUTRAL, {negative_count} NEGATIVE",
         "suggested_view": suggested_view,
@@ -5507,6 +5600,9 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
         ),
         "evidence_summary": evidence,
     }
+    if consensus_reminder:
+        response["consensus_reminder"] = consensus_reminder
+    return response
 
 
 _register(

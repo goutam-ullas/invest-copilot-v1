@@ -34,7 +34,12 @@ LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-opus-4-7")
 # (understand_symbol + propose_scenarios + 3× run_scenario_valuation +
 # reconcile_scenario_methods + scorecard + challenges + finalize = 10+
 # tool calls on the happy path).
-LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "18"))
+# Phase GG3 — lowered from 18 to 12. Recent smoke runs (AMD/JPM/UBER/MSFT/AAPL)
+# all finalize between 8-11 iterations. Tightening forces the agent to compose
+# prose sooner — the briefing's stored consensus is in fresher attention,
+# reducing training-prior leak (MSFT $584 case). Existing 2-retry budget on
+# finalize_report is preserved (separate counter).
+LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "12"))
 
 # Canonical model_version stamp for all analyst_research rows produced by
 # this engine. Both write paths (persist_verdict here, run_analyst_latest in
@@ -143,6 +148,8 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
   "*sell-side target $invented*". Inventing analyst-labeled $ figures when stored consensus
   exists will be rejected by the reconciler. Compute your own price target only when no PT
   line is shown for this symbol (Forward P/E × consensus EPS × sector multiple is fine in that case).
+  If you need to verify the stored values mid-loop, call `verify_consensus` — it returns the same
+  data as the briefing's PT line plus the as-of date.
 - **Conviction calibration**: 70+ conviction means high confidence backed by multiple confirming signals.
   50-69 is moderate. Below 50 means significant uncertainty. Match your conviction to the actual
   evidence quality, not a default caution level.

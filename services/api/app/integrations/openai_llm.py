@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import requests
 from typing import Any
 
@@ -267,12 +268,24 @@ def call_claude_agentic(
     finalize_retries = 0
     last_finalize_attempt: dict[str, Any] | None = None
 
+    # Phase GG3 — temperature reduction for the LA loop. Default 0.5
+    # (vs API default 1.0) reduces drift toward "plausible-but-not-grounded"
+    # numerical assertions (e.g., MSFT $584 sell-side fabrication when stored
+    # was $551.75). The agent still does creative scenario authoring; this
+    # just narrows the sampling distribution. Env-controlled so prod can
+    # tune without redeploy.
+    try:
+        _temperature = float(os.getenv("LEAD_ANALYST_TEMPERATURE", "0.5"))
+    except (TypeError, ValueError):
+        _temperature = 0.5
+
     for iteration in range(max_iterations):
         _agentic_log.info("agentic loop iteration %d/%d", iteration + 1, max_iterations)
 
         response = client.messages.create(
             model=model,
             max_tokens=4096,
+            temperature=_temperature,
             system=system_blocks,
             tools=tools_cached,
             messages=messages,
