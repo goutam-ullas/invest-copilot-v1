@@ -7688,15 +7688,27 @@ def ops_eval_latest_pipeline_cohort(
         caveats = (ck or {}).get("caveats") or []
         caveats_ok = isinstance(caveats, list) and len(caveats) >= 2
 
-        # Bull / bear evidence persistence (bull_champion + adversarial_challenge
-        # items). Persisted from _tool_derived since cfad729c. Frontend
-        # BullBearEvidence reads from these.
+        # Bull / bear evidence persistence (bull_champion + adversarial_challenge).
+        # Persisted from _tool_derived since cfad729c. Accept either:
+        #   - filing-cited `items[]` (preferred — populated when the
+        #     risk_factors_engine / opportunities_engine has Haiku-extracted
+        #     HIGH/MEDIUM rows for the symbol)
+        #   - LLM-authored `rebuttals[]` (bear) / `reinforcements[]` (bull) —
+        #     fallback when filing data is sparse but the agent still
+        #     produced quality narrative arguments (e.g. MSFT: filing_risk_factors
+        #     was empty across all 6 categories so items=[], but the agent
+        #     authored 3 detailed rebuttals).
         bc = (ck or {}).get("bull_champion") or {}
         adv = (ck or {}).get("adversarial_challenge") or {}
-        bull_bear_evidence_ok = (
-            isinstance(bc.get("items"), list) and len(bc.get("items") or []) > 0
-            and isinstance(adv.get("items"), list) and len(adv.get("items") or []) > 0
+        bull_has_evidence = (
+            (isinstance(bc.get("items"), list) and len(bc.get("items") or []) > 0)
+            or (isinstance(bc.get("reinforcements"), list) and len(bc.get("reinforcements") or []) > 0)
         )
+        bear_has_evidence = (
+            (isinstance(adv.get("items"), list) and len(adv.get("items") or []) > 0)
+            or (isinstance(adv.get("rebuttals"), list) and len(adv.get("rebuttals") or []) > 0)
+        )
+        bull_bear_evidence_ok = bull_has_evidence and bear_has_evidence
 
         # primary_risk in checklist (was 0% before b2496d0d; now persisted).
         primary_risk_ok = bool(((ck or {}).get("primary_risk") or "").strip())

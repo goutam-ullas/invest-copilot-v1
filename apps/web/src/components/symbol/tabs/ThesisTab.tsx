@@ -333,9 +333,7 @@ function extractCases(
   fallback: any,
 ): BullBearCase[] {
   if (enriched && Array.isArray(enriched.items) && enriched.items.length > 0) {
-    // Phase 7.24/Bug 8 follow-up — pass through source_url + category so
-    // BullBearEvidence can render the pill as a clickable EDGAR link with
-    // a category label ("technology risk" vs generic "filing excerpt").
+    // Phase 7.24/Bug 8 — filing-cited items (preferred path).
     return enriched.items.map((it: any) => ({
       title: it.title || null,
       body: it.body || it.description || null,
@@ -343,6 +341,26 @@ function extractCases(
       source_line: it.source_line || it.filing_evidence || null,
       source_url: it.source_url || null,
       category: it.category || null,
+    }));
+  }
+  // Phase GG3 — when filing-cited items are absent (filing_risk_factors /
+  // filing_opportunities returned no entries for this symbol — observed
+  // MSFT 2026-05-07), fall back to the agent's LLM-authored narrative
+  // arguments. adversarial_challenge.rebuttals carries 3-5 detailed bear
+  // arguments with severity + targeted assumption; bull_champion.reinforcements
+  // mirrors that for bull side. These are real evidence, just not filing-anchored.
+  if (enriched && Array.isArray(enriched.rebuttals) && enriched.rebuttals.length > 0) {
+    return enriched.rebuttals.map((r: any) => ({
+      title: r.assumption_targeted || null,
+      body: r.rebuttal || null,
+      category: r.severity ? `${String(r.severity).toLowerCase()}-severity rebuttal` : "rebuttal",
+    }));
+  }
+  if (enriched && Array.isArray(enriched.reinforcements) && enriched.reinforcements.length > 0) {
+    return enriched.reinforcements.map((r: any) => ({
+      title: r.assumption_reinforced || null,
+      body: r.reinforcement || null,
+      category: r.severity ? `${String(r.severity).toLowerCase()}-severity reinforcement` : "reinforcement",
     }));
   }
   if (Array.isArray(fallback)) {
