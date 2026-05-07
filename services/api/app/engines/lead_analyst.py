@@ -1149,6 +1149,70 @@ def _safe_float(v: Any) -> float | None:
         return None
 
 
+def _synthesize_caveats_from_adversarial(
+    verdict: dict,
+) -> list[dict]:
+    """
+    Defensive fallback for the agent's stubborn refusal to author caveats
+    on certain symbols (observed: AMD across 3 retry attempts in a row).
+    When `verdict.caveats` is empty but `_tool_derived.adversarial_challenge`
+    has items + a strongest_bear_case, synthesize >=2 caveats from those
+    sources so the Thesis tab's "Risks to watch" panel always renders.
+
+    Quality is real (filing-cited material the agent already produced via
+    `adversarial_challenge`); only the labeling is synthetic. We tag
+    `signal_source` = "adversarial_synthesis" so ops + UI can distinguish
+    auto-generated from agent-authored caveats.
+
+    Returns [] when no adversarial data is available — caller falls
+    through to the agent's empty list. Returns >=2 items when data exists.
+    """
+    td = verdict.get("_tool_derived") or {}
+    if not isinstance(td, dict):
+        return []
+    ac = td.get("adversarial_challenge") or {}
+    if not isinstance(ac, dict):
+        return []
+
+    out: list[dict] = []
+
+    # 1) strongest_bear_case as a HIGH-severity caveat
+    strongest = ac.get("strongest_bear_case")
+    if isinstance(strongest, str) and len(strongest.strip()) > 20:
+        out.append({
+            "severity": "HIGH",
+            "category": "adversarial_strongest_bear",
+            "description": strongest.strip()[:300],
+            "signal_source": "adversarial_synthesis",
+        })
+
+    # 2) Top 2-3 items, each as a MEDIUM-severity caveat
+    items = ac.get("items") or []
+    if isinstance(items, list):
+        for it in items[:3]:
+            if not isinstance(it, dict):
+                continue
+            title = (it.get("title") or "").strip()
+            body = (it.get("body") or "").strip()
+            category = (it.get("category") or "filing_risk").strip()
+            if not body and not title:
+                continue
+            description = (
+                f"{title}: {body[:200]}" if title and body
+                else (body[:300] or title)
+            )
+            out.append({
+                "severity": "MEDIUM",
+                "category": category,
+                "description": description,
+                "signal_source": "adversarial_synthesis",
+            })
+            if len(out) >= 4:
+                break
+
+    return out
+
+
 def persist_verdict(
     symbol: str,
     verdict: dict,
@@ -1344,7 +1408,16 @@ def persist_verdict(
         # Phase 7.2 — verdict reconciliation artifacts
         "scenario_probabilities": verdict.get("scenario_probabilities"),
         "expected_price": verdict.get("expected_price"),
-        "caveats": verdict.get("caveats") or [],
+        # Caveats: prefer agent-authored. When empty (the agent stubbornly
+        # skips them on certain symbols even with the >=2 reconciler floor),
+        # synthesize from adversarial_challenge.items so the Thesis tab
+        # "Risks to watch" panel always renders. The synthesis path tags
+        # signal_source="adversarial_synthesis" so ops can grep stuck rows.
+        "caveats": (
+            verdict.get("caveats")
+            if (isinstance(verdict.get("caveats"), list) and len(verdict.get("caveats")) >= 2)
+            else _synthesize_caveats_from_adversarial(verdict) or verdict.get("caveats") or []
+        ),
         "reconciliation_forced": bool(verdict.get("_reconciliation_forced")),
         "reconciliation_errors": verdict.get("_reconciliation_errors") or [],
         "finalize_retries": verdict.get("_finalize_retries", 0),
