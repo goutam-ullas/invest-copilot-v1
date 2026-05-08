@@ -682,3 +682,87 @@ def test_finalize_retry_error_omits_seed_candidates_when_absent():
     assert "seed_candidates" not in result
     # Original instruction still present, no VERBATIM language.
     assert "narrative_sensitivity_drivers" in result["instruction"]
+
+
+# ---------------------------------------------------------------------------
+# Phase GG4 — agent-stubbornness auto-fallback. When the agent submits empty
+# drivers AND the seed has 4+ valid mixed-direction items, accept the seed
+# verbatim instead of rejecting. Mirrors the caveats synthesis fallback
+# (commit 37e40e05) for symbols where the LLM keeps refusing on retries.
+# ---------------------------------------------------------------------------
+
+
+def _good_seed():
+    """A 5-driver seed (4 up + 1 down) — meets validator requirements."""
+    return [
+        {"name": "Datacenter rev growth FY27", "direction": "up",
+         "magnitude_dollar": 28.5, "source": "scenario_delta",
+         "mechanism": "Bull case models 45% datacenter CAGR vs base 32%; +13pp lifts FY27 rev."},
+        {"name": "Cloud capex returns risk", "direction": "down",
+         "magnitude_dollar": -16.0, "source": "risk_factor",
+         "mechanism": "Investing massive AI infrastructure spend; if AI demand growth diverges from CAPEX assumptions, returns may disappoint."},
+        {"name": "Microsoft 365 Copilot expansion", "direction": "up",
+         "magnitude_dollar": 28.5, "source": "opportunity",
+         "mechanism": "Filing emphasizes Copilot as key driver of substantive productivity gains; growth depends on AI-enabled tools across user base."},
+        {"name": "Open source AI commoditization", "direction": "down",
+         "magnitude_dollar": -14.0, "source": "risk_factor",
+         "mechanism": "Competitors develop open-source AI models, leveraging integrated revenue to fund development without bearing full R&D costs."},
+        {"name": "OpenAI exclusive partnership moat", "direction": "up",
+         "magnitude_dollar": 28.5, "source": "opportunity",
+         "mechanism": "Microsoft holds exclusive rights to OpenAI IP including models and infrastructure; right of first refusal on new capacity."},
+    ]
+
+
+def test_finalize_auto_fallback_fires_when_agent_empty_and_seed_valid():
+    """Agent submits nsd=[]; seed has 5 valid drivers — auto-accept seed."""
+    params = _baseline_finalize_params(drivers=[])
+    run_overrides: dict = {"_narrative_seed_candidates": _good_seed()}
+
+    result = _handle_finalize_report(params, run_overrides=run_overrides)
+
+    # Did NOT reject. Drivers came from seed.
+    assert result.get("ok") is not False  # may be True or unset; not False
+    # Verified persistence path:
+    assert isinstance(run_overrides.get("narrative_sensitivity"), list)
+    assert len(run_overrides["narrative_sensitivity"]) >= 4
+    assert run_overrides.get("_narrative_seed_used_as_fallback") is True
+
+
+def test_finalize_auto_fallback_does_not_fire_when_agent_provides_drivers():
+    """Agent submitted valid drivers — fallback should NOT activate."""
+    params = _baseline_finalize_params()  # default = 4 good drivers
+    run_overrides: dict = {"_narrative_seed_candidates": _good_seed()}
+
+    result = _handle_finalize_report(params, run_overrides=run_overrides)
+    assert result.get("ok") is not False
+    # Agent's drivers persisted, NOT seed.
+    assert run_overrides.get("_narrative_seed_used_as_fallback") is None
+
+
+def test_finalize_auto_fallback_does_not_fire_when_seed_invalid():
+    """Seed exists but only has 2 items (<4 floor) — fallback skipped, normal rejection."""
+    params = _baseline_finalize_params(drivers=[])
+    run_overrides: dict = {
+        "_narrative_seed_candidates": _good_seed()[:2],  # only 2 items
+    }
+
+    result = _handle_finalize_report(params, run_overrides=run_overrides)
+    assert result.get("ok") is False
+    assert any("narrative_sensitivity_drivers" in e for e in result["errors"])
+    assert run_overrides.get("_narrative_seed_used_as_fallback") is None
+
+
+def test_finalize_auto_fallback_does_not_fire_when_seed_one_direction():
+    """Seed has 5 items but all 'up' — fails mix check, falls through to rejection."""
+    params = _baseline_finalize_params(drivers=[])
+    one_direction_seed = [d for d in _good_seed() if d["direction"] == "up"]
+    # 3 up items; pad with 2 more up
+    one_direction_seed.extend([
+        dict(one_direction_seed[0], name=f"Extra up driver number {i}")
+        for i in range(2)
+    ])
+    run_overrides: dict = {"_narrative_seed_candidates": one_direction_seed}
+
+    result = _handle_finalize_report(params, run_overrides=run_overrides)
+    assert result.get("ok") is False
+    assert run_overrides.get("_narrative_seed_used_as_fallback") is None

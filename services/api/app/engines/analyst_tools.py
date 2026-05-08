@@ -6571,6 +6571,42 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     run_overrides = kwargs.get("run_overrides")
     nsd_raw = params.get("narrative_sensitivity_drivers")
     nsd_cleaned, nsd_err = _validate_narrative_drivers(nsd_raw or [])
+
+    # Phase GG4 — agent-stubbornness auto-fallback. Some symbols (MSFT,
+    # AMD historically) hit a recurring pattern where the agent submits
+    # an empty narrative_sensitivity_drivers list on every retry despite
+    # rich seed_candidates being present in the briefing + retry-error
+    # response. Rather than always rejecting → 3 retries → hard-fail,
+    # auto-fill from seed_candidates when:
+    #   1. Agent submitted an empty/missing list.
+    #   2. Seed candidates are valid (validate_narrative_drivers passes).
+    # Same pattern as the caveats synthesis fallback (commit 37e40e05).
+    # Quality is real — seed candidates are pre-extracted from THIS
+    # symbol's filing_risk_factors / filing_opportunities / optionality
+    # data and conform to the schema.
+    if nsd_err and (not isinstance(nsd_raw, list) or len(nsd_raw) == 0):
+        seed = (
+            run_overrides.get("_narrative_seed_candidates")
+            if isinstance(run_overrides, dict) else None
+        )
+        if isinstance(seed, list) and len(seed) >= 4:
+            seed_cleaned, seed_err = _validate_narrative_drivers(seed)
+            if seed_cleaned and not seed_err:
+                # Adopt seed verbatim. Persist + bypass rejection.
+                if isinstance(run_overrides, dict):
+                    run_overrides["narrative_sensitivity"] = seed_cleaned
+                    run_overrides["_narrative_seed_used_as_fallback"] = True
+                # Fall through with cleaned drivers replacing the empty submission.
+                params = dict(params)
+                params["narrative_sensitivity_drivers"] = seed_cleaned
+                nsd_cleaned = seed_cleaned
+                nsd_err = None
+                log.info(
+                    "narrative_sensitivity_drivers auto-fallback fired: agent "
+                    "submitted empty, seed had %d valid drivers, accepting "
+                    "seed verbatim.", len(seed_cleaned),
+                )
+
     if nsd_err:
         # Inject the pre-extracted seed candidates into the retry response so
         # the agent has them in its current turn's context — without forcing
