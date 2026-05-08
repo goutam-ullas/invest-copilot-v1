@@ -107,26 +107,48 @@ def main() -> int:
             continue
         yr, q = parsed
         print(f"[{i}/{len(candidates)}] {sym} {ql} ...", end=" ", flush=True)
-        try:
-            result = extract_transcript_signals(sym, year=yr, quarter=q)
-        except Exception as e:
-            print(f"ERROR: {e}")
+        # Haiku can return only 1 of 7 fields under sampling variance even
+        # when all are marked `required` — retry up to 3 times until the
+        # row has non-empty content arrays. Each retry is a fresh API call;
+        # the row is upserted, so the best run wins.
+        last_reason = None
+        last_err = None
+        attempts = 0
+        for attempt in range(3):
+            attempts = attempt + 1
+            try:
+                result = extract_transcript_signals(sym, year=yr, quarter=q)
+            except Exception as e:
+                last_err = e
+                continue
+            if not result.get("ok"):
+                last_reason = result.get("reason", "unknown")
+                # Don't retry hard failures (no_transcript / transcript_too_short)
+                if last_reason in ("no_transcript", "transcript_too_short", "flag_off"):
+                    break
+                continue
+            after_n = content_total(sym, ql)
+            if after_n > 0:
+                break
+        else:
+            after_n = content_total(sym, ql)
+
+        if last_err and attempts == 3 and not (result and result.get("ok")):
+            print(f"ERROR: {last_err}")
             summary["errors"] += 1
             continue
-
-        if not result.get("ok"):
-            reason = result.get("reason", "unknown")
-            print(f"skipped ({reason})")
+        if not (result and result.get("ok")):
+            print(f"skipped ({last_reason})")
             summary["skipped"] += 1
             continue
 
         after_n = content_total(sym, ql)
         if after_n > 0:
             summary["improved"] += 1
-            tag = f"IMPROVED ({after_n} items)"
+            tag = f"IMPROVED ({after_n} items, {attempts} tries)"
         else:
             summary["still_empty"] += 1
-            tag = "still empty"
+            tag = f"still empty ({attempts} tries)"
         print(tag)
 
     elapsed = time.time() - t0

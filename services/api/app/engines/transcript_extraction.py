@@ -380,6 +380,11 @@ def get_latest_transcript_signals(symbol: str) -> Optional[dict[str, Any]]:
     sym = symbol.strip().upper()
     eng = get_engine()
 
+    # Prefer the latest row that ALSO has rich content (qna/secular/topics/
+    # endorsements/summary). Haiku occasionally returns only forward_guidance
+    # for some transcripts; if the latest row is content-thin, fall back to
+    # the next-latest row that has content. Order: has_content DESC,
+    # call_date DESC.
     try:
         with eng.connect() as conn:
             row = conn.execute(text("""
@@ -388,7 +393,15 @@ def get_latest_transcript_signals(symbol: str) -> Optional[dict[str, Any]]:
                        quarter_label, call_date, analyst_endorsements
                 FROM earnings_transcript_signals
                 WHERE symbol = :sym
-                ORDER BY call_date DESC NULLS LAST, quarter_label DESC
+                ORDER BY
+                  CASE WHEN
+                    jsonb_array_length(COALESCE(qna_concerns, '[]'::jsonb)) > 0
+                    OR jsonb_array_length(COALESCE(secular_narrative, '[]'::jsonb)) > 0
+                    OR jsonb_array_length(COALESCE(raised_topics, '[]'::jsonb)) > 0
+                    OR jsonb_array_length(COALESCE(analyst_endorsements, '[]'::jsonb)) > 0
+                    OR LENGTH(COALESCE(summary, '')) > 0
+                  THEN 1 ELSE 0 END DESC,
+                  call_date DESC NULLS LAST, quarter_label DESC
                 LIMIT 1
             """), {"sym": sym}).fetchone()
     except Exception as e:
