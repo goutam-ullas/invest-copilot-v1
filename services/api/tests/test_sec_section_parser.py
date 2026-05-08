@@ -312,3 +312,80 @@ def test_extract_sections_returns_all_three():
     assert len(sections["item_1"]) > 2000
     assert len(sections["item_1a"]) > 2000
     assert len(sections["item_7"]) > 3000
+
+
+# ── Phase-3 fixes: CHD whitespace artifact + GE bare header fallback ──
+
+def test_extract_item_1a_handles_split_item_word():
+    """CHD 2025 10-K rendered the header as 'I TEM 1A. RISK FACTORS' —
+    the HTML-to-text extractor split 'ITEM' into 'I TEM' across spans."""
+    from app.engines.sec_section_parser import extract_item_1a
+
+    html = f"""
+    <html><body>
+      <p>I TEM 1. BUSINESS</p>
+      <p>{_body(2500)}</p>
+      <p>I TEM 1A. RISK FACTORS</p>
+      <p>{_body(5000)}</p>
+      <p>IT EM 2. PROPERTIES</p>
+      <p>End.</p>
+    </body></html>
+    """
+    result = extract_item_1a(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_1a_falls_back_to_bare_risk_factors_header():
+    """GE 2025 10-K omits 'Item 1A.' prefix entirely and uses a
+    standalone 'RISK FACTORS. The following ...' heading after a
+    page-break separator."""
+    from app.engines.sec_section_parser import extract_item_1a
+
+    html = f"""
+    <html><body>
+      <p>2025 FORM 10-K 23</p>
+      <p>RISK FACTORS. The following discussion of the material factors
+      that may affect us is presented in three groups.</p>
+      <p>{_body(5000)}</p>
+      <p>Item 2. Properties</p>
+      <p>End.</p>
+    </body></html>
+    """
+    result = extract_item_1a(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_1a_bare_header_ignores_inline_references():
+    """The bare-header fallback must not match inline references like
+    'see RISK FACTORS in Item 1A' — it requires 'RISK FACTORS' followed
+    by 'The following', which inline references never have."""
+    from app.engines.sec_section_parser import extract_item_1a
+
+    html = f"""
+    <html><body>
+      <p>For more information about RISK FACTORS see our other filings.</p>
+      <p>This filing has no actual section header.</p>
+    </body></html>
+    """
+    assert extract_item_1a(html) is None
+
+
+def test_extract_item_7_falls_back_to_bare_md_a_header():
+    """GE-style filings use a standalone 'MANAGEMENT'S DISCUSSION AND
+    ANALYSIS' header without the 'Item 7.' prefix."""
+    from app.engines.sec_section_parser import extract_item_7
+
+    html = f"""
+    <html><body>
+      <p>2025 FORM 10-K 7</p>
+      <p>MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION</p>
+      <p>{_mda_body(5000)}</p>
+      <p>Item 8. Financial Statements</p>
+      <p>End.</p>
+    </body></html>
+    """
+    result = extract_item_7(html)
+    assert result is not None
+    assert len(result) > 3000

@@ -42,15 +42,25 @@ log = logging.getLogger(__name__)
 # Similarly the factors side tolerates one optional space between
 # letters in case of the same artifact.
 _ITEM_1A_HEADER = re.compile(
-    r"(?im)^\s*ITEM\s*[\s\u00a0]*1A\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1A\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
     r"R\s?I\s?S\s?K\s+F\s?A\s?C\s?T\s?O\s?R\s?S\b",
+)
+
+# Fallback for filings (e.g. GE 2025 10-K) that drop the "Item 1A."
+# prefix entirely and use a standalone "RISK FACTORS." section header,
+# typically following a page break (e.g. "2025 FORM 10-K 23\n\nRISK
+# FACTORS. The following discussion of the material factors..."). The
+# `\.?\s+The\s+following` constraint distinguishes a section header
+# from inline references like 'see "Risk Factors" in Item 1A'.
+_ITEM_1A_HEADER_BARE = re.compile(
+    r"(?im)^\s*RISK\s+FACTORS\.?\s+The\s+following\b",
 )
 
 # Next-section markers to stop at. Item 1B is optional (Unresolved Staff
 # Comments). If absent, Item 2 (Properties) is the next required header.
 # We also accept Item 3, Item 7, or Part II boundaries as emergency stops.
 _NEXT_SECTION = re.compile(
-    r"(?im)^\s*(?:ITEM\s*[\s\u00a0]*(?:1B|2|3|7|7A)\b|PART\s+II\b)",
+    r"(?im)^\s*(?:I\s?T\s?E\s?M\s*[\s\u00a0]*(?:1B|2|3|7|7A)\b|PART\s+II\b|UNRESOLVED\s+STAFF\s+COMMENTS\b)",
 )
 
 # Item 7 — Management's Discussion and Analysis of Financial Condition
@@ -58,26 +68,33 @@ _NEXT_SECTION = re.compile(
 # narrative — opportunity discussion, TAM signals, strategic priorities.
 # Same whitespace-tolerance for HTML-to-text extraction artifacts as 1A.
 _ITEM_7_HEADER = re.compile(
-    r"(?im)^\s*ITEM\s*[\s\u00a0]*7\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*7\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
     r"M\s?A\s?N\s?A\s?G\s?E\s?M\s?E\s?N\s?T",
+)
+
+# Fallback for Item 7: standalone "MANAGEMENT'S DISCUSSION AND ANALYSIS"
+# header (any apostrophe variant). The "AND ANALYSIS" suffix
+# distinguishes a section header from inline references.
+_ITEM_7_HEADER_BARE = re.compile(
+    r"(?im)^\s*MANAGEMENT.S\s+DISCUSSION\s+AND\s+ANALYSIS\b",
 )
 
 # Item 1 — Business. Describes business overview, products, markets,
 # competition, strategy. Forward-looking TAM + strategy content.
 _ITEM_1_HEADER = re.compile(
-    r"(?im)^\s*ITEM\s*[\s\u00a0]*1\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
     r"B\s?U\s?S\s?I\s?N\s?E\s?S\s?S\b",
 )
 
 # Next-section markers for Item 7 (MD&A) — bounded by Item 7A (Market Risk)
 # or Item 8 (Financial Statements) or Part III boundary.
 _NEXT_SECTION_AFTER_7 = re.compile(
-    r"(?im)^\s*(?:ITEM\s*[\s\u00a0]*(?:7A|8|9|9A|9B)\b|PART\s+III\b)",
+    r"(?im)^\s*(?:I\s?T\s?E\s?M\s*[\s\u00a0]*(?:7A|8|9|9A|9B)\b|PART\s+III\b|QUANTITATIVE\s+AND\s+QUALITATIVE\s+DISCLOSURES\b|FINANCIAL\s+STATEMENTS\s+AND\s+SUPPLEMENTARY\b)",
 )
 
 # Next-section markers for Item 1 (Business) — bounded by Item 1A.
 _NEXT_SECTION_AFTER_1 = re.compile(
-    r"(?im)^\s*ITEM\s*[\s\u00a0]*(?:1A|1B|2)\b",
+    r"(?im)^\s*(?:I\s?T\s?E\s?M\s*[\s\u00a0]*(?:1A|1B|2)\b|RISK\s+FACTORS\b)",
 )
 
 # Hard safety cap — Item 1A on the largest filings runs ~60-80k chars.
@@ -187,9 +204,20 @@ def extract_item_1a(html_or_text: str) -> Optional[str]:
         caller should fall back to storing the whole filing as usual
         when None is returned.
     """
-    return _extract_section(
+    result = _extract_section(
         html_or_text,
         header_re=_ITEM_1A_HEADER,
+        next_section_re=_NEXT_SECTION,
+        min_chars=_MIN_ITEM_1A_CHARS,
+        max_chars=_MAX_ITEM_1A_CHARS,
+    )
+    if result is not None:
+        return result
+    # Fallback for filings (e.g. GE) that drop the "Item 1A." prefix
+    # and use a standalone "RISK FACTORS." heading.
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_1A_HEADER_BARE,
         next_section_re=_NEXT_SECTION,
         min_chars=_MIN_ITEM_1A_CHARS,
         max_chars=_MAX_ITEM_1A_CHARS,
@@ -213,9 +241,21 @@ def extract_item_7(html_or_text: str) -> Optional[str]:
         The Item 7 MD&A text (3k-120k chars), or None when extraction
         could not be performed with confidence.
     """
-    return _extract_section(
+    result = _extract_section(
         html_or_text,
         header_re=_ITEM_7_HEADER,
+        next_section_re=_NEXT_SECTION_AFTER_7,
+        min_chars=_MIN_ITEM_7_CHARS,
+        max_chars=_MAX_ITEM_7_CHARS,
+    )
+    if result is not None:
+        return result
+    # Fallback for filings that use a standalone
+    # "MANAGEMENT'S DISCUSSION AND ANALYSIS" heading without the
+    # "Item 7." prefix (observed on GE 2025 10-K).
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_7_HEADER_BARE,
         next_section_re=_NEXT_SECTION_AFTER_7,
         min_chars=_MIN_ITEM_7_CHARS,
         max_chars=_MAX_ITEM_7_CHARS,

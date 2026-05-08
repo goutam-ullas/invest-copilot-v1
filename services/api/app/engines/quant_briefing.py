@@ -76,17 +76,22 @@ class QuantBriefing:
         lines.append("")
 
         # ── Valuation Methods ───────────────────────────────────────
-        lines.append("### VALUATION (per-method targets)")
+        # IMPORTANT: these targets come from the firm's own internal
+        # quant model — DCF, forward P/E × consensus EPS, peer regression.
+        # They are NOT analyst consensus PT. The only "consensus PT" the
+        # agent should cite in narrative output is in the SELL-SIDE block
+        # below.
+        lines.append("### INTERNAL MODEL VALUATION (NOT analyst consensus)")
         if self.valuation_methods:
             for vm in self.valuation_methods:
                 lines.append(
-                    f"  {vm.get('method', '?')}: ${vm.get('target', 0):.2f} "
+                    f"  [internal] {vm.get('method', '?')}: ${vm.get('target', 0):.2f} "
                     f"(weight {vm.get('weight', 0):.2f})"
                 )
         tr = self.target_range
         if tr.get("available"):
             lines.append(
-                f"  → Blended target: ${tr.get('target_base', 0):.2f} "
+                f"  → Blended internal target: ${tr.get('target_base', 0):.2f} "
                 f"[${tr.get('target_low', 0):.2f} - ${tr.get('target_high', 0):.2f}]"
             )
             lines.append(f"  → Confidence: {tr.get('confidence', 0):.0%}")
@@ -173,7 +178,7 @@ class QuantBriefing:
 
         # ── Sell-Side ───────────────────────────────────────────────
         if self.sell_side:
-            lines.append(f"\n### SELL-SIDE RATINGS")
+            lines.append(f"\n### SELL-SIDE ANALYST CONSENSUS (the only valid \"consensus PT\")")
             ss = self.sell_side
             counts = ss.get("counts") or {}
             if counts:
@@ -207,6 +212,11 @@ class QuantBriefing:
                 lines.append(
                     f"  PT: ${ss.get('target_low', 0):.0f} - ${ss.get('target_mean', 0):.0f} - "
                     f"${ss.get('target_high', 0):.0f}{meta_suffix}"
+                )
+                lines.append(
+                    f"  # ↑ This $L - $M - $H is the canonical analyst "
+                    f"consensus. Cite verbatim or omit; never paraphrase or "
+                    f"substitute internal model targets here."
                 )
 
         # ── Technical ───────────────────────────────────────────────
