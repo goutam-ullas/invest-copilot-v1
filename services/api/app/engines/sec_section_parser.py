@@ -94,7 +94,53 @@ _NEXT_SECTION_AFTER_7 = re.compile(
 
 # Next-section markers for Item 1 (Business) — bounded by Item 1A.
 _NEXT_SECTION_AFTER_1 = re.compile(
-    r"(?im)^\s*(?:I\s?T\s?E\s?M\s*[\s\u00a0]*(?:1A|1B|2)\b|RISK\s+FACTORS\b)",
+    r"(?im)^\s*(?:I\s?T\s?E\s?M\s*[\s ]*(?:1A|1B|2)\b|RISK\s+FACTORS\b)",
+)
+
+
+# ââ 20-F (foreign private issuers, e.g. TSM, BABA, BIDU, JD) ââââ
+# 20-Fs use a different item structure than 10-Ks. We map:
+#   Item 3.D Risk Factors -> ITEM_1A_RISK_FACTORS (so risk_factors_engine reads it)
+#   Item 5   Operating and Financial Review -> ITEM_7_MDA (so opportunities_engine reads it)
+#   Item 4   Information on the Company -> ITEM_1_BUSINESS
+# Storing under the existing 10-K section names avoids touching the
+# downstream readers.
+
+# 20-F Item 3.D Risk Factors. The actual section heading is just
+# "Risk Factors" followed by a paragraph starting "We wish", "The
+# following", etc. â there is no explicit "ITEM 3.D" marker on
+# TSM 20-Fs. Distinguishing-suffix style same as the 10-K bare fallback.
+_ITEM_3D_HEADER_20F = re.compile(
+    r"(?im)^\s*RISK\s+FACTORS\.?\s+(?:The\s+following|We\s+wish|We\s+may|Our\s+business|We\s+are|We\s+face|Risks\s+(?:Related|Relating))\b",
+)
+
+# 20-F Item 4 â Information on the Company. Standard format on TSM
+# and most other ADRs.
+_ITEM_4_HEADER_20F = re.compile(
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s ]*4\.?\s*(?:[\-–—:\s ]+)?\s*"
+    r"INFORMATION\s+ON\s+(?:THE|US)\b",
+)
+
+# 20-F Item 5 â Operating and Financial Review and Prospects (MD&A
+# analog).
+_ITEM_5_HEADER_20F = re.compile(
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s ]*5\.?\s*(?:[\-–—:\s ]+)?\s*"
+    r"OPERATING\s+AND\s+FINANCIAL\s+REVIEW",
+)
+
+# Next-section markers for 20-F Item 3.D (bounded by Item 4 / Item 4A).
+_NEXT_SECTION_AFTER_3D_20F = re.compile(
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s ]*4(?:A)?\b",
+)
+
+# Next-section markers for 20-F Item 4 (bounded by Item 4A or Item 5).
+_NEXT_SECTION_AFTER_4_20F = re.compile(
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s ]*(?:4A|5)\b",
+)
+
+# Next-section markers for 20-F Item 5 (bounded by Item 6).
+_NEXT_SECTION_AFTER_5_20F = re.compile(
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s ]*(?:6|7|8)\b",
 )
 
 # Hard safety cap — Item 1A on the largest filings runs ~60-80k chars.
@@ -299,3 +345,43 @@ def extract_sections(html_or_text: str) -> dict[str, str]:
     if item_1:
         out["item_1"] = item_1
     return out
+
+
+# ── 20-F extractors (foreign private issuers) ───────────────────────
+
+def extract_item_3d_risk_factors_20f(html_or_text: str) -> Optional[str]:
+    """Extract 20-F Item 3.D Risk Factors. Result is mapped to the
+    same downstream contract as 10-K Item 1A (risk_factors_engine
+    reads from `section='ITEM_1A_RISK_FACTORS'` rows regardless of
+    underlying form)."""
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_3D_HEADER_20F,
+        next_section_re=_NEXT_SECTION_AFTER_3D_20F,
+        min_chars=_MIN_ITEM_1A_CHARS,
+        max_chars=_MAX_ITEM_1A_CHARS,
+    )
+
+
+def extract_item_5_mda_20f(html_or_text: str) -> Optional[str]:
+    """Extract 20-F Item 5 Operating and Financial Review (MD&A
+    analog). Maps to ITEM_7_MDA downstream."""
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_5_HEADER_20F,
+        next_section_re=_NEXT_SECTION_AFTER_5_20F,
+        min_chars=_MIN_ITEM_7_CHARS,
+        max_chars=_MAX_ITEM_7_CHARS,
+    )
+
+
+def extract_item_4_business_20f(html_or_text: str) -> Optional[str]:
+    """Extract 20-F Item 4 Information on the Company (Business
+    analog). Maps to ITEM_1_BUSINESS downstream."""
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_4_HEADER_20F,
+        next_section_re=_NEXT_SECTION_AFTER_4_20F,
+        min_chars=_MIN_ITEM_1_CHARS,
+        max_chars=_MAX_ITEM_1_CHARS,
+    )

@@ -4601,54 +4601,66 @@ def run_doc_loader_latest(
                                     e,
                                 )
 
-                    # Extract Item 1A Risk Factors + Item 7 MD&A + Item 1
-                    # Business BEFORE releasing html. Only 10-K filings
-                    # contain these sections; 10-Q and others skip.
+                    # Extract Risk Factors + MD&A + Business sections BEFORE
+                    # releasing html. 10-K (Items 1A/7/1) and 20-F (Items 3.D/
+                    # 5/4) both populate ITEM_1A_RISK_FACTORS / ITEM_7_MDA /
+                    # ITEM_1_BUSINESS rows so downstream readers (risk_
+                    # factors_engine, opportunities_engine) work uniformly
+                    # across US-domestic and foreign-private-issuer filings.
                     # Failure in ANY of the three does NOT block the main
                     # filing insert or the other section extractions.
                     item_1a_text: str | None = None
                     item_7_text: str | None = None
                     item_1_text: str | None = None
-                    if f.form == "10-K" and html:
+                    if f.form in ("10-K", "20-F") and html:
                         try:
-                            from app.engines.sec_section_parser import (
-                                extract_item_1a, extract_item_7, extract_item_1,
-                            )
+                            if f.form == "20-F":
+                                from app.engines.sec_section_parser import (
+                                    extract_item_3d_risk_factors_20f as _x_risk,
+                                    extract_item_5_mda_20f as _x_mda,
+                                    extract_item_4_business_20f as _x_biz,
+                                )
+                            else:
+                                from app.engines.sec_section_parser import (
+                                    extract_item_1a as _x_risk,
+                                    extract_item_7 as _x_mda,
+                                    extract_item_1 as _x_biz,
+                                )
                             if ITEM_1A_EXTRACTION_ENABLED:
                                 try:
-                                    item_1a_text = extract_item_1a(html)
+                                    item_1a_text = _x_risk(html)
                                     if item_1a_text:
                                         stage_counts["item_1a_extracted"] = (
                                             stage_counts.get("item_1a_extracted", 0) + 1
                                         )
                                 except Exception as e:
                                     log.warning(
-                                        "Item 1A extraction failed symbol=%s accession=%s err=%s",
-                                        sym, f.accession_no, e,
+                                        "Item 1A/3.D extraction failed symbol=%s form=%s accession=%s err=%s",
+                                        sym, f.form, f.accession_no, e,
                                     )
                             if ITEM_7_EXTRACTION_ENABLED:
                                 try:
-                                    item_7_text = extract_item_7(html)
+                                    item_7_text = _x_mda(html)
                                     if item_7_text:
                                         stage_counts["item_7_extracted"] = (
                                             stage_counts.get("item_7_extracted", 0) + 1
                                         )
                                 except Exception as e:
                                     log.warning(
-                                        "Item 7 extraction failed symbol=%s accession=%s err=%s",
-                                        sym, f.accession_no, e,
+                                        "Item 7/5 extraction failed symbol=%s form=%s accession=%s err=%s",
+                                        sym, f.form, f.accession_no, e,
                                     )
                             if ITEM_1_EXTRACTION_ENABLED:
                                 try:
-                                    item_1_text = extract_item_1(html)
+                                    item_1_text = _x_biz(html)
                                     if item_1_text:
                                         stage_counts["item_1_extracted"] = (
                                             stage_counts.get("item_1_extracted", 0) + 1
                                         )
                                 except Exception as e:
                                     log.warning(
-                                        "Item 1 extraction failed symbol=%s accession=%s err=%s",
-                                        sym, f.accession_no, e,
+                                        "Item 1/4 extraction failed symbol=%s form=%s accession=%s err=%s",
+                                        sym, f.form, f.accession_no, e,
                                     )
                         except ImportError as e:
                             log.warning("sec_section_parser import failed: %s", e)

@@ -389,3 +389,72 @@ def test_extract_item_7_falls_back_to_bare_md_a_header():
     result = extract_item_7(html)
     assert result is not None
     assert len(result) > 3000
+
+
+# ── 20-F (foreign private issuer) extractors ──
+
+def test_extract_item_3d_risk_factors_20f_finds_bare_header():
+    """TSM-style 20-F: 'Risk Factors' standalone heading followed by
+    'We wish to caution' paragraph."""
+    from app.engines.sec_section_parser import extract_item_3d_risk_factors_20f
+
+    html = f"""
+    <html><body>
+      <p>Item 3. Key Information</p>
+      <p>Some preamble.</p>
+      <p>Risk Factors</p>
+      <p>We wish to caution readers that the following important factors {_body(5000)}</p>
+      <p>Item 4. Information on the Company</p>
+      <p>End.</p>
+    </body></html>
+    """
+    result = extract_item_3d_risk_factors_20f(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_5_mda_20f_extracts_operating_review():
+    """20-F Item 5: 'OPERATING AND FINANCIAL REVIEW AND PROSPECTS'."""
+    from app.engines.sec_section_parser import extract_item_5_mda_20f
+
+    html = f"""
+    <html><body>
+      <p>ITEM 4A. UNRESOLVED STAFF COMMENTS</p>
+      <p>None.</p>
+      <p>ITEM 5. OPERATING AND FINANCIAL REVIEWS AND PROSPECTS</p>
+      <p>The following discussion {_mda_body(5000)}</p>
+      <p>ITEM 6. DIRECTORS, SENIOR MANAGEMENT</p>
+      <p>End.</p>
+    </body></html>
+    """
+    result = extract_item_5_mda_20f(html)
+    assert result is not None
+    assert len(result) > 3000
+
+
+def test_extract_item_4_business_20f_extracts_information_on_company():
+    """20-F Item 4: 'INFORMATION ON THE COMPANY'."""
+    from app.engines.sec_section_parser import extract_item_4_business_20f
+
+    html = f"""
+    <html><body>
+      <p>ITEM 3. KEY INFORMATION</p>
+      <p>Risk Factors</p>
+      <p>We may face issues. {_body(5000)}</p>
+      <p>ITEM 4. INFORMATION ON THE COMPANY</p>
+      <p>Our History and Structure {_body(5000)}</p>
+      <p>ITEM 4A. UNRESOLVED STAFF COMMENTS</p>
+      <p>End.</p>
+    </body></html>
+    """
+    result = extract_item_4_business_20f(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_3d_20f_returns_none_when_absent():
+    """20-F bare-Risk-Factors fallback should not match arbitrary text."""
+    from app.engines.sec_section_parser import extract_item_3d_risk_factors_20f
+
+    html = "<html><body><p>This is just a 10-K with normal Item 1A. Risk Factors content but the body does not start with the right phrase.</p></body></html>"
+    assert extract_item_3d_risk_factors_20f(html) is None
