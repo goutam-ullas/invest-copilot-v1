@@ -3521,10 +3521,18 @@ def insert_company_doc_zero_embedding(
     metadata_json: dict[str, Any] | None = None,
     min_chars: int | None = None,
     content_hash_text: str | None = None,
+    max_chars: int | None = None,
 ) -> tuple[bool, str]:
     """
     Insert narrative doc with zero embedding (Path A).
     Returns (inserted_new, status) where status in: inserted|duplicate|too_short
+
+    `max_chars`, when provided, overrides BOTH the global pre-hash cap
+    (MAX_CONTENT_CHARS) and the DB persistence cap
+    (DOCLOADER_DB_CONTENT_MAX_CHARS) for this single call. Section
+    extractors (Item 1A: 60k, Item 7 MD&A: 80k, Item 1: 40k) pass
+    larger budgets so the persisted content reflects the full section
+    rather than the global FILING cap.
     """
     content = (content or "").strip().replace("\x00", "")
 
@@ -3532,8 +3540,9 @@ def insert_company_doc_zero_embedding(
     if len(content) < min_len:
         return (False, "too_short")
 
-    if len(content) > MAX_CONTENT_CHARS:
-        content = content[:MAX_CONTENT_CHARS]
+    pre_hash_cap = int(max_chars) if max_chars is not None else int(MAX_CONTENT_CHARS)
+    if len(content) > pre_hash_cap:
+        content = content[:pre_hash_cap]
 
     hash_text = content if content_hash_text is None else (content_hash_text or "").strip().replace("\x00", "")
     doc_hash = _hash_doc(symbol, doc_type, title, source_url, hash_text)
@@ -3547,7 +3556,7 @@ def insert_company_doc_zero_embedding(
     md["channel"] = "narrative"
 
     persisted_content = content
-    db_max = int(DOCLOADER_DB_CONTENT_MAX_CHARS)
+    db_max = int(max_chars) if max_chars is not None else int(DOCLOADER_DB_CONTENT_MAX_CHARS)
     if db_max > 0 and len(persisted_content) > db_max:
         persisted_content = persisted_content[:db_max]
         md["db_content_trimmed"] = True
@@ -4700,6 +4709,7 @@ def run_doc_loader_latest(
                                 source="SEC",
                                 metadata_json=item_1a_md,
                                 content_hash_text=item_1a_persist,
+                                max_chars=ITEM_1A_DB_CONTENT_MAX_CHARS,
                             )
                             stage_counts["item_1a_inserted"] = (
                                 stage_counts.get("item_1a_inserted", 0) + 1
@@ -4740,6 +4750,7 @@ def run_doc_loader_latest(
                                 source="SEC",
                                 metadata_json=item_7_md,
                                 content_hash_text=item_7_persist,
+                                max_chars=ITEM_7_DB_CONTENT_MAX_CHARS,
                             )
                             stage_counts["item_7_inserted"] = (
                                 stage_counts.get("item_7_inserted", 0) + 1
@@ -4779,6 +4790,7 @@ def run_doc_loader_latest(
                                 source="SEC",
                                 metadata_json=item_1_md,
                                 content_hash_text=item_1_persist,
+                                max_chars=ITEM_1_DB_CONTENT_MAX_CHARS,
                             )
                             stage_counts["item_1_inserted"] = (
                                 stage_counts.get("item_1_inserted", 0) + 1
