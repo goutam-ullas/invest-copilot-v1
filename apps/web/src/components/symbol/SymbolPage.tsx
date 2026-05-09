@@ -26,6 +26,7 @@ import { ValuationTab } from "./tabs/ValuationTab";
 import { RisksTab } from "./tabs/RisksTab";
 import { CatalystsTab } from "./tabs/CatalystsTab";
 import { FinancialsTab } from "./tabs/FinancialsTab";
+import { EtfBody } from "./EtfBody";
 
 type Props = {
   symbol: string;
@@ -67,6 +68,8 @@ export function SymbolPage({
     earningsHistory,
     reanalysis,
     triggerReanalysis,
+    isEtf,
+    etfData,
   } = useSymbolData(symbol, held);
 
   // Phase J2 — the price chart in the hero needs past earnings + guidance
@@ -145,42 +148,54 @@ export function SymbolPage({
         <Disclaimer variant="full" />
       </div>
 
-      {/* ───────────────── Tab bar (sticky) ───────────────── */}
-      <TabBar active={tab} onChange={handleTabChange} />
+      {/* For ETFs, the equity tabs (Thesis/Valuation/Risks/Catalysts/
+          Financials) render mostly empty because the backing data —
+          DCF, Item 1A, transcripts, segments, forensic — does not
+          apply. Render an ETF-specific body instead. */}
+      {isEtf ? (
+        <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
+          <EtfBody symbol={symbol} etfData={etfData} />
+        </div>
+      ) : (
+        <>
+          {/* ───────────────── Tab bar (sticky) ───────────────── */}
+          <TabBar active={tab} onChange={handleTabChange} />
 
-      {/* ───────────────── Tab content ───────────────── */}
-      {/* Phase X — scrollMarginTop offsets the scrollIntoView() target
-          so the first row of tab content lands BELOW the sticky tab bar
-          (top: 44 back-bar + ~44 tab bar height). */}
-      <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
-        {tab === "thesis" && <ThesisTab data={data} held={held} symbol={symbol} />}
-        {tab === "valuation" && <ValuationTab data={data} />}
-        {tab === "risks" && (
-          <RisksTab
-            data={data}
-            filingRisks={filingRisks}
-            filingOpportunities={filingOpportunities}
-            lazyLoad={lazyLoad}
-          />
-        )}
-        {tab === "catalysts" && (
-          <CatalystsTab
-            catalystsPlus={catalystsPlus}
-            guidanceTrackRecord={guidanceTrackRecord}
-            guidanceTrajectory={guidanceTrajectory}
-            transcriptSignals={transcriptSignals}
-            lazyLoad={lazyLoad}
-          />
-        )}
-        {tab === "financials" && (
-          <FinancialsTab
-            data={data}
-            segments={segments}
-            forensic={forensic}
-            lazyLoad={lazyLoad}
-          />
-        )}
-      </div>
+          {/* ───────────────── Tab content ───────────────── */}
+          {/* Phase X — scrollMarginTop offsets the scrollIntoView() target
+              so the first row of tab content lands BELOW the sticky tab bar
+              (top: 44 back-bar + ~44 tab bar height). */}
+          <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
+            {tab === "thesis" && <ThesisTab data={data} held={held} symbol={symbol} />}
+            {tab === "valuation" && <ValuationTab data={data} />}
+            {tab === "risks" && (
+              <RisksTab
+                data={data}
+                filingRisks={filingRisks}
+                filingOpportunities={filingOpportunities}
+                lazyLoad={lazyLoad}
+              />
+            )}
+            {tab === "catalysts" && (
+              <CatalystsTab
+                catalystsPlus={catalystsPlus}
+                guidanceTrackRecord={guidanceTrackRecord}
+                guidanceTrajectory={guidanceTrajectory}
+                transcriptSignals={transcriptSignals}
+                lazyLoad={lazyLoad}
+              />
+            )}
+            {tab === "financials" && (
+              <FinancialsTab
+                data={data}
+                segments={segments}
+                forensic={forensic}
+                lazyLoad={lazyLoad}
+              />
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
