@@ -5672,12 +5672,12 @@ def get_research(
                 params["user_id"] = scope_user_id
 
             # Strict gating (added 2026-04-17): only fresh `lead_analyst:v1`
-            # packet rows surface. Skipped when caller asked for an explicit
-            # historical run_ts.
+            # or `etf_verdict_v1` packet rows surface. Skipped when caller
+            # asked for an explicit historical run_ts.
             if not run_ts and _table_has_column("analyst_analysis_packets", "model_version"):
                 from datetime import datetime, timedelta, timezone
                 _lookback = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
-                sql += " AND model_version = 'lead_analyst:v1'"
+                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1')"
                 sql += " AND run_ts >= :_la_cutoff"
                 params["_la_cutoff"] = datetime.now(timezone.utc) - timedelta(days=_lookback)
 
@@ -5807,7 +5807,11 @@ def get_research(
             # LA-only + recency gate (only when model_version column exists,
             # which it does in prod; defensive check for legacy migrations).
             if has_model_version:
-                sql += " AND model_version = 'lead_analyst:v1'"
+                # Accept lead_analyst:v1 (equities) OR etf_verdict_v1 (ETFs).
+                # Both are written by the unified analyst_research path; the
+                # strict gate previously rejected ETF rows even when fresh,
+                # leaving the UI permanently stuck on "Deep analysis running".
+                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1')"
                 sql += " AND run_ts >= :cutoff"
                 params["cutoff"] = cutoff
             sql += " ORDER BY run_ts DESC LIMIT 1"
