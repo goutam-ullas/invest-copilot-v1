@@ -5666,9 +5666,9 @@ def get_research(
             # fresh-default.)
             if _table_has_column("analyst_analysis_packets", "user_id"):
                 if scope_user_id and scope_user_id != "default":
-                    sql += " AND user_id IN (:user_id, 'default')"
+                    sql += " AND (user_id IN (:user_id, 'default') OR user_id IS NULL)"
                 else:
-                    sql += " AND user_id = :user_id"
+                    sql += " AND (user_id = :user_id OR user_id IS NULL)"
                 params["user_id"] = scope_user_id
 
             # Strict gating (added 2026-04-17): only fresh `lead_analyst:v1`
@@ -5677,7 +5677,7 @@ def get_research(
             if not run_ts and _table_has_column("analyst_analysis_packets", "model_version"):
                 from datetime import datetime, timedelta, timezone
                 _lookback = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
-                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1')"
+                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1', 'etf_verdict_rule_v1')"
                 sql += " AND run_ts >= :_la_cutoff"
                 params["_la_cutoff"] = datetime.now(timezone.utc) - timedelta(days=_lookback)
 
@@ -5800,9 +5800,9 @@ def get_research(
             # preferring stale-personal over fresh-default.)
             if has_user:
                 if scope_user_id and scope_user_id != "default":
-                    sql += " AND user_id IN (:user_id, 'default')"
+                    sql += " AND (user_id IN (:user_id, 'default') OR user_id IS NULL)"
                 else:
-                    sql += " AND user_id = :user_id"
+                    sql += " AND (user_id = :user_id OR user_id IS NULL)"
                 params["user_id"] = scope_user_id
             # LA-only + recency gate (only when model_version column exists,
             # which it does in prod; defensive check for legacy migrations).
@@ -5811,7 +5811,7 @@ def get_research(
                 # Both are written by the unified analyst_research path; the
                 # strict gate previously rejected ETF rows even when fresh,
                 # leaving the UI permanently stuck on "Deep analysis running".
-                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1')"
+                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1', 'etf_verdict_rule_v1')"
                 sql += " AND run_ts >= :cutoff"
                 params["cutoff"] = cutoff
             sql += " ORDER BY run_ts DESC LIMIT 1"

@@ -639,7 +639,12 @@ def _write_to_analyst_research(
             screener_run_ts=now,
             symbol=symbol,
             region=region,
-            user_id=None,
+            # user_id="default" matches lead_analyst.persist_verdict so the
+            # research read path's `user_id IN (scope_user, 'default')`
+            # filter catches these rows. Passing None previously wrote
+            # user_id=NULL which the equality filter silently skipped —
+            # ETFs were stuck on "Deep analysis running" indefinitely.
+            user_id="default",
             view=view,
             conviction=verdict_data["conviction"],
             score=_safe_float(analysis_data.get("etf_score")),
