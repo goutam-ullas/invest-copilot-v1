@@ -111,7 +111,10 @@ _NEXT_SECTION_AFTER_1 = re.compile(
 # following", etc. â there is no explicit "ITEM 3.D" marker on
 # TSM 20-Fs. Distinguishing-suffix style same as the 10-K bare fallback.
 _ITEM_3D_HEADER_20F = re.compile(
-    r"(?im)^\s*RISK\s+FACTORS\.?\s+(?:The\s+following|We\s+wish|We\s+may|Our\s+business|We\s+are|We\s+face|Risks\s+(?:Related|Relating))\b",
+    r"(?im)^\s*(?:[A-D]\.\s+)?RISK\s+FACTORS\.?\s+"
+    r"(?:Summary\s+of\s+Risk\s+Factors|The\s+following|We\s+wish|We\s+may|"
+    r"We\s+are|We\s+face|Our\s+business|You\s+should|An\s+investment|"
+    r"Investing\s+in|Risks\s+(?:Related|Relating))\b",
 )
 
 # 20-F Item 4 â Information on the Company. Standard format on TSM
