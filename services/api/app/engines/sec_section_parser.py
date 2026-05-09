@@ -111,10 +111,27 @@ _NEXT_SECTION_AFTER_1 = re.compile(
 # following", etc. â there is no explicit "ITEM 3.D" marker on
 # TSM 20-Fs. Distinguishing-suffix style same as the 10-K bare fallback.
 _ITEM_3D_HEADER_20F = re.compile(
-    r"(?im)^\s*(?:[A-D]\.\s+)?RISK\s+FACTORS\.?\s+"
-    r"(?:Summary\s+of\s+Risk\s+Factors|The\s+following|We\s+wish|We\s+may|"
-    r"We\s+are|We\s+face|Our\s+business|You\s+should|An\s+investment|"
-    r"Investing\s+in|Risks\s+(?:Related|Relating))\b",
+    r"(?im)^\s*(?:\d\.\s*[A-D]\.?|\d\.[A-D]|[A-D]\.)\s+RISK\s+FACTORS\.?\s+"
+    r"(?:Summary\s+of\s+Risk\s+Factors|The\s+following|The\s+risks|"
+    r"The\s+risk\s+factors|We\s+wish|We\s+may|We\s+are|We\s+face|"
+    r"Our\s+business|You\s+should|An\s+investment|Investing\s+in|"
+    r"In\s+addition|Risks\s+(?:Related|Relating))\b",
+)
+
+# Bare-prefix variant for filings (TSM-style) that lack the letter
+# prefix entirely. Same body-starter alternatives as the prefixed form.
+_ITEM_3D_HEADER_20F_BARE = re.compile(
+    r"(?im)^\s*RISK\s+FACTORS\.?\s+"
+    r"(?:Summary\s+of\s+Risk\s+Factors|The\s+following|The\s+risks|"
+    r"The\s+risk\s+factors|We\s+wish|We\s+may|We\s+are|We\s+face|"
+    r"Our\s+business|You\s+should|An\s+investment|Investing\s+in|"
+    r"In\s+addition|Risks\s+(?:Related|Relating))\b",
+)
+
+# Inline variant: "ITEM 3. KEY INFORMATION Risk Factors" on a single line
+# (DOX-style). The body starter must follow on the next line.
+_ITEM_3D_HEADER_20F_INLINE = re.compile(
+    r"(?im)^\s*I\s?T\s?E\s?M\s+3\.?\s+KEY\s+INFORMATION\s+Risk\s+Factors\b",
 )
 
 # 20-F Item 4 â Information on the Company. Standard format on TSM
@@ -129,6 +146,12 @@ _ITEM_4_HEADER_20F = re.compile(
 _ITEM_5_HEADER_20F = re.compile(
     r"(?im)^\s*I\s?T\s?E\s?M\s*[\s ]*5\.?\s*(?:[\-–—:\s ]+)?\s*"
     r"OPERATING\s+AND\s+FINANCIAL\s+REVIEW",
+)
+
+# Bare MD&A fallback for 20-Fs (e.g. RACE 2025) that drop the
+# "Item 5." prefix and use a standalone MD&A heading.
+_ITEM_5_HEADER_20F_BARE = re.compile(
+    r"(?im)^\s*MANAGEMENT.S\s+DISCUSSION\s+AND\s+ANALYSIS\b",
 )
 
 # Next-section markers for 20-F Item 3.D (bounded by Item 4 / Item 4A).
@@ -357,9 +380,32 @@ def extract_item_3d_risk_factors_20f(html_or_text: str) -> Optional[str]:
     same downstream contract as 10-K Item 1A (risk_factors_engine
     reads from `section='ITEM_1A_RISK_FACTORS'` rows regardless of
     underlying form)."""
-    return _extract_section(
+    # Try the prefixed form first (most common: "D. Risk Factors",
+    # "3.D RISK FACTORS").
+    result = _extract_section(
         html_or_text,
         header_re=_ITEM_3D_HEADER_20F,
+        next_section_re=_NEXT_SECTION_AFTER_3D_20F,
+        min_chars=_MIN_ITEM_1A_CHARS,
+        max_chars=_MAX_ITEM_1A_CHARS,
+    )
+    if result is not None:
+        return result
+    # Bare form (TSM-style: "Risk Factors" without letter/digit prefix).
+    result = _extract_section(
+        html_or_text,
+        header_re=_ITEM_3D_HEADER_20F_BARE,
+        next_section_re=_NEXT_SECTION_AFTER_3D_20F,
+        min_chars=_MIN_ITEM_1A_CHARS,
+        max_chars=_MAX_ITEM_1A_CHARS,
+    )
+    if result is not None:
+        return result
+    # Inline form (DOX-style: "ITEM 3. KEY INFORMATION Risk Factors"
+    # on a single line).
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_3D_HEADER_20F_INLINE,
         next_section_re=_NEXT_SECTION_AFTER_3D_20F,
         min_chars=_MIN_ITEM_1A_CHARS,
         max_chars=_MAX_ITEM_1A_CHARS,
@@ -369,9 +415,20 @@ def extract_item_3d_risk_factors_20f(html_or_text: str) -> Optional[str]:
 def extract_item_5_mda_20f(html_or_text: str) -> Optional[str]:
     """Extract 20-F Item 5 Operating and Financial Review (MD&A
     analog). Maps to ITEM_7_MDA downstream."""
-    return _extract_section(
+    result = _extract_section(
         html_or_text,
         header_re=_ITEM_5_HEADER_20F,
+        next_section_re=_NEXT_SECTION_AFTER_5_20F,
+        min_chars=_MIN_ITEM_7_CHARS,
+        max_chars=_MAX_ITEM_7_CHARS,
+    )
+    if result is not None:
+        return result
+    # Bare fallback for filings (e.g. RACE 2025) that omit the
+    # "Item 5." prefix and use a standalone MD&A heading.
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_5_HEADER_20F_BARE,
         next_section_re=_NEXT_SECTION_AFTER_5_20F,
         min_chars=_MIN_ITEM_7_CHARS,
         max_chars=_MAX_ITEM_7_CHARS,

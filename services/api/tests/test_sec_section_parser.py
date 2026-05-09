@@ -458,3 +458,96 @@ def test_extract_item_3d_20f_returns_none_when_absent():
 
     html = "<html><body><p>This is just a 10-K with normal Item 1A. Risk Factors content but the body does not start with the right phrase.</p></body></html>"
     assert extract_item_3d_risk_factors_20f(html) is None
+
+
+# ── Round-2: Brookfield, DOX, RACE, ONON, PHYS patterns ──
+
+def test_extract_item_3d_20f_handles_3d_digit_letter_prefix():
+    """BEPC/BIPC use '3.D RISK FACTORS' (digit-letter combo)."""
+    from app.engines.sec_section_parser import extract_item_3d_risk_factors_20f
+
+    html = f"""
+    <html><body>
+      <p>3.D RISK FACTORS</p>
+      <p>Summary of Risk Factors</p>
+      <p>The following summarizes some, but not all, of the risks. {_body(5000)}</p>
+      <p>ITEM 4. INFORMATION ON THE COMPANY</p>
+    </body></html>
+    """
+    result = extract_item_3d_risk_factors_20f(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_3d_20f_handles_inline_item3_key_information():
+    """DOX uses 'ITEM 3. KEY INFORMATION Risk Factors' on a single line."""
+    from app.engines.sec_section_parser import extract_item_3d_risk_factors_20f
+
+    html = f"""
+    <html><body>
+      <p>ITEM 3. KEY INFORMATION Risk Factors</p>
+      <p>Risks Related to Our Business and Industry</p>
+      <p>We are exposed to general global economic and market conditions {_body(5000)}</p>
+      <p>Item 4. Information on the Company</p>
+    </body></html>
+    """
+    result = extract_item_3d_risk_factors_20f(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_3d_20f_handles_in_addition_starter():
+    """ONON uses 'D. Risk Factors' followed by 'In addition to the other information'."""
+    from app.engines.sec_section_parser import extract_item_3d_risk_factors_20f
+
+    html = f"""
+    <html><body>
+      <p>C. Reasons for Offer and Use of Proceeds</p>
+      <p>Not applicable.</p>
+      <p>D. Risk Factors</p>
+      <p>In addition to the other information contained in this Annual Report,
+      the following risk factors should be carefully considered. {_body(5000)}</p>
+      <p>Item 4. Information on the Company</p>
+    </body></html>
+    """
+    result = extract_item_3d_risk_factors_20f(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_3d_20f_handles_the_risks_starter():
+    """PHYS uses 'D. Risk Factors' followed by 'The risks and uncertainties described below'."""
+    from app.engines.sec_section_parser import extract_item_3d_risk_factors_20f
+
+    html = f"""
+    <html><body>
+      <p>C. Reasons for Offer and Use of Proceeds</p>
+      <p>Not applicable.</p>
+      <p>D. Risk Factors</p>
+      <p>The risks and uncertainties described below are not the only ones
+      we face. {_body(5000)}</p>
+      <p>ITEM 4 - INFORMATION ON THE COMPANY</p>
+    </body></html>
+    """
+    result = extract_item_3d_risk_factors_20f(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_5_20f_falls_back_to_bare_mda_header():
+    """RACE 2025 20-F drops 'Item 5.' prefix and uses standalone
+    'MANAGEMENT'S DISCUSSION AND ANALYSIS' heading."""
+    from app.engines.sec_section_parser import extract_item_5_mda_20f
+
+    html = f"""
+    <html><body>
+      <p>Item 4A. Unresolved Staff Comments</p>
+      <p>None.</p>
+      <p>MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS OF THE GROUP</p>
+      <p>The following discussion of our financial condition and results of operations {_mda_body(5000)}</p>
+      <p>Item 6. Directors</p>
+    </body></html>
+    """
+    result = extract_item_5_mda_20f(html)
+    assert result is not None
+    assert len(result) > 3000
