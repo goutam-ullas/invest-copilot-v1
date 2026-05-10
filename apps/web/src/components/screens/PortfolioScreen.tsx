@@ -257,7 +257,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
         if (results[6].status === "fulfilled" && results[6].value) setPerfData(results[6].value);
 
-        // Determine if we need background retries (data warming or missing data)
+        // Determine if we need background retries.
+        // Trigger when:
+        //   (a) backend explicitly signals data_warming (sector_weights
+        //       missing or all "Unknown" — see /portfolio/xray route)
+        //   (b) xray call failed entirely (null result)
+        //   (c) we have positions but no signals AND no sector data —
+        //       i.e. signals haven't propagated for the seeded portfolio
+        // Avoids the previous fragile heuristic that triggered whenever
+        // pe/roe/div_yield were ALL falsy, which false-positives for any
+        // portfolio of zero-yield positions and held the warming banner
+        // for the full 59s retry window.
         const needsWarmup = results[5].status === "fulfilled" && (results[5].value as any)?.data_warming;
         const factorsMissing = !(results[4].status === "fulfilled" && (results[4].value as any)?.tilts_json);
         const perfMissing = !(results[6].status === "fulfilled" && results[6].value);
@@ -266,16 +276,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           setXray(results[5].value?.xray || results[5].value);
         }
 
-        // Also check if critical xray fields are still empty
         const xrayVal: any = results[5].status === "fulfilled" ? (results[5].value?.xray || results[5].value) : null;
-        const xrayIncomplete = !xrayVal?.valuation?.pe && !xrayVal?.quality?.roe && !xrayVal?.income?.div_yield;
+        const xrayMissing = !xrayVal;
+        const haveSignals =
+          Number.isFinite(xrayVal?.valuation?.pe) ||
+          Number.isFinite(xrayVal?.quality?.roe) ||
+          Number.isFinite(xrayVal?.income?.div_yield) ||
+          (Array.isArray(xrayVal?.sector_weights) &&
+            xrayVal.sector_weights.some(
+              (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
+            ));
 
-        // Exponential backoff retries: 3s, 8s, 18s, 30s — up to 4 attempts
-        const needsRetry = needsWarmup || factorsMissing || perfMissing || xrayIncomplete;
+        // Cap total visible warming at ~15s (was 59s).
+        const needsRetry = Boolean(needsWarmup) || xrayMissing || (!haveSignals && !!xrayVal) || factorsMissing || perfMissing;
         if (needsRetry) setDataWarming(true);
 
         if (needsRetry && !cancelled) {
-          const retryDelays = [3000, 8000, 18000, 30000];
+          const retryDelays = [2000, 5000, 8000];
           let attempt = 0;
           const doRetry = () => {
             if (cancelled || attempt >= retryDelays.length) {
@@ -306,7 +323,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 // Check if still warming or data incomplete
                 const stillWarming = (retry[2].status === "fulfilled" && (retry[2].value as any)?.data_warming);
                 const retryXray = retry[2].status === "fulfilled" ? ((retry[2].value as any)?.xray || retry[2].value) : null;
-                const stillXrayIncomplete = !retryXray?.valuation?.pe && !retryXray?.quality?.roe && !retryXray?.income?.div_yield;
+                const stillHaveSignals =
+                  Number.isFinite(retryXray?.valuation?.pe) ||
+                  Number.isFinite(retryXray?.quality?.roe) ||
+                  Number.isFinite(retryXray?.income?.div_yield) ||
+                  (Array.isArray(retryXray?.sector_weights) &&
+                    retryXray.sector_weights.some(
+                      (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
+                    ));
+                const stillXrayIncomplete = retryXray && !stillHaveSignals;
                 const stillMissingFactors = !(retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json);
                 const stillMissingPerf = !(retry[5].status === "fulfilled" && retry[5].value);
                 if (stillWarming || stillXrayIncomplete || stillMissingFactors || stillMissingPerf) {

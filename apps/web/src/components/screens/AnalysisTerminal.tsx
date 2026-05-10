@@ -124,14 +124,41 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
       setDataLoading(false);
       setPerfLoading(false);
-      // Exponential backoff retries if backend signals data warming or xray incomplete
+      // Trigger background retries when:
+      //   (a) backend explicitly signals `data_warming` (sector_weights
+      //       missing or all "Unknown" — see /portfolio/xray route), or
+      //   (b) xrayHasNoSignals: a defensive fallback that catches the
+      //       case where positions are seeded but signals (pe/roe/div)
+      //       haven't propagated. We additionally require positions
+      //       to be present — if positions are 0 the user has no
+      //       portfolio yet (different empty state, not "warming").
+      //   (c) `xrayVal` itself is null/undefined (call failed entirely).
       const warming = x.status === "fulfilled" && (x.value as any)?.data_warming;
       const xrayVal = x.status === "fulfilled" ? ((x.value as any)?.xray || x.value) : null;
-      const xrayIncomplete = !xrayVal?.valuation?.pe && !xrayVal?.quality?.roe && !xrayVal?.income?.div_yield;
-      const needsRetry = warming || xrayIncomplete;
+      const haveSignals =
+        Number.isFinite(xrayVal?.valuation?.pe) ||
+        Number.isFinite(xrayVal?.quality?.roe) ||
+        Number.isFinite(xrayVal?.income?.div_yield) ||
+        // Sector data is the cheapest, fastest derived signal — if we
+        // got at least one named sector with non-zero weight, the
+        // pipeline has progressed past the "just got positions" state.
+        (Array.isArray(xrayVal?.sector_weights) &&
+          xrayVal.sector_weights.some(
+            (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
+          ));
+      const positionsCount = pos.status === "fulfilled" && (pos.value as any)?.positions?.length || 0;
+      const xrayMissing = !xrayVal;
+      const needsRetry =
+        Boolean(warming) ||
+        xrayMissing ||
+        (positionsCount > 0 && !haveSignals);
       if (needsRetry) setDataWarming(true);
       if (needsRetry && mounted) {
-        const retryDelays = [3000, 8000, 18000, 30000];
+        // Cap total visible warming at ~15s (was 59s). After that,
+        // accept whatever data we have and let the report render —
+        // individual sections degrade gracefully on missing fields,
+        // and a stuck banner is worse than a partially-empty report.
+        const retryDelays = [2000, 5000, 8000];
         let attempt = 0;
         const doRetry = () => {
           if (!mounted || attempt >= retryDelays.length) {
@@ -151,11 +178,17 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
               if (retry[1].status === "fulfilled" && retry[1].value) setXray((retry[1].value as any)?.xray || retry[1].value);
               if (retry[2].status === "fulfilled" && retry[2].value) setEnrichedHoldings((retry[2].value as any)?.holdings || []);
               if (retry[3].status === "fulfilled" && retry[3].value) setReviewData(retry[3].value);
-              // Check if still warming or data incomplete
               const stillWarming = retry[1].status === "fulfilled" && (retry[1].value as any)?.data_warming;
               const retryXray = retry[1].status === "fulfilled" ? ((retry[1].value as any)?.xray || retry[1].value) : null;
-              const stillIncomplete = !retryXray?.valuation?.pe && !retryXray?.quality?.roe && !retryXray?.income?.div_yield;
-              if (stillWarming || stillIncomplete) {
+              const stillHaveSignals =
+                Number.isFinite(retryXray?.valuation?.pe) ||
+                Number.isFinite(retryXray?.quality?.roe) ||
+                Number.isFinite(retryXray?.income?.div_yield) ||
+                (Array.isArray(retryXray?.sector_weights) &&
+                  retryXray.sector_weights.some(
+                    (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
+                  ));
+              if (stillWarming || (!stillHaveSignals && retryXray)) {
                 attempt++;
                 doRetry();
               } else {
