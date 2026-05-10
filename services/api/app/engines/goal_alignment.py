@@ -180,13 +180,52 @@ def batch_score_alignment(
     opportunities: list[dict[str, Any]],
     user_profile: dict[str, Any],
 ) -> dict[str, dict[str, Any]]:
-    """Convenience wrapper: score all opportunities, keyed by symbol."""
+    """Score opportunities in parallel, keyed by symbol.
+
+    Parallel execution is critical for first-call latency: each Haiku
+    invocation is ~1-2s, so a sequential batch of 20-25 candidates
+    blocks the /opportunities route for 30-50s and the frontend times
+    out before getting a response (UI then sticks on "Scanning the
+    market for opportunities..."). With 8-way parallelism the same
+    batch finishes in ~3-5s.
+
+    Cache hits (subsequent runs) are essentially free — the per-call
+    cache lookup happens inside score_opportunity_alignment before any
+    API call, so cached symbols return immediately.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
     out: dict[str, dict[str, Any]] = {}
+    pairs: list[tuple[str, dict[str, Any]]] = []
     for opp in opportunities:
         sym = opp.get("symbol")
         if not sym:
             continue
-        out[sym] = score_opportunity_alignment(opp, user_profile)
+        pairs.append((sym, opp))
+
+    if not pairs:
+        return out
+
+    parallelism = int(os.getenv("GOAL_ALIGNMENT_PARALLELISM", "8"))
+    parallelism = max(1, min(parallelism, len(pairs)))
+
+    if parallelism == 1:
+        for sym, opp in pairs:
+            out[sym] = score_opportunity_alignment(opp, user_profile)
+        return out
+
+    with ThreadPoolExecutor(max_workers=parallelism) as ex:
+        futures = {
+            ex.submit(score_opportunity_alignment, opp, user_profile): sym
+            for sym, opp in pairs
+        }
+        for fut in futures:
+            sym = futures[fut]
+            try:
+                out[sym] = fut.result(timeout=30)
+            except Exception as e:
+                log.warning("goal_alignment: parallel score for %s failed: %s", sym, e)
+                out[sym] = _fallback(f"parallel_error: {e}")
     return out
 
 
