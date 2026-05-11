@@ -18,6 +18,7 @@ import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
 import { ScenarioAnalysisPanel } from "../valuation/ScenarioAnalysisPanel";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { TabSectionDivider } from "./TabSectionDivider";
+import { ResearchSection } from "@/components/research/ResearchSection";
 
 export type ValuationTabProps = {
   data: any;
@@ -51,14 +52,19 @@ export function ValuationTab({ data }: ValuationTabProps) {
   const expectedPrice = stressSummary?.expected_price ?? null;
   const probs = stressSummary?.probability_weights;
 
-  // Football field methods — collect what's available
+  // Football field methods — collect what's available.
+  // The "Dawo target range" row was removed: target_range.target_low/high
+  // is the BLENDED outcome of bull/base/bear scenarios, so it produces
+  // identical bars to the "Bull/bear scenarios" row. The blended bull/bear
+  // range IS the Dawo target; showing both misled users into thinking
+  // they were independent methods.
   const methods: FootballFieldMethod[] = [];
-  if (typeof research?.target_range?.target_low === "number" && typeof research?.target_range?.target_high === "number") {
+  if (typeof bullPrice === "number" && typeof bearPrice === "number") {
     methods.push({
-      name: "Dawo target range",
-      low: research.target_range.target_low,
-      high: research.target_range.target_high,
-      confidence: research?.target_range?.confidence > 0.6 ? "high" : "medium",
+      name: "Dawo bull/bear range",
+      low: bearPrice,
+      high: bullPrice,
+      confidence: "high",
     });
   }
   if (typeof ck?.sell_side_pt_low === "number" && typeof ck?.sell_side_pt_high === "number") {
@@ -79,14 +85,6 @@ export function ValuationTab({ data }: ValuationTabProps) {
       confidence: "medium",
     });
   }
-  if (typeof bullPrice === "number" && typeof bearPrice === "number") {
-    methods.push({
-      name: "Bull/bear scenarios",
-      low: bearPrice,
-      high: bullPrice,
-      confidence: "high",
-    });
-  }
 
   // Key metrics from signals / valuation blocks
   const valuation = ck?.valuation || {};
@@ -103,73 +101,93 @@ export function ValuationTab({ data }: ValuationTabProps) {
   // tab content (in SymbolHero), making the rings pure duplication and
   // taking ~280px above the fold for nothing.
 
-  // Phase R2 — macro-group conditional flags. Each group's divider
-  // renders only when its group has at least one panel that will
-  // produce visible content. Avoids orphan dividers on legacy / ETF rows.
-  const hasDecisionFrame = !!scenarioDetail;
-  const hasTriangulated =
+  // Macro-group conditional flags. Each group's divider renders only
+  // when its group has at least one panel that will produce visible
+  // content — avoids orphan dividers on legacy / ETF rows.
+  const hasHeadline =
     typeof bullPrice === "number" ||
     typeof basePrice === "number" ||
-    typeof bearPrice === "number" ||
-    methods.length >= 1;
-  const hasDrillDowns =
-    !!ck?.reverse_dcf ||
-    !!ck?.segment_model ||
-    !!ck?.sensitivity_analysis ||
-    !!scenarioDetail?.narrative_sensitivity;
+    typeof bearPrice === "number";
+  const hasNarrativeDrivers =
+    Array.isArray(scenarioDetail?.narrative_sensitivity) &&
+    scenarioDetail.narrative_sensitivity.length > 0;
+  const hasSensitivities = hasNarrativeDrivers || !!ck?.sensitivity_analysis;
+  const hasCrossCheck = methods.length >= 1;
+  const hasMethodology = !!scenarioDetail || !!ck?.reverse_dcf || !!ck?.segment_model;
   const hasKeyMetrics =
     !!valuation || !!valMetrics || !!research?.price_snapshot;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* ─── Decision frame ───────────────────────────────────── */}
-      {hasDecisionFrame && <TabSectionDivider label="Decision frame" />}
-      <ScenarioAnalysisPanel
-        scenarioDetail={scenarioDetail}
-        consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}
-      />
+      {/* ─── Group 1: Headline target ─────────────────────────── */}
+      {/* The probability-weighted bull/base/bear picture IS the
+          valuation answer. Show it first, alone — no divider needed. */}
+      {hasHeadline && (
+        <ScenarioBars
+          bullPrice={bullPrice}
+          basePrice={basePrice}
+          bearPrice={bearPrice}
+          bullProb={probs?.bull ?? scenarios?.bull?.weight ?? null}
+          baseProb={probs?.base ?? scenarios?.base?.weight ?? null}
+          bearProb={probs?.bear ?? scenarios?.bear?.weight ?? null}
+          currentPrice={price}
+          expectedPrice={expectedPrice}
+          bullTrigger={scenarios?.bull?.trigger}
+          baseTrigger={scenarios?.base?.trigger}
+          bearTrigger={scenarios?.bear?.trigger}
+        />
+      )}
 
-      {/* ─── Triangulated view ────────────────────────────────── */}
-      {hasTriangulated && <TabSectionDivider label="Triangulated view" />}
-      <ScenarioBars
-        bullPrice={bullPrice}
-        basePrice={basePrice}
-        bearPrice={bearPrice}
-        bullProb={probs?.bull ?? scenarios?.bull?.weight ?? null}
-        baseProb={probs?.base ?? scenarios?.base?.weight ?? null}
-        bearProb={probs?.bear ?? scenarios?.bear?.weight ?? null}
-        currentPrice={price}
-        expectedPrice={expectedPrice}
-        bullTrigger={scenarios?.bull?.trigger}
-        baseTrigger={scenarios?.base?.trigger}
-        bearTrigger={scenarios?.bear?.trigger}
-      />
+      {/* ─── Group 2: Sensitivities (promoted from "Drill-downs") ─── */}
+      {/* Named drivers first (digestible business language), abstract
+          ±10% shocks second. Together: "what would change my view." */}
+      {hasSensitivities && <TabSectionDivider label="Sensitivities" />}
+      {hasNarrativeDrivers && (
+        <NarrativeSensitivityChart drivers={scenarioDetail?.narrative_sensitivity} />
+      )}
+      {(ck?.sensitivity_analysis || hasNarrativeDrivers) && (
+        <TornadoChart
+          sensitivity={ck?.sensitivity_analysis}
+          modelingFrame={scenarioDetail?.modeling_frame}
+          hasNarrativeDrivers={hasNarrativeDrivers}
+        />
+      )}
 
-      {methods.length >= 1 && (
+      {/* ─── Group 3: Cross-method check ──────────────────────── */}
+      {/* Football field, but only with rows that add NEW information
+          beyond the headline bull/bear bars. "Dawo target range" was
+          removed — it duplicated the bull/bear row by construction. */}
+      {hasCrossCheck && <TabSectionDivider label="Cross-method check" />}
+      {hasCrossCheck && (
         <FootballFieldChart methods={methods} currentPrice={price} />
       )}
 
-      {/* ─── Drill-downs ──────────────────────────────────────── */}
-      {hasDrillDowns && <TabSectionDivider label="Drill-downs" />}
-      <ReverseDcfCard reverseDcf={ck?.reverse_dcf} />
+      {/* ─── Group 4: Methodology + detail (collapsed by default) ─── */}
+      {/* The per-scenario assumptions table + Reverse DCF + SOTP
+          waterfall are deep-dive panels. Hide behind an expander so the
+          tab's top-of-fold stays focused on the headline + sensitivities.
+          Sophisticated users open it once; everyone else skips. */}
+      {hasMethodology && (
+        <ResearchSection
+          id="valuation_methodology"
+          title="Methodology & assumptions"
+          defaultCollapsed
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+            {scenarioDetail && (
+              <ScenarioAnalysisPanel
+                scenarioDetail={scenarioDetail}
+                consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}
+              />
+            )}
+            {ck?.reverse_dcf && <ReverseDcfCard reverseDcf={ck.reverse_dcf} />}
+            {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
+          </div>
+        </ResearchSection>
+      )}
 
-      {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
-
-      <TornadoChart
-        sensitivity={ck?.sensitivity_analysis}
-        modelingFrame={scenarioDetail?.modeling_frame}
-        hasNarrativeDrivers={
-          Array.isArray(scenarioDetail?.narrative_sensitivity) &&
-          scenarioDetail.narrative_sensitivity.length > 0
-        }
-      />
-
-      {/* Phase L1 — narrative sensitivity drivers (business-specific
-          tornado). Renders nothing for pre-Phase-L1 rows + ETFs. */}
-      <NarrativeSensitivityChart drivers={scenarioDetail?.narrative_sensitivity} />
-
-      {/* ─── Key metrics ──────────────────────────────────────── */}
-      {hasKeyMetrics && <TabSectionDivider label="Key metrics" />}
+      {/* ─── Group 5: Reference metrics ───────────────────────── */}
+      {hasKeyMetrics && <TabSectionDivider label="Reference metrics" />}
       <KeyMetricsGrid
         peFwd={valuation?.pe_fwd ?? valMetrics?.pe_fwd}
         evEbitda={valuation?.ev_ebitda ?? valMetrics?.ev_ebitda}
