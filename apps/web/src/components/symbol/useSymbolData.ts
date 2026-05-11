@@ -190,13 +190,77 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         const resp: any = pRes.value;
         const dates: string[] = resp.dates || [];
         const prices: number[] = resp.price_series || [];
-        setPriceSeries(dates.map((d, i) => ({ date: d, close: prices[i] })));
+        if (dates.length > 0) {
+          setPriceSeries(dates.map((d, i) => ({ date: d, close: prices[i] })));
+        } else {
+          // Backend returned 200 but no rows (e.g. cold-start race for a
+          // freshly-seeded demo symbol, or transient market_data outage).
+          // Retry once after 2s before showing "Insufficient price history".
+          console.warn(`[priceSeries] empty response for ${symbol}; retrying in 2s`);
+          setTimeout(async () => {
+            if (cancelled) return;
+            try {
+              const retry = await stockPriceHistory(symbol);
+              if (cancelled || !retry) return;
+              const retryDates: string[] = (retry as any).dates || [];
+              const retryPrices: number[] = (retry as any).price_series || [];
+              if (retryDates.length > 0) {
+                setPriceSeries(retryDates.map((d, i) => ({ date: d, close: retryPrices[i] })));
+              } else {
+                console.warn(`[priceSeries] retry still empty for ${symbol}`);
+              }
+            } catch (e) {
+              console.warn(`[priceSeries] retry threw for ${symbol}:`, e);
+            }
+          }, 2000);
+        }
       } else if (pRes.status === "rejected" && isAuthExpiredError(pRes.reason)) {
         // Surface auth-expiry as a distinct state. Without this, an
         // expired Supabase JWT silently leaves priceSeries=[] and the
         // chart renders "Insufficient price history" — confusing UX
         // when the real problem is a recoverable session expiry.
         setPriceSeriesError("auth");
+      } else if (pRes.status === "rejected") {
+        // Non-auth rejection (network blip, transient 5xx, plan-limit
+        // 403 → null sentinel handled above). Log to console so
+        // devtools shows the real reason instead of the silent
+        // "Insufficient price history" fallback. Retry once.
+        console.warn(`[priceSeries] fetch failed for ${symbol}:`, pRes.reason);
+        setTimeout(async () => {
+          if (cancelled) return;
+          try {
+            const retry = await stockPriceHistory(symbol);
+            if (cancelled || !retry) return;
+            const retryDates: string[] = (retry as any).dates || [];
+            const retryPrices: number[] = (retry as any).price_series || [];
+            if (retryDates.length > 0) {
+              setPriceSeries(retryDates.map((d, i) => ({ date: d, close: retryPrices[i] })));
+            }
+          } catch (e) {
+            if (isAuthExpiredError(e)) {
+              setPriceSeriesError("auth");
+            } else {
+              console.warn(`[priceSeries] retry failed for ${symbol}:`, e);
+            }
+          }
+        }, 2000);
+      } else if (pRes.status === "fulfilled" && !pRes.value) {
+        // Sentinel-null (plan-limit 403) — the chart isn't behind a
+        // plan gate, so this shouldn't normally fire. Log + retry in
+        // case it's a transient session-state bug.
+        console.warn(`[priceSeries] null response for ${symbol} (plan-limit sentinel?)`);
+        setTimeout(async () => {
+          if (cancelled) return;
+          try {
+            const retry = await stockPriceHistory(symbol);
+            if (cancelled || !retry) return;
+            const retryDates: string[] = (retry as any).dates || [];
+            const retryPrices: number[] = (retry as any).price_series || [];
+            if (retryDates.length > 0) {
+              setPriceSeries(retryDates.map((d, i) => ({ date: d, close: retryPrices[i] })));
+            }
+          } catch {}
+        }, 2000);
       }
 
       // Merge the live price_snapshot on top of the research row's stale copy
