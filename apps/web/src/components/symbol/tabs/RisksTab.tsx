@@ -108,8 +108,10 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* ─── Lead Analyst's view ─────────────────────────────── */}
-      {hasLaContent && <TabSectionDivider label="Lead Analyst's view" />}
+      {/* ─── Our risk read ────────────────────────────────────── */}
+      {/* Phase Q (May 2026) — renamed from "Lead Analyst's view" to
+          drop the third-person framing. Same content. */}
+      {hasLaContent && <TabSectionDivider label="Our risk read" />}
       {hasLaContent && (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <PrimaryRiskCallout primaryRisk={primaryRisk} />
@@ -118,9 +120,12 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
         </div>
       )}
 
-      {/* ─── Filing landscape ─────────────────────────────────── */}
+      {/* ─── What the filings flag ────────────────────────────── */}
+      {/* Phase Q (May 2026) — renamed from
+          "Filing landscape · 10-K Item 1A & Item 7" — the SEC item
+          references are still cited on each heatmap header below. */}
       {hasFilingContent && (
-        <TabSectionDivider label="Filing landscape · 10-K Item 1A & Item 7" />
+        <TabSectionDivider label="What the filings flag" />
       )}
       {hasFilingContent && (
         <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
@@ -142,6 +147,25 @@ export function RisksTab({ data, filingRisks, filingOpportunities, lazyLoad }: R
           />
         </div>
       )}
+
+      {/* ─── Cross-link footer to Thesis tab's view-management ─── */}
+      {/* Phase Q (May 2026) — both Risks and Thesis surface "what
+          would change the view" content. The thesis tab owns the
+          scenario-conditioned view; risks tab owns the standalone
+          monitoring lens. Cross-link so the reader can find the
+          companion content without hunting. */}
+      <div
+        style={{
+          fontSize: "0.72rem",
+          color: "var(--muted)",
+          padding: "8px 2px 0",
+          lineHeight: 1.5,
+        }}
+      >
+        Looking for monitoring conditions? See <strong>Thesis →
+        "What would change our view"</strong> for the per-scenario
+        catalysts that hold or shift our current call.
+      </div>
     </div>
   );
 }

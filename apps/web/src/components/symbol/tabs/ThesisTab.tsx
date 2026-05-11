@@ -1,22 +1,35 @@
 "use client";
 
 /**
- * ThesisTab — Phase 7 PR2 replacement for the legacy Thesis content.
+ * ThesisTab — Phase Q (May 2026) redesign.
  *
- * Composes:
- *   1. VariantPerceptionBanner
- *   2. ThreeViewsPanel (Dawo / Consensus / Street gauges)
- *   3. BullBearEvidence (bull + bear columns with filing pills)
- *   4. Thesis prose + Why Now (collapsible)
- *   5. Thesis monitoring (held only)
+ * Replaces the four-stacked-panel structure (decision band + why-now
+ * callout + variant-perception banner + thesis prose section) with a
+ * two-beat composition:
+ *
+ *   1. MergedDecisionBand — single horizontal verdict strip with
+ *      tone-coloured left edge containing view + conviction + headline
+ *      target + expected + R/R + bear/base/bull scenarios. Subsumes
+ *      both the old `ThesisDecisionBand` and the at-a-glance pieces
+ *      that previously read as duplicates of the hero's `ViewRibbon`.
+ *
+ *   2. CoherentThesisNarrative — single `ResearchSection` ("Our thesis")
+ *      with three flowing beats: variant-perception lede (italic + 3px
+ *      accent bar) → why-now kicker + prose → main thesis CitedProse
+ *      body with consolidated bibliography. Replaces the three competing
+ *      parallel panels (`VariantPerceptionBanner`, `WhyNowCallout`,
+ *      thesis-prose section) that previously fought for visual weight.
+ *
+ * Bull/bear evidence + view management (`ViewConditions` + `RisksToWatch`)
+ * are kept but regrouped: view conditions and caveats now sit under one
+ * "What would change our view" divider so they read as the post-thesis
+ * monitoring lens rather than two stranded blocks.
  */
 
 import React from "react";
-import { VariantPerceptionBanner } from "../thesis/VariantPerceptionBanner";
 import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence";
-import { CitedProse } from "../thesis/CitedProse";
-import { ThesisDecisionBand } from "../thesis/ThesisDecisionBand";
-import { WhyNowCallout } from "../thesis/WhyNowCallout";
+import { MergedDecisionBand } from "../thesis/MergedDecisionBand";
+import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { RisksToWatch } from "../thesis/RisksToWatch";
 import { ViewConditions } from "../thesis/ViewConditions";
@@ -46,13 +59,9 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   const targetBase: number | null = research?.target_range?.target_base ?? null;
 
   // Phase 7.7e — the headline Dawo target MUST be the same number across
-  // the hero (`ViewPanel`) and the thesis Three-Views ring. Before this
-  // fix the hero showed `expected_price` (probability-weighted blend)
-  // while the Three-Views ring showed `target_base` (DCF-base scenario),
-  // producing contradictions like "$71.63 (multi-method)" and "$66.57
-  // (multi-method)" labelled identically. Read `expected_price` first,
-  // fall through to `target_base` on legacy rows without a reconciled
-  // blend. Hero uses the same cascade in SymbolHero.
+  // the hero (`ViewPanel`) and the thesis decision band. Read
+  // `expected_price` first (Phase 7.5+ reconciled blend), fall through
+  // to `target_base` on legacy rows.
   const expectedPrice: number | null =
     data?.target_range?.expected ??
     research?.target_range?.expected ??
@@ -60,11 +69,20 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
     null;
   const dawoHeadlineTarget: number | null = expectedPrice ?? targetBase;
 
+  // Conviction — surfaces inside the merged band's gauge.
+  const conviction: number | null =
+    typeof research?.conviction === "number"
+      ? research.conviction
+      : typeof research?.conviction_score === "number"
+      ? research.conviction_score
+      : typeof ck?.conviction === "number"
+      ? ck.conviction
+      : typeof ck?.conviction_score === "number"
+      ? ck.conviction_score
+      : null;
+
   // Dawo's upside % — prefer server-computed (expected-price-based) value;
-  // fall back to a compute vs the unified headline target above.
-  // Consumed by VariantPerceptionBanner. Consensus/street upside chips
-  // moved to the hero TargetStrip (Phase 7.7g) so they're not computed
-  // here anymore.
+  // fall back to compute vs the unified headline target above.
   const dawoUpsidePct: number | null =
     typeof research?.upside_pct === "number"
       ? research.upside_pct * 100
@@ -72,13 +90,21 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
       ? ((dawoHeadlineTarget - price) / price) * 100
       : null;
 
-  // Downside % (bear scenario vs current)
+  // Scenario targets — prefer Phase 7.5+ blended prices, fall back to
+  // legacy scenarios payload, then to stress_summary minimum.
   const bearPrice: number | null =
-    data?.scenarios?.bear?.price ?? ck?.stress_summary?.min_price ?? null;
-  const downsidePct: number | null =
-    typeof price === "number" && price > 0 && typeof bearPrice === "number"
-      ? ((price - bearPrice) / price) * 100
-      : null;
+    data?.scenario_detail?.per_scenario_blended_prices?.bear ??
+    data?.scenarios?.bear?.price ??
+    ck?.stress_summary?.min_price ??
+    null;
+  const basePrice: number | null =
+    data?.scenario_detail?.per_scenario_blended_prices?.base ??
+    data?.scenarios?.base?.price ??
+    targetBase;
+  const bullPrice: number | null =
+    data?.scenario_detail?.per_scenario_blended_prices?.bull ??
+    data?.scenarios?.bull?.price ??
+    null;
 
   // Bull / bear cases: prefer enriched ck.bull_champion / adversarial_challenge,
   // fall back to plain narrative.bull_cases / bear_cases
@@ -89,9 +115,8 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   // hero rebased it. The narrative composer baked the persisted
   // (analysis-time) view into the thesis prose's leading clause; if
   // the hero now shows a rebased view because price drifted, the
-  // prose contradicts it (LCID hero says POSITIVE +85%; prose says
-  // NEUTRAL — fairly valued). Mirror the SymbolHero rebase logic
-  // (Phase 7.30) so prose and hero agree.
+  // prose contradicts it. Mirror the SymbolHero rebase logic so prose
+  // and hero agree.
   const rebased: boolean = Boolean(research?._rebased);
   const view: string = (() => {
     if (!rebased || typeof dawoUpsidePct !== "number" || !Number.isFinite(dawoUpsidePct)) {
@@ -106,17 +131,13 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   // Strip the leading "VIEW — ..." sentiment clause from the persisted
   // thesis when we just rebased the view. Replaces it with a fresh
   // leader that uses the live view classification + a note that the
-  // assessment was rebased to live price. Pure regex on the prose;
-  // narrative.thesis remains unchanged downstream of this component.
+  // assessment was rebased to live price.
   const rebasedThesisProse: string = (() => {
     const raw = narrative?.thesis || research?.thesis || "";
     if (!rebased || typeof dawoUpsidePct !== "number" || !Number.isFinite(dawoUpsidePct)) {
       return raw;
     }
     if (!raw) return raw;
-    // Match an opening "POSITIVE — ..." / "NEUTRAL — ..." / "NEGATIVE — ..."
-    // (en/em dash and ASCII hyphen all OK) up to the end of that sentence.
-    // Replace with a rebased leader that says the assessment is live-rebased.
     const upsideTxt =
       dawoUpsidePct >= 0 ? `+${dawoUpsidePct.toFixed(1)}% upside` : `${dawoUpsidePct.toFixed(1)}% downside`;
     const verb =
@@ -124,7 +145,6 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
       view === "NEGATIVE" ? "now screens as NEGATIVE" :
       "now screens as NEUTRAL";
     const newLeader = `${view} — at the current price our scenario triad ${verb} (${upsideTxt} vs the probability-weighted expected price), rebased to live price.`;
-    // Replace any leading "WORD — ..." up to the first sentence boundary.
     const replaced = raw.replace(
       /^\s*(?:POSITIVE|NEUTRAL|NEGATIVE|BUY|HOLD|SELL)\s*[—–-]\s*[^.!?]*[.!?]/i,
       newLeader,
@@ -138,38 +158,18 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   // the DCF. Legacy (pre-7.2) rows have no caveats array.
   const caveats: Caveat[] | null = Array.isArray(ck?.caveats) ? ck.caveats : null;
 
-  // Phase P — pre-scan why_now for [^N] markers so the consolidated
-  // bibliography under the main prose includes them.
   const whyNowProse =
     research?.why_now || data?.why_now || narrative?.why_now || "";
-  const whyNowCitedIds = (() => {
-    const out: number[] = [];
-    const re = /\[\^(\d+(?:\s*,\s*\^?\d+)*)\]/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(whyNowProse)) !== null) {
-      m[1]
-        .split(",")
-        .map((s) => s.trim().replace(/^\^/, ""))
-        .map((s) => parseInt(s, 10))
-        .filter((n) => Number.isInteger(n) && n > 0)
-        .forEach((n) => out.push(n));
-    }
-    return out;
-  })();
 
-  // Phase P — narrative-arc grouping (decision → reasoning → falsifier
-  // & risks). Each macro group is preceded by a small uppercase divider
-  // so the reading order reads as a sell-side note rather than a flat
-  // list of panels. Dividers hide individually when their group has no
-  // content (graceful absence on legacy / ETF rows).
-  const hasDecisionFrame =
-    !!ck?.variant_perception ||
-    !!whyNowProse ||
-    typeof expectedPrice === "number";
+  // Macro-group conditional flags. Each group's divider renders only
+  // when its group has content — avoids orphan dividers on legacy /
+  // ETF rows.
   const hasReasoning =
     !!(narrative?.thesis || research?.thesis) ||
     bullCases.length > 0 ||
-    bearCases.length > 0;
+    bearCases.length > 0 ||
+    !!ck?.variant_perception ||
+    !!whyNowProse;
   const hasFalsifierRisks =
     Boolean(ck?.variant_perception) ||
     (caveats && caveats.length > 0) ||
@@ -178,92 +178,40 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "16px 0 32px" }}>
-      {/* ─── Decision frame ──────────────────────────────────── */}
-      {hasDecisionFrame && (
-        <TabSectionDivider label="Decision frame" />
-      )}
-
-      <ThesisDecisionBand
+      {/* ─── 1. Merged Decision Band ──────────────────────────── */}
+      {/* Single consolidated verdict strip. Replaces both the old
+          ThesisDecisionBand AND the duplicate hero-style view+conviction
+          summary that used to read as a near-twin of the hero ribbon. */}
+      <MergedDecisionBand
         view={view}
-        expectedPrice={expectedPrice}
+        conviction={conviction}
+        headlineTarget={dawoHeadlineTarget}
         upsidePct={dawoUpsidePct}
+        expectedPrice={expectedPrice}
         currentPrice={price}
-        bearPrice={
-          data?.scenario_detail?.per_scenario_blended_prices?.bear ??
-          data?.scenarios?.bear?.price ??
-          ck?.stress_summary?.min_price ??
-          null
-        }
-        basePrice={
-          data?.scenario_detail?.per_scenario_blended_prices?.base ??
-          data?.scenarios?.base?.price ??
-          targetBase
-        }
-        bullPrice={
-          data?.scenario_detail?.per_scenario_blended_prices?.bull ??
-          data?.scenarios?.bull?.price ??
-          null
-        }
+        bearPrice={bearPrice}
+        basePrice={basePrice}
+        bullPrice={bullPrice}
         riskRewardRatio={ck?.risk_reward_ratio}
       />
 
-      {whyNowProse && (
-        <WhyNowCallout
+      {/* ─── 2. Coherent Thesis Narrative ─────────────────────── */}
+      {/* Single flowing section: variant-perception lede → why-now
+          kicker + prose → body thesis. Replaces three previously
+          parallel panels (VariantPerceptionBanner + WhyNowCallout +
+          thesis-prose ResearchSection) that competed for visual weight. */}
+      {hasReasoning && (
+        <CoherentThesisNarrative
+          variantPerception={ck?.variant_perception}
           whyNow={whyNowProse}
+          thesis={rebasedThesisProse}
           citations={narrative?.citations || []}
           symbol={symbol}
           timeToCatalystDays={ck?.time_to_catalyst_days}
         />
       )}
 
-      <VariantPerceptionBanner
-        variantPerception={ck?.variant_perception}
-        upsidePct={dawoUpsidePct}
-        downsidePct={downsidePct}
-        riskRewardRatio={ck?.risk_reward_ratio}
-        timeToCatalystDays={ck?.time_to_catalyst_days}
-        scenarioCatalysts={
-          data?.scenario_detail?.per_scenario_assumptions
-            ? {
-                bull: data.scenario_detail.per_scenario_assumptions.bull?.catalyst ?? null,
-                base: data.scenario_detail.per_scenario_assumptions.base?.catalyst ?? null,
-                bear: data.scenario_detail.per_scenario_assumptions.bear?.catalyst ?? null,
-              }
-            : null
-        }
-        citations={narrative?.citations || []}
-        symbol={symbol}
-      />
-
-      {/* ─── Reasoning ───────────────────────────────────────── */}
-      {hasReasoning && <TabSectionDivider label="Reasoning" />}
-
-      {(narrative?.thesis || research?.thesis) && (
-        <ResearchSection id="thesis-prose" title="Thesis" >
-          {/* Phase O — `highlightNumbers` bolds dollar amounts and
-              percentages so numeric anchors pop out of the prose;
-              `extraCitedIds` includes any [^N] referenced in why_now
-              so the consolidated bibliography covers both blocks;
-              `excludeKinds: ["internal_scenario"]` drops bibliography
-              entries that echo scenario catalysts shown elsewhere;
-              `groupBibliographyByKind` sorts entries by source kind. */}
-          <CitedProse
-            prose={rebasedThesisProse}
-            citations={narrative?.citations || []}
-            symbol={symbol}
-            highlightNumbers
-            extraCitedIds={whyNowCitedIds}
-            excludeKinds={["internal scenario", "scenario_"]}
-            groupBibliographyByKind
-            // Phase O4c — rename to "Cited evidence" to distinguish from
-            // CoverageFooter's "Sources" pill row (data-pipeline level)
-            // and "Based on" (signal coverage list). All three exist on
-            // the Thesis tab; previously two of them said "Sources".
-            bibliographyHeading="Cited evidence"
-          />
-        </ResearchSection>
-      )}
-
+      {/* ─── 3. Evidence ──────────────────────────────────────── */}
       <BullBearEvidence
         bullCases={bullCases}
         bearCases={bearCases}
@@ -271,15 +219,14 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
         keyDisagreements={adj?.key_disagreements}
       />
 
-      {/* ─── Falsifier & risks ───────────────────────────────── */}
+      {/* ─── 4. What would change our view (monitoring lens) ──── */}
       {hasFalsifierRisks && (
-        <TabSectionDivider label="What would change the view" />
+        <TabSectionDivider label="What would change our view" />
       )}
 
-      {/* Phase 7.36 — falsifier panel: what conditions hold the current
-          view, what would shift it more constructive, what would shift
-          it cautious. Composed from existing data (per_scenario_assumptions
-          + caveats + primary_risk + variant_perception); degrades
+      {/* Phase 7.36 — falsifier panel: what holds the current view +
+          what would shift it. Composed from per_scenario_assumptions +
+          caveats + primary_risk + variant_perception; degrades
           gracefully when fields are absent. */}
       <ViewConditions
         view={view}
@@ -297,9 +244,9 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
         variantPerception={ck?.variant_perception}
       />
 
-      {/* Phase 7.2 — risks the DCF couldn't price in. Rendered as a
-          deliberately separate panel from bull/bear evidence so users see
-          that these are explicit caveats, not direction overrides. */}
+      {/* Phase 7.2 — risks the DCF couldn't price in. Sits under the
+          same "What would change our view" divider as ViewConditions
+          so the two read as the monitoring lens together. */}
       <RisksToWatch caveats={caveats} />
 
       <CoverageFooter data={data} tab="thesis" />
@@ -323,17 +270,11 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   );
 }
 
-// Phase 7.23 — `StalePrewrittenProseBanner` + `detectEmbeddedView` were
-// deleted. The backend narrative composer now regenerates thesis prose
-// AFTER reconciliation, so the frontend no longer has to detect or
-// disclose pre-reconciliation drift.
-
 function extractCases(
   enriched: any,
   fallback: any,
 ): BullBearCase[] {
   if (enriched && Array.isArray(enriched.items) && enriched.items.length > 0) {
-    // Phase 7.24/Bug 8 — filing-cited items (preferred path).
     return enriched.items.map((it: any) => ({
       title: it.title || null,
       body: it.body || it.description || null,
@@ -343,12 +284,6 @@ function extractCases(
       category: it.category || null,
     }));
   }
-  // Phase GG3 — when filing-cited items are absent (filing_risk_factors /
-  // filing_opportunities returned no entries for this symbol — observed
-  // MSFT 2026-05-07), fall back to the agent's LLM-authored narrative
-  // arguments. adversarial_challenge.rebuttals carries 3-5 detailed bear
-  // arguments with severity + targeted assumption; bull_champion.reinforcements
-  // mirrors that for bull side. These are real evidence, just not filing-anchored.
   if (enriched && Array.isArray(enriched.rebuttals) && enriched.rebuttals.length > 0) {
     return enriched.rebuttals.map((r: any) => ({
       title: r.assumption_targeted || null,
@@ -370,6 +305,3 @@ function extractCases(
   }
   return [];
 }
-
-// Phase R1 — TabSectionDivider extracted to ./TabSectionDivider.tsx
-// for reuse across ThesisTab + ValuationTab.

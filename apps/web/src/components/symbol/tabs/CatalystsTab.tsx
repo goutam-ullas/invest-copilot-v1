@@ -197,11 +197,16 @@ export function CatalystsTab({
       <NextEventStrip items={items} />
       <CatalystTimeline items={items} />
 
-      {/* ─── Management context ─────────────────────────────── */}
-      {hasManagement && <TabSectionDivider label="Management context" />}
-      {/* Phase N2 — synthesized credibility + trajectory band ABOVE the
-          two detail visuals so the headline read comes first; the
-          credibility bar + trajectory chart provide visual depth below. */}
+      {/* ─── How reliable is guidance? ──────────────────────── */}
+      {/* Phase Q (May 2026) — renamed from "Management context" to a
+          question-based header so the three sub-components below read
+          as one question being answered three ways:
+            • ManagementContextBand: synthesized narrative
+            • ManagementCredibility: beat / met / miss history
+            • GuidanceTrajectoryChart: raised / lowered / mixed quarters */}
+      {hasManagement && (
+        <TabSectionDivider label="How reliable is guidance?" />
+      )}
       <ManagementContextBand
         record={guidanceTrackRecord?.record}
         trajectory={guidanceTrajectory?.trajectory}

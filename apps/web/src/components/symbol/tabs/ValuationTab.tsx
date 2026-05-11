@@ -1,10 +1,26 @@
 "use client";
 
 /**
- * ValuationTab — Phase 7 PR2 dedicated valuation surface.
+ * ValuationTab — Phase Q (May 2026) redesign.
  *
- * Composes: ScenarioBars · FootballFieldChart · ReverseDcfCard ·
- *           SotpWaterfall · TornadoChart · KeyMetricsGrid
+ * Re-orders the valuation surface so the proof-of-work behind the
+ * headline target is visible WITHOUT a click. Previously the
+ * `ScenarioAnalysisPanel` (modeling_frame + per_scenario_assumptions +
+ * per_scenario_method_prices + reconciliation_insights — the entire
+ * "how we got here") lived inside a collapsed `ResearchSection`, so
+ * users only saw the headline distribution + three secondary diagnostic
+ * charts without the methodology that produced them.
+ *
+ * New tab rhythm — headline → reasoning → supporting → reference:
+ *
+ *   1. Headline target — Monte-Carlo distribution OR scenario bars
+ *   2. How we got here — modeling frame + per-scenario assumptions
+ *      + per-method prices + reconciliation (was collapsed; now top-level)
+ *   3. Sensitivities — narrative drivers + ±10% tornado
+ *   4. Cross-method check — football field vs sell-side + segment SOTP
+ *   5. Alternative lenses — reverse DCF + segment sum-of-parts
+ *      (were collapsed alongside methodology; now top-level)
+ *   6. Reference metrics — PE fwd / EV/EBITDA / FCF yield / etc.
  */
 
 import React from "react";
@@ -19,7 +35,6 @@ import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
 import { ScenarioAnalysisPanel } from "../valuation/ScenarioAnalysisPanel";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { TabSectionDivider } from "./TabSectionDivider";
-import { ResearchSection } from "@/components/research/ResearchSection";
 
 export type ValuationTabProps = {
   data: any;
@@ -114,7 +129,8 @@ export function ValuationTab({ data }: ValuationTabProps) {
     scenarioDetail.narrative_sensitivity.length > 0;
   const hasSensitivities = hasNarrativeDrivers || !!ck?.sensitivity_analysis;
   const hasCrossCheck = methods.length >= 1;
-  const hasMethodology = !!scenarioDetail || !!ck?.reverse_dcf || !!ck?.segment_model;
+  const hasModelingFrame = !!scenarioDetail;
+  const hasAlternativeLenses = !!ck?.reverse_dcf || !!ck?.segment_model;
   const hasKeyMetrics =
     !!valuation || !!valMetrics || !!research?.price_snapshot;
 
@@ -151,7 +167,22 @@ export function ValuationTab({ data }: ValuationTabProps) {
         )
       )}
 
-      {/* ─── Group 2: Sensitivities (promoted from "Drill-downs") ─── */}
+      {/* ─── Group 2: How we got here (PROMOTED from collapsed) ─── */}
+      {/* The modeling frame + per-scenario assumptions + per-method
+          prices ARE the proof of work behind the headline distribution.
+          They used to live behind a collapsed section, which meant
+          users saw the answer without the reasoning. Now visible
+          directly below the headline — this is the second thing the
+          eye lands on, where it belongs. */}
+      {hasModelingFrame && <TabSectionDivider label="How we got here" />}
+      {hasModelingFrame && (
+        <ScenarioAnalysisPanel
+          scenarioDetail={scenarioDetail}
+          consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}
+        />
+      )}
+
+      {/* ─── Group 3: Sensitivities ───────────────────────────── */}
       {/* Named drivers first (digestible business language), abstract
           ±10% shocks second. Together: "what would change my view." */}
       {hasSensitivities && <TabSectionDivider label="Sensitivities" />}
@@ -166,40 +197,25 @@ export function ValuationTab({ data }: ValuationTabProps) {
         />
       )}
 
-      {/* ─── Group 3: Cross-method check ──────────────────────── */}
-      {/* Football field, but only with rows that add NEW information
-          beyond the headline bull/bear bars. "Dawo target range" was
-          removed — it duplicated the bull/bear row by construction. */}
+      {/* ─── Group 4: Cross-method check ──────────────────────── */}
+      {/* Football field with rows that add NEW information beyond the
+          headline bull/bear bars. */}
       {hasCrossCheck && <TabSectionDivider label="Cross-method check" />}
       {hasCrossCheck && (
         <FootballFieldChart methods={methods} currentPrice={price} />
       )}
 
-      {/* ─── Group 4: Methodology + detail (collapsed by default) ─── */}
-      {/* The per-scenario assumptions table + Reverse DCF + SOTP
-          waterfall are deep-dive panels. Hide behind an expander so the
-          tab's top-of-fold stays focused on the headline + sensitivities.
-          Sophisticated users open it once; everyone else skips. */}
-      {hasMethodology && (
-        <ResearchSection
-          id="valuation_methodology"
-          title="Methodology & assumptions"
-          defaultCollapsed
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-            {scenarioDetail && (
-              <ScenarioAnalysisPanel
-                scenarioDetail={scenarioDetail}
-                consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}
-              />
-            )}
-            {ck?.reverse_dcf && <ReverseDcfCard reverseDcf={ck.reverse_dcf} />}
-            {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
-          </div>
-        </ResearchSection>
-      )}
+      {/* ─── Group 5: Alternative lenses (PROMOTED from collapsed) ─── */}
+      {/* Reverse DCF (what growth does the market price imply?) +
+          Segment sum-of-parts. Previously hidden under the same
+          "Methodology & assumptions" expander. Visible by default
+          when present so users can sanity-check the headline against
+          a market-implied or segment-decomposed read. */}
+      {hasAlternativeLenses && <TabSectionDivider label="Alternative lenses" />}
+      {ck?.reverse_dcf && <ReverseDcfCard reverseDcf={ck.reverse_dcf} />}
+      {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
 
-      {/* ─── Group 5: Reference metrics ───────────────────────── */}
+      {/* ─── Group 6: Reference metrics ───────────────────────── */}
       {hasKeyMetrics && <TabSectionDivider label="Reference metrics" />}
       <KeyMetricsGrid
         peFwd={valuation?.pe_fwd ?? valMetrics?.pe_fwd}

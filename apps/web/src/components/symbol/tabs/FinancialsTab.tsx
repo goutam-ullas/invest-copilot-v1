@@ -88,6 +88,16 @@ export function FinancialsTab({ data, segments, forensic, lazyLoad }: Financials
         shareDilution1y={forensic?.share_dilution_1y ?? null}
       />
 
+      {/* ─── Segment composition ────────────────────────────── */}
+      {/* Phase Q (May 2026) — moved UP above quality & capital
+          allocation. Rationale: segment mix frames where quality and
+          capital are concentrated (e.g. "AWS is 17% of revenue but 60%
+          of operating income"); composition reads BEFORE the per-
+          segment quality discussion below. */}
+      {hasSegments && <TabSectionDivider label="Segment composition" />}
+      <SegmentRevenueDonut segments={latest} />
+      <SegmentMixTrend history={history} />
+
       {/* ─── Quality & capital allocation ───────────────────── */}
       {hasQualityCapital && (
         <TabSectionDivider label="Quality & capital allocation" />
@@ -124,11 +134,6 @@ export function FinancialsTab({ data, segments, forensic, lazyLoad }: Financials
         />
       </div>
       <ForensicsGrid forensic={forensic} />
-
-      {/* ─── Segment composition ────────────────────────────── */}
-      {hasSegments && <TabSectionDivider label="Segment composition" />}
-      <SegmentRevenueDonut segments={latest} />
-      <SegmentMixTrend history={history} />
     </div>
   );
 }
