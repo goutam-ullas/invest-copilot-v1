@@ -141,16 +141,36 @@ function TabButton({
 const VALID = new Set<SymbolTab>(["thesis", "valuation", "risks", "catalysts", "financials"]);
 
 /** Read the tab from URL hash (`#valuation` → `"valuation"`). Falls back to "thesis". */
+// Symbol-page hash prefix mirroring hashRoute.SYMBOL_HASH_PREFIX. Imported
+// inline rather than from lib/hashRoute to avoid pulling its Screen type
+// into the tab-bar bundle.
+const SYMBOL_HASH_PREFIX = "symbol/";
+
+/**
+ * Extract the tab name from a hash, supporting both legacy bare form
+ * (`#valuation`) and compound symbol form (`#symbol/NVDA/valuation`).
+ * Returns null when the hash doesn't carry a recognised tab.
+ */
+function readTabFromHash(hash: string): SymbolTab | null {
+  const raw = hash.replace(/^#/, "").toLowerCase();
+  if (raw.startsWith(SYMBOL_HASH_PREFIX)) {
+    const parts = raw.slice(SYMBOL_HASH_PREFIX.length).split("/");
+    const tabSeg = parts[1];
+    if (tabSeg && VALID.has(tabSeg as SymbolTab)) return tabSeg as SymbolTab;
+    return null;
+  }
+  if (VALID.has(raw as SymbolTab)) return raw as SymbolTab;
+  return null;
+}
+
 export function useHashTab(initial: SymbolTab = "thesis"): [SymbolTab, (t: SymbolTab) => void] {
   const [tab, setTab] = useState<SymbolTab>(initial);
 
   useEffect(() => {
     const readFromHash = () => {
       if (typeof window === "undefined") return;
-      const raw = window.location.hash.replace(/^#/, "").toLowerCase();
-      if (VALID.has(raw as SymbolTab)) {
-        setTab(raw as SymbolTab);
-      }
+      const t = readTabFromHash(window.location.hash);
+      if (t) setTab(t);
     };
     readFromHash();
     window.addEventListener("hashchange", readFromHash);
@@ -159,11 +179,22 @@ export function useHashTab(initial: SymbolTab = "thesis"): [SymbolTab, (t: Symbo
 
   const setTabAndHash = (next: SymbolTab) => {
     setTab(next);
-    if (typeof window !== "undefined") {
-      const newHash = `#${next}`;
-      if (window.location.hash !== newHash) {
-        window.history.replaceState(null, "", newHash);
-      }
+    if (typeof window === "undefined") return;
+    // Preserve the symbol-prefix context when present. The previous
+    // implementation replaced the entire hash with `#${tab}`, which
+    // clobbered `#symbol/NVDA` -> `#valuation` and broke deep-linking,
+    // browser back, and share/bookmark on the symbol-detail page.
+    const currentHash = window.location.hash.replace(/^#/, "");
+    let newHash: string;
+    if (currentHash.startsWith(SYMBOL_HASH_PREFIX)) {
+      // Replace any existing trailing tab segment (or append if missing).
+      const symRaw = currentHash.slice(SYMBOL_HASH_PREFIX.length).split("/")[0];
+      newHash = `#${SYMBOL_HASH_PREFIX}${symRaw}/${next}`;
+    } else {
+      newHash = `#${next}`;
+    }
+    if (window.location.hash !== newHash) {
+      window.history.replaceState(null, "", newHash);
     }
   };
 

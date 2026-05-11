@@ -49,6 +49,16 @@ describe('parseHash', () => {
     expect(parseHash('symbol/  ')).toEqual({ screen: null, symbol: null })
   })
 
+  it('accepts a trailing tab segment without breaking symbol extraction', () => {
+    // Compound form used by useHashTab inside the symbol-detail page so
+    // tab switches don't clobber the symbol context. The tab itself is
+    // consumed by useHashTab; parseHash just needs to keep returning the
+    // symbol so AppLayout doesn't unmount the detail screen.
+    expect(parseHash('#symbol/NVDA/valuation')).toEqual({ screen: null, symbol: 'NVDA' })
+    expect(parseHash('#symbol/aapl/thesis')).toEqual({ screen: null, symbol: 'AAPL' })
+    expect(parseHash('#symbol/MSFT/catalysts')).toEqual({ screen: null, symbol: 'MSFT' })
+  })
+
   it('symbol hashes never carry a screen (so screen state is preserved)', () => {
     // This is the invariant that lets AppLayout remember the prior screen —
     // when the user opens a symbol, we don't clobber `screen`; we only set

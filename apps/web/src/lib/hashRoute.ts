@@ -59,7 +59,13 @@ export function parseHash(raw?: string): HashState {
     return { screen: "portfolio", symbol: null };
   }
   if (h.startsWith(SYMBOL_HASH_PREFIX)) {
-    const sym = h.slice(SYMBOL_HASH_PREFIX.length).trim().toUpperCase();
+    // Accept `symbol/NVDA` OR `symbol/NVDA/<tab>` — the trailing tab
+    // segment is consumed by useHashTab in the symbol-detail page so
+    // tab switches don't clobber the symbol context (Phase 7.X bug).
+    // Anything after the second slash is ignored at this layer.
+    const rest = h.slice(SYMBOL_HASH_PREFIX.length).trim();
+    const [symRaw] = rest.split("/", 1);
+    const sym = (symRaw || "").trim().toUpperCase();
     return { screen: null, symbol: sym || null };
   }
   if (h === "portfolio" || h === "analysis" || h === "research") {
