@@ -51,17 +51,50 @@ _DEFAULT_REL_SIGMA = 0.10  # 10% relative σ on each driver
 _DRIVER_CLIP_HI = 1.5      # cap sampled / mean at 1.5x
 _DRIVER_CLIP_LO = 0.5      # floor at 0.5x
 
-# Driver name → (min, max) absolute clamp. Prevents physically invalid
-# samples (e.g. WACC < 4%, exit multiple < 1x).
-_DRIVER_BOUNDS: dict[str, tuple[float, float]] = {
-    "revenue_growth_5y": (-0.20, 1.00),    # -20% to +100% CAGR
-    "ebitda_margin": (-0.10, 0.85),        # negative to 85%
-    "wacc": (0.04, 0.25),                  # 4% to 25%
-    "exit_pe_multiple": (1.0, 60.0),       # 1x to 60x
+# Canonical drivers we model. Each canonical name carries:
+#   - bounds: absolute (min, max) physical clamp
+#   - mu_paths: list of dotted paths into per_scenario_assumptions[scen]
+#     to try; first that yields a finite number wins. Last segment may
+#     be a key into a nested dict (e.g. "forward_pe.multiple").
+#   - sens_aliases: assumption names that may appear in
+#     sensitivity_analysis.ranked[i].assumption referring to this driver.
+_DRIVER_SPECS: dict[str, dict[str, Any]] = {
+    "growth": {
+        "bounds": (-0.20, 1.00),  # -20% to +100% CAGR
+        "mu_paths": ("growth_cagr", "revenue_growth_5y", "revenue_growth"),
+        "sens_aliases": ("base_growth", "growth_cagr", "revenue_growth_5y"),
+    },
+    "margin": {
+        "bounds": (-0.10, 0.85),  # -10% to +85% terminal margin
+        "mu_paths": ("margin_y5", "ebitda_margin", "ebitda_margin_terminal"),
+        "sens_aliases": ("margin_y5", "ebitda_margin"),
+    },
+    "terminal_growth": {
+        "bounds": (-0.02, 0.08),  # -2% to +8% perpetual growth
+        "mu_paths": ("terminal_growth",),
+        "sens_aliases": ("terminal_growth",),
+    },
+    "wacc": {
+        "bounds": (0.04, 0.25),  # 4% to 25% absolute WACC
+        # WACC isn't stored absolutely in the LA payload — the
+        # assumption is `wacc_risk_premium_bps` (a delta in bps over
+        # base WACC). For Monte Carlo purposes we treat the bps delta
+        # as the variable to perturb; the σ is calibrated by the
+        # sensitivity_analysis "wacc" entry's dollar slope.
+        "mu_paths": ("wacc_risk_premium_bps", "wacc"),
+        "sens_aliases": ("wacc", "wacc_risk_premium_bps"),
+        # bps values are 0-300+ — scaling differs from %ages, handled
+        # in `_build_driver_means` (bps gets divided by 10000 to live
+        # in the same unit-space as the slope it pairs with).
+    },
+    "exit_multiple": {
+        "bounds": (1.0, 80.0),  # 1x to 80x P/E or EV/EBITDA
+        "mu_paths": ("forward_pe.multiple", "exit_pe_multiple", "exit_multiple"),
+        "sens_aliases": ("exit_multiple", "exit_pe_multiple", "forward_pe"),
+    },
 }
 
-# Drivers we model. Anything else in per_scenario_assumptions is ignored.
-_DRIVER_NAMES = tuple(_DRIVER_BOUNDS.keys())
+_DRIVER_NAMES = tuple(_DRIVER_SPECS.keys())
 
 _SCENARIOS = ("bull", "base", "bear")
 
@@ -107,18 +140,19 @@ def compute_price_distribution(
     if not anchors:
         return None
 
-    # Driver-slope map — $/share change per unit change in each driver,
-    # per scenario. Built from sensitivity_analysis or narrative_sensitivity.
-    slopes = _build_driver_slopes(checklist, anchors, psa)
-
-    # Driver μ values per scenario (mean of the assumed driver value).
+    # Driver μ values per scenario — extract first (slope-builder uses
+    # base-scenario μ to convert sensitivity ΔP into per-unit slope).
     mus = _build_driver_means(psa)
     if not mus:
-        # We need at least the assumptions to know where to centre noise.
-        # Without those, fall through to a pure scenario-mixture (no
-        # within-scenario driver noise). That's still valid — just less
-        # smooth — so don't bail.
+        # Without assumptions there's nowhere to centre noise; fall
+        # through to a pure scenario-mixture (no within-scenario driver
+        # noise). Still a valid coarse distribution.
         mus = {s: {} for s in _SCENARIOS}
+
+    # Driver-slope map — $/share change per unit change in each driver,
+    # per scenario. Built from sensitivity_analysis.ranked[].assumption
+    # entries (preferred) or narrative_sensitivity magnitudes (fallback).
+    slopes = _build_driver_slopes(checklist, anchors, psa, mus=mus)
 
     rng = random.Random(seed) if seed is not None else random.Random()
 
@@ -149,10 +183,17 @@ def compute_price_distribution(
             if sigma <= 0:
                 continue
             delta = rng.gauss(0.0, sigma)
-            # Clip the absolute driver to physical bounds.
-            bounds = _DRIVER_BOUNDS.get(d, (-math.inf, math.inf))
+            # Apply relative clip (mu * 0.5 to mu * 1.5) — always meaningful.
             sampled_mu = max(min(mu + delta, mu * _DRIVER_CLIP_HI), mu * _DRIVER_CLIP_LO)
-            sampled_mu = max(min(sampled_mu, bounds[1]), bounds[0])
+            # Apply absolute physical clamp ONLY if μ already lies inside
+            # it — otherwise the clamp is calibrated for a different
+            # unit-system than the stored μ (e.g. WACC bounds (0.04, 0.25)
+            # assume absolute % WACC, but real LA payloads store a bps
+            # delta where μ ≈ 0.001-0.01). Applying it would deterministically
+            # bump every sample to the clamp edge, blowing up the slope.
+            bounds = _DRIVER_SPECS.get(d, {}).get("bounds", (-math.inf, math.inf))
+            if bounds[0] <= mu <= bounds[1]:
+                sampled_mu = max(min(sampled_mu, bounds[1]), bounds[0])
             price += slope * (sampled_mu - mu)
         # Guard: extreme negative prices are nonsensical. Floor at 0.01.
         if not math.isfinite(price) or price <= 0:
@@ -243,83 +284,133 @@ def _normalize_weights(probs: Any) -> dict[str, float] | None:
     return {k: v / total for k, v in raw.items()}
 
 
+def _resolve_path(block: dict[str, Any], path: str) -> Any:
+    """Look up a dotted path inside a nested dict. Returns None if any
+    segment is missing or non-dict."""
+    cur: Any = block
+    for seg in path.split("."):
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(seg)
+    return cur
+
+
 def _build_driver_means(psa: dict[str, Any]) -> dict[str, dict[str, float]]:
+    """Extract per-scenario driver μ values using the alias paths in
+    `_DRIVER_SPECS`. Tries paths in order; first numeric value wins."""
     out: dict[str, dict[str, float]] = {}
     for s in _SCENARIOS:
         block = (psa or {}).get(s) or {}
         if not isinstance(block, dict):
             continue
         scen_mus: dict[str, float] = {}
-        for d in _DRIVER_NAMES:
-            v = block.get(d)
-            try:
-                fv = float(v)
-            except (TypeError, ValueError):
-                continue
-            if math.isfinite(fv):
+        for d, spec in _DRIVER_SPECS.items():
+            for path in spec["mu_paths"]:
+                raw = _resolve_path(block, path)
+                try:
+                    fv = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(fv):
+                    continue
+                # wacc is stored in bps as a delta; convert to decimal so
+                # σ-scaling vs other unit-percent drivers stays consistent
+                # (and the linear slope is dollars per unit-decimal-WACC,
+                # not per bps).
+                if d == "wacc" and path.endswith("_bps"):
+                    fv = fv / 10_000.0
                 scen_mus[d] = fv
+                break
         if scen_mus:
             out[s] = scen_mus
     return out
+
+
+def _canonical_driver_for_alias(alias: str) -> str | None:
+    """Reverse-lookup: which canonical driver does a sensitivity_analysis
+    assumption name refer to?"""
+    al = (alias or "").lower()
+    for d, spec in _DRIVER_SPECS.items():
+        if al in [a.lower() for a in spec["sens_aliases"]]:
+            return d
+    return None
 
 
 def _build_driver_slopes(
     checklist: dict[str, Any],
     anchors: dict[str, float],
     psa: dict[str, Any] | None,
+    mus: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Build $/share-per-unit-driver slope map per scenario.
 
-    Preference order:
-      1. `sensitivity_analysis` (tornado): { driver: {price_delta_high, price_delta_low, ...} }
-         A ±10% shock on driver d that moves price by ΔP implies a slope
-         of ΔP / (0.10 × μ_d).
-      2. `narrative_sensitivity` (signed dollar drivers): { name, magnitude_dollar, direction }
-         Less directly mapped but provides a fallback magnitude.
+    Real LA payload shape (verified on NVDA):
+        sensitivity_analysis = {
+          "shock_pct": 0.1,
+          "baseline_price": 355.23,
+          "ranked": [
+            {"assumption": "base_growth", "price_up": 420.39,
+             "price_down": 299.29, "delta_up_pct": 0.1834, ...},
+            ...
+          ]
+        }
 
-    Returns a map { scenario: { driver: slope_per_unit } }. Defaults to
-    base-scenario slopes for bull/bear when scenario-specific data is absent.
+    The slope (dollars-per-unit-driver) is computed as:
+        slope = (price_up - price_down) / (2 × shock_pct × μ_d)
+
+    where μ_d is the base-scenario driver value. The slope is signed:
+    positive means "increasing the driver raises the price."
+
+    Fallback to narrative_sensitivity magnitudes when sensitivity_analysis
+    is absent. Returns {scenario: {canonical_driver_name: slope}}.
     """
     out: dict[str, dict[str, float]] = {s: {} for s in _SCENARIOS}
 
     sa = checklist.get("sensitivity_analysis")
     if isinstance(sa, dict):
-        base_anchor = anchors.get("base") or next(iter(anchors.values()))
-        base_mus = (psa or {}).get("base") or {}
-        for raw_d, payload in sa.items():
-            if raw_d not in _DRIVER_NAMES or not isinstance(payload, dict):
-                continue
-            mu = None
-            try:
-                mu = float(base_mus.get(raw_d))
-            except (TypeError, ValueError):
-                continue
-            if mu is None or not math.isfinite(mu) or mu == 0:
-                continue
-            # Tornado payloads vary; accept either explicit dollar deltas
-            # or percent-of-price moves.
-            hi_delta = _coerce_dollar_delta(payload.get("price_delta_high"), base_anchor)
-            lo_delta = _coerce_dollar_delta(payload.get("price_delta_low"), base_anchor)
-            if hi_delta is None and lo_delta is None:
-                continue
-            # Half-range = average of |hi_delta| and |lo_delta|.
-            half = (abs(hi_delta or 0.0) + abs(lo_delta or 0.0)) / 2.0
-            slope = half / (0.10 * abs(mu)) if mu != 0 else 0.0
-            # Sign: if hi_delta is positive, increasing driver → higher price.
-            sign = 1.0 if (hi_delta or 0.0) >= 0 else -1.0
-            slope *= sign
-            for s in _SCENARIOS:
-                out[s][raw_d] = slope
+        ranked = sa.get("ranked")
+        shock_pct = sa.get("shock_pct") or 0.10
+        try:
+            shock_pct = float(shock_pct)
+        except (TypeError, ValueError):
+            shock_pct = 0.10
+        base_mus = (mus or {}).get("base") or {}
+        if isinstance(ranked, list):
+            for entry in ranked:
+                if not isinstance(entry, dict):
+                    continue
+                alias = entry.get("assumption")
+                canonical = _canonical_driver_for_alias(alias) if alias else None
+                if not canonical:
+                    continue
+                price_up = entry.get("price_up")
+                price_down = entry.get("price_down")
+                try:
+                    pu = float(price_up); pd = float(price_down)
+                except (TypeError, ValueError):
+                    continue
+                if not (math.isfinite(pu) and math.isfinite(pd)):
+                    continue
+                mu = base_mus.get(canonical)
+                if mu is None or not math.isfinite(mu) or mu == 0:
+                    continue
+                # Slope = ΔP / ΔD where ΔD = 2 × shock_pct × |μ|.
+                # Use signed (price_up - price_down) so a driver that
+                # raises price on positive shock yields a positive slope.
+                delta_d = 2.0 * shock_pct * abs(mu)
+                if delta_d == 0:
+                    continue
+                slope = (pu - pd) / delta_d
+                for s in _SCENARIOS:
+                    out[s][canonical] = slope
 
-    # If no tornado data, fall back to narrative_sensitivity magnitudes.
+    # Fallback: narrative_sensitivity gives us per-driver dollar magnitudes
+    # without specific driver mapping. Treat average |magnitude_dollar| as
+    # a half-range under a 10% driver shock and spread across all canonical
+    # drivers — coarse but better than zero noise.
     if not any(out.values()):
         ns = checklist.get("narrative_sensitivity")
         if isinstance(ns, list):
-            # narrative_sensitivity isn't keyed by canonical driver name,
-            # so we can't map it cleanly to revenue_growth / margin / WACC.
-            # Use the average |magnitude_dollar| as a generic σ proxy on
-            # ALL drivers — captures order-of-magnitude without false
-            # specificity.
             mags = []
             for d in ns:
                 if not isinstance(d, dict):
@@ -333,16 +424,11 @@ def _build_driver_slopes(
                     mags.append(fv)
             if mags:
                 avg = sum(mags) / len(mags)
-                # Treat avg_$ as the half-range for a 10% driver shock.
-                base_mus = (psa or {}).get("base") or {}
+                base_mus = (mus or {}).get("base") or {}
                 for s in _SCENARIOS:
-                    for d in _DRIVER_NAMES:
-                        try:
-                            mu = float(base_mus.get(d))
-                        except (TypeError, ValueError):
-                            continue
+                    for canonical, mu in base_mus.items():
                         if mu and math.isfinite(mu):
-                            out[s][d] = avg / (0.10 * abs(mu))
+                            out[s][canonical] = avg / (0.10 * abs(mu))
     return out
 
 

@@ -7,22 +7,47 @@ from app.engines.price_distribution import compute_price_distribution
 
 
 def _nvda_checklist():
-    """Realistic NVDA-shaped checklist input."""
+    """Realistic NVDA-shaped checklist input, mirroring the LA payload
+    field names verified against production (growth_cagr, margin_y5,
+    forward_pe.multiple, wacc_risk_premium_bps, and the
+    sensitivity_analysis.ranked array shape)."""
     return {
         "per_scenario_assumptions": {
-            "bull": {"revenue_growth_5y": 0.32, "ebitda_margin": 0.65, "wacc": 0.09, "exit_pe_multiple": 38},
-            "base": {"revenue_growth_5y": 0.22, "ebitda_margin": 0.58, "wacc": 0.10, "exit_pe_multiple": 28},
-            "bear": {"revenue_growth_5y": 0.08, "ebitda_margin": 0.42, "wacc": 0.12, "exit_pe_multiple": 18},
+            "bull": {
+                "growth_cagr": 0.50,
+                "margin_y5": 0.67,
+                "terminal_growth": 0.045,
+                "wacc_risk_premium_bps": 0,
+                "forward_pe": {"multiple": 40},
+            },
+            "base": {
+                "growth_cagr": 0.40,
+                "margin_y5": 0.64,
+                "terminal_growth": 0.040,
+                "wacc_risk_premium_bps": 25,
+                "forward_pe": {"multiple": 32},
+            },
+            "bear": {
+                "growth_cagr": 0.32,
+                "margin_y5": 0.60,
+                "terminal_growth": 0.035,
+                "wacc_risk_premium_bps": 100,
+                "forward_pe": {"multiple": 20},
+            },
         },
-        "per_scenario_blended_prices": {"bull": 405.0, "base": 240.0, "bear": 175.0},
+        "per_scenario_blended_prices": {"bull": 404.64, "base": 286.77, "bear": 175.0},
         "scenario_probabilities": {"bull": 0.30, "base": 0.50, "bear": 0.20},
         "sensitivity_analysis": {
-            "revenue_growth_5y": {"price_delta_high": 28.0, "price_delta_low": -22.0},
-            "ebitda_margin": {"price_delta_high": 32.0, "price_delta_low": -29.0},
-            "wacc": {"price_delta_high": -19.0, "price_delta_low": 24.0},
-            "exit_pe_multiple": {"price_delta_high": 18.0, "price_delta_low": -15.0},
+            "shock_pct": 0.10,
+            "baseline_price": 286.77,
+            "ranked": [
+                {"assumption": "base_growth", "price_up": 339.0, "price_down": 234.0},
+                {"assumption": "wacc", "price_up": 256.0, "price_down": 322.0},
+                {"assumption": "margin_y5", "price_up": 304.0, "price_down": 269.0},
+                {"assumption": "exit_multiple", "price_up": 312.0, "price_down": 261.0},
+            ],
         },
-        "stress_summary": {"expected_price": 261.0},
+        "stress_summary": {"expected_price": 290.0},
     }
 
 
@@ -41,7 +66,7 @@ def test_returns_none_when_scenarios_missing():
 
 def test_returns_none_when_blended_prices_missing():
     checklist = {
-        "per_scenario_assumptions": {"base": {"revenue_growth_5y": 0.1}},
+        "per_scenario_assumptions": {"base": {"growth_cagr": 0.10}},
         "scenario_probabilities": {"base": 1.0},
     }
     assert compute_price_distribution(checklist, 100.0) is None
@@ -49,7 +74,7 @@ def test_returns_none_when_blended_prices_missing():
 
 def test_returns_none_when_probabilities_missing():
     checklist = {
-        "per_scenario_assumptions": {"base": {"revenue_growth_5y": 0.1}},
+        "per_scenario_assumptions": {"base": {"growth_cagr": 0.10}},
         "per_scenario_blended_prices": {"base": 100.0},
     }
     assert compute_price_distribution(checklist, 100.0) is None
