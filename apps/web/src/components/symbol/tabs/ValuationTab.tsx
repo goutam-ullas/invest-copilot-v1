@@ -9,6 +9,7 @@
 
 import React from "react";
 import { ScenarioBars } from "../valuation/ScenarioBars";
+import { ScenarioDistribution } from "../valuation/ScenarioDistribution";
 import { ReverseDcfCard } from "../valuation/ReverseDcfCard";
 import { TornadoChart } from "../valuation/TornadoChart";
 import { NarrativeSensitivityChart } from "../valuation/NarrativeSensitivityChart";
@@ -121,21 +122,33 @@ export function ValuationTab({ data }: ValuationTabProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
       {/* ─── Group 1: Headline target ─────────────────────────── */}
       {/* The probability-weighted bull/base/bear picture IS the
-          valuation answer. Show it first, alone — no divider needed. */}
+          valuation answer. Prefer the Monte Carlo density chart when
+          the backend has computed one; fall back to discrete
+          bull/base/bear bars on legacy / ETF / insufficient-input rows. */}
       {hasHeadline && (
-        <ScenarioBars
-          bullPrice={bullPrice}
-          basePrice={basePrice}
-          bearPrice={bearPrice}
-          bullProb={probs?.bull ?? scenarios?.bull?.weight ?? null}
-          baseProb={probs?.base ?? scenarios?.base?.weight ?? null}
-          bearProb={probs?.bear ?? scenarios?.bear?.weight ?? null}
-          currentPrice={price}
-          expectedPrice={expectedPrice}
-          bullTrigger={scenarios?.bull?.trigger}
-          baseTrigger={scenarios?.base?.trigger}
-          bearTrigger={scenarios?.bear?.trigger}
-        />
+        data?.price_distribution ? (
+          <ScenarioDistribution
+            distribution={data.price_distribution}
+            currentPrice={price}
+            bullPrice={bullPrice}
+            basePrice={basePrice}
+            bearPrice={bearPrice}
+          />
+        ) : (
+          <ScenarioBars
+            bullPrice={bullPrice}
+            basePrice={basePrice}
+            bearPrice={bearPrice}
+            bullProb={probs?.bull ?? scenarios?.bull?.weight ?? null}
+            baseProb={probs?.base ?? scenarios?.base?.weight ?? null}
+            bearProb={probs?.bear ?? scenarios?.bear?.weight ?? null}
+            currentPrice={price}
+            expectedPrice={expectedPrice}
+            bullTrigger={scenarios?.bull?.trigger}
+            baseTrigger={scenarios?.base?.trigger}
+            bearTrigger={scenarios?.bear?.trigger}
+          />
+        )
       )}
 
       {/* ─── Group 2: Sensitivities (promoted from "Drill-downs") ─── */}

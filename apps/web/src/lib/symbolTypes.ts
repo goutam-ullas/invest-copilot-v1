@@ -543,3 +543,32 @@ export type NarrativeSensitivityDriver = {
   probability_band?: "low" | "medium" | "high" | null;
   evidence?: string | null;
 };
+
+/**
+ * Phase X — Monte Carlo price distribution. Emitted by the backend at
+ * persist_verdict time and re-computed lazily on read for legacy rows.
+ * null for ETFs / pre-Phase-7.5 / insufficient inputs (UI falls back to
+ * the 3-bar ScenarioBars chart).
+ */
+export type PriceDistribution = {
+  samples_count: number;
+  p10: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  p90: number;
+  mean: number;
+  /** Probability that the sampled price exceeds current. null when current
+   *  price unknown at compute time. */
+  prob_above_current: number | null;
+  prob_return_above_10pct: number | null;
+  prob_return_below_minus10pct: number | null;
+  /** Smoothed density curve over price. x = bin centres ($), y = density. */
+  kde: { x: number[]; y: number[] };
+  /** Scenario blended-price anchors used as MC means. */
+  scenario_anchors: { bull?: number; base?: number; bear?: number };
+  /** Normalized categorical weights actually used in sampling. */
+  scenario_weights: { bull?: number; base?: number; bear?: number };
+  computed_at: string;
+  source: "monte_carlo_v1";
+};

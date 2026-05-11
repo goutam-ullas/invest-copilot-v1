@@ -1674,6 +1674,20 @@ def persist_verdict(
         "consensus": _consensus_signals,
     }
 
+    # Phase X — Monte Carlo price distribution. Computes once at finalize
+    # from per_scenario_assumptions + per_scenario_blended_prices +
+    # scenario_probabilities + sensitivity_analysis already in `checklist`.
+    # Returns None for pre-7.5 rows / ETFs / missing inputs — the frontend
+    # then falls back to ScenarioBars. Never raises.
+    try:
+        from .price_distribution import compute_price_distribution
+        price_distribution = compute_price_distribution(checklist, price)
+        if price_distribution:
+            checklist["price_distribution"] = price_distribution
+    except Exception as _pd_e:
+        log.warning("persist_verdict(%s): price_distribution compute failed: %s",
+                    symbol, _pd_e)
+
     # Build target range. Canonical keys `target_base / target_low / target_high`
     # match the rest of the pipeline (demo_seeder, shared_valuation_analyst,
     # analyst_modules/pipeline.py) and the frontend's `tr.target_base` reader.

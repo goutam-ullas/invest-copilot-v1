@@ -1891,6 +1891,14 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "why_now": out.get("why_now"),
         "scenarios": scenarios,
         "scenario_detail": scenario_detail or None,
+        # Phase X — Monte Carlo price distribution, attached either at
+        # persist_verdict time (new LA rows) or lazily by get_research
+        # (legacy rows). null on ETFs / pre-Phase-7.5 / insufficient inputs.
+        "price_distribution": (
+            (out.get("checklist_json") or {}).get("price_distribution")
+            if isinstance(out.get("checklist_json"), dict)
+            else None
+        ),
         "monitoring": monitoring,
         "scorecard": scorecard,
         "forensic": forensic,

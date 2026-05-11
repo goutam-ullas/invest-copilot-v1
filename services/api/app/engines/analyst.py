@@ -5827,7 +5827,36 @@ def get_research(
         if not row:
             return None
 
-    return _json_safe(dict(row))
+    safe_row = _json_safe(dict(row))
+
+    # Phase X — lazy-compute the Monte Carlo price distribution for rows
+    # written before the feature shipped (existing analyst_research rows
+    # lack `price_distribution` in checklist_json). Pure-function compute,
+    # ~50ms, never raises. Result is attached to the response payload but
+    # NOT persisted back — read path stays stateless. New rows written by
+    # persist_verdict include the distribution from the start; this is
+    # purely a back-fill on reads.
+    try:
+        checklist = safe_row.get("checklist_json")
+        if isinstance(checklist, dict) and not checklist.get("price_distribution"):
+            from .price_distribution import compute_price_distribution
+            ps = safe_row.get("price_snapshot")
+            current_price: float | None = None
+            if isinstance(ps, dict):
+                try:
+                    current_price = float(ps.get("price")) if ps.get("price") is not None else None
+                except (TypeError, ValueError):
+                    current_price = None
+            pd_payload = compute_price_distribution(checklist, current_price)
+            if pd_payload:
+                # Stable seed (symbol + run_ts) keeps repeated reads visually
+                # identical between sessions; the function would otherwise
+                # use a fresh RNG and KDE bins would jitter.
+                checklist["price_distribution"] = pd_payload
+    except Exception as _pd_e:
+        log.debug("get_research(%s): lazy price_distribution compute failed: %s", sym, _pd_e)
+
+    return safe_row
 
 
 def get_latest_changes(
