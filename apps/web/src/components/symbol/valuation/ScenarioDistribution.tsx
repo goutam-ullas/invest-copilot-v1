@@ -113,11 +113,14 @@ export function ScenarioDistribution({
           padding: "14px 16px 8px",
         }}
       >
-        <div style={{ width: "100%", height: 200 }}>
+        <div style={{ width: "100%", height: 220 }}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
               data={data}
-              margin={{ top: 8, right: 18, left: 18, bottom: 8 }}
+              // Top margin must accommodate the P10/P50/P90 labels rendered
+              // via ReferenceLine label={position:"top"} — 8px was clipping
+              // them. 28px leaves ~16px above the curve plus the label font.
+              margin={{ top: 28, right: 18, left: 18, bottom: 8 }}
             >
               <XAxis
                 dataKey="x"
