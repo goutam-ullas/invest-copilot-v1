@@ -64,6 +64,32 @@ function fmtPct(n: number | null | undefined): string {
   return `${(n * 100).toFixed(0)}%`;
 }
 
+/**
+ * Choose ~`count` round-number tick positions strictly inside (lo, hi).
+ * Picks a step from a 1/2/2.5/5 × 10^k ladder so labels read cleanly
+ * ($50, $100, $250, etc.). Excludes the extremes themselves — the goal
+ * is to drop the KDE grid-edge labels (which are kernel artefacts, not
+ * meaningful quantiles); P10/P50/P90 carry the quantile information via
+ * ReferenceLine labels.
+ */
+function pickNiceTicks(lo: number, hi: number, count = 4): number[] {
+  const span = hi - lo;
+  if (!Number.isFinite(span) || span <= 0) return [];
+  const rawStep = span / (count + 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const ladder = [1, 2, 2.5, 5, 10].map((m) => m * mag);
+  const step = ladder.find((s) => span / s <= count + 1) ?? mag * 10;
+  const out: number[] = [];
+  const first = Math.ceil(lo / step) * step;
+  // Strictly inside: skip values within 1% of the bounds so labels
+  // never visually collide with the chart edge.
+  const pad = span * 0.01;
+  for (let v = first; v < hi - pad; v += step) {
+    if (v > lo + pad) out.push(Math.round(v));
+  }
+  return out;
+}
+
 export function ScenarioDistribution({
   distribution,
   currentPrice,
@@ -95,8 +121,20 @@ export function ScenarioDistribution({
 
   // Bracket the chart at P5-tighter-than-P10 / P95-wider-than-P90 to
   // show the tails without including unrepresentative noise.
-  const xMin = xs[0];
-  const xMax = xs[xs.length - 1];
+  const rawXMin = xs[0];
+  const rawXMax = xs[xs.length - 1];
+  // KDE Gaussian kernels can spill past the data minimum, producing
+  // negative-price grid points for wide-bandwidth distributions (e.g.
+  // NVDA's left tail reaches −$37). Negative prices are meaningless, so
+  // clamp the visible domain to ≥0. Out-of-domain density points are
+  // dropped by Recharts automatically.
+  const xMin = Math.max(0, rawXMin);
+  const xMax = rawXMax;
+
+  // Build interior round-number ticks so the axis doesn't label the raw
+  // KDE grid edges (those are kernel-bandwidth artefacts, not informative
+  // quantiles — P10/P50/P90 are surfaced as ReferenceLine labels instead).
+  const ticks = pickNiceTicks(xMin, xMax, 4);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -126,6 +164,7 @@ export function ScenarioDistribution({
                 dataKey="x"
                 type="number"
                 domain={[xMin, xMax]}
+                ticks={ticks}
                 tickFormatter={(v) => fmtPrice(v)}
                 tick={{ fill: MUTED, fontSize: 11 }}
                 axisLine={{ stroke: "rgba(255,255,255,0.12)" }}
