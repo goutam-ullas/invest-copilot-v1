@@ -5689,11 +5689,14 @@ def force_ingest_symbol(
                 results.append(entry)
                 continue
 
-            # Skip iXBRL — matches the main loader's gate.
-            if DOCLOADER_SKIP_IXBRL and _is_probably_ixbrl(html):
-                entry["status"] = "skipped_ixbrl"
-                results.append(entry)
-                continue
+            # Note: we deliberately DON'T re-check iXBRL here. The
+            # helper `_try_fetch_filing_html_with_fallback` already
+            # raises-and-falls-back when the primary doc is iXBRL; if
+            # the fallback path returns iXBRL anyway (modern 10-Ks are
+            # all iXBRL by default), we want to process it. The main
+            # loader at line 4520-4525 calls extract_text_from_html on
+            # whatever the helper returns — tag-stripping handles iXBRL
+            # namespace markup fine and yields readable narrative text.
 
             # Strip-tags first so the FILING-section row carries the
             # bulk narrative content (same approach as the main loader).
