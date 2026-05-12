@@ -1311,3 +1311,129 @@ def test_scorecard_omits_consensus_reminder_when_no_stored(monkeypatch):
 # parameter (Anthropic API returns 400). Phase GG3 attempt to lower
 # temperature was reverted in `aaff593c` followup.
 
+
+
+# ---------------------------------------------------------------------------
+# Phase Q3 (2026-05-12) — Stage 4 bull/bear evidence gate.
+# Symptom: NVDA / AMZN / COST / JNJ / KO / XOM shipped LA-v2 rows with
+# bull_champion=null, adversarial_challenge=null, bull_cases=[], bear_cases=[]
+# — frontend rendered "Limited coverage — no bull or bear cases authored."
+# Root cause: Phase 1 declared the tools REQUIRED in the prompt but the
+# reconciler never enforced it. Gate now requires EITHER the tool was
+# called OR the agent echoed >=1 case bullet in finalize_report.
+# ---------------------------------------------------------------------------
+
+
+def test_reconciler_rejects_finalize_without_bull_evidence():
+    """Stage 4 bull-side gate — neither bull_champion called nor bull_cases
+    echoed → reject."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Bear scenario continuation"},
+        "scenario_base": {"catalyst": "Base scenario continuation"},
+        "scenario_bull": {"catalyst": "Bull scenario buyback acceleration"},
+        "_stress_called": True,
+        "_adversarial_called": True,  # bear side satisfied via tool
+        # NO _bull_champion_called
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [{"description": "x" * 50}, {"description": "y" * 50}],
+        "variant_perception": "Consensus prices bear and bull scenarios uniformly.",
+        # NO bull_cases echoed
+        "bear_cases": [],
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert any(
+        "Stage 4" in e and "bull_champion" in e for e in errors
+    ), f"Expected Stage 4 bull error in: {errors}"
+
+
+def test_reconciler_rejects_finalize_without_bear_evidence():
+    """Stage 4 bear-side gate — neither adversarial_challenge called nor
+    bear_cases echoed → reject."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Bear scenario continuation"},
+        "scenario_base": {"catalyst": "Base scenario continuation"},
+        "scenario_bull": {"catalyst": "Bull scenario buyback acceleration"},
+        "_stress_called": True,
+        "_bull_champion_called": True,  # bull side satisfied via tool
+        # NO _adversarial_called
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [{"description": "x" * 50}, {"description": "y" * 50}],
+        "variant_perception": "Consensus prices bear and bull scenarios uniformly.",
+        "bull_cases": [{"title": "x", "body": "y"}],
+        # NO bear_cases echoed
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert any(
+        "Stage 4" in e and "adversarial_challenge" in e for e in errors
+    ), f"Expected Stage 4 bear error in: {errors}"
+
+
+def test_reconciler_accepts_finalize_when_both_tools_called():
+    """Tools-only path: both bull_champion and adversarial_challenge were
+    invoked → Stage 4 passes even with empty bull_cases / bear_cases echo."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Bear scenario continuation"},
+        "scenario_base": {"catalyst": "Base scenario continuation"},
+        "scenario_bull": {"catalyst": "Bull scenario buyback acceleration"},
+        "_stress_called": True,
+        "_bull_champion_called": True,
+        "_adversarial_called": True,
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [{"description": "x" * 50}, {"description": "y" * 50}],
+        "variant_perception": "Consensus prices bear and bull scenarios uniformly.",
+        "bull_cases": [],
+        "bear_cases": [],
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert not any("Stage 4" in e for e in errors), (
+        f"Stage 4 should pass when both tools called: {errors}"
+    )
+
+
+def test_reconciler_accepts_finalize_when_cases_echoed():
+    """Echo path: agent skipped both tools but echoed >=1 bull and bear
+    bullet → Stage 4 passes (flexibility for thin-filing names)."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Bear scenario continuation"},
+        "scenario_base": {"catalyst": "Base scenario continuation"},
+        "scenario_bull": {"catalyst": "Bull scenario buyback acceleration"},
+        "_stress_called": True,
+        # NO tool flags
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [{"description": "x" * 50}, {"description": "y" * 50}],
+        "variant_perception": "Consensus prices bear and bull scenarios uniformly.",
+        "bull_cases": [{"title": "Platform expansion", "body": "Networking attach …"}],
+        "bear_cases": [{"title": "ASIC threat", "body": "Hyperscaler custom silicon …"}],
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
+    )
+    assert not any("Stage 4" in e for e in errors), (
+        f"Stage 4 should pass when cases are echoed: {errors}"
+    )

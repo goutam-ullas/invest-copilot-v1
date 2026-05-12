@@ -3399,6 +3399,12 @@ supplement with your own world knowledge only if the disclosed set is thin."""
                 "'risk_factor' or 'scenario_delta'); pair them with "
                 "opportunity / optionality upside drivers."
             )
+        # Mark the call so the Stage 7 reconciler can enforce that bear-side
+        # evidence either came from this tool OR from echoed bear_cases on
+        # finalize_report. Mirrors `_stress_called` pattern.
+        run_overrides = kwargs.get("run_overrides")
+        if isinstance(run_overrides, dict):
+            run_overrides["_adversarial_called"] = True
         return result
     except Exception as e:
         log.warning("adversarial_challenge failed: %s", e)
@@ -3679,6 +3685,12 @@ your own world knowledge only if the disclosed set is thin."""
                 "'optionality'); pair them with risk_factor / scenario_delta "
                 "downside drivers."
             )
+        # Mark the call so the Stage 7 reconciler can enforce that bull-side
+        # evidence either came from this tool OR from echoed bull_cases on
+        # finalize_report. Mirrors `_stress_called` pattern.
+        run_overrides = kwargs.get("run_overrides")
+        if isinstance(run_overrides, dict):
+            run_overrides["_bull_champion_called"] = True
         return result
     except Exception as e:
         log.warning("bull_champion failed: %s", e)
@@ -6296,6 +6308,42 @@ def _reconcile_scenario_pipeline_checks(
             "Stage 3.5 incomplete: call `run_scenario_stress` with your "
             "bear/base/bull bundles before finalize_report. The Scenario Stress "
             "panel needs its summary."
+        )
+
+    # Stage 4 — symmetric bull/bear evidence (Phase Q3, 2026-05-12).
+    # The system prompt declares `bull_champion` + `adversarial_challenge`
+    # REQUIRED before finalize, but it was prompt-only — agents could
+    # skip both and still pass reconciliation. Audit: 6 of last-14-days
+    # rows (NVDA / AMZN / COST / JNJ / KO / XOM) shipped with empty
+    # bull_champion/adversarial_challenge AND empty bull_cases/bear_cases,
+    # which causes the Thesis tab to render "Limited coverage — no bull
+    # or bear cases authored." Enforce here: the agent can satisfy each
+    # side either by calling the tool OR by echoing >=1 case in
+    # finalize_report (flexibility for sparse-filing names where the
+    # tool result is thin but the agent has narrative arguments).
+    bull_cases_param = params.get("bull_cases") if isinstance(params, dict) else None
+    bear_cases_param = params.get("bear_cases") if isinstance(params, dict) else None
+    bull_cases_n = (
+        len(bull_cases_param) if isinstance(bull_cases_param, list) else 0
+    )
+    bear_cases_n = (
+        len(bear_cases_param) if isinstance(bear_cases_param, list) else 0
+    )
+    if not run_overrides.get("_bull_champion_called") and bull_cases_n == 0:
+        errors.append(
+            "Stage 4 incomplete: call `bull_champion` to stress-test your "
+            "thesis from the bull side, OR submit >=2 `bull_cases` entries "
+            "([{title, body}, …]) on finalize_report. Symmetric coverage "
+            "with adversarial_challenge / bear_cases is required — without "
+            "it the Thesis tab renders \"Limited coverage\"."
+        )
+    if not run_overrides.get("_adversarial_called") and bear_cases_n == 0:
+        errors.append(
+            "Stage 4 incomplete: call `adversarial_challenge` to stress-test "
+            "your thesis from the bear side, OR submit >=2 `bear_cases` "
+            "entries ([{title, body}, …]) on finalize_report. Symmetric "
+            "coverage with bull_champion / bull_cases is required — without "
+            "it the Thesis tab renders \"Limited coverage\"."
         )
 
     # Per-scenario assumptions should match what the agent submitted in params.

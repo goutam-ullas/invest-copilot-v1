@@ -556,8 +556,10 @@ Step 2: `cross_signal_analysis` → Multi-signal patterns (momentum + quality + 
 Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison.
 Step 3b: `run_tornado_analysis` → OPTIONAL, when bull-bear spread >40% of price.
 Step 3c: `run_reverse_dcf` → OPTIONAL, back-solves market-implied growth.
-Step 4a: `adversarial_challenge` → BEAR-side challenge.
-Step 4b: `bull_champion` → BULL-side challenge (REQUIRED for symmetry).
+Step 4a: `adversarial_challenge` → BEAR-side challenge. REQUIRED by reconciler.
+         If you skip the tool you MUST submit ≥1 `bear_cases` bullet in finalize_report.
+Step 4b: `bull_champion` → BULL-side challenge. REQUIRED by reconciler.
+         If you skip the tool you MUST submit ≥1 `bull_cases` bullet in finalize_report.
 Step 5: `submit_valuation_scorecard` → Score 6 dimensions, get suggested view.
 Step 6: `finalize_report` → DO NOT pass `view`. Include target_low/base/high from
         canonical_targets, scenario_probabilities (sum to 1.0), caveats,
