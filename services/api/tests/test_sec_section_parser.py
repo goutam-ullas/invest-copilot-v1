@@ -139,6 +139,27 @@ def test_extract_item_1a_empty_input():
     assert extract_item_1a("<html></html>") is None
 
 
+def test_extract_item_1a_handles_pipe_separator():
+    """Phase Q (2026-05) #2 regression — AIG's 2025 10-K renders the
+    section heading as 'ITEM 1A | Risk Factors' (literal pipe between
+    the item number and the section name). The pre-Q separator class
+    `[\\-–—:\\s ]+` didn't include `|`, so the regex fell through to
+    TOC-only matches that got filtered by the min-chars floor."""
+    from app.engines.sec_section_parser import extract_item_1a
+
+    html = f"""
+    <html><body>
+      <p><b>ITEM 1A | Risk Factors</b></p>
+      <p>{_body(5000)}</p>
+      <p><b>Item 1B | Unresolved Staff Comments</b></p>
+      <p>None.</p>
+    </body></html>
+    """
+    result = extract_item_1a(html)
+    assert result is not None, "Item 1A with pipe separator must extract"
+    assert len(result) > 2000
+
+
 def test_extract_item_1a_handles_space_between_digit_and_letter():
     """Phase Q (2026-05) regression — TEM's 2026-02-24 10-K renders as
     'Item 1 A. Risk Fact ors' (hard space between '1' and 'A', and a

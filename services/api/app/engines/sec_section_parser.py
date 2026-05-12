@@ -51,7 +51,15 @@ log = logging.getLogger(__name__)
 # surrounding "RISK FACTORS" tail so we don't match random "1 a"
 # tokens elsewhere.
 _ITEM_1A_HEADER = re.compile(
-    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1\s?A\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    # Phase Q (2026-05) #2 \u2014 separator class now also accepts the pipe
+    # character `|`. AIG's 2025 10-K renders the section heading as
+    #   "ITEM 1A | Risk Factors"
+    # with a literal vertical bar. The pre-Q separator class covered
+    # dashes / colon / whitespace / nbsp but not pipes, so the regex
+    # fell through to TOC-only matches (which got filtered by the
+    # min-chars floor). Safe to widen: the regex still requires the
+    # literal "RISK FACTORS" tail.
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1\s?A\.?\s*(?:[\-\u2013\u2014:|\s\u00a0]+)?\s*"
     r"R\s?I\s?S\s?K\s+F\s?A\s?C\s?T\s?O\s?R\s?S\b",
 )
 
@@ -77,7 +85,10 @@ _NEXT_SECTION = re.compile(
 # narrative — opportunity discussion, TAM signals, strategic priorities.
 # Same whitespace-tolerance for HTML-to-text extraction artifacts as 1A.
 _ITEM_7_HEADER = re.compile(
-    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*7\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    # Phase Q (2026-05) #2 \u2014 pipe `|` added to separator class. Mirrors
+    # the Item 1A fix above; AIG-style filings render the heading as
+    # "ITEM 7 | Management's Discussion ...".
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*7\.?\s*(?:[\-\u2013\u2014:|\s\u00a0]+)?\s*"
     r"M\s?A\s?N\s?A\s?G\s?E\s?M\s?E\s?N\s?T",
 )
 
@@ -91,7 +102,8 @@ _ITEM_7_HEADER_BARE = re.compile(
 # Item 1 — Business. Describes business overview, products, markets,
 # competition, strategy. Forward-looking TAM + strategy content.
 _ITEM_1_HEADER = re.compile(
-    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    # Phase Q (2026-05) #2 \u2014 pipe `|` added to separator class.
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1\.?\s*(?:[\-\u2013\u2014:|\s\u00a0]+)?\s*"
     r"B\s?U\s?S\s?I\s?N\s?E\s?S\s?S\b",
 )
 
