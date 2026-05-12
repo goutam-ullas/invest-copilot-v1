@@ -5577,3 +5577,268 @@ def backfill_doc_embeddings(
         "failed": failed,
         "last_error": last_err,
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase P3.1 (2026-05-12) — Force per-symbol ingest entrypoint.
+#
+# Context: the main `run_doc_loader_latest()` iterates over the discovery
+# universe at a target `run_ts`. Symbols that weren't in the discovery
+# shortlist at the time of the last sweep, or that match a non-filer
+# heuristic, or that hit the MISSING_ONLY-mode skip when they already
+# have at least one document, get permanently bypassed. This caused
+# AIG (only a 2401-char 10-Q ingested), BAC (zero docs), and TEM
+# (missing Item 1A section) to stall in a partial-ingest state.
+#
+# This wrapper bypasses the discovery loop and runs a single symbol
+# through the same fetch + section-extract + persist pipeline that the
+# main function uses, reusing the smaller helpers (ticker_to_cik,
+# _fetch_recent_filings, _try_fetch_filing_html_with_fallback,
+# sec_section_parser.*, insert_company_doc_zero_embedding). Safe to
+# call from an ad-hoc shell session or a scheduler job.
+# ---------------------------------------------------------------------------
+
+
+def force_ingest_symbol(
+    symbol: str,
+    region: str = "us",
+    *,
+    forms: tuple[str, ...] = ("10-K", "10-Q", "20-F"),
+    max_filings_per_form: int = 2,
+) -> dict[str, Any]:
+    """Force-ingest a single symbol's recent SEC filings, bypassing the
+    discovery-universe selection and MISSING_ONLY skip.
+
+    Returns a structured result dict with one entry per filing attempted:
+
+        {"ok": True, "symbol": "AIG", "filings": [
+            {"form": "10-K", "accession": "…", "status": "inserted",
+             "sections": {"FILING": "inserted",
+                          "ITEM_1A_RISK_FACTORS": "inserted",
+                          "ITEM_7_MDA": "inserted",
+                          "ITEM_1_BUSINESS": "inserted"}},
+            …
+        ]}
+
+    Skips iXBRL filings (matches the main loader's behavior) and respects
+    the existing per-section char budgets (ITEM_1A_DB_CONTENT_MAX_CHARS,
+    ITEM_7_DB_CONTENT_MAX_CHARS, ITEM_1_DB_CONTENT_MAX_CHARS).
+
+    `max_filings_per_form` caps how many of each form to ingest. Default
+    2 means: pick the latest 2 × 10-K + latest 2 × 10-Q. Set to 1 for
+    "just the latest". Passed as a per-form filter against the chronologically-
+    sorted list returned by `_fetch_recent_filings`.
+
+    Returns `{"ok": False, "error": "…"}` if CIK resolution fails or
+    no eligible filings are found.
+    """
+    sym = symbol.strip().upper()
+    if not sym:
+        return {"ok": False, "error": "empty symbol"}
+
+    if not get_doc_ingestion_enabled():
+        return {"ok": False, "error": "Doc ingestion is disabled by toggle.",
+                "ingestion_enabled": False}
+
+    # CIK resolution. ticker_to_cik already caches its result; if it
+    # returns None the symbol is genuinely not in SEC's ticker map.
+    cik = ticker_to_cik(sym)
+    if not cik:
+        return {"ok": False, "symbol": sym, "error": f"no CIK for {sym} in SEC ticker map"}
+
+    # Pull recent submissions and filter by requested forms.
+    try:
+        all_filings = _fetch_recent_filings(sym)
+    except SecBlockedError as e:
+        return {"ok": False, "symbol": sym, "error": f"SEC cooldown: {e}"}
+    except Exception as e:
+        return {"ok": False, "symbol": sym, "error": f"submissions fetch failed: {e}"}
+
+    if not all_filings:
+        return {"ok": False, "symbol": sym, "error": "no filings returned from SEC submissions"}
+
+    # Group by form, take the most-recent `max_filings_per_form` of each
+    # form we care about. SEC submissions are already filed-date-descending,
+    # so the first N of each form is the latest N.
+    by_form: dict[str, list[FilingRef]] = {f: [] for f in forms}
+    for f in all_filings:
+        if f.form in by_form and len(by_form[f.form]) < max_filings_per_form:
+            by_form[f.form].append(f)
+
+    target_run_ts = _now_utc()  # this run IS the target
+    results: list[dict[str, Any]] = []
+
+    for form_key in forms:
+        for filing in by_form[form_key]:
+            entry: dict[str, Any] = {
+                "form": filing.form,
+                "accession": filing.accession_no,
+                "filed_at": filing.filed_at.isoformat() if filing.filed_at else None,
+                "sections": {},
+            }
+            try:
+                html, used_url = _try_fetch_filing_html_with_fallback(sym, filing)
+            except SecBlockedError as e:
+                entry["status"] = "sec_blocked"
+                entry["error"] = str(e)
+                results.append(entry)
+                continue
+            except Exception as e:
+                entry["status"] = "fetch_failed"
+                entry["error"] = str(e)
+                results.append(entry)
+                continue
+
+            # Skip iXBRL — matches the main loader's gate.
+            if DOCLOADER_SKIP_IXBRL and _is_probably_ixbrl(html):
+                entry["status"] = "skipped_ixbrl"
+                results.append(entry)
+                continue
+
+            # Strip-tags first so the FILING-section row carries the
+            # bulk narrative content (same approach as the main loader).
+            from .docloader_modules.parsing import extract_text_from_html
+            try:
+                content = extract_text_from_html(html)
+            except Exception as e:
+                entry["status"] = "html_parse_failed"
+                entry["error"] = str(e)
+                results.append(entry)
+                continue
+
+            # Section extraction for 10-K / 20-F. Each section is
+            # independently best-effort — failure on one doesn't block
+            # the others.
+            item_1a_text: str | None = None
+            item_7_text: str | None = None
+            item_1_text: str | None = None
+            if filing.form in ("10-K", "20-F"):
+                try:
+                    if filing.form == "20-F":
+                        from .sec_section_parser import (
+                            extract_item_3d_risk_factors_20f as _x_risk,
+                            extract_item_5_mda_20f as _x_mda,
+                            extract_item_4_business_20f as _x_biz,
+                        )
+                    else:
+                        from .sec_section_parser import (
+                            extract_item_1a as _x_risk,
+                            extract_item_7 as _x_mda,
+                            extract_item_1 as _x_biz,
+                        )
+                    if ITEM_1A_EXTRACTION_ENABLED:
+                        try:
+                            item_1a_text = _x_risk(html)
+                        except Exception as e:
+                            log.warning(
+                                "force_ingest: Item 1A/3.D extract failed sym=%s acc=%s err=%s",
+                                sym, filing.accession_no, e,
+                            )
+                    if ITEM_7_EXTRACTION_ENABLED:
+                        try:
+                            item_7_text = _x_mda(html)
+                        except Exception as e:
+                            log.warning(
+                                "force_ingest: Item 7/5 extract failed sym=%s acc=%s err=%s",
+                                sym, filing.accession_no, e,
+                            )
+                    if ITEM_1_EXTRACTION_ENABLED:
+                        try:
+                            item_1_text = _x_biz(html)
+                        except Exception as e:
+                            log.warning(
+                                "force_ingest: Item 1/4 extract failed sym=%s acc=%s err=%s",
+                                sym, filing.accession_no, e,
+                            )
+                except ImportError as e:
+                    log.warning("force_ingest: sec_section_parser import failed: %s", e)
+
+            html = None  # release ASAP
+
+            # 1) FILING-section row (bulk narrative)
+            try:
+                inserted, status = insert_company_doc_zero_embedding(
+                    symbol=sym,
+                    doc_type=filing.form,
+                    title=f"{sym} {filing.form} {filing.accession_no}",
+                    source_url=used_url,
+                    published_at=filing.filed_at,
+                    content=content,
+                    target_run_ts=target_run_ts,
+                    section="FILING",
+                    source="SEC",
+                    metadata_json={
+                        "accession_no": filing.accession_no,
+                        "primary_document": filing.primary_document,
+                        "used_url": used_url,
+                        "ingest_version": DOCLOADER_INGEST_VERSION,
+                        "ingested_by": "force_ingest_symbol",
+                    },
+                    content_hash_text=content,
+                )
+                entry["sections"]["FILING"] = status
+                entry["status"] = "inserted" if inserted else status
+            except Exception as e:
+                entry["sections"]["FILING"] = f"insert_failed: {e}"
+                entry["status"] = "filing_insert_failed"
+
+            content = None  # release
+
+            # 2-4) Section rows (Item 1A / 7 / 1) — only when extracted.
+            for sec_text, sec_label, sec_budget in (
+                (item_1a_text, "ITEM_1A_RISK_FACTORS", ITEM_1A_DB_CONTENT_MAX_CHARS),
+                (item_7_text, "ITEM_7_MDA", ITEM_7_DB_CONTENT_MAX_CHARS),
+                (item_1_text, "ITEM_1_BUSINESS", ITEM_1_DB_CONTENT_MAX_CHARS),
+            ):
+                if not sec_text:
+                    entry["sections"][sec_label] = "not_extracted"
+                    continue
+                try:
+                    persisted = sec_text[:sec_budget]
+                    md = {
+                        "accession_no": filing.accession_no,
+                        "primary_document": filing.primary_document,
+                        "used_url": used_url,
+                        "ingest_version": DOCLOADER_INGEST_VERSION,
+                        "ingested_by": "force_ingest_symbol",
+                        "section_source_chars": len(sec_text),
+                    }
+                    if len(sec_text) > sec_budget:
+                        md["db_content_trimmed"] = True
+                    _ins, _stat = insert_company_doc_zero_embedding(
+                        symbol=sym,
+                        doc_type=filing.form,
+                        title=f"{sym} {filing.form} {filing.accession_no} {sec_label}",
+                        source_url=used_url,
+                        published_at=filing.filed_at,
+                        content=persisted,
+                        target_run_ts=target_run_ts,
+                        section=sec_label,
+                        source="SEC",
+                        metadata_json=md,
+                        content_hash_text=persisted,
+                        max_chars=sec_budget,
+                    )
+                    entry["sections"][sec_label] = _stat
+                except Exception as e:
+                    entry["sections"][sec_label] = f"insert_failed: {e}"
+
+            results.append(entry)
+
+    # Companyfacts (XBRL) — separate channel. Reuse the existing helper.
+    try:
+        cf = _fetch_companyfacts(sym)
+        entry_cf = {"channel": "companyfacts", "fetched": bool(cf)}
+    except Exception as e:
+        entry_cf = {"channel": "companyfacts", "error": str(e)[:120]}
+
+    inserted_total = sum(1 for r in results if r.get("status") == "inserted")
+    return {
+        "ok": True,
+        "symbol": sym,
+        "cik": cik,
+        "filings_attempted": len(results),
+        "filings_inserted": inserted_total,
+        "filings": results,
+        "companyfacts": entry_cf,
+    }
