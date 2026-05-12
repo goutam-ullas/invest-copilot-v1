@@ -14,9 +14,13 @@
  *      DataGapBand strips but at tab-footer level so the user sees
  *      the completeness shape in aggregate.
  *
- * Also renders a tiny LLM-metadata line — reconciled timestamp, model,
- * cache hit rate, est cost — for power users who want to know the
- * analysis is fresh.
+ * Also renders a small "Reconciled YYYY-MM-DD" freshness stamp so
+ * users know when this analysis was last run. The pre-Q LLM-internal
+ * metadata (model name, cache hit rate, estimated cost) has been
+ * dropped from the user-facing footer — those are dev/telemetry
+ * fields, not user-decision-relevant, and were leaking into the demo.
+ * They remain on the analyst_research row in `checklist_json.llm_usage`
+ * for ops visibility.
  *
  * Graceful: when `data` is sparse (legacy rows / ETFs) we render only
  * the fields we can compute.
@@ -286,16 +290,14 @@ export function CoverageFooter({ data, tab }: CoverageFooterProps) {
           {missing.join(" · ")}
         </div>
       )}
-      {(usage || ts) && (
+      {/* Phase Q (2026-05) — drop the LLM-internal telemetry from the
+          user-facing footer: model name, cache-hit rate, est-cost
+          aren't user-decision-relevant and were leaking onto demo
+          pages. Keep only "Reconciled <date>" since freshness IS
+          user-relevant. */}
+      {ts && (
         <div style={{ opacity: 0.7, fontSize: "0.66rem" }}>
-          {ts && <span>Reconciled {formatDate(ts)}</span>}
-          {usage?.model && <span> · {usage.model}</span>}
-          {typeof usage?.cache_hit_rate === "number" && (
-            <span> · {Math.round(usage.cache_hit_rate * 100)}% cache hit</span>
-          )}
-          {typeof usage?.estimated_cost_usd === "number" && (
-            <span> · est. ${usage.estimated_cost_usd.toFixed(2)}</span>
-          )}
+          <span>Reconciled {formatDate(ts)}</span>
         </div>
       )}
     </div>
