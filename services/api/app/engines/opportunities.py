@@ -39,8 +39,14 @@ OPPORTUNITIES_ENABLED = os.getenv("OPPORTUNITIES_ENABLED", "1").lower() in ("1",
 # fresh even if calendar-old. Phase 7.23g quality gates apply at any
 # age. UI surfaces row freshness via the per-card pill so users still
 # see when something is older.
-LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS = int(os.getenv(
-    "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "30"))
+# Phase Q5 (2026-05-12) — read from settings, not directly from os.getenv,
+# so the same cutoff applies to the symbol-detail read in
+# `analyst.get_research`. Pre-Q5 both call sites read the env var
+# independently with different defaults (30 here vs 7 there), producing
+# the cutoff-mismatch bug where symbols surfaced on Opportunities but
+# the detail page returned None.
+from ..core.config import settings as _settings_lookback
+LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS = _settings_lookback.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
 
 # Phase 7.23g — LA-pure ranking. Every component derives from the LA
 # row or from user-portfolio layer; screener factor scores are no longer

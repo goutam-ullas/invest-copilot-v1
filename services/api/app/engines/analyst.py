@@ -5676,7 +5676,13 @@ def get_research(
             # asked for an explicit historical run_ts.
             if not run_ts and _table_has_column("analyst_analysis_packets", "model_version"):
                 from datetime import datetime, timedelta, timezone
-                _lookback = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
+                # Phase Q5 (2026-05-12) — read from settings, not os.getenv
+                # directly, so the symbol-detail cutoff stays aligned with
+                # the Opportunities surface cutoff. Pre-Q5 default was 7
+                # while opportunities.py defaulted to 30, producing the
+                # cutoff-mismatch bug.
+                from ..core.config import settings
+                _lookback = settings.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
                 sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1', 'etf_verdict_rule_v1')"
                 sql += " AND run_ts >= :_la_cutoff"
                 params["_la_cutoff"] = datetime.now(timezone.utc) - timedelta(days=_lookback)
@@ -5748,7 +5754,11 @@ def get_research(
     # ensure_analysis_for_click can enqueue a fresh Lead Analyst run.
     # When the caller passes an explicit run_ts (historical lookup), the
     # gate is bypassed — caller knows what they want.
-    _LA_LOOKBACK_DAYS = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
+    # Phase Q5 (2026-05-12) — read from settings to stay aligned with
+    # the Opportunities surface cutoff (see config.py:LEAD_ANALYST_
+    # OPPORTUNITY_LOOKBACK_DAYS for the cutoff-mismatch postmortem).
+    from ..core.config import settings as _settings_lookback
+    _LA_LOOKBACK_DAYS = _settings_lookback.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
 
     with get_engine().connect() as conn:
         has_user = _table_has_column("analyst_research", "user_id")

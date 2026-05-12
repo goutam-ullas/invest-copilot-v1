@@ -410,7 +410,11 @@ def enrich_holdings(
                     missing_syms = [s for s in syms_all if s not in ar_map2]
                     if missing_syms:
                         from datetime import datetime, timedelta, timezone
-                        _lookback = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
+                        # Phase Q5 (2026-05-12) — read from settings so the
+                        # rebalancer's LA freshness cutoff stays aligned
+                        # with Opportunities + symbol-detail (default 30d).
+                        from ..core.config import settings as _settings_lookback
+                        _lookback = _settings_lookback.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
                         _cutoff = datetime.now(timezone.utc) - timedelta(days=_lookback)
                         if is_pg:
                             ar_fb = conn2.execute(text(

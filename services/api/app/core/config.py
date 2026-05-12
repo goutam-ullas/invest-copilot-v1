@@ -325,6 +325,18 @@ class Settings:
     ANALYST_BALANCE_SHEET_V2_ENABLED: bool = os.getenv("ANALYST_BALANCE_SHEET_V2_ENABLED", "1").lower() in {"1", "true", "yes"}
     ANALYST_EARNINGS_CONTEXT_ENABLED: bool = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED", "1").lower() in {"1", "true", "yes"}
 
+    # Lead Analyst freshness window (Phase Q5, 2026-05-12) — single source
+    # of truth for "how stale before we hide / retrigger". Pre-Q5 the
+    # symbol-detail read (`analyst.get_research`) defaulted to 7 days
+    # while the Opportunities surface (`opportunities._load_deep_pool`)
+    # defaulted to 30 days from the same env var, producing the
+    # cutoff-mismatch bug where symbols surfaced on Opportunities but
+    # rendered "Limited coverage" on the detail page because their LA
+    # row was 8-30 days old. Both callers now read this constant.
+    LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS: int = int(
+        os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "30")
+    )
+
     def validate(self) -> None:
         if not self.NEON_CONN_STR:
             raise RuntimeError("NEON_CONN_STR not set")
