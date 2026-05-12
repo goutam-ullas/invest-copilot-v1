@@ -139,6 +139,32 @@ def test_extract_item_1a_empty_input():
     assert extract_item_1a("<html></html>") is None
 
 
+def test_extract_item_1a_handles_space_between_digit_and_letter():
+    """Phase Q (2026-05) regression — TEM's 2026-02-24 10-K renders as
+    'Item 1 A. Risk Fact ors' (hard space between '1' and 'A', and a
+    word-internal space inside 'Factors'). The pre-Q regex `1A\\.?`
+    matched only the literal 2-char `1A` and missed this; the digit-
+    letter pair now tolerates one optional space via `1\\s?A`."""
+    from app.engines.sec_section_parser import extract_item_1a
+
+    html = f"""
+    <html><body>
+      <p><b>Item 1 A. Risk Fact ors</b></p>
+      <p>{_body(5000)}</p>
+      <p><b>Item 1B. Unresolved Staff Comments</b></p>
+      <p>None.</p>
+    </body></html>
+    """
+    result = extract_item_1a(html)
+    assert result is not None, "Item 1A with digit-letter space must extract"
+    assert len(result) > 2000, "extracted body should be the full section"
+    # Sanity: existing canonical spacing still works.
+    assert extract_item_1a(
+        f"<html><body><p><b>Item 1A. Risk Factors</b></p><p>{_body(5000)}</p>"
+        f"<p><b>Item 1B</b></p></body></html>"
+    ) is not None
+
+
 def test_extract_sections_returns_dict():
     """Top-level API returns a dict keyed by section name."""
     from app.engines.sec_section_parser import extract_sections

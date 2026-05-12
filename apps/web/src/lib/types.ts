@@ -493,6 +493,13 @@ export type UnifiedOpportunity = AnalystIdea & {
   // Phase 7.23l — surfaced narrative fields.
   variant_perception?: string | null;
   thesis?: string | null;
+  // Phase Q (2026-05) — Opportunities engine refreshes upside_pct
+  // against the live close price on each request. `upside_pct_at_analysis`
+  // preserves the snapshot at LA-time; `live_price` is the close used
+  // for the refresh. Both null when the live-price refresh didn't fire
+  // (sparse market_price_daily row, ETF without daily close, etc.).
+  upside_pct_at_analysis?: number | null;
+  live_price?: number | null;
 };
 
 export type OpportunitiesResponse = {

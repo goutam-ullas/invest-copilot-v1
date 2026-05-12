@@ -528,7 +528,12 @@ def _upsert_signal(conn, symbol: str, region: str, signal: dict, run_ts: str) ->
             "major_holder_entry": bool(signal.get("major_holder_entry")),
             "major_holder_exit": bool(signal.get("major_holder_exit")),
             "signals_json": json.dumps(signal),
-            "cluster_buy_flag": 1 if signal.get("cluster_buy_flag") else 0,
+            # Phase Q (2026-05) — was `1 if … else 0` which produces an
+            # int. The column is BOOLEAN (per migration v20260329_0066),
+            # so Postgres raises DatatypeMismatch. Cast to bool to match
+            # the column type — same pattern as the major_holder_entry /
+            # major_holder_exit lines above.
+            "cluster_buy_flag": bool(signal.get("cluster_buy_flag")),
             "cluster_buy_count": signal.get("cluster_buy_count"),
             "cluster_buy_window_days": signal.get("cluster_buy_window_days"),
             "avg_buy_value_usd": signal.get("avg_buy_value_usd"),

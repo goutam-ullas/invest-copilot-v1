@@ -41,8 +41,17 @@ log = logging.getLogger(__name__)
 # space inside the word: "ITEM 1A. RIS K FACTORS" instead of "RISK".
 # Similarly the factors side tolerates one optional space between
 # letters in case of the same artifact.
+#
+# Phase Q (2026-05) \u2014 TEM's 2026-02-24 10-K renders as
+#   "Item 1 A. Risk Fact ors"
+# with a hard space BETWEEN the digit and the letter ("1 A" instead of
+# "1A"). The original `1A\.?` was a literal 2-char match and missed
+# this. Now `1\s?A\.?` mirrors the same single-space tolerance the
+# letter-by-letter portion already has. Safe: still requires the
+# surrounding "RISK FACTORS" tail so we don't match random "1 a"
+# tokens elsewhere.
 _ITEM_1A_HEADER = re.compile(
-    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1A\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s\u00a0]*1\s?A\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
     r"R\s?I\s?S\s?K\s+F\s?A\s?C\s?T\s?O\s?R\s?S\b",
 )
 

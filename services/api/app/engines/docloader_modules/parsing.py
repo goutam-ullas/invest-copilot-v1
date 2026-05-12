@@ -72,7 +72,21 @@ def extract_text_from_html(
 
     out_lines: list[str] = []
     total = 0
-    max_strings = 4000
+    # Phase Q (2026-05) — bumped from 4000 to 25000. AIG's 2025 10-K
+    # (and modern iXBRL filings generally) has 12368 stripped_strings of
+    # which only 576 pass `looks_like_prose`. The prose body starts past
+    # raw-string position 4000 because the XBRL contexts / TOC / page
+    # headers consume the first ~4000 strings. The pre-Q cap forced
+    # `extract_text_from_html` to return "" for those filings — the
+    # FILING-section row then failed the MIN_CONTENT_CHARS gate and ALL
+    # three Item-section extractors also returned None because they
+    # operate downstream of the same iteration logic.
+    #
+    # 25000 is enough headroom for current filings (max observed in
+    # universe sample = 12368) while still bounding worst-case
+    # iteration time. The `total >= max_content_chars` short-circuit
+    # below caps actual work in the common case where prose is dense.
+    max_strings = 25000
 
     for i, s in enumerate(soup.stripped_strings):
         if i >= max_strings:

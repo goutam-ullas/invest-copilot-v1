@@ -324,7 +324,7 @@ function CaseBullet({
             lineHeight: 1.55,
           }}
         >
-          {bullet.body}
+          {formatDirectionalNumerics(bullet.body, side)}
         </div>
       )}
       {(bullet.peer_analog || bullet.source_line) && (
@@ -404,4 +404,100 @@ function CaseBullet({
 function truncate(s: string, n: number): string {
   if (s.length <= n) return s;
   return s.slice(0, n - 1).trimEnd() + "…";
+}
+
+// ---------------------------------------------------------------------------
+// Phase Q (2026-05) — Directional sign formatting for bullet bodies.
+//
+// Bull-case prose like "expand revenue by 14% over the next three years"
+// previously rendered without a `+` prefix on the 14%, so readers had to
+// infer direction from the surrounding verb. The user flagged this on AIG.
+//
+// Solution: regex-match digit-percent tokens that immediately follow a
+// directional verb (within ~3 words of bridging) and prefix `+` on the
+// bull side, `−` on the bear side. The verb list is hand-curated so we
+// don't accidentally add `+` to "100% of revenue" or other unambiguous
+// level-mentions.
+//
+// Returns React.ReactNode (mix of string + <span> for the highlighted
+// tokens). Falls through to plain text on no-match — same visual result.
+// ---------------------------------------------------------------------------
+
+const _UPSIDE_VERBS = String.raw`
+  (?:grow(?:s|ing|n|th)?|expand(?:s|ed|ing|sion)?|increas(?:e|ed|ing)|
+     improv(?:e|ed|ing|ement)?|rais(?:e|ed|ing)|jump(?:s|ed|ing)?|
+     surge(?:s|d|ing)?|accelerat(?:e|ed|ing|ion)|gain(?:s|ed|ing)?|
+     outperform(?:s|ed|ing)?|rise|rising|rose|risen|climb(?:s|ed|ing)?|
+     up\s+by|increasing|advancing|tailwind)
+`.replace(/\s+/g, "");
+
+const _DOWNSIDE_VERBS = String.raw`
+  (?:declin(?:e|ed|ing)|fall(?:s|ing)?|fell|drop(?:s|ped|ping)?|
+     contract(?:s|ed|ing|ion)?|shrink(?:s|ing|age)?|shrank|shrunk|
+     erod(?:e|ed|ing|sion)?|weaken(?:s|ed|ing)?|loss(?:es)?|losing|
+     headwind|deteriorat(?:e|ed|ing|ion)?|down\s+by|reduce[d]?)
+`.replace(/\s+/g, "");
+
+// Match: <verb> <up-to-3-bridge-words> <number>%
+// Bridge words are common prepositional connectors: "by", "of", "to",
+// "about", "roughly", etc. Limit to short bridges to avoid spanning
+// across clause boundaries.
+const _BRIDGE = String.raw`(?:\s+(?:by|of|to|approximately|about|roughly|nearly|over|up\s+to))?`;
+const _NUMBER_PCT = String.raw`(\d+(?:\.\d+)?)%`;
+
+const _RE_UPSIDE = new RegExp(
+  `(${_UPSIDE_VERBS})${_BRIDGE}\\s+${_NUMBER_PCT}`,
+  "gi",
+);
+const _RE_DOWNSIDE = new RegExp(
+  `(${_DOWNSIDE_VERBS})${_BRIDGE}\\s+${_NUMBER_PCT}`,
+  "gi",
+);
+
+function formatDirectionalNumerics(
+  text: string,
+  side: "bull" | "bear",
+): React.ReactNode {
+  if (!text) return text;
+  // Two passes: first the same-side verbs (bull → +, bear → −).
+  // Cross-side matches are NOT formatted (e.g., a bear word inside a
+  // bull-case body is a hedge / counter-acknowledgement; leave neutral).
+  const re = side === "bull" ? _RE_UPSIDE : _RE_DOWNSIDE;
+  const sign = side === "bull" ? "+" : "−";
+  const color = side === "bull" ? "var(--tone-good, #4ade80)" : "var(--tone-bad, #f87171)";
+
+  const parts: React.ReactNode[] = [];
+  let lastEnd = 0;
+  let m: RegExpExecArray | null;
+  // Reset state — the regex is /g so it carries state across calls.
+  re.lastIndex = 0;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > lastEnd) parts.push(text.slice(lastEnd, m.index));
+    const verb = m[1];
+    const num = m[2];
+    // Compose: keep the verb + bridge text as-is, replace just the
+    // percent token with a colored signed version.
+    const matchedSegment = m[0]; // full match from verb to %
+    const pctTokenStart = matchedSegment.length - (num.length + 1); // - len("X.Y%")
+    const verbAndBridge = matchedSegment.slice(0, pctTokenStart);
+    parts.push(verbAndBridge);
+    parts.push(
+      <span
+        key={`pct-${m.index}`}
+        style={{ color, fontWeight: 600 }}
+      >
+        {sign}
+        {num}%
+      </span>,
+    );
+    lastEnd = m.index + matchedSegment.length;
+    // Defensive: if zero-width match somehow, advance to avoid infinite loop.
+    if (m.index === re.lastIndex) re.lastIndex++;
+    // suppress unused warning for verb
+    void verb;
+  }
+  if (lastEnd < text.length) parts.push(text.slice(lastEnd));
+  // No matches → return plain string (avoids React array wrapper for the
+  // overwhelmingly common case).
+  return parts.length === 0 ? text : <>{parts}</>;
 }

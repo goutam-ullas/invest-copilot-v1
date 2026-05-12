@@ -701,21 +701,29 @@ def _persist_sell_side_ratings_fmp(symbol: str, conn) -> bool:
         now_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else None
         source = "fmp+finnhub" if not individual_targets and derived_counts else "fmp"
 
-        conn.execute(text("""
-            INSERT INTO sell_side_ratings
-              (symbol, region, buy_count, hold_count, sell_count,
-               strong_buy_count, strong_sell_count, consensus_rating,
-               target_mean, target_low, target_high, source, run_ts)
-            VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
-                    :tm, :tl, :th, :src, :ts)
-        """), {
-            "sym": sym, "reg": _region,
-            "buy": buy, "hold": hold, "sell": sell,
-            "sb": strong_buy, "ss": strong_sell, "cr": consensus_rating,
-            "tm": target_mean, "tl": target_low, "th": target_high,
-            "src": source,
-            "ts": now_str or datetime.now(tz=timezone.utc),
-        })
+        # Phase Q (2026-05) — wrap the INSERT in a SAVEPOINT so a single
+        # row's failure doesn't poison the caller's transaction. Pre-Q
+        # behavior: when this insert raised (e.g. due to an upstream
+        # data-type mismatch on a sibling engine's earlier write in the
+        # same conn), the surrounding transaction entered "aborted"
+        # state and every subsequent SQL on that conn failed with
+        # InFailedSqlTransaction until the outer block rolled back.
+        with conn.begin_nested():
+            conn.execute(text("""
+                INSERT INTO sell_side_ratings
+                  (symbol, region, buy_count, hold_count, sell_count,
+                   strong_buy_count, strong_sell_count, consensus_rating,
+                   target_mean, target_low, target_high, source, run_ts)
+                VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
+                        :tm, :tl, :th, :src, :ts)
+            """), {
+                "sym": sym, "reg": _region,
+                "buy": buy, "hold": hold, "sell": sell,
+                "sb": strong_buy, "ss": strong_sell, "cr": consensus_rating,
+                "tm": target_mean, "tl": target_low, "th": target_high,
+                "src": source,
+                "ts": now_str or datetime.now(tz=timezone.utc),
+            })
         return True
     except Exception as e:
         log.warning("_persist_sell_side_ratings_fmp(%s) failed: %s", sym, e)
@@ -757,22 +765,26 @@ def _persist_sell_side_ratings(symbol: str, conn) -> bool:
         is_sqlite = conn.engine.dialect.name == "sqlite"
         now_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else None
 
-        conn.execute(text("""
-            INSERT INTO sell_side_ratings
-              (symbol, region, buy_count, hold_count, sell_count,
-               strong_buy_count, strong_sell_count, consensus_rating,
-               target_mean, target_low, target_high, source, run_ts)
-            VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
-                    :tm, :tl, :th, 'finnhub', :ts)
-        """), {
-            "sym": sym, "reg": _region,
-            "buy": buy, "hold": hold, "sell": sell,
-            "sb": strong_buy, "ss": strong_sell, "cr": consensus_rating,
-            "tm": target.get("targetMean") if isinstance(target, dict) else None,
-            "tl": target.get("targetLow") if isinstance(target, dict) else None,
-            "th": target.get("targetHigh") if isinstance(target, dict) else None,
-            "ts": now_str or datetime.now(tz=timezone.utc),
-        })
+        # Phase Q (2026-05) — savepoint wrapper, mirrors the FMP path
+        # above. Same poisoning bug applied to this Finnhub-fallback
+        # branch since both share the caller's conn.
+        with conn.begin_nested():
+            conn.execute(text("""
+                INSERT INTO sell_side_ratings
+                  (symbol, region, buy_count, hold_count, sell_count,
+                   strong_buy_count, strong_sell_count, consensus_rating,
+                   target_mean, target_low, target_high, source, run_ts)
+                VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
+                        :tm, :tl, :th, 'finnhub', :ts)
+            """), {
+                "sym": sym, "reg": _region,
+                "buy": buy, "hold": hold, "sell": sell,
+                "sb": strong_buy, "ss": strong_sell, "cr": consensus_rating,
+                "tm": target.get("targetMean") if isinstance(target, dict) else None,
+                "tl": target.get("targetLow") if isinstance(target, dict) else None,
+                "th": target.get("targetHigh") if isinstance(target, dict) else None,
+                "ts": now_str or datetime.now(tz=timezone.utc),
+            })
         return True
     except Exception as e:
         log.warning("_persist_sell_side_ratings(%s) failed: %s", sym, e)

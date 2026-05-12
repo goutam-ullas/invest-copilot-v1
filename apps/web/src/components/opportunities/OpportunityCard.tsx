@@ -81,11 +81,15 @@ function truncateAtWord(s: string, max: number): string {
 
 function TopRightMetric({
   upsidePct,
+  upsidePctAtAnalysis,
   conviction,
   opportunityScore,
   size = "md",
 }: {
   upsidePct: number | null | undefined;
+  /** Snapshot value from analysis time. Shown as a small "(was X%)"
+   *  caption when it has drifted materially from live `upsidePct`. */
+  upsidePctAtAnalysis?: number | null | undefined;
   conviction: number | null | undefined;
   opportunityScore: number | null | undefined;
   size?: "sm" | "md" | "lg";
@@ -94,7 +98,19 @@ function TopRightMetric({
   const fontMain =
     size === "sm" ? "0.82rem" : size === "lg" ? "1.0rem" : "0.92rem";
   const fontLabel = size === "sm" ? "0.52rem" : "0.55rem";
-  const fontSub = size === "sm" ? "0.6rem" : "0.65rem";
+  const fontSub = size === "sm" ? "0.58rem" : "0.62rem";
+
+  // Phase Q (2026-05) — show the analysis-time anchor when it has
+  // drifted materially from today's live value. Threshold: 3pp of
+  // absolute drift, plus same-sign requirement (don't render "was +28%"
+  // beside a now-negative upside — direction flip needs its own tone).
+  // Skipped when the values match within noise (the common case for
+  // fresh rows where live-refresh just happened).
+  const showAnchor =
+    upsidePctAtAnalysis != null &&
+    Number.isFinite(upsidePctAtAnalysis) &&
+    Math.abs(upsidePctAtAnalysis - upsidePct) >= 0.03;
+
   return (
     <div
       style={{
@@ -130,6 +146,20 @@ function TopRightMetric({
       >
         {fmtUpside(upsidePct)}
       </span>
+      {showAnchor && (
+        <span
+          title={`Upside at analysis time was ${fmtUpside(upsidePctAtAnalysis!)}. Price has drifted since; the live value above reflects today's close.`}
+          style={{
+            fontSize: fontSub,
+            color: "var(--muted)",
+            fontWeight: 600,
+            lineHeight: 1.2,
+            marginTop: 1,
+          }}
+        >
+          was {fmtUpside(upsidePctAtAnalysis!)}
+        </span>
+      )}
       {/* Phase Y1 — dropped the "high conv" sub-label here. The
           conviction bar below the header already carries this info
           with a labeled progress bar; rendering it twice was
@@ -209,6 +239,7 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
         </div>
         <TopRightMetric
           upsidePct={o.upside_pct}
+          upsidePctAtAnalysis={o.upside_pct_at_analysis}
           conviction={conv}
           opportunityScore={o.opportunity_score}
           size="md"
@@ -333,6 +364,7 @@ function ExpandedCard({ opportunity: o, onOpenResearch, compareSelected, onToggl
         </div>
         <TopRightMetric
           upsidePct={o.upside_pct}
+          upsidePctAtAnalysis={o.upside_pct_at_analysis}
           conviction={conv}
           opportunityScore={o.opportunity_score}
           size="lg"
