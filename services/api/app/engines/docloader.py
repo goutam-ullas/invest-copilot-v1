@@ -5700,7 +5700,8 @@ def force_ingest_symbol(
 
             # Strip-tags first so the FILING-section row carries the
             # bulk narrative content (same approach as the main loader).
-            from .docloader_modules.parsing import extract_text_from_html
+            # Use the module-level wrapper at line 1184 which supplies
+            # HTML_PARSER + MAX_CONTENT_CHARS + _strip_nuls defaults.
             try:
                 content = extract_text_from_html(html)
             except Exception as e:
