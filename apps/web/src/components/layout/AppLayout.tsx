@@ -563,24 +563,11 @@ export function AppLayout() {
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />
 
-      {/* Mobile: Chat FAB */}
-      <button
-        className={`mobileChatFab ${chatDrawerOpen ? "mobileChatFabActive" : ""}`}
-        onClick={() => { toggleChatDrawer(); setMobileActionsOpen(false); setMobileMoreOpen(false); }}
-        aria-label={chatDrawerOpen ? "Close chat" : "Ask Dawo"}
-      >
-        {chatDrawerOpen ? (
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        ) : (
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>
-        )}
-      </button>
-
-      {/* Mobile: Chat Drawer Overlay */}
+      {/* Mobile: Chat Drawer Overlay
+          Phase 13 P2 — the floating FAB that previously lived above this
+          comment has been removed. Chat is now a first-class tab in the
+          mobile bottom bar (see below). The drawer's mount logic is
+          unchanged; only the trigger surface moved. */}
       {chatDrawerOpen && (
         <div className="mobileChatOverlay" onClick={(e) => { if (e.target === e.currentTarget) toggleChatDrawer(); }}>
           <div className="mobileChatDrawer">
@@ -632,12 +619,19 @@ export function AppLayout() {
             <span>{s === "analysis" ? "Analysis" : s.charAt(0).toUpperCase() + s.slice(1)}</span>
           </button>
         ))}
+        {/* Phase 13 P2 — Chat is now a first-class bottom-bar tab.
+            Replaces the floating FAB. Highlights while drawer is open
+            so users have a clear "you're in chat" affordance. Actions
+            moved to the More sheet (one tap deeper). */}
         <button
-          className={`mobileTab ${mobileActionsOpen ? "mobileTabActive" : ""}`}
-          onClick={() => { setMobileActionsOpen((p) => !p); toggleChatDrawer && chatDrawerOpen && toggleChatDrawer(); setMobileMoreOpen(false); }}
+          className={`mobileTab ${chatDrawerOpen ? "mobileTabActive" : ""}`}
+          onClick={() => { toggleChatDrawer(); setMobileActionsOpen(false); setMobileMoreOpen(false); }}
+          aria-label={chatDrawerOpen ? "Close chat" : "Ask Dawo"}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-          <span>Actions</span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>Chat</span>
         </button>
         <button className="mobileTab" onClick={() => { setMobileMoreOpen(!mobileMoreOpen); setMobileActionsOpen(false); }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>
@@ -645,6 +639,13 @@ export function AppLayout() {
         </button>
         {mobileMoreOpen && (
           <div className="mobileMoreSheet" onClick={() => setMobileMoreOpen(false)}>
+            {/* Phase 13 P2 — Actions moved from primary tab into More so
+                Chat could take the primary slot. Recommendations and
+                simulations are secondary tools — one tap deeper is fine. */}
+            <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setMobileActionsOpen(true); chatDrawerOpen && toggleChatDrawer(); }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Actions
+            </button>
             <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
               Set Goal

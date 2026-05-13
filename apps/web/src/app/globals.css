@@ -4978,6 +4978,17 @@ html { scroll-behavior: smooth; }
 .mobileChatDrawer .copilotPanel {
   height: 100%; border: none; border-radius: 0;
 }
+/* Phase 13 P2 — keep the input bar pinned to the bottom of the drawer
+   when iOS soft-keyboard pushes the messages area up. Without this the
+   input can scroll out of view on long conversations. Also guarantees
+   the home-indicator inset (notched iPhones) doesn't crop the send
+   button. */
+.mobileChatDrawer .copilotInputBottom {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
 @keyframes mobileChatSlideUp {
   from { transform: translateY(30%); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
