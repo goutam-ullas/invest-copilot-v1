@@ -88,13 +88,18 @@ export function ScenarioBars(props: ScenarioBarsProps) {
       />
       <div style={{ width: "100%", height: 220 }}>
         <ResponsiveContainer>
-          <BarChart data={rows} margin={{ top: 18, right: 16, bottom: 6, left: 0 }}>
+          <BarChart
+            data={rows}
+            margin={{ top: 18, right: 16, bottom: 6, left: 8 }}
+            barCategoryGap="22%"
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" horizontal vertical={false} />
             <XAxis
               dataKey="name"
               tick={{ fontSize: 11, fill: "#9ca3af" }}
               axisLine={false}
               tickLine={false}
+              padding={{ left: 18, right: 18 }}
             />
             <YAxis
               tick={{ fontSize: 10, fill: "#9ca3af" }}
@@ -119,7 +124,7 @@ export function ScenarioBars(props: ScenarioBarsProps) {
               labelStyle={{ color: "var(--muted)" }}
               formatter={(v: any) => [`$${Number(v).toFixed(2)}`, "Price"]}
             />
-            <Bar dataKey="price" radius={[6, 6, 0, 0]}>
+            <Bar dataKey="price" radius={[6, 6, 0, 0]} maxBarSize={64}>
               {rows.map((r, i) => (
                 <Cell
                   key={i}

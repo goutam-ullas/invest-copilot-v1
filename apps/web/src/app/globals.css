@@ -5394,7 +5394,11 @@ html { scroll-behavior: smooth; }
   position: absolute;
   bottom: 100%;
   right: 0;
-  background: var(--surface);
+  /* Phase 12.1 — `var(--surface)` is undefined in our token set, so
+     the background was falling through to transparent and the sheet
+     rendered unreadable over scrolling content. Use --card2 (solid
+     #1a1c20) to match every other elevated overlay in the app. */
+  background: var(--card2, #1a1c20);
   border: 1px solid var(--border);
   border-radius: 12px 12px 0 0;
   padding: 8px;
@@ -5402,7 +5406,7 @@ html { scroll-behavior: smooth; }
   flex-direction: column;
   gap: 2px;
   min-width: 180px;
-  box-shadow: 0 -4px 20px rgba(0,0,0,0.3);
+  box-shadow: 0 -4px 20px rgba(0,0,0,0.5);
   z-index: 200;
 }
 .mobileMoreBtn {
@@ -5413,14 +5417,16 @@ html { scroll-behavior: smooth; }
   min-height: 48px;
   background: none;
   border: none;
-  color: var(--text-primary);
+  /* --text-primary was undefined; use --text. */
+  color: var(--text);
   font-size: 0.9rem;
   cursor: pointer;
   border-radius: 8px;
   transition: background 0.15s;
 }
+/* --hover was undefined; use the established accent-subtle tone. */
 .mobileMoreBtn:hover,
-.mobileMoreBtn:active { background: var(--hover); }
+.mobileMoreBtn:active { background: var(--accent-subtle); }
 
 /* ── 375px breakpoint (small phones) ───────────────────────────── */
 @media (max-width: 375px) {
@@ -6735,7 +6741,12 @@ html { scroll-behavior: smooth; }
   .healthScorecard { grid-template-columns: 1fr; }
   .allocationGrid { grid-template-columns: 1fr; }
   .researchGrid { grid-template-columns: 1fr; }
-  .researchSearchForm { flex-direction: column; }
+  /* Phase 12.1 — was `flex-direction: column` which split the icon
+     above the input + button, making the form 2 lines tall and bulky
+     on phones. The default row layout fits at 320px+ since the input
+     is `flex: 1` and the button is compact. */
+  .researchSearchInput { font-size: 0.84rem; padding: 8px 4px; }
+  .researchSearchBtn { padding: 6px 10px; font-size: 0.74rem; }
   .rebalanceHeader { flex-direction: column; align-items: flex-start; }
   .portfolioSectionTabs { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .portfolioSectionTab { white-space: nowrap; flex-shrink: 0; }
