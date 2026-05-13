@@ -337,6 +337,19 @@ class Settings:
         os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "30")
     )
 
+    # Live-price overlay for the symbol-detail read path (Phase Q6,
+    # 2026-05-13). The Opportunities surface already overlays live
+    # close on top of analysis-time prices via
+    # `opportunities._refresh_live_prices_and_upside()`. The symbol-
+    # detail page (`analyst.get_research`) did NOT, so a frozen
+    # snapshot from LA-run-time was rendered indefinitely. Audit of the
+    # 8 demo symbols showed drifts up to +33.7% (AMZN $198.79 stored
+    # vs $265.82 live). Flag defaults ON; flip to "0" to disable as a
+    # kill switch without redeploy.
+    LA_LIVE_PRICE_OVERLAY: bool = os.getenv(
+        "LA_LIVE_PRICE_OVERLAY", "1",
+    ).lower() in {"1", "true", "yes"}
+
     def validate(self) -> None:
         if not self.NEON_CONN_STR:
             raise RuntimeError("NEON_CONN_STR not set")

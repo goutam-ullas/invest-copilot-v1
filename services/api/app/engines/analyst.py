@@ -5601,6 +5601,121 @@ def get_latest_meta(region: str | None = None, user_id: str | None = None) -> di
     return _json_safe(out)
 
 
+def _refresh_price_snapshot_live(row: dict[str, Any], region: str = "us") -> dict[str, Any]:
+    """Overlay the latest `market_price_daily.close` on top of the
+    analysis-time `price_snapshot.price` and recompute the row's
+    `upside_pct` against the live close. Mutates `row` in place; the
+    analysis-time anchors are preserved as `price_at_analysis` and
+    `upside_pct_at_analysis` so the UI can surface drift context.
+
+    Phase Q6 (2026-05-13). Mirror of the Opportunities-engine pattern
+    in `opportunities._refresh_live_prices_and_upside()`. Pre-fix the
+    detail page showed a price frozen at LA-run time (audit showed
+    drifts up to +33.7%, e.g. AMZN $198.79 stored vs $265.82 live).
+
+    Gracefully returns `row` unchanged when:
+      - the feature flag is off
+      - `price_snapshot` is missing or not a dict
+      - `market_price_daily` has no row for the symbol
+      - any unexpected exception is raised (best-effort overlay)
+    """
+    try:
+        from ..core.config import settings as _settings
+        if not _settings.LA_LIVE_PRICE_OVERLAY:
+            return row
+    except Exception:
+        return row
+
+    try:
+        ps = row.get("price_snapshot")
+        if not isinstance(ps, dict):
+            return row
+
+        sym_raw = row.get("symbol")
+        if not sym_raw:
+            return row
+        sym = str(sym_raw).strip().upper()
+        if not sym:
+            return row
+
+        _region = (region or row.get("region") or "us").lower()
+
+        with get_engine().connect() as conn:
+            r = conn.execute(text(
+                "SELECT close, ts FROM market_price_daily "
+                "WHERE symbol = :s AND region = :r "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"s": sym, "r": _region}).fetchone()
+
+        if not r or r[0] is None:
+            return row
+
+        try:
+            live = float(r[0])
+        except (TypeError, ValueError):
+            return row
+        if live <= 0:
+            return row
+        live_ts = r[1]
+
+        # Preserve analysis-time anchor ONCE so repeated reads don't
+        # destroy it. (If `price_at_analysis` already exists, the
+        # current `price` is itself a refreshed value from a prior
+        # request — keep the original anchor.)
+        analysis_price = ps.get("price_at_analysis")
+        if analysis_price is None:
+            analysis_price = ps.get("price")
+            if analysis_price is not None:
+                try:
+                    ps["price_at_analysis"] = float(analysis_price)
+                except (TypeError, ValueError):
+                    pass
+
+        ps["price"] = live
+        ps["live_price"] = live
+        if live_ts is not None:
+            # Most consumers expect an ISO string; the market_price_daily
+            # row may surface as a datetime depending on driver.
+            try:
+                ps["last_price_ts"] = (
+                    live_ts.isoformat() if hasattr(live_ts, "isoformat") else str(live_ts)
+                )
+            except Exception:
+                pass
+        ps["_refreshed"] = True
+
+        # Recompute the top-level `upside_pct` against the live close
+        # so the hero's upside % stays in sync with the displayed price.
+        # Preserve analysis-time value as `upside_pct_at_analysis`.
+        tr = row.get("target_range") or {}
+        target_base = None
+        if isinstance(tr, dict):
+            try:
+                target_base = (
+                    float(tr.get("target_base")) if tr.get("target_base") is not None else None
+                )
+            except (TypeError, ValueError):
+                target_base = None
+
+        if target_base and target_base > 0:
+            try:
+                analysis_upside = row.get("upside_pct_at_analysis")
+                if analysis_upside is None:
+                    analysis_upside = row.get("upside_pct")
+                    if analysis_upside is not None:
+                        row["upside_pct_at_analysis"] = float(analysis_upside)
+                row["upside_pct"] = round((target_base - live) / live, 4)
+            except Exception:
+                pass
+
+        return row
+
+    except Exception as e:
+        log.debug("_refresh_price_snapshot_live(%s) failed: %s",
+                  row.get("symbol"), e)
+        return row
+
+
 def get_research(
     symbol: str,
     run_ts: str | None = None,
@@ -5865,6 +5980,16 @@ def get_research(
                 checklist["price_distribution"] = pd_payload
     except Exception as _pd_e:
         log.debug("get_research(%s): lazy price_distribution compute failed: %s", sym, _pd_e)
+
+    # Phase Q6 (2026-05-13) — overlay live `market_price_daily.close` on
+    # the analysis-time `price_snapshot.price` so the symbol-detail hero
+    # and all downstream consumers (MergedDecisionBand upside, R/R,
+    # ScenarioDistribution red/green split, KeyMetricsGrid current
+    # price) reflect today's market instead of the frozen value from
+    # whenever LA last ran. Audit before this fix: AMZN snapshot
+    # $198.79 vs live $265.82 (+33.7%). Helper is best-effort + flag-
+    # gated; failure leaves the response unchanged.
+    safe_row = _refresh_price_snapshot_live(safe_row, region=region or "us")
 
     return safe_row
 
