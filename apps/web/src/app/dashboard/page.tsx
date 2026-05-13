@@ -28,6 +28,7 @@ import {
   opsLlmCost,
   opsLlmJudgeRecent,
   opsPitBacktestRecent,
+  opsForwardPeBacktestRecent,
   opsLatestPipelineCohort,
   opsForwardPredictionAccuracy,
   opsStaleJobs,
@@ -99,6 +100,8 @@ export default function FounderDashboard() {
   const [llmCost, setLlmCost] = useState<any>(null);
   const [llmJudge, setLlmJudge] = useState<any>(null);
   const [pitBacktest, setPitBacktest] = useState<any>(null);
+  // Phase Q8d (2026-05-13) — forward-PE accuracy backtest for manual review
+  const [forwardPeBacktest, setForwardPeBacktest] = useState<any>(null);
   const [pipelineCohort, setPipelineCohort] = useState<any>(null);
   const [forwardAccuracy, setForwardAccuracy] = useState<any>(null);
   const [staleJobs, setStaleJobs] = useState<any>(null);
@@ -126,6 +129,7 @@ export default function FounderDashboard() {
     opsLlmCost(7).then(setLlmCost).catch(() => {});
     opsLlmJudgeRecent(30).then(setLlmJudge).catch(() => {});
     opsPitBacktestRecent().then(setPitBacktest).catch(() => {});
+    opsForwardPeBacktestRecent(30).then(setForwardPeBacktest).catch(() => {});
     opsLatestPipelineCohort(7).then(setPipelineCohort).catch(() => {});
     opsForwardPredictionAccuracy("SPY").then(setForwardAccuracy).catch(() => {});
     opsStaleJobs().then(setStaleJobs).catch(() => {});
@@ -613,6 +617,13 @@ export default function FounderDashboard() {
             LLM judge rubric <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.78rem" }}>(0-3 scale · Sonnet)</span>
           </div>
           <LlmJudgeRow data={llmJudge} />
+        </div>
+
+        <div style={{ marginTop: 22 }}>
+          <div style={{ fontWeight: 700, marginBottom: 8, fontSize: "0.95rem" }}>
+            Forward-PE accuracy <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.78rem" }}>· Q8d backtest · Haiku judge</span>
+          </div>
+          <ForwardPeBacktestBlock data={forwardPeBacktest} />
         </div>
       </section>
 
@@ -2494,6 +2505,227 @@ function LlmJudgeRow({ data }: { data: any }) {
               </span>
             </span>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Phase Q8d — Forward-PE accuracy backtest panel ────────────────────────
+function ForwardPeBacktestBlock({ data }: { data: any }) {
+  if (!data) {
+    return <EmptyState label="Loading Forward-PE accuracy backtest…" />;
+  }
+  if (data.skipped || !data.n_scored) {
+    return (
+      <EmptyState
+        label={
+          data.reason === "no_rows_in_window"
+            ? "No scored rows in the last 30 days. Backfill via scripts/backfill_forward_pe_scores.py or wait for the daily cron at 04:30 UTC."
+            : `Forward-PE backtest empty (${data.reason ?? "table missing"}).`
+        }
+      />
+    );
+  }
+  const meanErr = typeof data.mean_abs_error === "number" ? data.mean_abs_error : null;
+  const meanJudge = typeof data.mean_judge_score === "number" ? data.mean_judge_score : null;
+  const missRate = typeof data.miss_rate === "number" ? data.miss_rate : null;
+  const tiles: { label: string; value: string; tone: Tone; sub?: string }[] = [
+    {
+      label: "Mean abs error",
+      value: meanErr != null ? `${(meanErr * 100).toFixed(1)}%` : "—",
+      tone: meanErr == null ? "neutral" : meanErr < 0.15 ? "ok" : meanErr < 0.30 ? "warn" : "bad",
+      sub: `${data.n_scored} scored rows`,
+    },
+    {
+      label: "Mean judge score",
+      value: meanJudge != null ? meanJudge.toFixed(2) : "—",
+      tone: meanJudge == null ? "neutral" : meanJudge >= 3.5 ? "ok" : meanJudge >= 2.5 ? "warn" : "bad",
+      sub: `${data.n_judged ?? 0} judged · 1-5 scale`,
+    },
+    {
+      label: "Miss rate",
+      value: missRate != null ? `${(missRate * 100).toFixed(0)}%` : "—",
+      tone: missRate == null ? "neutral" : missRate < 0.20 ? "ok" : missRate < 0.40 ? "warn" : "bad",
+      sub: "rows with |err| > 30%",
+    },
+  ];
+  const buckets = data.error_buckets ?? {};
+  const totalBuckets = Object.values(buckets).reduce(
+    (s: number, n: any) => s + (Number(n) || 0), 0,
+  );
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+          gap: 10,
+        }}
+      >
+        {tiles.map((t) => (
+          <div
+            key={t.label}
+            style={{
+              borderRadius: 10,
+              padding: "10px 12px",
+              border: "1px solid var(--border-soft)",
+            }}
+          >
+            <div style={{ fontSize: "0.74rem", color: "var(--muted)", fontWeight: 600 }}>{t.label}</div>
+            <div
+              style={{
+                fontSize: "1.4rem",
+                fontWeight: 800,
+                color:
+                  t.tone === "ok" ? "var(--tone-good)" :
+                  t.tone === "warn" ? "var(--tone-warn)" :
+                  t.tone === "bad" ? "var(--tone-bad)" : "var(--muted)",
+                marginTop: 2,
+              }}
+            >
+              {t.value}
+            </div>
+            {t.sub && (
+              <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2 }}>
+                {t.sub}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Error distribution histogram */}
+      {totalBuckets > 0 && (
+        <div>
+          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6 }}>
+            Error distribution
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 60 }}>
+            {(["<10%", "10-20%", "20-30%", "30-50%", ">50%"] as const).map((bk) => {
+              const count = Number(buckets[bk] || 0);
+              const pct = totalBuckets > 0 ? count / totalBuckets : 0;
+              const tone =
+                bk === "<10%" ? "var(--tone-good)" :
+                bk === "10-20%" ? "var(--tone-good)" :
+                bk === "20-30%" ? "var(--tone-warn)" :
+                "var(--tone-bad)";
+              return (
+                <div key={bk} style={{ flex: 1, textAlign: "center" }}>
+                  <div
+                    title={`${count} rows (${(pct * 100).toFixed(0)}%)`}
+                    style={{
+                      height: Math.max(4, pct * 56),
+                      background: tone,
+                      borderRadius: 2,
+                      marginBottom: 4,
+                    }}
+                  />
+                  <div style={{ fontSize: "0.62rem", color: "var(--muted)" }}>{bk}</div>
+                  <div style={{ fontSize: "0.62rem", color: "var(--muted)" }}>{count}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Worst offenders table */}
+      {data.worst_offenders?.length > 0 && (
+        <div>
+          <div style={{ fontSize: "0.78rem", color: "var(--text)", fontWeight: 700, marginBottom: 6 }}>
+            Worst offenders (top {Math.min(10, data.worst_offenders.length)})
+          </div>
+          <div
+            style={{
+              border: "1px solid var(--border-soft)",
+              borderRadius: 8,
+              overflow: "hidden",
+              fontSize: "0.76rem",
+            }}
+          >
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "70px 60px 60px 60px 70px 50px 1fr",
+                gap: 8,
+                padding: "6px 10px",
+                background: "var(--bg-soft)",
+                color: "var(--muted)",
+                fontWeight: 600,
+                fontSize: "0.7rem",
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+              }}
+            >
+              <div>Symbol</div>
+              <div>Scen</div>
+              <div>Agent</div>
+              <div>Realized</div>
+              <div>Err</div>
+              <div>Judge</div>
+              <div>Rationale</div>
+            </div>
+            {data.worst_offenders.map((r: any, i: number) => (
+              <div
+                key={`${r.symbol}-${r.scenario}-${i}`}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "70px 60px 60px 60px 70px 50px 1fr",
+                  gap: 8,
+                  padding: "6px 10px",
+                  borderTop: "1px solid var(--border-soft)",
+                  alignItems: "center",
+                }}
+              >
+                <div style={{ fontWeight: 700 }}>
+                  <a
+                    href={`/#symbol/${r.symbol}`}
+                    style={{ color: "var(--accent)", textDecoration: "none" }}
+                  >
+                    {r.symbol}
+                  </a>
+                </div>
+                <div style={{ color: "var(--muted)" }}>{r.scenario}</div>
+                <div>{r.agent_multiple?.toFixed(1)}×</div>
+                <div>{r.realized_multiple?.toFixed(1)}×</div>
+                <div
+                  style={{
+                    color:
+                      r.relative_error >= 0.5 ? "var(--tone-bad)" :
+                      r.relative_error >= 0.3 ? "var(--tone-warn)" :
+                      "var(--muted)",
+                    fontWeight: 700,
+                  }}
+                >
+                  {(r.relative_error * 100).toFixed(0)}%
+                </div>
+                <div style={{ fontWeight: 700 }}>
+                  {r.judge_score != null ? r.judge_score : "—"}
+                </div>
+                <div
+                  style={{
+                    color: "var(--muted)",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                  title={r.judge_rationale ?? ""}
+                >
+                  {r.judge_rationale ?? "(no judge rationale)"}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* By-window coverage hint */}
+      {data.by_window && Object.keys(data.by_window).length > 0 && (
+        <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+          Coverage: {Object.entries(data.by_window).map(
+            ([w, n]) => `${w}d: ${n}`,
+          ).join(" · ")}
         </div>
       )}
     </div>

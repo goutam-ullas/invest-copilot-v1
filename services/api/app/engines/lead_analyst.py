@@ -1778,6 +1778,55 @@ def persist_verdict(
     if price_snapshot is not None:
         price_snapshot["_refreshed_at_persist"] = True
 
+    # Phase Q8a (2026-05-13) — annotate per-scenario forward_pe blocks
+    # with the actual current market forward-P/E so post-hoc audits
+    # (and the Q8d backtest engine) can compare agent choice vs market
+    # without re-querying consensus_estimates. Strictly additive —
+    # never alters the agent's chosen `multiple`, only adds two new
+    # keys per scenario's forward_pe block:
+    #   - market_multiple_at_persist : float | None
+    #   - divergence_pct             : float | None  (signed; agent − market)
+    #
+    # `pe_fwd_consensus` is the aggregate sell-side estimate from
+    # consensus_estimates; if it's None (sparse coverage), the
+    # annotations are skipped gracefully and the audit just records
+    # `market_multiple_at_persist=None`.
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        _consensus = fetch_consensus_signals(symbol) or {}
+        _market_pe = _consensus.get("pe_fwd_consensus")
+        _psa = verdict.get("per_scenario_assumptions") or {}
+        if _market_pe and isinstance(_psa, dict):
+            try:
+                _market_pe = float(_market_pe)
+            except (TypeError, ValueError):
+                _market_pe = None
+            if _market_pe and _market_pe > 0:
+                for _scen_name in ("bear", "base", "bull"):
+                    _scen = _psa.get(_scen_name)
+                    if not isinstance(_scen, dict):
+                        continue
+                    _fpe = _scen.get("forward_pe")
+                    if not isinstance(_fpe, dict):
+                        continue
+                    _fpe["market_multiple_at_persist"] = _market_pe
+                    _mult = _fpe.get("multiple")
+                    if _mult is not None:
+                        try:
+                            _fpe["divergence_pct"] = round(
+                                (float(_mult) - _market_pe) / _market_pe, 4,
+                            )
+                        except (TypeError, ValueError, ZeroDivisionError):
+                            _fpe["divergence_pct"] = None
+                    else:
+                        _fpe["divergence_pct"] = None
+    except Exception as _q8a_e:
+        # Non-fatal; the agent's chosen multiple still persists. Q8d
+        # backtest will handle missing `market_multiple_at_persist` as
+        # graceful absence on its read side.
+        log.debug("persist_verdict(%s): Q8a market-PE annotation failed: %s",
+                  symbol, _q8a_e)
+
     # write_research() manages its own connection via get_engine().begin()
     # (auto-commits on success, auto-rollbacks on error).
     # No external conn needed — previous code created an unused connection.

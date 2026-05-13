@@ -508,6 +508,31 @@ def job_opportunities_refresh():
         log.exception("scheduler: opportunities_refresh failed: %s", e)
 
 
+def job_forward_pe_backtest_daily():
+    """Phase Q8d (2026-05-13) — daily scoring of LA rows that hit a
+    30d/90d/180d checkpoint today. Compares each row's chosen
+    forward_pe.multiple against the realized market forward-PE at
+    the checkpoint, optionally judged by Haiku for rationale quality.
+
+    Persists to `forward_pe_backtest_runs`; founder dashboard reads
+    via `ops_forward_pe_backtest_recent`. No-op when
+    FORWARD_PE_BACKTEST_ENABLED is unset.
+    """
+    log.info("scheduler: starting forward_pe_backtest_daily")
+    try:
+        from ..engines.forward_pe_backtest import (
+            run_daily_score_job,
+            FORWARD_PE_BACKTEST_ENABLED,
+        )
+        if not FORWARD_PE_BACKTEST_ENABLED:
+            log.info("scheduler: forward_pe_backtest_daily flag off, skipping")
+            return
+        result = run_daily_score_job(region="us")
+        log.info("scheduler: forward_pe_backtest_daily done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: forward_pe_backtest_daily failed: %s", e)
+
+
 def job_risk_factors_refresh():
     """Item 1A Risk Factors extraction — Haiku-backed structured risk
     categorization for symbols with a new 10-K ingested. Produces rows
@@ -2101,6 +2126,19 @@ def start_scheduler():
         job_citation_health,
         CronTrigger(day_of_week="sun", hour=4, minute=10),
         id="citation_health",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase Q8d (2026-05-13) — daily forward-PE accuracy backtest at
+    # 04:30 UTC. Scores LA rows that hit a 30d/90d/180d checkpoint
+    # today (idempotent: each (symbol, la_run_ts, scenario, window)
+    # is scored once). Aggregates surface on the founder dashboard.
+    sched.add_job(
+        job_forward_pe_backtest_daily,
+        CronTrigger(hour=4, minute=30),
+        id="forward_pe_backtest_daily",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

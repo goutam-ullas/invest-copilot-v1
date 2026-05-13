@@ -669,6 +669,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260504_0128",
         module="app.migrations.versions.v20260504_0129_symbol_beta",
     ),
+    # Phase Q8d (2026-05-13) — forward-PE backtest table. Stores
+    # periodic Haiku-judge scores comparing each LA run's chosen
+    # forward_pe.multiple against the realized forward PE N days
+    # post-run. Surfaces accuracy aggregates + worst offenders on
+    # the founder dashboard.
+    Migration(
+        revision="20260513_0130",
+        down_revision="20260504_0129",
+        module="app.migrations.versions.v20260513_0130_forward_pe_backtest_runs",
+    ),
 ]
 
 

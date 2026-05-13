@@ -2395,6 +2395,33 @@ def ops_llm_judge_recent(days: int = 30, region: str = "us"):
     }
 
 
+@router.get("/ops/forward-pe-backtest/recent", dependencies=[Depends(require_api_key)])
+def ops_forward_pe_backtest_recent(days: int = 30, region: str = "us"):
+    """Phase Q8d (2026-05-13) — aggregate forward_pe_backtest_runs into
+    the founder dashboard contract: mean absolute error, mean Haiku
+    judge score, miss rate, error-bucket histogram, worst-offender
+    table (top 10), best-rationale table (top 10).
+
+    Returns `{ok: true, skipped: true, reason: ...}` when the table
+    is empty or missing — matches the graceful-absence pattern used by
+    `ops_llm_judge_recent` / `ops_pit_backtest_recent` so the
+    dashboard renders an empty-state row instead of throwing.
+    """
+    try:
+        from ..engines.forward_pe_backtest import aggregate_recent
+        return aggregate_recent(days=days, region=region)
+    except Exception as e:
+        import logging as _logging
+        _logging.getLogger(__name__).debug(
+            "ops_forward_pe_backtest_recent: aggregate failed: %s", e,
+        )
+        return {
+            "ok": True, "skipped": True,
+            "reason": f"aggregate_error:{e}",
+            "days": days, "n_scored": 0,
+        }
+
+
 @router.get("/ops/pit-backtest/recent", dependencies=[Depends(require_api_key)])
 def ops_pit_backtest_recent(region: str = "us"):
     """Phase 7.14b — aggregate pit_backtest_runs into the founder dashboard

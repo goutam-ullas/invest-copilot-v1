@@ -2463,6 +2463,19 @@ export async function opsPitBacktestRecent(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/pit-backtest/recent?region=${region}`, undefined, { timeoutMs: 30_000 });
 }
 
+/** Phase Q8d (2026-05-13) — forward-PE accuracy backtest. Returns the
+ *  Haiku-judge + quantitative-error aggregate from
+ *  `forward_pe_backtest_runs`. Empty windows return
+ *  `{ok: true, skipped: true, reason: ...}`. Surfaces on the founder
+ *  dashboard under the eval suite for manual review. */
+export async function opsForwardPeBacktestRecent(days = 30, region = "us") {
+  return fetchJsonOps<any>(
+    `/engines/ops/forward-pe-backtest/recent?days=${days}&region=${region}`,
+    undefined,
+    { timeoutMs: 30_000 },
+  );
+}
+
 /** Section A — list every symbol with a fresh `lead_analyst:v1` row in the
  *  last `lookback_days` and report per-symbol prereq matrix + verdict +
  *  narrative source + F8 contract status. Used by /dashboard's
