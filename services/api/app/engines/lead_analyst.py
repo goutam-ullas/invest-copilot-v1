@@ -1740,7 +1740,43 @@ def persist_verdict(
         upside_pct = None
 
     # Price snapshot
-    price_snapshot = {"price": price} if price else None
+    #
+    # Phase Q7b (2026-05-13) — the `price` arg comes from
+    # `screen_results.price` (weekly screener output) via the batch
+    # script. That can be days-to-weeks stale. Before persisting the
+    # snapshot, force-refresh `market_price_daily` then re-fetch the
+    # live close. Falls back to the passed-in `price` if the refresh
+    # path fails (provider outage / rate limit), so behavior is
+    # strictly additive — never NULLs out a value we had.
+    refreshed_price = price
+    try:
+        from .pipeline_orchestrator import ensure_fresh
+        ensure_fresh(symbol, sources=["price"], region=region or "us")
+    except Exception as _pf_e:
+        log.debug("persist_verdict(%s): pre-snapshot ensure_fresh failed: %s",
+                  symbol, _pf_e)
+    try:
+        from ..data import market_data as _md
+        ps_obj = _md.fetch_price_snapshot(
+            symbol, region=region, max_stored_age_hours=4,
+        )
+        if ps_obj and getattr(ps_obj, "price", None):
+            refreshed_price = float(ps_obj.price)
+            if price and abs(refreshed_price - price) / max(price, 1e-6) > 0.02:
+                log.info(
+                    "persist_verdict(%s): refreshed snapshot price %.2f → %.2f (drift %.1f%%)",
+                    symbol, float(price), refreshed_price,
+                    (refreshed_price - price) / price * 100,
+                )
+    except Exception as _ps_e:
+        log.debug("persist_verdict(%s): fetch_price_snapshot failed: %s",
+                  symbol, _ps_e)
+
+    price_snapshot = {"price": refreshed_price} if refreshed_price else None
+    # Surface the refresh provenance so future audits can distinguish
+    # snapshots captured via the Q7b path from older ones.
+    if price_snapshot is not None:
+        price_snapshot["_refreshed_at_persist"] = True
 
     # write_research() manages its own connection via get_engine().begin()
     # (auto-commits on success, auto-rollbacks on error).
