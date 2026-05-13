@@ -1772,8 +1772,37 @@ def _compute_price_bundle(
     region: str | None,
 ) -> dict[str, Any]:
     fetch_errors: list[str] = []
+
+    # Phase Q7 (2026-05-13) — force-refresh `market_price_daily` for
+    # this symbol before reading its snapshot, then narrow
+    # `fetch_price_snapshot`'s stored-staleness cap from 96h (default)
+    # to 4h. Pre-Q7 the LA accepted any `market_price_daily` row up to
+    # 4 days old without re-syncing the provider, producing the AMZN
+    # 2026-05-12 case where `analysis_price` was captured as $198.79
+    # against an actual close of $265.82 (a stale prior-week row sat
+    # in `market_price_daily` during the LA run window).
+    #
+    # `ensure_fresh` is a best-effort warm — it returns quickly even
+    # on provider failure (next step will fall through to live
+    # providers via fetch_price_snapshot's chain). The 4h cap then
+    # gates the stored read so a freshly-warmed row is preferred but
+    # anything older is bypassed in favor of a live provider quote.
     try:
-        snapshot_obj = market_data.fetch_price_snapshot(symbol, currency=currency, region=region)
+        from .pipeline_orchestrator import ensure_fresh
+        ensure_fresh(symbol, sources=["price"], region=region or "us")
+    except Exception as _pf_e:
+        # Non-fatal — fetch_price_snapshot's provider chain still
+        # works without a pre-warm. We just lose the "fresh write"
+        # guarantee for this LA invocation.
+        log.debug("LA pre-snapshot price refresh failed for %s: %s", symbol, _pf_e)
+
+    try:
+        snapshot_obj = market_data.fetch_price_snapshot(
+            symbol,
+            currency=currency,
+            region=region,
+            max_stored_age_hours=4,
+        )
     except Exception as e:
         snapshot_obj = None
         fetch_errors.append(f"price_snapshot:{e}")
