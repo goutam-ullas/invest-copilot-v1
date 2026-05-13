@@ -19,6 +19,7 @@ import {
 } from "recharts";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useFormat } from "@/lib/useFormat";
+import { useIsMobile } from "@/lib/useIsMobile";
 import { fmtCurrencyCompact, concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 // Inline chart components moved to CopilotPanel
 
@@ -60,6 +61,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const { streaming, sendMessage, clearSuggestions } = useChat();
   const { fmtDS } = useFormat();
   const { ready: authReady } = useAuth();
+  const isMobile = useIsMobile();
 
   const [activeSection, setActiveSection] = useState<Section>("snapshot");
   const [reviewData, setReviewData] = useState<any>(null);
@@ -1389,11 +1391,20 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           <p className="rptNarrative rptMuted" style={{ marginBottom: 8 }}>
             Portfolio loss vs S&P 500 across all scenarios. Larger bars = more vulnerability.
           </p>
-          <ResponsiveContainer width="100%" height={320}>
-            <BarChart data={stressChartData} layout="vertical" margin={{ top: 5, right: 40, left: 120, bottom: 5 }}>
+          <ResponsiveContainer width="100%" height={isMobile ? 260 : 320}>
+            <BarChart
+              data={stressChartData}
+              layout="vertical"
+              /* Phase 12.1 — was margin.left=120 which reserved 120px of dead
+                 space on the LEFT of every plot, leaving bars squeezed
+                 against the right edge on mobile (≤375px the bars had only
+                 ~70px of width). YAxis width already reserves room for the
+                 scenario labels — no extra left margin needed. */
+              margin={{ top: 5, right: isMobile ? 16 : 40, left: 0, bottom: 5 }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} horizontal={false} />
               <XAxis type="number" tick={{ fill: "#888", fontSize: 11 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-              <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: 11 }} width={110} />
+              <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: isMobile ? 10 : 11 }} width={isMobile ? 88 : 110} />
               <Tooltip cursor={false} {...getTooltipStyle()} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
               <Legend wrapperStyle={{ fontSize: 11 }} payload={[{ value: "Your Portfolio", type: "rect", color: "#ef4444" }, { value: "S&P 500", type: "rect", color: "#6b7280" }]} />
               {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
