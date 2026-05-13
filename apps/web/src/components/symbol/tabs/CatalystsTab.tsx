@@ -20,6 +20,7 @@ import { ManagementContextBand } from "../catalysts/ManagementContextBand";
 import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
 import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
 import { TabSectionDivider } from "./TabSectionDivider";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type CatalystsTabProps = {
   catalystsPlus: any | null;
@@ -57,7 +58,7 @@ function formatDate(iso: string | null | undefined): string | null {
  * timeline). When no high-impact item exists in window, falls back to the
  * soonest medium-impact event; renders nothing if both are absent.
  */
-function NextEventStrip({ items }: { items: CatalystTimelineItem[] }) {
+function NextEventStrip({ items, isMobile }: { items: CatalystTimelineItem[]; isMobile?: boolean }) {
   const inWindow = (items || []).filter(
     (c) => typeof c.days_out === "number" && c.days_out! >= 0 && c.days_out! <= 90,
   );
@@ -79,8 +80,8 @@ function NextEventStrip({ items }: { items: CatalystTimelineItem[] }) {
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 16,
-        padding: "12px 16px",
+        gap: isMobile ? 12 : 16,
+        padding: isMobile ? "10px 12px" : "12px 16px",
         background: "var(--card, #16181c)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderLeft: `3px solid ${impactColor}`,
@@ -173,6 +174,7 @@ export function CatalystsTab({
   transcriptSignals,
   lazyLoad,
 }: CatalystsTabProps) {
+  const isMobile = useIsMobile();
   useEffect(() => {
     lazyLoad("catalysts_plus");
     lazyLoad("guidance_track_record");
@@ -194,7 +196,7 @@ export function CatalystsTab({
       {/* ─── Upcoming catalysts ─────────────────────────────── */}
       {hasUpcoming && <TabSectionDivider label="Upcoming catalysts" />}
       {/* Phase N2 — single most-imminent material catalyst */}
-      <NextEventStrip items={items} />
+      <NextEventStrip items={items} isMobile={isMobile} />
       <CatalystTimeline items={items} />
 
       {/* ─── How reliable is guidance? ──────────────────────── */}

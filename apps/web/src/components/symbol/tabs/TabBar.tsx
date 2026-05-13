@@ -12,6 +12,7 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type SymbolTab =
   | "thesis"
@@ -42,6 +43,7 @@ export type TabBarProps = {
 };
 
 export function TabBar({ active, onChange }: TabBarProps) {
+  const isMobile = useIsMobile();
   return (
     <div
       role="tablist"
@@ -60,7 +62,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
       }}
     >
       {TABS.map((t) => (
-        <TabButton key={t.key} tab={t} active={active === t.key} onClick={() => onChange(t.key)} />
+        <TabButton key={t.key} tab={t} active={active === t.key} onClick={() => onChange(t.key)} isMobile={isMobile} />
       ))}
     </div>
   );
@@ -70,10 +72,12 @@ function TabButton({
   tab,
   active,
   onClick,
+  isMobile,
 }: {
   tab: (typeof TABS)[number];
   active: boolean;
   onClick: () => void;
+  isMobile?: boolean;
 }) {
   return (
     <button
@@ -83,7 +87,8 @@ function TabButton({
       style={{
         background: "transparent",
         border: "none",
-        padding: "10px 16px",
+        padding: isMobile ? "14px 12px" : "10px 16px",
+        minHeight: isMobile ? 44 : undefined,
         fontSize: "0.84rem",
         fontWeight: active ? 700 : 500,
         color: active

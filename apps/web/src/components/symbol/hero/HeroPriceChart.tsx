@@ -28,6 +28,7 @@ import {
   YAxis,
 } from "recharts";
 import type { PriceEvent } from "./priceEventClassifier";
+import { useIsMobile } from "@/lib/useIsMobile";
 import { legendLabelFor, weeksAgo } from "./priceEventClassifier";
 
 export type PriceRow = {
@@ -168,7 +169,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default", markers, events, error } = props;
   const [range, setRange] = useState<Range>("1y");
   const isPrimary = variant === "primary";
-  const chartHeight = isPrimary ? 260 : 200;
+  const isMobile = useIsMobile();
+  const chartHeight = isPrimary ? (isMobile ? 200 : 260) : (isMobile ? 160 : 200);
   const useMarkers = Array.isArray(markers) && markers.length > 0;
 
   const filtered = useMemo(() => {

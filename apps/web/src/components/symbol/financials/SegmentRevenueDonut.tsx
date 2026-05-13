@@ -10,6 +10,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { CompanySegmentRow } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type SegmentRevenueDonutProps = {
   segments: CompanySegmentRow[];
@@ -27,6 +28,7 @@ const PALETTE = [
 ];
 
 export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
+  const isMobile = useIsMobile();
   if (!segments || segments.length === 0) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -63,17 +65,18 @@ export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
       )}
       <div
         style={{
-          padding: "14px 16px",
+          padding: isMobile ? "12px" : "14px 16px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
           display: "grid",
-          gridTemplateColumns: "220px 1fr",
-          gap: 18,
+          gridTemplateColumns: isMobile ? "1fr" : "220px 1fr",
+          gap: isMobile ? 12 : 18,
           alignItems: "center",
+          justifyItems: isMobile ? "center" : "stretch",
         }}
       >
-        <div style={{ width: 220, height: 220 }}>
+        <div style={{ width: isMobile ? 180 : 220, height: isMobile ? 180 : 220 }}>
           <ResponsiveContainer>
             <PieChart>
               <Pie
@@ -109,7 +112,7 @@ export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
           </ResponsiveContainer>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
           {data.map((d, i) => (
             <div
               key={i}

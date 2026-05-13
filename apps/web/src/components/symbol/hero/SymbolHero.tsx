@@ -32,6 +32,7 @@ import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import { FramingNote } from "./FramingNote";
 import type { HoldingSnapshot } from "@/lib/signals";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type SymbolHeroProps = {
   symbol: string;
@@ -375,6 +376,12 @@ export function SymbolHero({
   // Phase 7.38 — gate the range-first desktop hero via viewport width.
   // Mobile falls through to the Phase 7 chart+ViewPanel grid.
   const isDesktop = useIsDesktop();
+  // Phase R1 (2026-05-13) — sub-tablet phone breakpoint. The existing
+  // `isDesktop` flips at 768px; below that the 2-col chart|ViewPanel
+  // grid kicks in. At <640px (true phones) the right column's 260px
+  // minWidth forces horizontal scroll, so we collapse to a single
+  // column where the chart sits above the ViewPanel.
+  const isPhone = useIsMobile();
 
   return (
     <div
@@ -534,12 +541,18 @@ export function SymbolHero({
         </>
       ) : (
         <>
-          {/* Row 3 (mobile) — legacy 2-col grid: chart │ full ViewPanel. */}
+          {/* Row 3 (tablet/mobile) — chart + ViewPanel.
+              - Tablet (640-767px): 2-col grid (chart 1.6fr | ViewPanel 1fr)
+              - Phone (<640px): stacked single column. Pre-Phase-R1
+                the 260px minWidth on the right column forced
+                horizontal scroll on phones; now collapses cleanly. */}
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "minmax(0, 1.6fr) minmax(260px, 1fr)",
-              gap: 16,
+              gridTemplateColumns: isPhone
+                ? "1fr"
+                : "minmax(0, 1.6fr) minmax(260px, 1fr)",
+              gap: isPhone ? 14 : 16,
               alignItems: "stretch",
             }}
           >

@@ -12,6 +12,7 @@
 import React from "react";
 import { SectionHeader } from "./ScenarioBars";
 import { DataGapBand } from "./DataGapBand";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type FootballFieldMethod = {
   name: string;
@@ -26,6 +27,7 @@ export type FootballFieldChartProps = {
 };
 
 export function FootballFieldChart({ methods, currentPrice }: FootballFieldChartProps) {
+  const isMobile = useIsMobile();
   if (!methods || methods.length === 0) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -77,14 +79,20 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
           <div
             key={i}
             style={{
-              display: "grid",
-              gridTemplateColumns: "140px 1fr 110px",
-              gap: 10,
-              alignItems: "center",
+              display: isMobile ? "flex" : "grid",
+              flexDirection: isMobile ? "column" : undefined,
+              gridTemplateColumns: isMobile ? undefined : "140px 1fr 110px",
+              gap: isMobile ? 4 : 10,
+              alignItems: isMobile ? "stretch" : "center",
+              paddingBottom: isMobile ? 6 : 0,
             }}
           >
             <div
               style={{
+                display: isMobile ? "flex" : "block",
+                justifyContent: isMobile ? "space-between" : undefined,
+                alignItems: isMobile ? "baseline" : undefined,
+                gap: isMobile ? 8 : 0,
                 fontSize: "0.74rem",
                 color: "var(--text)",
                 overflow: "hidden",
@@ -93,7 +101,19 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
               }}
               title={m.name}
             >
-              {m.name}
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{m.name}</span>
+              {isMobile && (
+                <span
+                  style={{
+                    fontSize: "0.66rem",
+                    color: "var(--muted)",
+                    fontVariantNumeric: "tabular-nums",
+                    flexShrink: 0,
+                  }}
+                >
+                  ${m.low.toFixed(0)} – ${m.high.toFixed(0)}
+                </span>
+              )}
             </div>
             <div style={{ position: "relative", height: 20 }}>
               <div
@@ -117,16 +137,18 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
                 title={`${m.name}: $${m.low.toFixed(0)}–$${m.high.toFixed(0)}`}
               />
             </div>
-            <div
-              style={{
-                fontSize: "0.66rem",
-                color: "var(--muted)",
-                textAlign: "right",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              ${m.low.toFixed(0)} – ${m.high.toFixed(0)}
-            </div>
+            {!isMobile && (
+              <div
+                style={{
+                  fontSize: "0.66rem",
+                  color: "var(--muted)",
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                ${m.low.toFixed(0)} – ${m.high.toFixed(0)}
+              </div>
+            )}
           </div>
         ))}
 
@@ -150,14 +172,14 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "140px 1fr 110px",
+            gridTemplateColumns: isMobile ? "1fr" : "140px 1fr 110px",
             gap: 10,
             marginTop: 4,
             paddingTop: 8,
             borderTop: "1px solid var(--border, rgba(255,255,255,0.08))",
           }}
         >
-          <span />
+          {!isMobile && <span />}
           <div style={{ position: "relative", height: 16 }}>
             <span style={{ position: "absolute", left: 0, fontSize: "0.6rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
               ${minP.toFixed(0)}
@@ -206,7 +228,7 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
               </div>
             )}
           </div>
-          <span />
+          {!isMobile && <span />}
         </div>
       </div>
     </div>

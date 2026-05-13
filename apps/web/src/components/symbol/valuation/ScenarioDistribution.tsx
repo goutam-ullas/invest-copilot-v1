@@ -37,6 +37,7 @@ import {
 } from "recharts";
 import type { PriceDistribution } from "@/lib/symbolTypes";
 import { SectionHeader } from "./ScenarioBars";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type ScenarioDistributionProps = {
   distribution: PriceDistribution;
@@ -97,6 +98,7 @@ export function ScenarioDistribution({
   basePrice,
   bearPrice,
 }: ScenarioDistributionProps) {
+  const isMobile = useIsMobile();
   const xs = distribution.kde.x;
   const ys = distribution.kde.y;
   if (xs.length === 0 || ys.length === 0 || xs.length !== ys.length) {
@@ -151,7 +153,7 @@ export function ScenarioDistribution({
           padding: "14px 16px 8px",
         }}
       >
-        <div style={{ width: "100%", height: 220 }}>
+        <div style={{ width: "100%", height: isMobile ? 180 : 220 }}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
               data={data}

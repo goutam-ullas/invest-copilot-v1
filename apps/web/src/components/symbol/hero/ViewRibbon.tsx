@@ -611,7 +611,7 @@ function BlendTableSubSection({
               key={r.key}
               style={{
                 display: "grid",
-                gridTemplateColumns: "55px 75px 60px 70px",
+                gridTemplateColumns: "minmax(48px, 1fr) minmax(60px, 1fr) minmax(48px, 0.8fr) minmax(56px, 1fr)",
                 gap: 6,
                 color: "var(--muted)",
               }}

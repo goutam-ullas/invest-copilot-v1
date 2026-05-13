@@ -9,6 +9,7 @@
 import React from "react";
 import { SectionHeader } from "./ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type KeyMetricsGridProps = {
   peFwd?: number | null;
@@ -86,6 +87,7 @@ function captionForMarketCap(v: number): { caption: string; tone: Tile["captionT
 }
 
 export function KeyMetricsGrid(props: KeyMetricsGridProps) {
+  const isMobile = useIsMobile();
   const tiles: Tile[] = [];
 
   const pushTile = (t: Tile) => tiles.push(t);
@@ -159,19 +161,19 @@ export function KeyMetricsGrid(props: KeyMetricsGridProps) {
           display: "grid",
           // Phase I4 — V3 import: dense 4-col grid (auto-fit min 150px so
           // narrow viewports still collapse). Each tile is 3 rows now.
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: 10,
+          gridTemplateColumns: `repeat(auto-fit, minmax(${isMobile ? 130 : 150}px, 1fr))`,
+          gap: isMobile ? 8 : 10,
         }}
       >
         {tiles.map((t) => (
-          <MetricTile key={t.label} {...t} />
+          <MetricTile key={t.label} {...t} isMobile={isMobile} />
         ))}
       </div>
     </div>
   );
 }
 
-function MetricTile({ label, value, hint, caption, captionTone }: Tile) {
+function MetricTile({ label, value, hint, caption, captionTone, isMobile }: Tile & { isMobile?: boolean }) {
   const captionColor =
     captionTone === "good" ? "var(--tone-good, #4ade80)"
     : captionTone === "warn" ? "var(--tone-warn, #fbbf24)"
@@ -181,7 +183,7 @@ function MetricTile({ label, value, hint, caption, captionTone }: Tile) {
     <div
       title={hint}
       style={{
-        padding: "12px 14px",
+        padding: isMobile ? "10px 12px" : "12px 14px",
         background: "var(--card, #16181c)",
         border: "1px solid var(--border, rgba(255,255,255,0.06))",
         borderRadius: 8,

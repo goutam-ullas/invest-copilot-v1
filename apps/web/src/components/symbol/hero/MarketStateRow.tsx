@@ -10,6 +10,7 @@
 
 import React from "react";
 import { useFormat } from "@/lib/useFormat";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type MarketStateRowProps = {
   price?: number | null;
@@ -52,6 +53,7 @@ export function MarketStateRow({
   analysisTs,
 }: MarketStateRowProps) {
   const { fmtCC } = useFormat();
+  const isMobile = useIsMobile();
 
   // Show "analyzed at" microcopy when the live price has drifted >5% from
   // the price at analysis time. At smaller drifts, the targets are still
@@ -134,8 +136,8 @@ export function MarketStateRow({
         </div>
       )}
 
-      {/* 52w range mini-rail */}
-      {typeof low52 === "number" && typeof high52 === "number" && (
+      {/* 52w range mini-rail — hidden on mobile (price chart conveys the same trend) */}
+      {!isMobile && typeof low52 === "number" && typeof high52 === "number" && (
         <div
           style={{
             display: "flex",

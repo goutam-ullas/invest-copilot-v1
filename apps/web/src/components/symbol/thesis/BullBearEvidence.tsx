@@ -16,6 +16,7 @@
 
 import React from "react";
 import { CitationPill } from "../shared/CitationPill";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type BullBearCase = {
   title?: string | null;
@@ -42,6 +43,7 @@ export type BullBearEvidenceProps = {
 };
 
 export function BullBearEvidence(props: BullBearEvidenceProps) {
+  const isMobile = useIsMobile();
   const bull = props.bullCases || [];
   const bear = props.bearCases || [];
 
@@ -118,7 +120,7 @@ export function BullBearEvidence(props: BullBearEvidenceProps) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
           gap: 14,
         }}
       >
