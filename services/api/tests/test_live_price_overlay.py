@@ -5,7 +5,7 @@ Pre-Q6 the detail page showed a `price_snapshot.price` frozen at LA-
 run time; audit found drifts up to +33.7% (AMZN $198.79 stored vs
 $265.82 live). The helper now overlays the latest
 `market_price_daily.close` onto the response and preserves the
-analysis-time value as `price_at_analysis` so the UI can later show
+analysis-time value as `analysis_price` so the UI can later show
 drift context.
 """
 
@@ -45,7 +45,7 @@ def _seed_market_price(eng, symbol: str, close: float, region: str = "us") -> No
 
 
 def test_overlay_replaces_price_and_preserves_analysis_anchor(db_engine, monkeypatch):
-    """Happy path — analysis-time price gets moved to `price_at_analysis`
+    """Happy path — analysis-time price gets moved to `analysis_price`
     and the live close replaces `price`. Mirrors AMZN's audit result
     (analysis-time $198.79, live $265.82)."""
     monkeypatch.setenv("LA_LIVE_PRICE_OVERLAY", "1")
@@ -63,6 +63,7 @@ def test_overlay_replaces_price_and_preserves_analysis_anchor(db_engine, monkeyp
     row = {
         "symbol": "AMZN",
         "region": "us",
+        "run_ts": "2026-05-12T07:03:00Z",
         "price_snapshot": {"price": 198.79, "asof_ts": "2026-05-12T07:03:00Z"},
         "target_range": {"target_base": 280.0},
         "upside_pct": 0.4084,  # (280 - 198.79) / 198.79
@@ -71,7 +72,10 @@ def test_overlay_replaces_price_and_preserves_analysis_anchor(db_engine, monkeyp
     ps = out["price_snapshot"]
     assert ps["price"] == 265.82
     assert ps["live_price"] == 265.82
-    assert ps["price_at_analysis"] == 198.79
+    assert ps["analysis_price"] == 198.79
+    # analysis_ts should be set from the row's run_ts so the hero's
+    # "Analyzed at $X (Nh ago)" microcopy can show the age.
+    assert ps["analysis_ts"] == "2026-05-12T07:03:00Z"
     assert ps["_refreshed"] is True
     assert ps["last_price_ts"] is not None
 
@@ -129,7 +133,7 @@ def test_overlay_no_op_when_market_price_missing(db_engine, monkeypatch):
     # Unchanged
     assert out["price_snapshot"]["price"] == 12.34
     assert "live_price" not in out["price_snapshot"]
-    assert "price_at_analysis" not in out["price_snapshot"]
+    assert "analysis_price" not in out["price_snapshot"]
     assert "_refreshed" not in out["price_snapshot"]
 
 
@@ -159,12 +163,12 @@ def test_overlay_short_circuits_when_flag_off(db_engine, monkeypatch):
     out = _analyst._refresh_price_snapshot_live(row, region="us")
     assert out["price_snapshot"]["price"] == 198.79
     assert "live_price" not in out["price_snapshot"]
-    assert "price_at_analysis" not in out["price_snapshot"]
+    assert "analysis_price" not in out["price_snapshot"]
 
 
 def test_overlay_preserves_analysis_anchor_across_repeated_calls(db_engine, monkeypatch):
     """If the helper runs twice (back-to-back reads or a re-shape pass),
-    `price_at_analysis` MUST remain the original analysis-time value —
+    `analysis_price` MUST remain the original analysis-time value —
     not get overwritten by the first call's live price."""
     monkeypatch.setenv("LA_LIVE_PRICE_OVERLAY", "1")
     import importlib
@@ -185,5 +189,5 @@ def test_overlay_preserves_analysis_anchor_across_repeated_calls(db_engine, monk
     }
     out1 = _analyst._refresh_price_snapshot_live(row, region="us")
     out2 = _analyst._refresh_price_snapshot_live(out1, region="us")
-    assert out2["price_snapshot"]["price_at_analysis"] == 198.79
+    assert out2["price_snapshot"]["analysis_price"] == 198.79
     assert out2["price_snapshot"]["price"] == 265.82

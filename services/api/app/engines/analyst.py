@@ -5605,8 +5605,10 @@ def _refresh_price_snapshot_live(row: dict[str, Any], region: str = "us") -> dic
     """Overlay the latest `market_price_daily.close` on top of the
     analysis-time `price_snapshot.price` and recompute the row's
     `upside_pct` against the live close. Mutates `row` in place; the
-    analysis-time anchors are preserved as `price_at_analysis` and
-    `upside_pct_at_analysis` so the UI can surface drift context.
+    analysis-time anchors are preserved as `analysis_price`,
+    `analysis_ts`, and `upside_pct_at_analysis` so the UI can surface
+    drift context (the `MarketStateRow` "Analyzed at $X (Nh ago)"
+    microcopy reads `price_snapshot.analysis_price` + `.analysis_ts`).
 
     Phase Q6 (2026-05-13). Mirror of the Opportunities-engine pattern
     in `opportunities._refresh_live_prices_and_upside()`. Pre-fix the
@@ -5659,17 +5661,34 @@ def _refresh_price_snapshot_live(row: dict[str, Any], region: str = "us") -> dic
         live_ts = r[1]
 
         # Preserve analysis-time anchor ONCE so repeated reads don't
-        # destroy it. (If `price_at_analysis` already exists, the
-        # current `price` is itself a refreshed value from a prior
-        # request — keep the original anchor.)
-        analysis_price = ps.get("price_at_analysis")
-        if analysis_price is None:
-            analysis_price = ps.get("price")
-            if analysis_price is not None:
+        # destroy it. (If `analysis_price` already exists, the current
+        # `price` is itself a refreshed value from a prior request —
+        # keep the original anchor.) Field names match what the
+        # frontend already reads at `MarketStateRow:60` and
+        # `SymbolHero:144`: `price_snapshot.analysis_price` +
+        # `price_snapshot.analysis_ts`.
+        if "analysis_price" not in ps:
+            old_price = ps.get("price")
+            if old_price is not None:
                 try:
-                    ps["price_at_analysis"] = float(analysis_price)
+                    ps["analysis_price"] = float(old_price)
                 except (TypeError, ValueError):
                     pass
+        if "analysis_ts" not in ps:
+            # When the analysis ran. Prefer the row's `run_ts` (the LA
+            # invocation timestamp); fall back to the snapshot's own
+            # `asof_ts` if `run_ts` is missing for some reason.
+            run_ts_val = row.get("run_ts")
+            if run_ts_val is not None:
+                try:
+                    ps["analysis_ts"] = (
+                        run_ts_val.isoformat() if hasattr(run_ts_val, "isoformat")
+                        else str(run_ts_val)
+                    )
+                except Exception:
+                    pass
+            elif ps.get("asof_ts"):
+                ps["analysis_ts"] = ps.get("asof_ts")
 
         ps["price"] = live
         ps["live_price"] = live

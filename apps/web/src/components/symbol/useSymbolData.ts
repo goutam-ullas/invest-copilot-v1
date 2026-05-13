@@ -274,9 +274,26 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         : null;
       if (shaped && liveSnap && typeof liveSnap.price === "number") {
         const stalePs: any = shaped.price_snapshot || shaped.research?.price_snapshot || {};
-        const analysisPrice: number | null = typeof stalePs.price === "number" ? stalePs.price : null;
+        // Phase Q6 (2026-05-13) — the backend `_refresh_price_snapshot_
+        // live` overlay now writes `analysis_price` + `analysis_ts`
+        // directly onto the snapshot at read time. Prefer those when
+        // present; fall back to deriving them from `stalePs.price` /
+        // `asof_ts` for older response shapes. Pre-Q6 the client-side
+        // derivation overwrote whatever the backend supplied (because
+        // `stalePs.price` was the stale value back then), which
+        // defeats the new overlay if not guarded.
+        const analysisPrice: number | null =
+          typeof stalePs.analysis_price === "number"
+            ? stalePs.analysis_price
+            : typeof stalePs.price === "number"
+              ? stalePs.price
+              : null;
         const analysisTs: string | null =
-          stalePs.asof_ts || shaped.research?.as_of || shaped.as_of || null;
+          stalePs.analysis_ts ||
+          stalePs.asof_ts ||
+          shaped.research?.as_of ||
+          shaped.as_of ||
+          null;
         const mergedPs: any = {
           ...stalePs,
           ...liveSnap,
