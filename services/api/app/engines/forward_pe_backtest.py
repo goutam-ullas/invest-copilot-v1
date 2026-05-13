@@ -113,11 +113,21 @@ def _has_table(table_name: str, conn) -> bool:
 
 def _fetch_realized_multiple(
     conn, symbol: str, region: str, target_ts: datetime,
+    *,
+    eps_at_la_run: Optional[float] = None,
 ) -> tuple[Optional[float], Optional[float], Optional[float]]:
-    """Return (realized_multiple, close_at_T_plus_N, eps_est_at_T_plus_N)
+    """Return (realized_multiple, close_at_T_plus_N, eps_used_for_pe)
     or (None, None, None) if either side is unavailable. Uses the
-    market_price_daily close on/near `target_ts` and the latest
-    consensus_estimates eps_est_mean."""
+    market_price_daily close on/near `target_ts`.
+
+    Q8a-followup (2026-05-13) — accepts `eps_at_la_run` as the
+    period-matched EPS basis. When present, the realized PE is
+    computed as `close@T+N / eps_at_la_run` (apples-to-apples with
+    the agent's chosen multiple, which was set against the same EPS
+    estimate). When absent (legacy rows pre-Q8a-followup), falls
+    back to today's eps_est_mean — the original behavior that
+    produced inflated realized PEs for symbols whose forward EPS
+    has drifted since the LA ran."""
     # Market price close on or just before target_ts.
     # `target_ts` is bound as ISO string explicitly — SQLite's default
     # datetime-binding uses `str(dt)` (space separator) which compares
@@ -141,24 +151,33 @@ def _fetch_realized_multiple(
     if close_at_target <= 0:
         return (None, None, None)
 
-    # Forward EPS — use the latest consensus estimate row (NOT
-    # historical, since consensus_estimates is updated in place; this
-    # is a proxy — see module docstring). Look only at FUTURE periods.
-    r = conn.execute(text("""
-        SELECT eps_est_mean FROM consensus_estimates
-        WHERE symbol = :s AND region = :r
-          AND eps_est_mean IS NOT NULL AND eps_est_mean > 0
-          AND period_end > :t
-        ORDER BY period_end ASC LIMIT 1
-    """), {"s": symbol, "r": region, "t": target_ts.date().isoformat()}).fetchone()
-    if not r or r[0] is None:
-        return (None, None, None)
-    try:
-        eps_fwd = float(r[0])
-    except (TypeError, ValueError):
-        return (None, None, None)
-    if eps_fwd <= 0:
-        return (None, None, None)
+    # Forward EPS — prefer the period-matched value persisted at LA-run
+    # time (Q8a-followup). Falls back to today's eps_est_mean for legacy
+    # rows that predate the field.
+    eps_fwd: Optional[float] = None
+    if eps_at_la_run is not None:
+        try:
+            _eps = float(eps_at_la_run)
+            if _eps > 0:
+                eps_fwd = _eps
+        except (TypeError, ValueError):
+            pass
+    if eps_fwd is None:
+        r = conn.execute(text("""
+            SELECT eps_est_mean FROM consensus_estimates
+            WHERE symbol = :s AND region = :r
+              AND eps_est_mean IS NOT NULL AND eps_est_mean > 0
+              AND period_end > :t
+            ORDER BY period_end ASC LIMIT 1
+        """), {"s": symbol, "r": region, "t": target_ts.date().isoformat()}).fetchone()
+        if not r or r[0] is None:
+            return (None, None, None)
+        try:
+            eps_fwd = float(r[0])
+        except (TypeError, ValueError):
+            return (None, None, None)
+        if eps_fwd <= 0:
+            return (None, None, None)
 
     realized_multiple = round(close_at_target / eps_fwd, 2)
     return (realized_multiple, close_at_target, eps_fwd)
@@ -271,6 +290,22 @@ def score_la_row(
             return {"ok": True, "skipped": True,
                     "reason": "no_per_scenario_assumptions", "symbol": sym}
 
+        # Q8a-followup (2026-05-13) — period-matched EPS basis. When
+        # the LA row was persisted with `consensus_eps_at_la_run`,
+        # use that for the realized-PE calc so we compare like-for-like
+        # against the agent's chosen multiple (which was set against
+        # that same EPS estimate at LA-run time). Legacy rows lacking
+        # this field fall back to today's eps_est_mean inside
+        # `_fetch_realized_multiple`.
+        eps_at_la_run = checklist.get("consensus_eps_at_la_run")
+        if eps_at_la_run is not None:
+            try:
+                eps_at_la_run = float(eps_at_la_run)
+                if eps_at_la_run <= 0:
+                    eps_at_la_run = None
+            except (TypeError, ValueError):
+                eps_at_la_run = None
+
         # Sector (for the Haiku judge prompt) — look up from
         # screen_results or symbol_lifecycle. Cheap if not found.
         sector = None
@@ -321,9 +356,11 @@ def score_la_row(
                 if existing:
                     continue
 
-                # Compute realized multiple
+                # Compute realized multiple (period-matched EPS when
+                # available — see eps_at_la_run resolution above).
                 realized, close_at_target, eps_at_target = _fetch_realized_multiple(
                     conn, sym, row_region, target_ts,
+                    eps_at_la_run=eps_at_la_run,
                 )
                 if realized is None:
                     out.append({

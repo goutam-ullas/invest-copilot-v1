@@ -1437,3 +1437,133 @@ def test_reconciler_accepts_finalize_when_cases_echoed():
     assert not any("Stage 4" in e for e in errors), (
         f"Stage 4 should pass when cases are echoed: {errors}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase Q8b (2026-05-13) — peer-median deviation reject for custom forward_pe.
+# When the agent's chosen multiple is ≥25% off the comps peer median, the
+# rationale must invoke a structural difference (premium / discount / moat /
+# hyperscaler / etc.) or the submission is rejected.
+# ---------------------------------------------------------------------------
+
+
+def _scenario_with_custom_pe(multiple: float, rationale: str) -> dict:
+    """Minimal bundle satisfying the other validator gates so we can
+    isolate the Q8b peer-median check."""
+    return {
+        "catalyst": "Some catalyst that exceeds twenty chars",
+        "rationale": "Some rationale that meets the thirty character minimum.",
+        "evidence_citations": [
+            "Citation one that is sufficiently long",
+            "Citation two that is sufficiently long",
+        ],
+        "growth_cagr": 0.10,
+        "margin_y5": 0.20,
+        "forward_pe": {
+            "mode": "custom",
+            "multiple": multiple,
+            "rationale": rationale,
+            "evidence_citations": ["peer_reference_~26x"],
+        },
+        "peer_multiples": {
+            "mode": "auto_approved",
+            "rationale": "Use peer-regression median; no override.",
+        },
+    }
+
+
+def test_q8b_rejects_50pct_deviation_without_structural_rationale(monkeypatch):
+    """Agent picks 50× for a peer-median-20× sector with a bland
+    rationale → reject. Replicates the canonical risk of fabricated
+    multiples slipping past the existing clamp."""
+    from app.engines.analyst_tools import _validate_scenario_bundle
+
+    # Mock fetch_comps to return peer median of 20×
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: {"peer_median_multiples": {"pe": 20.0}},
+    )
+
+    bundle = _scenario_with_custom_pe(
+        multiple=50.0,
+        rationale=(
+            "The forward P/E we picked is higher than peers because "
+            "we expect strong growth. We are confident in this choice."
+        ),  # ≥30 chars, but no structural-token
+    )
+    errors = _validate_scenario_bundle(
+        "base", bundle, calibrated={}, symbol="UNKNOWN",
+    )
+    assert any(
+        "deviates" in e and "peer median" in e for e in errors
+    ), f"Expected peer-median deviation error in: {errors}"
+
+
+def test_q8b_accepts_50pct_deviation_with_structural_token(monkeypatch):
+    """Same 50× pick but rationale invokes a structural difference
+    (`platform`, `hyperscaler`, `moat`, `optionality`, etc.) → accept."""
+    from app.engines.analyst_tools import _validate_scenario_bundle
+
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: {"peer_median_multiples": {"pe": 20.0}},
+    )
+
+    bundle = _scenario_with_custom_pe(
+        multiple=50.0,
+        rationale=(
+            "Software-margin platform deserves a premium to peers given "
+            "secular AI tailwinds and optionality from new product lines."
+        ),
+    )
+    errors = _validate_scenario_bundle(
+        "base", bundle, calibrated={}, symbol="UNKNOWN",
+    )
+    assert not any(
+        "deviates" in e and "peer median" in e for e in errors
+    ), f"Should NOT reject when rationale invokes structural diff: {errors}"
+
+
+def test_q8b_no_op_when_comps_unavailable(monkeypatch):
+    """fetch_comps returns None (peer set not enriched) → Q8b
+    skips gracefully; no false-positive rejection on legitimate
+    custom multiples for symbols without peer data yet."""
+    from app.engines.analyst_tools import _validate_scenario_bundle
+
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: None,
+    )
+
+    bundle = _scenario_with_custom_pe(
+        multiple=50.0,
+        rationale="Generic rationale that doesn't invoke structural diff.",
+    )
+    errors = _validate_scenario_bundle(
+        "base", bundle, calibrated={}, symbol="OBSCURE",
+    )
+    assert not any(
+        "deviates" in e and "peer median" in e for e in errors
+    ), f"Should NOT fire Q8b when peer data is unavailable: {errors}"
+
+
+def test_q8b_no_op_when_within_25pct_of_peer_median(monkeypatch):
+    """Agent picks 23× for a peer-median-20× sector — within the 25%
+    band so Q8b doesn't fire even with a bland rationale."""
+    from app.engines.analyst_tools import _validate_scenario_bundle
+
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: {"peer_median_multiples": {"pe": 20.0}},
+    )
+
+    bundle = _scenario_with_custom_pe(
+        multiple=23.0,  # 15% above peer median 20× — within band
+        rationale="Standard rationale without structural tokens.",
+    )
+    errors = _validate_scenario_bundle(
+        "base", bundle, calibrated={}, symbol="UNKNOWN",
+    )
+    assert not any(
+        "deviates" in e and "peer median" in e for e in errors
+    )

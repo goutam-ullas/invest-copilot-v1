@@ -276,6 +276,59 @@ def test_aggregate_recent_returns_buckets_and_worst_offenders(db_engine, monkeyp
     assert total_buckets == 9
 
 
+def test_score_la_row_uses_period_matched_eps_when_present(db_engine, monkeypatch):
+    """Q8a-followup (2026-05-13) — when the LA row was persisted with
+    `consensus_eps_at_la_run` in its checklist, the realized PE calc
+    must use THAT EPS as the basis (period-matched), not today's
+    eps_est_mean. Prevents the TSLA-style proxy inflation."""
+    from app.engines.forward_pe_backtest import score_la_row
+
+    la_run_ts = datetime.now(timezone.utc) - timedelta(days=35)
+    target_ts = la_run_ts + timedelta(days=30)
+
+    # LA row stored with eps_at_la_run = 5.0 (period-matched basis)
+    psa = {
+        "base": {
+            "forward_pe": {
+                "mode": "custom", "multiple": 26.0,
+                "rationale": "Base reflects peer median.",
+                "evidence_citations": ["peer_~26x"],
+            },
+        },
+    }
+    checklist = {
+        "per_scenario_assumptions": psa,
+        "consensus_eps_at_la_run": 5.0,  # period-matched basis
+    }
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO analyst_research
+              (symbol, region, run_ts, model_version, view, conviction,
+               thesis, risks, checklist_json, user_id)
+            VALUES ('TSLA', 'us', :t, 'lead_analyst:v1', 'POSITIVE', 60,
+                    'test thesis', 'test risks', :ck, 'default')
+        """), {"t": la_run_ts, "ck": json.dumps(checklist)})
+        conn.commit()
+    _insert_market_price(db_engine, "TSLA", target_ts, 250.0)
+    # Insert a DIFFERENT (smaller) current eps_est_mean so we can
+    # distinguish the period-matched path from the legacy path.
+    _insert_consensus_eps(
+        db_engine, "TSLA",
+        (target_ts + timedelta(days=180)).date().isoformat(),
+        1.0,  # today's hammered-down estimate
+    )
+
+    result = score_la_row(
+        "TSLA", la_run_ts, region="us", windows=(30,), skip_judge=True,
+    )
+    assert result["ok"]
+    assert len(result["scored"]) == 1
+    entry = result["scored"][0]
+    # Realized PE should be 250 / 5.0 = 50.0 (period-matched), NOT
+    # 250 / 1.0 = 250 (legacy proxy inflation).
+    assert entry["realized_multiple"] == 50.0
+
+
 def test_feature_flag_off_short_circuits(db_engine, monkeypatch):
     """FORWARD_PE_BACKTEST_ENABLED=0 → score_la_row returns
     feature_disabled and no rows are written."""

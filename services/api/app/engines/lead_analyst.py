@@ -1593,6 +1593,15 @@ def persist_verdict(
         # path) and falls back to validating drivers from verdict params
         # (covers the agentic loop's force-accept path).
         "narrative_sensitivity": _ns_drivers,
+        # Phase Q8a-followup (2026-05-13) — NTM EPS consensus at LA-run
+        # time. Q8d's backtest engine reads this to compute realized
+        # forward-PE against a PERIOD-MATCHED EPS basis (price@T+N /
+        # eps_at_la_run) instead of dividing by today's EPS estimate
+        # (which produced artificially inflated realized PEs for names
+        # whose forward estimates have drifted since the LA ran).
+        # Falls back to today's eps_est_mean for legacy rows lacking
+        # this field.
+        "consensus_eps_at_la_run": verdict.get("consensus_eps_at_la_run"),
         # Phase 7.8b — cumulative LLM usage for cost telemetry. Enables
         # SELECT avg((checklist_json->'llm_usage'->>'estimated_cost_usd')::numeric)
         # FROM analyst_research WHERE run_ts > ... — closes the "what's
@@ -1787,6 +1796,15 @@ def persist_verdict(
     #   - market_multiple_at_persist : float | None
     #   - divergence_pct             : float | None  (signed; agent − market)
     #
+    # Phase Q8a-followup (2026-05-13) — also persist `consensus_eps_at_la_run`
+    # at the row level so the Q8d backtest engine can use a PERIOD-
+    # MATCHED EPS basis when computing realized PE. Without this, the
+    # backtest divides realized price by *today's* EPS estimate, which
+    # produces artificially inflated "realized multiples" for names
+    # whose forward EPS has drifted since the LA ran (TSLA being the
+    # canonical case — 65× agent base scored 1/5 partly because today's
+    # hammered-down EPS made the realized PE look like 229×).
+    #
     # `pe_fwd_consensus` is the aggregate sell-side estimate from
     # consensus_estimates; if it's None (sparse coverage), the
     # annotations are skipped gracefully and the audit just records
@@ -1795,6 +1813,7 @@ def persist_verdict(
         from .consensus_engine import fetch_consensus_signals
         _consensus = fetch_consensus_signals(symbol) or {}
         _market_pe = _consensus.get("pe_fwd_consensus")
+        _eps_at_la = _consensus.get("ntm_eps_est") or _consensus.get("eps_est_mean")
         _psa = verdict.get("per_scenario_assumptions") or {}
         if _market_pe and isinstance(_psa, dict):
             try:
@@ -1820,6 +1839,21 @@ def persist_verdict(
                             _fpe["divergence_pct"] = None
                     else:
                         _fpe["divergence_pct"] = None
+        # Top-level persistence of the NTM EPS used at LA-run time.
+        # Stored OUTSIDE per_scenario_assumptions because it's market-
+        # wide (same value applies to every scenario). The Q8d engine's
+        # `_fetch_realized_multiple` reads this when available; falls
+        # back to today's eps_est_mean for legacy rows that predate
+        # this field.
+        if _eps_at_la is not None:
+            try:
+                _eps_at_la = float(_eps_at_la)
+                if _eps_at_la > 0:
+                    # Stored on the verdict so it flows through the
+                    # checklist dict assembled below.
+                    verdict["consensus_eps_at_la_run"] = round(_eps_at_la, 4)
+            except (TypeError, ValueError):
+                pass
     except Exception as _q8a_e:
         # Non-fatal; the agent's chosen multiple still persists. Q8d
         # backtest will handle missing `market_multiple_at_persist` as

@@ -4486,6 +4486,7 @@ def _validate_scenario_bundle(
     calibrated: dict,
     modeling_frame: dict | None = None,
     current_price: float | None = None,
+    symbol: str | None = None,
 ) -> list[str]:
     """Returns list of error strings. Empty list = valid.
 
@@ -4496,6 +4497,13 @@ def _validate_scenario_bundle(
       \u00b130pp, margin \u00b11000bps, WACC \u00b1600bps).
     - MANDATORY `forward_pe` + `peer_multiples` blocks validated here.
     - `optionality` block (optional) validated for evidence integrity.
+
+    Phase Q8b (2026-05-13) \u2014 `symbol` enables the peer-median
+    deviation check: when the agent's custom forward_pe.multiple is
+    \u226525% off the peer median P/E (from `comps_analysis.peer_median_
+    multiples.pe`), the rationale must invoke a structural difference
+    (premium/discount/moat/optionality/etc.) or the submission is
+    rejected. Graceful when comps data is unavailable.
     """
     errors: list[str] = []
     if not isinstance(bundle, dict):
@@ -4589,6 +4597,61 @@ def _validate_scenario_bundle(
                     f"{name}.forward_pe.evidence_citations: \u22651 required "
                     f"when mode='custom'."
                 )
+
+            # Phase Q8b (2026-05-13) \u2014 peer-median deviation gate.
+            # When the agent's custom multiple is \u226525% off the peer
+            # median, the rationale MUST invoke a structural difference
+            # (premium / discount / moat / hyperscaler / optionality /
+            # etc.) or we reject. Generous structural-token list to
+            # avoid false-positive rejections on legitimate non-default
+            # multiples. Graceful no-op when comps data is unavailable
+            # (e.g. just-IPO'd symbol with no peer set yet).
+            if symbol and fpe.get("multiple") is not None:
+                try:
+                    from .comps_engine import fetch_comps
+                    _comps = fetch_comps(symbol) or {}
+                    _peer_median = (
+                        (_comps.get("peer_median_multiples") or {}).get("pe")
+                    )
+                    if _peer_median is not None:
+                        try:
+                            _peer_median = float(_peer_median)
+                            _mult = float(fpe["multiple"])
+                            if _peer_median > 0:
+                                _dev = abs(_mult - _peer_median) / _peer_median
+                                if _dev > 0.25:
+                                    _rat = (fpe.get("rationale") or "").lower()
+                                    _structural = (
+                                        "premium", "discount", "moat",
+                                        "hyperscaler", "platform",
+                                        "optionality", "regulated",
+                                        "cyclical", "deserves",
+                                        "warranted", "secular",
+                                        "asset-light", "asset light",
+                                        "hybrid", "mix-shift",
+                                        "mix shift", "monopoly",
+                                        "duopoly", "compression",
+                                        "expansion", "rerating",
+                                        "derating",
+                                    )
+                                    if not any(t in _rat for t in _structural):
+                                        errors.append(
+                                            f"{name}.forward_pe.multiple={_mult:.1f}"
+                                            f"x deviates {_dev:.0%} from peer "
+                                            f"median ({_peer_median:.1f}x). "
+                                            f"Rationale must invoke a "
+                                            f"structural difference "
+                                            f"(premium/discount/moat/"
+                                            f"optionality/etc.) when "
+                                            f"deviating >25% from peers."
+                                        )
+                        except (TypeError, ValueError):
+                            pass
+                except Exception:
+                    # Comps lookup unavailable \u2014 don't block on
+                    # enrichment gaps. Strict gating only when we
+                    # have ground truth.
+                    pass
 
     # Phase 7.6 \u2014 MANDATORY peer_multiples block
     pm = bundle.get("peer_multiples")
@@ -4740,6 +4803,7 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
             name, bundle, calibrated,
             modeling_frame=modeling_frame,
             current_price=current_price,
+            symbol=symbol,
         )
         all_errors.extend(errors)
         stored_bundles[name] = bundle
