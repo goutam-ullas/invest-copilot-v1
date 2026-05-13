@@ -53,7 +53,13 @@ FORWARD_PE_BACKTEST_MODEL = os.getenv(
 )
 
 # Scoring checkpoints (days post-LA-run when we evaluate accuracy).
-CHECKPOINTS = (30, 90, 180)
+#
+# Q8d-followup (2026-05-13): added 7d as an early-indicator checkpoint
+# because the LA pipeline launched in mid-April 2026 — no rows have
+# accrued past the 30d checkpoint yet. 7d gives the dashboard
+# immediate signal on rationale quality + obvious multiple misses,
+# while 30/90/180 carry the main accuracy story as data accrues.
+CHECKPOINTS = (7, 30, 90, 180)
 
 # When the relative error exceeds this, the row counts as a "miss"
 # in the dashboard's worst-offender ranking.
