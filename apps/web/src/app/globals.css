@@ -4952,7 +4952,12 @@ html { scroll-behavior: smooth; }
   z-index: 120; /* above overlay backdrop */
   transition: background 0.15s;
 }
-.mobileChatFabActive { background: var(--card2); border: 1px solid var(--border); }
+/* Phase 13 P1 — when chat is open, hide the FAB entirely. The previous
+   behavior swapped the FAB's icon to a cross, but the FAB stayed pinned
+   at bottom-right z-index 120, physically covering the send button at
+   the right edge of the input bar. The drawer's header already has a
+   close X (CopilotPanel onClose), so the FAB-as-cross was redundant. */
+.mobileChatFabActive { display: none; }
 
 /* ── Mobile Chat Drawer Overlay ──────────────────────────────── */
 .mobileChatOverlay {
