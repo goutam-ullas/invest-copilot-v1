@@ -11,6 +11,7 @@
 import React, { useState } from "react";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type CatalystTimelineItem = {
   date?: string | null;
@@ -88,6 +89,7 @@ const RAIL_Y = 90;
 
 export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProps) {
   const [expanded, setExpanded] = useState<CatalystTimelineItem | null>(null);
+  const isMobile = useIsMobile();
 
   const visible = (items || []).filter(
     (i) => typeof i.days_out === "number" && i.days_out >= 0 && (i.days_out as number) <= daysSpan,
@@ -130,7 +132,7 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
             Only types actually present in the current 180-day window
             are shown; no trivia swatches. */}
         {seenTypes.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, padding: "0 8px 10px", fontSize: "0.7rem", color: "var(--muted)" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: isMobile ? 8 : 12, padding: "0 8px 10px", fontSize: "0.7rem", color: "var(--muted)" }}>
             {seenTypes.map((t) => (
               <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <span
@@ -148,7 +150,13 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
             ))}
           </div>
         )}
-        <svg width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
+        <svg
+          width="100%"
+          height="auto"
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          preserveAspectRatio="xMidYMid meet"
+          style={{ display: "block", maxWidth: WIDTH }}
+        >
           {/* Rail */}
           <line
             x1={PAD_L}

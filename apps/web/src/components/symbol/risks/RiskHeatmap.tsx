@@ -24,6 +24,7 @@ import {
 import type { FilingRiskItem, FilingOpportunityItem } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 type Side = "risk" | "opportunity";
 
@@ -130,6 +131,7 @@ export function RiskHeatmap({
   asOf,
   filingSection,
 }: RiskHeatmapProps) {
+  const isMobile = useIsMobile();
   const [selected, setSelected] = useState<FilingRiskItem | null>(null);
   const citeUrl = edgarUrl(accessionNo);
   const citeLabel = accessionNo
@@ -255,8 +257,8 @@ export function RiskHeatmap({
       <div
         style={{
           width: "100%",
-          height: 380,
-          padding: "20px 22px 18px 18px",
+          height: isMobile ? 300 : 380,
+          padding: isMobile ? "14px 14px 12px 12px" : "20px 22px 18px 18px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,

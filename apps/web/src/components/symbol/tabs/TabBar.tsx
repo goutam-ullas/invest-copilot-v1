@@ -88,7 +88,7 @@ function TabButton({
         background: "transparent",
         border: "none",
         padding: isMobile ? "14px 12px" : "10px 16px",
-        minHeight: isMobile ? 44 : undefined,
+        minHeight: isMobile ? 48 : undefined,
         fontSize: "0.84rem",
         fontWeight: active ? 700 : 500,
         color: active

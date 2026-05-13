@@ -23,6 +23,7 @@ import { HeadlineMetrics } from "../financials/HeadlineMetrics";
 import { EarningsQualityCard } from "../financials/EarningsQualityCard";
 import { CapitalAllocationCard } from "../financials/CapitalAllocationCard";
 import { TabSectionDivider } from "./TabSectionDivider";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type FinancialsTabProps = {
   data?: any | null;
@@ -32,6 +33,7 @@ export type FinancialsTabProps = {
 };
 
 export function FinancialsTab({ data, segments, forensic, lazyLoad }: FinancialsTabProps) {
+  const isMobile = useIsMobile();
   useEffect(() => {
     lazyLoad("segments");
     lazyLoad("forensic");
@@ -105,8 +107,8 @@ export function FinancialsTab({ data, segments, forensic, lazyLoad }: Financials
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-          gap: 22,
+          gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(320px, 1fr))",
+          gap: isMobile ? 14 : 22,
         }}
       >
         <EarningsQualityCard

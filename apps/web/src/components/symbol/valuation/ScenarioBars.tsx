@@ -160,9 +160,9 @@ export function ScenarioBars(props: ScenarioBarsProps) {
       </div>
       {/* Trigger captions */}
       {rows.some((r) => r.trigger) && (
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${rows.length}, 1fr)`, gap: 8, fontSize: "0.66rem", color: "var(--muted)" }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`, gap: 8, fontSize: "0.66rem", color: "var(--muted)" }}>
           {rows.map((r) => (
-            <div key={r.name} style={{ lineHeight: 1.4 }}>
+            <div key={r.name} style={{ lineHeight: 1.4, minWidth: 0, overflowWrap: "anywhere" }}>
               <span style={{ color: r.color, fontWeight: 700 }}>{r.name}</span>
               {r.prob !== null ? <span> · {(r.prob * 100).toFixed(0)}%</span> : null}
               {r.trigger ? <div>{r.trigger}</div> : null}

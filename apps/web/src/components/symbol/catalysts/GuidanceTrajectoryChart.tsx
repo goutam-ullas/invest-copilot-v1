@@ -8,6 +8,7 @@
 import React from "react";
 import type { GuidanceTrajectory, TranscriptSignals } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type GuidanceTrajectoryChartProps = {
   trajectory?: GuidanceTrajectory | null;
@@ -43,6 +44,7 @@ export function GuidanceTrajectoryChart({
   trajectory,
   latestTranscript,
 }: GuidanceTrajectoryChartProps) {
+  const isMobile = useIsMobile();
   if (!trajectory) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -63,7 +65,7 @@ export function GuidanceTrajectoryChart({
       />
       <div
         style={{
-          padding: "14px 16px",
+          padding: isMobile ? "12px 10px" : "14px 16px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,

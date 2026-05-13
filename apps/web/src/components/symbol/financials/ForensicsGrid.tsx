@@ -19,6 +19,7 @@
  */
 
 import React from "react";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type ForensicsGridProps = {
   forensic: any | null;
@@ -133,6 +134,7 @@ function ForensicCard({
 }
 
 export function ForensicsGrid({ forensic }: ForensicsGridProps) {
+  const isMobile = useIsMobile();
   if (!forensic) {
     return (
       <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>
@@ -214,7 +216,7 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gridTemplateColumns: `repeat(auto-fit, minmax(${isMobile ? 140 : 180}px, 1fr))`,
           gap: 12,
         }}
       >

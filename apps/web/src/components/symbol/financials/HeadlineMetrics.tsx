@@ -15,6 +15,7 @@
 
 import React from "react";
 import { SectionHeader } from "../valuation/ScenarioBars";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type HeadlineMetricsProps = {
   marketCap?: number | null;
@@ -81,6 +82,7 @@ type Tile = {
 };
 
 export function HeadlineMetrics(props: HeadlineMetricsProps) {
+  const isMobile = useIsMobile();
   const tiles: Tile[] = [];
 
   if (typeof props.marketCap === "number" && props.marketCap > 0) {
@@ -150,8 +152,8 @@ export function HeadlineMetrics(props: HeadlineMetricsProps) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: 10,
+          gridTemplateColumns: `repeat(auto-fit, minmax(${isMobile ? 110 : 150}px, 1fr))`,
+          gap: isMobile ? 8 : 10,
         }}
       >
         {tiles.map((t) => (
