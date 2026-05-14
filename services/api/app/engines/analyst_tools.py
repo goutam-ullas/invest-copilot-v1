@@ -114,6 +114,108 @@ def _tier_b_evidence_match(rationale: str) -> dict[str, bool]:
 
 
 # ---------------------------------------------------------------------------
+# Phase Q8g (2026-05-15) — Tier C citation-value cross-check.
+#
+# Self-consistency rule: when the agent cites a specific multiple RANGE
+# in their forward_pe.rationale (e.g. "JPM held 9-10x in 2022 rate-shock"
+# or "trades 18-19x trailing in tough periods"), verify the agent's
+# chosen `forward_pe.multiple` falls within at least one cited range.
+#
+# Catches the failure mode where the agent constructs a historical
+# justification range but picks a multiple outside it (hallucinated
+# bounds). Example reject: "10-yr range 6-12x, peak 14x" + picked 18×
+# → agent's cited bounds don't support their own choice.
+#
+# Does NOT cross-reference against any external historical data — that
+# would require building a per-symbol multiples history table. This is
+# the cheap-deterministic version: the agent self-bounds, we check the
+# agent is internally consistent.
+#
+# Tolerance: 10% beyond either end of the cited range. "Trades 8-10x"
+# with a 9.5× pick passes; with a 12× pick fires (12 > 10 * 1.10 = 11).
+#
+# Graceful no-op when the rationale cites no range (e.g. just "premium
+# platform deserves rerating") — no false positives on abstract claims.
+# ---------------------------------------------------------------------------
+# Match patterns like "8-10x", "9.5-10x", "12 - 15x", "12–14x" (en-dash),
+# "8 to 12x". Captures (lo, hi) numerics. Anchored with \b on both ends
+# to avoid partial matches inside larger numbers.
+_TIER_C_RANGE_RE = re.compile(
+    r"\b(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*x\b",
+    re.I,
+)
+# Tolerance applied to each end of the cited range. 10% means a cited
+# 8-10x range accepts picks in [7.2, 11]. Picks above 11 or below 7.2
+# fire.
+_TIER_C_TOLERANCE = 0.10
+
+
+def _tier_c_extract_ranges(rationale: str) -> list[tuple[float, float]]:
+    """Pull (lo, hi) multiple ranges from the rationale text.
+
+    Returns an empty list when no range pattern matches — the gate
+    interprets this as "agent didn't bound themselves, no check fires"
+    (graceful no-op). Multi-range rationales like "8-10x bear, 12-15x
+    bull" return both tuples. Hi/lo are float values stripped of the
+    'x' suffix.
+    """
+    if not rationale:
+        return []
+    out: list[tuple[float, float]] = []
+    for match in _TIER_C_RANGE_RE.finditer(rationale):
+        try:
+            lo = float(match.group(1))
+            hi = float(match.group(2))
+            if lo > hi:
+                # Flip transposed ranges (rare but defensive — e.g.
+                # if regex captures "10-8x" from typo).
+                lo, hi = hi, lo
+            # Filter implausibly small (likely percentage-x typos) or
+            # large (cap-violating) ranges. The hard-cap matches
+            # comps_engine's _PEER_MULTIPLE_CAPS for symmetry.
+            if 0.1 < lo < 200 and 0.1 < hi < 200:
+                out.append((lo, hi))
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
+def _tier_c_check_consistency(
+    rationale: str, picked_multiple: float,
+) -> tuple[bool, list[tuple[float, float]], list[tuple[float, float]]]:
+    """Validate the agent's pick is within at least one cited range
+    (with 10% tolerance).
+
+    Returns (ok, all_cited_ranges, violating_ranges).
+      - ok: True when no ranges cited OR pick falls within at least one
+        cited range. False when ranges are cited but pick is outside
+        all of them.
+      - all_cited_ranges: every (lo, hi) extracted from the rationale.
+      - violating_ranges: subset that the pick is OUTSIDE of (with
+        tolerance applied). Useful for the rejection message.
+
+    Pure function. Empty cited-ranges list → ok=True (no check fired).
+    """
+    cited = _tier_c_extract_ranges(rationale)
+    if not cited:
+        return True, [], []
+    if not isinstance(picked_multiple, (int, float)) or picked_multiple <= 0:
+        # No way to compare; don't false-positive.
+        return True, cited, []
+    violating: list[tuple[float, float]] = []
+    pick = float(picked_multiple)
+    any_within = False
+    for lo, hi in cited:
+        lo_tol = lo * (1.0 - _TIER_C_TOLERANCE)
+        hi_tol = hi * (1.0 + _TIER_C_TOLERANCE)
+        if lo_tol <= pick <= hi_tol:
+            any_within = True
+        else:
+            violating.append((lo, hi))
+    return any_within, cited, violating
+
+
+# ---------------------------------------------------------------------------
 # Phase 7.24/Bug 8 follow-up — filing-citation builders
 #
 # `bull_champion` and `adversarial_challenge` already fetch structured Item 1A
@@ -4579,6 +4681,7 @@ def _validate_scenario_bundle(
     current_price: float | None = None,
     symbol: str | None = None,
     tier_b_details_sink: list | None = None,
+    tier_c_details_sink: list | None = None,
 ) -> list[str]:
     """Returns list of error strings. Empty list = valid.
 
@@ -4769,6 +4872,52 @@ def _validate_scenario_bundle(
                     # have ground truth.
                     pass
 
+            # Phase Q8g (2026-05-15) \u2014 Tier C citation-value cross-check.
+            # When the rationale cites specific multiple ranges (e.g.
+            # "8-10x forward" or "trades 18-19x trailing"), the agent's
+            # own picked multiple must fall within at least one cited
+            # range (with 10% tolerance). Catches the failure mode where
+            # the agent hallucinates a historical bound and then picks
+            # outside it. No-op when no range is cited.
+            _picked_mult = fpe.get("multiple") if isinstance(fpe, dict) else None
+            _rat_for_c = fpe.get("rationale") if isinstance(fpe, dict) else None
+            if (
+                isinstance(_picked_mult, (int, float))
+                and _picked_mult > 0
+                and isinstance(_rat_for_c, str)
+                and _rat_for_c
+            ):
+                _ok_c, _cited_c, _violating_c = _tier_c_check_consistency(
+                    _rat_for_c, float(_picked_mult),
+                )
+                if not _ok_c:
+                    _violating_str = ", ".join(
+                        f"{lo:g}-{hi:g}x" for lo, hi in _violating_c
+                    )
+                    errors.append(
+                        f"{name}.forward_pe: agent picked "
+                        f"{float(_picked_mult):.1f}x but rationale only "
+                        f"cites range(s) {_violating_str} \u2014 agent's own "
+                        f"choice falls outside their cited bounds (10% "
+                        f"tolerance applied). Either widen the cited "
+                        f"range or pick within it."
+                    )
+                    if isinstance(tier_c_details_sink, list):
+                        tier_c_details_sink.append({
+                            "scenario": name,
+                            "agent_multiple": round(float(_picked_mult), 2),
+                            "cited_ranges": [
+                                {"lo": round(lo, 2), "hi": round(hi, 2)}
+                                for lo, hi in _cited_c
+                            ],
+                            "violating_ranges": [
+                                {"lo": round(lo, 2), "hi": round(hi, 2)}
+                                for lo, hi in _violating_c
+                            ],
+                            "rationale_excerpt": _rat_for_c[:180],
+                            "tolerance_pct": int(_TIER_C_TOLERANCE * 100),
+                        })
+
     # Phase 7.6 \u2014 MANDATORY peer_multiples block
     pm = bundle.get("peer_multiples")
     if not isinstance(pm, dict):
@@ -4918,6 +5067,10 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
     # rationale excerpt. Persisted on the verdict for read-side analysis
     # of WHY the gate is firing, not just how often.
     tier_b_sink: list = run_overrides.setdefault("_tier_b_rejection_details", [])
+    # Phase Q8g (2026-05-15) — Tier C citation-value cross-check sink.
+    # Same shape pattern as tier_b_sink. Populated when the agent's
+    # picked multiple falls outside cited ranges in the rationale.
+    tier_c_sink: list = run_overrides.setdefault("_tier_c_rejection_details", [])
     for name in ("bear", "base", "bull"):
         raw = params.get(name)
         # Pass the raw value to the validator so it can emit the precise
@@ -4930,6 +5083,7 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
             current_price=current_price,
             symbol=symbol,
             tier_b_details_sink=tier_b_sink,
+            tier_c_details_sink=tier_c_sink,
         )
         all_errors.extend(errors)
         stored_bundles[name] = raw if isinstance(raw, dict) else {}
@@ -4957,12 +5111,19 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
         # the counters without needing prod-shell access.
         tier_b_signature = "from peer median"  # Phase Q8b gate error string
         n_tier_b = sum(1 for e in all_errors if tier_b_signature in e)
+        # Phase Q8g (2026-05-15) — Tier C error string.
+        tier_c_signature = "cites range(s)"
+        n_tier_c = sum(1 for e in all_errors if tier_c_signature in e)
         run_overrides["_propose_rejections_total"] = (
             run_overrides.get("_propose_rejections_total", 0) + 1
         )
         if n_tier_b:
             run_overrides["_tier_b_rejections"] = (
                 run_overrides.get("_tier_b_rejections", 0) + n_tier_b
+            )
+        if n_tier_c:
+            run_overrides["_tier_c_rejections"] = (
+                run_overrides.get("_tier_c_rejections", 0) + n_tier_c
             )
         return {
             "ok": False,

@@ -1041,6 +1041,8 @@ def _enrich_llm_usage_with_rejections(
         run_overrides = {}
     out = dict(usage) if isinstance(usage, dict) else {}
     out["tier_b_rejections"] = int(run_overrides.get("_tier_b_rejections", 0) or 0)
+    # Phase Q8g (2026-05-15) — Tier C citation-value cross-check counter.
+    out["tier_c_rejections"] = int(run_overrides.get("_tier_c_rejections", 0) or 0)
     out["propose_rejections_total"] = int(
         run_overrides.get("_propose_rejections_total", 0) or 0
     )
@@ -1059,6 +1061,19 @@ def _enrich_llm_usage_with_rejections(
                 "rationale_excerpt": str(d.get("rationale_excerpt") or "")[:180],
             }
             for d in _details
+            if isinstance(d, dict)
+        ]
+    # Phase Q8g (2026-05-15) — Tier C rejection details capture.
+    # Each entry: scenario, agent_multiple, cited_ranges, violating_ranges,
+    # rationale_excerpt, tolerance_pct. Empty when no Tier C fires.
+    _tier_c = run_overrides.get("_tier_c_rejection_details") or []
+    if isinstance(_tier_c, list) and _tier_c:
+        out["tier_c_rejection_details"] = [
+            {
+                **d,
+                "rationale_excerpt": str(d.get("rationale_excerpt") or "")[:180],
+            }
+            for d in _tier_c
             if isinstance(d, dict)
         ]
     return out if out else None

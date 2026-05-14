@@ -1980,3 +1980,171 @@ def test_q8e_sparse_peer_data_returns_none_median():
     assert 14.0 < med < 20.0, (
         f"median of 4 ntm_pe coalesced values should be ~16-17, got {med}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase Q8g (2026-05-15) — Tier C citation-value cross-check
+# ---------------------------------------------------------------------------
+
+
+def test_q8g_extract_simple_range():
+    """`8-10x` should extract to (8.0, 10.0)."""
+    from app.engines.analyst_tools import _tier_c_extract_ranges
+    r = _tier_c_extract_ranges("Bear range 8-10x forward")
+    assert r == [(8.0, 10.0)]
+
+
+def test_q8g_extract_multiple_ranges():
+    """`8-10x bear, 12-15x bull` → two ranges."""
+    from app.engines.analyst_tools import _tier_c_extract_ranges
+    r = _tier_c_extract_ranges("trades 8-10x in bear; reaches 12-15x in bull")
+    assert (8.0, 10.0) in r
+    assert (12.0, 15.0) in r
+
+
+def test_q8g_extract_en_dash():
+    """En-dash separators (used by some agents) — '9–10x' should work."""
+    from app.engines.analyst_tools import _tier_c_extract_ranges
+    r = _tier_c_extract_ranges("JPM held 9–10x in 2022")
+    assert (9.0, 10.0) in r
+
+
+def test_q8g_extract_to_separator():
+    """`8 to 12x` should extract just like `8-12x`."""
+    from app.engines.analyst_tools import _tier_c_extract_ranges
+    r = _tier_c_extract_ranges("multiple ranged 8 to 12x over 5 years")
+    assert (8.0, 12.0) in r
+
+
+def test_q8g_no_range_no_op():
+    """When the rationale has no range, ok=True (graceful no-op)."""
+    from app.engines.analyst_tools import _tier_c_check_consistency
+    ok, cited, viol = _tier_c_check_consistency(
+        "Premium franchise deserves rerating; ROTCE above 22%.", 14.0,
+    )
+    assert ok is True
+    assert cited == []
+    assert viol == []
+
+
+def test_q8g_pick_within_cited_range_accepts():
+    """Picked 9x, cited 8-10x → ok."""
+    from app.engines.analyst_tools import _tier_c_check_consistency
+    ok, cited, viol = _tier_c_check_consistency(
+        "JPM held 9-10x in 2022 rate-shock.", 9.0,
+    )
+    assert ok is True
+    assert (9.0, 10.0) in cited
+    assert viol == []
+
+
+def test_q8g_pick_inside_tolerance_accepts():
+    """Cited 8-10x, picked 10.5x → within 10% tolerance → accept."""
+    from app.engines.analyst_tools import _tier_c_check_consistency
+    ok, _cited, viol = _tier_c_check_consistency("range 8-10x forward", 10.5)
+    assert ok is True
+    assert viol == []
+
+
+def test_q8g_pick_outside_all_ranges_rejects():
+    """Cited 6-12x, picked 18x → outside (tolerance gives 13.2 ceiling)
+    → fire."""
+    from app.engines.analyst_tools import _tier_c_check_consistency
+    ok, cited, viol = _tier_c_check_consistency(
+        "10-yr range 6-12x for the sector", 18.0,
+    )
+    assert ok is False
+    assert (6.0, 12.0) in cited
+    assert (6.0, 12.0) in viol
+
+
+def test_q8g_multi_range_picks_within_one_accepts():
+    """Cited 8-10x bear, 12-15x bull; picked 13x → within bull range → ok."""
+    from app.engines.analyst_tools import _tier_c_check_consistency
+    ok, cited, viol = _tier_c_check_consistency(
+        "trades 8-10x bear, 12-15x bull historically", 13.0,
+    )
+    assert ok is True
+    # Bear range is violated by 13 (above its 10% tolerance ceiling of 11),
+    # but the second range accepts it — overall ok=True.
+
+
+def test_q8g_real_production_jpm_bear_passes():
+    """Real Q8e production rationale: JPM bear 9x, cited '8-10x' and
+    '9-10x' → consistent."""
+    from app.engines.analyst_tools import _tier_c_check_consistency
+    rat = "Bear large-bank P/E: banks de-rate to 8-10x forward. JPM held 9-10x in 2022 rate-shock."
+    ok, _cited, _viol = _tier_c_check_consistency(rat, 9.0)
+    assert ok is True
+
+
+def test_q8g_validate_scenario_bundle_integration(monkeypatch):
+    """End-to-end: agent picks 20x with rationale claiming 8-12x → fire."""
+    from app.engines.analyst_tools import _validate_scenario_bundle
+    # Disable comps to isolate Tier C from Tier B.
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: None,
+    )
+    bundle = _scenario_with_custom_pe(
+        multiple=20.0,
+        rationale="historical bear range 8-12x in past downturns",
+    )
+    sink: list = []
+    errors = _validate_scenario_bundle(
+        "base", bundle, calibrated={}, symbol="TEST",
+        tier_c_details_sink=sink,
+    )
+    assert any("cites range(s)" in e for e in errors), (
+        f"Tier C should fire on 20× vs cited 8-12x; got {errors}"
+    )
+    assert len(sink) == 1
+    rec = sink[0]
+    assert rec["agent_multiple"] == 20.0
+    assert {"lo": 8.0, "hi": 12.0} in rec["cited_ranges"]
+    assert {"lo": 8.0, "hi": 12.0} in rec["violating_ranges"]
+
+
+def test_q8g_validate_scenario_bundle_no_range_no_op(monkeypatch):
+    """When rationale has no range at all, Tier C doesn't fire."""
+    from app.engines.analyst_tools import _validate_scenario_bundle
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: None,
+    )
+    bundle = _scenario_with_custom_pe(
+        multiple=20.0,
+        rationale="Premium franchise warrants the higher multiple given moat and platform optionality.",
+    )
+    sink: list = []
+    errors = _validate_scenario_bundle(
+        "base", bundle, calibrated={}, symbol="TEST",
+        tier_c_details_sink=sink,
+    )
+    assert not any("cites range(s)" in e for e in errors), (
+        f"Tier C should not fire when no range cited; got {errors}"
+    )
+    assert sink == []
+
+
+def test_q8g_enrich_llm_usage_with_tier_c():
+    """The persist_verdict helper surfaces tier_c counters + details."""
+    from app.engines.lead_analyst import _enrich_llm_usage_with_rejections
+    r = _enrich_llm_usage_with_rejections(
+        {"input_tokens": 100},
+        {
+            "_tier_c_rejections": 2,
+            "_propose_rejections_total": 2,
+            "_tier_c_rejection_details": [{
+                "scenario": "base",
+                "agent_multiple": 18.0,
+                "cited_ranges": [{"lo": 6.0, "hi": 12.0}],
+                "violating_ranges": [{"lo": 6.0, "hi": 12.0}],
+                "rationale_excerpt": "10-yr range 6-12x",
+                "tolerance_pct": 10,
+            }],
+        },
+    )
+    assert r["tier_c_rejections"] == 2
+    assert "tier_c_rejection_details" in r
+    assert len(r["tier_c_rejection_details"]) == 1
