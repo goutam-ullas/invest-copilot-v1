@@ -1044,6 +1044,23 @@ def _enrich_llm_usage_with_rejections(
     out["propose_rejections_total"] = int(
         run_overrides.get("_propose_rejections_total", 0) or 0
     )
+    # Phase Q8d (2026-05-14) — capture the actual rejection details
+    # (agent multiple, peer median, deviation %, rationale excerpt) so
+    # read-side can decide whether the gate is firing on legitimate
+    # overreach vs marginal deviations on quality names. Empty list when
+    # no Tier B fires happened (the steady-state expectation).
+    _details = run_overrides.get("_tier_b_rejection_details") or []
+    if isinstance(_details, list) and _details:
+        # Trim each entry's rationale_excerpt to 180 chars so we don't
+        # bloat the JSONB column when the agent's rationale runs long.
+        out["tier_b_rejection_details"] = [
+            {
+                **d,
+                "rationale_excerpt": str(d.get("rationale_excerpt") or "")[:180],
+            }
+            for d in _details
+            if isinstance(d, dict)
+        ]
     return out if out else None
 
 

@@ -846,12 +846,31 @@ def run_consensus_refresh(symbols: list[str], region: str = "us") -> dict[str, A
         errors = 0
         with eng.connect() as conn:
             for sym in symbols:
-                ok = _fetch_and_store(sym, conn)
-                if ok:
-                    _persist_sell_side_ratings(sym, conn)
-                    _snapshot_ratings(sym, conn)
-                    count += 1
-                else:
+                # Phase Q8d-bis (2026-05-14) — wrap each symbol's work
+                # in a SAVEPOINT (begin_nested) so a SQL failure for one
+                # symbol doesn't poison the connection for every
+                # subsequent symbol (psycopg2 InFailedSqlTransaction
+                # cascade). Previously a single bad FMP payload corrupted
+                # consensus refresh for the rest of the batch AND for
+                # any later read calls reusing this connection — root
+                # cause of the empty `consensus_eps_at_la_run` column.
+                try:
+                    with conn.begin_nested():
+                        ok = _fetch_and_store(sym, conn)
+                        if ok:
+                            _persist_sell_side_ratings(sym, conn)
+                            _snapshot_ratings(sym, conn)
+                            count += 1
+                        else:
+                            errors += 1
+                except Exception as _sav_e:
+                    # Savepoint rolled back. Connection stays clean for
+                    # the next symbol. Don't suppress the symbol-level
+                    # log; downstream readers know via the errors count.
+                    log.warning(
+                        "run_consensus_refresh: savepoint rollback for %s: %s",
+                        sym, _sav_e,
+                    )
                     errors += 1
             conn.commit()
         return {"ok": True, "count": count, "errors": errors}
@@ -884,17 +903,25 @@ def run_earnings_backfill(
         eng = get_engine()
         with eng.connect() as conn:
             for sym in symbols:
+                # Phase Q8d-bis (2026-05-14) — SAVEPOINT per symbol to
+                # contain SQL failures, identical pattern to
+                # run_consensus_refresh. The per-symbol try/except below
+                # catches PYTHON exceptions but does NOT clean up the
+                # connection's failed-transaction state, so subsequent
+                # symbols would silently fail too.
                 try:
-                    ok = _fetch_and_store(
-                        sym, conn, lookback_quarters=lookback_quarters
-                    )
-                    if ok:
-                        count += 1
-                    else:
-                        errors += 1
+                    with conn.begin_nested():
+                        ok = _fetch_and_store(
+                            sym, conn, lookback_quarters=lookback_quarters
+                        )
+                        if ok:
+                            count += 1
+                        else:
+                            errors += 1
                 except Exception as e:
                     log.warning(
-                        "run_earnings_backfill: %s failed: %s", sym, e
+                        "run_earnings_backfill: %s failed (savepoint rolled back): %s",
+                        sym, e,
                     )
                     errors += 1
             conn.commit()

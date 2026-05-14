@@ -4487,6 +4487,7 @@ def _validate_scenario_bundle(
     modeling_frame: dict | None = None,
     current_price: float | None = None,
     symbol: str | None = None,
+    tier_b_details_sink: list | None = None,
 ) -> list[str]:
     """Returns list of error strings. Empty list = valid.
 
@@ -4634,7 +4635,8 @@ def _validate_scenario_bundle(
                                         "expansion", "rerating",
                                         "derating",
                                     )
-                                    if not any(t in _rat for t in _structural):
+                                    _matched = [t for t in _structural if t in _rat]
+                                    if not _matched:
                                         errors.append(
                                             f"{name}.forward_pe.multiple={_mult:.1f}"
                                             f"x deviates {_dev:.0%} from peer "
@@ -4645,6 +4647,26 @@ def _validate_scenario_bundle(
                                             f"optionality/etc.) when "
                                             f"deviating >25% from peers."
                                         )
+                                        # Phase Q8d (2026-05-14) — capture
+                                        # the actual rejection details so
+                                        # the read-side can decide whether
+                                        # the gate is firing on egregious
+                                        # overreach (legit) vs marginal
+                                        # 26-30% deviations on quality
+                                        # names (likely too tight). Sink
+                                        # is a shared list owned by
+                                        # _handle_propose_scenarios.
+                                        if isinstance(tier_b_details_sink, list):
+                                            tier_b_details_sink.append({
+                                                "scenario": name,
+                                                "agent_multiple": round(_mult, 2),
+                                                "peer_median": round(_peer_median, 2),
+                                                "deviation_pct": round(_dev * 100, 1),
+                                                "rationale_excerpt": (
+                                                    (fpe.get("rationale") or "")[:180]
+                                                ),
+                                                "tokens_matched": [],  # none, that's why it fired
+                                            })
                         except (TypeError, ValueError):
                             pass
                 except Exception:
@@ -4797,6 +4819,11 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
 
     all_errors: list[str] = []
     stored_bundles: dict = {}
+    # Phase Q8d (2026-05-14) — shared sink so _validate can record each
+    # Tier B rejection's deviation %, agent multiple, peer median, and
+    # rationale excerpt. Persisted on the verdict for read-side analysis
+    # of WHY the gate is firing, not just how often.
+    tier_b_sink: list = run_overrides.setdefault("_tier_b_rejection_details", [])
     for name in ("bear", "base", "bull"):
         bundle = params.get(name) or {}
         errors = _validate_scenario_bundle(
@@ -4804,6 +4831,7 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
             modeling_frame=modeling_frame,
             current_price=current_price,
             symbol=symbol,
+            tier_b_details_sink=tier_b_sink,
         )
         all_errors.extend(errors)
         stored_bundles[name] = bundle

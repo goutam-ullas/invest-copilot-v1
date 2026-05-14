@@ -1637,6 +1637,69 @@ def test_q8c_propose_handler_no_increment_on_clean_submission(monkeypatch):
     assert run_overrides.get("_tier_b_rejections", 0) == 0
 
 
+def test_q8d_propose_handler_captures_rejection_details(monkeypatch):
+    """When Tier B fires, run_overrides['_tier_b_rejection_details']
+    captures the deviation, multiple, peer median, and rationale excerpt
+    so the read side can decide gate-too-tight vs. legitimate-overreach
+    without re-running the agent."""
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: {"peer_median_multiples": {"pe": 20.0}},
+    )
+    monkeypatch.setattr(
+        "app.engines.assumption_calibrator.load_symbol_assumptions",
+        lambda symbol, region="us": {},
+    )
+
+    bear = _scenario_with_custom_pe(15.0, "Standard rationale without tokens.")
+    base = _scenario_with_custom_pe(  # 50× vs peer 20× = 150% deviation
+        50.0, "Picked a multiple higher than peers; growth confidence.",
+    )
+    bull = _scenario_with_custom_pe(25.0, "Standard rationale without tokens.")
+
+    run_overrides: dict = {}
+    _handle_propose_scenarios(
+        {"bear": bear, "base": base, "bull": bull},
+        symbol="TEST",
+        run_overrides=run_overrides,
+    )
+
+    details = run_overrides.get("_tier_b_rejection_details") or []
+    assert isinstance(details, list)
+    assert len(details) >= 1, f"expected at least 1 detail, got {details!r}"
+    rec = next((d for d in details if d.get("scenario") == "base"), None)
+    assert rec is not None, f"no base record in {details!r}"
+    assert rec["agent_multiple"] == 50.0
+    assert rec["peer_median"] == 20.0
+    assert rec["deviation_pct"] == 150.0  # (50-20)/20 = 150%
+    assert "growth confidence" in rec["rationale_excerpt"].lower()
+    assert rec["tokens_matched"] == []  # no structural token fired
+
+
+def test_q8d_rationale_excerpt_truncated_to_180():
+    """Long agent rationales must be trimmed so the JSONB column
+    doesn't bloat across thousands of persisted rows."""
+    from app.engines.lead_analyst import _enrich_llm_usage_with_rejections
+
+    long_text = "x" * 500
+    r = _enrich_llm_usage_with_rejections(
+        {"input_tokens": 100},
+        {
+            "_tier_b_rejections": 1,
+            "_propose_rejections_total": 1,
+            "_tier_b_rejection_details": [{
+                "scenario": "base",
+                "agent_multiple": 50.0,
+                "peer_median": 20.0,
+                "deviation_pct": 150.0,
+                "rationale_excerpt": long_text,
+                "tokens_matched": [],
+            }],
+        },
+    )
+    assert len(r["tier_b_rejection_details"][0]["rationale_excerpt"]) == 180
+
+
 def test_q8c_enrich_llm_usage_helper():
     """Direct unit test for the persist_verdict helper that grafts
     rejection counters onto the LLM usage dict."""
