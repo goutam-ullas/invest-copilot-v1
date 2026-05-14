@@ -4824,6 +4824,20 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
         )
 
     if all_errors:
+        # Phase Q8c (2026-05-14) — count rejections by gate type so we can
+        # measure how often each validation rule actually fires in
+        # production. Persisted on the verdict via lead_analyst.persist_
+        # verdict so the public /api/research/{symbol} endpoint exposes
+        # the counters without needing prod-shell access.
+        tier_b_signature = "from peer median"  # Phase Q8b gate error string
+        n_tier_b = sum(1 for e in all_errors if tier_b_signature in e)
+        run_overrides["_propose_rejections_total"] = (
+            run_overrides.get("_propose_rejections_total", 0) + 1
+        )
+        if n_tier_b:
+            run_overrides["_tier_b_rejections"] = (
+                run_overrides.get("_tier_b_rejections", 0) + n_tier_b
+            )
         return {
             "ok": False,
             "errors": all_errors,

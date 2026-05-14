@@ -1022,6 +1022,31 @@ def run_lead_analyst(
         return _error_verdict(f"Unexpected error: {e}")
 
 
+def _enrich_llm_usage_with_rejections(
+    usage: dict | None, run_overrides: dict | None,
+) -> dict | None:
+    """Phase Q8c (2026-05-14) — graft rejection counters onto the LLM
+    usage dict so they ride alongside cost/token telemetry into
+    `checklist_json.llm_usage`. Counters live in `run_overrides` because
+    that dict is the natural shared scratchpad between the propose
+    handler (which increments) and persist_verdict (which reads).
+
+    Returns the original `usage` dict augmented with two integer fields
+    (default 0). When `usage` is None — uncommon, but possible when
+    the agentic loop short-circuited before any LLM call — returns a
+    dict containing just the counters so the downstream column is
+    never null when retries did happen.
+    """
+    if not isinstance(run_overrides, dict):
+        run_overrides = {}
+    out = dict(usage) if isinstance(usage, dict) else {}
+    out["tier_b_rejections"] = int(run_overrides.get("_tier_b_rejections", 0) or 0)
+    out["propose_rejections_total"] = int(
+        run_overrides.get("_propose_rejections_total", 0) or 0
+    )
+    return out if out else None
+
+
 def _error_verdict(msg: str) -> dict:
     """Return a safe fallback verdict when the agent fails."""
     return {
@@ -1606,7 +1631,15 @@ def persist_verdict(
         # SELECT avg((checklist_json->'llm_usage'->>'estimated_cost_usd')::numeric)
         # FROM analyst_research WHERE run_ts > ... — closes the "what's
         # Opus 4.7 actually costing us?" gap.
-        "llm_usage": verdict.get("_llm_usage"),
+        #
+        # Phase Q8c (2026-05-14) — augment with rejection counters so we
+        # can measure how often each validation gate fires in production.
+        # `tier_b_rejections` counts peer-median deviation rejections
+        # (>25% off peer P/E without a structural-token rationale).
+        # `propose_rejections_total` counts ALL propose_scenarios retries
+        # (any rule). Both are 0 when the agent's first submission was
+        # clean — the steady-state expectation.
+        "llm_usage": _enrich_llm_usage_with_rejections(verdict.get("_llm_usage"), _ro),
         # Phase 7.10a — canonical thesis (always attached by
         # _handle_finalize_report) + override-detection metadata.
         # Frontend can use `thesis_canonical` as the deterministic

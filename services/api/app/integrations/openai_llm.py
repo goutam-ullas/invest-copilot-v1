@@ -256,6 +256,13 @@ def call_claude_agentic(
         "output_tokens": 0,
         "cache_read_input_tokens": 0,
         "cache_creation_input_tokens": 0,
+        # Phase Q8c (2026-05-14) — track actual iteration count so
+        # downstream telemetry can detect propose_scenarios retries.
+        # Was previously `"iterations": None  # Could be tracked if needed`
+        # in lead_analyst's pass-through; now counted at source. Used as a
+        # proxy for Tier B / future gate rejection rates when the explicit
+        # counter (e.g. `tier_b_rejections`) is absent.
+        "iterations": 0,
     }
 
     # Phase 7.2 — Terminal-tool reconciliation retry counter.
@@ -274,6 +281,7 @@ def call_claude_agentic(
     # scorecard consensus_reminder for stale-prior drift mitigation instead.
     for iteration in range(max_iterations):
         _agentic_log.info("agentic loop iteration %d/%d", iteration + 1, max_iterations)
+        cumulative_usage["iterations"] = iteration + 1
 
         response = client.messages.create(
             model=model,

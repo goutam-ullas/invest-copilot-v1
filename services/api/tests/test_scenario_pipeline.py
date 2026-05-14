@@ -1567,3 +1567,97 @@ def test_q8b_no_op_when_within_25pct_of_peer_median(monkeypatch):
     assert not any(
         "deviates" in e and "peer median" in e for e in errors
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase Q8c (2026-05-14) — rejection-counter telemetry
+# ---------------------------------------------------------------------------
+
+
+def test_q8c_propose_handler_increments_tier_b_counter_on_rejection(monkeypatch):
+    """When _handle_propose_scenarios rejects a bundle due to Tier B
+    (peer-median deviation), the counters land in run_overrides so
+    persist_verdict can surface them in checklist_json.llm_usage."""
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: {"peer_median_multiples": {"pe": 20.0}},
+    )
+    # Suppress calibrator side-effects so the test isolates the gate.
+    monkeypatch.setattr(
+        "app.engines.assumption_calibrator.load_symbol_assumptions",
+        lambda symbol, region="us": {},
+    )
+
+    bear = _scenario_with_custom_pe(15.0, "Standard rationale without tokens.")
+    base = _scenario_with_custom_pe(  # deviates >25% with no structural token
+        50.0, "Bland rationale that meets the thirty char floor.",
+    )
+    bull = _scenario_with_custom_pe(25.0, "Standard rationale without tokens.")
+
+    run_overrides: dict = {}
+    out = _handle_propose_scenarios(
+        {"bear": bear, "base": base, "bull": bull},
+        symbol="TEST",
+        run_overrides=run_overrides,
+    )
+
+    assert out["ok"] is False
+    assert run_overrides.get("_tier_b_rejections") == 1, (
+        f"expected 1 Tier B rejection, got {run_overrides.get('_tier_b_rejections')!r}"
+    )
+    assert run_overrides.get("_propose_rejections_total") == 1
+
+
+def test_q8c_propose_handler_no_increment_on_clean_submission(monkeypatch):
+    """Clean submission must NOT bump either counter."""
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: {"peer_median_multiples": {"pe": 20.0}},
+    )
+    monkeypatch.setattr(
+        "app.engines.assumption_calibrator.load_symbol_assumptions",
+        lambda symbol, region="us": {},
+    )
+
+    # All within band, no structural-token needed.
+    bear = _scenario_with_custom_pe(18.0, "Standard rationale within 25% band.")
+    base = _scenario_with_custom_pe(20.0, "Standard rationale within 25% band.")
+    bull = _scenario_with_custom_pe(23.0, "Standard rationale within 25% band.")
+
+    run_overrides: dict = {}
+    out = _handle_propose_scenarios(
+        {"bear": bear, "base": base, "bull": bull},
+        symbol="TEST",
+        run_overrides=run_overrides,
+    )
+
+    # May still fail on the bull-growth-cagr ordering check — assert only
+    # the counters here. Important point: if it DID reject, it wasn't
+    # Tier B, so _tier_b_rejections stays 0.
+    assert run_overrides.get("_tier_b_rejections", 0) == 0
+
+
+def test_q8c_enrich_llm_usage_helper():
+    """Direct unit test for the persist_verdict helper that grafts
+    rejection counters onto the LLM usage dict."""
+    from app.engines.lead_analyst import _enrich_llm_usage_with_rejections
+
+    # Counters present + usage present.
+    r = _enrich_llm_usage_with_rejections(
+        {"input_tokens": 1000, "estimated_cost_usd": 2.50},
+        {"_tier_b_rejections": 3, "_propose_rejections_total": 4},
+    )
+    assert r["tier_b_rejections"] == 3
+    assert r["propose_rejections_total"] == 4
+    assert r["input_tokens"] == 1000
+
+    # Counters absent — defaults to 0.
+    r2 = _enrich_llm_usage_with_rejections({"input_tokens": 100}, {})
+    assert r2["tier_b_rejections"] == 0
+    assert r2["propose_rejections_total"] == 0
+
+    # Usage None — still emits counters so column is never null when
+    # retries happened.
+    r3 = _enrich_llm_usage_with_rejections(None, {"_tier_b_rejections": 2})
+    assert r3["tier_b_rejections"] == 2
+    assert r3["propose_rejections_total"] == 0
