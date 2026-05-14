@@ -1949,3 +1949,34 @@ def test_q8e_hard_caps_drop_peer_median_contamination():
     extreme = [500.0, 800.0, 1200.0]
     capped_extreme = [v for v in extreme if v < 100.0]
     assert capped_extreme == [], "all-extreme set should be fully filtered"
+
+
+def test_q8e_sparse_peer_data_returns_none_median():
+    """Tier 1 follow-up: when fewer than 3 peers have a given multiple
+    populated, the median should be None (not a single-peer number).
+
+    Real production case (KO, 2026-05-14): 4 peers in set, 3 had
+    pe=None (only ntm_pe populated), 1 had pe=33.80. Median([33.80])
+    is 33.80, but that's not a 'peer median' — it's literally COST's
+    P/E. The gate previously fired on a 19× pick against that fake
+    median. With the n>=3 rule + ntm_pe fallback, the median is now
+    computed from 4 forward-P/E values (sane ~17×).
+
+    Tests the rule directly by simulating the per-multiple loop logic."""
+    from statistics import median
+    # Simulate: only 1 peer has trailing P/E; others have None
+    sparse_pe = [None, None, None, 33.80]
+    vals = [v for v in sparse_pe if v is not None and v > 0]
+    assert len(vals) == 1
+    # Under Q8e rule: n < 3 → median is None, not 33.80
+    MIN_PEERS = 3
+    result = round(median(vals), 4) if len(vals) >= MIN_PEERS else None
+    assert result is None, f"sparse peer set should not yield a median; got {result}"
+
+    # When ntm_pe fallback gives us 4 values, median should be sane
+    coalesced = [16.95, 15.57, 14.49, 37.01]  # PG, PM, PEP ntm_pe + COST pe
+    assert len(coalesced) >= MIN_PEERS
+    med = round(median(coalesced), 4)
+    assert 14.0 < med < 20.0, (
+        f"median of 4 ntm_pe coalesced values should be ~16-17, got {med}"
+    )

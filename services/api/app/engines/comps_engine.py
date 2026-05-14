@@ -577,36 +577,58 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
 
                     peer_count = len(peer_mults_list)
                     peer_median_mults: dict[str, float | None] = {}
-                    # Phase Q8e (2026-05-15) — hard caps on individual peer
-                    # multiples before median. Real-world multiples rarely
-                    # exceed these; values above indicate data-quality
-                    # issues (tiny eps_est_mean → P/E of 1000×; near-zero
-                    # revenue → EV/Revenue of 100+×; negative EBITDA
-                    # counted as positive). Percentile-based winsorization
-                    # was tried but fails on small samples where the
-                    # outlier IS the high percentile (quantile(0.90) on
-                    # [18,20,22,24,24.5,1000] returns 512, not 24.5). Hard
-                    # caps match financial reality and are dead simple to
-                    # reason about. Real production example: KO's reported
-                    # peer median P/E was 32.5× while peer set (PEP, MDLZ,
-                    # PG, KMB) actually trades 18-24× — one peer's stale
-                    # eps_est_mean ≈ 0.05 was inflating the median.
+                    # Phase Q8e (2026-05-15) — three-part defense for the
+                    # peer median:
+                    #   1. Hard caps drop egregious outliers (pe>100, etc.)
+                    #      caused by tiny eps_est_mean → P/E of 1000×.
+                    #   2. Per-peer fallback from `pe` → `ntm_pe` so we
+                    #      don't median against a single populated peer
+                    #      when 3 of 4 have NULL trailing P/E. (Discovered
+                    #      on KO 2026-05-14: only COST had `pe` populated,
+                    #      so "peer median P/E" was literally COST's P/E.)
+                    #   3. Require n>=3 valid peers; otherwise return None.
+                    #      A single data point isn't a credible "median".
+                    #      The Tier B gate gracefully no-ops when median
+                    #      is None.
+                    # Percentile winsorization was tried first but fails on
+                    # small samples where the outlier IS the 90th pctile.
                     _PEER_MULTIPLE_CAPS = {
-                        "pe": 100.0,       # P/E above 100 is implausible
+                        "pe": 100.0,
                         "ev_revenue": 50.0,
                         "ev_ebitda": 80.0,
                         "p_fcf": 100.0,
                     }
+                    # Fallback chain per multiple. For P/E, try forward
+                    # P/E as backup since both are comparable for slow-
+                    # growth staples. For EV/Revenue try the forward
+                    # variant. Others have no good forward backup.
+                    _PEER_FALLBACK_KEYS = {
+                        "pe": "ntm_pe",
+                        "ev_revenue": "ntm_ev_revenue",
+                    }
+                    _MIN_PEERS_FOR_MEDIAN = 3
                     for k in ["ev_revenue", "ev_ebitda", "pe", "p_fcf"]:
-                        vals = [_safe_float(p.get(k)) for p in peer_mults_list]
-                        vals = [v for v in vals if v is not None and v > 0]
+                        # Build vals: prefer the canonical key, fall back
+                        # to forward-looking variant when the canonical is
+                        # missing for that peer.
+                        fallback_key = _PEER_FALLBACK_KEYS.get(k)
+                        vals: list[float] = []
+                        for p in peer_mults_list:
+                            v = _safe_float(p.get(k))
+                            if v is None and fallback_key:
+                                v = _safe_float(p.get(fallback_key))
+                            if v is not None and v > 0:
+                                vals.append(v)
                         # Drop egregious outliers BEFORE the median.
                         _cap = _PEER_MULTIPLE_CAPS.get(k)
                         if _cap is not None:
                             vals = [v for v in vals if v < _cap]
-                        peer_median_mults[k] = (
-                            round(median(vals), 4) if vals else None
-                        )
+                        # Require n>=3 for a credible median; below that
+                        # the "median" is just an individual peer's number.
+                        if len(vals) >= _MIN_PEERS_FOR_MEDIAN:
+                            peer_median_mults[k] = round(median(vals), 4)
+                        else:
+                            peer_median_mults[k] = None
 
                     # Relative value
                     rel_val = compute_relative_value(subject_mults, peer_mults_list)

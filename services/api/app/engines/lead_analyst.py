@@ -1564,6 +1564,21 @@ def persist_verdict(
             _ss_dispersion = _consensus_signals.get("sell_side_dispersion")
             _ntm_eps_est = _consensus_signals.get("ntm_eps_est")
             _ntm_rev_est = _consensus_signals.get("ntm_rev_est")
+            # Phase Q8d-bis follow-up (2026-05-14) — write the NTM EPS
+            # to the verdict here, BEFORE the checklist dict is built.
+            # The Q8a block below (~line 1900) also writes this field
+            # but it runs AFTER the checklist is assembled — so when
+            # the checklist read this via verdict.get(), it always got
+            # None. The Q8d 6-symbol re-smoke had eps_at_la_run NULL
+            # for every row despite the agent finishing cleanly. Fix
+            # is ordering: set it on the verdict before the checklist
+            # reads it.
+            try:
+                _eps_at_la_early = float(_ntm_eps_est) if _ntm_eps_est else None
+                if _eps_at_la_early and _eps_at_la_early > 0:
+                    verdict["consensus_eps_at_la_run"] = round(_eps_at_la_early, 4)
+            except (TypeError, ValueError):
+                pass
     except Exception as e:
         log.debug("persist_verdict: fetch_consensus_signals(%s) failed: %s", symbol, e)
 
@@ -1889,21 +1904,14 @@ def persist_verdict(
                             _fpe["divergence_pct"] = None
                     else:
                         _fpe["divergence_pct"] = None
-        # Top-level persistence of the NTM EPS used at LA-run time.
-        # Stored OUTSIDE per_scenario_assumptions because it's market-
-        # wide (same value applies to every scenario). The Q8d engine's
-        # `_fetch_realized_multiple` reads this when available; falls
-        # back to today's eps_est_mean for legacy rows that predate
-        # this field.
-        if _eps_at_la is not None:
-            try:
-                _eps_at_la = float(_eps_at_la)
-                if _eps_at_la > 0:
-                    # Stored on the verdict so it flows through the
-                    # checklist dict assembled below.
-                    verdict["consensus_eps_at_la_run"] = round(_eps_at_la, 4)
-            except (TypeError, ValueError):
-                pass
+        # Phase Q8d-bis follow-up (2026-05-14) — the verdict-level
+        # `consensus_eps_at_la_run` write that used to live here was
+        # MOVED to the earlier fetch_consensus_signals block (~line
+        # 1570) so the checklist dict picks it up. Leaving the
+        # per-scenario `market_multiple_at_persist` / `divergence_pct`
+        # annotations above intact — those write to per_scenario_
+        # assumptions which is on the verdict object directly and is
+        # mutated in place during persist.
     except Exception as _q8a_e:
         # Non-fatal; the agent's chosen multiple still persists. Q8d
         # backtest will handle missing `market_multiple_at_persist` as
