@@ -240,6 +240,23 @@ def test_propose_scenarios_rejects_short_catalyst():
     assert any("catalyst" in e for e in result["errors"])
 
 
+def test_propose_scenarios_rejects_non_dict_bundle_cleanly():
+    # Regression: agent occasionally submits a string (e.g. "TBD") for one
+    # of bear/base/bull. Previously this stored the string in
+    # stored_bundles and crashed the ordering check with AttributeError:
+    # 'str' object has no attribute 'get'. Must now reject cleanly.
+    run_overrides = {}
+    result = _handle_propose_scenarios({
+        "bear": "TBD",
+        "base": _valid_scenario(0.05),
+        "bull": _valid_scenario(0.12),
+    }, run_overrides=run_overrides, symbol="TEST")
+    assert result["ok"] is False
+    assert any("bundle must be an object" in e for e in result["errors"])
+    # Must not have stored anything for the malformed scenario
+    assert "scenario_bear" not in run_overrides
+
+
 def test_propose_scenarios_rejects_fewer_than_two_citations():
     run_overrides = {}
     bear = _valid_scenario(-0.02)

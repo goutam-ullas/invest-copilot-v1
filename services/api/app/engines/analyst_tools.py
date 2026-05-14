@@ -4825,16 +4825,20 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
     # of WHY the gate is firing, not just how often.
     tier_b_sink: list = run_overrides.setdefault("_tier_b_rejection_details", [])
     for name in ("bear", "base", "bull"):
-        bundle = params.get(name) or {}
+        raw = params.get(name)
+        # Pass the raw value to the validator so it can emit the precise
+        # "bundle must be an object" error for non-dict submissions, but
+        # store an empty dict so the ordering checks below don't crash on
+        # a string/list/etc.
         errors = _validate_scenario_bundle(
-            name, bundle, calibrated,
+            name, raw if raw is not None else {}, calibrated,
             modeling_frame=modeling_frame,
             current_price=current_price,
             symbol=symbol,
             tier_b_details_sink=tier_b_sink,
         )
         all_errors.extend(errors)
-        stored_bundles[name] = bundle
+        stored_bundles[name] = raw if isinstance(raw, dict) else {}
 
     # Ordering: bull growth > bear growth; bear WACC premium \u2265 bull WACC premium
     gb = stored_bundles.get("bear", {}).get("growth_cagr")
