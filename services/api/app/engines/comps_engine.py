@@ -577,10 +577,36 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
 
                     peer_count = len(peer_mults_list)
                     peer_median_mults: dict[str, float | None] = {}
+                    # Phase Q8e (2026-05-15) — hard caps on individual peer
+                    # multiples before median. Real-world multiples rarely
+                    # exceed these; values above indicate data-quality
+                    # issues (tiny eps_est_mean → P/E of 1000×; near-zero
+                    # revenue → EV/Revenue of 100+×; negative EBITDA
+                    # counted as positive). Percentile-based winsorization
+                    # was tried but fails on small samples where the
+                    # outlier IS the high percentile (quantile(0.90) on
+                    # [18,20,22,24,24.5,1000] returns 512, not 24.5). Hard
+                    # caps match financial reality and are dead simple to
+                    # reason about. Real production example: KO's reported
+                    # peer median P/E was 32.5× while peer set (PEP, MDLZ,
+                    # PG, KMB) actually trades 18-24× — one peer's stale
+                    # eps_est_mean ≈ 0.05 was inflating the median.
+                    _PEER_MULTIPLE_CAPS = {
+                        "pe": 100.0,       # P/E above 100 is implausible
+                        "ev_revenue": 50.0,
+                        "ev_ebitda": 80.0,
+                        "p_fcf": 100.0,
+                    }
                     for k in ["ev_revenue", "ev_ebitda", "pe", "p_fcf"]:
                         vals = [_safe_float(p.get(k)) for p in peer_mults_list]
                         vals = [v for v in vals if v is not None and v > 0]
-                        peer_median_mults[k] = round(median(vals), 4) if vals else None
+                        # Drop egregious outliers BEFORE the median.
+                        _cap = _PEER_MULTIPLE_CAPS.get(k)
+                        if _cap is not None:
+                            vals = [v for v in vals if v < _cap]
+                        peer_median_mults[k] = (
+                            round(median(vals), 4) if vals else None
+                        )
 
                     # Relative value
                     rel_val = compute_relative_value(subject_mults, peer_mults_list)

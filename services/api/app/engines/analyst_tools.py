@@ -23,6 +23,97 @@ log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
+# Phase Q8e (2026-05-15) — evidence-shape patterns for Tier B peer-median
+# deviation justification.
+#
+# Replaces the brittle structural-token bag (Q8b) with regex matchers that
+# capture the SHAPE of analyst reasoning rather than a fixed vocabulary.
+# Q8d smoke revealed the token list missed legitimate cyclical/financial
+# rationale (e.g. JPM "2022 rate-shock, banks de-rate to 8-10x forward" or
+# "10-yr range, ROTCE >22%") because it only matched abstract terms like
+# `premium / moat / hyperscaler / optionality`.
+#
+# A rationale passes the Tier B gate when it matches >= N evidence
+# categories below, where N depends on the deviation magnitude:
+#   - dev <= 50%: require 1 category
+#   - dev >  50%: require 2 categories
+#
+# The legacy structural-token list survives intact as `behavioral_claim`
+# below — so any rationale that previously passed still passes (additive
+# change). Adding new analyst vocabulary in the future no longer requires
+# a code change: as long as the rationale cites years, multiples, metric
+# thresholds, historical regimes, peer comps, or named behaviors, it
+# clears the gate.
+#
+# Precedent in this codebase for regex-based structural detection:
+#   - narrative_composer._UPSIDE_PCT_PATTERN (percentage upside cite)
+#   - narrative_composer._extract_dollar_figures (dollar anchor parse)
+#   - analyst_tools._CONSENSUS_CITATION_RE (consensus citation match)
+# ---------------------------------------------------------------------------
+_TIER_B_EVIDENCE_PATTERNS: dict[str, re.Pattern] = {
+    # Specific historical years (2021, 2022, etc.) — analysts cite
+    # regimes by date when justifying a deviation.
+    "year_mention": re.compile(r"\b(19|20)\d{2}\b"),
+    # "14x", "8-10x forward", "18-19x trailing" — agent cites a specific
+    # multiple value or range. Pure number+x with optional decimal.
+    "multiple_spec": re.compile(r"\d+(?:\.\d+)?\s*x\b", re.I),
+    # "ROTCE >22%", "FCF yield 4%", "operating margin 25%" — quantitative
+    # threshold tied to a named financial metric. Bounded percentage so
+    # "10x" doesn't get double-counted here.
+    "metric_threshold": re.compile(
+        r"\b(?:roe|rotce|roic|fcf\s*yield|operating\s*margin|"
+        r"gross\s*margin|ebitda\s*margin|net\s*margin)\s*"
+        r"[>≥<≤]?\s*\d+(?:\.\d+)?\s*%?",
+        re.I,
+    ),
+    # "10-yr range", "historical floor", "cycle peak", "recession trough"
+    # — appeals to a named time-window or regime feature.
+    "historical_framing": re.compile(
+        r"\b(?:historical|10-?yr|5-?yr|10\s*year|5\s*year|"
+        r"floor|ceiling|peak|trough|range|cycle|cyclical|"
+        r"downturn|recession|recovery|expansion|contraction|"
+        r"regime)\b",
+        re.I,
+    ),
+    # "sector median", "peer set", "comparable peers" — explicit comp
+    # framing (the irony: this contradicts the peer-median deviation
+    # check itself, but agents legitimately reason against sector vs
+    # narrow peer set).
+    "peer_citation": re.compile(
+        r"\b(?:sector\s+(?:median|average|trades?)|peer\s+(?:median|"
+        r"set|group|average)|comparable\s+peers?)\b",
+        re.I,
+    ),
+    # Behavioral / structural claims. Absorbs the entire legacy
+    # structural-token list (Q8b) so no previously-accepted rationale
+    # becomes a rejection.
+    "behavioral_claim": re.compile(
+        r"\b(?:de-?rates?|rerating|derating|compression|expansion|"
+        r"premium|discount|moat|optionality|monopoly|duopoly|"
+        r"hyperscaler|platform|asset[\s-]?light|secular|"
+        r"warranted|deserves|regulated|hybrid|mix[\s-]?shift)\b",
+        re.I,
+    ),
+}
+
+
+def _tier_b_evidence_match(rationale: str) -> dict[str, bool]:
+    """Return a dict {category: matched} for each evidence pattern.
+
+    Pure function — no side effects, no LLM calls. Used by
+    `_validate_scenario_bundle` to decide whether a deviation >25% from
+    peer median is adequately justified. Returns all-False on empty
+    input (the deterministic safe default).
+    """
+    if not rationale:
+        return {cat: False for cat in _TIER_B_EVIDENCE_PATTERNS}
+    return {
+        cat: bool(pat.search(rationale))
+        for cat, pat in _TIER_B_EVIDENCE_PATTERNS.items()
+    }
+
+
+# ---------------------------------------------------------------------------
 # Phase 7.24/Bug 8 follow-up — filing-citation builders
 #
 # `bull_champion` and `adversarial_challenge` already fetch structured Item 1A
@@ -4621,31 +4712,29 @@ def _validate_scenario_bundle(
                             if _peer_median > 0:
                                 _dev = abs(_mult - _peer_median) / _peer_median
                                 if _dev > 0.25:
-                                    _rat = (fpe.get("rationale") or "").lower()
-                                    _structural = (
-                                        "premium", "discount", "moat",
-                                        "hyperscaler", "platform",
-                                        "optionality", "regulated",
-                                        "cyclical", "deserves",
-                                        "warranted", "secular",
-                                        "asset-light", "asset light",
-                                        "hybrid", "mix-shift",
-                                        "mix shift", "monopoly",
-                                        "duopoly", "compression",
-                                        "expansion", "rerating",
-                                        "derating",
-                                    )
-                                    _matched = [t for t in _structural if t in _rat]
-                                    if not _matched:
+                                    # Phase Q8e (2026-05-15) — evidence-shape
+                                    # detection replaces structural-token bag.
+                                    _rat = fpe.get("rationale") or ""
+                                    _matched_map = _tier_b_evidence_match(_rat)
+                                    _matched_cats = [
+                                        c for c, hit in _matched_map.items() if hit
+                                    ]
+                                    # Sliding requirement: bigger deviations
+                                    # demand more independent evidence.
+                                    _required = 1 if _dev <= 0.50 else 2
+                                    if len(_matched_cats) < _required:
                                         errors.append(
                                             f"{name}.forward_pe.multiple={_mult:.1f}"
                                             f"x deviates {_dev:.0%} from peer "
                                             f"median ({_peer_median:.1f}x). "
-                                            f"Rationale must invoke a "
-                                            f"structural difference "
-                                            f"(premium/discount/moat/"
-                                            f"optionality/etc.) when "
-                                            f"deviating >25% from peers."
+                                            f"Need {_required}+ evidence "
+                                            f"categories (year_mention, "
+                                            f"multiple_spec, metric_threshold, "
+                                            f"historical_framing, peer_citation, "
+                                            f"or behavioral_claim); rationale "
+                                            f"matched "
+                                            f"{len(_matched_cats)}: "
+                                            f"{_matched_cats or 'none'}."
                                         )
                                         # Phase Q8d (2026-05-14) — capture
                                         # the actual rejection details so
@@ -4662,10 +4751,15 @@ def _validate_scenario_bundle(
                                                 "agent_multiple": round(_mult, 2),
                                                 "peer_median": round(_peer_median, 2),
                                                 "deviation_pct": round(_dev * 100, 1),
-                                                "rationale_excerpt": (
-                                                    (fpe.get("rationale") or "")[:180]
-                                                ),
-                                                "tokens_matched": [],  # none, that's why it fired
+                                                "rationale_excerpt": _rat[:180],
+                                                # Q8e — which evidence categories
+                                                # matched (or none — that's why
+                                                # it fired) + how many were needed.
+                                                "evidence_matched": _matched_cats,
+                                                "evidence_required": _required,
+                                                # Q8d legacy field — kept for
+                                                # any downstream reader.
+                                                "tokens_matched": [],
                                             })
                         except (TypeError, ValueError):
                             pass
