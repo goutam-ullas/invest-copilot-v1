@@ -5163,6 +5163,23 @@ html { scroll-behavior: smooth; }
   transition: all 0.15s;
 }
 .demoBannerExit:hover { color: #fff; border-color: rgba(var(--overlay-rgb),0.3); }
+/* 2026-05-15 — quiet "Send feedback" link in the demo banner so demo
+   users have a first-class way to share thoughts. Visually softer
+   than the Sign-up / Trial CTAs (those are the primary actions); a
+   muted underline-on-hover treatment mirrors the betaBannerLink. */
+.demoBannerLink {
+  color: rgba(var(--overlay-rgb),0.75);
+  font-size: 0.78rem;
+  text-decoration: none;
+  padding: 4px 6px;
+  margin-left: 2px;
+  border-radius: 4px;
+  transition: color 0.15s, background 0.15s;
+}
+.demoBannerLink:hover {
+  color: #fff;
+  background: rgba(var(--overlay-rgb),0.08);
+}
 /* ── Beta banner (Phase 7.53) ──────────────────────────────────
    Persistent slim ribbon under the top nav for every signed-in user
    while the product is in beta. Quieter than the demo banner; not
@@ -5244,6 +5261,11 @@ html { scroll-behavior: smooth; }
 @media (max-width: 600px) {
   .demoBannerText { font-size: 0.75rem; }
   .demoBannerBtn, .demoBannerBtnPro, .demoBannerExit { padding: 3px 10px; font-size: 0.72rem; }
+  .demoBannerLink { font-size: 0.72rem; padding: 3px 6px; }
+  /* On narrow viewports the labeled feedback pill would crowd the
+     mobile bottom-bar; show the icon only and tighten the geometry. */
+  .feedbackFabLabel { display: none; }
+  .feedbackFab { padding: 0; width: 38px; gap: 0; justify-content: center; }
 }
 
 /* ── Onboarding Checklist ─────────────────────────────────── */

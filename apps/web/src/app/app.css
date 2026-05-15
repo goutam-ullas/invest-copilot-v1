@@ -6484,22 +6484,46 @@ select.input,
   z-index: 120;
 }
 .feedbackFab {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  /* 2026-05-15: was an icon-only 44px circle — most users didn't
+     recognize the chat-bubble glyph and the FAB went unnoticed.
+     Switched to a labeled pill so the "Feedback" word is visible at
+     a glance everywhere on the app. */
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px 0 12px;
+  border-radius: 19px;
   background: var(--accent);
   color: #fff;
   border: none;
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
-  transition: transform 0.15s, box-shadow 0.15s;
+  transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
 }
 .feedbackFab:hover {
-  transform: scale(1.08);
-  box-shadow: 0 4px 20px rgba(51, 136, 204, 0.35);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(51, 136, 204, 0.4);
+}
+.feedbackFabLabel {
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1;
+}
+/* Demo sessions: a gentle attention pulse on first paint so first-
+   time visitors notice the feedback affordance. CSS-only — the pulse
+   runs 3× then settles back to the neutral hover state, so it's not
+   distracting after the user has acknowledged the button. */
+@keyframes feedbackFabPulse {
+  0%, 100% { box-shadow: 0 2px 12px rgba(0,0,0,0.4); }
+  50%      { box-shadow: 0 2px 12px rgba(0,0,0,0.4), 0 0 0 6px rgba(26,143,212,0.25); }
+}
+.feedbackFabDemo {
+  animation: feedbackFabPulse 2.2s ease-in-out 1s 3;
 }
 .feedbackPopover {
   position: absolute;

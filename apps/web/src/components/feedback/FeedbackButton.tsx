@@ -2,6 +2,8 @@
 
 import { useState, useRef, useEffect } from "react";
 import { sendFeedback } from "@/lib/client";
+import { useAuth } from "@/providers/AuthProvider";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 const CATEGORIES = [
   { value: "bug", label: "Bug" },
@@ -17,6 +19,10 @@ export function FeedbackButton() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // 2026-05-15: read demo state so we can pulse the pill for the
+  // first few seconds on a demo session — the bottom-right corner is
+  // easy to miss when there's a lot of UI on screen.
+  const { isDemoSession } = useAuth();
 
   // Close on outside click
   useEffect(() => {
@@ -34,6 +40,11 @@ export function FeedbackButton() {
     try {
       const page = typeof window !== "undefined" ? window.location.hash || "/" : "";
       await sendFeedback({ category, message, page });
+      trackEvent("feedback_submitted", {
+        category,
+        is_demo: isDemoSession,
+        message_length: message.trim().length,
+      });
       setSent(true);
       setMessage("");
       setTimeout(() => {
@@ -44,6 +55,15 @@ export function FeedbackButton() {
       // Fail silently — feedback is non-critical
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    setSent(false);
+    if (next) {
+      trackEvent("feedback_opened", { is_demo: isDemoSession, source: "fab" });
     }
   };
 
@@ -94,14 +114,16 @@ export function FeedbackButton() {
         </div>
       )}
       <button
-        className="feedbackFab"
-        onClick={() => { setOpen((p) => !p); setSent(false); }}
+        className={`feedbackFab ${isDemoSession ? "feedbackFabDemo" : ""}`}
+        onClick={handleOpen}
         title="Send feedback"
+        aria-label="Send feedback"
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           <path d="M8 10h.01" /><path d="M12 10h.01" /><path d="M16 10h.01" />
         </svg>
+        <span className="feedbackFabLabel">Feedback</span>
       </button>
     </div>
   );

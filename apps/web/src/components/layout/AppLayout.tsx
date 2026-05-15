@@ -423,6 +423,17 @@ export function AppLayout() {
           </span>
           <a href="/login" onClick={() => endDemoSession()} className="demoBannerBtn">Sign up free</a>
           <a href="/login?plan=pro" onClick={() => endDemoSession()} className="demoBannerBtnPro">Start 30-day Pro trial</a>
+          {/* 2026-05-15 — demo users had the LEAST obvious feedback path
+              (icon-only FAB tucked in the corner) while signed-in beta
+              users got an explicit "Send feedback →" link. Mirror that
+              affordance here. */}
+          <a
+            href="/contact"
+            onClick={() => trackEvent("feedback_link_clicked", { source: "demo_banner", is_demo: true })}
+            className="demoBannerLink"
+          >
+            Send feedback →
+          </a>
           <button onClick={() => { endDemoSession(); window.location.href = "/"; }} className="demoBannerExit">✕ Exit demo</button>
         </div>
       )}
