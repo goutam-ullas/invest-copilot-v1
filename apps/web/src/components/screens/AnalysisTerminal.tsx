@@ -1433,63 +1433,86 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       {/* ─── Statistical risk ─────────────────────────────────── */}
       <TabSectionDivider label="Statistical risk" />
 
-      {/* Risk Metric Cards — 2x2 grid */}
+      {/* Risk Metric Cards — 2x2 grid.
+          Phase E2 (2026-05-15) — the verbose 2-3-sentence
+          riskMetricCardExplain paragraphs were duplicating the
+          definitions that now live in the glossary tooltips. Replaced
+          with one-line user-data-specific interpretations (Mode 2)
+          or a 2-3 word status (Mode 1). Hover the (?) icon on each
+          label for the full definition + thresholds. */}
       <div className="riskMetricCards">
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Value at Risk (95%) <Jargon term="var_95" iconOnly /></div>
           <div className="riskMetricCardValue">{var95 ? `${(var95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
-            {var95 ? `On 19 out of 20 trading days, your portfolio shouldn't lose more than ${(var95*100).toFixed(1)}%. Think of it as your "normal worst day."` : "Needs sufficient price history to calculate."}
+            {var95 && totalValue
+              ? `~${fmtCurrencyCompact(totalValue * var95)} on a typical bad day`
+              : var95
+              ? "Your normal worst-case daily loss"
+              : "Needs more price history"}
           </div>
         </div>
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Conditional VaR (95%) <Jargon term="cvar_95" iconOnly /></div>
           <div className="riskMetricCardValue">{risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
-            {risk?.portfolio_cvar_95 ? `When things go really wrong (the worst 5% of days), the average loss is around ${(risk.portfolio_cvar_95*100).toFixed(1)}%. This is your "really bad day" number.` : "Needs sufficient price history to calculate."}
+            {risk?.portfolio_cvar_95 && totalValue
+              ? `~${fmtCurrencyCompact(totalValue * risk.portfolio_cvar_95)} on a tail day (worst 5%)`
+              : risk?.portfolio_cvar_95
+              ? "Average loss in the worst 5% of days"
+              : "Needs more price history"}
           </div>
         </div>
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Portfolio Beta <Jargon term="beta" iconOnly /></div>
           <div className={`riskMetricCardValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</div>
           <div className="riskMetricCardExplain">
-            {beta ? (beta > 1 ? `Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.` : `Your portfolio is ${((1 - beta) * 100).toFixed(0)}% less volatile than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.`) : "Measures how much your portfolio moves relative to the S&P 500."}
+            {beta
+              ? (beta > 1
+                  ? `${((beta - 1) * 100).toFixed(0)}% more volatile than the market`
+                  : beta < 1
+                  ? `${((1 - beta) * 100).toFixed(0)}% less volatile than the market`
+                  : "Moves with the market")
+              : "Sensitivity to the S&P 500"}
           </div>
         </div>
         <div className="riskMetricCard">
-          <div className="riskMetricCardLabel">Effective Concentration <Jargon term="effective_concentration" iconOnly /></div>
+          <div className="riskMetricCardLabel">Effective Concentration <Jargon term="hhi_lookthrough" iconOnly /></div>
           {(() => {
             // Phase 7.34/Bug 1 — single source of truth for HHI bands.
-            // Was: hhi>2500 red, >2000 amber, else green ("moderate" word
-            // paired with green badge for hhi=1185 — incoherent).
+            // Phase E2 — verbose definition prose moved to glossary
+            // tooltip. Inline shows just the band label as a short
+            // status line.
             const band = concentrationLabel(hhi);
             const cls = band.tone === "red" ? "anRed" : band.tone === "amber" ? "rptAmber" : "anGreen";
-            const explainTxt = band.label === "high"
-              ? "Highly concentrated — a few holdings dominate your exposure. Consider diversifying."
-              : band.label === "moderate"
-              ? "Moderately concentrated — your largest holdings carry meaningful weight."
-              : `Well-diversified — no single stock dominates.${hasEtfs ? " ETFs are decomposed into constituents." : ""}`;
+            const status = band.label === "very high" ? "Very concentrated"
+              : band.label === "high" ? "Concentrated"
+              : band.label === "moderate" ? "Moderately concentrated"
+              : band.label === "low" ? "Well-diversified"
+              : "—";
             return (
               <>
                 <div className={`riskMetricCardValue ${cls}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
-                <div className="riskMetricCardExplain">{explainTxt}</div>
+                <div className="riskMetricCardExplain">{status}</div>
               </>
             );
           })()}
         </div>
       </div>
-      {/* Diversification Ratio */}
+      {/* Diversification Ratio — Phase E2: collapsed long prose into
+          a single interpretation line. Cross-reference to HHI moved
+          inline (a single line) only when both metrics are in tension. */}
       {risk?.diversification_ratio != null && (
         <div className="riskMetricCard" style={{ marginTop: 12 }}>
           <div className="riskMetricCardLabel">Diversification Ratio <Jargon term="diversification_ratio" iconOnly /></div>
           <div className="riskMetricCardValue">{risk.diversification_ratio.toFixed(2)}</div>
           <div className="riskMetricCardExplain">
             {risk.diversification_ratio > 1.3
-              ? `Your portfolio's risk is ${((1 - 1/risk.diversification_ratio) * 100).toFixed(0)}% lower than if you held each stock in isolation. This measures how much your stocks' different behavior patterns reduce overall risk.`
-              : "Measures how much holding different stocks reduces your overall portfolio risk compared to holding each one alone."}
+              ? `Risk ${((1 - 1/risk.diversification_ratio) * 100).toFixed(0)}% lower than holding each stock in isolation`
+              : "Holdings move closely together — limited diversification benefit"}
             {hhi > 2000 && risk.diversification_ratio > 1.3 && (
-              <span style={{ display: 'block', marginTop: 6, color: 'var(--accent)', fontStyle: 'italic' }}>
-                Note: Your look-through HHI shows some concentration in underlying holdings, but this ratio shows your stocks don't move in lockstep — you have diversified behavior even where position sizes overlap. Both metrics matter.
+              <span style={{ display: 'block', marginTop: 4, color: 'var(--accent)', fontStyle: 'italic', fontSize: "0.74rem" }}>
+                Note: HHI shows concentration but behavior is uncorrelated — both signals matter.
               </span>
             )}
           </div>

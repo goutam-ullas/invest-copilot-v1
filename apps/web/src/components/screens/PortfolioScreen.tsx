@@ -1060,19 +1060,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               ? "Moderate"
               : "Well diversified"}
             benchmark={`S&P 500: ~50`}
+            term="hhi_lookthrough"
             explanation={maxSingleStr
-              ? `Top underlying holding: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}${ltTop ? " Look-through: ETFs decomposed into underlying constituents." : ""}`
+              ? `Top underlying: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}`
               : "Concentration data not yet available."}
-            detail={`This is look-through HHI — ETFs are decomposed into their underlying holdings to measure true concentration. Below 1,000 = well diversified. Above 2,500 = very concentrated. Your effective HHI: ${hhi.toLocaleString()} vs S&P 500: ~50.`}
           />
           <MetricTile
             label="Sector coverage"
             value={`${sectorAgg.present}/${sectorAgg.total} sectors`}
             status={missStatus}
             statusLabel={missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
+            term="sector_coverage"
             explanation={missCount > 0
-              ? `No exposure to: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}. Sector diversification reduces impact when one industry faces headwinds.`
-              : "You have exposure across all major sectors — good diversification."}
+              ? `No exposure to: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
+              : "Exposure across all 11 GICS sectors."}
           />
           <MetricTile
             label="Valuation"
@@ -1080,9 +1081,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             status={peStatus}
             statusLabel={portfolioPe ? (portfolioPe > benchmarkPe * 1.2 ? "Premium" : portfolioPe < benchmarkPe * 0.8 ? "Discount" : "Fair") : "No data"}
             benchmark={`S&P 500: ${benchmarkPe}`}
+            term="pe_ttm"
             explanation={portfolioPe
-              ? `Your portfolio's average P/E is ${portfolioPe.toFixed(1)} vs S&P 500 at ${benchmarkPe}. ${portfolioPe > benchmarkPe ? "You're paying a premium for growth." : "Trading at a discount to the market."}`
-              : "Valuation data not yet available for your holdings."}
+              ? portfolioPe > benchmarkPe
+                ? `Paying a ${((portfolioPe / benchmarkPe - 1) * 100).toFixed(0)}% premium to the market`
+                : `Trading at a ${((1 - portfolioPe / benchmarkPe) * 100).toFixed(0)}% discount to the market`
+              : "Valuation data not yet available."}
           />
           <MetricTile
             label="Beta"
@@ -1090,9 +1094,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             status={betaStatus}
             statusLabel={betaNum ? (betaNum > 1.5 ? "High volatility" : betaNum > 1.1 ? "Above market" : betaNum >= 0.9 ? "Market-like" : "Defensive") : "No data"}
             benchmark="Market: 1.00×"
+            term="beta"
             explanation={betaNum
-              ? `${betaNum.toFixed(2)}× market sensitivity. If S&P drops 10%, expect ~${(betaNum * 10).toFixed(0)}% drop. ${betaNum > 1.5 ? "Consider if this matches your risk tolerance." : ""}`
-              : "Beta measures how much your portfolio moves relative to the market."}
+              ? `If S&P drops 10%, expect a ~${(betaNum * 10).toFixed(0)}% drop`
+              : "No data yet"}
           />
           <MetricTile
             label="Quality"
@@ -1100,12 +1105,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             status={qualityStatus}
             statusLabel={qualityStatusLabel}
             benchmark={roe ? "Strong: >15% ROE" : ebitdaMargin ? "Strong: >20% margin" : qualityScore ? "Strong: >60/100" : "—"}
+            term={roe ? "roe" : ebitdaMargin ? "ebitda_margin" : "quality_income_composite"}
             explanation={roe
-              ? `Weighted avg return on equity: ${roe.toFixed(1)}%. Measures how efficiently your holdings generate profits from shareholders' capital.`
+              ? `Weighted avg ROE: ${roe.toFixed(1)}%`
               : ebitdaMargin
-                ? `Weighted avg EBITDA margin: ${ebitdaMargin.toFixed(0)}%. Measures operational profitability before interest, taxes, depreciation.`
+                ? `Weighted avg EBITDA margin: ${ebitdaMargin.toFixed(0)}%`
                 : qualityScore
-                  ? `Composite quality score: ${qualityScore.toFixed(0)}/100. Combines profitability, stability, and balance sheet strength.`
+                  ? `Composite score: ${qualityScore.toFixed(0)}/100`
                   : "Quality metrics not yet available."}
           />
           <MetricTile
@@ -1125,14 +1131,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               : xrayVol
                 ? (xrayVol > 30 ? "High volatility" : xrayVol > 20 ? "Above average" : "Moderate")
                 : "Pending"}
+            term={var95 ? "var_95" : "volatility"}
             explanation={var95 && totalValue
-              ? `On a bad day (5% chance), you could lose up to $${Math.round(var95 * totalValue).toLocaleString("en-US")}. This is your 1-day Value at Risk.`
+              ? `Up to ~$${Math.round(var95 * totalValue).toLocaleString("en-US")} on a typical bad day`
               : xrayVol
-                ? `Your portfolio's 1-year volatility is ${xrayVol.toFixed(1)}%.${xrayDD ? ` Max drawdown over the past year: ${xrayDD.toFixed(1)}%.` : ""} Higher volatility means bigger daily swings.`
+                ? `${xrayVol.toFixed(1)}% annualized swings${xrayDD ? `; max drawdown ${xrayDD.toFixed(1)}%` : ""}`
                 : "Risk analytics require sufficient price history."}
-            detail={risk?.portfolio_cvar_95
-              ? `Average loss on worst days: ${(risk.portfolio_cvar_95 * 100).toFixed(1)}%. ${risk.diversification_ratio ? `Diversification ratio: ${risk.diversification_ratio.toFixed(2)}×.` : ""}`
-              : undefined}
           />
         </div>
       </section>
