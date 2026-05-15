@@ -245,27 +245,87 @@ export function LandingPage() {
           </div>
         </div>
 
-        {/* Chat preview — third sample, the conversational interface. */}
+        {/* Chat preview — Phase 8.1 (2026-05-15). Rewritten to authentically
+            showcase the new agentic flow: visible plan, step-by-step
+            progress, structured synthesis with action items, and context-
+            aware continuation chips. Distinguishes the experience from
+            generic chatbots that just generate text. */}
         <div style={{ marginTop: 56 }}>
-          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>Ask in plain English</h3>
-          <p className="landingSectionSub">Not a chatbot with opinions - a research engine that runs the numbers, checks its work against academic benchmarks, and shows the evidence behind every answer. Ask about your portfolio, any stock, or any market scenario.</p>
+          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>
+            Ask anything in plain English
+          </h3>
+          <p className="landingSectionSub">
+            Complex questions get a visible plan, step-by-step execution, and a structured conclusion with action items. Quick lookups stay quick. Either way, every number traces back to real tool runs against live data — not a plausible-sounding paragraph.
+          </p>
           <div className="landingChatWrap">
-            <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
+            <div className="landingChatBubbleUser">
+              Walk me through what&apos;s wrong with my portfolio. Propose 3 specific rebalancing moves.
+            </div>
+
             <div className="landingChatBubbleBot">
-              I ran a stress test across your 12 holdings. Here&apos;s what I found:
-              <ul>
-                <li><strong>Portfolio impact:</strong> -26.4% (-$13,200 on $50k)</li>
-                <li><strong>Worst hit:</strong> NVDA (-42%), AAPL (-31%), MSFT (-28%)</li>
-                <li><strong>vs S&amp;P 500:</strong> Your portfolio drops more than S&amp;P (-22%) due to 48% tech weight</li>
-                <li><strong>Actionable:</strong> Trimming NVDA to 10% would reduce tech-crash exposure by 8 points</li>
+              {/* Plan card — steps with completion checks */}
+              <div
+                style={{
+                  fontSize: "0.62rem",
+                  fontWeight: 800,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  color: "var(--muted)",
+                  marginBottom: 6,
+                }}
+              >
+                Plan · 4 of 4 done
+              </div>
+              <ul
+                style={{
+                  margin: "0 0 14px",
+                  padding: 0,
+                  listStyle: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Mapped concentration — single-stock + sector risk</li>
+                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Pulled factor tilts — growth, value, momentum, quality</li>
+                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Stress-tested top 3 risks across COVID, GFC, rate shock</li>
+                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Surfaced missing sectors → quality candidates</li>
               </ul>
+
+              {/* Bottom line */}
+              <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
+                <strong>Bottom line:</strong> Your portfolio is fundamentally one bet — tech growth. UBER alone is 34% (7× a typical weight). A market dislocation hits twice as hard as the S&amp;P.
+              </div>
+
+              {/* Action items */}
+              <div style={{ marginTop: 12 }}>
+                <strong>Action items:</strong>
+                <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+                  <li>Trim UBER 34% → 15%, freeing ~$9.5k</li>
+                  <li>Add VHT (healthcare) + KO (staples) at 5% each</li>
+                  <li>Keep 5% in AGG to dampen rate-shock drawdown</li>
+                </ol>
+              </div>
+
+              {/* Watch-next */}
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 10,
+                  borderTop: "1px solid var(--border-soft)",
+                  fontSize: "0.82rem",
+                  color: "var(--muted)",
+                }}
+              >
+                <strong>Watch next:</strong> Q2 tech earnings (mid-July) · CPI release May 14
+              </div>
             </div>
           </div>
           <div className="landingChatPills">
-            <span className="landingChatPill">Run forensics</span>
-            <span className="landingChatPill">Stress test</span>
-            <span className="landingChatPill">Compare peers</span>
-            <span className="landingChatPill">Monte Carlo</span>
+            <span className="landingChatPill">Run the rebalance simulation</span>
+            <span className="landingChatPill">Compare UBER vs LYFT vs DASH</span>
+            <span className="landingChatPill">What if rates spike instead?</span>
+            <span className="landingChatPill">Deep dive on UBER</span>
           </div>
         </div>
       </section>
