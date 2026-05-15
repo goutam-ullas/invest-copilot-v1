@@ -1252,7 +1252,12 @@ export async function portfolioChat(
 }
 
 /* Single-stock detail */
-export async function stockPriceHistory(symbol: string, window = "year", region?: string | null) {
+// 2026-05-15 — default window bumped from "year" to "5y" so the chart's
+// 5Y range button actually has data to render. The hero chart filters
+// client-side using the same series for all ranges (1M/3M/6M/1Y/5Y), so
+// fetching the widest window once gives every shorter range for free.
+// Payload size: ~1850 daily closes × ~30 bytes ≈ ~55 KB JSON — fine.
+export async function stockPriceHistory(symbol: string, window = "5y", region?: string | null) {
   const qs = new URLSearchParams({ symbol, window });
   if (region) qs.set("region", region);
   return fetchJson<import("./types").StockPriceHistoryResponse>(`/engines/stock/price-history?${qs.toString()}`);
