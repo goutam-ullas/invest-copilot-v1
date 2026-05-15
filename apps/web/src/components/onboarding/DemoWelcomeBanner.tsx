@@ -78,14 +78,26 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
 
   if (!visible) return null;
 
-  // Banner sits between full-marketing-widget (first attempt) and
-  // ghost-strip (second attempt). Key choices:
-  //   - Solid card background (not transparent tint) so it reads as a
-  //     distinct element on the dark page
-  //   - 3px left accent rail anchors it visually without a loud border
-  //   - 0.84rem text — readable, not shouty
-  //   - Underlined link CTA + bare ✕ (kept from second iteration; the
-  //     LINK ergonomics are right, the CHROME just needed to come back)
+  // Iteration 4 — fixes the visual stacking bug where the banner
+  // appeared "hidden behind" the persistent header. Root cause:
+  // `.persistentHeader` (the Total Value / Day Change / Positions
+  // strip directly below this banner) uses
+  // `margin: -24px -32px 16px` (desktop) / `-16px -16px 12px`
+  // (mobile) to bleed edge-to-edge into the contentZone padding.
+  // That negative TOP margin pulled the persistent header UP into
+  // our banner space, overlapping the banner with an opaque bg.
+  //
+  // Fix (two-part):
+  //   1. Bottom margin of 32px so the persistent header's -24px
+  //      top-margin lands 8px below the banner's visual bottom,
+  //      with clean separation (no overlap at any breakpoint).
+  //   2. position: relative + zIndex: 2 — if any future negative
+  //      margins still bring the persistent header up, the banner
+  //      still wins the paint order.
+  //
+  // Stays within contentZone padding (no edge-to-edge bleed) so
+  // it's safe across desktop / tablet / mobile breakpoints without
+  // needing responsive margins.
   return (
     <>
       <div
@@ -97,17 +109,18 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
           justifyContent: "space-between",
           flexWrap: "wrap",
           gap: 10,
-          padding: "10px 14px 10px 14px",
-          margin: "0 0 14px",
+          padding: "10px 14px",
+          margin: "0 0 32px",
           background: "var(--card, #16181c)",
-          borderLeft: "3px solid var(--accent, #1A8FD4)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
-          borderLeftWidth: 3,
-          borderLeftColor: "var(--accent, #1A8FD4)",
+          borderLeft: "3px solid var(--accent, #1A8FD4)",
           borderRadius: 6,
           fontSize: "0.84rem",
           color: "var(--text)",
           lineHeight: 1.4,
+          // Wins stacking against any sibling with negative margins.
+          position: "relative",
+          zIndex: 2,
         }}
       >
         <span style={{ display: "flex", alignItems: "center", gap: 9, flex: "1 1 auto", minWidth: 0 }}>
