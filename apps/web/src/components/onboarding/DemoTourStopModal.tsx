@@ -53,16 +53,22 @@ export function DemoTourStopModal({
 
   return (
     <>
-      {/* Subtle backdrop — clickable to dismiss. Z-index below the
-          card so the card stays on top, above the backdrop. */}
+      {/* Subtle backdrop — purely visual dim. 2026-05-15: removed
+          pointer-events on the backdrop because the deeper-tour stops
+          are explicitly designed to let the user explore the page
+          underneath, but the previous full-viewport <div> blocked
+          scroll wheel events (the wheel target was the backdrop, which
+          has no scrollable overflow, so the page below couldn't scroll).
+          Dismissal paths remain: ✕ button in the card header + Escape
+          key. */}
       <div
-        onClick={onClose}
         aria-hidden="true"
         style={{
           position: "fixed",
           inset: 0,
-          background: "rgba(8, 10, 16, 0.25)",
+          background: "rgba(8, 10, 16, 0.18)",
           zIndex: 999,
+          pointerEvents: "none",
         }}
       />
       <div
