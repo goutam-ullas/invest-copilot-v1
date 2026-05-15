@@ -28,6 +28,7 @@ import React from "react";
 import {
   Area,
   ComposedChart,
+  ReferenceArea,
   ReferenceLine,
   ReferenceDot,
   ResponsiveContainer,
@@ -37,6 +38,7 @@ import {
 } from "recharts";
 import type { PriceDistribution } from "@/lib/symbolTypes";
 import { SectionHeader } from "./ScenarioBars";
+import { Jargon } from "@/components/shared/Jargon";
 import { useIsMobile } from "@/lib/useIsMobile";
 
 export type ScenarioDistributionProps = {
@@ -91,6 +93,50 @@ function pickNiceTicks(lo: number, hi: number, count = 4): number[] {
   return out;
 }
 
+/**
+ * Detect a bimodal-looking density by counting local maxima in `ys` that
+ * rise to at least `minPeakRatio` of the global max. We use a windowed
+ * peak test (a point is a peak if it's >= its 5 neighbours on each
+ * side) to avoid counting jitter as separate peaks.
+ *
+ * Returns true when there are ≥2 such peaks separated by a clear valley
+ * (a point between them dropping to ≤ 40% of the smaller peak height).
+ * The lay-user explainer renders only when this returns true.
+ */
+function detectBimodal(ys: number[], minPeakRatio = 0.30): boolean {
+  if (!Array.isArray(ys) || ys.length < 20) return false;
+  const max = Math.max(...ys);
+  if (max <= 0) return false;
+  const threshold = max * minPeakRatio;
+  const window = Math.max(3, Math.floor(ys.length / 40));
+  const peaks: number[] = [];
+  for (let i = window; i < ys.length - window; i++) {
+    const v = ys[i];
+    if (v < threshold) continue;
+    let isPeak = true;
+    for (let k = 1; k <= window; k++) {
+      if (ys[i - k] > v || ys[i + k] > v) {
+        isPeak = false;
+        break;
+      }
+    }
+    if (isPeak) peaks.push(i);
+  }
+  if (peaks.length < 2) return false;
+  // Require a clear valley between any two peaks.
+  for (let p = 1; p < peaks.length; p++) {
+    const a = peaks[p - 1];
+    const b = peaks[p];
+    let valley = Infinity;
+    for (let i = a + 1; i < b; i++) {
+      if (ys[i] < valley) valley = ys[i];
+    }
+    const smaller = Math.min(ys[a], ys[b]);
+    if (valley <= smaller * 0.4) return true;
+  }
+  return false;
+}
+
 export function ScenarioDistribution({
   distribution,
   currentPrice,
@@ -109,17 +155,31 @@ export function ScenarioDistribution({
   // green above current price, red below. Each density point is
   // attributed to the matching colour by stuffing the OTHER side with
   // null — Recharts skips nulls in the Area path.
+  //
+  // 2026-05-15 — boundary-vertex fix. The seam grid point (the first
+  // x ≥ cp) is emitted on BOTH series so the two Area shapes share
+  // a vertex at the same coordinate. Without this, the red and green
+  // areas met one pixel apart at the boundary and rendered a visible
+  // gap at the "Now" line — a cosmetic bug users perceived as broken.
   const cp = currentPrice ?? null;
   const data = xs.map((x, i) => {
     const y = ys[i] ?? 0;
-    const above = cp != null && x >= cp;
+    if (cp == null) return { x, y_above: y, y_below: null, y_full: y };
+    const above = x > cp;
+    const isBoundary = i > 0 && xs[i - 1] < cp && x >= cp;
     return {
       x,
-      y_above: above ? y : null,
-      y_below: !above ? y : null,
+      y_above: above || isBoundary ? y : null,
+      y_below: !above || isBoundary ? y : null,
       y_full: y,
     };
   });
+
+  // Detect bimodal distributions so we can show the lay-user explainer.
+  // Bimodal = two distinct probability humps with a clear valley
+  // between them (typically base + bull clustering); to a lay reader
+  // the gap can look like missing data, so we annotate it explicitly.
+  const isBimodal = detectBimodal(ys);
 
   // Bracket the chart at P5-tighter-than-P10 / P95-wider-than-P90 to
   // show the tails without including unrepresentative noise.
@@ -140,10 +200,38 @@ export function ScenarioDistribution({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader
-        title="Price probability"
-        hint={`${distribution.samples_count.toLocaleString()}-sample Monte Carlo over scenario assumptions`}
-      />
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <SectionHeader
+          title="Price probability"
+          hint={`${distribution.samples_count.toLocaleString()}-sample Monte Carlo over scenario assumptions`}
+        />
+        <Jargon term="price_probability_chart" iconOnly />
+      </div>
+
+      {/* Bimodal explainer — only when the density has two distinct
+          humps with a clear valley between them. Lay readers might
+          otherwise see the dip and assume the chart is broken. */}
+      {isBimodal && (
+        <div
+          style={{
+            fontSize: "0.74rem",
+            color: MUTED,
+            lineHeight: 1.5,
+            padding: "8px 12px",
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderLeft: `2px solid ${ACCENT}`,
+            borderRadius: 6,
+          }}
+        >
+          <strong style={{ color: "var(--text)" }}>Two peaks?</strong>{" "}
+          Outcomes here cluster around two distinct cases (typically base
+          and bull). The dip between them is real low-probability space —
+          not missing data. The chart is showing that the most likely
+          outcomes split into two regions rather than forming a single
+          bell curve.
+        </div>
+      )}
 
       <div
         style={{
@@ -191,13 +279,27 @@ export function ScenarioDistribution({
                 labelFormatter={() => ""}
               />
 
+              {/* Baseline shade across the full domain. Reads as a
+                  faint "this is the full range of outcomes" strip so
+                  the eye sees one continuous chart even where the
+                  density is near-zero between bimodal peaks. */}
+              <ReferenceArea
+                x1={xMin}
+                x2={xMax}
+                y1={0}
+                y2={0}
+                strokeOpacity={0}
+                fill="rgba(255,255,255,0.025)"
+                fillOpacity={1}
+              />
+
               <Area
                 type="monotone"
                 dataKey="y_below"
                 stroke={TONE_BAD}
                 strokeWidth={1.5}
                 fill={TONE_BAD}
-                fillOpacity={0.18}
+                fillOpacity={0.28}
                 isAnimationActive={false}
                 connectNulls={false}
               />
@@ -207,18 +309,20 @@ export function ScenarioDistribution({
                 stroke={TONE_GOOD}
                 strokeWidth={1.5}
                 fill={TONE_GOOD}
-                fillOpacity={0.18}
+                fillOpacity={0.28}
                 isAnimationActive={false}
                 connectNulls={false}
               />
 
-              {/* Quantile reference lines */}
+              {/* Quantile reference lines — labels are plain-English
+                  (Low end / Most likely / High end). The percentile
+                  framing lives in the Jargon tooltip on the heading. */}
               <ReferenceLine
                 x={distribution.p10}
                 stroke="rgba(255,255,255,0.25)"
                 strokeDasharray="3 3"
                 label={{
-                  value: `P10 ${fmtPrice(distribution.p10)}`,
+                  value: `Low end · ${fmtPrice(distribution.p10)}`,
                   position: "top",
                   fill: MUTED,
                   fontSize: 10,
@@ -229,11 +333,11 @@ export function ScenarioDistribution({
                 stroke="rgba(255,255,255,0.45)"
                 strokeDasharray="3 3"
                 label={{
-                  value: `P50 ${fmtPrice(distribution.p50)}`,
+                  value: `Most likely · ${fmtPrice(distribution.p50)}`,
                   position: "top",
-                  fill: "rgba(255,255,255,0.75)",
-                  fontSize: 10,
-                  fontWeight: 600,
+                  fill: "rgba(255,255,255,0.85)",
+                  fontSize: 11,
+                  fontWeight: 700,
                 }}
               />
               <ReferenceLine
@@ -241,7 +345,7 @@ export function ScenarioDistribution({
                 stroke="rgba(255,255,255,0.25)"
                 strokeDasharray="3 3"
                 label={{
-                  value: `P90 ${fmtPrice(distribution.p90)}`,
+                  value: `High end · ${fmtPrice(distribution.p90)}`,
                   position: "top",
                   fill: MUTED,
                   fontSize: 10,
@@ -369,11 +473,14 @@ export function ScenarioDistribution({
           lineHeight: 1.5,
         }}
       >
-        Expected {fmtPrice(distribution.mean)} · P10–P90 range{" "}
-        {fmtPrice(distribution.p10)} – {fmtPrice(distribution.p90)} ·{" "}
-        n={distribution.samples_count.toLocaleString()} trials · weights based
-        on analyst-assigned scenario probabilities (empirical back-test overlay
-        deferred until forward-returns table accumulates ≥60d).
+        Most-likely outcome <strong style={{ color: "var(--text)" }}>
+          {fmtPrice(distribution.mean)}
+        </strong> · 80% of simulated outcomes fall between{" "}
+        <strong style={{ color: "var(--text)" }}>{fmtPrice(distribution.p10)}</strong>{" "}
+        and{" "}
+        <strong style={{ color: "var(--text)" }}>{fmtPrice(distribution.p90)}</strong>{" "}
+        — the "reasonable range." {distribution.samples_count.toLocaleString()}{" "}
+        simulated paths, weighted by our scenario probabilities.
       </div>
     </div>
   );

@@ -458,6 +458,15 @@ export const GLOSSARY = {
       "Days until the next concrete event (earnings, FDA decision, contract renewal, etc.) that could resolve the thesis. Short = thesis tested soon; long = patient capital required.",
     domain: "structural",
   },
+  price_probability_chart: {
+    label: "Price probability chart",
+    short: "Price probability",
+    definition:
+      "A simulation of thousands of possible future prices for this stock, plotted as a curve. Where the curve is tall, that price is more likely; where it's flat, that price is unlikely. The vertical 'Now' line is the current price. Markers show: 'Low end' (worst 1-in-10 outcomes are below this), 'Most likely' (the median — half of outcomes are above, half below), and 'High end' (best 1-in-10 outcomes are above this).",
+    why_it_matters:
+      "Two peaks (a bimodal curve) means outcomes cluster around two distinct cases — typically base + bull. The dip between is real low-probability space, not missing data.",
+    domain: "valuation",
+  },
   price_target_horizon: {
     label: "Price target horizon",
     short: "12-mo target",
