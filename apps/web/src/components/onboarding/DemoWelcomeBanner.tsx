@@ -28,12 +28,23 @@ import { trackEvent } from "@/providers/PostHogProvider";
 
 const STORAGE_KEY = "dawo_demo_welcomed";
 
+/** Phase D1 (iteration 5, 2026-05-15) — actionable feature cards.
+ *  Each card in the intro modal now invokes one of these actions,
+ *  taking the user directly into the feature instead of just
+ *  closing the modal with no follow-on. */
+export type DemoIntroAction = "research" | "chat" | "analysis";
+
 type DemoWelcomeBannerProps = {
   /** True when in an active demo session. Banner only renders when true. */
   isDemo: boolean;
+  /** Optional callback fired when the user clicks one of the modal's
+   *  feature cards. AppLayout wires this to navigate / open research /
+   *  send a chat prompt. When undefined, the cards still dismiss the
+   *  modal but don't trigger anything (graceful no-op). */
+  onAction?: (action: DemoIntroAction) => void;
 };
 
-export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
+export function DemoWelcomeBanner({ isDemo, onAction }: DemoWelcomeBannerProps) {
   const [visible, setVisible] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -195,21 +206,43 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
         </span>
       </div>
 
-      {modalOpen && <DemoIntroModal onClose={handleModalClose} />}
+      {modalOpen && (
+        <DemoIntroModal
+          onClose={handleModalClose}
+          onAction={(action) => {
+            trackEvent("demo_welcome_action_taken", { action });
+            // Close + mark welcomed BEFORE dispatching the action so
+            // the banner state is cleaned up while the user's focus
+            // moves to the feature they picked.
+            markWelcomed();
+            setModalOpen(false);
+            onAction?.(action);
+          }}
+        />
+      )}
     </>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Static intro modal — the "Show me around" payload.
+// Intro modal — the "Show me around" payload.
 //
-// Three short stops summarizing what makes Dawo different from a generic
-// portfolio tracker. Modal-style for D1 (no spotlight overlay yet). When
-// engagement data shows users WANT to interact with the elements
-// directly, we upgrade to a real spotlight tour (Phase D2).
+// Iteration 5 (2026-05-15): the original "Start exploring" footer was
+// purely cosmetic — it closed the modal but didn't actually take the
+// user anywhere. Users reported that nothing happened after clicking it.
+// Fix: the 3 feature cards are now clickable buttons that DO the
+// thing (open research / open chat / navigate to analysis). The footer
+// becomes a plain "Dismiss" so the explore-on-my-own path is still
+// available.
 // ---------------------------------------------------------------------------
 
-function DemoIntroModal({ onClose }: { onClose: () => void }) {
+function DemoIntroModal({
+  onClose,
+  onAction,
+}: {
+  onClose: () => void;
+  onAction: (action: DemoIntroAction) => void;
+}) {
   // Close on Escape — keyboard accessibility.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -286,56 +319,77 @@ function DemoIntroModal({ onClose }: { onClose: () => void }) {
             fontSize: "0.82rem",
             color: "var(--muted)",
             lineHeight: 1.5,
-            margin: "0 0 8px",
+            margin: "0 0 12px",
           }}
         >
-          Three capabilities a regular portfolio tracker doesn't have:
+          Pick one to start with — or dismiss and explore on your own.
         </p>
 
-        <ul style={{ listStyle: "none", padding: 0, margin: "0 0 18px" }}>
-          {[
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+          {([
             {
-              // Inline SVG matching the rest of the app icon style
-              // (1.5-2 stroke, currentColor). Replaces the emoji icons
-              // that read as out-of-style on a muted dark UI.
+              action: "research" as const,
               icon: (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="11" cy="11" r="8" />
                   <path d="m21 21-4.3-4.3" />
                 </svg>
               ),
-              title: "Deep research on any holding",
+              title: "Open deep research on a stock",
               body:
-                "Click any stock to see the full analyst report — scenario-weighted price targets, bull/bear evidence, forensic checks, earnings catalysts.",
+                "Full analyst report — scenario-weighted targets, bull/bear evidence, forensic checks, earnings catalysts.",
+              cta: "Open AAPL →",
             },
             {
+              action: "chat" as const,
               icon: (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
               ),
-              title: "Ask Dawo in plain English",
+              title: "Ask Dawo to review this portfolio",
               body:
-                "Try \"Review this portfolio\" or \"What's the biggest risk?\" — Dawo runs the analysis on these specific holdings, not generic AI prose.",
+                "Plain English — Dawo runs the actual analysis on these specific holdings, not generic AI prose.",
+              cta: "Open chat →",
             },
             {
+              action: "analysis" as const,
               icon: (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
               ),
-              title: "Institutional risk + forensic surface",
+              title: "See the risk + forensic surface",
               body:
-                "Concentration, VaR/CVaR, stress tests, Beneish/Piotroski/Altman — the metrics professional managers actually use.",
+                "Concentration, VaR/CVaR, stress tests, Beneish/Piotroski/Altman — what professional managers actually use.",
+              cta: "Open Analysis →",
             },
-          ].map((stop) => (
-            <li
-              key={stop.title}
+          ] as const).map((stop) => (
+            <button
+              key={stop.action}
+              type="button"
+              onClick={() => onAction(stop.action)}
               style={{
                 display: "flex",
                 gap: 12,
-                padding: "12px 0",
-                borderBottom: "1px solid rgba(255,255,255,0.06)",
+                alignItems: "flex-start",
+                padding: "12px 14px",
+                background: "rgba(255, 255, 255, 0.02)",
+                border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                borderRadius: 8,
+                cursor: "pointer",
+                textAlign: "left",
+                color: "var(--text)",
+                fontFamily: "inherit",
+                transition: "background 0.12s ease, border-color 0.12s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(26, 143, 212, 0.08)";
+                e.currentTarget.style.borderColor = "rgba(26, 143, 212, 0.32)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "rgba(255, 255, 255, 0.02)";
+                e.currentTarget.style.borderColor = "var(--border, rgba(255,255,255,0.08))";
               }}
             >
               <span
@@ -356,16 +410,27 @@ function DemoIntroModal({ onClose }: { onClose: () => void }) {
                 {stop.icon}
               </span>
               <span style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: "0.90rem", marginBottom: 3 }}>
-                  {stop.title}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    marginBottom: 3,
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: "0.90rem" }}>{stop.title}</div>
+                  <span style={{ fontSize: "0.80rem", color: "var(--accent, #1A8FD4)", fontWeight: 600, flexShrink: 0 }}>
+                    {stop.cta}
+                  </span>
                 </div>
                 <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5 }}>
                   {stop.body}
                 </div>
               </span>
-            </li>
+            </button>
           ))}
-        </ul>
+        </div>
 
         <button
           type="button"
@@ -373,17 +438,17 @@ function DemoIntroModal({ onClose }: { onClose: () => void }) {
           style={{
             display: "block",
             width: "100%",
-            background: "var(--accent, #1A8FD4)",
-            color: "#fff",
-            border: "none",
+            background: "transparent",
+            color: "var(--muted)",
+            border: "1px solid var(--border, rgba(255,255,255,0.08))",
             borderRadius: 8,
-            padding: "10px 0",
-            fontSize: "0.92rem",
-            fontWeight: 600,
+            padding: "9px 0",
+            fontSize: "0.86rem",
+            fontWeight: 500,
             cursor: "pointer",
           }}
         >
-          Start exploring
+          Dismiss — I'll explore on my own
         </button>
       </div>
     </div>

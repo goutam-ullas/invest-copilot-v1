@@ -455,8 +455,37 @@ export function AppLayout() {
             <>
           {/* Phase D1 (2026-05-15) — demo welcome banner. Renders only
               on a fresh demo session (no `dawo_demo_welcomed` flag).
-              No-ops for authenticated users; one-shot per session. */}
-          <DemoWelcomeBanner isDemo={isDemoSession} />
+              No-ops for authenticated users; one-shot per session.
+              Iteration 5: onAction wires the three feature cards in
+              the intro modal to actually do the thing (open research,
+              open chat with a prompt, navigate to analysis) instead
+              of just dismissing with no follow-on. */}
+          <DemoWelcomeBanner
+            isDemo={isDemoSession}
+            onAction={(action) => {
+              if (action === "research") {
+                // Pick the first holding (deterministic: alphabetical
+                // first in demo portfolio is AAPL). Falls back to AAPL
+                // explicitly if holdings haven't loaded yet — the
+                // backend has it under the demo user id either way.
+                const firstSym = enrichedHoldings[0]?.symbol || "AAPL";
+                // ResearchContext.source is a constrained union;
+                // "holding" is the closest match (clicking from the
+                // portfolio holdings view). PostHog still records
+                // `research_opened` so we can disambiguate by
+                // looking at session events sequence.
+                openResearch(firstSym, { source: "holding" });
+              } else if (action === "chat") {
+                // Open the chat panel + pre-fill the canonical demo
+                // prompt so the user sees Dawo's analysis on these
+                // specific holdings within seconds.
+                if (!copilotOpen) setCopilotOpen(true);
+                sendMessage("Review this portfolio. What stands out?");
+              } else if (action === "analysis") {
+                navigate("analysis");
+              }
+            }}
+          />
 
           {/* Persistent header metrics — inside content zone only */}
           {(() => {
