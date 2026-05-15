@@ -160,6 +160,30 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
               {entry.range}
             </div>
           )}
+          {/* Phase E4 (2026-05-15) — deep-link to the full glossary
+              entry. Opens a new tab so the user doesn't lose context
+              of the page they're on. */}
+          <div
+            style={{
+              marginTop: 8,
+              paddingTop: 6,
+              borderTop: "1px solid rgba(255,255,255,0.08)",
+              fontSize: "0.72rem",
+            }}
+          >
+            <a
+              href={`/glossary#term-${term}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                color: "var(--accent, #1A8FD4)",
+                textDecoration: "none",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              Learn more →
+            </a>
+          </div>
         </span>
       )}
     </span>
