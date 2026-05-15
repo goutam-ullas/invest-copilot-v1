@@ -52,9 +52,14 @@ const METHOD_LABEL: Record<string, string> = {
   consensus: "Sell-side",
 };
 
+// 2026-05-15 — every method now has a Jargon entry so users can hover
+// the (?) on any method label and learn what it does.
 const METHOD_JARGON: Record<string, string> = {
   dcf: "dcf",
   forward_pe: "pe_fwd",
+  peer: "peer_multiples_method",
+  consensus_pt: "sell_side_target",
+  consensus: "sell_side_target",
 };
 
 export type ScenarioCardProps = {
@@ -237,7 +242,13 @@ export function ScenarioCard({
               >
                 {assumptionItems.map((it, i) => (
                   <div key={i} style={kvCellStyle}>
-                    <div style={kvLabelStyle}>{it.label}</div>
+                    <div style={{ ...kvLabelStyle, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      {it.jargon ? (
+                        <Jargon term={it.jargon as any} label={it.label} />
+                      ) : (
+                        it.label
+                      )}
+                    </div>
                     <div style={kvValueStyle}>{it.value}</div>
                   </div>
                 ))}
@@ -438,24 +449,32 @@ const peerAnalogStyle: React.CSSProperties = {
 
 // ─── Data shaping helpers ──────────────────────────────────────────
 
-function buildAssumptionItems(a: ScenarioAssumptions): { label: string; value: string }[] {
-  const items: { label: string; value: string }[] = [];
+// 2026-05-15 — each assumption item now carries an optional `jargon`
+// key (resolved against lib/glossary.ts) so the card can render a
+// hoverable (?) icon next to every label. Users no longer need to
+// guess what "Margin Y5" or "Terminal g" means.
+type AssumptionItem = { label: string; value: string; jargon?: string };
+
+function buildAssumptionItems(a: ScenarioAssumptions): AssumptionItem[] {
+  const items: AssumptionItem[] = [];
   if (typeof a.growth_cagr === "number") {
-    items.push({ label: "Growth", value: fmtPct(a.growth_cagr) });
+    items.push({ label: "Growth", value: fmtPct(a.growth_cagr), jargon: "scenario_growth_cagr" });
   }
   if (typeof a.margin_y5 === "number") {
-    items.push({ label: "Margin Y5", value: fmtPct(a.margin_y5) });
+    items.push({ label: "Margin Y5", value: fmtPct(a.margin_y5), jargon: "scenario_margin_y5" });
   }
   if (a.forward_pe && typeof a.forward_pe.multiple === "number") {
     items.push({
       label: "Fwd P/E",
       value: `${a.forward_pe.multiple.toFixed(1)}×${a.forward_pe.mode === "custom" ? " [c]" : ""}`,
+      jargon: "pe_fwd",
     });
   }
   if (a.peer_multiples && typeof a.peer_multiples.ev_ebitda_multiple === "number") {
     items.push({
       label: "Peer EV/EBITDA",
       value: `${a.peer_multiples.ev_ebitda_multiple.toFixed(1)}×${a.peer_multiples.mode === "custom" ? " [c]" : ""}`,
+      jargon: "ev_ebitda",
     });
   }
   if (typeof a.wacc_risk_premium_bps === "number") {
@@ -463,15 +482,17 @@ function buildAssumptionItems(a: ScenarioAssumptions): { label: string; value: s
     items.push({
       label: "WACC premium",
       value: `${bps >= 0 ? "+" : ""}${bps}bps`,
+      jargon: "scenario_wacc_premium",
     });
   }
   if (typeof a.terminal_growth === "number") {
-    items.push({ label: "Terminal g", value: fmtPct(a.terminal_growth) });
+    items.push({ label: "Terminal g", value: fmtPct(a.terminal_growth), jargon: "scenario_terminal_growth" });
   }
   if (a.optionality && typeof a.optionality.value_per_share === "number") {
     items.push({
       label: "Optionality",
       value: `+$${a.optionality.value_per_share.toFixed(2)}/sh`,
+      jargon: "scenario_optionality",
     });
   }
   return items;

@@ -458,6 +458,76 @@ export const GLOSSARY = {
       "Days until the next concrete event (earnings, FDA decision, contract renewal, etc.) that could resolve the thesis. Short = thesis tested soon; long = patient capital required.",
     domain: "structural",
   },
+  // ---------------------------------------------------------------------
+  // Scenario-card terminology (2026-05-15) — surfaces the assumptions
+  // the Lead Analyst publishes for each bull/base/bear scenario. The
+  // labels are intentionally short to fit the compact card grid; the
+  // Jargon tooltip carries the full plain-English explanation.
+  // ---------------------------------------------------------------------
+  scenario_growth_cagr: {
+    label: "Growth (CAGR)",
+    short: "Growth",
+    definition:
+      "The Compound Annual Growth Rate the Lead Analyst assumes for the company's revenue under this scenario. It's the steady annual % growth that, compounded year over year, takes today's revenue to the model's forecast revenue at year 5. Higher growth → more optimistic.",
+    why_it_matters:
+      "Compare across scenarios: a bull case might assume 15% CAGR, base 8%, bear 2%. The gap shows how much the upside relies on growth holding up.",
+    domain: "valuation",
+  },
+  scenario_margin_y5: {
+    label: "Year-5 operating margin",
+    short: "Margin Y5",
+    definition:
+      "The operating margin (operating income ÷ revenue) the Lead Analyst assumes the company will earn in year 5 of the model. Captures whether the scenario assumes margin expansion (good), maintenance, or compression (bad).",
+    why_it_matters:
+      "Margin assumptions matter as much as growth. A 'growth at any cost' bull case with declining margins may not actually flow to free cash flow.",
+    domain: "valuation",
+  },
+  scenario_wacc_premium: {
+    label: "WACC risk premium",
+    short: "WACC premium",
+    definition:
+      "An adjustment in basis points (1bp = 0.01%) that the Lead Analyst adds to the base WACC (Weighted Average Cost of Capital) for this scenario. Positive premium = higher discount rate = lower DCF value (more risk assumed). Negative = lower discount rate (less risk, higher value).",
+    why_it_matters:
+      "Bear cases typically add 100-300bps premium for execution / regulatory / cyclical risk. Bull cases occasionally subtract premium when the LA sees structurally lower risk.",
+    domain: "valuation",
+  },
+  scenario_terminal_growth: {
+    label: "Terminal growth rate",
+    short: "Terminal g",
+    definition:
+      "The perpetual annual growth rate assumed BEYOND the model's explicit forecast period (typically year 5). Used in the DCF's terminal-value calculation. Should never exceed long-run GDP growth (~2-3%) — anything higher implies the company eventually grows larger than the global economy.",
+    why_it_matters:
+      "Small changes here move DCF value a lot. 2% terminal growth → reasonable; 4% → aggressive; 5%+ → unsupportable.",
+    domain: "valuation",
+  },
+  scenario_optionality: {
+    label: "Optionality value",
+    short: "Optionality",
+    definition:
+      "Extra per-share value the Lead Analyst attributes to high-impact opportunities NOT yet in the base model — new product launches, M&A optionality, latent platform value, etc. Surfaced as a dollar-per-share adder on top of the DCF. The accompanying mechanism + magnitude_source show what assumption it's based on.",
+    why_it_matters:
+      "Optionality should be modest (≤20% of price). Large values signal the thesis depends heavily on unproved upside — handle with care.",
+    domain: "valuation",
+  },
+  peer_multiples_method: {
+    label: "Peer multiples method",
+    short: "Peer",
+    definition:
+      "Values the stock by applying the median valuation multiple (typically EV/EBITDA or P/E) from a basket of comparable companies to this company's forecast earnings. The cleanest sanity-check on whether the DCF is anchored to reality — if peers trade at 18× EV/EBITDA and this stock's DCF implies 30×, something deserves scrutiny.",
+    why_it_matters:
+      "Best when peer set is genuinely comparable. Loses signal when the company is sui generis (NVDA had no real peers for years) or when the whole sector is mispriced.",
+    domain: "valuation",
+  },
+  sell_side_target: {
+    label: "Sell-side price target",
+    short: "Sell-side",
+    definition:
+      "The average 12-month price target from professional Wall Street analysts covering this stock (Goldman, Morgan Stanley, etc.). Dawo uses this as one input in the blended valuation — it's the consensus view of human professionals who track the company full-time. The price is the simple average; the LA also weighs analyst dispersion (a tight cluster is more informative than a wide one).",
+    why_it_matters:
+      "Useful as a sanity check. Wide gap between Dawo and sell-side = either we're seeing something they aren't, or vice versa — read the variant-perception text for the explanation.",
+    domain: "valuation",
+  },
+
   price_probability_chart: {
     label: "Price probability chart",
     short: "Price probability",
