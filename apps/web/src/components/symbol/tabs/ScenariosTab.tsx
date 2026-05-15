@@ -23,7 +23,12 @@
  */
 
 import React from "react";
-import { MergedDecisionBand } from "../thesis/MergedDecisionBand";
+// 2026-05-15 follow-up: dropped MergedDecisionBand from this tab. The
+// hero's `ViewRibbon` is already a global verdict strip (visible across
+// all three tabs), so restating view + conviction + target + R/R at
+// the top of the Scenarios tab was a near-duplicate of the always-
+// visible hero ribbon. Removing the tab-local band lets the narrative
+// + walkthrough lead the eye when the user arrives here.
 import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
@@ -45,29 +50,17 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
   const debate = data?.debate || ck?.debate || {};
   const adj = debate?.adjudication || {};
 
-  // ─── Decision band fields ────────────────────────────────────────
+  // ─── View / upside derivation (still needed for thesis-prose rebase) ──
   const serverView: string = research?.analyst_view || research?.view || "NEUTRAL";
   const price: number | null =
     research?.price_snapshot?.price ?? data?.price_snapshot?.price ?? null;
   const targetBase: number | null = research?.target_range?.target_base ?? null;
-
   const expectedPrice: number | null =
     data?.target_range?.expected ??
     research?.target_range?.expected ??
     ck?.expected_price ??
     null;
   const dawoHeadlineTarget: number | null = expectedPrice ?? targetBase;
-
-  const conviction: number | null =
-    typeof research?.conviction === "number"
-      ? research.conviction
-      : typeof research?.conviction_score === "number"
-      ? research.conviction_score
-      : typeof ck?.conviction === "number"
-      ? ck.conviction
-      : typeof ck?.conviction_score === "number"
-      ? ck.conviction_score
-      : null;
 
   const dawoUpsidePct: number | null =
     typeof research?.upside_pct === "number"
@@ -76,8 +69,9 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
       ? ((dawoHeadlineTarget - price) / price) * 100
       : null;
 
-  // Mirror ThesisTab rebase logic — keep prose and hero in sync when
-  // the live price moves and the persisted view stale-flips.
+  // Mirror the original ThesisTab rebase logic — keep narrative prose
+  // and the hero verdict in sync when live price drifts enough to
+  // flip the view classification.
   const rebased: boolean = Boolean(research?._rebased);
   const view: string = (() => {
     if (!rebased || typeof dawoUpsidePct !== "number" || !Number.isFinite(dawoUpsidePct)) {
@@ -88,21 +82,6 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
     if (frac <= -0.10) return "NEGATIVE";
     return "NEUTRAL";
   })();
-
-  // Scenario prices for the slim band on top.
-  const bearPrice: number | null =
-    data?.scenario_detail?.per_scenario_blended_prices?.bear ??
-    data?.scenarios?.bear?.price ??
-    ck?.stress_summary?.min_price ??
-    null;
-  const basePrice: number | null =
-    data?.scenario_detail?.per_scenario_blended_prices?.base ??
-    data?.scenarios?.base?.price ??
-    targetBase;
-  const bullPrice: number | null =
-    data?.scenario_detail?.per_scenario_blended_prices?.bull ??
-    data?.scenarios?.bull?.price ??
-    null;
 
   // ─── Walkthrough data ────────────────────────────────────────────
   const bullCases: BullBearCase[] = extractCases(
@@ -151,31 +130,22 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
     !!whyNowProse;
 
   // ─── Section-presence flags so dividers don't orphan ─────────────
+  // ScenarioWalkthrough internally falls back through scenario_detail →
+  // legacy scenarios, so checking either signal here is sufficient.
   const hasScenarios =
     !!data?.scenario_detail ||
-    typeof bullPrice === "number" ||
-    typeof basePrice === "number" ||
-    typeof bearPrice === "number" ||
+    !!data?.scenarios?.bull?.price ||
+    !!data?.scenarios?.base?.price ||
+    !!data?.scenarios?.bear?.price ||
     bullCases.length > 0 ||
     bearCases.length > 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* 1. Verdict line */}
-      <MergedDecisionBand
-        view={view}
-        conviction={conviction}
-        headlineTarget={dawoHeadlineTarget}
-        upsidePct={dawoUpsidePct}
-        expectedPrice={expectedPrice}
-        currentPrice={price}
-        bearPrice={bearPrice}
-        basePrice={basePrice}
-        bullPrice={bullPrice}
-        riskRewardRatio={ck?.risk_reward_ratio}
-      />
-
-      {/* 2. Narrative (variant perception + why-now + thesis prose) */}
+      {/* 1. Narrative (variant perception + why-now + thesis prose) —
+            hero ViewRibbon (visible above this tab) already carries the
+            verdict / conviction / target / R/R, so we lead with the
+            narrative here instead of a tab-local restatement. */}
       {hasNarrative && (
         <CoherentThesisNarrative
           variantPerception={ck?.variant_perception}
