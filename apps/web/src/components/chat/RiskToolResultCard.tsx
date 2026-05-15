@@ -10,6 +10,10 @@ import { ForensicResultCard } from "./ForensicResultCard";
 // Phase 8.1 Day 3 — compare_symbols fans out parallel per-symbol
 // research and renders a symbol × dimension matrix.
 import { CompareResultCard } from "./CompareResultCard";
+// Phase 8.1 follow-up — portfolio_summary visual card (performance
+// tiles + concentration + sector mix + risk flags + missing sectors).
+// Replaces the previous JSON-dump fallback.
+import { PortfolioSummaryResult } from "./PortfolioSummaryResult";
 
 /**
  * Phase 7.55-E3 — chat tool-result router.
@@ -81,6 +85,8 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
   switch (tool) {
     case "compare_symbols":
       return <CompareResultCard data={result} onOpenResearch={onOpenResearch} />;
+    case "portfolio_summary":
+      return <PortfolioSummaryResult data={result} />;
     case "forensic_check":
       return <ForensicResultCard data={result} onOpenResearch={onOpenResearch} />;
     case "historical_scenario_replay":
@@ -134,6 +140,7 @@ export function hasRichRenderer(tool: string): boolean {
     tool === "forensic_check" ||
     tool === "historical_scenario_replay" ||
     tool === "monte_carlo_simulation" ||
+    tool === "portfolio_summary" ||
     tool === "stress_test"
   );
 }
