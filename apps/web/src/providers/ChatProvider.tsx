@@ -152,7 +152,7 @@ const DEMO_WELCOME = "Welcome! You\u2019re exploring a sample 8-stock tech-heavy
 
 export function ChatProvider({ children }: { children: ReactNode }) {
   const { email: authEmail, isDemoSession } = useAuth();
-  const { startPlan, advanceStep } = usePlan();
+  const { startPlan, advanceStep, autoFinalize } = usePlan();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<UnifiedMessage[]>([]);
@@ -534,6 +534,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         () => {
           setStreaming(false);
           setThinking(false);
+          // 2026-05-15 — safety net for the case where the LLM ran
+          // analytical tools but forgot to call update_plan_step (or
+          // finalize_analysis). Mark any remaining pending steps as
+          // done so the plan card doesn't appear "stuck" at 0/N.
+          // No-op when no plan is active or all steps are already done.
+          autoFinalize();
           // Cancel any pending rAF — we'll do a final flush below
           if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
           // Keep thinkingText visible (collapsed) — cleared on next sendMessage

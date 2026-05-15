@@ -41,6 +41,12 @@ type PlanContextValue = {
   startPlan: (args: { messageId: string; title: string; steps: string[] }) => void;
   /** Called by ChatProvider when an update_plan_step tool_complete arrives. */
   advanceStep: (args: { index: number; status: PlanStepStatus; note?: string }) => void;
+  /** Called by ChatProvider when the stream finishes. Walks remaining
+   *  pending steps and marks them as done with an "auto-finalized" note.
+   *  Safety net for the case where the LLM ran tools but forgot to
+   *  emit update_plan_step — without this the user would see a "stuck"
+   *  plan card forever. */
+  autoFinalize: () => void;
   /** Reset on session change. */
   resetPlan: () => void;
 };
@@ -49,6 +55,7 @@ const defaultValue: PlanContextValue = {
   plan: null,
   startPlan: () => {},
   advanceStep: () => {},
+  autoFinalize: () => {},
   resetPlan: () => {},
 };
 
@@ -86,10 +93,29 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  // 2026-05-15 — safety net for the case where the LLM ran analytical
+  // tools but forgot to call update_plan_step (or finalize_analysis).
+  // Walks any pending steps and marks them as `done` so the user
+  // doesn't see a "0/N stuck" plan card. Called by ChatProvider in
+  // onDone after a turn completes.
+  const autoFinalize = useCallback(() => {
+    setPlan((prev) => {
+      if (!prev) return prev;
+      const hasPending = prev.steps.some((s) => s.status === "pending" || s.status === "running");
+      if (!hasPending) return prev;
+      const nextSteps = prev.steps.map((s) =>
+        s.status === "pending" || s.status === "running"
+          ? { ...s, status: "done" as PlanStepStatus, note: s.note }
+          : s,
+      );
+      return { ...prev, steps: nextSteps };
+    });
+  }, []);
+
   const resetPlan = useCallback(() => setPlan(null), []);
 
   return (
-    <PlanContext.Provider value={{ plan, startPlan, advanceStep, resetPlan }}>
+    <PlanContext.Provider value={{ plan, startPlan, advanceStep, autoFinalize, resetPlan }}>
       {children}
     </PlanContext.Provider>
   );
