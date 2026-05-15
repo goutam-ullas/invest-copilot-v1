@@ -644,7 +644,7 @@ export const GLOSSARY = {
     label: "Look-through HHI",
     short: "HHI",
     definition:
-      "HHI (Herfindahl-Hirschman Index) computed AFTER looking THROUGH each ETF into its underlying constituent stocks. An S&P 500 ETF counts as 500 small positions, not one big one. Reflects your true economic concentration rather than just ticker-level concentration.",
+      "HHI (Herfindahl-Hirschman Index) is a concentration score — originally used by antitrust regulators to measure market dominance, now borrowed for portfolios: square each holding's weight, then add them up. Higher = more concentrated in a few names. 'Look-through' means we compute it AFTER expanding each ETF into its underlying stocks, so an S&P 500 ETF counts as 500 small positions rather than one big one. Reflects your true economic concentration, not just ticker-level concentration.",
     why_it_matters:
       "Benchmark: the S&P 500 itself has HHI ~50 (extremely diversified). Below 1,000 = well-diversified portfolio. Above 2,500 = very concentrated.",
     domain: "portfolio_risk",
