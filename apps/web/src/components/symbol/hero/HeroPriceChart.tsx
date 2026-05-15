@@ -36,16 +36,21 @@ export type PriceRow = {
   close: number;
 };
 
-type Range = "1m" | "3m" | "6m" | "1y" | "5y";
-const RANGES: { key: Range; label: string }[] = [
+export type ChartRange = "1m" | "3m" | "6m" | "1y" | "5y";
+// Backward-compat alias.
+type Range = ChartRange;
+
+export const CHART_RANGES: { key: ChartRange; label: string }[] = [
   { key: "1m", label: "1M" },
   { key: "3m", label: "3M" },
   { key: "6m", label: "6M" },
   { key: "1y", label: "1Y" },
   { key: "5y", label: "5Y" },
 ];
+// Backward-compat alias.
+const RANGES = CHART_RANGES;
 
-function cutoffForRange(r: Range): string {
+export function cutoffForRange(r: ChartRange): string {
   const now = new Date();
   const d = new Date(now);
   switch (r) {
@@ -66,6 +71,25 @@ function cutoffForRange(r: Range): string {
       break;
   }
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Compute the percent return over the given range using the price
+ * series. Returns null when the series doesn't have enough history
+ * inside the window (e.g. <2 data points after applying the cutoff).
+ */
+export function computeRangeReturn(
+  priceSeries: PriceRow[] | null | undefined,
+  range: ChartRange,
+): number | null {
+  if (!Array.isArray(priceSeries) || priceSeries.length < 2) return null;
+  const cutoff = cutoffForRange(range);
+  const inRange = priceSeries.filter((p) => p.date >= cutoff);
+  if (inRange.length < 2) return null;
+  const first = inRange[0].close;
+  const last = inRange[inRange.length - 1].close;
+  if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0) return null;
+  return ((last - first) / first) * 100;
 }
 
 /**
@@ -126,6 +150,15 @@ export type HeroPriceChartProps = {
    * Distinguishes a session-expiry UX bug from a real data gap.
    */
   error?: "auth" | null;
+  /**
+   * 2026-05-15 — controlled range API. When provided, the chart range
+   * is owned by the parent (so siblings like MarketStateRow can react
+   * to range changes and show window-matched returns). When omitted,
+   * the chart falls back to its own internal range state for backward
+   * compatibility with any caller that doesn't lift the state up.
+   */
+  range?: ChartRange;
+  onRangeChange?: (r: ChartRange) => void;
 };
 
 // Phase J2 follow-up — Recharts' ReferenceLine sets `stroke` as an SVG
@@ -166,8 +199,20 @@ function daysBetween(aIso: string, bIso: string): number {
 }
 
 export function HeroPriceChart(props: HeroPriceChartProps) {
-  const { priceSeries, targetLow, targetBase, targetHigh, view, variant = "default", markers, events, error } = props;
-  const [range, setRange] = useState<Range>("1y");
+  const {
+    priceSeries, targetLow, targetBase, targetHigh, view, variant = "default",
+    markers, events, error,
+    range: controlledRange, onRangeChange,
+  } = props;
+  // Controlled vs uncontrolled: when the parent passes range + onRangeChange,
+  // we defer to them; otherwise fall back to internal state for backward
+  // compatibility with callers that don't need to react to range changes.
+  const [internalRange, setInternalRange] = useState<Range>("1y");
+  const range: Range = controlledRange ?? internalRange;
+  const setRange = (r: Range) => {
+    if (onRangeChange) onRangeChange(r);
+    if (controlledRange === undefined) setInternalRange(r);
+  };
   const isPrimary = variant === "primary";
   const isMobile = useIsMobile();
   const chartHeight = isPrimary ? (isMobile ? 200 : 260) : (isMobile ? 160 : 200);

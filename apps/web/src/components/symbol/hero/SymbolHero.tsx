@@ -17,7 +17,13 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { HeroPriceChart, type PriceMarker, type PriceRow } from "./HeroPriceChart";
+import {
+  HeroPriceChart,
+  type PriceMarker,
+  type PriceRow,
+  type ChartRange,
+  computeRangeReturn,
+} from "./HeroPriceChart";
 import { buildPriceEvents } from "./priceEventClassifier";
 import { IdentityRow } from "./IdentityRow";
 import { MarketStateRow } from "./MarketStateRow";
@@ -158,6 +164,17 @@ export function SymbolHero({
   const high52: number | null = research?.price_snapshot?.["52w_high"] ?? null;
   const low52: number | null = research?.price_snapshot?.["52w_low"] ?? null;
   const marketCap: number | null = research?.price_snapshot?.market_cap ?? null;
+
+  // 2026-05-15 — chart range lifted from HeroPriceChart so MarketStateRow
+  // can show a window-matched return (e.g. "+35% 1Y" instead of just
+  // "today's change"). When the user clicks 1M / 3M / 6M / 1Y / 5Y on
+  // the chart, the percentage next to the price updates to match.
+  const [chartRange, setChartRange] = useState<ChartRange>("1y");
+  const windowChangePct: number | null = useMemo(
+    () => computeRangeReturn(priceSeries, chartRange),
+    [priceSeries, chartRange],
+  );
+  const windowLabel: string = chartRange.toUpperCase(); // "1Y", "3M", etc.
 
   // Dawo call
   const serverView: string = research?.analyst_view || research?.view || "NEUTRAL";
@@ -428,6 +445,12 @@ export function SymbolHero({
       <MarketStateRow
         price={price}
         dayChangePct={dayChangePct}
+        // 2026-05-15 — pass the chart range's return + label so the
+        // percentage next to the price tracks the chart range (1M/3M/
+        // 6M/1Y/5Y). Falls back to dayChangePct + "TODAY" when the
+        // series doesn't have enough history for the window.
+        windowChangePct={windowChangePct}
+        windowLabel={windowLabel}
         high52={high52}
         low52={low52}
         marketCap={marketCap}
@@ -489,6 +512,8 @@ export function SymbolHero({
             markers={priceMarkers}
             events={priceEvents}
             error={priceSeriesError ?? null}
+            range={chartRange}
+            onRangeChange={setChartRange}
           />
 
           {/* Row 4 — target strip spine. Promoted to primary visual. */}
@@ -566,6 +591,8 @@ export function SymbolHero({
                 markers={priceMarkers}
                 events={priceEvents}
                 error={priceSeriesError ?? null}
+                range={chartRange}
+                onRangeChange={setChartRange}
               />
             </div>
             <div

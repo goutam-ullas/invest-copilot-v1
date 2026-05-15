@@ -15,6 +15,14 @@ import { useIsMobile } from "@/lib/useIsMobile";
 export type MarketStateRowProps = {
   price?: number | null;
   dayChangePct?: number | null;
+  /** 2026-05-15 — % return for the user-selected chart range
+   *  (1M / 3M / 6M / 1Y / 5Y). When provided and non-null, the
+   *  percentage next to the price shows THIS instead of the day
+   *  change. Falls back to dayChangePct when null (e.g. when the
+   *  price series doesn't have enough history for the window). */
+  windowChangePct?: number | null;
+  /** Label corresponding to windowChangePct (e.g. "1Y", "3M"). */
+  windowLabel?: string | null;
   high52?: number | null;
   low52?: number | null;
   marketCap?: number | null;
@@ -46,6 +54,8 @@ function humanAgo(iso: string | null | undefined): string | null {
 export function MarketStateRow({
   price,
   dayChangePct,
+  windowChangePct,
+  windowLabel,
   high52,
   low52,
   marketCap,
@@ -74,10 +84,22 @@ export function MarketStateRow({
       ? ((price - low52) / (high52 - low52)) * 100
       : null;
 
+  // 2026-05-15 — prefer the window-based return (matches the chart's
+  // selected range). Fall back to the day's change when the series
+  // doesn't have enough history for the window.
+  const useWindowReturn =
+    windowChangePct != null && Number.isFinite(windowChangePct);
+  const changePct: number | null = useWindowReturn
+    ? (windowChangePct as number)
+    : dayChangePct ?? null;
+  const changeLabel: string = useWindowReturn ? (windowLabel || "") : "TODAY";
+  const changeTooltip: string = useWindowReturn
+    ? `Total return over the last ${windowLabel}. Updates when you change the chart range below.`
+    : `Change in stock price since yesterday's close.`;
   const changeColor =
-    dayChangePct == null
+    changePct == null
       ? "var(--muted)"
-      : dayChangePct >= 0
+      : changePct >= 0
       ? "var(--tone-good, #4ade80)"
       : "var(--tone-bad, #f87171)";
 
@@ -90,8 +112,8 @@ export function MarketStateRow({
         gap: 18,
       }}
     >
-      {/* Price + day change */}
-      {(price != null || dayChangePct != null) && (
+      {/* Price + window-or-day change */}
+      {(price != null || changePct != null) && (
         <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
           {price != null && (
             <span
@@ -106,12 +128,10 @@ export function MarketStateRow({
               ${price.toFixed(2)}
             </span>
           )}
-          {dayChangePct != null && (
+          {changePct != null && (
             <span
               style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}
-              title={`Change in stock price since yesterday's close. ${
-                dayChangePct >= 0 ? "+" : ""
-              }${dayChangePct.toFixed(2)}% today.`}
+              title={changeTooltip}
             >
               <span
                 style={{
@@ -121,20 +141,22 @@ export function MarketStateRow({
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {dayChangePct >= 0 ? "+" : ""}
-                {dayChangePct.toFixed(2)}%
+                {changePct >= 0 ? "+" : ""}
+                {changePct.toFixed(2)}%
               </span>
-              <span
-                style={{
-                  fontSize: "0.6rem",
-                  fontWeight: 700,
-                  color: "var(--muted)",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.06em",
-                }}
-              >
-                today
-              </span>
+              {changeLabel && (
+                <span
+                  style={{
+                    fontSize: "0.6rem",
+                    fontWeight: 700,
+                    color: "var(--muted)",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                  }}
+                >
+                  {changeLabel}
+                </span>
+              )}
             </span>
           )}
           {showAnalysisDrift && typeof analysisPrice === "number" && (
