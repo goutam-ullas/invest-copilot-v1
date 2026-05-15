@@ -2551,6 +2551,150 @@ _register(
 
 
 _register(
+    name="compare_symbols",
+    description=(
+        "Compare 2-4 symbols across one or more analytical dimensions. "
+        "The tool runs per-symbol research IN PARALLEL (one thread per "
+        "symbol) and returns a structured matrix the frontend renders "
+        "as a comparison card. Dimensions:\n"
+        "  • 'quality'    — forensic_check + peer_comparison (ROIC, margins, accruals)\n"
+        "  • 'valuation'  — valuation_deep_dive + peer_comparison (multiples)\n"
+        "  • 'momentum'   — estimate_momentum (consensus revisions)\n"
+        "  • 'risk'       — forensic_check (Altman Z, leverage)\n"
+        "Call this for queries like 'compare NVDA / AMD / AVGO across "
+        "quality, valuation, momentum'. Max 4 symbols per call; "
+        "specify at least 1 dimension."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbols": {
+                "type": "array",
+                "description": "Ticker symbols to compare. Max 4. Lowercase or uppercase ok.",
+                "items": {"type": "string"},
+                "minItems": 2,
+                "maxItems": 4,
+            },
+            "dimensions": {
+                "type": "array",
+                "description": "Analytical dimensions. Default: ['quality', 'valuation'] when omitted.",
+                "items": {
+                    "type": "string",
+                    "enum": ["quality", "valuation", "momentum", "risk"],
+                },
+                "maxItems": 4,
+            },
+        },
+        "required": ["symbols"],
+    },
+    handler=lambda params, user_id=None: _compare_symbols(params, user_id),
+)
+
+
+def _compare_symbols(params: dict, user_id: str | None = None) -> dict:
+    """Fan out per-symbol research across N symbols in parallel.
+
+    Each symbol gets its own thread that runs the relevant per-symbol
+    tools for the requested dimensions, then aggregates into a single
+    {symbol: {dimension: tool_results}} matrix the frontend renders
+    as a comparison card.
+
+    Hard bounds:
+      - Max 4 symbols (silently truncates extras)
+      - Default dimensions ['quality', 'valuation'] when none specified
+      - 90s aggregate timeout — partial results returned on timeout
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    raw_symbols = params.get("symbols") or []
+    if not isinstance(raw_symbols, list):
+        return {"type": "compare_symbols", "error": "symbols must be a list"}
+    symbols = [str(s).strip().upper() for s in raw_symbols if str(s).strip()]
+    symbols = list(dict.fromkeys(symbols))[:4]  # dedupe + cap at 4
+    if len(symbols) < 2:
+        return {
+            "type": "compare_symbols",
+            "error": "Need at least 2 distinct symbols to compare.",
+        }
+
+    raw_dims = params.get("dimensions") or ["quality", "valuation"]
+    if not isinstance(raw_dims, list):
+        raw_dims = ["quality", "valuation"]
+    valid_dims = {"quality", "valuation", "momentum", "risk"}
+    dimensions = [d for d in raw_dims if d in valid_dims][:4] or ["quality", "valuation"]
+
+    # Per-dimension tool plan. Each entry is (tool_name, params_builder).
+    # The frontend CompareResultCard reads these results.
+    dim_tools: dict[str, list[tuple[str, dict]]] = {
+        "quality": [
+            ("forensic_check", {"symbol": None}),
+            ("peer_comparison", {"symbol": None}),
+        ],
+        "valuation": [
+            ("valuation_deep_dive", {"symbol": None}),
+            ("peer_comparison", {"symbol": None}),
+        ],
+        "momentum": [
+            ("estimate_momentum", {"symbol": None}),
+        ],
+        "risk": [
+            ("forensic_check", {"symbol": None}),
+        ],
+    }
+
+    def _research_symbol(sym: str) -> dict:
+        """Run all required tools for one symbol, dedup across dimensions
+        so peer_comparison + forensic_check (shared by quality and risk)
+        aren't called twice."""
+        # Collect unique (tool_name, params) keys needed for this symbol.
+        needed: dict[str, dict] = {}
+        for dim in dimensions:
+            for tool_name, _ in dim_tools.get(dim, []):
+                needed[tool_name] = {"symbol": sym}
+        # Execute serially within the symbol (already parallelized
+        # across symbols via the outer ThreadPoolExecutor).
+        results: dict[str, Any] = {}
+        for tool_name, p in needed.items():
+            try:
+                out = run_tool(tool_name, p, user_id=user_id)
+                # run_tool wraps in {ok, tool, result|error}; unwrap.
+                results[tool_name] = out.get("result") if out.get("ok") else {"error": out.get("error")}
+            except Exception as e:
+                log.warning("compare_symbols(%s.%s) failed: %s", sym, tool_name, e)
+                results[tool_name] = {"error": str(e)}
+        return {"symbol": sym, "tools": results}
+
+    # Fan out across symbols. ThreadPoolExecutor here because run_tool
+    # is sync; we want parallel I/O on the per-tool DB / FMP calls.
+    per_symbol: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=min(len(symbols), 4)) as pool:
+        futures = {pool.submit(_research_symbol, sym): sym for sym in symbols}
+        try:
+            for fut in as_completed(futures, timeout=90):
+                sym = futures[fut]
+                try:
+                    per_symbol[sym] = fut.result(timeout=30)
+                except Exception as e:
+                    log.warning("compare_symbols sub-agent %s failed: %s", sym, e)
+                    per_symbol[sym] = {"symbol": sym, "error": str(e), "tools": {}}
+        except Exception as e:
+            log.warning("compare_symbols aggregate timeout/error: %s", e)
+
+    # Fill in any symbols that didn't finish in time so the frontend
+    # still renders a row for them.
+    for sym in symbols:
+        if sym not in per_symbol:
+            per_symbol[sym] = {"symbol": sym, "error": "timed out", "tools": {}}
+
+    return {
+        "type": "compare_symbols",
+        "symbols": symbols,
+        "dimensions": dimensions,
+        "per_symbol": per_symbol,
+    }
+
+
+_register(
     name="finalize_analysis",
     description=(
         "Wrap up a multi-step analysis with a structured conclusion. Call "

@@ -222,6 +222,22 @@ Agentic structure (Phase 8.1 — 2026-05-15):
   • "Should I trim AAPL?" → propose_plan
   • "Show me my returns this year" → no plan (single lookup)
 
+Comparison fan-out (Phase 8.1 — compare_symbols):
+- For "compare A vs B vs C" or "which is the best risk-adjusted bet between X / Y / Z?"
+  queries, call `compare_symbols` with the symbol list (max 4) and the relevant
+  dimensions: 'quality', 'valuation', 'momentum', 'risk'. The tool runs per-symbol
+  research IN PARALLEL (one thread per symbol) and returns a structured matrix the
+  frontend renders as a comparison card with traffic-light tone indicators per cell.
+- Default dimensions when the user doesn't specify: ['quality', 'valuation']. Add
+  'momentum' if the user mentions price action / recent moves. Add 'risk' if the
+  user mentions safety / drawdown / leverage.
+- After compare_symbols completes, synthesize the matrix in your narrative: "Across
+  quality NVDA leads on Piotroski (8/9) but AMD has the cleanest accruals; on
+  valuation AVGO is the cheapest at 12× EV/EBITDA…". Don't dump the raw matrix —
+  the card renders it; your job is the verdict.
+- Don't call compare_symbols for a single ticker; just use valuation_deep_dive +
+  forensic_check directly. Don't call it for >4 symbols; pick the most relevant 4.
+
 Self-correcting fallbacks (Phase 8.1 — when a tool returns sparse / empty / errored data):
 - When a tool returns `{error: ...}`, `{ok: false}`, or an empty result, do NOT just give up.
   Try ONE documented fallback (per tool, per turn — never loop) before reporting a data gap.

@@ -7,6 +7,9 @@ import { StressTestResult } from "@/components/analysis/StressTestResult";
 // the visual language of the per-symbol Financials tab. Replaces the
 // previous JSON-dump fallback.
 import { ForensicResultCard } from "./ForensicResultCard";
+// Phase 8.1 Day 3 — compare_symbols fans out parallel per-symbol
+// research and renders a symbol × dimension matrix.
+import { CompareResultCard } from "./CompareResultCard";
 
 /**
  * Phase 7.55-E3 — chat tool-result router.
@@ -76,6 +79,8 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
 
   // Tool name mapping — matches the registrations in copilot_tools.py.
   switch (tool) {
+    case "compare_symbols":
+      return <CompareResultCard data={result} onOpenResearch={onOpenResearch} />;
     case "forensic_check":
       return <ForensicResultCard data={result} onOpenResearch={onOpenResearch} />;
     case "historical_scenario_replay":
@@ -125,6 +130,7 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
  */
 export function hasRichRenderer(tool: string): boolean {
   return (
+    tool === "compare_symbols" ||
     tool === "forensic_check" ||
     tool === "historical_scenario_replay" ||
     tool === "monte_carlo_simulation" ||

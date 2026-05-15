@@ -11,6 +11,7 @@ import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
+import { CompareResultCard } from "./CompareResultCard";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
