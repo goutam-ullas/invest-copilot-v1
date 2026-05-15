@@ -13,6 +13,11 @@ type Props = {
   onImportCsv?: () => void;
   onConnectBroker?: () => void;
   onSetGoal?: () => void;
+  /** Phase D1 iteration 6 (2026-05-15) — when set, renders a "?"
+   *  button alongside the "Exit demo" CTA that reopens the demo
+   *  tour modal. AppLayout passes this only while isDemoSession is
+   *  true so the button stays demo-scoped. */
+  onOpenDemoTour?: () => void;
 };
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
@@ -21,7 +26,7 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "research", label: "Research" },
 ];
 
-export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal }: Props) {
+export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -81,6 +86,28 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
       <div className="topNavRight">
         {isDemoSession ? (
           <>
+            {/* Phase D1 iteration 6 — persistent demo-tour re-entry.
+                Stays available throughout the demo session so users
+                who dismissed the welcome banner can re-open the
+                tour modal anytime. Sized + styled to match the
+                Exit-demo button next to it. */}
+            {onOpenDemoTour && (
+              <button
+                type="button"
+                onClick={onOpenDemoTour}
+                className="topNavExitDemoBtn"
+                aria-label="Show demo tour"
+                title="What can I do in this demo?"
+                style={{ paddingLeft: 10, paddingRight: 10 }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+                Tour
+              </button>
+            )}
             <a href="/login" onClick={() => endDemoSession()} className="topNavSignupBtn">Sign up free</a>
             <button className="topNavExitDemoBtn" onClick={handleExitDemo}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

@@ -16,6 +16,7 @@ import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray,
 import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { DemoWelcomeBanner } from "@/components/onboarding/DemoWelcomeBanner";
+import { DemoTourModal, type DemoIntroAction } from "@/components/onboarding/DemoTourModal";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { TrialBanner } from "@/components/billing/TrialBanner";
@@ -63,6 +64,10 @@ export function AppLayout() {
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   const [userAccounts, setUserAccounts] = useState<string[]>([]);
   const [copilotOpen, setCopilotOpen] = useState(true);
+  // Phase D1 iteration 6 (2026-05-15) — demo tour modal state lifted
+  // to AppLayout so both the one-shot DemoWelcomeBanner and the
+  // persistent "?" button in TopNav can open the same modal.
+  const [demoTourOpen, setDemoTourOpen] = useState(false);
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
@@ -359,6 +364,10 @@ export function AppLayout() {
         onImportCsv={() => setShowCsvModal(true)}
         onConnectBroker={handleConnectBroker}
         onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+        onOpenDemoTour={isDemoSession ? () => {
+          trackEvent("demo_tour_reopened", { source: "topnav" });
+          setDemoTourOpen(true);
+        } : undefined}
       />
 
       {connectError && (
@@ -455,36 +464,13 @@ export function AppLayout() {
             <>
           {/* Phase D1 (2026-05-15) — demo welcome banner. Renders only
               on a fresh demo session (no `dawo_demo_welcomed` flag).
-              No-ops for authenticated users; one-shot per session.
-              Iteration 5: onAction wires the three feature cards in
-              the intro modal to actually do the thing (open research,
-              open chat with a prompt, navigate to analysis) instead
-              of just dismissing with no follow-on. */}
+              Iteration 6: banner only opens the shared tour modal;
+              the modal itself + its action dispatch live below at
+              AppLayout level so the TopNav "?" button can reuse the
+              same surface. */}
           <DemoWelcomeBanner
             isDemo={isDemoSession}
-            onAction={(action) => {
-              if (action === "research") {
-                // Pick the first holding (deterministic: alphabetical
-                // first in demo portfolio is AAPL). Falls back to AAPL
-                // explicitly if holdings haven't loaded yet — the
-                // backend has it under the demo user id either way.
-                const firstSym = enrichedHoldings[0]?.symbol || "AAPL";
-                // ResearchContext.source is a constrained union;
-                // "holding" is the closest match (clicking from the
-                // portfolio holdings view). PostHog still records
-                // `research_opened` so we can disambiguate by
-                // looking at session events sequence.
-                openResearch(firstSym, { source: "holding" });
-              } else if (action === "chat") {
-                // Open the chat panel + pre-fill the canonical demo
-                // prompt so the user sees Dawo's analysis on these
-                // specific holdings within seconds.
-                if (!copilotOpen) setCopilotOpen(true);
-                sendMessage("Review this portfolio. What stands out?");
-              } else if (action === "analysis") {
-                navigate("analysis");
-              }
-            }}
+            onOpenTour={() => setDemoTourOpen(true)}
           />
 
           {/* Persistent header metrics — inside content zone only */}
@@ -611,6 +597,38 @@ export function AppLayout() {
           planTier={planTier || undefined}
           accounts={userAccounts}
           isDemoSession={isDemoSession}
+        />
+      )}
+
+      {/* Phase D1 iteration 6 (2026-05-15) — Demo tour modal.
+          Lifted to AppLayout so both the one-shot welcome banner and
+          the persistent "?" button in TopNav can open the same
+          surface. Action dispatch (open research / chat / analysis)
+          also lives here so the modal stays a pure presentation
+          component. */}
+      {demoTourOpen && (
+        <DemoTourModal
+          onClose={() => {
+            trackEvent("demo_tour_dismissed");
+            setDemoTourOpen(false);
+          }}
+          onAction={(action: DemoIntroAction) => {
+            trackEvent("demo_welcome_action_taken", { action });
+            setDemoTourOpen(false);
+            if (action === "research") {
+              // Demo portfolio is deterministic; first holding is
+              // AAPL. Fall back explicitly if holdings haven't
+              // loaded yet (rare since banner only shows on Portfolio
+              // screen which always loads holdings first).
+              const firstSym = enrichedHoldings[0]?.symbol || "AAPL";
+              openResearch(firstSym, { source: "holding" });
+            } else if (action === "chat") {
+              if (!copilotOpen) setCopilotOpen(true);
+              sendMessage("Review this portfolio. What stands out?");
+            } else if (action === "analysis") {
+              navigate("analysis");
+            }
+          }}
         />
       )}
 
