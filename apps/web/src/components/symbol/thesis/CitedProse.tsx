@@ -199,9 +199,20 @@ export function CitedProse({
       pushTextSlice(text.slice(lastIdx, match.index));
     }
     const ids = parseMarker(match[1]);
-    const validIds = ids.filter((id) => byId.has(id));
+    // 2026-05-15 — filter markers by BOTH `byId.has(id)` AND
+    // `!isExcluded(c)` so markers and bibliography stay in sync.
+    // Previously the marker filter only checked existence, but the
+    // bibliography filter dropped citations by `excludeKinds` (e.g.
+    // "internal scenario"). Result: clicking an excluded-kind marker
+    // updated the URL hash but found no matching <li id="..."> in the
+    // DOM — visible as "URL changes, nothing scrolls."
+    const validIds = ids.filter((id) => {
+      const c = byId.get(id);
+      return c != null && !isExcluded(c);
+    });
     if (validIds.length === 0) {
-      // All ids invalid — drop the marker entirely (graceful degradation).
+      // All ids invalid OR excluded — drop the marker entirely so the
+      // prose reads as natural text. Better than a dead anchor.
       lastIdx = match.index + match[0].length;
       continue;
     }

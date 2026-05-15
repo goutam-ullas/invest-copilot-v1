@@ -192,6 +192,11 @@ function VariantLede({
             citations={citations}
             symbol={symbol}
             hideBibliography
+            // 2026-05-15 — match the body's excludeKinds so markers in
+            // the variant lede don't point to bibliography entries the
+            // body has filtered out. Without this, clicking such a
+            // marker would silently fail (URL changes, nothing scrolls).
+            excludeKinds={["internal scenario", "scenario_"]}
           />
         ) : (
           text
@@ -258,6 +263,9 @@ function WhyNowParagraph({
         citations={citations}
         symbol={symbol}
         hideBibliography
+        // 2026-05-15 — same exclusion as variant lede + body so all
+        // three render the same marker set and no orphan anchors exist.
+        excludeKinds={["internal scenario", "scenario_"]}
       />
     </div>
   );
