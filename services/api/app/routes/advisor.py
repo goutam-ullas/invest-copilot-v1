@@ -1647,23 +1647,47 @@ async def _stream_agentic_analysis(
     max_iterations = 12  # safety cap for tool chaining
     all_tool_results: list[tuple] = []  # track all (tool_name, result) across iterations
 
+    # 2026-05-16 — agentic-completion enforcement. The LLM was frequently
+    # emitting `propose_plan`, running 3-6 analytical tools, then exiting
+    # with stop_reason='end_turn' WITHOUT calling `update_plan_step` or
+    # `finalize_analysis`. The frontend's autoFinalize masks that, but the
+    # underlying behavior is that the model is "satisfied" with its prose
+    # and quits early. We track plan state in-loop and, when we detect an
+    # early exit on an unfinished plan, append a synthetic user nudge and
+    # force the next turn with tool_choice='any' so the model MUST emit
+    # a tool call (either update_plan_step or finalize_analysis).
+    plan_total_steps: int = 0
+    plan_advanced: set[int] = set()
+    plan_finalize_called: bool = False
+    force_completion_attempts: int = 0
+    MAX_FORCE_COMPLETION_ATTEMPTS = 2
+    _STRUCTURAL_TOOLS = {"propose_plan", "update_plan_step", "finalize_analysis", "ask_user"}
+    _ANALYTICAL_LIKE = lambda n: n not in _STRUCTURAL_TOOLS and n != "compare_symbols"
+
     try:
         for iteration in range(max_iterations):
             logger.info("agentic iteration %d starting (messages=%d)", iteration, len(conv_messages))
             # Stream Claude response — thinking text arrives in real-time,
             # then process final message for text + tool_use blocks.
+            # If we're inside a forced-completion attempt, require a tool
+            # call this turn. tool_choice='any' + disabled thinking forces
+            # the model to emit `update_plan_step` or `finalize_analysis`
+            # rather than just produce more prose and exit again.
+            _force_tool = force_completion_attempts > 0 and force_completion_attempts <= MAX_FORCE_COMPLETION_ATTEMPTS
+            _stream_kwargs: dict = dict(
+                model=model,
+                max_tokens=24000,
+                system=system,
+                messages=conv_messages,
+                tools=tools,
+            )
+            if _force_tool:
+                _stream_kwargs["tool_choice"] = {"type": "any"}
+                # Anthropic API rejects thinking when tool_choice is constrained.
+            else:
+                _stream_kwargs["thinking"] = {"type": "enabled", "budget_tokens": 8000}
             try:
-                async with client.messages.stream(
-                    model=model,
-                    max_tokens=24000,
-                    system=system,
-                    messages=conv_messages,
-                    tools=tools,
-                    thinking={
-                        "type": "enabled",
-                        "budget_tokens": 8000,
-                    },
-                ) as stream:
+                async with client.messages.stream(**_stream_kwargs) as stream:
                     # Stream only text deltas — thinking is internal (not exposed to user)
                     streamed_text = False
                     async for event in stream:
@@ -1804,6 +1828,27 @@ async def _stream_agentic_analysis(
                         except Exception:
                             pass  # fail open
 
+                    # Track structural-tool calls for completion enforcement.
+                    if tool_name == "propose_plan":
+                        try:
+                            steps = tool_input.get("steps") or []
+                            if isinstance(steps, list):
+                                plan_total_steps = len(steps)
+                                plan_advanced = set()
+                                plan_finalize_called = False
+                        except Exception:
+                            pass
+                    elif tool_name == "update_plan_step":
+                        try:
+                            idx = int(tool_input.get("index", -1))
+                            status = str(tool_input.get("status", ""))
+                            if idx >= 0 and status in ("done", "skipped"):
+                                plan_advanced.add(idx)
+                        except Exception:
+                            pass
+                    elif tool_name == "finalize_analysis":
+                        plan_finalize_called = True
+
                     # Execute tool
                     try:
                         import time as _time
@@ -1842,6 +1887,43 @@ async def _stream_agentic_analysis(
             for block, res in tool_use_blocks:
                 all_tool_results.append((block.name, res))
 
+            # 2026-05-16 — early-exit interception. The LLM has a habit of
+            # exiting after running analytical tools but BEFORE calling
+            # `update_plan_step` for each + `finalize_analysis` at the end.
+            # If we see end_turn / no tools, and an active plan still has
+            # unfinished work, push a forcing user message and require a
+            # tool call on the next iteration via tool_choice='any'.
+            if (
+                not tool_use_blocks
+                and plan_total_steps > 0
+                and not plan_finalize_called
+                and force_completion_attempts < MAX_FORCE_COMPLETION_ATTEMPTS
+            ):
+                missing = sorted(set(range(plan_total_steps)) - plan_advanced)
+                analytical_ran = [n for n, _ in all_tool_results if _ANALYTICAL_LIKE(n)]
+                nudge = (
+                    "You ended your turn but the plan is not finished. "
+                    f"Plan has {plan_total_steps} steps; you have not yet advanced step(s): {missing}. "
+                    f"You ran these analytical tools this turn: {analytical_ran or 'none'}.\n\n"
+                    "Do one of these now (you MUST call a tool, no prose-only reply):\n"
+                    "  (a) If there is more analysis to run, call the next analytical tool — "
+                    "      and immediately after, call `update_plan_step({index, status: 'done'})` "
+                    "      for the step it completes.\n"
+                    "  (b) If the missing steps are not needed for this query, call "
+                    "      `update_plan_step({index, status: 'skipped', note: '<why>'})` for each.\n"
+                    "  (c) If the analysis is genuinely complete, call `finalize_analysis` "
+                    "      with bottom_line, action_items, and watch_next.\n\n"
+                    "Do not respond with prose alone. The next message must include a tool call."
+                )
+                conv_messages.append({"role": "assistant", "content": response.content})
+                conv_messages.append({"role": "user", "content": nudge})
+                force_completion_attempts += 1
+                logger.info(
+                    "agentic: forcing plan completion (attempt %d/%d), missing steps=%s",
+                    force_completion_attempts, MAX_FORCE_COMPLETION_ATTEMPTS, missing,
+                )
+                continue
+
             # If no tool calls, we're done — but ensure we emitted some text
             if not tool_use_blocks:
                 if not emitted_text and iteration > 0:
@@ -1872,11 +1954,32 @@ async def _stream_agentic_analysis(
                     "content": json.dumps(compacted_result, default=str)[:20000],
                 })
 
-            # After EVERY tool round, nudge Claude to synthesize on the next iteration
-            tool_results_msg.append({
-                "type": "text",
-                "text": "Now synthesize all the tool results above into a clear, concise narrative for the user. Lead with the most important finding. End with [SUGGEST: ...] follow-ups.",
-            })
+            # After EVERY tool round, nudge Claude — but the nudge text
+            # depends on plan state. If a plan is active and there are
+            # un-advanced steps, the nudge tells the model to advance them
+            # and either run more tools or call finalize_analysis. If no
+            # plan is active, the nudge is the original synthesis one.
+            if plan_total_steps > 0 and not plan_finalize_called:
+                missing = sorted(set(range(plan_total_steps)) - plan_advanced)
+                if missing:
+                    nudge_text = (
+                        f"Plan reminder: you have {plan_total_steps} steps; un-advanced indices = {missing}. "
+                        "For each analytical tool you just ran, call `update_plan_step({index, status: 'done'})` "
+                        "now. If more steps remain, run the next analytical tool. When all steps are done/skipped, "
+                        "call `finalize_analysis` with bottom_line, action_items, watch_next. "
+                        "Do not exit without finalize_analysis."
+                    )
+                else:
+                    nudge_text = (
+                        "All plan steps are advanced. Call `finalize_analysis` now with bottom_line, "
+                        "action_items, and watch_next to close out the analysis."
+                    )
+                tool_results_msg.append({"type": "text", "text": nudge_text})
+            else:
+                tool_results_msg.append({
+                    "type": "text",
+                    "text": "Now synthesize all the tool results above into a clear, concise narrative for the user. Lead with the most important finding. End with [SUGGEST: ...] follow-ups.",
+                })
 
             conv_messages.append({"role": "user", "content": tool_results_msg})
 
