@@ -108,15 +108,33 @@ export function MarketStateRow({
           )}
           {dayChangePct != null && (
             <span
-              style={{
-                fontSize: "0.88rem",
-                fontWeight: 700,
-                color: changeColor,
-                fontVariantNumeric: "tabular-nums",
-              }}
+              style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}
+              title={`Change in stock price since yesterday's close. ${
+                dayChangePct >= 0 ? "+" : ""
+              }${dayChangePct.toFixed(2)}% today.`}
             >
-              {dayChangePct >= 0 ? "+" : ""}
-              {dayChangePct.toFixed(2)}%
+              <span
+                style={{
+                  fontSize: "0.88rem",
+                  fontWeight: 700,
+                  color: changeColor,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {dayChangePct >= 0 ? "+" : ""}
+                {dayChangePct.toFixed(2)}%
+              </span>
+              <span
+                style={{
+                  fontSize: "0.6rem",
+                  fontWeight: 700,
+                  color: "var(--muted)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                today
+              </span>
             </span>
           )}
           {showAnalysisDrift && typeof analysisPrice === "number" && (

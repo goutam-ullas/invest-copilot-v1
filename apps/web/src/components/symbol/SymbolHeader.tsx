@@ -152,11 +152,24 @@ export function SymbolHeader({
               </span>
             )}
             {dayChangePct != null && (
-              <span style={{
-                fontSize: "0.82rem", fontWeight: 600,
-                color: dayChangePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
-              }}>
-                {dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(2)}%
+              <span
+                style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}
+                title={`Change in stock price since yesterday's close. ${
+                  dayChangePct >= 0 ? "+" : ""
+                }${dayChangePct.toFixed(2)}% today.`}
+              >
+                <span style={{
+                  fontSize: "0.82rem", fontWeight: 600,
+                  color: dayChangePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+                }}>
+                  {dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(2)}%
+                </span>
+                <span style={{
+                  fontSize: "0.58rem", fontWeight: 700, color: "var(--muted)",
+                  textTransform: "uppercase" as const, letterSpacing: "0.06em",
+                }}>
+                  today
+                </span>
               </span>
             )}
           </span>
