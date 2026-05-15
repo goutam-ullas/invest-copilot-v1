@@ -14,6 +14,7 @@
  */
 
 import React from "react";
+import { RichText } from "@/components/shared/RichText";
 
 export type PrimaryRiskCalloutProps = {
   primaryRisk?: string | null;
@@ -52,7 +53,7 @@ export function PrimaryRiskCallout({ primaryRisk }: PrimaryRiskCalloutProps) {
         Primary risk
       </div>
       <div style={{ fontSize: "0.86rem", color: "var(--text)", lineHeight: 1.55 }}>
-        {text}
+        <RichText text={text} />
       </div>
       <div
         style={{

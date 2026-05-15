@@ -18,6 +18,7 @@
  */
 
 import React from "react";
+import { RichText } from "@/components/shared/RichText";
 
 export type OpportunityToWatch = {
   name?: string;
@@ -142,7 +143,7 @@ function OpportunityRow({ opportunity }: { opportunity: OpportunityToWatch }) {
               lineHeight: 1.5,
             }}
           >
-            {opportunity.mechanism}
+            <RichText text={opportunity.mechanism} />
           </div>
         )}
         {opportunity.magnitude_hint && (
@@ -154,7 +155,7 @@ function OpportunityRow({ opportunity }: { opportunity: OpportunityToWatch }) {
               marginTop: 2,
             }}
           >
-            Magnitude: {opportunity.magnitude_hint}
+            Magnitude: <RichText text={opportunity.magnitude_hint} />
           </div>
         )}
       </div>

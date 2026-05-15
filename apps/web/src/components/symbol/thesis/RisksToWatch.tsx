@@ -19,6 +19,7 @@
 
 import React from "react";
 import type { Caveat } from "@/lib/symbolTypes";
+import { RichText } from "@/components/shared/RichText";
 
 export type RisksToWatchProps = {
   caveats?: Caveat[] | null;
@@ -170,7 +171,7 @@ function CaveatRow({ caveat }: { caveat: Caveat }) {
 
       <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
         <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.5 }}>
-          {caveat.description}
+          <RichText text={caveat.description} />
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "0.66rem" }}>
           {caveat.category && (

@@ -79,6 +79,16 @@ function parseContent(text: string): React.ReactNode[] {
 const MARKDOWN_LINK_RE =
   /\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+?)(?:\s+"([^"\n]*)")?\)/;
 
+// 2026-05-15 — auto-linkify bare URLs that aren't already inside a
+// markdown-link parentheses. Catches sell-side / SEC / news URLs the
+// LLM emits raw (which is most of them — only filing_evidence tool
+// output wraps them in markdown syntax). The negative lookbehind
+// `(?<!\]\()` skips URLs that begin the (url) half of [label](url).
+// Trailing sentence punctuation (".,;:!?)") is excluded from the URL
+// in the rendering pass below so "see https://x.com/y." doesn't
+// swallow the period.
+const BARE_URL_RE = /(?<!\]\()https?:\/\/[^\s<>"'`)\]]+/;
+
 function renderLinkContent(inner: string, baseKey: string): React.ReactNode {
   // Recursive-but-shallow: let **bold** + `code` render inside the
   // label so "[**NVDA 10-K**](edgar)" looks right. Tables are excluded
@@ -89,10 +99,14 @@ function renderLinkContent(inner: string, baseKey: string): React.ReactNode {
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
-  // Combined regex — order matters: links first so "**label**" inside
-  // a link's label doesn't get pre-consumed by the bold branch.
+  // Combined regex — order matters: markdown links first so "**label**"
+  // inside a link's label doesn't get pre-consumed by the bold branch;
+  // bare URLs are tried only AFTER markdown-link matching so a URL
+  // already inside [label](url) isn't double-matched.
   const regex = new RegExp(
-    MARKDOWN_LINK_RE.source + "|(\\*\\*[^*]+\\*\\*|`[^`]+`)",
+    MARKDOWN_LINK_RE.source +
+      "|(\\*\\*[^*]+\\*\\*|`[^`]+`)" +
+      "|(" + BARE_URL_RE.source + ")",
     "g",
   );
   let lastIndex = 0;
@@ -102,7 +116,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
     if (match.index > lastIndex) {
       parts.push(text.slice(lastIndex, match.index));
     }
-    // Groups: 1=link text, 2=link url, 3=link title, 4=bold-or-code
+    // Groups: 1=link text, 2=link url, 3=link title, 4=bold-or-code, 5=bare-url
     if (match[2]) {
       const label = match[1] || match[2];
       const url = match[2];
@@ -123,6 +137,27 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
           </span>
         </a>,
       );
+    } else if (match[5]) {
+      // Bare URL — peel off trailing sentence punctuation so it isn't
+      // swallowed into the anchor href.
+      const raw = match[5];
+      const trailMatch = raw.match(/[.,;:!?)\]]+$/);
+      const url = trailMatch ? raw.slice(0, -trailMatch[0].length) : raw;
+      const trail = trailMatch ? trailMatch[0] : "";
+      const key = `u${match.index}`;
+      parts.push(
+        <a
+          key={key}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="chatInlineLink"
+        >
+          {url}
+          <span aria-hidden="true" style={{ marginLeft: 2, opacity: 0.7 }}>↗</span>
+        </a>,
+      );
+      if (trail) parts.push(<span key={`${key}-t`}>{trail}</span>);
     } else {
       const m = match[4] || match[0];
       if (m.startsWith("**") && m.endsWith("**")) {

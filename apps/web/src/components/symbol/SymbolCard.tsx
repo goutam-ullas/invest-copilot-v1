@@ -6,6 +6,7 @@ import {
 } from "recharts";
 import { Jargon } from "@/components/shared/Jargon";
 import { LoadingState } from "@/components/shared/LoadingState";
+import { RichText } from "@/components/shared/RichText";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
 import UpgradeGate from "@/app/components/UpgradeGate";
@@ -419,7 +420,7 @@ export function SymbolCard({
         <ResearchSection id="thesis" title="Investment Thesis">
           {thesisText.split("\n").map((line: string, i: number) => (
             <p key={i} style={{ fontSize: "0.88rem", lineHeight: 1.7, color: "var(--text)", margin: "0 0 10px" }}>
-              {line}
+              <RichText text={line} />
             </p>
           ))}
           {whyNow && (
@@ -435,7 +436,7 @@ export function SymbolCard({
                 fontWeight: 700, letterSpacing: "0.08em",
                 textTransform: "uppercase" as const, marginBottom: 5,
               }}>Why Now</div>
-              <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.6 }}>{whyNow}</div>
+              <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.6 }}><RichText text={whyNow} /></div>
             </div>
           )}
         </ResearchSection>
@@ -501,8 +502,8 @@ export function SymbolCard({
                       <div key={i} style={{ marginBottom: 14, display: "flex", gap: 6, alignItems: "flex-start" }}>
                         <span style={{ color: "var(--tone-good)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25B2"}</span>
                         <div>
-                          {title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{title}</div>}
-                          {body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{body}</div>}
+                          {title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}><RichText text={title} /></div>}
+                          {body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}><RichText text={body} /></div>}
                         </div>
                       </div>
                     );
@@ -520,8 +521,8 @@ export function SymbolCard({
                       <div key={i} style={{ marginBottom: 14, display: "flex", gap: 6, alignItems: "flex-start" }}>
                         <span style={{ color: "var(--tone-bad)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25BC"}</span>
                         <div>
-                          {title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{title}</div>}
-                          {body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{body}</div>}
+                          {title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}><RichText text={title} /></div>}
+                          {body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}><RichText text={body} /></div>}
                         </div>
                       </div>
                     );
@@ -537,7 +538,7 @@ export function SymbolCard({
               {keyDisagreements.map((d, i) => (
                 <div key={i} style={{ display: "flex", gap: 6, marginBottom: 6 }}>
                   <span style={{ color: "var(--tone-warn)", fontSize: "0.72rem", marginTop: 1 }}>{"\u25C6"}</span>
-                  <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5 }}>{d}</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5 }}><RichText text={d} /></span>
                 </div>
               ))}
             </div>
@@ -546,7 +547,7 @@ export function SymbolCard({
           {primaryRisk && (
             <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8 }}>
               <span style={{ fontSize: "0.68rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Primary Risk </span>
-              <span style={{ fontSize: "0.82rem", color: "rgba(248,113,113,0.85)", lineHeight: 1.5 }}>{primaryRisk}</span>
+              <span style={{ fontSize: "0.82rem", color: "rgba(248,113,113,0.85)", lineHeight: 1.5 }}><RichText text={primaryRisk} /></span>
             </div>
           )}
         </ResearchSection>
