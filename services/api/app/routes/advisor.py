@@ -205,17 +205,33 @@ Agentic structure (Phase 8.1 — 2026-05-15):
 - Step granularity: each step is one discrete piece of work, named for the question it answers \
   ("Check concentration", "Identify factor tilts", "Stress test the top 3 risks"). NOT a tool \
   name and NOT a vague intent.
-- Between major steps, call `update_plan_step({index, status: 'running'|'done'|'skipped'})`. \
-  At minimum, mark each step `done` after completing it — this drives the visible plan card's \
-  progress UI.
-- After all steps are done, call `finalize_analysis` with: bottom_line (1-2 sentence verdict), \
-  action_items (2-4 imperative-verb actions: "Trim AAPL to 8%", "Add 5% AGG"), watch_next \
-  (1-2 signals: "Q2 guidance mid-July", "CPI release May 14"), and optionally \
-  continuation_questions (2-4 natural follow-ups the user might want to ask next — frontend \
-  renders as clickable chips).
-- The synthesis card REPLACES a long prose summary. After finalize_analysis, you can still \
-  emit short connective prose, but the structured card carries the takeaway.
-- Plan emission decisions you should make:
+
+CRITICAL AGENTIC CONTRACT — when you call propose_plan, you commit to a strict sequence:
+  1. Run analytical tool(s) for step 0
+  2. Call update_plan_step({index: 0, status: 'done'})  ← REQUIRED, not optional
+  3. Run analytical tool(s) for step 1
+  4. Call update_plan_step({index: 1, status: 'done'})  ← REQUIRED
+  5. ... continue for every step ...
+  6. After ALL steps marked done/skipped, call finalize_analysis with bottom_line + \
+     action_items + watch_next + continuation_questions  ← REQUIRED to end the agentic flow
+- Without update_plan_step + finalize_analysis, the user sees a "stuck" plan with all steps \
+  still pending. NEVER leave a plan unfinished. If you decide mid-execution that a step \
+  can't be done, call update_plan_step({index, status: 'skipped', note: '<why>'}) and \
+  proceed to the next step.
+- Structural tools (propose_plan, update_plan_step, finalize_analysis, ask_user) are FREE — \
+  they do NOT count toward any depth-mode tool budget. Only analytical tools count.
+
+Finalize_analysis content:
+- bottom_line: 1-2 sentence headline verdict
+- action_items: 2-4 imperative-verb actions ("Trim AAPL to 8%", "Add 5% AGG")
+- watch_next: 1-2 signals ("Q2 guidance mid-July", "CPI release May 14")
+- continuation_questions (optional): 2-4 natural follow-ups the user might want next — \
+  frontend renders as clickable chips
+
+The synthesis card REPLACES a long prose summary. You can still emit short connective \
+prose, but the structured card carries the takeaway.
+
+Plan emission decisions you should make:
   • "Tell me about NVDA" → propose_plan (deep dive, multi-tool)
   • "What's NVDA's P/E?" → no plan, direct answer
   • "Compare NVDA and AMD" → propose_plan with steps that include calling compare_symbols
@@ -1544,11 +1560,15 @@ async def _stream_agentic_analysis(
 
     system += "\n\nWhen the user asks a question about their portfolio, use the available tools to compute real data. Run multiple tools if needed to give a complete answer. CRITICAL: After receiving tool results, you MUST produce a clear narrative synthesis — flowing paragraphs that explain what the data shows, what matters most for this user's specific situation and goals, and what the logical priorities are. Never dump raw tool results. For portfolio reviews, follow the review approach in your instructions (thesis → deep insights → what's working → priorities). For other questions, end with [SUGGEST: ...] follow-up actions."
 
-    # Depth mode — adjust tool usage and verbosity
+    # Depth mode — adjust tool usage and verbosity. NOTE: the structural
+    # agentic tools (propose_plan, update_plan_step, finalize_analysis,
+    # ask_user) are FREE signals; they do NOT count toward any depth
+    # tool budget. Only analytical tools (stress_test, valuation_deep_dive,
+    # peer_comparison, etc.) count.
     if depth == "quick":
-        system += "\n\nDEPTH MODE: QUICK. Be concise and fast. Use at most 1-2 tools. Give a brief, direct answer — no lengthy analysis. Skip optional deep dives. Prioritize speed over comprehensiveness."
+        system += "\n\nDEPTH MODE: QUICK. Be concise and fast. Use at most 1-2 analytical tools. Do NOT call propose_plan in quick mode — answer directly. Skip optional deep dives."
     elif depth == "deep":
-        system += "\n\nDEPTH MODE: DEEP. Be thorough and comprehensive. Use all relevant tools — run 3-5+ tools to build a complete picture. Provide detailed analysis with supporting data. Cover multiple angles (valuation, quality, technicals, sentiment). Leave no stone unturned."
+        system += "\n\nDEPTH MODE: DEEP. Be thorough. Use all relevant analytical tools — run 4-7 to build a complete picture. ALWAYS call propose_plan first to make the plan visible, then update_plan_step('done') after each major step, then finalize_analysis at the end. Leave no stone unturned."
 
     # Inject active findings into context (workspace layer)
     if settings.WORKSPACE_FINDINGS_IN_CONTEXT:
@@ -1619,7 +1639,12 @@ async def _stream_agentic_analysis(
         timeout=120.0,
     )
 
-    max_iterations = 5  # safety cap for tool chaining
+    # 2026-05-15 — bumped 5 → 12 to fit the agentic flow. A multi-step
+    # plan needs: 1 iter for propose_plan + 4-7 iters for tools
+    # interleaved with update_plan_step + 1 iter for finalize_analysis.
+    # 5 was tight enough that real plans got cut off mid-execution
+    # (the chat appeared "stuck" with all plan steps still pending).
+    max_iterations = 12  # safety cap for tool chaining
     all_tool_results: list[tuple] = []  # track all (tool_name, result) across iterations
 
     try:
