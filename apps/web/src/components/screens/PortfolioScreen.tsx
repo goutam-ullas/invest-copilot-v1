@@ -41,7 +41,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
 ];
 
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV }: Props) {
-  const { planTier } = useAuth();
+  const { planTier, isDemoSession } = useAuth();
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [risk, setRisk] = useState<any>(null);
@@ -979,8 +979,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </button>
             ))}
           </nav>
-          {/* Account filter: dropdown fallback for mobile when multi-account */}
-          {accounts.length > 1 && (
+          {/* Account filter: dropdown fallback for mobile when multi-account.
+              Phase Q-demo (2026-05-15) — hidden in demo mode to remove
+              the noisy "Primary / DEMO - hash / + Add" picker. */}
+          {accounts.length > 1 && !isDemoSession && (
             <select
               className="accountFilter accountFilterMobile"
               value={selectedAccount || ""}
@@ -1002,8 +1004,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         </div>
       </div>
 
-      {/* ── Account Cards — multi-account only, desktop ── */}
-      {accounts.length > 1 && (
+      {/* ── Account Cards — multi-account only, desktop ──
+          Phase Q-demo (2026-05-15) — hidden entirely in demo mode.
+          The demo backend creates BOTH a "Primary" placeholder and a
+          "DEMO - <hash>" account, so accounts.length is always 2 here.
+          The multi-account switcher adds friction to a first-time
+          user who's just trying to evaluate the product; in demo the
+          sample 8-stock portfolio IS the only thing that matters. */}
+      {accounts.length > 1 && !isDemoSession && (
         <div className="accountCardsDesktop" style={{ padding: "0 0 4px" }}>
           <AccountCards
             accounts={accountSummaries}

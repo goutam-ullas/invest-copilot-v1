@@ -15,6 +15,7 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl, clearApiCache } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { DemoWelcomeBanner } from "@/components/onboarding/DemoWelcomeBanner";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { TrialBanner } from "@/components/billing/TrialBanner";
@@ -452,6 +453,11 @@ export function AppLayout() {
             />
           ) : (
             <>
+          {/* Phase D1 (2026-05-15) — demo welcome banner. Renders only
+              on a fresh demo session (no `dawo_demo_welcomed` flag).
+              No-ops for authenticated users; one-shot per session. */}
+          <DemoWelcomeBanner isDemo={isDemoSession} />
+
           {/* Persistent header metrics — inside content zone only */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
