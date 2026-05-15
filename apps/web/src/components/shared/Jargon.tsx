@@ -39,6 +39,13 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
   const wrapRef = useRef<HTMLSpanElement>(null);
+  // 2026-05-15: delayed-close ref. The tooltip sits 6px below the icon
+  // with a transparent gap. Without a delay, moving the mouse from
+  // icon → tooltip crosses that gap and triggers onMouseLeave, closing
+  // the tooltip before the user can click "Learn more →". The bridge
+  // span below + this 180ms close-delay (cancelled on re-enter) lets
+  // the user actually reach the tooltip and click links inside it.
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const entry = getGlossaryEntry(term);
 
   // Tap-outside dismissal on mobile (hover doesn't work).
@@ -53,11 +60,33 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [isMobile, open]);
 
+  // Clear any pending close-timer on unmount so we don't setState on
+  // an unmounted component.
+  useEffect(() => {
+    return () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    };
+  }, []);
+
   if (!entry) return null;
   const display = iconOnly ? null : (label ?? entry.short);
 
-  const handleEnter = () => { if (!isMobile) setOpen(true); };
-  const handleLeave = () => { if (!isMobile) setOpen(false); };
+  const cancelClose = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+  const handleEnter = () => {
+    if (isMobile) return;
+    cancelClose();
+    setOpen(true);
+  };
+  const handleLeave = () => {
+    if (isMobile) return;
+    cancelClose();
+    closeTimer.current = setTimeout(() => setOpen(false), 180);
+  };
   const handleClick = () => setOpen((v) => !v);
 
   return (
@@ -97,6 +126,25 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
         ?
       </button>
       {open && (
+        <>
+          {/* Invisible bridge between icon and tooltip — fills the 6px
+              gap so the mouse can travel from the (?) to the tooltip
+              body without leaving the wrapper. Without this, moving
+              the cursor downward fires onMouseLeave on the wrapper
+              before the cursor reaches the tooltip. */}
+          <span
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              top: "100%",
+              left: 0,
+              width: "100%",
+              height: 8,
+              // background is transparent — purely an event-capture surface
+              background: "transparent",
+              pointerEvents: "auto",
+            }}
+          />
         <span
           id={`jargon-${term}`}
           role="tooltip"
@@ -185,6 +233,7 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
             </a>
           </div>
         </span>
+        </>
       )}
     </span>
   );
