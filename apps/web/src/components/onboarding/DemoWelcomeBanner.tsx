@@ -78,11 +78,14 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
 
   if (!visible) return null;
 
-  // Slim ticker-style banner that mirrors the trialBanner pattern
-  // (globals.css:5209) — same density and weight as the rest of the
-  // app's status strips. Earlier iteration was too "marketing widget"
-  // for a tool surface; this revision keeps the same copy and the
-  // same two CTAs, just in lower-prominence chrome.
+  // Banner sits between full-marketing-widget (first attempt) and
+  // ghost-strip (second attempt). Key choices:
+  //   - Solid card background (not transparent tint) so it reads as a
+  //     distinct element on the dark page
+  //   - 3px left accent rail anchors it visually without a loud border
+  //   - 0.84rem text — readable, not shouty
+  //   - Underlined link CTA + bare ✕ (kept from second iteration; the
+  //     LINK ergonomics are right, the CHROME just needed to come back)
   return (
     <>
       <div
@@ -94,23 +97,23 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
           justifyContent: "space-between",
           flexWrap: "wrap",
           gap: 10,
-          padding: "8px 14px",
-          margin: "0 0 12px",
-          background: "rgba(26, 143, 212, 0.06)",
-          border: "1px solid rgba(26, 143, 212, 0.18)",
+          padding: "10px 14px 10px 14px",
+          margin: "0 0 14px",
+          background: "var(--card, #16181c)",
+          borderLeft: "3px solid var(--accent, #1A8FD4)",
+          border: "1px solid var(--border, rgba(255,255,255,0.08))",
+          borderLeftWidth: 3,
+          borderLeftColor: "var(--accent, #1A8FD4)",
           borderRadius: 6,
-          fontSize: "0.80rem",
+          fontSize: "0.84rem",
           color: "var(--text)",
           lineHeight: 1.4,
         }}
       >
-        <span style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 auto", minWidth: 0 }}>
-          {/* Inline SVG icon matching the rest of the app's icon style
-              (1.5 stroke, currentColor). Avoids the heavy emoji that
-              clashed with the muted UI palette. */}
+        <span style={{ display: "flex", alignItems: "center", gap: 9, flex: "1 1 auto", minWidth: 0 }}>
           <svg
-            width="14"
-            height="14"
+            width="15"
+            height="15"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -124,12 +127,14 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
             <circle cx="12" cy="12" r="5" />
             <circle cx="12" cy="12" r="1.5" fill="currentColor" />
           </svg>
-          <span style={{ color: "var(--muted)" }}>
-            <span style={{ color: "var(--accent, #1A8FD4)", fontWeight: 600 }}>
-              Demo mode
+          <span>
+            <span style={{ color: "var(--text)", fontWeight: 600 }}>
+              You're in demo
             </span>
-            {" — "}
-            Sample 8-stock portfolio with full research + risk depth.
+            <span style={{ color: "var(--muted)" }}>
+              {" — "}
+              Sample 8-stock portfolio with full research + risk depth.
+            </span>
           </span>
         </span>
         <span style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
@@ -143,11 +148,12 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
               border: "none",
               padding: 0,
               color: "var(--accent, #1A8FD4)",
-              fontSize: "0.80rem",
+              fontSize: "0.84rem",
               fontWeight: 600,
               cursor: "pointer",
               textDecoration: "underline",
-              textUnderlineOffset: 2,
+              textUnderlineOffset: 3,
+              textDecorationThickness: 1,
               whiteSpace: "nowrap",
             }}
           >
