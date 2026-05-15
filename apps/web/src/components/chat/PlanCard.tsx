@@ -16,6 +16,7 @@
 
 import React from "react";
 import { usePlan, type PlanStepStatus } from "./PlanContext";
+import { useChat } from "@/providers/ChatProvider";
 
 type Props = {
   /** The plan payload from `propose_plan` (echoed by the backend
@@ -52,11 +53,16 @@ function statusLabel(status: PlanStepStatus): string {
 
 export function PlanCard({ data, messageId }: Props) {
   const { plan } = usePlan();
+  const { streaming } = useChat();
 
   // Prefer the live PlanContext state when it matches this card's
   // messageId. Falls back to the raw `data` payload for scroll-back
   // (older plans in the chat history aren't held in context).
   const live = plan && (messageId == null || plan.messageId === messageId) ? plan : null;
+  // Whether THIS card is the currently-active plan being executed.
+  // Used to gate the "Dawo is working…" pill so older scroll-back
+  // plans don't all flash as active.
+  const isActive = !!live && streaming;
   const title = live?.title || data?.title || "Analysis plan";
   const steps = live
     ? live.steps
@@ -86,18 +92,72 @@ export function PlanCard({ data, messageId }: Props) {
         marginBottom: 4,
       }}
     >
-      {/* Header: title + progress count */}
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-        <div
-          style={{
-            fontSize: "0.62rem",
-            fontWeight: 800,
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            color: "var(--muted)",
-          }}
-        >
-          {allDone ? "Plan complete" : "Plan"}
+      {/* Header: title + status pill + progress count */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <div
+            style={{
+              fontSize: "0.62rem",
+              fontWeight: 800,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              color: "var(--muted)",
+            }}
+          >
+            {allDone ? "Plan complete" : "Plan"}
+          </div>
+          {/* 2026-05-16 — live status pill so the user can tell at a
+              glance whether the plan is being actively worked on or
+              has stopped. "Working…" while streaming, "Stopped" when
+              streaming ended with steps still pending, nothing once
+              all steps settle. */}
+          {isActive && (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                fontSize: "0.6rem",
+                fontWeight: 700,
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+                color: "var(--accent, #1A8FD4)",
+                background: "rgba(26,143,212,0.10)",
+                border: "1px solid rgba(26,143,212,0.3)",
+                padding: "2px 7px",
+                borderRadius: 4,
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  background: "var(--accent, #1A8FD4)",
+                  animation: "agentPulse 1.2s ease-in-out infinite",
+                }}
+              />
+              Working
+            </span>
+          )}
+          {!isActive && !allDone && (
+            <span
+              style={{
+                fontSize: "0.6rem",
+                fontWeight: 700,
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+                color: "var(--tone-warn, #fbbf24)",
+                background: "rgba(251,191,36,0.10)",
+                border: "1px solid rgba(251,191,36,0.3)",
+                padding: "2px 7px",
+                borderRadius: 4,
+              }}
+            >
+              Stopped
+            </span>
+          )}
         </div>
         <div
           style={{

@@ -144,6 +144,10 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
+  // 2026-05-16 — tracks which tool result cards have been auto-expanded
+  // already. Without this, every re-render re-auto-expanded rich tool
+  // results, defeating the user's Hide toggle.
+  const autoExpandedRef = useRef<Set<string>>(new Set());
   const [chatSendCount, setChatSendCount] = useState(0);
 
   // Demo welcome message is injected by ChatProvider during session init
@@ -594,11 +598,20 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             }
             const isScreener = toolName === "natural_language_screen";
             const isRiskTool = hasRichRenderer(toolName);
-            // Auto-expand screener and risk-tool results (rich UI is the main value).
-            if ((isScreener || isRiskTool) && !expandedTools.has(toolId)) {
-              setExpandedTools(prev => new Set(prev).add(toolId));
+            // 2026-05-16 — auto-expand ONCE on the first render of a
+            // rich tool. Without the `autoExpandedRef` gate, every
+            // re-render re-added the toolId to expandedTools after
+            // the user clicked Hide, so the View/Hide toggle never
+            // visibly collapsed. The ref tracks which toolIds we've
+            // already auto-expanded so subsequent renders respect
+            // the user's toggle.
+            if ((isScreener || isRiskTool) && !autoExpandedRef.current.has(toolId)) {
+              autoExpandedRef.current.add(toolId);
+              if (!expandedTools.has(toolId)) {
+                setExpandedTools(prev => new Set(prev).add(toolId));
+              }
             }
-            const isExpanded = expandedTools.has(toolId) || isScreener || isRiskTool;
+            const isExpanded = expandedTools.has(toolId);
             const toolResult = (m as any).result;
             const startTs = toolTimesRef.current.get(toolId);
             const elapsed = startTs ? ((m.ts - startTs) / 1000).toFixed(1) : null;
@@ -728,6 +741,65 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             screen, holdings (top sector + top positions), and whichever
             symbol is open in the research panel. Replaces the static
             screen-keyed QUICK_ACTIONS map. */}
+      {/* 2026-05-16 — streaming status indicator. Before this, once
+          the LLM ran a few tools the user had no way to tell whether
+          Dawo was still working or had silently stopped. The pill
+          stays visible whenever `streaming === true` (between
+          sendMessage and onDone) and includes a Stop button so users
+          can cancel runaway agentic flows. */}
+      {streaming && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "8px 12px",
+            margin: "0 12px 8px",
+            background: "rgba(26, 143, 212, 0.08)",
+            border: "1px solid rgba(26, 143, 212, 0.25)",
+            borderRadius: 8,
+            fontSize: "0.78rem",
+            color: "var(--text)",
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              display: "inline-block",
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              background: "var(--accent, #1A8FD4)",
+              animation: "agentPulse 1.2s ease-in-out infinite",
+            }}
+          />
+          <span style={{ flex: 1 }}>Dawo is working…</span>
+          <button
+            type="button"
+            onClick={() => stopStreaming()}
+            style={{
+              background: "transparent",
+              border: "1px solid rgba(255,255,255,0.18)",
+              color: "var(--muted)",
+              padding: "3px 10px",
+              borderRadius: 5,
+              fontSize: "0.72rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+          >
+            Stop
+          </button>
+          <style>{`
+            @keyframes agentPulse {
+              0%, 100% { opacity: 0.4; transform: scale(0.85); }
+              50%      { opacity: 1;   transform: scale(1.0); }
+            }
+          `}</style>
+        </div>
+      )}
+
       <div className="copilotChips">
         {contextualSuggestions({
           screen,
