@@ -45,7 +45,14 @@ const nextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
           { key: "X-DNS-Prefetch-Control", value: "on" },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
-          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://plausible.io; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://api-morning-silence-6501.fly.dev https://*.supabase.co https://js.stripe.com https://plausible.io wss:; frame-src https://js.stripe.com; object-src 'none'; base-uri 'self'" },
+          // 2026-05-15 — added PostHog domains. Without these, the
+          // browser CSP blocks every analytics call (us.i.posthog.com
+          // for events + us-assets.i.posthog.com for the JS array
+          // bundle), so events are captured by the SDK in-memory but
+          // never reach the dashboard. `worker-src 'self' blob:`
+          // covers PostHog's session-recording worker which the SDK
+          // spawns from a blob URL.
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://plausible.io https://*.i.posthog.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://api-morning-silence-6501.fly.dev https://*.supabase.co https://js.stripe.com https://plausible.io https://*.i.posthog.com wss:; frame-src https://js.stripe.com; object-src 'none'; base-uri 'self'" },
         ],
       },
     ];
