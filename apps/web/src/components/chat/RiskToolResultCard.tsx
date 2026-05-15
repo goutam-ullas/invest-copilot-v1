@@ -3,6 +3,10 @@
 import { HistoricalReplayResult } from "@/components/analysis/HistoricalReplayResult";
 import { MonteCarloResult } from "@/components/analysis/MonteCarloResult";
 import { StressTestResult } from "@/components/analysis/StressTestResult";
+// 2026-05-15 — forensic_check now has a rich inline renderer matching
+// the visual language of the per-symbol Financials tab. Replaces the
+// previous JSON-dump fallback.
+import { ForensicResultCard } from "./ForensicResultCard";
 
 /**
  * Phase 7.55-E3 — chat tool-result router.
@@ -72,6 +76,8 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
 
   // Tool name mapping — matches the registrations in copilot_tools.py.
   switch (tool) {
+    case "forensic_check":
+      return <ForensicResultCard data={result} onOpenResearch={onOpenResearch} />;
     case "historical_scenario_replay":
       return <HistoricalReplayResult data={result} onOpenResearch={onOpenResearch} />;
     case "monte_carlo_simulation":
@@ -119,6 +125,7 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
  */
 export function hasRichRenderer(tool: string): boolean {
   return (
+    tool === "forensic_check" ||
     tool === "historical_scenario_replay" ||
     tool === "monte_carlo_simulation" ||
     tool === "stress_test"

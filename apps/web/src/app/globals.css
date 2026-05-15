@@ -4220,6 +4220,13 @@ html { scroll-behavior: smooth; }
   border-color: var(--accent);
   color: var(--text);
 }
+/* 2026-05-15 — "active" state shows the chip is currently driving an
+   open inline ActionPanel. Same accent color as hover but persistent. */
+.copilotToolShortcutActive {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(26, 143, 212, 0.10);
+}
 .copilotToolShortcut svg {
   flex-shrink: 0;
   opacity: 0.7;

@@ -104,14 +104,24 @@ import { parseMessageContent } from "@/lib/chatParser";
 import { useAuth } from "@/providers/AuthProvider";
 import { getAdvisorUsage, portfolioEnrichedHoldings } from "@/lib/client";
 import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
+import { ActionPanel } from "./ActionPanel";
+import type { ActionType } from "./actions/types";
 
 type DepthMode = "quick" | "auto" | "deep";
 
-const TOOL_SHORTCUTS = [
-  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Stress Test", prefill: "Run stress test scenarios on my portfolio" },
-  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What-If", prefill: "What if I " },
-  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Screen", prefill: "Screen for stocks that " },
-  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", prefill: "Run forensic checks on my holdings" },
+// 2026-05-15 — each tool shortcut now opens an inline `ActionPanel`
+// picker that gathers parameters and assembles a well-formed prompt,
+// rather than just prefilling chat text. `actionType` keys map to the
+// ActionPanel's dispatch.
+const TOOL_SHORTCUTS: {
+  icon: string;
+  label: string;
+  actionType: "stress_test" | "what_if" | "screen" | "forensics";
+}[] = [
+  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Stress Test", actionType: "stress_test" },
+  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What-If", actionType: "what_if" },
+  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Screen", actionType: "screen" },
+  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", actionType: "forensics" },
 ];
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv }: Props) {
@@ -131,7 +141,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const [dragging, setDragging] = useState(false);
   const [depth, setDepth] = useState<DepthMode>("auto");
   const [chatUsage, setChatUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
-  const [portfolioSymbols, setPortfolioSymbols] = useState<{ symbol: string; sector?: string }[]>([]);
+  const [portfolioSymbols, setPortfolioSymbols] = useState<{ symbol: string; sector?: string; weight?: number | null }[]>([]);
+  // 2026-05-15 — which inline action picker is currently open (null = none).
+  // Clicking a tool-shortcut chip toggles the matching picker; submitting
+  // or clicking ✕ closes it.
+  const [openAction, setOpenAction] = useState<ActionType | null>(null);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -152,12 +166,18 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     }).catch(() => {});
   }, [isStarter, messages.length]);
 
-  // Fetch portfolio symbols for @ mention
+  // Fetch portfolio symbols for @ mention + action-panel pickers
+  // (WhatIfBuilder / ForensicsPicker need symbol + weight to render
+  // sorted dropdowns and prefilled selections).
   useEffect(() => {
     portfolioEnrichedHoldings().then((res) => {
       if (res?.holdings) {
         setPortfolioSymbols(
-          (res.holdings as any[]).map((h: any) => ({ symbol: h.symbol, sector: h.sector || undefined }))
+          (res.holdings as any[]).map((h: any) => ({
+            symbol: h.symbol,
+            sector: h.sector || undefined,
+            weight: typeof h.weight === "number" ? h.weight : (typeof h.weight_pct === "number" ? h.weight_pct / 100 : null),
+          }))
         );
       }
     }).catch(() => {});
@@ -183,7 +203,13 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         // Refresh portfolio symbols for @ mentions
         portfolioEnrichedHoldings().then((res) => {
           if (res?.holdings) {
-            setPortfolioSymbols((res.holdings as any[]).map((h: any) => ({ symbol: h.symbol, sector: h.sector || undefined })));
+            setPortfolioSymbols(
+              (res.holdings as any[]).map((h: any) => ({
+                symbol: h.symbol,
+                sector: h.sector || undefined,
+                weight: typeof h.weight === "number" ? h.weight : (typeof h.weight_pct === "number" ? h.weight_pct / 100 : null),
+              })),
+            );
           }
         }).catch(() => {});
       } else {
@@ -761,15 +787,28 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         {TOOL_SHORTCUTS.map((t) => (
           <button
             key={t.label}
-            className="copilotToolShortcut"
-            onClick={() => { setInput(t.prefill); inputRef.current?.focus(); }}
+            className={`copilotToolShortcut ${openAction === t.actionType ? "copilotToolShortcutActive" : ""}`}
+            onClick={() => setOpenAction((cur) => (cur === t.actionType ? null : t.actionType))}
             title={t.label}
+            aria-pressed={openAction === t.actionType}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={t.icon}/></svg>
             <span>{t.label}</span>
           </button>
         ))}
       </div>
+
+      {/* ── Action Picker (one of: stress/whatif/screen/forensics) ─── */}
+      {openAction && (
+        <div style={{ padding: "0 12px 8px" }}>
+          <ActionPanel
+            actionType={openAction}
+            holdings={portfolioSymbols}
+            onSubmit={(prompt) => { setInput(""); sendMessage(prompt); }}
+            onClose={() => setOpenAction(null)}
+          />
+        </div>
+      )}
       </>
       )}
     </div>
