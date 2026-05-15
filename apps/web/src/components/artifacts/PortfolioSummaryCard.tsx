@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { useFormat } from "@/lib/useFormat";
 import { concentrationLabel } from "@/lib/format";
-import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import { Jargon } from "@/components/shared/Jargon";
 import {
   portfolioMetrics,
@@ -903,7 +902,7 @@ export function PortfolioSummaryCard() {
 
                 {/* Quality & Income */}
                 <div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Quality & Income<InfoTooltip text="Composite score combining ROE, EBITDA margin, and cash conversion. Scale 0-100. Source: SEC EDGAR fundamentals." /></div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Quality & Income <Jargon term="quality_income_composite" iconOnly /></div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {x.quality.roe != null && (
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
@@ -1352,7 +1351,7 @@ export function PortfolioSummaryCard() {
       {flaggedHoldings.length > 0 && (
         <div style={{ ...sectionStyle, background: "rgba(248,113,113,0.04)", border: "1px solid rgba(248,113,113,0.15)" }}>
           <div style={{ ...labelStyle, color: "var(--tone-bad)" }}>
-            Forensic Alerts ({flaggedHoldings.length})<InfoTooltip text="Automated screening for accounting anomalies. These are heuristic signals for further research, not legal determinations." />
+            Forensic Alerts ({flaggedHoldings.length}) <Jargon term="forensic_alerts" iconOnly />
           </div>
           {flaggedHoldings.map((h, i) => (
             <div

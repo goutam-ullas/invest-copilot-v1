@@ -5,7 +5,7 @@ import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from "recharts";
 import { getTooltipStyle } from "../charts/theme";
-import { InfoTooltip } from "@/components/shared/InfoTooltip";
+import { Jargon } from "@/components/shared/Jargon";
 
 /* ═══════════════════════════════════════════════
    SECTOR DONUT
@@ -365,7 +365,7 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
     <div className="allocationChart">
       <h3 className="allocationChartTitle" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <span>Factor profile</span>
-        <InfoTooltip text="Factor tilts compare your portfolio to the S&P 500 baseline. A negative Value tilt means your holdings carry higher multiples than the market average — common for quality or growth strategies, not necessarily a problem. For absolute valuation health (P/E, P/B), see the portfolio summary." />
+        <Jargon term="factor_tilt" iconOnly />
       </h3>
       <div className="radarWithLegend">
         <div className="radarChartWrap">

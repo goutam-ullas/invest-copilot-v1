@@ -368,7 +368,11 @@ export const GLOSSARY = {
     short: "Div. Ratio",
     definition:
       "Compares the weighted-average volatility of your individual holdings to the actual volatility of your portfolio. Higher = your holdings' price movements offset each other (true diversification).",
-    why_it_matters: "Above 1.3 = strong diversification benefit; 1.0-1.3 = modest; ≤1.0 = holdings move in lockstep.",
+    // Reconciled threshold: original RiskGlossary used 1.2 from
+    // practitioner heuristics; we use 1.3 from the academic paper
+    // (Choueifaty & Coignard 2008). Difference is small enough to
+    // mention both ranges.
+    why_it_matters: "Above 1.3 (some texts: 1.2) = strong diversification benefit; 1.0-1.3 = modest; ≤1.0 = holdings move in lockstep.",
     domain: "portfolio_risk",
   },
   volatility: {
@@ -454,7 +458,237 @@ export const GLOSSARY = {
       "Days until the next concrete event (earnings, FDA decision, contract renewal, etc.) that could resolve the thesis. Short = thesis tested soon; long = patient capital required.",
     domain: "structural",
   },
+
+  // ---------------------------------------------------------------------
+  // Phase E1 (2026-05-15) — migrated from analysis/RiskGlossary.tsx so
+  // the entire app has a single glossary source. The original
+  // RiskGlossary InfoTooltip component now delegates to <Jargon>; its
+  // 21 term keys are re-created here verbatim (same key names so
+  // existing call sites keep working unchanged).
+  //
+  // Mapping conventions:
+  //   - title  → label (and short, when no obvious abbreviation)
+  //   - body   → definition
+  //   - example → why_it_matters  (same "practical hook" intent)
+  // ---------------------------------------------------------------------
+  garch11: {
+    label: "GARCH(1,1)",
+    short: "GARCH(1,1)",
+    definition:
+      "A model that lets daily volatility cluster: calm periods stay calm, turbulent periods stay turbulent. We use it instead of assuming volatility is constant.",
+    why_it_matters:
+      "If your portfolio just had a big move, the next few days are projected with elevated volatility — matching real market behavior.",
+    domain: "portfolio_risk",
+  },
+  merton_jump: {
+    label: "Merton jumps",
+    short: "Merton jumps",
+    definition:
+      "An extra component that adds rare, large daily moves (gaps from earnings, macro shocks) on top of the normal simulator. Captures tail risk that a smooth distribution misses.",
+    why_it_matters:
+      "Roughly 1-2% of simulated days now include a jump-style move, sized from your holdings' own historical tail days.",
+    domain: "portfolio_risk",
+  },
+  student_t: {
+    label: "Student-t distribution",
+    short: "Student-t",
+    definition:
+      "A bell-curve-like distribution with heavier tails than a normal distribution. Better matches real equity returns, which have more extreme outcomes than 'normal' would predict.",
+    domain: "portfolio_risk",
+  },
+  t_copula: {
+    label: "t-copula",
+    short: "t-copula",
+    definition:
+      "A way of sampling joint extremes — when one asset crashes, others crash too. More realistic than independent or Gaussian-correlated draws for stress periods.",
+    domain: "portfolio_risk",
+  },
+  // The simulation-path interpretation of max drawdown. Distinct from
+  // `max_drawdown_perf` (historical realized DD) — same concept, both
+  // keys preserved so each use site stays linguistically accurate.
+  max_drawdown: {
+    label: "Max drawdown",
+    short: "Max DD",
+    definition:
+      "The largest peak-to-trough decline along a path. If your portfolio reached $100k, fell to $78k, and recovered, the max drawdown was 22%.",
+    domain: "performance",
+  },
+  max_dd_p5: {
+    label: "5th-percentile max drawdown",
+    short: "Max DD (5th)",
+    definition:
+      "In the worst 5% of simulated paths, this is the typical biggest drop from peak. Ignore the 95% that don't get this bad — focus on the tail.",
+    why_it_matters:
+      "Max DD (5th) of -22% means: if you fall into the unlucky 5%, expect to drop ~22% from your peak before recovering.",
+    domain: "portfolio_risk",
+  },
+  prob_loss: {
+    label: "Probability of loss",
+    short: "Prob loss",
+    definition:
+      "Fraction of simulated paths that finish below where you started. Not 'will you lose money' — it's how often the simulation does over thousands of runs.",
+    why_it_matters:
+      "Prob loss of 22% = roughly 1 in 5 simulated paths ends below today's value.",
+    domain: "portfolio_risk",
+  },
+  percentile: {
+    label: "Percentile",
+    short: "Percentile",
+    definition:
+      "Rank within all simulated outcomes. The 5th percentile = worse than 95% of paths. The 95th percentile = better than 95% of paths.",
+    domain: "structural",
+  },
+  factor_attribution: {
+    label: "Factor attribution",
+    short: "Factor attribution",
+    definition:
+      "Splits a stress loss across what's driving it: broad market move, interest-rate sensitivity, and credit-spread sensitivity. Tells you what's actually moving your portfolio, not just that it moved.",
+    why_it_matters:
+      "A loss that's '85% market, 10% rates, 5% credit' means the broad sell-off did most of the damage; rates and credit added a smaller bite.",
+    domain: "portfolio_risk",
+  },
+  duration: {
+    label: "Duration",
+    short: "Duration",
+    definition:
+      "How sensitive a bond's price is to interest-rate changes, in years. A bond with duration 6 loses ~6% if rates rise 1% (100bp).",
+    why_it_matters:
+      "AGG (D=6) loses ~12% in a 200bp rate spike. TLT (D=17) loses ~34% in the same scenario.",
+    domain: "structural",
+  },
+  credit_duration: {
+    label: "Credit duration",
+    short: "Credit dur.",
+    definition:
+      "How sensitive a corporate bond is to credit-spread widening (the extra yield investors demand for taking corporate risk over Treasuries).",
+    why_it_matters:
+      "HYG has credit duration ~4. If credit spreads widen 250bp in a recession, HYG loses ~10% just from the credit move.",
+    domain: "structural",
+  },
+  crisis_beta_blend: {
+    label: "Crisis beta blend",
+    short: "Crisis beta",
+    definition:
+      "In real crashes, even low-beta defensive stocks sell off with the market because cross-asset correlations spike toward 1.0. We pull stress-time betas toward 1.0 to reflect this.",
+    why_it_matters:
+      "A stock with normal beta 0.5 gets an effective beta of 0.85 in market_crash (with a 0.7 blend).",
+    domain: "portfolio_risk",
+  },
+  fx_beta: {
+    label: "FX beta",
+    short: "FX beta",
+    definition:
+      "Sensitivity of an international ETF's USD value to USD strength. When USD rallies, USD-priced foreign holdings lose ground on the conversion alone.",
+    why_it_matters:
+      "EEM has β_FX ≈ 0.95: a 5% USD rally drags EEM down ~4.75% on the FX dimension before any local equity move.",
+    domain: "portfolio_risk",
+  },
+  rates_bp: {
+    label: "Rate move (basis points)",
+    short: "Rates (bp)",
+    definition:
+      "A basis point = 0.01%. 100bp = 1%. Stress scenarios specify how much the 10y Treasury yield is assumed to move (e.g. +200bp = +2% rates).",
+    domain: "structural",
+  },
+  credit_bp: {
+    label: "Credit spread move (basis points)",
+    short: "Credit (bp)",
+    definition:
+      "How much the high-yield-vs-investment-grade spread widens. In a recession, this typically widens 200bp+ as risk premiums rise.",
+    domain: "structural",
+  },
+  usd_strength_bp: {
+    label: "USD strength move (basis points)",
+    short: "USD (bp)",
+    definition:
+      "Implied USD index move during the scenario. Positive = USD rallies (typical in safe-haven scenarios). Hits international equity holdings on the conversion dimension.",
+    domain: "structural",
+  },
+  monte_carlo: {
+    label: "Monte Carlo simulation",
+    short: "Monte Carlo",
+    definition:
+      "Thousands of simulated future paths for your portfolio, each randomly drawn but anchored in your holdings' actual price patterns. Shows the distribution of outcomes, not a single forecast.",
+    domain: "portfolio_risk",
+  },
+  stress_test: {
+    label: "Stress test",
+    short: "Stress test",
+    definition:
+      "Applies a defined market shock (e.g. -30% market, +200bp rates) to your specific holdings. Each position takes a tailored hit based on its sensitivities. Shows what would happen IF the scenario occurred — not how likely it is.",
+    domain: "portfolio_risk",
+  },
+  historical_replay: {
+    label: "Historical replay",
+    short: "Historical replay",
+    definition:
+      "Re-runs your CURRENT portfolio through the actual daily returns of a past crisis (2008, COVID, dot-com, etc.). Shows what you would have experienced day by day if you'd held this same portfolio back then.",
+    domain: "portfolio_risk",
+  },
+  time_to_recover: {
+    label: "Time to recover",
+    short: "Recovery",
+    definition:
+      "Trading days from the worst point back to the pre-event peak. ~21 trading days = 1 month, ~252 = 1 year. Null/none means the window ended before recovery.",
+    domain: "performance",
+  },
+
+  // ---------------------------------------------------------------------
+  // Phase E1 (2026-05-15) — entries authored from inline-prose blocks
+  // currently hardcoded in AnalysisTerminal.tsx, PortfolioScreen.tsx,
+  // and the analysis result panels. These supplement existing entries
+  // with HHI methodology, VaR/CVaR framing, and a few stress-test
+  // context terms.
+  // ---------------------------------------------------------------------
+  hhi_lookthrough: {
+    label: "Look-through HHI",
+    short: "HHI",
+    definition:
+      "HHI computed AFTER looking through each ETF into its underlying constituents. An S&P 500 ETF counts as 500 small positions, not one. Reflects your true economic concentration vs ticker-level concentration.",
+    why_it_matters:
+      "Benchmark: S&P 500 itself has HHI ~50 (extremely diversified). Below 1,000 = well-diversified portfolio. Above 2,500 = very concentrated.",
+    domain: "portfolio_risk",
+  },
+  sector_coverage: {
+    label: "Sector coverage",
+    short: "Sectors",
+    definition:
+      "Count of distinct GICS sectors you have meaningful exposure to. Concentrating in 2-3 sectors amplifies sector-specific risk (e.g. all-tech portfolios get hammered in rate-spike regimes).",
+    why_it_matters:
+      "8-11 sectors = full GICS coverage; 4-7 = moderate concentration; ≤3 = sector-bet portfolio.",
+    domain: "portfolio_risk",
+  },
+  quality_income_composite: {
+    label: "Quality & Income composite",
+    short: "Quality & Income",
+    definition:
+      "Dawo composite score combining ROE, EBITDA margin, and cash conversion into a single 0-100 quality read. Sourced from SEC EDGAR fundamentals.",
+    why_it_matters: "70+ = strong; 40-70 = mixed; <40 = weak fundamentals.",
+    domain: "quality",
+  },
+  forensic_alerts: {
+    label: "Forensic alerts",
+    short: "Forensic alerts",
+    definition:
+      "Automated screening that flags holdings with accounting anomalies (high accruals, weak cash conversion, deteriorating Beneish M-Score, etc.). These are heuristic signals for further research, not legal determinations or accusations of fraud.",
+    domain: "forensic",
+  },
+  factor_tilt: {
+    label: "Factor tilt",
+    short: "Factor tilt",
+    definition:
+      "How much your portfolio leans toward known style factors (value, growth, quality, size, momentum) relative to the S&P 500 baseline. A negative Value tilt means your holdings carry higher multiples than the market average — common for quality/growth strategies, not necessarily a problem.",
+    why_it_matters: "For absolute valuation health (P/E, P/B levels), use the per-stock metrics. Factor tilts measure RELATIVE positioning.",
+    domain: "portfolio_risk",
+  },
 } as const satisfies Record<string, GlossaryEntry>;
+
+// Phase E1 (2026-05-15) — reconciled threshold note on diversification_ratio.
+// The RiskGlossary version cited "above 1.2 well-diversified"; the
+// academic lit (Choueifaty & Coignard 2008) uses 1.3 as the
+// well-diversified marker for equity baskets. We standardize on 1.3
+// since it's the original paper's framing; the threshold difference
+// is small enough that we mention both in the why_it_matters string.
 
 export type GlossaryTerm = keyof typeof GLOSSARY;
 

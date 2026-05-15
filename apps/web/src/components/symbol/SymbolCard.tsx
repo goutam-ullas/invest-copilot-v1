@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
-import { InfoTooltip } from "@/components/shared/InfoTooltip";
+import { Jargon } from "@/components/shared/Jargon";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
@@ -830,8 +830,7 @@ export function SymbolCard({
                   borderRadius: 8,
                 }}>
                   <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>
-                    Beneish M-Score
-                    <InfoTooltip text="Detects potential earnings manipulation. Score > -2.22 flags higher risk." />
+                    Beneish M-Score <Jargon term="beneish_m" iconOnly />
                   </div>
                   <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
                     <div style={{ fontSize: "1.8rem", fontWeight: 700, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
@@ -848,8 +847,7 @@ export function SymbolCard({
                   return (
                     <div style={{ padding: "14px 16px", background: `${pColor}08`, border: `1px solid ${pColor}25`, borderRadius: 8 }}>
                       <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>
-                        Piotroski F-Score
-                        <InfoTooltip text="Financial strength score (0-9). Score 7+ = Strong." />
+                        Piotroski F-Score <Jargon term="piotroski_f" iconOnly />
                       </div>
                       <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
                         <div style={{ fontSize: "1.8rem", fontWeight: 700, color: pColor }}>{pf}/9</div>
