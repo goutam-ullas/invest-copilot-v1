@@ -10,6 +10,7 @@ import { ScreenerResultsTable } from "./ScreenerResultsTable";
 import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
+import { AskUserCard } from "./AskUserCard";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -18,6 +19,7 @@ const STRUCTURAL_TOOLS = new Set<string>([
   "propose_plan",
   "update_plan_step",
   "finalize_analysis",
+  "ask_user",
 ]);
 // Subset that produces NO visible chat row at all — pure side-effect.
 const INVISIBLE_STRUCTURAL_TOOLS = new Set<string>(["update_plan_step"]);
@@ -590,6 +592,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                   key={m.id}
                   data={(m as any).result || {}}
                   onContinuationClick={(q) => sendMessage(q)}
+                />
+              );
+            }
+            if (toolName === "ask_user") {
+              return (
+                <AskUserCard
+                  key={m.id}
+                  data={(m as any).result || {}}
+                  onAnswer={(reply) => sendMessage(reply)}
                 />
               );
             }

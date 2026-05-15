@@ -2500,6 +2500,57 @@ _register(
 
 
 _register(
+    name="ask_user",
+    description=(
+        "Ask the user a question. Two flavors, controlled by whether "
+        "you provide `suggested_replies`:\n"
+        "\n"
+        "  (1) OPEN QUESTION — omit `suggested_replies`. Use when you "
+        "need information only the user has and the answer space is "
+        "genuinely open. Examples: 'What's your target return for the "
+        "next 3 years?', 'Are there positions you can't sell for tax "
+        "reasons?', 'How much new cash are you adding?'. The user "
+        "types a free-text reply in the chat input.\n"
+        "\n"
+        "  (2) MULTIPLE CHOICE — provide 2-4 `suggested_replies`. Use "
+        "for disambiguation, expensive-operation gates, or plan-deviation "
+        "check-ins where a small fixed set of answers covers the space. "
+        "Examples: 'Which tech basket — MAANG or QQQ-style?' with "
+        "options ['MAANG only', 'Broader QQQ-style', 'Top 5 by mkt cap']. "
+        "Clicking a chip sends that text as the user's reply.\n"
+        "\n"
+        "After calling this tool, END your turn — the user's reply "
+        "becomes the next user message and your following turn picks "
+        "up from there. Do NOT use this for trivial 'are you sure?' "
+        "gates or to soften delivery of bad-news analyses. Reserve for "
+        "genuine information gaps or ambiguity that would otherwise "
+        "force you to assume."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "question": {
+                "type": "string",
+                "description": "The question to ask. 1-2 sentences. Be specific.",
+            },
+            "suggested_replies": {
+                "type": "array",
+                "description": "Optional. 2-4 short reply labels the user can tap to answer quickly. Omit when the question is genuinely open-ended. The label text becomes the natural-language reply on click.",
+                "items": {"type": "string"},
+                "maxItems": 4,
+            },
+            "rationale": {
+                "type": "string",
+                "description": "Optional 1-sentence explanation of why you're asking (e.g. 'Your answer changes which screener bucket to run.').",
+            },
+        },
+        "required": ["question"],
+    },
+    handler=_passthrough,
+)
+
+
+_register(
     name="finalize_analysis",
     description=(
         "Wrap up a multi-step analysis with a structured conclusion. Call "
