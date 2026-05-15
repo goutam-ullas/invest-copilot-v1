@@ -55,10 +55,22 @@ export function PlanCard({ data, messageId }: Props) {
   const { plan } = usePlan();
   const { streaming } = useChat();
 
-  // Prefer the live PlanContext state when it matches this card's
-  // messageId. Falls back to the raw `data` payload for scroll-back
-  // (older plans in the chat history aren't held in context).
-  const live = plan && (messageId == null || plan.messageId === messageId) ? plan : null;
+  // 2026-05-16 — match by plan CONTENT (title + step text), not by
+  // messageId. The previous messageId comparison was always false
+  // because startPlan stored the SSE tool_id while PlanCard was
+  // rendered with the assistant message.id — different UUIDs. As a
+  // result, every PlanCard fell back to the static `data` snapshot,
+  // which meant: (a) the "Working" pill never showed (isActive was
+  // false), (b) autoFinalize's PlanContext updates never reached
+  // the visible card, leaving "0/N done" stuck.
+  const titleMatches = !!plan && !!data?.title && plan.title === data.title;
+  const stepsMatch =
+    !!plan &&
+    Array.isArray(data?.steps) &&
+    data.steps.length === plan.steps.length &&
+    data.steps.every((s, i) => s === plan.steps[i].text);
+  const isLatestActivePlan = titleMatches && stepsMatch;
+  const live = isLatestActivePlan ? plan : null;
   // Whether THIS card is the currently-active plan being executed.
   // Used to gate the "Dawo is working…" pill so older scroll-back
   // plans don't all flash as active.
