@@ -1887,42 +1887,116 @@ async def _stream_agentic_analysis(
             for block, res in tool_use_blocks:
                 all_tool_results.append((block.name, res))
 
-            # 2026-05-16 — early-exit interception. The LLM has a habit of
-            # exiting after running analytical tools but BEFORE calling
-            # `update_plan_step` for each + `finalize_analysis` at the end.
-            # If we see end_turn / no tools, and an active plan still has
-            # unfinished work, push a forcing user message and require a
-            # tool call on the next iteration via tool_choice='any'.
+            # 2026-05-16 — early-exit interception, stop_reason-aware.
+            # Different stop reasons need different handling:
+            #   • end_turn         → model thinks it's done. Nudge it to
+            #                        close out structurally (skip + finalize).
+            #   • max_tokens       → hit output budget. Don't force another
+            #                        streaming call; emit recovery summary
+            #                        and break.
+            #   • pause_turn       → long task paused. Just continue the
+            #                        loop (no nudge); the next iteration
+            #                        resumes naturally.
+            #   • refusal / other  → log + fall through to autoFinalize.
+            stop_reason = getattr(response, "stop_reason", None) or "unknown"
+            _plan_active = plan_total_steps > 0 and not plan_finalize_called
+
+            # max_tokens: cannot retry the same streaming call — it will
+            # hit the limit again. Recover by emitting a synthesis from
+            # collected tool results and breaking cleanly.
+            if not tool_use_blocks and stop_reason == "max_tokens" and _plan_active:
+                logger.warning(
+                    "agentic: stop_reason=max_tokens with unfinished plan — emitting recovery synthesis"
+                )
+                if not emitted_text:
+                    summaries = []
+                    for tname, tres in all_tool_results:
+                        s = _summarize_tool_result(tname, tres)
+                        if s and s != f"{tname} complete":
+                            summaries.append(s)
+                    if summaries:
+                        recovery = (
+                            "I ran out of room mid-analysis. Here's what came back: "
+                            + ". ".join(summaries)
+                            + ". Ask me to dig into any of these."
+                        )
+                    else:
+                        recovery = (
+                            "I ran out of room mid-analysis before finishing. "
+                            "Ask me a more specific follow-up to continue."
+                        )
+                    yield f"data: {json.dumps({'type': 'token', 'token': recovery})}\n\n"
+                break
+
+            # pause_turn: long-running task. Continue the loop without a
+            # nudge — the next iteration picks up where Claude left off.
+            if not tool_use_blocks and stop_reason == "pause_turn":
+                logger.info("agentic: stop_reason=pause_turn — continuing loop")
+                conv_messages.append({"role": "assistant", "content": response.content})
+                continue
+
+            # end_turn: the most common case. Model thinks it's done but
+            # skipped the structural close (update_plan_step / finalize_analysis).
+            # Nudge biases toward "skip remaining + finalize" — we don't
+            # ask for more analytical work, because the model already
+            # decided it had enough. Capped at MAX_FORCE_COMPLETION_ATTEMPTS.
             if (
                 not tool_use_blocks
-                and plan_total_steps > 0
-                and not plan_finalize_called
+                and stop_reason == "end_turn"
+                and _plan_active
                 and force_completion_attempts < MAX_FORCE_COMPLETION_ATTEMPTS
             ):
                 missing = sorted(set(range(plan_total_steps)) - plan_advanced)
                 analytical_ran = [n for n, _ in all_tool_results if _ANALYTICAL_LIKE(n)]
-                nudge = (
-                    "You ended your turn but the plan is not finished. "
-                    f"Plan has {plan_total_steps} steps; you have not yet advanced step(s): {missing}. "
-                    f"You ran these analytical tools this turn: {analytical_ran or 'none'}.\n\n"
-                    "Do one of these now (you MUST call a tool, no prose-only reply):\n"
-                    "  (a) If there is more analysis to run, call the next analytical tool — "
-                    "      and immediately after, call `update_plan_step({index, status: 'done'})` "
-                    "      for the step it completes.\n"
-                    "  (b) If the missing steps are not needed for this query, call "
-                    "      `update_plan_step({index, status: 'skipped', note: '<why>'})` for each.\n"
-                    "  (c) If the analysis is genuinely complete, call `finalize_analysis` "
-                    "      with bottom_line, action_items, and watch_next.\n\n"
-                    "Do not respond with prose alone. The next message must include a tool call."
-                )
+                # Heuristic: if substantial text was already streamed AND
+                # at least one step was advanced, the model is probably
+                # "satisfied" — bias toward close-out. Otherwise it bailed
+                # early, so leave open the "run more" option.
+                _satisfied = emitted_text and len(plan_advanced) >= 1
+                if _satisfied:
+                    nudge = (
+                        "You ended your turn with prose but the plan isn't formally closed. "
+                        f"Plan has {plan_total_steps} steps; un-advanced indices = {missing}. "
+                        f"Analytical tools you've already run: {analytical_ran or 'none'}.\n\n"
+                        "It looks like you're satisfied with the analysis — please close it out properly:\n"
+                        "  • For each remaining step, call `update_plan_step` with status='done' "
+                        "    (if the work was covered) or status='skipped' (if not needed for this query, "
+                        "    with a 1-line note).\n"
+                        "  • Then call `finalize_analysis` with bottom_line, action_items, watch_next.\n\n"
+                        "Do not run additional analytical tools unless absolutely necessary — just close out."
+                    )
+                else:
+                    nudge = (
+                        "You ended your turn but the plan is not finished. "
+                        f"Plan has {plan_total_steps} steps; un-advanced indices = {missing}. "
+                        f"Analytical tools run so far: {analytical_ran or 'none'}.\n\n"
+                        "Do one of these now (you MUST call a tool, no prose-only reply):\n"
+                        "  (a) If more analysis is needed, call the next analytical tool — "
+                        "      and immediately after, `update_plan_step({index, status: 'done'})` "
+                        "      for the step it completes.\n"
+                        "  (b) If the missing steps aren't needed, call "
+                        "      `update_plan_step({index, status: 'skipped', note: '<why>'})` for each.\n"
+                        "  (c) If the analysis is complete, call `finalize_analysis` "
+                        "      with bottom_line, action_items, watch_next.\n\n"
+                        "The next message must include a tool call."
+                    )
                 conv_messages.append({"role": "assistant", "content": response.content})
                 conv_messages.append({"role": "user", "content": nudge})
                 force_completion_attempts += 1
                 logger.info(
-                    "agentic: forcing plan completion (attempt %d/%d), missing steps=%s",
-                    force_completion_attempts, MAX_FORCE_COMPLETION_ATTEMPTS, missing,
+                    "agentic: forcing plan completion (attempt %d/%d, satisfied=%s, stop=%s), missing=%s",
+                    force_completion_attempts, MAX_FORCE_COMPLETION_ATTEMPTS,
+                    _satisfied, stop_reason, missing,
                 )
                 continue
+
+            # Other stop reasons (refusal, unknown): log and let the
+            # frontend autoFinalize handle the UX gracefully.
+            if not tool_use_blocks and _plan_active and stop_reason not in ("end_turn", "pause_turn", "max_tokens"):
+                logger.warning(
+                    "agentic: unexpected stop_reason=%s with unfinished plan (advanced=%s/%s) — not forcing",
+                    stop_reason, len(plan_advanced), plan_total_steps,
+                )
 
             # If no tool calls, we're done — but ensure we emitted some text
             if not tool_use_blocks:
@@ -1982,6 +2056,25 @@ async def _stream_agentic_analysis(
                 })
 
             conv_messages.append({"role": "user", "content": tool_results_msg})
+
+        # Diagnostic telemetry — lets us audit how often each completion
+        # path fires in production. The frontend can ignore or surface in
+        # a dev-only debug pane; PostHog can capture it if forwarded.
+        try:
+            _last_stop_reason = getattr(response, "stop_reason", None) or "unknown"
+            _diag = {
+                "type": "agentic_diag",
+                "stop_reason": _last_stop_reason,
+                "force_completion_attempts": force_completion_attempts,
+                "plan_total_steps": plan_total_steps,
+                "plan_advanced_count": len(plan_advanced),
+                "plan_finalize_called": plan_finalize_called,
+                "iterations_used": iteration + 1,
+            }
+            logger.info("agentic_diag: %s", _diag)
+            yield f"data: {json.dumps(_diag)}\n\n"
+        except Exception:
+            pass  # never break stream for diagnostics
 
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
