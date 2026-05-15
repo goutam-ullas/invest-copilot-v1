@@ -14,6 +14,7 @@ import type { ResearchContext } from "@/components/opportunities/OpportunityCard
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl, clearApiCache } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
+import { trackEvent } from "@/providers/PostHogProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { TrialBanner } from "@/components/billing/TrialBanner";
@@ -262,7 +263,16 @@ export function AppLayout() {
       returnTo: { screen, scrollY },
     });
     pushSymbolHash(symbol);
-  }, [screen, pushSymbolHash]);
+    // Phase Q-PostHog (2026-05-15) — research_opened is the single
+    // most-valuable feature event. Tracks symbol + source (ideas tile,
+    // chat link, search bar, etc. via the context.source field).
+    trackEvent("research_opened", {
+      symbol,
+      source: context?.source ?? "unknown",
+      from_screen: screen,
+      is_demo: isDemoSession,
+    });
+  }, [screen, pushSymbolHash, isDemoSession]);
 
   const openHoldingDetail = useCallback((symbol: string, holdingData?: any) => {
     const scrollY = contentZoneRef.current?.scrollTop ?? 0;
@@ -273,7 +283,12 @@ export function AppLayout() {
       returnTo: { screen, scrollY },
     });
     pushSymbolHash(symbol);
-  }, [screen, pushSymbolHash]);
+    trackEvent("holding_detail_opened", {
+      symbol,
+      from_screen: screen,
+      is_demo: isDemoSession,
+    });
+  }, [screen, pushSymbolHash, isDemoSession]);
 
   const handleSymbolBack = useCallback(() => {
     const sel = selectedSymbol;
@@ -298,6 +313,11 @@ export function AppLayout() {
   }, [selectedSymbol]);
 
   const navigate = useCallback((s: Screen) => {
+    // Phase Q-PostHog (2026-05-15) — screen_changed lets us measure
+    // session depth + which tabs users actually use vs ignore.
+    if (s !== screen) {
+      trackEvent("screen_changed", { to: s, from: screen, is_demo: isDemoSession });
+    }
     setScreen(s);
     setSlideOver(null);
     setSelectedSymbol(null);
@@ -307,22 +327,26 @@ export function AppLayout() {
       suppressHashSyncRef.current = true;
       window.location.hash = s;
     }
-  }, []);
+  }, [screen, isDemoSession]);
 
   const handleConnectBroker = useCallback(async () => {
     setConnectError(null);
+    trackEvent("connect_broker_clicked", { is_demo: isDemoSession });
     try {
       const res = await snaptradeConnectUrl();
       if (res?.redirect_url) {
+        trackEvent("connect_broker_redirect", { has_url: true });
         window.location.href = res.redirect_url;
       } else {
+        trackEvent("connect_broker_failed", { reason: "no_redirect_url" });
         setConnectError("No redirect URL received. Please try again.");
       }
     } catch (e: any) {
       const msg = e?.message || "Failed to connect brokerage. Please sign out and sign in again.";
+      trackEvent("connect_broker_failed", { error_message: String(msg).slice(0, 120) });
       setConnectError(msg);
     }
-  }, []);
+  }, [isDemoSession]);
 
   return (
     <div className="appLayout">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 const TIER_RANK: Record<string, number> = {
   starter: 0,
@@ -153,12 +154,21 @@ export default function UpgradeGate({
 
   if (!gated) return <>{children}</>;
 
+  const openModal = () => {
+    // Phase Q-PostHog (2026-05-15) — capture which gated feature the
+    // user clicked through. `feature` is the canonical pro-feature key
+    // (e.g. "deep_research", "risk_analytics") so we can rank
+    // conversion intent by feature.
+    trackEvent("upgrade_gate_opened", { feature, current_tier: currentTier });
+    setModalOpen(true);
+  };
+
   return (
     <>
       {/* Blurred preview — clicking opens modal */}
       <div
         style={{ position: "relative", cursor: "pointer" }}
-        onClick={() => setModalOpen(true)}
+        onClick={openModal}
       >
         <div style={{ filter: "blur(4px)", pointerEvents: "none", userSelect: "none" }}>
           {children}
@@ -185,7 +195,7 @@ export default function UpgradeGate({
           <button
             className="btn btnPrimary"
             style={{ fontSize: "0.85rem" }}
-            onClick={(e) => { e.stopPropagation(); setModalOpen(true); }}
+            onClick={(e) => { e.stopPropagation(); openModal(); }}
           >
             {copy.cta} — start free trial
           </button>
@@ -247,6 +257,7 @@ export default function UpgradeGate({
                 className="btn btnPrimary"
                 style={{ fontSize: "0.9rem", padding: "10px 0" }}
                 onClick={() => {
+                  trackEvent("trial_clicked", { feature, current_tier: currentTier });
                   setModalOpen(false);
                   onTrial?.("pro");
                 }}
@@ -257,6 +268,7 @@ export default function UpgradeGate({
                 className="btn"
                 style={{ fontSize: "0.85rem" }}
                 onClick={() => {
+                  trackEvent("upgrade_clicked", { feature, current_tier: currentTier });
                   setModalOpen(false);
                   onUpgrade?.("pro");
                 }}

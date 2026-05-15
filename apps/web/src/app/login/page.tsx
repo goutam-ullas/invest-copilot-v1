@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { getMe } from "@/lib/client";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs = 12000): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -93,7 +94,21 @@ export default function LoginPage() {
     try {
       setInfo("Creating account...");
       const { data, error } = await withTimeout(supabase.auth.signUp({ email: nextEmail, password: nextPw }), 15000);
-      if (error) { setError(error.message); return; }
+      if (error) {
+        // Phase Q-PostHog (2026-05-15) — capture signup failures so we
+        // can spot common errors (weak password, email taken, etc.).
+        trackEvent("signup_failed", { error_message: error.message.slice(0, 120) });
+        setError(error.message);
+        return;
+      }
+      // Capture signup_completed BEFORE the redirect so the event lands
+      // on the current distinct_id (which will be stitched to the new
+      // user_id via the auth state change handler).
+      trackEvent("signup_completed", {
+        has_session: !!data.session,
+        needs_email_verification: !data.session,
+        user_id: data.user?.id ?? null,
+      });
       if (data.session) {
         const userId = data.session.user.id;
         if (await needsOnboarding(userId)) {
@@ -106,6 +121,7 @@ export default function LoginPage() {
       setSuccess("Check your email to confirm your account, then sign in.");
       setMode("signin");
     } catch (e: any) {
+      trackEvent("signup_failed", { error_message: String(e?.message || e).slice(0, 120) });
       setError(e?.message || "Sign-up failed. Try again.");
     } finally {
       setBusy(null);
@@ -123,8 +139,23 @@ export default function LoginPage() {
         supabase.auth.signInWithPassword({ email: nextEmail, password: nextPw }),
         15000,
       );
-      if (error) { setError(error.message); return; }
-      if (!data?.session) { setError("Sign-in completed, but no session was created. Please try again."); return; }
+      if (error) {
+        trackEvent("login_failed", {
+          provider: "email",
+          error_message: error.message.slice(0, 120),
+        });
+        setError(error.message);
+        return;
+      }
+      if (!data?.session) {
+        trackEvent("login_failed", { provider: "email", error_message: "no_session" });
+        setError("Sign-in completed, but no session was created. Please try again.");
+        return;
+      }
+      // login_success itself is fired by AuthProvider.onAuthStateChange
+      // when the SIGNED_IN event arrives — single source of truth so
+      // OAuth callbacks ALSO emit login_success without us reasoning
+      // about every entry point.
       const userId = data.session.user.id;
       if (await needsOnboarding(userId)) {
         router.replace("/onboarding");
@@ -166,10 +197,19 @@ export default function LoginPage() {
   async function oauth(provider: "google" | "apple") {
     setMsg("");
     setBusy(provider === "google" ? "oauth-google" : "oauth-apple");
+    // Phase Q-PostHog (2026-05-15) — fire oauth_initiated so we can
+    // measure how many users START an OAuth flow vs complete it.
+    // The eventual login_success / signup_completed fires from the
+    // AuthProvider callback once the OAuth redirect returns.
+    trackEvent("oauth_initiated", { provider });
     try {
       const { error } = await withTimeout(supabase.auth.signInWithOAuth({ provider }), 15000);
-      if (error) setError(error.message);
+      if (error) {
+        trackEvent("oauth_failed", { provider, error_message: error.message.slice(0, 120) });
+        setError(error.message);
+      }
     } catch (e: any) {
+      trackEvent("oauth_failed", { provider, error_message: String(e?.message || e).slice(0, 120) });
       setError(e?.message || "OAuth sign-in failed. Try again.");
     } finally {
       setBusy(null);

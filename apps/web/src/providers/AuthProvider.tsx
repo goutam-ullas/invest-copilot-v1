@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { getUserPlan, getMe, updatePreferences, portfolioPositions } from "@/lib/client";
-import { identifyUser, resetPostHog } from "@/providers/PostHogProvider";
+import { identifyUser, resetPostHog, trackEvent } from "@/providers/PostHogProvider";
 
 type AuthState = {
   ready: boolean;
@@ -53,9 +53,19 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
 
   const startDemoSession = async (): Promise<boolean> => {
+    // Phase Q-PostHog (2026-05-15) — capture demo-entry as the most-
+    // valuable top-of-funnel event. Fires BEFORE the API call so we
+    // see both successful and failed demo-session creates.
+    trackEvent("demo_started", {
+      from_page: typeof window !== "undefined" ? window.location.pathname : null,
+      had_prior_real_session: !!email && !isDemoSession,
+    });
     try {
       const res = await fetch("/api/auth/demo-session", { method: "POST" });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        trackEvent("demo_failed", { status: res.status });
+        return false;
+      }
       const data = await res.json();
       if (data.access_token) {
         // Clear stale chat state from any previous demo session.
@@ -80,19 +90,40 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         localStorage.setItem("dawo_demo_token", data.access_token);
         localStorage.setItem("dawo_demo_user_id", data.user_id);
         sessionStorage.setItem("dawo_demo_active", "1");
+        // Phase Q-PostHog — track demo start time so endDemoSession
+        // can emit duration_ms. Local-storage so it survives refresh.
+        try {
+          localStorage.setItem("dawo_demo_started_at", String(Date.now()));
+        } catch {}
         setIsDemoSession(true);
         setEmail("contact@example.com");
         setPlanTier("starter");
         setReady(true);
+        trackEvent("demo_session_active", { user_id: data.user_id });
         return true;
       }
       return false;
-    } catch {
+    } catch (e) {
+      trackEvent("demo_failed", { error: String(e).slice(0, 100) });
       return false;
     }
   };
 
   const endDemoSession = () => {
+    // Phase Q-PostHog (2026-05-15) — emit demo_ended with duration so
+    // we can measure how long users stay in demo and where they drop off.
+    let durationMs: number | null = null;
+    try {
+      const startedAt = localStorage.getItem("dawo_demo_started_at");
+      if (startedAt) {
+        durationMs = Date.now() - parseInt(startedAt, 10);
+        localStorage.removeItem("dawo_demo_started_at");
+      }
+    } catch {}
+    trackEvent("demo_ended", {
+      duration_ms: durationMs,
+      duration_sec: durationMs ? Math.round(durationMs / 1000) : null,
+    });
     localStorage.removeItem("dawo_demo_token");
     localStorage.removeItem("dawo_demo_user_id");
     sessionStorage.removeItem("dawo_demo_active");
@@ -202,6 +233,10 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       if (!session) {
         // Don't blank state or redirect if demo session is active
         if (sessionStorage.getItem("dawo_demo_active")) return;
+        // Phase Q-PostHog (2026-05-15) — capture logout BEFORE reset
+        // so the event lands on the authenticated distinct_id (after
+        // reset it would attach to a fresh anonymous id).
+        if (_event === "SIGNED_OUT") trackEvent("logout");
         setEmail(null);
         resetPostHog();
         maybeRedirect();
@@ -210,6 +245,17 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       const userEmail = session.user?.email ?? null;
       setEmail(userEmail);
       if (session.user?.id && userEmail) identifyUser(session.user.id, userEmail);
+      // Phase Q-PostHog (2026-05-15) — capture login event on every
+      // SIGNED_IN. Supabase fires this for both initial signup AND
+      // subsequent logins; signup-specific instrumentation lives at
+      // the signUp call site (login page). The provider field tells us
+      // which auth method completed — email/password, google, github.
+      if (_event === "SIGNED_IN") {
+        trackEvent("login_success", {
+          provider: session.user?.app_metadata?.provider ?? "email",
+          user_id: session.user?.id ?? null,
+        });
+      }
     });
 
     return () => {
