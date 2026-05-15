@@ -78,6 +78,11 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
 
   if (!visible) return null;
 
+  // Slim ticker-style banner that mirrors the trialBanner pattern
+  // (globals.css:5209) — same density and weight as the rest of the
+  // app's status strips. Earlier iteration was too "marketing widget"
+  // for a tool surface; this revision keeps the same copy and the
+  // same two CTAs, just in lower-prominence chrome.
   return (
     <>
       <div
@@ -88,58 +93,85 @@ export function DemoWelcomeBanner({ isDemo }: DemoWelcomeBannerProps) {
           alignItems: "center",
           justifyContent: "space-between",
           flexWrap: "wrap",
-          gap: 12,
-          padding: "10px 16px",
+          gap: 10,
+          padding: "8px 14px",
           margin: "0 0 12px",
-          background: "rgba(26, 143, 212, 0.08)",
-          border: "1px solid rgba(26, 143, 212, 0.25)",
-          borderRadius: 8,
-          fontSize: "0.88rem",
+          background: "rgba(26, 143, 212, 0.06)",
+          border: "1px solid rgba(26, 143, 212, 0.18)",
+          borderRadius: 6,
+          fontSize: "0.80rem",
           color: "var(--text)",
-          lineHeight: 1.45,
+          lineHeight: 1.4,
         }}
       >
         <span style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 auto", minWidth: 0 }}>
-          <span aria-hidden="true" style={{ fontSize: "1.1rem" }}>🎯</span>
-          <span>
-            <strong style={{ color: "var(--accent, #1A8FD4)" }}>You're in demo.</strong>{" "}
-            Explore a sample 8-stock portfolio with full risk + research depth.
+          {/* Inline SVG icon matching the rest of the app's icon style
+              (1.5 stroke, currentColor). Avoids the heavy emoji that
+              clashed with the muted UI palette. */}
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ color: "var(--accent, #1A8FD4)", flexShrink: 0 }}
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="5" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+          <span style={{ color: "var(--muted)" }}>
+            <span style={{ color: "var(--accent, #1A8FD4)", fontWeight: 600 }}>
+              Demo mode
+            </span>
+            {" — "}
+            Sample 8-stock portfolio with full research + risk depth.
           </span>
         </span>
-        <span style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
+          {/* Primary CTA as a text link to match the trialBannerLink
+              pattern — no boxed button on a ticker-style banner. */}
           <button
             type="button"
             onClick={handleTour}
             style={{
-              background: "var(--accent, #1A8FD4)",
-              color: "#fff",
+              background: "transparent",
               border: "none",
-              borderRadius: 6,
-              padding: "6px 14px",
-              fontSize: "0.84rem",
+              padding: 0,
+              color: "var(--accent, #1A8FD4)",
+              fontSize: "0.80rem",
               fontWeight: 600,
               cursor: "pointer",
+              textDecoration: "underline",
+              textUnderlineOffset: 2,
               whiteSpace: "nowrap",
             }}
           >
             Show me around
           </button>
+          {/* Secondary action — bare ✕ matching trialBannerDismiss. */}
           <button
             type="button"
             onClick={handleDismiss}
             aria-label="Dismiss welcome banner"
             style={{
               background: "transparent",
+              border: "none",
               color: "var(--muted)",
-              border: "1px solid var(--border, rgba(255,255,255,0.12))",
-              borderRadius: 6,
-              padding: "6px 12px",
-              fontSize: "0.84rem",
+              opacity: 0.6,
               cursor: "pointer",
-              whiteSpace: "nowrap",
+              fontSize: "0.95rem",
+              lineHeight: 1,
+              padding: "2px 4px",
             }}
+            onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.opacity = "0.6"; }}
           >
-            Dismiss
+            ✕
           </button>
         </span>
       </div>
@@ -209,7 +241,7 @@ function DemoIntroModal({ onClose }: { onClose: () => void }) {
             marginBottom: 16,
           }}
         >
-          <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700 }}>
+          <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 600, letterSpacing: "-0.01em" }}>
             What makes Dawo different
           </h3>
           <button
@@ -232,35 +264,50 @@ function DemoIntroModal({ onClose }: { onClose: () => void }) {
 
         <p
           style={{
-            fontSize: "0.86rem",
+            fontSize: "0.82rem",
             color: "var(--muted)",
             lineHeight: 1.5,
-            margin: "0 0 18px",
+            margin: "0 0 8px",
           }}
         >
-          Three things you can do in this demo that you can't do with a
-          regular portfolio tracker:
+          Three capabilities a regular portfolio tracker doesn't have:
         </p>
 
         <ul style={{ listStyle: "none", padding: 0, margin: "0 0 18px" }}>
           {[
             {
-              icon: "🔬",
+              // Inline SVG matching the rest of the app icon style
+              // (1.5-2 stroke, currentColor). Replaces the emoji icons
+              // that read as out-of-style on a muted dark UI.
+              icon: (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              ),
               title: "Deep research on any holding",
               body:
-                "Click any stock — you'll get the full analyst report: scenario-weighted price targets, bull/bear evidence, forensic checks, and earnings catalysts. Not just a chart.",
+                "Click any stock to see the full analyst report — scenario-weighted price targets, bull/bear evidence, forensic checks, earnings catalysts.",
             },
             {
-              icon: "💬",
-              title: "Ask Dawo anything in plain English",
+              icon: (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+              ),
+              title: "Ask Dawo in plain English",
               body:
-                "Open the chat panel and try \"Review this portfolio\" or \"What's the biggest risk?\" — Dawo actually runs the analysis on these specific holdings, not generic AI prose.",
+                "Try \"Review this portfolio\" or \"What's the biggest risk?\" — Dawo runs the analysis on these specific holdings, not generic AI prose.",
             },
             {
-              icon: "🛡️",
-              title: "Real risk + forensic surface",
+              icon: (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              ),
+              title: "Institutional risk + forensic surface",
               body:
-                "Hit the Analysis tab for HHI concentration, VaR/CVaR, stress tests, and Beneish/Piotroski/Altman forensic flags — the metrics professional managers actually use.",
+                "Concentration, VaR/CVaR, stress tests, Beneish/Piotroski/Altman — the metrics professional managers actually use.",
             },
           ].map((stop) => (
             <li
@@ -268,18 +315,32 @@ function DemoIntroModal({ onClose }: { onClose: () => void }) {
               style={{
                 display: "flex",
                 gap: 12,
-                padding: "10px 0",
+                padding: "12px 0",
                 borderBottom: "1px solid rgba(255,255,255,0.06)",
               }}
             >
-              <span aria-hidden="true" style={{ fontSize: "1.5rem", flexShrink: 0 }}>
+              <span
+                aria-hidden="true"
+                style={{
+                  flexShrink: 0,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  background: "rgba(26, 143, 212, 0.12)",
+                  color: "var(--accent, #1A8FD4)",
+                  marginTop: 1,
+                }}
+              >
                 {stop.icon}
               </span>
-              <span>
-                <div style={{ fontWeight: 600, fontSize: "0.92rem", marginBottom: 4 }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: "0.90rem", marginBottom: 3 }}>
                   {stop.title}
                 </div>
-                <div style={{ fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.5 }}>
+                <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5 }}>
                   {stop.body}
                 </div>
               </span>
