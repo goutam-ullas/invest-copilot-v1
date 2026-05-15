@@ -4,20 +4,20 @@
  * TabBar — segmented control for the per-symbol page.
  *
  * 2026-05-15 IA redesign: collapsed from 5 tabs to 3.
- *   • Thesis            → Scenarios (renamed; the LA output IS scenarios)
- *   • Valuation         → Valuation & Quality (absorbs Financials)
- *   • Risks ─┐
- *   • Catalysts ┘       → Catalysts & Filings (absorbed)
- *   • Financials ──→ folded into Valuation & Quality
+ *   • Thesis (re-named back; was "Scenarios" briefly, but the tab
+ *            holds narrative + scenarios + primary risk so "Thesis"
+ *            describes the whole package, not just the walkthrough)
+ *   • Valuation & Quality (absorbs Financials)
+ *   • Catalysts & Filings (absorbs Risks)
  *
- * Old hash routes (#thesis, #risks, #financials) redirect to the new
- * tabs via `redirectLegacyTab()` so deep links don't 404.
+ * Old hash routes (#scenarios, #risks, #financials) redirect to the
+ * new tabs via `LEGACY_HASH_REDIRECTS` so deep links don't 404.
  */
 
 import React, { useEffect, useState } from "react";
 import { useIsMobile } from "@/lib/useIsMobile";
 
-export type SymbolTab = "scenarios" | "valuation" | "catalysts";
+export type SymbolTab = "thesis" | "valuation" | "catalysts";
 
 export const TABS: {
   key: SymbolTab;
@@ -25,15 +25,16 @@ export const TABS: {
   subtle?: string;
   comingSoon?: boolean;
 }[] = [
-  { key: "scenarios", label: "Scenarios" },
+  { key: "thesis", label: "Thesis" },
   { key: "valuation", label: "Valuation & Quality" },
   { key: "catalysts", label: "Catalysts & Filings" },
 ];
 
 /** Legacy hash routes that should redirect to a new tab. */
 const LEGACY_HASH_REDIRECTS: Record<string, SymbolTab> = {
-  thesis: "scenarios",
-  risks: "scenarios",       // LA-authored risk is on the bear scenario card
+  // The short-lived "scenarios" hash (existed for ~30 min on 2026-05-15)
+  scenarios: "thesis",
+  risks: "thesis",          // LA-authored risk is on the bear scenario card
   financials: "valuation",  // Financials content absorbed into Valuation & Quality
 };
 
@@ -143,7 +144,7 @@ function TabButton({
 // Hash sync helpers
 // ---------------------------------------------------------------------------
 
-const VALID = new Set<SymbolTab>(["scenarios", "valuation", "catalysts"]);
+const VALID = new Set<SymbolTab>(["thesis", "valuation", "catalysts"]);
 
 /** Read the tab from URL hash (`#valuation` → `"valuation"`). Falls back to "thesis". */
 // Symbol-page hash prefix mirroring hashRoute.SYMBOL_HASH_PREFIX. Imported
@@ -171,7 +172,7 @@ function readTabFromHash(hash: string): SymbolTab | null {
   return null;
 }
 
-export function useHashTab(initial: SymbolTab = "scenarios"): [SymbolTab, (t: SymbolTab) => void] {
+export function useHashTab(initial: SymbolTab = "thesis"): [SymbolTab, (t: SymbolTab) => void] {
   const [tab, setTab] = useState<SymbolTab>(initial);
 
   useEffect(() => {

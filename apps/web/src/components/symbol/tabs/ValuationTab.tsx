@@ -35,6 +35,8 @@ import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
 // 2026-05-15 IA redesign: FinancialsTab folded into Valuation & Quality
 // so the methodology (headline + sensitivity + comps) sits next to the
 // proof-of-quality (forensic flags + capital allocation + segments).
+import { MethodologyFrame } from "../scenarios/MethodologyFrame";
+import { approachDescription } from "../scenarios/approachHelpers";
 import { SegmentRevenueDonut } from "../financials/SegmentRevenueDonut";
 import { SegmentMixTrend } from "../financials/SegmentMixTrend";
 import { ForensicsGrid } from "../financials/ForensicsGrid";
@@ -158,8 +160,30 @@ export function ValuationTab({ data, segments, forensic, lazyLoad }: ValuationTa
   const hasKeyMetrics =
     !!valuation || !!valMetrics || !!research?.price_snapshot;
 
+  // 2026-05-15 — Methodology section restored at top of Valuation tab.
+  // This carries the LA's modeling frame (business model, primary value
+  // drivers, method weights, method limits, modeling rationale) that
+  // was previously inside ScenarioAnalysisPanel. The retired panel left
+  // a gap; mounting MethodologyFrame here re-instates the "how do we
+  // value this company?" context that the Thesis tab's compact
+  // MethodologySummary links to via "Full methodology →".
+  const triadSource: string | null =
+    ck?.canonical_targets?.source || ck?.triad_source || null;
+  const approachText = approachDescription(triadSource, !!expectedPrice);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* ─── Group 0: Methodology (restored 2026-05-15) ───────── */}
+      {scenarioDetail?.modeling_frame && (
+        <>
+          <TabSectionDivider label="Methodology" />
+          <MethodologyFrame
+            frame={scenarioDetail.modeling_frame}
+            approachDescription={approachText}
+          />
+        </>
+      )}
+
       {/* ─── Group 1: Headline target ─────────────────────────── */}
       {/* The probability-weighted bull/base/bear picture IS the
           valuation answer. Prefer the Monte Carlo density chart when
@@ -191,26 +215,9 @@ export function ValuationTab({ data, segments, forensic, lazyLoad }: ValuationTa
         )
       )}
 
-      {/* 2026-05-15 IA redesign — modeling-frame + per-scenario detail
-          section removed from this tab. It now lives inside the new
-          Scenarios tab's walkthrough where each scenario's assumptions
-          sit next to that scenario's catalyst + supporting cases +
-          method prices, eliminating the cross-tab hunt that the previous
-          layout forced. Cross-link for the curious: */}
-      {hasModelingFrame && (
-        <div
-          style={{
-            fontSize: "0.72rem",
-            color: "var(--muted)",
-            padding: "2px 2px 0",
-            lineHeight: 1.5,
-          }}
-        >
-          Looking for per-scenario assumptions + method prices? They live
-          on the <strong>Scenarios</strong> tab now — expand any
-          bull/base/bear card to see the full breakdown.
-        </div>
-      )}
+      {/* 2026-05-15 — per-scenario assumptions + method prices live
+          on the Thesis tab's walkthrough; cross-link suppressed since
+          Methodology + headline distribution already orient the user. */}
 
       {/* ─── Group 3: Sensitivities ───────────────────────────── */}
       {/* Named drivers first (digestible business language), abstract

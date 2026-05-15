@@ -17,7 +17,7 @@
  * breakdown (gauge, methodology tooltip, etc.) so depth isn't lost.
  */
 
-import React, { useState } from "react";
+import React from "react";
 import { ViewGauge } from "./ViewGauge";
 import { JargonTerm } from "../shared/JargonTerm";
 
@@ -160,7 +160,6 @@ export function ViewRibbon(props: ViewRibbonProps) {
       : "var(--muted)"
     : "var(--muted)";
 
-  const [popoverOpen, setPopoverOpen] = useState(false);
   const tone = viewTone(view);
   const label = targetLabel(targetIsProbWeighted, triadSource);
   const tooltip = targetTooltip(targetIsProbWeighted, triadSource);
@@ -174,11 +173,11 @@ export function ViewRibbon(props: ViewRibbonProps) {
 
   return (
     <div style={{ position: "relative" }}>
-      <button
-        type="button"
-        onClick={() => setPopoverOpen((v) => !v)}
-        aria-expanded={popoverOpen}
-        aria-label="Open research view details"
+      {/* 2026-05-15 — popover removed; ribbon is now a static info strip
+          rather than an expand toggle. The "How this research view was
+          built" content (approach + method weights + blend table) moved
+          to the Methodology section on the Valuation tab. */}
+      <div
         style={{
           display: "flex",
           alignItems: "center",
@@ -188,7 +187,6 @@ export function ViewRibbon(props: ViewRibbonProps) {
           background: "var(--card, #15171a)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
-          cursor: "pointer",
           color: "inherit",
           fontFamily: "inherit",
           textAlign: "left",
@@ -322,103 +320,7 @@ export function ViewRibbon(props: ViewRibbonProps) {
           </span>
         )}
 
-        {/* Caret indicating more detail available */}
-        <span aria-hidden="true" style={{ color: "var(--muted)", fontSize: "0.7rem", flexShrink: 0 }}>
-          {popoverOpen ? "▲" : "▼"}
-        </span>
-      </button>
-
-      {popoverOpen && (
-        <div
-          role="dialog"
-          aria-label="Research view methodology"
-          style={{
-            position: "absolute",
-            top: "calc(100% + 6px)",
-            left: 0,
-            right: 0,
-            zIndex: 20,
-            padding: "16px 18px",
-            background: "var(--card, #15171a)",
-            border: "1px solid var(--border, rgba(255,255,255,0.14))",
-            borderRadius: 10,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
-            fontSize: "0.78rem",
-            color: "var(--text)",
-            lineHeight: 1.6,
-            maxHeight: "60vh",
-            overflowY: "auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-          }}
-        >
-          <div
-            style={{
-              fontSize: "0.6rem",
-              fontWeight: 800,
-              color: "var(--muted)",
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-            }}
-          >
-            How this research view was built
-          </div>
-
-          {/* Approach — original triadSource description */}
-          <PopoverSubSection label="Approach">
-            <p style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.55 }}>{tooltip}</p>
-          </PopoverSubSection>
-
-          {/* Method weights bar — pulls from modeling_frame.valuation_method_weights */}
-          <MethodWeightsSubSection
-            weights={methodWeights}
-            limits={methodLimits}
-          />
-
-          {/* Probability-weighted blend table — pulls from
-              per_scenario_blended_prices + scenario_probabilities + expected_price */}
-          <BlendTableSubSection
-            blended={scenarioBlendedPrices}
-            probs={scenarioProbs}
-            expected={expectedPrice}
-          />
-
-          {/* Footer caveat (kept from prior popover) + link to Valuation tab */}
-          <div
-            style={{
-              paddingTop: 10,
-              borderTop: "1px solid var(--border, rgba(255,255,255,0.06))",
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-            }}
-          >
-            <p
-              style={{
-                margin: 0,
-                color: "var(--muted)",
-                fontSize: "0.72rem",
-                lineHeight: 1.5,
-              }}
-            >
-              This is research, not a prediction. The view holds while the
-              conditions listed in the Thesis tab hold.
-            </p>
-            <p
-              style={{
-                margin: 0,
-                color: "var(--muted)",
-                fontSize: "0.66rem",
-                fontStyle: "italic",
-                opacity: 0.85,
-              }}
-            >
-              See Valuation tab for the full modeling frame.
-            </p>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

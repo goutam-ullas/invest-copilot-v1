@@ -23,14 +23,16 @@
  */
 
 import React from "react";
-// 2026-05-15 follow-up: dropped MergedDecisionBand from this tab. The
-// hero's `ViewRibbon` is already a global verdict strip (visible across
-// all three tabs), so restating view + conviction + target + R/R at
-// the top of the Scenarios tab was a near-duplicate of the always-
-// visible hero ribbon. Removing the tab-local band lets the narrative
-// + walkthrough lead the eye when the user arrives here.
+// 2026-05-15 follow-up: hero `ViewRibbon` is global across all 3 tabs,
+// so the Thesis tab leads with narrative content rather than restating
+// the verdict. MethodologySummary at the top sets the modeling frame
+// in one line; ViewPosture above the walkthrough gives a 3-column
+// at-a-glance read of bear/base/bull catalysts.
 import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
+import { MethodologySummary } from "../scenarios/MethodologySummary";
+import { ViewPosture } from "../scenarios/ViewPosture";
+import { approachDescription } from "../scenarios/approachHelpers";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { TabSectionDivider } from "./TabSectionDivider";
@@ -140,12 +142,28 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
     bullCases.length > 0 ||
     bearCases.length > 0;
 
+  // Methodology one-liner — bridges to the full breakdown on Valuation.
+  const modelingFrame = data?.scenario_detail?.modeling_frame || null;
+  const triadSource: string | null =
+    ck?.canonical_targets?.source || ck?.triad_source || null;
+  const approachText = approachDescription(triadSource, !!expectedPrice);
+
+  // Per-scenario catalysts for the ViewPosture strip.
+  const sa = data?.scenario_detail?.per_scenario_assumptions || null;
+  const bearCatalyst: string | null = sa?.bear?.catalyst ?? null;
+  const baseCatalyst: string | null = sa?.base?.catalyst ?? null;
+  const bullCatalyst: string | null = sa?.bull?.catalyst ?? null;
+  const hasPosture = !!(bearCatalyst || baseCatalyst || bullCatalyst);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* 1. Narrative (variant perception + why-now + thesis prose) —
-            hero ViewRibbon (visible above this tab) already carries the
-            verdict / conviction / target / R/R, so we lead with the
-            narrative here instead of a tab-local restatement. */}
+      {/* 1. Methodology summary — one-line framing context. Full
+            breakdown lives on the Valuation & Quality tab. Hero
+            ViewRibbon already carries the verdict (view / conviction
+            / target / R/R), so we don't restate that here. */}
+      <MethodologySummary frame={modelingFrame} approachDescription={approachText} />
+
+      {/* 2. Narrative (variant perception + why-now + thesis prose) */}
       {hasNarrative && (
         <CoherentThesisNarrative
           variantPerception={ck?.variant_perception}
@@ -157,10 +175,24 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         />
       )}
 
-      {/* 3. Scenario walkthrough — the centerpiece */}
+      {/* 3. View posture — 3-column at-a-glance: Bearish if / Holds
+            while / Bullish if. Restores the side-by-side comparison
+            the retired ViewConditions panel had. */}
+      {hasPosture && (
+        <>
+          <TabSectionDivider label="What would change our view" />
+          <ViewPosture
+            bearCatalyst={bearCatalyst}
+            baseCatalyst={baseCatalyst}
+            bullCatalyst={bullCatalyst}
+          />
+        </>
+      )}
+
+      {/* 4. Scenario walkthrough — the centerpiece */}
       {hasScenarios && (
         <>
-          <TabSectionDivider label="Scenarios" />
+          <TabSectionDivider label="Scenarios — bull / base / bear in depth" />
           <ScenarioWalkthrough
             bullCases={bullCases}
             bearCases={bearCases}
@@ -174,7 +206,7 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         </>
       )}
 
-      {/* 4. Primary risk (canonical home) */}
+      {/* 5. Primary risk (canonical home) */}
       {primaryRisk && (
         <>
           <TabSectionDivider label="The single biggest risk we see" />

@@ -83,7 +83,7 @@ export function SymbolPage({
     lazyLoad("guidance_trajectory");
   }, [lazyLoad]);
 
-  const [tab, setTab] = useHashTab("scenarios");
+  const [tab, setTab] = useHashTab("thesis");
 
   // Phase X — scroll tab content to the top when the user clicks a
   // different tab. Without this, switching from a long Thesis tab
@@ -168,7 +168,7 @@ export function SymbolPage({
               so the first row of tab content lands BELOW the sticky tab bar
               (top: 44 back-bar + ~44 tab bar height). */}
           <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
-            {tab === "scenarios" && (
+            {tab === "thesis" && (
               <ScenariosTab data={data} held={held} symbol={symbol} />
             )}
             {tab === "valuation" && (
