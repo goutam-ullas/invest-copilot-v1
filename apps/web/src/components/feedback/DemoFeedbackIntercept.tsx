@@ -1,18 +1,26 @@
 "use client";
 
 /**
- * DemoFeedbackIntercept — 2026-05-15.
+ * DemoFeedbackIntercept — 2026-05-15 (extended for signed-in beta users).
  *
- * One-shot pulse-check that fires ~90s into a demo session. The
- * passive feedback pill in the corner produces low volume; an inline
- * intercept that asks ONE question with a TWO-tap answer converts
- * dramatically better.
+ * One-shot pulse-check that fires ~90s into a session. The passive
+ * feedback pill in the corner produces low volume; an inline intercept
+ * that asks ONE question with a TWO-tap answer converts dramatically
+ * better.
+ *
+ * Originally demo-only; now fires for signed-in users too (currently all
+ * beta testers — the intercept is exactly the kind of low-friction
+ * feedback path that maximises their signal). Persistence moved from
+ * sessionStorage → localStorage with a 7-day cooldown so beta users
+ * coming back tomorrow don't get re-asked.
  *
  * Behavior:
- *   - Shows once per demo session (sessionStorage flag).
+ *   - Fires once per cooldown window (7 days). Stored in localStorage.
  *   - 90s delay so the user has actually tried something before being
- *     asked. Suppressed entirely if `dawo_demo_pulse_done_v1` is set
- *     (user has already rated or dismissed this session).
+ *     asked.
+ *   - Question text branches by audience:
+ *       demo  → "How's your demo so far?"
+ *       auth  → "How's Dawo working for you?"
  *   - 👍 → captures a positive pulse event + shows "Thanks!" with a
  *     "Tell us more →" link that opens the full feedback panel.
  *   - 👎 → captures a negative pulse event AND auto-opens the full
@@ -21,51 +29,77 @@
  *   - ✕ → silent dismiss (captured as `dismissed`).
  *
  * Communication with FeedbackButton: a window CustomEvent
- * `dawo-open-feedback` carries `{ source, category }`. FeedbackButton
- * listens for it and opens its panel pre-tagged. Cleaner than lifting
- * shared state into AppLayout for a once-per-session interaction.
+ * `dawo-open-feedback` carries `{ source, category, prefill }`.
+ * FeedbackButton listens for it and opens its panel pre-tagged.
+ *
+ * PostHog events (the `demo_*` prefix was dropped to reflect the
+ * broader audience):
+ *   - feedback_intercept_shown      (delay_ms, is_demo)
+ *   - feedback_intercept_rated      (rating, is_demo)
+ *   - feedback_intercept_dismissed  (is_demo)
+ *   - feedback_intercept_tell_more  (is_demo)
  */
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 
-const SESSION_KEY = "dawo_demo_pulse_done_v1";
+// 2026-05-15 — bumped key (v1 → v2) because semantics changed:
+//   v1 was sessionStorage-only + demo-only flag.
+//   v2 is localStorage + carries a "done_at" timestamp so we can
+//   implement a cooldown (7 days) before re-asking signed-in users.
+// Signed-in users (currently all beta testers) now also get the
+// intercept, but at most once per cooldown window.
+const STORAGE_KEY = "dawo_pulse_done_v2";
 const DELAY_MS = 90 * 1000;
+const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 type Phase = "hidden" | "asking" | "thanks";
+
+function isWithinCooldown(): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    if (!Number.isFinite(ts) || ts <= 0) return false;
+    return Date.now() - ts < COOLDOWN_MS;
+  } catch {
+    return false;
+  }
+}
 
 export function DemoFeedbackIntercept() {
   const { isDemoSession } = useAuth();
   const [phase, setPhase] = useState<Phase>("hidden");
 
-  // Schedule the intercept on demo session start.
+  // Fire once per cooldown window (7 days). Now triggers for BOTH demo
+  // visitors AND signed-in users — signed-in users are currently all
+  // beta testers and the intercept is exactly the kind of low-friction
+  // feedback path that maximizes their signal.
   useEffect(() => {
-    if (!isDemoSession) return;
-    try {
-      if (sessionStorage.getItem(SESSION_KEY) === "1") return;
-    } catch {
-      // Storage disabled — still show, harmless if it re-shows.
-    }
+    if (isWithinCooldown()) return;
     const t = setTimeout(() => {
       setPhase("asking");
-      trackEvent("demo_feedback_intercept_shown", { delay_ms: DELAY_MS });
+      trackEvent("feedback_intercept_shown", {
+        delay_ms: DELAY_MS,
+        is_demo: isDemoSession,
+      });
     }, DELAY_MS);
     return () => clearTimeout(t);
   }, [isDemoSession]);
 
   const markDone = () => {
-    try { sessionStorage.setItem(SESSION_KEY, "1"); } catch {}
+    try { localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch {}
   };
 
   const handleThumbsUp = () => {
-    trackEvent("demo_feedback_intercept_rated", { rating: "up" });
+    trackEvent("feedback_intercept_rated", { rating: "up", is_demo: isDemoSession });
     markDone();
     setPhase("thanks");
   };
 
   const handleThumbsDown = () => {
-    trackEvent("demo_feedback_intercept_rated", { rating: "down" });
+    trackEvent("feedback_intercept_rated", { rating: "down", is_demo: isDemoSession });
     markDone();
     setPhase("hidden");
     // Auto-open the full panel so the user can elaborate while the
@@ -73,25 +107,25 @@ export function DemoFeedbackIntercept() {
     try {
       window.dispatchEvent(
         new CustomEvent("dawo-open-feedback", {
-          detail: { source: "demo_intercept", category: "general", prefill: "What's not working: " },
+          detail: { source: "pulse_intercept", category: "general", prefill: "What's not working: " },
         }),
       );
     } catch {}
   };
 
   const handleDismiss = () => {
-    trackEvent("demo_feedback_intercept_dismissed");
+    trackEvent("feedback_intercept_dismissed", { is_demo: isDemoSession });
     markDone();
     setPhase("hidden");
   };
 
   const handleTellMore = () => {
-    trackEvent("demo_feedback_intercept_tell_more");
+    trackEvent("feedback_intercept_tell_more", { is_demo: isDemoSession });
     setPhase("hidden");
     try {
       window.dispatchEvent(
         new CustomEvent("dawo-open-feedback", {
-          detail: { source: "demo_intercept_positive", category: "praise" },
+          detail: { source: "pulse_intercept_positive", category: "praise" },
         }),
       );
     } catch {}
@@ -166,7 +200,9 @@ export function DemoFeedbackIntercept() {
               lineHeight: 1.35,
             }}
           >
-            How&apos;s your demo so far?
+            {isDemoSession
+              ? "How's your demo so far?"
+              : "How's Dawo working for you?"}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button
