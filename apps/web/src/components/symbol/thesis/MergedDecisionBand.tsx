@@ -51,16 +51,6 @@ function fmtPrice(v: number | null | undefined): string | null {
   return `$${v.toFixed(2)}`;
 }
 
-function pctVs(v: number, current: number): { text: string; color: string } {
-  if (!Number.isFinite(current) || current <= 0)
-    return { text: "—", color: "var(--muted)" };
-  const pct = ((v - current) / current) * 100;
-  const sign = pct >= 0 ? "+" : "";
-  const color =
-    pct >= 0 ? "var(--tone-good, #4ade80)" : "var(--tone-bad, #f87171)";
-  return { text: `${sign}${pct.toFixed(0)}%`, color };
-}
-
 export function MergedDecisionBand(props: MergedDecisionBandProps) {
   const tone = viewTone(props.view);
   const targetStr = fmtPrice(props.headlineTarget);
@@ -72,17 +62,12 @@ export function MergedDecisionBand(props: MergedDecisionBandProps) {
       ? "var(--tone-good, #4ade80)"
       : "var(--tone-bad, #f87171)"
     : "var(--muted)";
-  const cur = typeof props.currentPrice === "number" ? props.currentPrice : 0;
-  const showBear = typeof props.bearPrice === "number" && Number.isFinite(props.bearPrice);
-  const showBase = typeof props.basePrice === "number" && Number.isFinite(props.basePrice);
-  const showBull = typeof props.bullPrice === "number" && Number.isFinite(props.bullPrice);
   const showConviction =
     typeof props.conviction === "number" && Number.isFinite(props.conviction);
 
-  // If literally no fields are populated, render nothing (graceful
-  // absence on legacy rows / ETFs without any decision data).
-  const anyContent =
-    targetStr || expectedStr || showBear || showBase || showBull || showConviction;
+  // If literally no verdict fields are populated, render nothing
+  // (graceful absence on legacy rows / ETFs).
+  const anyContent = targetStr || expectedStr || showConviction;
   if (!anyContent) return null;
 
   // Decide whether to suppress one of (target | expected) when they're
@@ -185,45 +170,15 @@ export function MergedDecisionBand(props: MergedDecisionBandProps) {
           </span>
         )}
 
-      {/* Spacer pushes scenario stack to the right edge */}
-      <span style={{ flex: 1 }} />
-
-      {/* Bear / Base / Bull triplet */}
-      {(showBear || showBase || showBull) && (
-        <div
-          style={{
-            display: "inline-flex",
-            gap: 8,
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
-          {showBear && (
-            <ScenarioChip
-              label="Bear"
-              price={props.bearPrice!}
-              current={cur}
-              color="var(--tone-bad, #f87171)"
-            />
-          )}
-          {showBase && (
-            <ScenarioChip
-              label="Base"
-              price={props.basePrice!}
-              current={cur}
-              color="var(--tone-warn, #fbbf24)"
-            />
-          )}
-          {showBull && (
-            <ScenarioChip
-              label="Bull"
-              price={props.bullPrice!}
-              current={cur}
-              color="var(--tone-good, #4ade80)"
-            />
-          )}
-        </div>
-      )}
+      {/* 2026-05-15 IA redesign — bear/base/bull scenario chips removed
+          from this band. The new Scenarios tab walkthrough below renders
+          the three scenarios as expandable cards with full context
+          (catalyst, assumptions, supporting cases, method prices). The
+          mini chips here were a redundant headline-of-the-headline that
+          duplicated the walkthrough's card headers. Keeping the band
+          focused on the single verdict line keeps the verdict-at-a-glance
+          rhythm without making the user squint at two parallel scenario
+          renderings. */}
     </div>
   );
 }
@@ -280,64 +235,6 @@ function LabeledPrice({
   );
 }
 
-function ScenarioChip({
-  label,
-  price,
-  current,
-  color,
-}: {
-  label: string;
-  price: number;
-  current: number;
-  color: string;
-}) {
-  const dPct = current > 0 ? pctVs(price, current) : { text: "", color: "var(--muted)" };
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "baseline",
-        gap: 4,
-        padding: "3px 9px",
-        background: `${color}10`,
-        border: `1px solid ${color}30`,
-        borderRadius: 6,
-        fontSize: "0.74rem",
-      }}
-    >
-      <span
-        style={{
-          fontSize: "0.6rem",
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
-          color,
-        }}
-      >
-        {label}
-      </span>
-      <span
-        style={{
-          fontFamily: "var(--mono, ui-monospace, monospace)",
-          fontVariantNumeric: "tabular-nums",
-          fontWeight: 700,
-          color: "var(--text)",
-        }}
-      >
-        ${price.toFixed(0)}
-      </span>
-      {dPct.text && (
-        <span
-          style={{
-            fontSize: "0.68rem",
-            fontVariantNumeric: "tabular-nums",
-            color: dPct.color,
-            fontWeight: 600,
-          }}
-        >
-          {dPct.text}
-        </span>
-      )}
-    </span>
-  );
-}
+// 2026-05-15 — ScenarioChip + pctVs removed (scenario chip strip
+// retired by the IA redesign; the new Scenarios tab walkthrough owns
+// the bull/base/bear renderings now).

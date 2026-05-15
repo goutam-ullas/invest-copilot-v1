@@ -12,21 +12,34 @@
  * the panel scannable on rich-data symbols.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import type { LazySection } from "../useSymbolData";
 import { CatalystTimeline, type CatalystTimelineItem } from "../catalysts/CatalystTimeline";
 import { ManagementCredibility } from "../catalysts/ManagementCredibility";
 import { ManagementContextBand } from "../catalysts/ManagementContextBand";
 import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
 import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
+// 2026-05-15 IA redesign: filing-extracted Item 1A risks + Item 7 MD&A
+// opportunities absorbed from the retired RisksTab. They belong here:
+// they're event-anchored disclosures from filings, not the LA's bear
+// case (the LA-authored bear case lives on the Scenarios tab's bear
+// card now, with its own caveats list).
+import { RiskHeatmap } from "../risks/RiskHeatmap";
+import { OpportunitiesToWatch } from "../risks/OpportunitiesToWatch";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
 
 export type CatalystsTabProps = {
+  /** 2026-05-15 — passed in so we can read the LA-authored
+   *  `key_opportunities_to_model` from `ck.modeling_frame`. */
+  data?: any | null;
   catalystsPlus: any | null;
   guidanceTrackRecord: any | null;
   guidanceTrajectory: any | null;
   transcriptSignals: any | null;
+  /** 2026-05-15 — absorbed from RisksTab. */
+  filingRisks?: any | null;
+  filingOpportunities?: any | null;
   lazyLoad: (section: LazySection) => void;
 };
 
@@ -168,10 +181,13 @@ function NextEventStrip({ items, isMobile }: { items: CatalystTimelineItem[]; is
 }
 
 export function CatalystsTab({
+  data,
   catalystsPlus,
   guidanceTrackRecord,
   guidanceTrajectory,
   transcriptSignals,
+  filingRisks,
+  filingOpportunities,
   lazyLoad,
 }: CatalystsTabProps) {
   const isMobile = useIsMobile();
@@ -180,16 +196,29 @@ export function CatalystsTab({
     lazyLoad("guidance_track_record");
     lazyLoad("guidance_trajectory");
     lazyLoad("transcript_signals");
+    // 2026-05-15 — absorbed from RisksTab.
+    lazyLoad("filing_risks");
+    lazyLoad("filing_opportunities");
   }, [lazyLoad]);
 
   const items: CatalystTimelineItem[] = catalystsPlus?.items || [];
 
-  // Phase T — macro-group conditional flags (mirrors Phase R2 on
-  // Valuation tab + Phase S1 on Risks & Opportunities tab).
   const hasUpcoming = items.length > 0;
   const hasManagement =
     !!guidanceTrackRecord?.record || !!guidanceTrajectory?.trajectory;
   const hasTranscript = !!transcriptSignals?.signals;
+
+  // 2026-05-15 IA redesign — filing-extracted risks + opportunities
+  // from the retired RisksTab.
+  const research = data?.research || {};
+  const ck = research?.checklist_json || data?.checklist_json || {};
+  const keyOpportunities = Array.isArray(ck?.modeling_frame?.key_opportunities_to_model)
+    ? ck.modeling_frame.key_opportunities_to_model
+    : null;
+  const riskItems = filingRisks?.items || [];
+  const oppItems = filingOpportunities?.items || [];
+  const hasFilingFlags = riskItems.length > 0 || oppItems.length > 0;
+  const hasOpportunities = Boolean(keyOpportunities && keyOpportunities.length > 0);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
@@ -222,6 +251,48 @@ export function CatalystsTab({
       {/* ─── Latest earnings call ───────────────────────────── */}
       {hasTranscript && <TabSectionDivider label="Latest earnings call" />}
       <TranscriptSignalsPanel signals={transcriptSignals?.signals} />
+
+      {/* ─── LA-authored opportunities (key_opportunities_to_model) ── */}
+      {/* 2026-05-15 — symmetric upside content from the LA's modeling
+          frame. Was on the retired RisksTab. The downside symmetry
+          (primary_risk + caveats) lives on the Scenarios tab's bear
+          card; the upside levers naturally pair with the catalysts
+          timeline above. */}
+      {hasOpportunities && (
+        <>
+          <TabSectionDivider label="Opportunities the LA is watching" />
+          <OpportunitiesToWatch opportunities={keyOpportunities} />
+        </>
+      )}
+
+      {/* ─── Filing-extracted heatmaps (Item 1A + Item 7) ───── */}
+      {/* 2026-05-15 — absorbed from RisksTab. Filing disclosures are
+          event-anchored facts the company itself surfaced — they
+          belong on the catalysts/filings tab, not in the LA-authored
+          bear case (which lives on the Scenarios tab). */}
+      {hasFilingFlags && (
+        <TabSectionDivider label="What the filings flag" />
+      )}
+      {hasFilingFlags && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+          <RiskHeatmap
+            items={riskItems}
+            side="risk"
+            disruptionFlag={!!filingRisks?.disruption_flag}
+            accessionNo={filingRisks?.accession_no ?? null}
+            asOf={filingRisks?.as_of ?? null}
+            filingSection="10-K Item 1A"
+          />
+          <RiskHeatmap
+            items={oppItems}
+            side="opportunity"
+            disruptionFlag={!!filingOpportunities?.disruption_winner}
+            accessionNo={filingOpportunities?.accession_no ?? null}
+            asOf={filingOpportunities?.as_of ?? null}
+            filingSection="10-K Item 7 (MD&A)"
+          />
+        </div>
+      )}
     </div>
   );
 }

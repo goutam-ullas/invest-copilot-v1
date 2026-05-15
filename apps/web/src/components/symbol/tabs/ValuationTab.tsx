@@ -23,7 +23,7 @@
  *   6. Reference metrics — PE fwd / EV/EBITDA / FCF yield / etc.
  */
 
-import React from "react";
+import React, { useEffect } from "react";
 import { ScenarioBars } from "../valuation/ScenarioBars";
 import { ScenarioDistribution } from "../valuation/ScenarioDistribution";
 import { ReverseDcfCard } from "../valuation/ReverseDcfCard";
@@ -32,15 +32,37 @@ import { NarrativeSensitivityChart } from "../valuation/NarrativeSensitivityChar
 import { SotpWaterfall } from "../valuation/SotpWaterfall";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
-import { ScenarioAnalysisPanel } from "../valuation/ScenarioAnalysisPanel";
+// 2026-05-15 IA redesign: FinancialsTab folded into Valuation & Quality
+// so the methodology (headline + sensitivity + comps) sits next to the
+// proof-of-quality (forensic flags + capital allocation + segments).
+import { SegmentRevenueDonut } from "../financials/SegmentRevenueDonut";
+import { SegmentMixTrend } from "../financials/SegmentMixTrend";
+import { ForensicsGrid } from "../financials/ForensicsGrid";
+import { HeadlineMetrics } from "../financials/HeadlineMetrics";
+import { EarningsQualityCard } from "../financials/EarningsQualityCard";
+import { CapitalAllocationCard } from "../financials/CapitalAllocationCard";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { TabSectionDivider } from "./TabSectionDivider";
+import { useIsMobile } from "@/lib/useIsMobile";
+import type { LazySection } from "../useSymbolData";
 
 export type ValuationTabProps = {
   data: any;
+  segments?: any | null;
+  forensic?: any | null;
+  lazyLoad?: (section: LazySection) => void;
 };
 
-export function ValuationTab({ data }: ValuationTabProps) {
+export function ValuationTab({ data, segments, forensic, lazyLoad }: ValuationTabProps) {
+  const isMobile = useIsMobile();
+  // Trigger lazy loads on mount (idempotent; safe if upstream tabs
+  // already triggered them).
+  useEffect(() => {
+    if (lazyLoad) {
+      lazyLoad("segments");
+      lazyLoad("forensic");
+    }
+  }, [lazyLoad]);
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
   const scenarios = data?.scenarios || {};
@@ -106,9 +128,11 @@ export function ValuationTab({ data }: ValuationTabProps) {
   const valuation = ck?.valuation || {};
   const valMetrics = ck?.valuation_metrics || {};
 
-  // Phase 7.7c — surfaces modeling_frame + per_scenario_assumptions/method
-  // prices/blended prices + reconciliation_insights from the Phase 7.5+7.6
-  // pipeline. Renders nothing for pre-7.5 rows + ETFs (graceful absence).
+  // 2026-05-15 IA redesign — `scenarioDetail` is now owned by the
+  // Scenarios tab's walkthrough; this tab no longer renders the
+  // ScenarioAnalysisPanel (modeling frame + per-scenario assumptions +
+  // per-method prices) to avoid duplicating that content with the new
+  // ScenarioCard expandable per-scenario view.
   const scenarioDetail = data?.scenario_detail || null;
 
   // Phase L follow-up — ThreeViewsPanel removed from the Valuation tab.
@@ -167,19 +191,25 @@ export function ValuationTab({ data }: ValuationTabProps) {
         )
       )}
 
-      {/* ─── Group 2: How we got here (PROMOTED from collapsed) ─── */}
-      {/* The modeling frame + per-scenario assumptions + per-method
-          prices ARE the proof of work behind the headline distribution.
-          They used to live behind a collapsed section, which meant
-          users saw the answer without the reasoning. Now visible
-          directly below the headline — this is the second thing the
-          eye lands on, where it belongs. */}
-      {hasModelingFrame && <TabSectionDivider label="How we got here" />}
+      {/* 2026-05-15 IA redesign — modeling-frame + per-scenario detail
+          section removed from this tab. It now lives inside the new
+          Scenarios tab's walkthrough where each scenario's assumptions
+          sit next to that scenario's catalyst + supporting cases +
+          method prices, eliminating the cross-tab hunt that the previous
+          layout forced. Cross-link for the curious: */}
       {hasModelingFrame && (
-        <ScenarioAnalysisPanel
-          scenarioDetail={scenarioDetail}
-          consensusGrowthNtm={ck?.reverse_dcf?.consensus_growth_ntm ?? null}
-        />
+        <div
+          style={{
+            fontSize: "0.72rem",
+            color: "var(--muted)",
+            padding: "2px 2px 0",
+            lineHeight: 1.5,
+          }}
+        >
+          Looking for per-scenario assumptions + method prices? They live
+          on the <strong>Scenarios</strong> tab now — expand any
+          bull/base/bear card to see the full breakdown.
+        </div>
       )}
 
       {/* ─── Group 3: Sensitivities ───────────────────────────── */}
@@ -231,7 +261,135 @@ export function ValuationTab({ data }: ValuationTabProps) {
         source={research?.price_snapshot?.source || "FMP / Finnhub"}
       />
 
+      {/* ─── Group 7: Financial quality (absorbed from FinancialsTab) ── */}
+      {/* 2026-05-15 IA redesign — FinancialsTab collapsed into this tab.
+          Scale + growth headline, segment composition, earnings-quality
+          + capital-allocation cards, and the forensic glance now live
+          here so the methodology rhythm flows headline → reasoning →
+          supporting → quality without a tab swap. */}
+      <FinancialQualitySection
+        data={data}
+        forensic={forensic}
+        segments={segments}
+        isMobile={isMobile}
+      />
+
       <CoverageFooter data={data} tab="valuation" />
     </div>
+  );
+}
+
+// ─── FinancialQualitySection ─────────────────────────────────────────
+// Absorbed from FinancialsTab (2026-05-15 IA redesign). Kept inline here
+// since the tab merge means it has only one consumer; defining it in
+// this file rather than as a standalone component avoids spawning a new
+// component file just for this glue.
+
+function FinancialQualitySection({
+  data,
+  forensic,
+  segments,
+  isMobile,
+}: {
+  data: any;
+  forensic: any | null | undefined;
+  segments: any | null | undefined;
+  isMobile: boolean;
+}) {
+  const research = data?.research || {};
+  const ck = research?.checklist_json || data?.checklist_json || {};
+  const valMetrics = ck?.valuation_metrics || {};
+  const priceSnap = research?.price_snapshot || data?.price_snapshot || {};
+
+  // Beat rate from guidance track record (when present)
+  const trackRecord = ck?.guidance_track_record || null;
+  const beats = typeof trackRecord?.n_beat === "number" ? trackRecord.n_beat : null;
+  const total =
+    trackRecord && typeof trackRecord.quarters_evaluated === "number"
+      ? trackRecord.quarters_evaluated
+      : (trackRecord?.n_beat ?? 0) + (trackRecord?.n_met ?? 0) + (trackRecord?.n_miss ?? 0);
+  const beatRate = beats != null && total > 0 ? beats / total : null;
+
+  const fcfYield: number | null =
+    typeof valMetrics?.fcf_yield === "number" ? valMetrics.fcf_yield : null;
+
+  const latest = segments?.latest || [];
+  const history = segments?.history || {};
+
+  const hasScaleGrowth =
+    !!priceSnap?.market_cap ||
+    !!valMetrics?.market_cap ||
+    typeof fcfYield === "number" ||
+    typeof forensic?.roic === "number" ||
+    typeof valMetrics?.rev_cagr_3y === "number" ||
+    typeof valMetrics?.fwd_eps_growth === "number" ||
+    typeof forensic?.share_dilution_1y === "number";
+  const hasQualityCapital = !!forensic || typeof beatRate === "number";
+  const hasSegments = latest.length > 0 || Object.keys(history).length > 0;
+
+  if (!hasScaleGrowth && !hasQualityCapital && !hasSegments) return null;
+
+  return (
+    <>
+      {hasScaleGrowth && <TabSectionDivider label="Scale & growth" />}
+      {hasScaleGrowth && (
+        <HeadlineMetrics
+          marketCap={priceSnap?.market_cap ?? valMetrics?.market_cap ?? null}
+          fcfYield={fcfYield}
+          roic={forensic?.roic ?? null}
+          revCagr3y={valMetrics?.rev_cagr_3y ?? null}
+          fwdEpsGrowth={valMetrics?.fwd_eps_growth ?? null}
+          shareDilution1y={forensic?.share_dilution_1y ?? null}
+        />
+      )}
+
+      {hasSegments && <TabSectionDivider label="Segment composition" />}
+      {hasSegments && (
+        <>
+          <SegmentRevenueDonut segments={latest} />
+          <SegmentMixTrend history={history} />
+        </>
+      )}
+
+      {hasQualityCapital && (
+        <TabSectionDivider label="Quality & capital allocation" />
+      )}
+      {hasQualityCapital && (
+        <>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(320px, 1fr))",
+              gap: isMobile ? 14 : 22,
+            }}
+          >
+            <EarningsQualityCard
+              accrualsRatio={forensic?.accruals_ratio ?? null}
+              cashConversionRatio={forensic?.cash_conversion_ratio ?? forensic?.fcf_conversion ?? null}
+              beatRate={beatRate}
+              beatRateLookback={typeof total === "number" && total > 0 ? total : null}
+              earningsSustainability={forensic?.earnings_sustainability ?? null}
+              receivablesVsRevenue={
+                typeof forensic?.receivables_vs_revenue_growth === "number"
+                  ? forensic.receivables_vs_revenue_growth
+                  : null
+              }
+            />
+            <CapitalAllocationCard
+              divYield={priceSnap?.div_yield ?? valMetrics?.div_yield ?? null}
+              buybackYield={forensic?.buyback_yield ?? null}
+              shareholderYield={forensic?.shareholder_yield ?? null}
+              capexIntensity={forensic?.capex_intensity ?? null}
+              capexTrend={forensic?.capex_trend ?? null}
+              rdIntensity={forensic?.rd_intensity ?? null}
+              reinvestmentRate={forensic?.reinvestment_rate ?? null}
+              effectiveTaxRate={forensic?.effective_tax_rate ?? null}
+              dividendSustainability={forensic?.dividend_sustainability ?? null}
+            />
+          </div>
+          <ForensicsGrid forensic={forensic} />
+        </>
+      )}
+    </>
   );
 }

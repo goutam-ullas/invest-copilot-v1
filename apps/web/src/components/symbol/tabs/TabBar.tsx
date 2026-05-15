@@ -1,25 +1,23 @@
 "use client";
 
 /**
- * TabBar — Phase 7 5-tab segmented control for the per-symbol page.
+ * TabBar — segmented control for the per-symbol page.
  *
- * Sits below the hero and becomes sticky at the top of the scroll area.
- * URL hash-synced so deep-linking and the browser back button work.
+ * 2026-05-15 IA redesign: collapsed from 5 tabs to 3.
+ *   • Thesis            → Scenarios (renamed; the LA output IS scenarios)
+ *   • Valuation         → Valuation & Quality (absorbs Financials)
+ *   • Risks ─┐
+ *   • Catalysts ┘       → Catalysts & Filings (absorbed)
+ *   • Financials ──→ folded into Valuation & Quality
  *
- * PR1: only Thesis renders content (the existing SymbolCard body).
- * Valuation / Risks / Catalysts / Financials show a "coming soon"
- * placeholder until the dedicated tab components land in PR2/PR3.
+ * Old hash routes (#thesis, #risks, #financials) redirect to the new
+ * tabs via `redirectLegacyTab()` so deep links don't 404.
  */
 
 import React, { useEffect, useState } from "react";
 import { useIsMobile } from "@/lib/useIsMobile";
 
-export type SymbolTab =
-  | "thesis"
-  | "valuation"
-  | "risks"
-  | "catalysts"
-  | "financials";
+export type SymbolTab = "scenarios" | "valuation" | "catalysts";
 
 export const TABS: {
   key: SymbolTab;
@@ -27,15 +25,17 @@ export const TABS: {
   subtle?: string;
   comingSoon?: boolean;
 }[] = [
-  { key: "thesis", label: "Thesis" },
-  { key: "valuation", label: "Valuation" },
-  // Phase N1b — tab now surfaces both LA-authored downside (primary
-  // risk + caveats) AND upside (key_opportunities_to_model) plus the
-  // existing dual filing-extracted heatmaps.
-  { key: "risks", label: "Risks & Opportunities" },
-  { key: "catalysts", label: "Catalysts" },
-  { key: "financials", label: "Financials" },
+  { key: "scenarios", label: "Scenarios" },
+  { key: "valuation", label: "Valuation & Quality" },
+  { key: "catalysts", label: "Catalysts & Filings" },
 ];
+
+/** Legacy hash routes that should redirect to a new tab. */
+const LEGACY_HASH_REDIRECTS: Record<string, SymbolTab> = {
+  thesis: "scenarios",
+  risks: "scenarios",       // LA-authored risk is on the bear scenario card
+  financials: "valuation",  // Financials content absorbed into Valuation & Quality
+};
 
 export type TabBarProps = {
   active: SymbolTab;
@@ -143,7 +143,7 @@ function TabButton({
 // Hash sync helpers
 // ---------------------------------------------------------------------------
 
-const VALID = new Set<SymbolTab>(["thesis", "valuation", "risks", "catalysts", "financials"]);
+const VALID = new Set<SymbolTab>(["scenarios", "valuation", "catalysts"]);
 
 /** Read the tab from URL hash (`#valuation` → `"valuation"`). Falls back to "thesis". */
 // Symbol-page hash prefix mirroring hashRoute.SYMBOL_HASH_PREFIX. Imported
@@ -162,13 +162,16 @@ function readTabFromHash(hash: string): SymbolTab | null {
     const parts = raw.slice(SYMBOL_HASH_PREFIX.length).split("/");
     const tabSeg = parts[1];
     if (tabSeg && VALID.has(tabSeg as SymbolTab)) return tabSeg as SymbolTab;
+    // 2026-05-15 — redirect legacy hash routes to their new homes.
+    if (tabSeg && LEGACY_HASH_REDIRECTS[tabSeg]) return LEGACY_HASH_REDIRECTS[tabSeg];
     return null;
   }
   if (VALID.has(raw as SymbolTab)) return raw as SymbolTab;
+  if (LEGACY_HASH_REDIRECTS[raw]) return LEGACY_HASH_REDIRECTS[raw];
   return null;
 }
 
-export function useHashTab(initial: SymbolTab = "thesis"): [SymbolTab, (t: SymbolTab) => void] {
+export function useHashTab(initial: SymbolTab = "scenarios"): [SymbolTab, (t: SymbolTab) => void] {
   const [tab, setTab] = useState<SymbolTab>(initial);
 
   useEffect(() => {

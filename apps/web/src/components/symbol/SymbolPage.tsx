@@ -21,11 +21,13 @@ import type { ResearchContext } from "@/components/opportunities/OpportunityCard
 import { useSymbolData } from "./useSymbolData";
 import { SymbolHero } from "./hero/SymbolHero";
 import { TabBar, useHashTab } from "./tabs/TabBar";
-import { ThesisTab } from "./tabs/ThesisTab";
+// 2026-05-15 IA redesign: 5 tabs collapsed to 3. ScenariosTab replaces
+// ThesisTab (and absorbs the LA-authored downside from RisksTab);
+// ValuationTab absorbs FinancialsTab content; CatalystsTab absorbs
+// filing-extracted risks + opportunities.
+import { ScenariosTab } from "./tabs/ScenariosTab";
 import { ValuationTab } from "./tabs/ValuationTab";
-import { RisksTab } from "./tabs/RisksTab";
 import { CatalystsTab } from "./tabs/CatalystsTab";
-import { FinancialsTab } from "./tabs/FinancialsTab";
 import { EtfBody } from "./EtfBody";
 
 type Props = {
@@ -81,7 +83,7 @@ export function SymbolPage({
     lazyLoad("guidance_trajectory");
   }, [lazyLoad]);
 
-  const [tab, setTab] = useHashTab("thesis");
+  const [tab, setTab] = useHashTab("scenarios");
 
   // Phase X — scroll tab content to the top when the user clicks a
   // different tab. Without this, switching from a long Thesis tab
@@ -166,30 +168,26 @@ export function SymbolPage({
               so the first row of tab content lands BELOW the sticky tab bar
               (top: 44 back-bar + ~44 tab bar height). */}
           <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
-            {tab === "thesis" && <ThesisTab data={data} held={held} symbol={symbol} />}
-            {tab === "valuation" && <ValuationTab data={data} />}
-            {tab === "risks" && (
-              <RisksTab
+            {tab === "scenarios" && (
+              <ScenariosTab data={data} held={held} symbol={symbol} />
+            )}
+            {tab === "valuation" && (
+              <ValuationTab
                 data={data}
-                filingRisks={filingRisks}
-                filingOpportunities={filingOpportunities}
+                segments={segments}
+                forensic={forensic}
                 lazyLoad={lazyLoad}
               />
             )}
             {tab === "catalysts" && (
               <CatalystsTab
+                data={data}
                 catalystsPlus={catalystsPlus}
                 guidanceTrackRecord={guidanceTrackRecord}
                 guidanceTrajectory={guidanceTrajectory}
                 transcriptSignals={transcriptSignals}
-                lazyLoad={lazyLoad}
-              />
-            )}
-            {tab === "financials" && (
-              <FinancialsTab
-                data={data}
-                segments={segments}
-                forensic={forensic}
+                filingRisks={filingRisks}
+                filingOpportunities={filingOpportunities}
                 lazyLoad={lazyLoad}
               />
             )}
