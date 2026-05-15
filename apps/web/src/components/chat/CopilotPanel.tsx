@@ -8,6 +8,19 @@ import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
 import { ScreenerResultsTable } from "./ScreenerResultsTable";
 import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
+import { PlanCard } from "./PlanCard";
+import { SynthesisCard } from "./SynthesisCard";
+
+// Phase 8.1 — names of the agentic structural tools. These don't render
+// as generic "Running ... ✓" rows; they render as dedicated cards or
+// invisible side-effect updates to PlanContext.
+const STRUCTURAL_TOOLS = new Set<string>([
+  "propose_plan",
+  "update_plan_step",
+  "finalize_analysis",
+]);
+// Subset that produces NO visible chat row at all — pure side-effect.
+const INVISIBLE_STRUCTURAL_TOOLS = new Set<string>(["update_plan_step"]);
 
 const CSV_TEMPLATE = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\n";
 
@@ -539,17 +552,47 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             </div>
           );
           if (m.type === "tool_start") {
+            const toolName = (m as any).tool;
+            // Phase 8.1 — structural tools (propose_plan, finalize_analysis,
+            // update_plan_step) don't render a "Running tool..." spinner;
+            // the dedicated cards appear instantly on tool_complete (these
+            // are pass-throughs with zero server work).
+            if (STRUCTURAL_TOOLS.has(toolName)) return null;
             toolTimesRef.current.set((m as any).toolId || m.id, m.ts);
             return (
               <div key={m.id} className="chatToolEvent chatToolRunning">
                 <span className="chatToolSpinner" />
-                <span>Running <strong>{toolLabel((m as any).tool)}</strong>...</span>
+                <span>Running <strong>{toolLabel(toolName)}</strong>...</span>
               </div>
             );
           }
           if (m.type === "tool_complete") {
             const toolId = (m as any).toolId || m.id;
             const toolName = (m as any).tool;
+            // Phase 8.1 — structural agentic tools.
+            if (INVISIBLE_STRUCTURAL_TOOLS.has(toolName)) {
+              // update_plan_step is pure side-effect (it advanced the
+              // existing PlanCard via PlanContext). No visible row.
+              return null;
+            }
+            if (toolName === "propose_plan") {
+              return (
+                <PlanCard
+                  key={m.id}
+                  data={(m as any).result || {}}
+                  messageId={m.id}
+                />
+              );
+            }
+            if (toolName === "finalize_analysis") {
+              return (
+                <SynthesisCard
+                  key={m.id}
+                  data={(m as any).result || {}}
+                  onContinuationClick={(q) => sendMessage(q)}
+                />
+              );
+            }
             const isScreener = toolName === "natural_language_screen";
             const isRiskTool = hasRichRenderer(toolName);
             // Auto-expand screener and risk-tool results (rich UI is the main value).

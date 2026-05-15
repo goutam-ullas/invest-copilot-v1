@@ -2398,3 +2398,148 @@ _register(
     },
     handler=_filing_evidence,
 )
+
+
+# ---------------------------------------------------------------------------
+# Phase 8.1 (2026-05-15) — agentic structural tools.
+#
+# These five tools don't COMPUTE anything — they're signals from the LLM
+# to the frontend that drive the agentic UX: a visible plan, step-by-step
+# progress, a synthesis card, user-confirmation prompts, and (separately)
+# comparison fan-out.
+#
+# The handlers are pure pass-throughs — whatever the LLM passes as
+# parameters comes back as the tool result, which the SSE pipeline
+# delivers to the frontend as a tool_complete event. The frontend
+# detects these tool names and routes the result to a dedicated UI
+# card (PlanCard / SynthesisCard / ConfirmationCard) instead of the
+# generic tool-result fallback.
+#
+# Day 1 ships: propose_plan, update_plan_step, finalize_analysis.
+# Day 2 adds: request_confirmation.
+# Day 3 adds: compare_symbols (the only one with real backend work).
+# ---------------------------------------------------------------------------
+
+
+def _passthrough(params: dict, user_id: str | None = None) -> dict:
+    """Echo the LLM's params back as the tool result. Used by the
+    structural agentic tools whose 'work' happens entirely in the UI."""
+    return dict(params)
+
+
+_register(
+    name="propose_plan",
+    description=(
+        "Emit a visible plan BEFORE running multi-step analysis. Use this "
+        "for queries that require 3+ tool calls or multi-angle reasoning — "
+        "e.g. 'walk through what's wrong with my portfolio', 'deep dive on "
+        "NVDA', 'should I rebalance?', 'compare A vs B'. Do NOT call this "
+        "for short factual queries ('what's my Sharpe?', 'what's NVDA's "
+        "P/E?'); those should be answered directly. Steps should be "
+        "concrete (4-7 of them), each describing one discrete piece of "
+        "work, not a vague intent. After calling propose_plan, execute "
+        "each step in order using the appropriate analytical tools, and "
+        "call `update_plan_step` between steps to advance the visible "
+        "progress."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "title": {
+                "type": "string",
+                "description": "Short title summarising what's being analysed (e.g. 'Portfolio review', 'NVDA deep dive', 'NVDA vs AMD vs AVGO comparison').",
+            },
+            "steps": {
+                "type": "array",
+                "description": "Ordered list of plan steps. Each step is a short imperative sentence (e.g. 'Check portfolio concentration', 'Run stress scenarios on top 3 risks').",
+                "items": {"type": "string"},
+                "minItems": 2,
+                "maxItems": 8,
+            },
+        },
+        "required": ["title", "steps"],
+    },
+    handler=_passthrough,
+)
+
+
+_register(
+    name="update_plan_step",
+    description=(
+        "Advance the visible plan's progress as work is done. Call after "
+        "completing one of the steps from your most recent `propose_plan`. "
+        "`index` is the zero-based index into the plan's steps[]. `status` "
+        "is one of: 'running' (started this step), 'done' (completed), "
+        "'skipped' (decided not to run this step — note why in your "
+        "subsequent prose). Only call between major step boundaries — "
+        "you don't need to call it for every tool, just for transitions "
+        "between named steps in your plan."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "index": {
+                "type": "integer",
+                "description": "Zero-based index of the step in propose_plan.steps[].",
+                "minimum": 0,
+            },
+            "status": {
+                "type": "string",
+                "enum": ["running", "done", "skipped"],
+                "description": "New status for this step.",
+            },
+            "note": {
+                "type": "string",
+                "description": "Optional 1-sentence note shown alongside the step status (e.g. why it was skipped, or a key finding).",
+            },
+        },
+        "required": ["index", "status"],
+    },
+    handler=_passthrough,
+)
+
+
+_register(
+    name="finalize_analysis",
+    description=(
+        "Wrap up a multi-step analysis with a structured conclusion. Call "
+        "AFTER all plan steps are done (status='done' or 'skipped'). The "
+        "synthesis card the frontend renders has three slots: "
+        "`bottom_line` (1-2 sentences capturing the headline verdict), "
+        "`action_items` (2-4 concrete steps the user can take, written "
+        "as actions: 'Trim AAPL from 12% to 8%', not 'Consider trimming'), "
+        "and `watch_next` (1-2 signals to monitor that would shift the "
+        "view, e.g. 'Q2 guidance, mid-July'). Do NOT call this for short "
+        "factual responses — only when a plan was emitted via propose_plan."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "bottom_line": {
+                "type": "string",
+                "description": "1-2 sentence headline verdict. Lead with what the user should walk away knowing.",
+            },
+            "action_items": {
+                "type": "array",
+                "description": "2-4 concrete actions the user can take. Use imperative verbs ('Trim', 'Add', 'Hold', 'Monitor', 'Hedge').",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "maxItems": 6,
+            },
+            "watch_next": {
+                "type": "array",
+                "description": "1-2 signals that would materially shift the view (e.g. 'Q2 guidance, mid-July', 'CPI release, May 14').",
+                "items": {"type": "string"},
+                "maxItems": 4,
+            },
+            "continuation_questions": {
+                "type": "array",
+                "description": "Optional. 2-4 natural follow-up questions the user might ask next. Frontend can render as clickable chips.",
+                "items": {"type": "string"},
+                "maxItems": 4,
+            },
+        },
+        "required": ["bottom_line", "action_items"],
+    },
+    handler=_passthrough,
+)

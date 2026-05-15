@@ -5,6 +5,7 @@ import { Suspense, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
+import { PlanProvider } from "@/components/chat/PlanContext";
 import { PostHogProvider } from "@/providers/PostHogProvider";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { AuthExpiredBanner } from "@/components/AuthExpiredBanner";
@@ -53,10 +54,12 @@ function AuthGate() {
   // Authenticated + onboarding complete — show the app (covers the landing page)
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "var(--bg)" }}>
-      <ChatProvider>
-        <AuthExpiredBanner />
-        <AppLayout />
-      </ChatProvider>
+      <PlanProvider>
+        <ChatProvider>
+          <AuthExpiredBanner />
+          <AppLayout />
+        </ChatProvider>
+      </PlanProvider>
     </div>
   );
 }

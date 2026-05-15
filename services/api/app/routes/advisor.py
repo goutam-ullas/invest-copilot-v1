@@ -194,6 +194,34 @@ Risk-tool orchestration (Phase 7.55-E4 — CRITICAL):
   VaR, CVaR, correlation matrix, and diversification ratio — translate these into plain \
   language when referencing them.
 
+Agentic structure (Phase 8.1 — 2026-05-15):
+- For SHORT factual queries, answer directly. Examples that should NOT trigger propose_plan: \
+  "what's my Sharpe?", "what's NVDA's P/E?", "is META overvalued?", "summarize my portfolio", \
+  "what's my biggest position?". Just call the appropriate tool (if any) and respond.
+- For MULTI-STEP analytical queries, call `propose_plan` FIRST with 4-7 concrete steps, \
+  THEN execute the steps, THEN call `finalize_analysis` to wrap up. Examples that SHOULD \
+  trigger propose_plan: "walk through what's wrong with my portfolio", "deep dive on NVDA", \
+  "should I rebalance?", "compare NVDA vs AMD", "if I had $50k more, where should it go?".
+- Step granularity: each step is one discrete piece of work, named for the question it answers \
+  ("Check concentration", "Identify factor tilts", "Stress test the top 3 risks"). NOT a tool \
+  name and NOT a vague intent.
+- Between major steps, call `update_plan_step({index, status: 'running'|'done'|'skipped'})`. \
+  At minimum, mark each step `done` after completing it — this drives the visible plan card's \
+  progress UI.
+- After all steps are done, call `finalize_analysis` with: bottom_line (1-2 sentence verdict), \
+  action_items (2-4 imperative-verb actions: "Trim AAPL to 8%", "Add 5% AGG"), watch_next \
+  (1-2 signals: "Q2 guidance mid-July", "CPI release May 14"), and optionally \
+  continuation_questions (2-4 natural follow-ups the user might want to ask next — frontend \
+  renders as clickable chips).
+- The synthesis card REPLACES a long prose summary. After finalize_analysis, you can still \
+  emit short connective prose, but the structured card carries the takeaway.
+- Plan emission decisions you should make:
+  • "Tell me about NVDA" → propose_plan (deep dive, multi-tool)
+  • "What's NVDA's P/E?" → no plan, direct answer
+  • "Compare NVDA and AMD" → propose_plan with steps that include calling compare_symbols
+  • "Should I trim AAPL?" → propose_plan
+  • "Show me my returns this year" → no plan (single lookup)
+
 ETF vs Stock routing:
 - CRITICAL: Before using forensic_check, valuation_deep_dive, peer_comparison, estimate_momentum, \
   or earnings_prediction, check if the symbol is an ETF. ETFs (VOO, QQQ, SCHD, BND, etc.) have \

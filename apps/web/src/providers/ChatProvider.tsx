@@ -11,6 +11,7 @@ import {
 import type { UnifiedMessage, ChatArtifact, ChatSession } from "@/lib/chat-types";
 import { streamAnalysis, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
+import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
 
 function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -137,6 +138,7 @@ const DEMO_WELCOME = "Welcome! You\u2019re exploring a sample 8-stock tech-heavy
 
 export function ChatProvider({ children }: { children: ReactNode }) {
   const { email: authEmail, isDemoSession } = useAuth();
+  const { startPlan, advanceStep } = usePlan();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<UnifiedMessage[]>([]);
@@ -416,6 +418,37 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         // onToolComplete
         (tool, id, result, summary) => {
+          // Phase 8.1 — structural agentic tools drive PlanContext side
+          // effects. Frontend renders dedicated cards (PlanCard /
+          // SynthesisCard) for the visible ones; update_plan_step is
+          // invisible (just advances the existing plan card's progress).
+          try {
+            if (tool === "propose_plan" && result) {
+              const r = result as { title?: string; steps?: string[] };
+              if (Array.isArray(r.steps) && r.steps.length > 0) {
+                startPlan({
+                  messageId: id || "",
+                  title: r.title || "Analysis plan",
+                  steps: r.steps,
+                });
+              }
+            } else if (tool === "update_plan_step" && result) {
+              const r = result as { index?: number; status?: string; note?: string };
+              if (
+                typeof r.index === "number" &&
+                (r.status === "running" || r.status === "done" || r.status === "skipped")
+              ) {
+                advanceStep({
+                  index: r.index,
+                  status: r.status as PlanStepStatus,
+                  note: r.note,
+                });
+              }
+            }
+          } catch {
+            // Defensive — never break the stream on a malformed
+            // structural-tool payload. The card just won't update.
+          }
           setMessages((prev) => prev.map((m) =>
             m.type === "tool_start" && (m as any).tool === tool
               ? { id: m.id, type: "tool_complete" as const, tool, toolId: id, result, summary, ts: Date.now() }
