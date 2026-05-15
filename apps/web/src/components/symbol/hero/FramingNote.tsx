@@ -11,11 +11,12 @@
  * specific inputs the user can disagree with.
  *
  * Behaviour:
- *  - Always rendered (collapsed by default after first read).
- *  - Per-symbol-page session memory via sessionStorage so a Pro user
- *    rapidly switching tickers doesn't re-read the manifesto on every
- *    click. Resets on tab close — first-load each new session shows
- *    the expanded paragraph as a gentle reminder.
+ *  - Always rendered. Collapsed by default — the one-line pill is
+ *    enough framing for repeat users; the full paragraph is one click
+ *    away when needed.
+ *  - Per-symbol-page session memory via sessionStorage: if the user
+ *    explicitly expands it, the expanded state persists across symbol
+ *    swaps within the session.
  *  - Click anywhere to toggle. No close button — never goes away.
  *
  * Pairs with ViewConditions (Phase 7.36) which surfaces the symbol-
@@ -24,17 +25,24 @@
 
 import React, { useEffect, useState } from "react";
 
-const STORAGE_KEY = "dawo_framing_note_collapsed_v1";
+// 2026-05-15 — bumped the storage-key version to v2 because we flipped
+// the default. Old v1 stored "collapsed" state where absent meant
+// "expanded by default"; v2 stores "expanded" state where absent means
+// "collapsed by default". A bare rename forces a clean slate so users
+// who previously toggled don't end up with the wrong state.
+const STORAGE_KEY = "dawo_framing_note_expanded_v2";
 
 export function FramingNote() {
-  // Default expanded on first session load; collapse persists per session.
-  const [expanded, setExpanded] = useState<boolean>(true);
+  // Default collapsed on first session load. If the user explicitly
+  // expanded it earlier in this session, sessionStorage holds "1" and
+  // we restore the expanded state in the effect below.
+  const [expanded, setExpanded] = useState<boolean>(false);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     try {
       const v = sessionStorage.getItem(STORAGE_KEY);
-      if (v === "1") setExpanded(false);
+      if (v === "1") setExpanded(true);
     } catch {
       // Private browsing / disabled storage — leave default.
     }
@@ -45,7 +53,7 @@ export function FramingNote() {
     const next = !expanded;
     setExpanded(next);
     try {
-      sessionStorage.setItem(STORAGE_KEY, next ? "0" : "1");
+      sessionStorage.setItem(STORAGE_KEY, next ? "1" : "0");
     } catch {}
   };
 
