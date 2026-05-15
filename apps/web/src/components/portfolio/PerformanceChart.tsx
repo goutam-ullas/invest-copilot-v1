@@ -8,6 +8,7 @@ import { portfolioPerformance } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
 import { getTooltipStyle } from "../charts/theme";
+import { Jargon } from "@/components/shared/Jargon";
 
 const WINDOWS = [
   { key: "week", label: "1W" },
@@ -215,13 +216,13 @@ export function PerformanceChart({ onUploadCSV }: Props) {
             )}
             {metrics.sharpe_ratio != null && (
               <div className="perfChartMetric">
-                <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
+                <span className="perfChartMetricLabel">Sharpe <Jargon term="sharpe" iconOnly /></span>
                 <span className="perfChartMetricValue">{Number(metrics.sharpe_ratio).toFixed(2)}</span>
               </div>
             )}
             {metrics.max_drawdown != null && (
               <div className="perfChartMetric">
-                <span className="perfChartMetricLabel" title="Largest peak-to-trough decline. Measures worst-case loss">Max DD</span>
+                <span className="perfChartMetricLabel">Max DD <Jargon term="max_drawdown_perf" iconOnly /></span>
                 <span className={`perfChartMetricValue ${metrics.max_drawdown < -0.1 ? "negative" : ""}`}>
                   {(metrics.max_drawdown * 100).toFixed(1)}%
                 </span>
@@ -229,7 +230,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
             )}
             {metrics.volatility != null && (
               <div className="perfChartMetric">
-                <span className="perfChartMetricLabel" title="Annualized standard deviation of daily returns. Lower = smoother ride">Volatility</span>
+                <span className="perfChartMetricLabel">Volatility <Jargon term="volatility" iconOnly /></span>
                 <span className="perfChartMetricValue">{(metrics.volatility * 100).toFixed(1)}%</span>
               </div>
             )}
