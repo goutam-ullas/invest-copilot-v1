@@ -34,6 +34,27 @@ export function FeedbackButton() {
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
+  // 2026-05-15 — listen for cross-component open requests (e.g. the
+  // DemoFeedbackIntercept's 👎 / "Tell us more" flow). Detail can
+  // pre-set the category and seed the textarea with a prefix.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent).detail as
+        | { source?: string; category?: string; prefill?: string }
+        | undefined;
+      if (detail?.category) setCategory(detail.category);
+      if (detail?.prefill) setMessage(detail.prefill);
+      setOpen(true);
+      setSent(false);
+      trackEvent("feedback_opened", {
+        is_demo: isDemoSession,
+        source: detail?.source || "external",
+      });
+    };
+    window.addEventListener("dawo-open-feedback", onOpen as EventListener);
+    return () => window.removeEventListener("dawo-open-feedback", onOpen as EventListener);
+  }, [isDemoSession]);
+
   const handleSubmit = async () => {
     if (!message.trim()) return;
     setSending(true);

@@ -21,6 +21,7 @@ import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
 import { TOUR_SCRIPTS, type TourPath } from "@/components/onboarding/tourScripts";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
+import { DemoFeedbackIntercept } from "@/components/feedback/DemoFeedbackIntercept";
 import { TrialBanner } from "@/components/billing/TrialBanner";
 import { FirstRunTour } from "@/components/onboarding/FirstRunTour";
 import {
@@ -779,6 +780,9 @@ export function AppLayout() {
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />
+      {/* Demo-only pulse-check intercept — fires once, ~90s into the
+          session. Self-renders nothing for signed-in users. */}
+      <DemoFeedbackIntercept />
 
       {/* Mobile: Chat Drawer Overlay
           Phase 13 P2 — the floating FAB that previously lived above this
