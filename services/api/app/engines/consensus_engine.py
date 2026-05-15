@@ -959,14 +959,36 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             """), {"sym": sym, "reg": _region, "today": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")}).fetchone()
 
             if est_row is None:
-                # Fallback: most recent regardless of period
+                # Phase Q8h (2026-05-15) — bounded staleness fallback. When
+                # no future-period row exists, fall back to the most-recent
+                # past-period row ONLY when it's not too old. Anything
+                # beyond _STALE_FALLBACK_DAYS (180d) is genuinely stale and
+                # we should return None rather than feed downstream
+                # consumers numbers that may not reflect today's consensus.
+                #
+                # Audit at 2026-05-15 showed 3 symbols (SLV, PSLV, ETH) hit
+                # this fallback path because they're commodity/crypto ETFs
+                # with no analyst EPS consensus. Previously we served them
+                # 1-2 year-old estimates; now we honestly return None.
+                _STALE_FALLBACK_DAYS = 180
                 est_row = conn.execute(text("""
                     SELECT eps_est_mean, eps_est_high, eps_est_low, rev_est_mean, num_analysts, period_end
                     FROM consensus_estimates
                     WHERE symbol = :sym AND region = :reg
+                      AND period_end >= :cutoff
                     ORDER BY fetched_at DESC
                     LIMIT 1
-                """), {"sym": sym, "reg": _region}).fetchone()
+                """), {
+                    "sym": sym,
+                    "reg": _region,
+                    "cutoff": (datetime.now(tz=timezone.utc) - timedelta(days=_STALE_FALLBACK_DAYS)).strftime("%Y-%m-%d"),
+                }).fetchone()
+                if est_row is None:
+                    log.debug(
+                        "fetch_consensus_signals(%s): no future-period row "
+                        "and no past-period row within %dd; returning None",
+                        sym, _STALE_FALLBACK_DAYS,
+                    )
 
             if est_row is None:
                 return None

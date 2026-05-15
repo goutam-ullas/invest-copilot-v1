@@ -90,6 +90,64 @@ def test_fetch_consensus_signals_found(db_engine, monkeypatch):
     assert result["beat_rate_8q"] is None
 
 
+def test_q8h_returns_none_when_only_truly_stale_past_period(db_engine, monkeypatch):
+    """Phase Q8h (2026-05-15) — when no future-period row exists AND the
+    most-recent past-period row is older than 180 days, return None
+    rather than serving stale data.
+
+    Replicates the SLV/PSLV/ETH case: commodity/crypto ETFs have no
+    analyst EPS consensus so FMP only stores past-dated rows that drift
+    further into the past as time passes. Previously the fallback would
+    serve them; now it honestly returns None."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda *a, **kw: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: None)
+
+    # Insert a row with period_end 3 years in the past (way beyond the
+    # 180d staleness floor).
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO consensus_estimates
+              (symbol, region, period_type, period_end, eps_est_mean,
+               eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
+            VALUES ('SLV', 'us', 'annual', '2022-06-30', 0.50, 0.55, 0.45, NULL, 1, '2026-05-14T00:00:00')
+        """))
+        conn.commit()
+
+    result = fetch_consensus_signals("SLV")
+    # Old behavior: would return the stale 2022 row. New behavior: None.
+    assert result is None, (
+        f"SLV with only 4-year-old past-period row should return None; got {result}"
+    )
+
+
+def test_q8h_serves_recent_past_period_within_180d(db_engine, monkeypatch):
+    """Phase Q8h — when no future-period row exists BUT the most-recent
+    past-period row is within 180 days, we still serve it (graceful
+    degradation for symbols mid-fiscal-year-transition where the next
+    fiscal year hasn't been published yet)."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda *a, **kw: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: None)
+
+    # period_end 30 days in the past — within the 180d window
+    from datetime import datetime, timezone, timedelta
+    recent_past = (datetime.now(tz=timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+    with db_engine.connect() as conn:
+        conn.execute(text(f"""
+            INSERT INTO consensus_estimates
+              (symbol, region, period_type, period_end, eps_est_mean,
+               eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
+            VALUES ('XYZ', 'us', 'annual', '{recent_past}', 5.00, 5.50, 4.50, NULL, 8, '2026-05-14T00:00:00')
+        """))
+        conn.commit()
+
+    result = fetch_consensus_signals("XYZ")
+    # Within the 180-day staleness window → still serve it.
+    assert result is not None
+    assert result["ntm_eps_est"] == pytest.approx(5.00)
+
+
 # ---------------------------------------------------------------------------
 # compute_beat_streak
 # ---------------------------------------------------------------------------
