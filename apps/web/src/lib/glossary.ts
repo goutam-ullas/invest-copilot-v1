@@ -458,6 +458,15 @@ export const GLOSSARY = {
       "Days until the next concrete event (earnings, FDA decision, contract renewal, etc.) that could resolve the thesis. Short = thesis tested soon; long = patient capital required.",
     domain: "structural",
   },
+  price_target_horizon: {
+    label: "Price target horizon",
+    short: "12-mo target",
+    definition:
+      "Our price targets follow the sell-side standard convention: 12-month horizon. The blended target mixes methods with different implicit horizons — DCF reflects present-value 'fair value' (no fixed horizon), while Forward P/E, peer comps, and sell-side consensus methods are explicitly 12-month forward. Read the headline as: 'where the stock should trade once the thesis assumptions are accepted by the market — typically within 12 months.'",
+    why_it_matters:
+      "A specific timing question — 'when will this play out?' — is better answered by the thesis-test horizon (next earnings / FDA / contract event) shown as the ⚡ chip on the ribbon.",
+    domain: "valuation",
+  },
 
   // ---------------------------------------------------------------------
   // Phase E1 (2026-05-15) — migrated from analysis/RiskGlossary.tsx so

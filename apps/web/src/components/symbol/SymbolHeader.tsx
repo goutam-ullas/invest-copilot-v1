@@ -192,14 +192,14 @@ export function SymbolHeader({
         {upsidePct != null && vLabel && <HeaderDivider />}
         {upsidePct != null && (
           <span
-            title="Percent move from current price to the analyst base-case price target"
+            title="Percent move from current price to the 12-month price target. Horizon convention: sell-side standard."
             style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
           >
             <span style={{
               fontSize: "0.62rem", fontWeight: 700, color: "var(--muted)",
               textTransform: "uppercase" as const, letterSpacing: "0.06em",
             }}>
-              Upside
+              12-mo upside
             </span>
             <span style={{
               fontSize: "0.88rem", fontWeight: 700,

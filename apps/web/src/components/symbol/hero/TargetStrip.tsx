@@ -261,8 +261,11 @@ export function TargetStrip(props: TargetStripProps) {
   if (typeof targetPrice === "number") {
     markers.push({
       key: "target",
+      // 2026-05-15 — relabeled "Target" → "12-mo target" so the rail
+      // marker matches the verdict ribbon's relabeling and signals the
+      // horizon convention explicitly.
       price: targetPrice,
-      label: "Target",
+      label: "12-mo target",
       color: viewColor,
       style: "target",
       above: true,

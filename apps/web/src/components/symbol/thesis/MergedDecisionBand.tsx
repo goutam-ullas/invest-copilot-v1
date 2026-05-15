@@ -123,11 +123,12 @@ export function MergedDecisionBand(props: MergedDecisionBandProps) {
         />
       )}
 
-      {/* Headline target — suppressed when equal to expected (avoids
-          two identical $X chips next to each other). */}
+      {/* Headline target — suppressed when equal to expected. 2026-05-15
+          relabeled "Target" → "12-mo target" so the horizon convention
+          (sell-side standard) is explicit at every render site. */}
       {showTarget && (
         <LabeledPrice
-          label="Target"
+          label="12-mo target"
           price={targetStr!}
           upsidePct={hasUpside ? props.upsidePct! : null}
           upsideColor={upsideColor}

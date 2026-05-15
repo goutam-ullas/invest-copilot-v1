@@ -20,6 +20,7 @@
 import React from "react";
 import { ViewGauge } from "./ViewGauge";
 import { JargonTerm } from "../shared/JargonTerm";
+import { Jargon } from "@/components/shared/Jargon";
 
 export type ViewRibbonProps = {
   view?: "POSITIVE" | "NEUTRAL" | "NEGATIVE" | string | null;
@@ -219,7 +220,11 @@ export function ViewRibbon(props: ViewRibbonProps) {
           </span>
         )}
 
-        {/* Target + upside */}
+        {/* 12-mo target + upside.
+            2026-05-15 — relabeled "Target" → "12-mo target" so users
+            know the horizon convention (sell-side standard). The
+            Jargon tooltip on the label carries the DCF/multiple blend
+            nuance. */}
         <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8, flex: 1, minWidth: 120 }}>
           <span
             style={{
@@ -228,9 +233,12 @@ export function ViewRibbon(props: ViewRibbonProps) {
               color: "var(--muted)",
               textTransform: "uppercase",
               letterSpacing: "0.08em",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
             }}
           >
-            Target
+            <Jargon term="price_target_horizon" label="12-mo target" />
           </span>
           <span
             style={{
@@ -275,9 +283,11 @@ export function ViewRibbon(props: ViewRibbonProps) {
           <JargonTerm term={label} />
         </span>
 
-        {/* Phase V1 — next-catalyst chip merged into the ribbon (was a
-            standalone NextCatalystChip row below). Click navigates to
-            Catalysts tab without toggling the ribbon popover. */}
+        {/* "Thesis tests in Nd · <event>" chip. Same `time_to_catalyst_days`
+            data the LA emits; 2026-05-15 reframed from "next catalyst" to
+            "thesis tests" to pair with the relabeled 12-mo target — together
+            they answer: "how much?" (target) and "when do we find out?"
+            (thesis test). Click navigates to the Catalysts tab. */}
         {hasCatalyst && (
           <span
             onClick={(e) => {
@@ -286,8 +296,8 @@ export function ViewRibbon(props: ViewRibbonProps) {
             }}
             title={
               nextCatalystTitle
-                ? `Next catalyst in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"} — ${nextCatalystTitle}`
-                : `Next catalyst in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"}`
+                ? `Thesis tests in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"} — ${nextCatalystTitle}. The 12-month target is "how much"; this is "when."`
+                : `Thesis tests in ${timeToCatalystDays} day${timeToCatalystDays === 1 ? "" : "s"} at the next concrete event.`
             }
             style={{
               display: "inline-flex",
@@ -305,10 +315,13 @@ export function ViewRibbon(props: ViewRibbonProps) {
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
-              maxWidth: 280,
+              maxWidth: 320,
             }}
           >
             <span aria-hidden style={{ fontSize: "0.78rem" }}>⚡</span>
+            <span style={{ color: "var(--muted)", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.06em", fontSize: "0.6rem" }}>
+              Tests in
+            </span>
             <span style={{ fontFamily: "var(--mono, ui-monospace, monospace)", fontWeight: 700 }}>
               {timeToCatalystDays}d
             </span>

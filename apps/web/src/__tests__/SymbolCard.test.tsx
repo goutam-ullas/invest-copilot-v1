@@ -292,12 +292,12 @@ describe('SymbolCard', () => {
     mockAnalystResearch.mockResolvedValue(data)
 
     render(<SymbolCard symbol="AAPL" />)
-    // Upside moved inline into SymbolHeader Row 2 — labeled "Upside"
-    // (uppercase muted) followed by "+5.0%" and a muted "($210)"
-    // parenthetical. Match each piece separately since they render as
-    // sibling spans rather than one text node.
+    // Upside moved inline into SymbolHeader Row 2 — 2026-05-15 relabeled
+    // "Upside" → "12-mo upside" so the horizon convention is explicit at
+    // the header level too. Match each piece separately since they render
+    // as sibling spans.
     await waitFor(() => {
-      expect(screen.getByText(/^Upside$/i)).toBeInTheDocument()
+      expect(screen.getByText(/12-mo upside/i)).toBeInTheDocument()
       expect(screen.getByText(/\+5\.0%/)).toBeInTheDocument()
       expect(screen.getByText(/\(\$210\)/)).toBeInTheDocument()
     })
