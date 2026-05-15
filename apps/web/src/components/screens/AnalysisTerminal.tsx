@@ -1518,13 +1518,16 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           </div>
         </div>
       )}
-      {/* Drawdown Chart — full width */}
+      {/* Drawdown Chart — full width.
+          Phase E3 — generic definition moved to glossary tooltip on
+          the chart label. The chart itself communicates the user's
+          actual drawdown path. */}
       {drawdownData.length > 0 && (
         <div style={{ marginTop: 24 }}>
-          <div className="rptChartLabel">Drawdown</div>
-          <p className="riskExplainText">
-            Drawdown shows how far your portfolio has fallen from its peak value at any point. A -10% drawdown means you're 10% below your highest recent value. Deeper drawdowns take longer to recover — a 50% loss requires a 100% gain to break even.
-          </p>
+          <div className="rptChartLabel" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span>Drawdown</span>
+            <Jargon term="max_drawdown_perf" iconOnly />
+          </div>
           <div className="anChartWrap">
             <ResponsiveContainer width="100%" height={280}>
               <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
@@ -1547,10 +1550,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       {/* Correlation — Most Correlated Pair + Heatmap */}
       {risk?.max_correlated_pair && (
         <div style={{ marginTop: 24 }}>
-          <div className="rptChartLabel">Correlation</div>
-          <p className="riskExplainText">
-            Correlation measures how closely two stocks move together. Values above 0.7 mean they tend to rise and fall together, offering little protection when one drops. Low correlation between holdings is the foundation of diversification.
-          </p>
+          <div className="rptChartLabel" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span>Correlation</span>
+            <Jargon term="correlation" iconOnly />
+          </div>
           <div className="anCorrelationHighlight">
             <div>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Most correlated pair</div>
