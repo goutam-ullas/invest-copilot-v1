@@ -386,10 +386,22 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
 
   const handleQuickAction = (a: QuickAction) => {
     if (a.action === "upload") {
+      // Phase 8.1 Day 5 — telemetry for contextual chips.
+      trackEvent("contextual_chip_clicked", {
+        chip_label: a.label,
+        action: "upload",
+        screen,
+        is_demo: isDemoSession,
+      });
       fileInputRef.current?.click();
       return;
     }
     if (a.message) {
+      trackEvent("contextual_chip_clicked", {
+        chip_label: a.label,
+        screen,
+        is_demo: isDemoSession,
+      });
       setInput("");
       sendMessage(a.message);
       setChatSendCount((c) => c + 1);

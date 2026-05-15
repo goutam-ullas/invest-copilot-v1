@@ -12,9 +12,23 @@ import type { UnifiedMessage, ChatArtifact, ChatSession } from "@/lib/chat-types
 import { streamAnalysis, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// Phase 8.1 Day 5 — coarse classification of plan titles for PostHog
+// telemetry. Tells us what KINDS of questions are triggering the
+// agentic flow most often so we can tune the system prompt or chip set.
+function classifyPlanTitle(title: string): string {
+  const t = title.toLowerCase();
+  if (t.includes("compare") || t.includes(" vs ") || t.includes(" vs.")) return "compare";
+  if (t.includes("portfolio") || t.includes("rebalance") || t.includes("review")) return "portfolio";
+  if (t.includes("deep dive") || /\b[A-Z]{2,5}\b/.test(title)) return "symbol_deep_dive";
+  if (t.includes("etf") || t.includes("fund")) return "etf";
+  if (t.includes("screen") || t.includes("find")) return "discovery";
+  return "other";
 }
 
 /**
@@ -431,6 +445,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                   title: r.title || "Analysis plan",
                   steps: r.steps,
                 });
+                trackEvent("agentic_plan_emitted", {
+                  step_count: r.steps.length,
+                  title_class: classifyPlanTitle(r.title || ""),
+                });
               }
             } else if (tool === "update_plan_step" && result) {
               const r = result as { index?: number; status?: string; note?: string };
@@ -443,7 +461,31 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                   status: r.status as PlanStepStatus,
                   note: r.note,
                 });
+                trackEvent("agentic_plan_step_advanced", {
+                  step_index: r.index,
+                  status: r.status,
+                });
               }
+            } else if (tool === "finalize_analysis" && result) {
+              const r = result as { action_items?: string[]; continuation_questions?: string[] };
+              trackEvent("agentic_synthesis_emitted", {
+                action_item_count: Array.isArray(r.action_items) ? r.action_items.length : 0,
+                has_continuation: Array.isArray(r.continuation_questions) && r.continuation_questions.length > 0,
+              });
+            } else if (tool === "ask_user" && result) {
+              const r = result as { suggested_replies?: string[] };
+              trackEvent("agentic_ask_user", {
+                mode: Array.isArray(r.suggested_replies) && r.suggested_replies.length > 0
+                  ? "multiple_choice"
+                  : "open",
+                option_count: Array.isArray(r.suggested_replies) ? r.suggested_replies.length : 0,
+              });
+            } else if (tool === "compare_symbols" && result) {
+              const r = result as { symbols?: string[]; dimensions?: string[] };
+              trackEvent("agentic_compare_fanout", {
+                symbol_count: Array.isArray(r.symbols) ? r.symbols.length : 0,
+                dimension_count: Array.isArray(r.dimensions) ? r.dimensions.length : 0,
+              });
             }
           } catch {
             // Defensive — never break the stream on a malformed
