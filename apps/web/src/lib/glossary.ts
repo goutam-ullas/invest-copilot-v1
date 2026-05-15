@@ -359,6 +359,101 @@ export const GLOSSARY = {
     why_it_matters: "Above 3% annual dilution is a quality concern; many tech companies dilute 5-10% via stock comp.",
     domain: "capital",
   },
+
+  // ---------------------------------------------------------------------
+  // Phase C (2026-05-15) — additions for AnalysisTerminal and the long tail
+  // ---------------------------------------------------------------------
+  diversification_ratio: {
+    label: "Diversification Ratio",
+    short: "Div. Ratio",
+    definition:
+      "Compares the weighted-average volatility of your individual holdings to the actual volatility of your portfolio. Higher = your holdings' price movements offset each other (true diversification).",
+    why_it_matters: "Above 1.3 = strong diversification benefit; 1.0-1.3 = modest; ≤1.0 = holdings move in lockstep.",
+    domain: "portfolio_risk",
+  },
+  volatility: {
+    label: "Volatility",
+    short: "Volatility",
+    definition:
+      "Annualized standard deviation of daily returns. Measures how much the portfolio's value swings around its average, regardless of direction. Often used as a proxy for 'risk' in textbooks.",
+    why_it_matters: "Below 15% = low; 15-25% = moderate; above 25% = high (typical for individual stocks or growth-heavy portfolios).",
+    domain: "performance",
+  },
+  ytd_return: {
+    label: "Year-to-Date Return",
+    short: "YTD",
+    definition:
+      "Total return (price change plus dividends) from January 1 of the current year through today. Includes both realized and unrealized gains.",
+    domain: "performance",
+  },
+  effective_concentration: {
+    label: "Effective Concentration",
+    short: "Effective Concentration",
+    definition:
+      "HHI computed after looking THROUGH each ETF into its underlying constituents — so an S&P 500 ETF doesn't count as a single concentrated position, it counts as 500 small ones. Reflects your real economic exposure.",
+    why_it_matters: "More accurate than position-level HHI for ETF-heavy portfolios.",
+    domain: "portfolio_risk",
+  },
+  correlation: {
+    label: "Correlation",
+    short: "Correlation",
+    definition:
+      "Measures how closely two assets move together. Range −1 to +1. Positive correlation = they rise and fall together; near zero = independent; negative = they move opposite each other (rare in equities).",
+    why_it_matters: "Diversification benefit only exists when correlations are below ~0.7. In a crisis, equity correlations spike toward 1.0.",
+    domain: "portfolio_risk",
+  },
+  tracking_error: {
+    label: "Tracking Error",
+    short: "Tracking Error",
+    definition:
+      "Annualized standard deviation of the difference between your portfolio's returns and a benchmark's returns. Measures how much your day-to-day path deviates from the benchmark.",
+    why_it_matters: "Below 2% = closet indexer; 2-6% = moderately active; above 6% = highly active or concentrated.",
+    domain: "performance",
+  },
+  factor_exposure: {
+    label: "Factor Exposure",
+    short: "Factor Exposure",
+    definition:
+      "How much of your portfolio's return pattern is explained by well-known style factors (size, value, momentum, quality, low-volatility). Tells you what tilts you have — even if you didn't intend them.",
+    domain: "structural",
+  },
+  segment_sotp: {
+    label: "Segment Sum of Parts",
+    short: "Segment SOTP",
+    definition:
+      "Values each business segment at an appropriate peer multiple (e.g. AWS at a software multiple, retail at a retailer multiple) then sums them. Reveals when consolidated multiples understate a high-quality division.",
+    domain: "valuation",
+  },
+  variant_perception: {
+    label: "Variant Perception",
+    short: "Variant Perception",
+    definition:
+      "The specific way Dawo's view differs from the sell-side consensus. Not just bull/bear sentiment — a structural claim about why the market may be wrong (e.g. 'consensus underweights segment X' or 'historical multiple X compresses in a recession').",
+    domain: "structural",
+  },
+  conviction: {
+    label: "Conviction",
+    short: "Conviction",
+    definition:
+      "Dawo's confidence in the assessment, on a 0–100 scale. Reflects the quality and convergence of evidence: high conviction = multiple independent signals agree; low = signals are mixed or sparse.",
+    why_it_matters: "Above 70 = high; 50-70 = moderate; below 50 = mixed signals.",
+    domain: "structural",
+  },
+  risk_reward: {
+    label: "Risk/Reward Ratio",
+    short: "R/R",
+    definition:
+      "How much upside the bull case offers per dollar of downside the bear case implies. R/R of 2.0 = $2 of potential gain for every $1 of potential loss.",
+    why_it_matters: "Above 1.5 = favorable; 1.0-1.5 = balanced; below 1.0 = unfavorable risk/reward.",
+    domain: "structural",
+  },
+  time_to_catalyst: {
+    label: "Time to Catalyst",
+    short: "Time to Catalyst",
+    definition:
+      "Days until the next concrete event (earnings, FDA decision, contract renewal, etc.) that could resolve the thesis. Short = thesis tested soon; long = patient capital required.",
+    domain: "structural",
+  },
 } as const satisfies Record<string, GlossaryEntry>;
 
 export type GlossaryTerm = keyof typeof GLOSSARY;

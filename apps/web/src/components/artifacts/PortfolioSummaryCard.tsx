@@ -1319,10 +1319,7 @@ export function PortfolioSummaryCard() {
               { label: "Max DD", val: perfMetrics.max_drawdown, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v > -0.15, term: "max_drawdown_perf" as const },
               { label: "Beta", val: perfMetrics.beta, fmt: (v: number) => v.toFixed(2), good: () => true, term: "beta" as const },
               { label: "Alpha", val: perfMetrics.alpha, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v > 0, term: "alpha" as const },
-              // Volatility doesn't map to a single glossary entry yet (mean
-              // 1y standard deviation of daily returns); leave uninstrumented
-              // until Phase C adds the term to the dictionary.
-              { label: "Volatility", val: perfMetrics.volatility, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v < 0.2 },
+              { label: "Volatility", val: perfMetrics.volatility, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v < 0.2, term: "volatility" as const },
             ] as const).map((m: any) => (
               <div key={m.label} style={{ textAlign: "center" }}>
                 <div style={{

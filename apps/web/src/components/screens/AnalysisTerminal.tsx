@@ -21,6 +21,7 @@ import { LoadingState } from "@/components/shared/LoadingState";
 import { useFormat } from "@/lib/useFormat";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { fmtCurrencyCompact, concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
+import { Jargon } from "@/components/shared/Jargon";
 // Inline chart components moved to CopilotPanel
 
 // Phase 7.55-F: wire the Phase E risk panels into the production Risk
@@ -773,14 +774,14 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       </p>
       <div className="rptMetricsRow">
         <div className="rptMetric">
-          <span className="rptMetricLabel">YTD Return</span>
+          <span className="rptMetricLabel">YTD Return <Jargon term="ytd_return" iconOnly /></span>
           <span className={`rptMetricValue ${totalReturn != null && totalReturn >= 0 ? "anGreen" : "anRed"}`}>{totalReturn != null ? fmtPctDelta(totalReturn) : "—"}</span>
           <span className="rptMetricInterp">{totalReturn != null && spReturn != null
             ? `${Math.abs((totalReturn - spReturn) * 100).toFixed(1)}pp ${totalReturn > spReturn ? "ahead of" : "behind"} the S&P 500 (${(spReturn * 100).toFixed(1)}%)`
             : totalReturn != null ? (totalReturn >= 0 ? "Positive year-to-date" : "Negative year-to-date") : ""}</span>
         </div>
         <div className="rptMetric">
-          <span className="rptMetricLabel">Beta</span>
+          <span className="rptMetricLabel">Beta <Jargon term="beta" iconOnly /></span>
           <span className={`rptMetricValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</span>
           <span className="rptMetricInterp">{beta
             ? (beta > 1.2 ? `${((beta - 1) * 100).toFixed(0)}% more volatile — amplifies market swings`
@@ -789,7 +790,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             : "Measures portfolio volatility vs S&P 500"}</span>
         </div>
         <div className="rptMetric">
-          <span className="rptMetricLabel">Effective Concentration</span>
+          <span className="rptMetricLabel">Effective Concentration <Jargon term="effective_concentration" iconOnly /></span>
           {(() => {
             // Phase 7.35 — was the user-visible bug: this orphaned block
             // (above the Risk card that Phase 7.34 already fixed) used
@@ -819,17 +820,17 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           })()}
         </div>
         <div className="rptMetric">
-          <span className="rptMetricLabel">Sharpe</span>
+          <span className="rptMetricLabel">Sharpe <Jargon term="sharpe" iconOnly /></span>
           <span className={`rptMetricValue ${sharpe != null && sharpe > 1 ? "anGreen" : sharpe != null && sharpe < 0 ? "anRed" : ""}`}>{sharpe != null ? sharpe.toFixed(2) : "—"}</span>
           <span className="rptMetricInterp">{sharpe != null ? (sharpe > 1 ? "Good risk-adjusted returns" : sharpe > 0 ? "Risk outweighs reward" : "Losing money on risk") : "Measures return per unit of risk"}</span>
         </div>
         <div className="rptMetric">
-          <span className="rptMetricLabel">Max Drawdown</span>
+          <span className="rptMetricLabel">Max Drawdown <Jargon term="max_drawdown_perf" iconOnly /></span>
           <span className={`rptMetricValue ${maxDD != null && maxDD < -0.15 ? "anRed" : maxDD != null && maxDD < -0.08 ? "rptAmber" : ""}`}>{maxDD != null ? `${(maxDD * 100).toFixed(1)}%` : "—"}</span>
           <span className="rptMetricInterp">{maxDD != null ? (maxDD < -0.2 ? "Severe — significant peak-to-trough loss" : maxDD < -0.1 ? "Notable drawdown from peak" : "Mild — contained losses") : "Worst peak-to-trough decline"}</span>
         </div>
         <div className="rptMetric">
-          <span className="rptMetricLabel">Div Yield</span>
+          <span className="rptMetricLabel">Div Yield <Jargon term="div_yield" iconOnly /></span>
           <span className="rptMetricValue">{xray?.income?.div_yield != null ? `${xray.income.div_yield.toFixed(1)}%` : "—"}</span>
           <span className="rptMetricInterp">{xray?.income?.div_yield != null ? (xray.income.div_yield > 3 ? "High income generation" : xray.income.div_yield > 1.5 ? "Moderate income" : "Low — growth-focused") : "Dividend income from holdings"}</span>
         </div>
@@ -1435,28 +1436,28 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       {/* Risk Metric Cards — 2x2 grid */}
       <div className="riskMetricCards">
         <div className="riskMetricCard">
-          <div className="riskMetricCardLabel">Value at Risk (95%)</div>
+          <div className="riskMetricCardLabel">Value at Risk (95%) <Jargon term="var_95" iconOnly /></div>
           <div className="riskMetricCardValue">{var95 ? `${(var95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
             {var95 ? `On 19 out of 20 trading days, your portfolio shouldn't lose more than ${(var95*100).toFixed(1)}%. Think of it as your "normal worst day."` : "Needs sufficient price history to calculate."}
           </div>
         </div>
         <div className="riskMetricCard">
-          <div className="riskMetricCardLabel">Conditional VaR (95%)</div>
+          <div className="riskMetricCardLabel">Conditional VaR (95%) <Jargon term="cvar_95" iconOnly /></div>
           <div className="riskMetricCardValue">{risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
             {risk?.portfolio_cvar_95 ? `When things go really wrong (the worst 5% of days), the average loss is around ${(risk.portfolio_cvar_95*100).toFixed(1)}%. This is your "really bad day" number.` : "Needs sufficient price history to calculate."}
           </div>
         </div>
         <div className="riskMetricCard">
-          <div className="riskMetricCardLabel">Portfolio Beta</div>
+          <div className="riskMetricCardLabel">Portfolio Beta <Jargon term="beta" iconOnly /></div>
           <div className={`riskMetricCardValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</div>
           <div className="riskMetricCardExplain">
             {beta ? (beta > 1 ? `Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.` : `Your portfolio is ${((1 - beta) * 100).toFixed(0)}% less volatile than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.`) : "Measures how much your portfolio moves relative to the S&P 500."}
           </div>
         </div>
         <div className="riskMetricCard">
-          <div className="riskMetricCardLabel">Effective Concentration</div>
+          <div className="riskMetricCardLabel">Effective Concentration <Jargon term="effective_concentration" iconOnly /></div>
           {(() => {
             // Phase 7.34/Bug 1 — single source of truth for HHI bands.
             // Was: hhi>2500 red, >2000 amber, else green ("moderate" word
@@ -1480,7 +1481,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       {/* Diversification Ratio */}
       {risk?.diversification_ratio != null && (
         <div className="riskMetricCard" style={{ marginTop: 12 }}>
-          <div className="riskMetricCardLabel">Diversification Ratio</div>
+          <div className="riskMetricCardLabel">Diversification Ratio <Jargon term="diversification_ratio" iconOnly /></div>
           <div className="riskMetricCardValue">{risk.diversification_ratio.toFixed(2)}</div>
           <div className="riskMetricCardExplain">
             {risk.diversification_ratio > 1.3
