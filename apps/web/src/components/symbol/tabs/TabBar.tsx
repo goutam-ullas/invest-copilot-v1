@@ -25,7 +25,10 @@ export const TABS: {
   subtle?: string;
   comingSoon?: boolean;
 }[] = [
-  { key: "thesis", label: "Thesis" },
+  // 2026-05-15 — "Thesis" → "Investment thesis" so the label disambiguates
+  // from generic research-paper usage and matches the canonical sell-side
+  // / buy-side terminology lay investors expect to see.
+  { key: "thesis", label: "Investment thesis" },
   { key: "valuation", label: "Valuation & Quality" },
   { key: "catalysts", label: "Catalysts & Filings" },
 ];
