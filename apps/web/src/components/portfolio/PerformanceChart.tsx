@@ -31,6 +31,58 @@ const AVAILABLE_BENCHMARKS = [
   { sym: "AGG", label: "Bonds", color: "#34d399" },
 ];
 
+// 2026-05-15 — color-coding helpers for the perf-chart metrics row.
+// Thresholds match the ranges already documented in lib/glossary.ts so
+// the in-page color matches what the Jargon tooltip reads. Three tones
+// only: good / warn / bad — matches the rest of the app's pattern.
+const TONE_GOOD = "var(--tone-good, #4ade80)";
+const TONE_WARN = "var(--tone-warn, #fbbf24)";
+const TONE_BAD = "var(--tone-bad, #f87171)";
+
+function toneSharpe(s: number): string {
+  // Sharpe >1.5 excellent · 1.0-1.5 strong · 0.5-1.0 ok · <0.5 weak
+  if (!Number.isFinite(s)) return "var(--text)";
+  if (s >= 1.0) return TONE_GOOD;
+  if (s >= 0.5) return TONE_WARN;
+  return TONE_BAD;
+}
+function sharpeTooltip(s: number): string {
+  if (s >= 1.5) return `${s.toFixed(2)} — excellent risk-adjusted return`;
+  if (s >= 1.0) return `${s.toFixed(2)} — strong risk-adjusted return`;
+  if (s >= 0.5) return `${s.toFixed(2)} — moderate; volatility partly rewarded`;
+  return `${s.toFixed(2)} — weak; volatility not adequately rewarded`;
+}
+
+function toneVolatility(v: number): string {
+  // Volatility expressed as a decimal (0.15 = 15%). <15% low · 15-25% moderate · >25% high.
+  const pct = Math.abs(v) <= 1.5 ? v * 100 : v;
+  if (!Number.isFinite(pct)) return "var(--text)";
+  if (pct < 15) return TONE_GOOD;
+  if (pct < 25) return TONE_WARN;
+  return TONE_BAD;
+}
+function volatilityTooltip(v: number): string {
+  const pct = Math.abs(v) <= 1.5 ? v * 100 : v;
+  if (pct < 15) return `${pct.toFixed(1)}% — low volatility (typical for diversified blue-chip portfolios)`;
+  if (pct < 25) return `${pct.toFixed(1)}% — moderate volatility (typical broad-market range)`;
+  return `${pct.toFixed(1)}% — high volatility (typical for growth-heavy or concentrated portfolios)`;
+}
+
+function toneMaxDrawdown(dd: number): string {
+  // Max DD as decimal, always negative or zero. Better than -10% = good,
+  // -10% to -20% = warn, worse than -20% = bad.
+  if (!Number.isFinite(dd)) return "var(--text)";
+  if (dd >= -0.1) return TONE_GOOD;
+  if (dd >= -0.2) return TONE_WARN;
+  return TONE_BAD;
+}
+function maxDrawdownTooltip(dd: number): string {
+  const pct = dd * 100;
+  if (dd >= -0.1) return `${pct.toFixed(1)}% — modest drawdown; well-contained`;
+  if (dd >= -0.2) return `${pct.toFixed(1)}% — meaningful drawdown; check concentration`;
+  return `${pct.toFixed(1)}% — heavy drawdown; expect material peak-to-trough swings`;
+}
+
 interface Props {
   onUploadCSV?: () => void;
 }
@@ -219,13 +271,23 @@ export function PerformanceChart({ onUploadCSV }: Props) {
             {metrics.sharpe_ratio != null && (
               <div className="perfChartMetric">
                 <span className="perfChartMetricLabel">Sharpe <Jargon term="sharpe" iconOnly /></span>
-                <span className="perfChartMetricValue">{Number(metrics.sharpe_ratio).toFixed(2)}</span>
+                <span
+                  className="perfChartMetricValue"
+                  style={{ color: toneSharpe(Number(metrics.sharpe_ratio)) }}
+                  title={sharpeTooltip(Number(metrics.sharpe_ratio))}
+                >
+                  {Number(metrics.sharpe_ratio).toFixed(2)}
+                </span>
               </div>
             )}
             {metrics.max_drawdown != null && (
               <div className="perfChartMetric">
                 <span className="perfChartMetricLabel">Max DD <Jargon term="max_drawdown_perf" iconOnly /></span>
-                <span className={`perfChartMetricValue ${metrics.max_drawdown < -0.1 ? "negative" : ""}`}>
+                <span
+                  className="perfChartMetricValue"
+                  style={{ color: toneMaxDrawdown(metrics.max_drawdown) }}
+                  title={maxDrawdownTooltip(metrics.max_drawdown)}
+                >
                   {(metrics.max_drawdown * 100).toFixed(1)}%
                 </span>
               </div>
@@ -233,7 +295,13 @@ export function PerformanceChart({ onUploadCSV }: Props) {
             {metrics.volatility != null && (
               <div className="perfChartMetric">
                 <span className="perfChartMetricLabel">Volatility <Jargon term="volatility" iconOnly /></span>
-                <span className="perfChartMetricValue">{(metrics.volatility * 100).toFixed(1)}%</span>
+                <span
+                  className="perfChartMetricValue"
+                  style={{ color: toneVolatility(metrics.volatility) }}
+                  title={volatilityTooltip(metrics.volatility)}
+                >
+                  {(metrics.volatility * 100).toFixed(1)}%
+                </span>
               </div>
             )}
           </div>

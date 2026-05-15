@@ -60,6 +60,11 @@ export function ReverseDcfCard({ reverseDcf, modelGrowthPct }: ReverseDcfCardPro
             <StatTile
               label="Consensus NTM growth"
               value={`${(consensus * 100).toFixed(1)}%`}
+              // 2026-05-15 — same tone scale as implied growth so the
+              // two cards read consistently. ≥15% = warn (peak Street
+              // optimism is a fade risk); ≥8% = good (reasonable growth
+              // expectation); below = neutral (could be mature / value).
+              tone={consensus >= 0.15 ? "warn" : consensus >= 0.08 ? "good" : undefined}
               subtitle="Street average"
             />
           )}
