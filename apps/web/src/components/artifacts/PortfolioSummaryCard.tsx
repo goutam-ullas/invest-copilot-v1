@@ -5,6 +5,7 @@ import { useChat } from "@/providers/ChatProvider";
 import { useFormat } from "@/lib/useFormat";
 import { concentrationLabel } from "@/lib/format";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
+import { Jargon } from "@/components/shared/Jargon";
 import {
   portfolioMetrics,
   portfolioEnrichedHoldings,
@@ -440,7 +441,7 @@ export function PortfolioSummaryCard() {
               : "var(--text)";
             return (
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
-                <span style={{ color: "var(--muted)" }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-1,999 = moderate, 2,000-2,999 = high, 3,000+ = very high." /></span>
+                <span style={{ color: "var(--muted)" }}>Concentration<Jargon term="hhi" iconOnly /></span>
                 <span style={{ fontWeight: 600, color }}>
                   {labelTitle} (HHI {hhi})
                 </span>
@@ -832,7 +833,7 @@ export function PortfolioSummaryCard() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                 {/* Concentration */}
                 <div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-1,999 = moderate, 2,000-2,999 = high, 3,000+ = very high." /></div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Concentration<Jargon term="hhi" iconOnly /></div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
                       <span style={{ color: "var(--muted)" }}>HHI</span>
@@ -1313,13 +1314,16 @@ export function PortfolioSummaryCard() {
         <div style={sectionStyle}>
           <div style={labelStyle}>Risk Snapshot</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12 }}>
-            {[
-              { label: "Sharpe", val: perfMetrics.sharpe_ratio, fmt: (v: number) => v.toFixed(2), good: (v: number) => v > 0.5 },
-              { label: "Max DD", val: perfMetrics.max_drawdown, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v > -0.15 },
-              { label: "Beta", val: perfMetrics.beta, fmt: (v: number) => v.toFixed(2), good: () => true },
-              { label: "Alpha", val: perfMetrics.alpha, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v > 0 },
+            {([
+              { label: "Sharpe", val: perfMetrics.sharpe_ratio, fmt: (v: number) => v.toFixed(2), good: (v: number) => v > 0.5, term: "sharpe" as const },
+              { label: "Max DD", val: perfMetrics.max_drawdown, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v > -0.15, term: "max_drawdown_perf" as const },
+              { label: "Beta", val: perfMetrics.beta, fmt: (v: number) => v.toFixed(2), good: () => true, term: "beta" as const },
+              { label: "Alpha", val: perfMetrics.alpha, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v > 0, term: "alpha" as const },
+              // Volatility doesn't map to a single glossary entry yet (mean
+              // 1y standard deviation of daily returns); leave uninstrumented
+              // until Phase C adds the term to the dictionary.
               { label: "Volatility", val: perfMetrics.volatility, fmt: (v: number) => `${(v * 100).toFixed(1)}%`, good: (v: number) => v < 0.2 },
-            ].map((m) => (
+            ] as const).map((m: any) => (
               <div key={m.label} style={{ textAlign: "center" }}>
                 <div style={{
                   fontSize: "1.3rem", fontWeight: 700,
@@ -1327,7 +1331,20 @@ export function PortfolioSummaryCard() {
                 }}>
                   {m.val != null ? m.fmt(m.val) : "—"}
                 </div>
-                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "uppercase", letterSpacing: "0.06em" }}>{m.label}{m.label === "Beta" && <InfoTooltip text="Portfolio sensitivity to S&P 500 over trailing 1 year of daily returns. Beta of 1.5 means 50% more volatile than market. Source: Polygon daily prices." />}</div>
+                <div style={{
+                  fontSize: "0.68rem",
+                  color: "var(--muted)",
+                  marginTop: 4,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                }}>
+                  <span>{m.label}</span>
+                  {m.term && <Jargon term={m.term} iconOnly />}
+                </div>
               </div>
             ))}
           </div>

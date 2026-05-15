@@ -10,6 +10,8 @@ import React from "react";
 import { SectionHeader } from "./ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { Jargon } from "@/components/shared/Jargon";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 export type KeyMetricsGridProps = {
   peFwd?: number | null;
@@ -36,6 +38,10 @@ type Tile = {
   hint?: string;
   caption?: string;
   captionTone?: "good" | "warn" | "bad" | "muted";
+  // Phase Q-glossary (2026-05-15) — when set, the tile label gets a
+  // hoverable (?) icon backed by the central glossary. Optional so
+  // non-jargon tiles (e.g. "Market cap", "52w range") stay clean.
+  term?: GlossaryTerm;
 };
 
 // Phase I4 — V3 import: each tile gets a 3rd-row tone-context caption.
@@ -94,27 +100,27 @@ export function KeyMetricsGrid(props: KeyMetricsGridProps) {
 
   if (typeof props.peFwd === "number" && Number.isFinite(props.peFwd)) {
     const c = captionForFwdPE(props.peFwd);
-    pushTile({ label: "Fwd P/E", value: props.peFwd.toFixed(1), caption: c.caption, captionTone: c.tone });
+    pushTile({ label: "Fwd P/E", value: props.peFwd.toFixed(1), caption: c.caption, captionTone: c.tone, term: "pe_fwd" });
   }
   if (typeof props.evEbitda === "number" && Number.isFinite(props.evEbitda)) {
     const c = captionForEvEbitda(props.evEbitda);
-    pushTile({ label: "EV/EBITDA", value: props.evEbitda.toFixed(1), caption: c.caption, captionTone: c.tone });
+    pushTile({ label: "EV/EBITDA", value: props.evEbitda.toFixed(1), caption: c.caption, captionTone: c.tone, term: "ev_ebitda" });
   }
   if (typeof props.fcfYield === "number" && Number.isFinite(props.fcfYield)) {
     const c = captionForFcfYield(props.fcfYield);
-    pushTile({ label: "FCF yield", value: `${(props.fcfYield * 100).toFixed(1)}%`, caption: c.caption, captionTone: c.tone });
+    pushTile({ label: "FCF yield", value: `${(props.fcfYield * 100).toFixed(1)}%`, caption: c.caption, captionTone: c.tone, term: "fcf_yield" });
   }
   if (typeof props.pegRatio === "number" && Number.isFinite(props.pegRatio)) {
     const c = captionForPEG(props.pegRatio);
-    pushTile({ label: "PEG", value: props.pegRatio.toFixed(2), caption: c.caption, captionTone: c.tone });
+    pushTile({ label: "PEG", value: props.pegRatio.toFixed(2), caption: c.caption, captionTone: c.tone, term: "peg" });
   }
   if (typeof props.beta === "number" && Number.isFinite(props.beta)) {
     const c = captionForBeta(props.beta);
-    pushTile({ label: "Beta", value: props.beta.toFixed(2), caption: c.caption, captionTone: c.tone });
+    pushTile({ label: "Beta", value: props.beta.toFixed(2), caption: c.caption, captionTone: c.tone, term: "beta" });
   }
   if (typeof props.divYield === "number" && Number.isFinite(props.divYield)) {
     const c = captionForDivYield(props.divYield);
-    pushTile({ label: "Div yield", value: `${(props.divYield * 100).toFixed(2)}%`, caption: c.caption, captionTone: c.tone });
+    pushTile({ label: "Div yield", value: `${(props.divYield * 100).toFixed(2)}%`, caption: c.caption, captionTone: c.tone, term: "div_yield" });
   }
   if (typeof props.marketCap === "number" && Number.isFinite(props.marketCap)) {
     const c = captionForMarketCap(props.marketCap);
@@ -173,7 +179,7 @@ export function KeyMetricsGrid(props: KeyMetricsGridProps) {
   );
 }
 
-function MetricTile({ label, value, hint, caption, captionTone, isMobile }: Tile & { isMobile?: boolean }) {
+function MetricTile({ label, value, hint, caption, captionTone, isMobile, term }: Tile & { isMobile?: boolean }) {
   const captionColor =
     captionTone === "good" ? "var(--tone-good, #4ade80)"
     : captionTone === "warn" ? "var(--tone-warn, #fbbf24)"
@@ -198,9 +204,13 @@ function MetricTile({ label, value, hint, caption, captionTone, isMobile }: Tile
           color: "var(--muted)",
           textTransform: "uppercase",
           letterSpacing: "0.06em",
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
         }}
       >
-        {label}
+        <span>{label}</span>
+        {term && <Jargon term={term} iconOnly />}
       </div>
       <div
         style={{

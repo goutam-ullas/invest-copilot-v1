@@ -20,6 +20,8 @@
 
 import React from "react";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { Jargon } from "@/components/shared/Jargon";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 export type ForensicsGridProps = {
   forensic: any | null;
@@ -46,12 +48,14 @@ function ForensicCard({
   status,
   tone,
   hint,
+  term,
 }: {
   label: string;
   value: string;
   status: string;
   tone: CardTone;
   hint?: string;
+  term?: GlossaryTerm;
 }) {
   // Phase I6 — V3 import: neutral card background (was tone-tinted) +
   // status tag relocated to the top-right corner. The tone-tinted bg
@@ -86,9 +90,13 @@ function ForensicCard({
             letterSpacing: "0.06em",
             textTransform: "uppercase",
             color: "var(--muted)",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
           }}
         >
-          {label}
+          <span>{label}</span>
+          {term && <Jargon term={term} iconOnly />}
         </div>
         <span
           style={{
@@ -225,28 +233,28 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
           value={piotroski.value}
           status={piotroski.status}
           tone={piotroski.tone}
-          hint="Financial strength (0-9). Higher is better."
+          term="piotroski_f"
         />
         <ForensicCard
           label="Beneish M"
           value={beneish.value}
           status={beneish.status}
           tone={beneish.tone}
-          hint="Earnings manipulation. Lower is better; flag at > −2.22."
+          term="beneish_m"
         />
         <ForensicCard
           label="Altman Z"
           value={altman.value}
           status={altman.status}
           tone={altman.tone}
-          hint="Bankruptcy distance. > 2.99 safe; < 1.81 distress."
+          term="altman_z"
         />
         <ForensicCard
           label="FCF Quality"
           value={fcfQuality.value}
           status={fcfQuality.status}
           tone={fcfQuality.tone}
-          hint="FCF as % of net income. > 0.8 = healthy cash conversion."
+          term="cash_conversion"
         />
       </div>
     </div>

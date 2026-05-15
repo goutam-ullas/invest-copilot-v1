@@ -1,0 +1,167 @@
+"use client";
+
+/**
+ * <Jargon> — universal inline glossary explainer.
+ *
+ * Usage:
+ *   <Jargon term="pe_fwd" />                  → "Fwd P/E ⓘ"  + hover tooltip
+ *   <Jargon term="hhi" label="Concentration" /> → custom inline label
+ *   <Jargon term="beneish_m" iconOnly />      → only the ⓘ icon (use after a label rendered separately)
+ *
+ * Phase A (2026-05-15) — first cut. Hover on desktop, tap on mobile.
+ * Pulls definitions from `lib/glossary.ts`. Unknown term keys render
+ * nothing (graceful) rather than throwing.
+ *
+ * This component intentionally lives parallel to the legacy
+ * `analysis/RiskGlossary.tsx::InfoTooltip` for now — same idea, but the
+ * dictionary lives in `lib/glossary.ts` and the API uses literal-typed
+ * `GlossaryTerm` keys (compile-time error on typos). The two will
+ * consolidate in a future cleanup.
+ */
+
+import { useState, useEffect, useRef } from "react";
+import { useIsMobile } from "@/lib/useIsMobile";
+import { getGlossaryEntry, type GlossaryTerm } from "@/lib/glossary";
+
+type JargonProps = {
+  term: GlossaryTerm;
+  /** Inline label override. Defaults to the glossary entry's `short`. */
+  label?: string;
+  /** Suppress the inline label and render only the (?) icon. Useful
+   *  when the surrounding component already prints the label and just
+   *  needs a hover-trigger appended (e.g. table-header cells). */
+  iconOnly?: boolean;
+  /** Inline-block (default) or inline-flex when sitting next to other inline content. */
+  inline?: boolean;
+};
+
+export function Jargon({ term, label, iconOnly = false, inline = true }: JargonProps) {
+  const [open, setOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const entry = getGlossaryEntry(term);
+
+  // Tap-outside dismissal on mobile (hover doesn't work).
+  useEffect(() => {
+    if (!isMobile || !open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [isMobile, open]);
+
+  if (!entry) return null;
+  const display = iconOnly ? null : (label ?? entry.short);
+
+  const handleEnter = () => { if (!isMobile) setOpen(true); };
+  const handleLeave = () => { if (!isMobile) setOpen(false); };
+  const handleClick = () => setOpen((v) => !v);
+
+  return (
+    <span
+      ref={wrapRef}
+      style={{
+        display: inline ? "inline-block" : "inline-flex",
+        position: "relative",
+        verticalAlign: "middle",
+      }}
+      onMouseEnter={handleEnter}
+      onMouseLeave={handleLeave}
+    >
+      {display && <span style={{ marginRight: 4 }}>{display}</span>}
+      <button
+        type="button"
+        onClick={handleClick}
+        aria-label={`What is ${entry.label}?`}
+        aria-describedby={open ? `jargon-${term}` : undefined}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 14,
+          height: 14,
+          fontSize: "0.6rem",
+          fontWeight: 600,
+          background: "rgba(255,255,255,0.06)",
+          border: "1px solid rgba(255,255,255,0.15)",
+          color: "var(--muted)",
+          borderRadius: "50%",
+          cursor: "help",
+          padding: 0,
+          verticalAlign: "middle",
+        }}
+      >
+        ?
+      </button>
+      {open && (
+        <span
+          id={`jargon-${term}`}
+          role="tooltip"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            // Center on mobile (left: 0 can run off the right edge);
+            // left-anchor on desktop where hover position is the trigger.
+            left: isMobile ? "50%" : 0,
+            transform: isMobile ? "translateX(-50%)" : undefined,
+            zIndex: 100,
+            // Mobile uses a narrower width since viewport is narrower;
+            // a 280px tooltip on a 375px screen leaves no room for the
+            // tap-target margin.
+            width: isMobile ? 260 : 280,
+            maxWidth: "calc(100vw - 32px)",
+            padding: "10px 12px",
+            background: "var(--card2, #1a1c20)",
+            border: "1px solid rgba(255,255,255,0.14)",
+            borderRadius: 6,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+            fontSize: "0.78rem",
+            fontWeight: 400,
+            lineHeight: 1.5,
+            color: "var(--text)",
+            textTransform: "none",
+            letterSpacing: "normal",
+            // Prevent text color inheriting from parent stat-tile styles
+            // (e.g. some tiles set color to green/red tone).
+            textAlign: "left",
+          }}
+        >
+          <div style={{ fontWeight: 600, marginBottom: 4, color: "var(--text)" }}>
+            {entry.label}
+          </div>
+          <div style={{ color: "var(--muted)" }}>{entry.definition}</div>
+          {entry.why_it_matters && (
+            <div
+              style={{
+                marginTop: 6,
+                paddingTop: 6,
+                borderTop: "1px solid rgba(255,255,255,0.08)",
+                fontSize: "0.74rem",
+                color: "rgba(255,255,255,0.65)",
+              }}
+            >
+              {entry.why_it_matters}
+            </div>
+          )}
+          {entry.range && !entry.why_it_matters && (
+            <div
+              style={{
+                marginTop: 6,
+                paddingTop: 6,
+                borderTop: "1px solid rgba(255,255,255,0.08)",
+                fontSize: "0.74rem",
+                fontStyle: "italic",
+                color: "rgba(255,255,255,0.55)",
+              }}
+            >
+              {entry.range}
+            </div>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}

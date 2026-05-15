@@ -16,6 +16,8 @@
 import React from "react";
 import { SectionHeader } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { Jargon } from "@/components/shared/Jargon";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 export type HeadlineMetricsProps = {
   marketCap?: number | null;
@@ -79,6 +81,7 @@ type Tile = {
   caption?: string;
   tone?: Tone;
   hint?: string;
+  term?: GlossaryTerm;
 };
 
 export function HeadlineMetrics(props: HeadlineMetricsProps) {
@@ -99,6 +102,7 @@ export function HeadlineMetrics(props: HeadlineMetricsProps) {
       value: fmtPct(props.fcfYield),
       caption: c.caption,
       tone: c.tone,
+      term: "fcf_yield",
     });
   }
   if (typeof props.roic === "number" && Number.isFinite(props.roic)) {
@@ -108,7 +112,7 @@ export function HeadlineMetrics(props: HeadlineMetricsProps) {
       value: fmtPct(props.roic * 100),
       caption: c.caption,
       tone: c.tone,
-      hint: "Return on invested capital — how efficiently the business turns capital into profit",
+      term: "roic",
     });
   }
   if (typeof props.revCagr3y === "number" && Number.isFinite(props.revCagr3y)) {
@@ -118,6 +122,7 @@ export function HeadlineMetrics(props: HeadlineMetricsProps) {
       value: fmtPct(props.revCagr3y),
       caption: c.caption,
       tone: c.tone,
+      term: "cagr",
     });
   }
   if (typeof props.fwdEpsGrowth === "number" && Number.isFinite(props.fwdEpsGrowth)) {
@@ -137,7 +142,7 @@ export function HeadlineMetrics(props: HeadlineMetricsProps) {
       value: fmtPct(props.shareDilution1y),
       caption: c.caption,
       tone: c.tone,
-      hint: "Net change in diluted shares outstanding YoY (negative = buybacks net of issuance)",
+      term: "dilution",
     });
   }
 
@@ -185,9 +190,13 @@ function Tile(t: Tile) {
           color: "var(--muted)",
           textTransform: "uppercase",
           letterSpacing: "0.06em",
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
         }}
       >
-        {t.label}
+        <span>{t.label}</span>
+        {t.term && <Jargon term={t.term} iconOnly />}
       </div>
       <div
         style={{
