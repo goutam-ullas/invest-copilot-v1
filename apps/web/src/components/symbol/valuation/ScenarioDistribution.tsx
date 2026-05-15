@@ -94,6 +94,70 @@ function pickNiceTicks(lo: number, hi: number, count = 4): number[] {
 }
 
 /**
+ * Custom SVG label for percentile reference lines. Recharts injects
+ * `viewBox` with the line's pixel x-position; we render a <text> element
+ * with explicit textAnchor + vertical offset so labels don't pile on
+ * each other when the percentiles cluster horizontally.
+ *
+ * 2026-05-15 — replaces the inline `label={{ value, position: "top" }}`
+ * approach which couldn't control anchor or stagger.
+ */
+function ProbLabel(props: any) {
+  const { viewBox, text, bold = false, anchor = "middle", stagger = false } = props;
+  if (!viewBox || typeof viewBox.x !== "number") return null;
+  const x = viewBox.x;
+  // viewBox.y is the chart plot-area top. Labels sit ABOVE it; subtract.
+  // `stagger=true` pushes the label even higher into a "second row" so
+  // two close-by percentiles don't overlap. Default row is y - 6 from
+  // the plot top; staggered row is y - 18 (12px higher).
+  const baseTop = (viewBox.y ?? 14) - 6;
+  const y = stagger ? baseTop - 12 : baseTop;
+  return (
+    <text
+      x={x}
+      y={y}
+      fill={bold ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.55)"}
+      fontSize={bold ? 11 : 10}
+      fontWeight={bold ? 700 : 400}
+      textAnchor={anchor}
+    >
+      {text}
+    </text>
+  );
+}
+
+/**
+ * Custom label for the "Now" reference line. Positioned at the BOTTOM
+ * of the chart with anchor that flips based on which side of the chart
+ * the current price sits on (so the label never collides with the
+ * percentile labels above and doesn't overflow the chart edge).
+ */
+function NowLabel(props: any) {
+  const { viewBox, text, side } = props;
+  if (!viewBox || typeof viewBox.x !== "number") return null;
+  const x = viewBox.x;
+  const y = (viewBox.y ?? 0) + (viewBox.height ?? 0) - 6;
+  // side: "left" → anchor start (text extends right from line)
+  //       "right" → anchor end (text extends left from line)
+  const textAnchor = side === "right" ? "end" : "start";
+  // Offset away from the line by a few px so the text doesn't touch
+  // the line itself.
+  const dx = side === "right" ? -6 : 6;
+  return (
+    <text
+      x={x + dx}
+      y={y}
+      fill={"#1A8FD4"}
+      fontSize={10}
+      fontWeight={600}
+      textAnchor={textAnchor}
+    >
+      {text}
+    </text>
+  );
+}
+
+/**
  * Detect a bimodal-looking density by counting local maxima in `ys` that
  * rise to at least `minPeakRatio` of the global max. We use a windowed
  * peak test (a point is a peak if it's >= its 5 neighbours on each
@@ -198,6 +262,28 @@ export function ScenarioDistribution({
   // quantiles — P10/P50/P90 are surfaced as ReferenceLine labels instead).
   const ticks = pickNiceTicks(xMin, xMax, 4);
 
+  // 2026-05-15 — label collision avoidance. When percentile markers
+  // cluster horizontally (P10/P50 close, or P50/P90 close, or "Now"
+  // close to P50), the labels overlapped because all three rendered
+  // centered at the same y position. Compute proximity flags so we
+  // can (a) anchor side-labels away from the centerline and
+  // (b) stagger vertically when even that's not enough.
+  const span = xMax - xMin || 1;
+  const p10p50Gap = (distribution.p50 - distribution.p10) / span;
+  const p50p90Gap = (distribution.p90 - distribution.p50) / span;
+  const PROX = 0.12;       // labels within 12% of domain width = "close"
+  const STAGGER = 0.06;    // within 6% = still too close after anchor flip → stagger
+  const p10Lower = p10p50Gap < STAGGER;
+  const p90Lower = p50p90Gap < STAGGER;
+  // "Now" label position — anchor based on which side of the median
+  // it sits on so it never overlaps the P50 label above. If Now is to
+  // the LEFT of P50 we put the label on the left side of the line
+  // (extending further left); if to the right of P50, put it on the
+  // right side. Edge cases (Now very close to xMin/xMax) handled by
+  // textAnchor.
+  const nowSide: "left" | "right" =
+    cp != null && cp >= distribution.p50 ? "right" : "left";
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -245,10 +331,11 @@ export function ScenarioDistribution({
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
               data={data}
-              // Top margin must accommodate the P10/P50/P90 labels rendered
-              // via ReferenceLine label={position:"top"} — 8px was clipping
-              // them. 28px leaves ~16px above the curve plus the label font.
-              margin={{ top: 28, right: 18, left: 18, bottom: 8 }}
+              // Top margin must accommodate the percentile labels.
+              // 2026-05-15 — bumped from 28 → 42 to leave room for the
+              // staggered second row when P10 or P90 sits close to P50
+              // (ProbLabel pushes the staggered label 12px higher).
+              margin={{ top: 42, right: 18, left: 18, bottom: 8 }}
             >
               <XAxis
                 dataKey="x"
@@ -314,42 +401,48 @@ export function ScenarioDistribution({
                 connectNulls={false}
               />
 
-              {/* Quantile reference lines — labels are plain-English
-                  (Low end / Most likely / High end). The percentile
-                  framing lives in the Jargon tooltip on the heading. */}
+              {/* Quantile reference lines — labels rendered via the
+                  ProbLabel custom component so we can flip textAnchor
+                  (P10 anchors right → label extends LEFT, away from
+                  P50; P90 mirrored) and optionally stagger vertically
+                  when percentiles cluster horizontally. This eliminates
+                  the label-overlap that happens when P10 / P50 / Now
+                  fall within a tight band. */}
               <ReferenceLine
                 x={distribution.p10}
                 stroke="rgba(255,255,255,0.25)"
                 strokeDasharray="3 3"
-                label={{
-                  value: `Low end · ${fmtPrice(distribution.p10)}`,
-                  position: "top",
-                  fill: MUTED,
-                  fontSize: 10,
-                }}
+                label={
+                  <ProbLabel
+                    text={`Low end · ${fmtPrice(distribution.p10)}`}
+                    anchor={p10p50Gap < PROX ? "end" : "middle"}
+                    stagger={p10Lower}
+                  />
+                }
               />
               <ReferenceLine
                 x={distribution.p50}
                 stroke="rgba(255,255,255,0.45)"
                 strokeDasharray="3 3"
-                label={{
-                  value: `Most likely · ${fmtPrice(distribution.p50)}`,
-                  position: "top",
-                  fill: "rgba(255,255,255,0.85)",
-                  fontSize: 11,
-                  fontWeight: 700,
-                }}
+                label={
+                  <ProbLabel
+                    text={`Most likely · ${fmtPrice(distribution.p50)}`}
+                    bold
+                    anchor="middle"
+                  />
+                }
               />
               <ReferenceLine
                 x={distribution.p90}
                 stroke="rgba(255,255,255,0.25)"
                 strokeDasharray="3 3"
-                label={{
-                  value: `High end · ${fmtPrice(distribution.p90)}`,
-                  position: "top",
-                  fill: MUTED,
-                  fontSize: 10,
-                }}
+                label={
+                  <ProbLabel
+                    text={`High end · ${fmtPrice(distribution.p90)}`}
+                    anchor={p50p90Gap < PROX ? "start" : "middle"}
+                    stagger={p90Lower}
+                  />
+                }
               />
 
               {cp != null && (
@@ -357,13 +450,7 @@ export function ScenarioDistribution({
                   x={cp}
                   stroke={ACCENT}
                   strokeWidth={1.4}
-                  label={{
-                    value: `Now ${fmtPrice(cp)}`,
-                    position: "insideBottomLeft",
-                    fill: ACCENT,
-                    fontSize: 10,
-                    fontWeight: 600,
-                  }}
+                  label={<NowLabel text={`Now ${fmtPrice(cp)}`} side={nowSide} />}
                 />
               )}
 
