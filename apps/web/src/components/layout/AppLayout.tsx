@@ -17,6 +17,8 @@ import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { DemoWelcomeBanner } from "@/components/onboarding/DemoWelcomeBanner";
 import { DemoTourModal, type DemoIntroAction } from "@/components/onboarding/DemoTourModal";
+import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
+import { TOUR_SCRIPTS, type TourPath } from "@/components/onboarding/tourScripts";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { TrialBanner } from "@/components/billing/TrialBanner";
@@ -68,6 +70,13 @@ export function AppLayout() {
   // to AppLayout so both the one-shot DemoWelcomeBanner and the
   // persistent "?" button in TopNav can open the same modal.
   const [demoTourOpen, setDemoTourOpen] = useState(false);
+  // Phase D2 (2026-05-15) — deeper-tour state. After the user picks
+  // a path in the welcome modal (research/chat/analysis), a
+  // contextual stop modal pops up explaining what they're looking
+  // at + offers a Next CTA that can either advance to the next
+  // stop in the same path OR bridge to a sibling path (D4 "guided
+  // journey" pattern).
+  const [tourState, setTourState] = useState<{ path: TourPath; stepIndex: number } | null>(null);
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
@@ -628,9 +637,107 @@ export function AppLayout() {
             } else if (action === "analysis") {
               navigate("analysis");
             }
+            // Phase D2 — start the deeper contextual tour on the
+            // chosen path. 1.2s delay so the destination feature has
+            // time to render (research card loads, chat panel
+            // expands, analysis screen mounts) before the tour stop
+            // appears on top of it.
+            setTimeout(() => {
+              setTourState({ path: action, stepIndex: 0 });
+              trackEvent("demo_tour_step_shown", {
+                path: action,
+                step: 0,
+                key: TOUR_SCRIPTS[action][0]?.key,
+              });
+            }, 1200);
           }}
         />
       )}
+
+      {/* Phase D2 (2026-05-15) — deeper contextual tour stop modal.
+          Renders when the user is on a tour path after picking an
+          entry-point action. Bottom-right anchored, doesn't block
+          the underlying feature. */}
+      {tourState && (() => {
+        const path = tourState.path;
+        const script = TOUR_SCRIPTS[path];
+        const stop = script[tourState.stepIndex];
+        if (!stop) return null;
+        const pathLabel = path === "research" ? "Deep research"
+          : path === "chat" ? "Ask Dawo"
+          : "Analysis";
+        return (
+          <DemoTourStopModal
+            stop={stop}
+            stepNumber={tourState.stepIndex + 1}
+            totalSteps={script.length}
+            pathLabel={pathLabel}
+            onClose={() => {
+              trackEvent("demo_tour_step_action", {
+                path,
+                step: tourState.stepIndex,
+                action: "close",
+              });
+              setTourState(null);
+            }}
+            onCta={(cta) => {
+              trackEvent("demo_tour_step_action", {
+                path,
+                step: tourState.stepIndex,
+                action: cta.nextAction,
+                cta_label: cta.label,
+              });
+              if (cta.nextAction === "done") {
+                setTourState(null);
+                return;
+              }
+              if (cta.nextAction === "next") {
+                // Advance within the same path; if no next stop,
+                // treat as "done".
+                const nextIdx = tourState.stepIndex + 1;
+                if (nextIdx >= script.length) {
+                  setTourState(null);
+                  return;
+                }
+                setTourState({ path, stepIndex: nextIdx });
+                trackEvent("demo_tour_step_shown", {
+                  path,
+                  step: nextIdx,
+                  key: script[nextIdx]?.key,
+                });
+                return;
+              }
+              // Otherwise the CTA's nextAction is a sibling path —
+              // bridge into that path (D4 cross-path pattern).
+              const nextPath = cta.nextAction as TourPath;
+              trackEvent("demo_tour_bridge_taken", {
+                from: path,
+                to: nextPath,
+              });
+              // Clear current tour, fire the destination action,
+              // then start the new path's tour.
+              setTourState(null);
+              if (nextPath === "research") {
+                const firstSym = enrichedHoldings[0]?.symbol || "AAPL";
+                openResearch(firstSym, { source: "holding" });
+              } else if (nextPath === "chat") {
+                if (!copilotOpen) setCopilotOpen(true);
+                sendMessage("Review this portfolio. What stands out?");
+              } else if (nextPath === "analysis") {
+                navigate("analysis");
+              }
+              setTimeout(() => {
+                setTourState({ path: nextPath, stepIndex: 0 });
+                trackEvent("demo_tour_step_shown", {
+                  path: nextPath,
+                  step: 0,
+                  key: TOUR_SCRIPTS[nextPath][0]?.key,
+                });
+              }, 1200);
+            }}
+          />
+        );
+      })()}
 
       {/* BetaWelcomeModal retired — Pro trial now auto-activated during onboarding */}
 
