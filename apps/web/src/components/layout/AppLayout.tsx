@@ -121,12 +121,30 @@ export function AppLayout() {
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
+    // Phase D7 (2026-05-15) — server-safe lazy default. Real default
+    // computed in the useEffect below (window.innerWidth * 0.4)
+    // because that requires browser dimensions. The 400 here is just
+    // the initial SSR-safe value that prevents a hydration mismatch
+    // before the effect runs.
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_copilot_width");
       return saved ? parseInt(saved) : 400;
     }
     return 400;
   });
+
+  // Phase D7 (2026-05-15) — first-mount default = 40% of viewport
+  // when no user-saved width exists. Larger screens get a wider chat
+  // panel proportionally; manually-resized users keep their saved
+  // value (localStorage check inside the effect). Clamped to the
+  // resize bounds (280-900) so it stays in usable range on extreme
+  // viewports.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (localStorage.getItem("dawo_copilot_width")) return;
+    const target = Math.min(900, Math.max(280, Math.round(window.innerWidth * 0.4)));
+    setCopilotWidth(target);
+  }, []);
   const [actionsWidth, setActionsWidth] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_actions_width");
@@ -140,7 +158,11 @@ export function AppLayout() {
     const startX = e.clientX;
     const startW = copilotWidth;
     const onMove = (ev: MouseEvent) => {
-      const newW = Math.max(280, Math.min(700, startW + (ev.clientX - startX)));
+      // Phase D7 — bumped upper bound 700 → 900 so users on large
+      // displays can drag wider if they want. The 40%-of-viewport
+      // default already exceeds 700 on screens wider than 1750px,
+      // and the resize clamp needs to allow at least that much.
+      const newW = Math.max(280, Math.min(900, startW + (ev.clientX - startX)));
       setCopilotWidth(newW);
     };
     const onUp = () => {
