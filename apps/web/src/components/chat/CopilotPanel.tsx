@@ -12,6 +12,7 @@ import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
 import { CompareResultCard } from "./CompareResultCard";
+import { contextualSuggestions } from "./contextualSuggestions";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -54,44 +55,17 @@ const PLACEHOLDERS: Record<Screen, string> = {
   research: "Ask about any stock or ETF...",
 };
 
+// 2026-05-15 (Phase 8.1 Day 4) — QUICK_ACTIONS + DEMO_QUICK_ACTIONS
+// const maps removed. Suggestion chips are now computed at render time
+// from `contextualSuggestions({ screen, isDemoSession, holdings,
+// currentSymbol })` so chip prompts interpolate REAL entities (biggest
+// sector, top holdings, currently-viewed symbol) instead of static text.
+// See `./contextualSuggestions.ts` for the helper.
 type QuickAction = {
   label: string;
   message?: string;
   action?: "upload";
 };
-
-const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
-  portfolio: [
-    { label: "Full portfolio review", message: "Give me a comprehensive portfolio review. Start with the single most important thing about my portfolio right now. Then give me a ranked list of 5 specific actions with exact tickers and target weights. Use actual numbers from my holdings." },
-    { label: "Biggest risk?", message: "What is the single biggest risk in my portfolio right now? Be specific with numbers." },
-    { label: "What if tech crashes?", message: "Run a stress test — what happens to my portfolio if tech stocks drop 30%? Show me the worst-hit positions." },
-    { label: "Monte Carlo", message: "Run a Monte Carlo simulation — what's the range of outcomes for my portfolio over the next 6 months?" },
-    { label: "Missing sectors?", message: "What sectors am I missing and what would quality stocks in those sectors do for my diversification?" },
-    { label: "Tax overview", message: "Show me my tax situation — unrealized gains split by short-term vs long-term, any harvesting opportunities, and estimated liability." },
-    { label: "Upload Portfolio", action: "upload" },
-  ],
-  analysis: [
-    { label: "Full portfolio review", message: "Give me a comprehensive portfolio review. Start with the single most important thing about my portfolio right now. Then give me a ranked list of 5 specific actions with exact tickers and target weights. Use actual numbers from my holdings." },
-    { label: "Simulate rebalance", message: "What if I trimmed my top 2 holdings to 15% each and spread the proceeds across my smaller positions? Show me before and after." },
-    { label: "Find new stocks", message: "Screen for quality dividend stocks in my missing sectors — consumer staples, healthcare, financials." },
-    { label: "Stress test all", message: "Run all stress test scenarios on my portfolio — market crash, tech crash, rate spike, recession. What's my worst case?" },
-    { label: "Monte Carlo", message: "Run a Monte Carlo simulation — what's the range of outcomes for my portfolio over the next 6 months?" },
-  ],
-  research: [
-    { label: "Compare top holdings", message: "Compare my top 3 holdings head to head — valuation, quality, momentum. Which is the strongest and which is the weakest?" },
-    { label: "Quality red flags?", message: "Run forensic checks on all my holdings. Are there any earnings manipulation or quality flags I should know about?" },
-    { label: "Monte Carlo", message: "Run a Monte Carlo simulation — what's the range of outcomes for my portfolio over the next 6 months?" },
-    { label: "Best opportunity?", message: "Which stock in my portfolio has the most upside potential based on valuation and consensus estimates?" },
-    { label: "Weakest positions", message: "Which positions in my portfolio are the weakest and why? Give me a ranked list of candidates to exit." },
-  ],
-};
-
-const DEMO_QUICK_ACTIONS: QuickAction[] = [
-  { label: "Review this portfolio", message: "Give me a quick review of this sample portfolio. What stands out?" },
-  { label: "Biggest risk?", message: "What is the single biggest risk in this portfolio?" },
-  { label: "Stress test: tech crash", message: "What happens to this portfolio if tech stocks drop 30%?" },
-  { label: "Missing sectors?", message: "What sectors is this portfolio missing? Suggest quality stocks to fill the gaps." },
-];
 
 const TOOL_LABELS: Record<string, string> = {
   concentration_analysis: "Concentration Analysis",
@@ -144,6 +118,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
+    artifact,
     sessions, currentSessionId, sessionLoading, newSession, switchSession, deleteSession,
   } = useChat();
   const { planTier, isDemoSession } = useAuth();
@@ -736,9 +711,21 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         />
       )}
 
-      {/* ── Quick Actions (between messages and input) ───────── */}
+      {/* ── Context-aware Quick Actions (Phase 8.1 Day 4) ───────
+            Chips are derived from the user's current context:
+            screen, holdings (top sector + top positions), and whichever
+            symbol is open in the research panel. Replaces the static
+            screen-keyed QUICK_ACTIONS map. */}
       <div className="copilotChips">
-        {(isDemoSession ? DEMO_QUICK_ACTIONS : QUICK_ACTIONS[screen])?.map((a) => (
+        {contextualSuggestions({
+          screen,
+          isDemoSession,
+          holdings: portfolioSymbols,
+          currentSymbol:
+            artifact && artifact.type === "stock_research" && (artifact as any).symbol
+              ? String((artifact as any).symbol).toUpperCase()
+              : null,
+        }).map((a) => (
           <button
             key={a.label}
             className="copilotChip"
