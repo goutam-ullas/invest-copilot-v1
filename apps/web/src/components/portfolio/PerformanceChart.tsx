@@ -166,17 +166,19 @@ export function PerformanceChart({ onUploadCSV }: Props) {
               title="Show cumulative return (%)"
             >%</button>
           </div>
-          <div className="chartModeToggle">
+          <div className="chartModeToggle" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             <button
               className={`chartModeBtn ${returnMode === "twr" ? "chartModeBtnActive" : ""}`}
               onClick={() => setReturnMode("twr")}
-              title="Time-Weighted Return — measures portfolio performance independent of cash flows"
+              aria-label="Switch to Time-Weighted Return"
             >TWR</button>
+            <Jargon term="twr" iconOnly />
             <button
               className={`chartModeBtn ${returnMode === "mwr" ? "chartModeBtnActive" : ""}`}
               onClick={() => setReturnMode("mwr")}
-              title="Money-Weighted Return — accounts for timing of deposits and withdrawals"
+              aria-label="Switch to Money-Weighted Return"
             >MWR</button>
+            <Jargon term="mwr" iconOnly />
           </div>
           <div className="perfChartWindows">
             {WINDOWS.map((w) => (

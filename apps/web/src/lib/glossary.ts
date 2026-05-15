@@ -52,7 +52,7 @@ export const GLOSSARY = {
     label: "Forward P/E",
     short: "Fwd P/E",
     definition:
-      "Stock price divided by the next 12 months of expected earnings per share. Lower = cheaper for the earnings the company is expected to generate next year.",
+      "Forward Price-to-Earnings ratio — the stock price divided by the next 12 months of expected earnings per share. Lower = you're paying less for each dollar of future profit.",
     why_it_matters:
       "Below 15× = relatively cheap; 15-25× = typical for stable growth; above 25× = priced for above-average growth.",
     domain: "valuation",
@@ -61,14 +61,14 @@ export const GLOSSARY = {
     label: "Trailing P/E",
     short: "P/E",
     definition:
-      "Stock price divided by the last 12 months of actual earnings per share. Backward-looking — useful for stable businesses but misleading for fast-growing or cyclical names.",
+      "Price-to-Earnings ratio — the stock price divided by the last 12 months of actual earnings per share. Backward-looking; useful for stable businesses but misleading for fast-growing or cyclical names.",
     domain: "valuation",
   },
   ev_ebitda: {
     label: "EV / EBITDA",
     short: "EV/EBITDA",
     definition:
-      "Enterprise value (market cap plus debt minus cash) divided by EBITDA. A capital-structure-neutral way to compare profitability across companies with different debt loads.",
+      "Enterprise Value divided by EBITDA. EV = market cap + total debt − cash (what it would cost to buy the whole company outright). EBITDA = Earnings Before Interest, Taxes, Depreciation, and Amortization — a proxy for operating cash profit. The ratio compares profitability across companies with different debt loads.",
     why_it_matters: "10-15× is typical; above 20× signals premium or rich pricing.",
     domain: "valuation",
   },
@@ -76,28 +76,28 @@ export const GLOSSARY = {
     label: "EV / Revenue",
     short: "EV/Rev",
     definition:
-      "Enterprise value divided by trailing revenue. Used when the company isn't profitable yet (negative EBITDA), or when comparing growth-stage businesses by scale.",
+      "Enterprise Value (market cap + debt − cash) divided by trailing revenue. Used when the company isn't profitable yet (negative EBITDA) or when comparing growth-stage businesses by scale.",
     domain: "valuation",
   },
   ps_ratio: {
     label: "Price / Sales",
     short: "P/S",
     definition:
-      "Market cap divided by revenue. Like EV/Revenue but ignores debt. Quick sanity check on whether a stock is priced for its top line.",
+      "Price-to-Sales ratio — the stock's market cap divided by revenue. Like EV/Revenue but ignores debt. A quick sanity check on whether a stock is priced reasonably relative to its top line.",
     domain: "valuation",
   },
   p_fcf: {
     label: "Price / Free Cash Flow",
     short: "P/FCF",
     definition:
-      "Market cap divided by free cash flow (cash from operations minus capital spending). FCF is harder to manipulate than earnings, so this ratio is often the cleanest valuation check.",
+      "Price-to-Free-Cash-Flow ratio — market cap divided by free cash flow (cash from operations minus capital spending). FCF is harder to manipulate than earnings, so this ratio is often the cleanest valuation check.",
     domain: "valuation",
   },
   peg: {
     label: "PEG Ratio",
     short: "PEG",
     definition:
-      "Forward P/E divided by expected earnings growth rate. Adjusts for growth: a 30× P/E growing 30% has a PEG of 1.0 (fair); 30× growing 10% has PEG 3.0 (expensive).",
+      "Price/Earnings-to-Growth ratio — forward P/E divided by the expected earnings growth rate. Adjusts P/E for growth: a 30× P/E growing 30% has PEG 1.0 (fair); 30× growing 10% has PEG 3.0 (expensive).",
     why_it_matters: "Below 1.0 = growth at a value price; 1.0-1.5 = fair; above 1.5 = paying up for growth.",
     domain: "valuation",
   },
@@ -105,7 +105,7 @@ export const GLOSSARY = {
     label: "Free Cash Flow Yield",
     short: "FCF Yield",
     definition:
-      "Annual free cash flow divided by market cap, shown as a percentage. The 'real' yield an owner could pocket if all FCF were distributed — vs the dividend yield which only counts what's actually paid out.",
+      "Free Cash Flow (FCF) divided by market cap, as a percentage. FCF is the cash a business actually generates after running and reinvesting — the 'real' yield an owner could pocket if all of it were distributed, vs the dividend yield which only counts what's actually paid out.",
     why_it_matters: "Above 5% = rich; 2-5% = healthy; below 2% = thin; negative = burning cash.",
     domain: "valuation",
   },
@@ -168,7 +168,7 @@ export const GLOSSARY = {
     label: "Return on Equity",
     short: "ROE",
     definition:
-      "Net income divided by shareholders' equity. How much profit each dollar of owner-invested capital generates. Sensitive to leverage — a heavily levered business can post a high ROE without being fundamentally efficient.",
+      "Return on Equity — net income divided by shareholders' equity. How much profit each dollar of owner-invested capital generates. Sensitive to leverage: a heavily-borrowed business can post a high ROE without being fundamentally efficient.",
     why_it_matters: "Above 15% = strong; 10-15% = decent; below 10% = weak.",
     domain: "quality",
   },
@@ -176,7 +176,7 @@ export const GLOSSARY = {
     label: "Return on Tangible Common Equity",
     short: "ROTCE",
     definition:
-      "ROE but excluding goodwill and intangibles from the denominator. Banks and acquisition-heavy companies report this to show returns on hard capital actually at risk.",
+      "Return on Tangible Common Equity — ROE but with goodwill and other intangibles stripped from the denominator. Banks and acquisition-heavy companies report this to show returns on the hard capital actually at risk.",
     why_it_matters: "For banks: 15%+ is excellent; 10-15% solid; below 10% weak.",
     domain: "quality",
   },
@@ -184,7 +184,7 @@ export const GLOSSARY = {
     label: "Return on Invested Capital",
     short: "ROIC",
     definition:
-      "Operating profit (after-tax) divided by all capital used in the business (equity plus debt). Best single measure of how efficiently a business turns money into more money, independent of how it's financed.",
+      "Return on Invested Capital — after-tax operating profit divided by all capital used in the business (equity + debt). The best single measure of how efficiently a business turns money into more money, independent of how it's financed.",
     why_it_matters: "Above 15% = great compounder; 10-15% = average; below 10% = destroys value vs cost of capital.",
     domain: "quality",
   },
@@ -192,7 +192,7 @@ export const GLOSSARY = {
     label: "EBITDA Margin",
     short: "EBITDA Margin",
     definition:
-      "EBITDA (earnings before interest, tax, depreciation, amortization) as a percentage of revenue. Approximates operating profitability before financing and accounting choices.",
+      "EBITDA (Earnings Before Interest, Taxes, Depreciation, and Amortization) as a percentage of revenue. Approximates operating profit per dollar of sales, stripping out financing, tax, and non-cash accounting choices so businesses are comparable.",
     domain: "quality",
   },
   operating_margin: {
@@ -224,15 +224,15 @@ export const GLOSSARY = {
     label: "Beneish M-Score",
     short: "Beneish M",
     definition:
-      "Statistical score (Beneish, 1999) flagging the probability of earnings manipulation. Combines 8 ratios (receivables growth, gross margin trends, accruals, leverage shifts, etc.).",
-    why_it_matters: "Above −1.78 = elevated risk of restatement. Below −2.22 = clean. Catches Enron-style accounting flags.",
+      "Statistical score from finance professor Messod Beneish (1999) that flags the probability of earnings manipulation. Combines 8 ratios — receivables growth, gross margin trends, accruals quality, leverage shifts, etc. — into a single 'M' number. Famously caught Enron a year before it collapsed.",
+    why_it_matters: "Above −1.78 = elevated risk of accounting restatement. Below −2.22 = clean.",
     domain: "forensic",
   },
   piotroski_f: {
     label: "Piotroski F-Score",
     short: "Piotroski F",
     definition:
-      "9-point checklist of fundamental strength (profitability, leverage, operating efficiency). One point per criterion the company passes.",
+      "9-point fundamental-strength scorecard from Stanford professor Joseph Piotroski. One point each for 9 criteria across profitability (positive net income, growing ROA, etc.), leverage (less debt, more current assets), and operating efficiency (margin and turnover improvements). The 'F' stands for 'fundamentals'.",
     range: "7-9 = strong; 4-6 = average; 0-3 = financially weak.",
     domain: "forensic",
   },
@@ -240,7 +240,7 @@ export const GLOSSARY = {
     label: "Altman Z-Score",
     short: "Altman Z",
     definition:
-      "Bankruptcy-prediction score built on 5 ratios (working capital, retained earnings, EBIT, equity, sales — all scaled by assets). Designed for manufacturers; less reliable for asset-light businesses.",
+      "Bankruptcy-prediction score from NYU professor Edward Altman (1968) — combines 5 financial ratios (working capital, retained earnings, EBIT, equity value, and revenue, each scaled by total assets) into a single Z value. Designed for industrial manufacturers; less reliable for asset-light or financial businesses.",
     why_it_matters: "Above 3.0 = safe; 1.8-3.0 = grey zone; below 1.8 = distress risk within 2 years.",
     domain: "forensic",
   },
@@ -248,7 +248,7 @@ export const GLOSSARY = {
     label: "Accruals Ratio",
     short: "Accruals",
     definition:
-      "Net income minus operating cash flow, divided by average assets. Measures how much reported profit is non-cash. High accruals can signal aggressive revenue recognition.",
+      "Accruals = net income minus operating cash flow (i.e. the non-cash portion of reported profit). Divided by average assets to scale across company sizes. Measures how much earnings sit on paper vs come in as actual cash — high accruals can signal aggressive revenue recognition.",
     why_it_matters: "Above 10% = quality concern; below 5% = clean.",
     domain: "forensic",
   },
@@ -256,7 +256,7 @@ export const GLOSSARY = {
     label: "Cash Conversion Ratio",
     short: "Cash Conversion",
     definition:
-      "Free cash flow divided by net income. How efficiently reported profits translate to real cash. Persistently low conversion means earnings exist on paper but not in the bank account.",
+      "Free Cash Flow (FCF) divided by net income. Measures how efficiently the profit a company reports on its income statement actually shows up as cash in the bank. Persistently low conversion can mean earnings exist on paper (via accruals, revenue recognition timing, etc.) but aren't translating into real cash.",
     why_it_matters: "Above 1.0 = excellent; 0.7-1.0 = healthy; below 0.5 = cash-quality red flag.",
     domain: "forensic",
   },
@@ -268,7 +268,7 @@ export const GLOSSARY = {
     label: "Herfindahl-Hirschman Index",
     short: "HHI",
     definition:
-      "Concentration score computed by summing the squared portfolio weights of each holding (or sector). Higher = more concentrated. A 10-stock equal-weighted portfolio has HHI = 0.10.",
+      "HHI (Herfindahl-Hirschman Index) is a concentration score originally used by antitrust regulators to measure market dominance. We borrow it for portfolios: square each holding's weight, then add them up. Higher = more concentrated in a few names; lower = more spread out. A 10-stock equal-weighted portfolio has HHI = 0.10.",
     why_it_matters: "Below 0.10 = well-diversified; 0.10-0.25 = moderate; above 0.25 = concentrated; above 0.40 = single-name dominant.",
     domain: "portfolio_risk",
   },
@@ -276,15 +276,15 @@ export const GLOSSARY = {
     label: "Value at Risk (95%)",
     short: "VaR 95%",
     definition:
-      "The loss you'd expect to exceed in only 5% of days. A daily VaR of 2% means: 19 out of 20 days, your portfolio shouldn't lose more than 2%.",
-    why_it_matters: "Doesn't tell you HOW BAD the worst 5% gets — that's CVaR.",
+      "VaR (Value at Risk) at 95% confidence is the loss you'd expect to exceed only 5% of the time. Read it as: 'on a typical bad day (the worst 1-in-20), I shouldn't lose more than X.' A daily VaR of 2% means: 19 days out of 20, your portfolio shouldn't drop more than 2%.",
+    why_it_matters: "Doesn't tell you HOW BAD the worst 5% gets — that's CVaR's job.",
     domain: "portfolio_risk",
   },
   cvar_95: {
     label: "Conditional VaR (95%)",
     short: "CVaR 95%",
     definition:
-      "Average loss on the days you do exceed the 95% VaR threshold. Captures tail severity: 'when it's a bad day, here's the typical pain.'",
+      "CVaR (Conditional Value at Risk), also called Expected Shortfall, is the AVERAGE loss on the worst 5% of days — i.e. the days when you do break through your VaR threshold. Where VaR tells you where the bad-day line is, CVaR tells you how bad it gets once you cross that line.",
     domain: "portfolio_risk",
   },
   sharpe: {
@@ -299,15 +299,15 @@ export const GLOSSARY = {
     label: "Sortino Ratio",
     short: "Sortino",
     definition:
-      "Like Sharpe but only penalizes downside volatility. Better for asymmetric strategies (options, momentum) where big up-days shouldn't be 'punished' as risk.",
+      "A close cousin of the Sharpe ratio (named after Frank Sortino) that only counts downside volatility — big down moves — rather than total volatility. Better for asymmetric strategies (options, momentum) where huge up-days shouldn't be 'punished' as risk.",
     domain: "performance",
   },
   max_drawdown_perf: {
     label: "Maximum Drawdown",
     short: "Max DD",
     definition:
-      "Largest peak-to-trough decline over the measured period. If a portfolio hit $100k, dropped to $72k, then recovered, max drawdown = 28%.",
-    why_it_matters: "What you actually lived through, not an annualized statistic.",
+      "Max DD (Maximum Drawdown) is the largest peak-to-trough decline over the measured period. If a portfolio hit $100k, dropped to $72k, then recovered, max drawdown = 28%.",
+    why_it_matters: "What you actually lived through, not a smoothed annualized statistic.",
     domain: "performance",
   },
   alpha: {
@@ -329,15 +329,15 @@ export const GLOSSARY = {
     label: "Upside Capture Ratio",
     short: "Up Capture",
     definition:
-      "What percentage of the benchmark's GAINS the portfolio captures during up-markets. Above 100% means the portfolio beat the benchmark on up days.",
+      "What percentage of the benchmark's GAINS your portfolio picks up during up-markets. 100% means you matched the benchmark on up days; above 100% means you outperformed; below 100% means you lagged.",
     domain: "performance",
   },
   capture_down: {
     label: "Downside Capture Ratio",
     short: "Down Capture",
     definition:
-      "What percentage of the benchmark's LOSSES the portfolio takes during down-markets. Below 100% means the portfolio held up better than the benchmark when markets fell.",
-    why_it_matters: "The combination 'high up-capture + low down-capture' = ideal risk-adjusted exposure.",
+      "What percentage of the benchmark's LOSSES your portfolio absorbs during down-markets. Below 100% means you held up better than the benchmark when markets fell; above 100% means you fell harder.",
+    why_it_matters: "The combination 'high up-capture + low down-capture' is the holy grail — gain most of the upside while absorbing less of the downside.",
     domain: "performance",
   },
 
@@ -387,7 +387,7 @@ export const GLOSSARY = {
     label: "Year-to-Date Return",
     short: "YTD",
     definition:
-      "Total return (price change plus dividends) from January 1 of the current year through today. Includes both realized and unrealized gains.",
+      "YTD (Year-to-Date) total return — price change plus dividends — from January 1 of the current year through today. Includes both realized and unrealized gains.",
     domain: "performance",
   },
   effective_concentration: {
@@ -510,16 +510,16 @@ export const GLOSSARY = {
     label: "Max drawdown",
     short: "Max DD",
     definition:
-      "The largest peak-to-trough decline along a path. If your portfolio reached $100k, fell to $78k, and recovered, the max drawdown was 22%.",
+      "Max DD (Maximum Drawdown) is the largest peak-to-trough decline along a path. If your portfolio reached $100k, fell to $78k, and later recovered, the max drawdown was 22%.",
     domain: "performance",
   },
   max_dd_p5: {
     label: "5th-percentile max drawdown",
     short: "Max DD (5th)",
     definition:
-      "In the worst 5% of simulated paths, this is the typical biggest drop from peak. Ignore the 95% that don't get this bad — focus on the tail.",
+      "Across thousands of simulated future paths, this is the size of the biggest peak-to-trough drop in the worst 5% of outcomes. Ignore the 95% that don't get this bad — this number is the tail risk to plan around.",
     why_it_matters:
-      "Max DD (5th) of -22% means: if you fall into the unlucky 5%, expect to drop ~22% from your peak before recovering.",
+      "Max DD (5th) of −22% means: if you land in the unlucky 5%, expect to drop ~22% from your peak before recovering.",
     domain: "portfolio_risk",
   },
   prob_loss: {
@@ -644,16 +644,16 @@ export const GLOSSARY = {
     label: "Look-through HHI",
     short: "HHI",
     definition:
-      "HHI computed AFTER looking through each ETF into its underlying constituents. An S&P 500 ETF counts as 500 small positions, not one. Reflects your true economic concentration vs ticker-level concentration.",
+      "HHI (Herfindahl-Hirschman Index) computed AFTER looking THROUGH each ETF into its underlying constituent stocks. An S&P 500 ETF counts as 500 small positions, not one big one. Reflects your true economic concentration rather than just ticker-level concentration.",
     why_it_matters:
-      "Benchmark: S&P 500 itself has HHI ~50 (extremely diversified). Below 1,000 = well-diversified portfolio. Above 2,500 = very concentrated.",
+      "Benchmark: the S&P 500 itself has HHI ~50 (extremely diversified). Below 1,000 = well-diversified portfolio. Above 2,500 = very concentrated.",
     domain: "portfolio_risk",
   },
   sector_coverage: {
     label: "Sector coverage",
     short: "Sectors",
     definition:
-      "Count of distinct GICS sectors you have meaningful exposure to. Concentrating in 2-3 sectors amplifies sector-specific risk (e.g. all-tech portfolios get hammered in rate-spike regimes).",
+      "Count of distinct GICS sectors (the 11-way classification used by S&P and MSCI — Tech, Financials, Healthcare, etc.) you have meaningful exposure to. Concentrating in only 2-3 sectors amplifies sector-specific risk (e.g. all-tech portfolios get hammered in rate-spike regimes).",
     why_it_matters:
       "8-11 sectors = full GICS coverage; 4-7 = moderate concentration; ≤3 = sector-bet portfolio.",
     domain: "portfolio_risk",
@@ -662,24 +662,85 @@ export const GLOSSARY = {
     label: "Quality & Income composite",
     short: "Quality & Income",
     definition:
-      "Dawo composite score combining ROE, EBITDA margin, and cash conversion into a single 0-100 quality read. Sourced from SEC EDGAR fundamentals.",
-    why_it_matters: "70+ = strong; 40-70 = mixed; <40 = weak fundamentals.",
+      "Dawo composite score combining ROE (Return on Equity), EBITDA margin, and cash conversion into a single 0-100 quality read. Sourced from SEC EDGAR fundamentals filings.",
+    why_it_matters: "70+ = strong; 40-70 = mixed; below 40 = weak fundamentals.",
     domain: "quality",
   },
   forensic_alerts: {
     label: "Forensic alerts",
     short: "Forensic alerts",
     definition:
-      "Automated screening that flags holdings with accounting anomalies (high accruals, weak cash conversion, deteriorating Beneish M-Score, etc.). These are heuristic signals for further research, not legal determinations or accusations of fraud.",
+      "Automated screening that flags holdings with accounting anomalies — high accruals (gap between paper profit and cash), weak cash conversion, deteriorating Beneish M-Score, etc. These are heuristic warning signals for further research, NOT legal determinations or accusations of fraud.",
     domain: "forensic",
   },
   factor_tilt: {
     label: "Factor tilt",
     short: "Factor tilt",
     definition:
-      "How much your portfolio leans toward known style factors (value, growth, quality, size, momentum) relative to the S&P 500 baseline. A negative Value tilt means your holdings carry higher multiples than the market average — common for quality/growth strategies, not necessarily a problem.",
-    why_it_matters: "For absolute valuation health (P/E, P/B levels), use the per-stock metrics. Factor tilts measure RELATIVE positioning.",
+      "How much your portfolio leans toward well-known style factors (value, growth, quality, size, momentum) relative to the S&P 500 baseline. A negative Value tilt means your holdings carry higher valuation multiples than the market average — common for quality/growth strategies, not necessarily a problem.",
+    why_it_matters: "For absolute valuation health (P/E, P/B levels), use the per-stock metrics. Factor tilts measure RELATIVE positioning vs the benchmark.",
     domain: "portfolio_risk",
+  },
+
+  // ---------------------------------------------------------------------
+  // Phase E5 (2026-05-15) — performance attribution, structural building
+  // blocks, and product wrappers (ETF/NAV). These were missing from the
+  // glossary entirely; TWR/MWR in particular were rendered as native
+  // `title=""` tooltips on the portfolio performance chart.
+  // ---------------------------------------------------------------------
+  twr: {
+    label: "Time-Weighted Return",
+    short: "TWR",
+    definition:
+      "TWR (Time-Weighted Return) measures portfolio performance independently of when you added or withdrew cash. It strips out the effect of contribution timing, so it answers 'how well did my investments perform?' rather than 'how well did I do, including the timing of when I put money in?'",
+    why_it_matters: "TWR is the apples-to-apples way to compare your performance vs benchmarks like the S&P 500.",
+    domain: "performance",
+  },
+  mwr: {
+    label: "Money-Weighted Return",
+    short: "MWR",
+    definition:
+      "MWR (Money-Weighted Return), also called IRR (Internal Rate of Return), accounts for the timing AND size of every deposit and withdrawal. It answers 'what return did my actual dollars earn?' — including credit/blame for whether you added cash before a rally or after a drop.",
+    why_it_matters: "Use MWR to judge your investing DECISIONS (including timing); use TWR to judge your INVESTMENTS' performance.",
+    domain: "performance",
+  },
+  wacc: {
+    label: "Weighted Average Cost of Capital",
+    short: "WACC",
+    definition:
+      "WACC (Weighted Average Cost of Capital) is the blended rate of return a company must earn to satisfy ALL its investors — equity holders and debt holders combined, weighted by how much capital each provides. Used as the discount rate in DCF valuations: a higher WACC means future cash flows are worth less today.",
+    why_it_matters: "Typical range: 7-10% for stable large-caps; 10-13% for growth/cyclicals; 13%+ for distressed or highly speculative names.",
+    domain: "valuation",
+  },
+  ev: {
+    label: "Enterprise Value",
+    short: "EV",
+    definition:
+      "EV (Enterprise Value) is what it would cost to buy the entire company outright: market cap + total debt − cash on the balance sheet. Unlike market cap, EV reflects the price an acquirer would actually pay (you take on the debt, you get to use the cash).",
+    why_it_matters: "EV is the right numerator for valuation ratios that compare to operating profit (EV/EBITDA, EV/Revenue) because those denominators are before financing costs.",
+    domain: "valuation",
+  },
+  ebitda: {
+    label: "Earnings Before Interest, Taxes, Depreciation & Amortization",
+    short: "EBITDA",
+    definition:
+      "EBITDA = Earnings Before Interest, Taxes, Depreciation, and Amortization. A cash-profit proxy that strips out three sources of accounting noise: how the business is financed (interest), what tax bracket it's in (taxes), and non-cash accounting charges for ageing assets (D&A). Lets you compare core operating profitability across companies with different debt loads and asset structures.",
+    why_it_matters: "Critics call it 'earnings before the bad stuff' — D&A reflects real capital being spent, so always cross-check with free cash flow.",
+    domain: "quality",
+  },
+  etf: {
+    label: "Exchange-Traded Fund",
+    short: "ETF",
+    definition:
+      "ETF (Exchange-Traded Fund) is a basket of stocks (or bonds, commodities, etc.) that trades on an exchange like a single stock. Most ETFs track an index — e.g. SPY tracks the S&P 500, so buying one share gives you fractional ownership of all 500 companies. Cheap, tax-efficient, and an easy way to diversify.",
+    domain: "structural",
+  },
+  nav: {
+    label: "Net Asset Value",
+    short: "NAV",
+    definition:
+      "NAV (Net Asset Value) is the per-share value of a fund's underlying holdings: total assets − total liabilities, divided by shares outstanding. For ETFs, the market price usually tracks NAV closely (within a few basis points); a persistent gap is called a premium or discount.",
+    domain: "structural",
   },
 } as const satisfies Record<string, GlossaryEntry>;
 
