@@ -191,12 +191,23 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
       ? { value: az.toFixed(2), status: "Grey zone", tone: "warn" as CardTone }
       : { value: az.toFixed(2), status: "Distress", tone: "bad" as CardTone };
 
-  // FCF Quality: ratio of FCF to net income. > 0.8 healthy.
+  // FCF Quality: ratio of FCF to net income / operating income.
+  // Looks up several aliased column names in priority order. The
+  // canonical column today is `fcf_conversion` (forensic_signals,
+  // populated by migration 0060 as FCF / operating_income). The
+  // older `fcf_quality` / `fcf_to_ni` names were never persisted
+  // but kept in the fallback chain in case downstream code injects
+  // them. Threshold for "healthy" is the same regardless of which
+  // denominator is used.
   const fcfq: number | null =
     typeof forensic.fcf_quality === "number"
       ? forensic.fcf_quality
       : typeof forensic.fcf_to_ni === "number"
       ? forensic.fcf_to_ni
+      : typeof forensic.fcf_conversion === "number"
+      ? forensic.fcf_conversion
+      : typeof forensic.cash_conversion_ratio === "number"
+      ? forensic.cash_conversion_ratio
       : null;
   const fcfQuality =
     fcfq == null
