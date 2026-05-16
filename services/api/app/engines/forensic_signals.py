@@ -62,6 +62,18 @@ INCOME_TAX_CONCEPTS = ["IncomeTaxExpenseBenefit"]
 RD_CONCEPTS = ["ResearchAndDevelopmentExpense"]
 ACQUISITIONS_CONCEPTS = ["PaymentsToAcquireBusinessesNetOfCashAcquired"]
 ACCOUNTS_PAYABLE_CONCEPTS = ["AccountsPayableCurrent", "AccountsPayableAndAccruedLiabilitiesCurrent"]
+# 2026-05-16 — Altman Z inputs. RetainedEarnings is straightforward;
+# Liabilities has two common forms (the `Liabilities` total OR the
+# stockholders'-equity subtraction form via LiabilitiesAndStockholdersEquity
+# - StockholdersEquity, handled at compute time).
+RETAINED_EARNINGS_CONCEPTS = [
+    "RetainedEarningsAccumulatedDeficit",
+    "RetainedEarningsAppropriated",
+]
+TOTAL_LIABILITIES_CONCEPTS = [
+    "Liabilities",
+    "LiabilitiesAndStockholdersEquity",  # may need subtract-equity adjustment
+]
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +147,9 @@ def _extract_facts(conn, symbol: str) -> dict:
     _load("rd", RD_CONCEPTS)
     _load("acquisitions", ACQUISITIONS_CONCEPTS)
     _load("payables", ACCOUNTS_PAYABLE_CONCEPTS)
+    # Altman Z inputs (2026-05-16)
+    _load("retained_earnings", RETAINED_EARNINGS_CONCEPTS)
+    _load("total_liabilities", TOTAL_LIABILITIES_CONCEPTS)
 
     # Require at minimum: revenue, assets, ni for two years
     if (
@@ -851,6 +866,93 @@ def _interpret(
 
 
 # ---------------------------------------------------------------------------
+# Altman Z-Score (2026-05-16)
+# ---------------------------------------------------------------------------
+
+def compute_altman_z(facts: dict, market_cap: float | None = None) -> float | None:
+    """Classic 1968 Altman Z-score for bankruptcy distance. Returns
+    None when any required input is missing — better to show "—" than
+    a misleading partial value.
+
+    Z = 1.2(WC/TA) + 1.4(RE/TA) + 3.3(EBIT/TA) + 0.6(MVE/TL) + 1.0(Sales/TA)
+
+    Where:
+      WC    = Working capital = AssetsCurrent − LiabilitiesCurrent
+      TA    = Total assets
+      RE    = Retained earnings
+      EBIT  = Operating income (proxy)
+      MVE   = Market value of equity (market cap)
+      TL    = Total liabilities (Liabilities concept directly, OR
+              LiabilitiesAndStockholdersEquity − StockholdersEquity)
+      Sales = Revenue
+
+    Bands: >2.99 safe, 1.81-2.99 grey zone, <1.81 distress.
+
+    Caveat: the classic Z works best for manufacturers. Financial
+    firms (banks, insurers) have fundamentally different balance-
+    sheet structures and should use Altman Z'' instead. We return
+    None for symbols where TL is unrealistically large vs TA
+    (likely a financial-firm misread) — better to show "—" than a
+    bogus value on JPM-style names.
+    """
+    try:
+        assets = facts.get("assets_t")
+        ca = facts.get("ca_t")
+        cl = facts.get("cl_t")
+        retained = facts.get("retained_earnings_t")
+        ebit = facts.get("operating_income_t")
+        revenue = facts.get("revenue_t")
+        total_liab_raw = facts.get("total_liabilities_t")
+
+        # Handle the LiabilitiesAndStockholdersEquity form: it equals
+        # total assets, so if it sneaked in here we need to subtract
+        # equity. Detect by closeness to total assets.
+        equity_t = facts.get("equity_t")
+        total_liab: float | None = None
+        if total_liab_raw is not None and assets is not None:
+            # If the value matches assets (within 0.5%) it's the
+            # LiabilitiesAndStockholdersEquity total — subtract equity.
+            if abs(total_liab_raw - assets) / max(assets, 1) < 0.005:
+                if equity_t is not None:
+                    total_liab = float(total_liab_raw) - float(equity_t)
+                else:
+                    total_liab = None  # can't disambiguate without equity
+            else:
+                total_liab = float(total_liab_raw)
+
+        # Validate required inputs
+        if (
+            assets is None or assets <= 0
+            or ca is None or cl is None
+            or retained is None
+            or ebit is None
+            or revenue is None
+            or total_liab is None or total_liab <= 0
+            or market_cap is None or market_cap <= 0
+        ):
+            return None
+
+        wc = float(ca) - float(cl)
+        a = 1.2 * (wc / float(assets))
+        b = 1.4 * (float(retained) / float(assets))
+        c = 3.3 * (float(ebit) / float(assets))
+        d = 0.6 * (float(market_cap) / float(total_liab))
+        e = 1.0 * (float(revenue) / float(assets))
+
+        z = a + b + c + d + e
+
+        # Sanity: the classic Z misfires on financial firms (very large TL
+        # vs TA → D becomes meaningless). Guard heuristically.
+        if total_liab / float(assets) > 5:
+            return None
+
+        return round(z, 2)
+    except Exception as e:
+        log.warning("compute_altman_z failed: %s", e)
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Public batch entry point
 # ---------------------------------------------------------------------------
 
@@ -897,6 +999,22 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
                 earn_sust = compute_earnings_sustainability(facts)
                 rd_trend = compute_rd_intensity_trend(facts)
 
+                # 2026-05-16 — Altman Z needs market cap (the MVE term).
+                # Pull from screen_results; falls back to None if absent.
+                market_cap = None
+                try:
+                    with eng.connect() as mc_conn:
+                        mc_row = mc_conn.execute(text(
+                            "SELECT market_cap FROM screen_results "
+                            "WHERE symbol = :s AND region = :r "
+                            "ORDER BY run_ts DESC LIMIT 1"
+                        ), {"s": symbol, "r": region}).fetchone()
+                        if mc_row and mc_row[0] is not None:
+                            market_cap = float(mc_row[0])
+                except Exception:
+                    market_cap = None
+                altman_z = compute_altman_z(facts, market_cap=market_cap)
+
                 data_quality = _assess_data_quality(beneish, piotroski, accruals)
 
                 with eng.connect() as conn:
@@ -905,7 +1023,7 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
                                 accruals=accruals, data_quality=data_quality,
                                 extended=extended, cap_alloc=cap_alloc,
                                 wc_cycle=wc_cycle, earnings_sustainability=earn_sust,
-                                rd_intensity_trend=rd_trend)
+                                rd_intensity_trend=rd_trend, altman_z=altman_z)
                     conn.commit()
                 count += 1
                 # Track freshness
@@ -949,6 +1067,7 @@ def _upsert_row(
     wc_cycle: dict | None = None,
     earnings_sustainability: float | None = None,
     rd_intensity_trend: float | None = None,
+    altman_z: float | None = None,
 ) -> None:
     beneish_flag = beneish.get("beneish_flag") if beneish else None
     piotroski_f_val = piotroski.get("piotroski_f") if piotroski else None
@@ -980,7 +1099,8 @@ def _upsert_row(
              roic, effective_tax_rate, reinvestment_rate, shareholder_yield,
              fcf_conversion, rd_intensity,
              dso, dio, dpo, cash_conversion_cycle,
-             earnings_sustainability, rd_intensity_trend)
+             earnings_sustainability, rd_intensity_trend,
+             altman_z)
         VALUES
             (:symbol, :region, :run_ts, :beneish_m, :beneish_flag, :beneish_inputs,
              :piotroski_f, :piotroski_signals, :accruals_ratio, :sloan_ratio,
@@ -992,7 +1112,8 @@ def _upsert_row(
              :roic, :effective_tax_rate, :reinvestment_rate, :shareholder_yield,
              :fcf_conversion, :rd_intensity,
              :dso, :dio, :dpo, :cash_conversion_cycle,
-             :earnings_sustainability, :rd_intensity_trend)
+             :earnings_sustainability, :rd_intensity_trend,
+             :altman_z)
     """), {
         "symbol": symbol,
         "region": region,
@@ -1029,6 +1150,7 @@ def _upsert_row(
         "cash_conversion_cycle": wcc.get("cash_conversion_cycle"),
         "earnings_sustainability": earnings_sustainability,
         "rd_intensity_trend": rd_intensity_trend,
+        "altman_z": altman_z,
     })
 
 
@@ -1066,7 +1188,7 @@ def fetch_forensic_signals(symbol: str) -> dict | None:
                        capex_intensity, capex_trend,
                        roic, effective_tax_rate, reinvestment_rate,
                        shareholder_yield, fcf_conversion,
-                       rd_intensity
+                       rd_intensity, altman_z
                 FROM forensic_signals
                 WHERE symbol = :sym
                 ORDER BY run_ts DESC

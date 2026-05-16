@@ -679,6 +679,15 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260504_0129",
         module="app.migrations.versions.v20260513_0130_forward_pe_backtest_runs",
     ),
+    # 2026-05-16 — add altman_z column to forensic_signals. Card on
+    # the Quality tab had been showing "—" for every symbol because
+    # the column didn't exist. Engine populates it via the new
+    # compute_altman_z() helper.
+    Migration(
+        revision="20260516_0131",
+        down_revision="20260513_0130",
+        module="app.migrations.versions.v20260516_0131_forensic_altman_z",
+    ),
 ]
 
 
