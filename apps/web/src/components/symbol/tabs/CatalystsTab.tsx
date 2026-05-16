@@ -15,10 +15,11 @@
 import React, { useEffect } from "react";
 import type { LazySection } from "../useSymbolData";
 import { CatalystTimeline, type CatalystTimelineItem } from "../catalysts/CatalystTimeline";
-import { ManagementCredibility } from "../catalysts/ManagementCredibility";
-import { ManagementContextBand } from "../catalysts/ManagementContextBand";
-import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
-import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
+// 2026-05-16 IA redesign — ManagementContextBand / ManagementCredibility /
+// GuidanceTrajectoryChart / TranscriptSignalsPanel moved to the new
+// Quality tab (#quality). They answer "does management deliver?" which
+// belongs with the rest of the business-quality picture, not on the
+// catalysts/filings tab. This tab is now purely event-and-disclosure.
 // 2026-05-15 IA redesign: filing-extracted Item 1A risks + Item 7 MD&A
 // opportunities absorbed from the retired RisksTab. They belong here:
 // they're event-anchored disclosures from filings, not the LA's bear
@@ -34,9 +35,6 @@ export type CatalystsTabProps = {
    *  `key_opportunities_to_model` from `ck.modeling_frame`. */
   data?: any | null;
   catalystsPlus: any | null;
-  guidanceTrackRecord: any | null;
-  guidanceTrajectory: any | null;
-  transcriptSignals: any | null;
   /** 2026-05-15 — absorbed from RisksTab. */
   filingRisks?: any | null;
   filingOpportunities?: any | null;
@@ -183,9 +181,6 @@ function NextEventStrip({ items, isMobile }: { items: CatalystTimelineItem[]; is
 export function CatalystsTab({
   data,
   catalystsPlus,
-  guidanceTrackRecord,
-  guidanceTrajectory,
-  transcriptSignals,
   filingRisks,
   filingOpportunities,
   lazyLoad,
@@ -193,20 +188,16 @@ export function CatalystsTab({
   const isMobile = useIsMobile();
   useEffect(() => {
     lazyLoad("catalysts_plus");
-    lazyLoad("guidance_track_record");
-    lazyLoad("guidance_trajectory");
-    lazyLoad("transcript_signals");
     // 2026-05-15 — absorbed from RisksTab.
     lazyLoad("filing_risks");
     lazyLoad("filing_opportunities");
+    // Management-quality lazy loads (guidance_*, transcript_signals)
+    // moved to the Quality tab as of 2026-05-16.
   }, [lazyLoad]);
 
   const items: CatalystTimelineItem[] = catalystsPlus?.items || [];
 
   const hasUpcoming = items.length > 0;
-  const hasManagement =
-    !!guidanceTrackRecord?.record || !!guidanceTrajectory?.trajectory;
-  const hasTranscript = !!transcriptSignals?.signals;
 
   // 2026-05-15 IA redesign — filing-extracted risks + opportunities
   // from the retired RisksTab.
@@ -228,29 +219,11 @@ export function CatalystsTab({
       <NextEventStrip items={items} isMobile={isMobile} />
       <CatalystTimeline items={items} />
 
-      {/* ─── How reliable is guidance? ──────────────────────── */}
-      {/* Phase Q (May 2026) — renamed from "Management context" to a
-          question-based header so the three sub-components below read
-          as one question being answered three ways:
-            • ManagementContextBand: synthesized narrative
-            • ManagementCredibility: beat / met / miss history
-            • GuidanceTrajectoryChart: raised / lowered / mixed quarters */}
-      {hasManagement && (
-        <TabSectionDivider label="How reliable is guidance?" />
-      )}
-      <ManagementContextBand
-        record={guidanceTrackRecord?.record}
-        trajectory={guidanceTrajectory?.trajectory}
-      />
-      <ManagementCredibility record={guidanceTrackRecord?.record} />
-      <GuidanceTrajectoryChart
-        trajectory={guidanceTrajectory?.trajectory}
-        latestTranscript={transcriptSignals?.signals}
-      />
-
-      {/* ─── Latest earnings call ───────────────────────────── */}
-      {hasTranscript && <TabSectionDivider label="Latest earnings call" />}
-      <TranscriptSignalsPanel signals={transcriptSignals?.signals} />
+      {/* 2026-05-16 IA redesign — "How reliable is guidance?" +
+          "Latest earnings call" sections moved to the Quality tab.
+          Guidance track record + trajectory + transcript signals all
+          answer "does management deliver?" and belong with the rest
+          of the business-quality picture, not on the events tab. */}
 
       {/* ─── LA-authored opportunities (key_opportunities_to_model) ── */}
       {/* 2026-05-15 — symmetric upside content from the LA's modeling

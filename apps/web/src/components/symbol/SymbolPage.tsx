@@ -27,6 +27,7 @@ import { TabBar, useHashTab } from "./tabs/TabBar";
 // filing-extracted risks + opportunities.
 import { ScenariosTab } from "./tabs/ScenariosTab";
 import { ValuationTab } from "./tabs/ValuationTab";
+import { QualityTab } from "./tabs/QualityTab";
 import { CatalystsTab } from "./tabs/CatalystsTab";
 import { EtfBody } from "./EtfBody";
 
@@ -173,11 +174,17 @@ export function SymbolPage({
               <ScenariosTab data={data} held={held} symbol={symbol} />
             )}
             {tab === "valuation" && (
-              <ValuationTab
+              <ValuationTab data={data} lazyLoad={lazyLoad} />
+            )}
+            {tab === "quality" && (
+              <QualityTab
                 data={data}
-                segments={segments}
                 forensic={forensic}
+                segments={segments}
                 financialsHistory={financialsHistory}
+                guidanceTrackRecord={guidanceTrackRecord}
+                guidanceTrajectory={guidanceTrajectory}
+                transcriptSignals={transcriptSignals}
                 lazyLoad={lazyLoad}
               />
             )}
@@ -185,9 +192,6 @@ export function SymbolPage({
               <CatalystsTab
                 data={data}
                 catalystsPlus={catalystsPlus}
-                guidanceTrackRecord={guidanceTrackRecord}
-                guidanceTrajectory={guidanceTrajectory}
-                transcriptSignals={transcriptSignals}
                 filingRisks={filingRisks}
                 filingOpportunities={filingOpportunities}
                 lazyLoad={lazyLoad}

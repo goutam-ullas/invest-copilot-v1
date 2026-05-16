@@ -17,7 +17,7 @@
 import React, { useEffect, useState } from "react";
 import { useIsMobile } from "@/lib/useIsMobile";
 
-export type SymbolTab = "thesis" | "valuation" | "catalysts";
+export type SymbolTab = "thesis" | "valuation" | "quality" | "catalysts";
 
 export const TABS: {
   key: SymbolTab;
@@ -29,7 +29,14 @@ export const TABS: {
   // from generic research-paper usage and matches the canonical sell-side
   // / buy-side terminology lay investors expect to see.
   { key: "thesis", label: "Investment thesis" },
-  { key: "valuation", label: "Valuation & Quality" },
+  // 2026-05-16 — Valuation slimmed back to pure valuation work after
+  // the financial-quality content moved to its own tab.
+  { key: "valuation", label: "Valuation" },
+  // 2026-05-16 — new Quality tab consolidates ALL "is this a good
+  // business?" content: trajectory, segments, forensics, capital
+  // allocation, and management execution credibility (previously
+  // split between Valuation and Catalysts).
+  { key: "quality", label: "Quality" },
   { key: "catalysts", label: "Catalysts & Filings" },
 ];
 
@@ -38,7 +45,10 @@ const LEGACY_HASH_REDIRECTS: Record<string, SymbolTab> = {
   // The short-lived "scenarios" hash (existed for ~30 min on 2026-05-15)
   scenarios: "thesis",
   risks: "thesis",          // LA-authored risk is on the bear scenario card
-  financials: "valuation",  // Financials content absorbed into Valuation & Quality
+  // 2026-05-16 — Financials content moved AGAIN: was absorbed into
+  // Valuation on 2026-05-15; now lives on its own Quality tab. The
+  // #financials legacy hash now lands users in the new home.
+  financials: "quality",
 };
 
 export type TabBarProps = {
@@ -147,7 +157,7 @@ function TabButton({
 // Hash sync helpers
 // ---------------------------------------------------------------------------
 
-const VALID = new Set<SymbolTab>(["thesis", "valuation", "catalysts"]);
+const VALID = new Set<SymbolTab>(["thesis", "valuation", "quality", "catalysts"]);
 
 /** Read the tab from URL hash (`#valuation` → `"valuation"`). Falls back to "thesis". */
 // Symbol-page hash prefix mirroring hashRoute.SYMBOL_HASH_PREFIX. Imported
