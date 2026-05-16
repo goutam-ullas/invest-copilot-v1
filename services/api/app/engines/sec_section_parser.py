@@ -226,7 +226,7 @@ _MIN_ITEM_8_SEGMENT_CHARS = 1_500
 _ITEM_8_SEGMENT_HEADER = re.compile(
     r"(?im)^\s*"
     # Optional "Note N." or "N." prefix (filer-specific numbering)
-    r"(?:NOTE\s+\d+[\s\.\-:]+|\d+[\s\.\-:]+)?"
+    r"(?:NOTE\s+\d+[\s\.\-:\u2013\u2014]+|\d+[\s\.\-:\u2013\u2014]+)?"
     r"(?:"
     r"SEGMENT\s+INFORMATION|"
     r"SEGMENT\s+REPORTING|"
