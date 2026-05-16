@@ -533,6 +533,114 @@ def extract_item_8_segment(html_or_text: str) -> Optional[str]:
     return best[1] if best else None
 
 
+# ─── 20-F Item 18 Segment Information (foreign filers) ──────────────
+# Phase H3 (2026-05-16). 20-F's Item 18 ("Financial Statements") houses
+# the Notes to Consolidated Financial Statements where segment info
+# lives — mirrors 10-K Item 8's role. Some older 20-Fs use Item 17 as
+# the equivalent (the FPI variant); both are accepted. The body
+# heading uses the SAME alternation as 10-K Item 8 so we don't repeat
+# the segment-heading list. The Topic-280 negative lookahead also
+# carries over.
+_ITEM_18_HEADER_20F = re.compile(
+    r"(?im)^\s*"
+    # Item 17 or Item 18 prefix, same separator class as other 20-F headers
+    r"(?:I\s?T\s?E\s?M\s*[\s ]*(?:17|18)\.?\s*"
+    r"(?:[\-–—:|\s ]+)?\s*)?"
+    # OR a "Note N." prefix (used by some 20-Fs when the segment note
+    # is referenced from Item 18 without re-stating Item 18 inline)
+    r"(?:NOTE\s+\d+[\s\.\-:–—]+|\d+[\s\.\-:–—]+)?"
+    r"(?:"
+    r"SEGMENT\s+INFORMATION|"
+    r"SEGMENT\s+REPORTING|"
+    r"SEGMENT(?:\s+AND\s+GEOGRAPHIC)?\s+RESULTS|"
+    r"BUSINESS\s+SEGMENTS|"
+    r"REPORTABLE\s+SEGMENTS|"
+    r"INFORMATION\s+ABOUT\s+SEGMENTS|"
+    r"SEGMENT\s+AND\s+GEOGRAPHIC\s+INFORMATION|"
+    r"OPERATING\s+SEGMENTS|"
+    r"SEGMENT\s+RESULTS|"
+    r"INFORMATION\s+BY\s+(?:OPERATING\s+)?SEGMENT|"
+    r"INFORMATION\s+BY\s+(?:OPERATING\s+)?SEGMENTS|"
+    r"SEGMENT\s+AND\s+ENTERPRISE-WIDE|"
+    r"SEGMENT\s+DATA"
+    r")\b"
+    # Filter false positive: FASB ASU 2023-07 / Topic 280 reference
+    r"(?!\s*\(?Topic\s+280)"
+)
+
+_NEXT_SECTION_AFTER_18_20F = re.compile(
+    r"(?im)^\s*(?:"
+    # Item 19 boundary
+    r"I\s?T\s?E\s?M\s*[\s ]*19\b"
+    r"|"
+    # Next note marker
+    r"NOTE\s+\d+[\s\.\-:–—]"
+    r"|"
+    # Auditor / schedule boundary
+    r"REPORT\s+OF\s+INDEPENDENT"
+    r"|"
+    r"SCHEDULE\s+(?:I|II|III|IV|V)\b"
+    r"|"
+    # Sibling-note titles common after segment information
+    r"(?:INCOME\s+TAXES|GOODWILL\s+AND\s+INTANGIBLE|PROPERTY\s+AND\s+EQUIPMENT|"
+    r"PROPERTY,\s+PLANT\s+AND\s+EQUIPMENT|STOCK-BASED\s+COMPENSATION|"
+    r"COMMITMENTS\s+AND\s+CONTINGENCIES|SUBSEQUENT\s+EVENTS|"
+    r"EARNINGS\s+PER\s+SHARE|SHAREHOLDERS.\s+EQUITY|STOCKHOLDERS.\s+EQUITY|"
+    r"FAIR\s+VALUE\s+MEASUREMENTS|DERIVATIVES?\s+AND\s+HEDGING|"
+    r"LEASES|EMPLOYEE\s+BENEFIT\s+PLANS|REVENUE\s+RECOGNITION|"
+    r"ACCOUNTS\s+RECEIVABLE|RELATED\s+PARTY)\b"
+    r")",
+)
+
+
+def extract_item_18_segment_20f(html_or_text: str) -> Optional[str]:
+    """Extract the Segment Information note from 20-F Item 18 (Notes
+    to Consolidated Financial Statements), the foreign-filer analog
+    of 10-K Item 8.
+
+    Phase H3 (2026-05-16). Mirrors `extract_item_8_segment` verbatim —
+    same numeric-table-density selection (min 3 numeric rows in first
+    4000 chars), same min/max chars (1.5k–25k). Different regexes
+    (accept Item 17/18 headers + sibling-note alternatives common in
+    foreign filings).
+
+    Persisted under the same `section='ITEM_8_SEGMENT_INFORMATION'`
+    key as 10-K Item 8 so downstream readers don't branch on filing
+    form.
+    """
+    if not html_or_text or len(html_or_text) < _MIN_ITEM_8_SEGMENT_CHARS:
+        return None
+    try:
+        text_normalized = _normalize_text(html_or_text)
+    except Exception as e:
+        log.warning("sec_section_parser: Item 18 segment normalization failed: %s", e)
+        return None
+
+    matches = list(_ITEM_18_HEADER_20F.finditer(text_normalized))
+    if not matches:
+        return None
+
+    MIN_NUMERIC_ROWS = 3
+    best: tuple[int, str] | None = None
+
+    for m in matches:
+        start = m.end()
+        next_match = _NEXT_SECTION_AFTER_18_20F.search(text_normalized, pos=start)
+        end = next_match.start() if next_match else start + _MAX_ITEM_8_SEGMENT_CHARS
+        section_text = text_normalized[start:end].strip()
+        if len(section_text) > _MAX_ITEM_8_SEGMENT_CHARS:
+            section_text = section_text[:_MAX_ITEM_8_SEGMENT_CHARS]
+        if len(section_text) < _MIN_ITEM_8_SEGMENT_CHARS:
+            continue
+        density = _numeric_table_density(section_text)
+        if density < MIN_NUMERIC_ROWS:
+            continue
+        if best is None or density > best[0]:
+            best = (density, section_text)
+
+    return best[1] if best else None
+
+
 def extract_sections(html_or_text: str) -> dict[str, str]:
     """Extract multiple named sections. Missing sections are omitted
     from the returned dict — absent key means "could not extract"."""

@@ -4631,11 +4631,14 @@ def run_doc_loader_latest(
                                     extract_item_3d_risk_factors_20f as _x_risk,
                                     extract_item_5_mda_20f as _x_mda,
                                     extract_item_4_business_20f as _x_biz,
+                                    extract_item_18_segment_20f as _x_seg,
                                 )
-                                # Phase F — 20-F has segment notes too but at
-                                # different item structure; defer to a future
-                                # iteration. Domestic 10-Ks only for v1.
-                                _x_seg = None
+                                # Phase H3 (2026-05-16) — foreign filers have
+                                # segment notes in Item 18 ("Financial
+                                # Statements"). Same numeric-table-density
+                                # extractor as 10-K Item 8; persisted under
+                                # the same `section='ITEM_8_SEGMENT_INFORMATION'`
+                                # so downstream readers don't branch on form.
                             else:
                                 from app.engines.sec_section_parser import (
                                     extract_item_1a as _x_risk,

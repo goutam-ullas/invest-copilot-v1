@@ -69,22 +69,52 @@ WHAT TO EXTRACT
 - Use USD as reported. Convert millions/billions to absolute dollars
   (e.g. "$3,247M" → 3247000000; "$1.2B" → 1200000000).
 
-MULTI-TABLE FILERS (IMPORTANT)
-- SOME 10-Ks SEPARATE REVENUE FROM OPERATING INCOME across different
-  tables in the same segment note. AMZN is the canonical example: one
-  table reports "Net sales by segment" (NA / International / AWS),
-  another reports "Operating income by segment" with the same names,
-  and a SEPARATE table reports "Net sales by product category" (Online
-  Stores / Third-Party Seller Services / AWS / Advertising / etc.).
-- ALWAYS prefer the REPORTABLE SEGMENT axis (e.g. NA / International /
-  AWS), NOT the product/category breakdown. The product breakdown has
-  no matching operating-income figures.
-- When revenue and operating income for the same segment appear in
-  different tables, UNIFY them into one row per segment × year. Match
-  the segment names verbatim between the two tables.
-- If revenue cannot be located for a segment that has operating income,
-  emit the row anyway with `revenue: null`. The extractor will look up
-  revenue from FMP-fed rows downstream when possible.
+SOURCE TABLE PRIORITY (CRITICAL — READ CAREFULLY)
+- Your extraction MUST be anchored to the OPERATING INCOME TABLE. This
+  is the canonical source for reportable-segment names. It is typically
+  labeled:
+    • "Operating income (loss) by segment"
+    • "Segment operating income"
+    • "Operating profit by segment"
+    • "Income (loss) from operations"
+  The segment names that appear as ROWS in this table ARE the reportable
+  segments. Extract THESE names — and ONLY these names.
+
+- Match revenue from a corresponding revenue-by-segment table that uses
+  the SAME segment names as the operating-income table.
+
+- IGNORE other revenue tables that break revenue down by product,
+  service, or geographic region using DIFFERENT names from the
+  operating-income table. These are NOT reportable segments — they
+  have no matching operating income and would produce misleading rows.
+
+- If revenue cannot be located for a segment that has operating income
+  (because revenue and OI live in tables with different segment names),
+  emit the row anyway with `revenue: null`. The extractor will backfill
+  revenue from FMP downstream when possible.
+
+KNOWN EXAMPLES TO IGNORE (do NOT extract these names as segments)
+- AMZN: "Online Stores", "Third-Party Seller Services",
+  "Advertising Services", "Subscription Services", "Physical Stores",
+  "Net product sales", "Net service sales" → these are product/service
+  CATEGORIES, not reportable segments. The reportable segments are
+  "North America" / "International" / "AWS". Anchor to the operating-
+  income-by-segment table; ignore the product-category revenue table.
+
+- MSFT: "Server products and cloud services", "Microsoft 365 Commercial
+  products and cloud services", "LinkedIn Corporation", "Gaming",
+  "Search Advertising", "Windows" → these are PRODUCT LINES, not
+  reportable segments. The reportable segments are "Productivity and
+  Business Processes" / "Intelligent Cloud" / "More Personal Computing".
+
+- GOOGL: "Google Search & Other", "YouTube Advertising Revenue", "Google
+  Network" → product lines. The reportable segments are
+  "Google Services" / "Google Cloud" / "Other Bets".
+
+If you cannot find an operating-income-by-segment table in the filing,
+return has_table=false. DO NOT fall back to the product-category
+revenue table — its segments are not the same axis as reportable
+operating income.
 
 WHAT TO REJECT
 - Do NOT invent or estimate values. If a number isn't shown in the

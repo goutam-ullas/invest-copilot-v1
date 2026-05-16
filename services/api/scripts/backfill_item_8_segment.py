@@ -78,7 +78,7 @@ def _list_targets(conn, eligible_only: bool, symbols: list[str] | None, limit: i
             cd.published_at, cd.target_run_ts,
             cd.metadata_json
         FROM company_docs cd
-        WHERE cd.doc_type = '10-K'
+        WHERE cd.doc_type IN ('10-K', '20-F')
           AND cd.metadata_json ? 'object_store'
           {where}
         ORDER BY cd.symbol, cd.published_at DESC NULLS LAST, cd.ingested_at DESC NULLS LAST
@@ -114,7 +114,10 @@ def main() -> int:
     args = parser.parse_args()
 
     from app.db import get_engine
-    from app.engines.sec_section_parser import extract_item_8_segment
+    from app.engines.sec_section_parser import (
+        extract_item_8_segment,
+        extract_item_18_segment_20f,
+    )
     from app.engines.docloader import (
         insert_company_doc_zero_embedding,
         ITEM_8_SEGMENT_DB_CONTENT_MAX_CHARS,
@@ -162,7 +165,12 @@ def main() -> int:
             log.warning("[%d/%d] %s: no HTML source available", i, len(targets), sym)
             continue
 
-        section_text = extract_item_8_segment(raw)
+        # Phase H3 — route by filing form. 10-K → Item 8; 20-F → Item 18.
+        doc_type = (t.get("doc_type") or "").upper()
+        if doc_type == "20-F":
+            section_text = extract_item_18_segment_20f(raw)
+        else:
+            section_text = extract_item_8_segment(raw)
         if not section_text:
             counts["missing"] += 1
             log.info("[%d/%d] %s: segment note not found in filing", i, len(targets), sym)
