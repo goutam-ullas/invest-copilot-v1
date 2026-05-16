@@ -367,13 +367,20 @@ def get_segment_history_multi_period(
         out: dict[str, list[dict[str, Any]]] = {}
         for pe in periods:
             rows = conn.execute(text(f"""
-                SELECT segment_name, revenue
+                SELECT segment_name, revenue, operating_income, capex
                 FROM company_segments
                 WHERE symbol = :s AND period_end = :pe {where_axis}
                 ORDER BY revenue DESC NULLS LAST
             """), {"s": sym, "pe": pe}).fetchall()
             out[str(pe)] = [
-                {"name": str(r[0]), "revenue": float(r[1] or 0)}
+                {
+                    "name": str(r[0]),
+                    "revenue": float(r[1] or 0),
+                    # Phase C — operating_income + capex when populated by
+                    # the Item 7 MD&A extractor. Null when absent.
+                    "operating_income": float(r[2]) if r[2] is not None else None,
+                    "capex": float(r[3]) if r[3] is not None else None,
+                }
                 for r in rows if r[1] is not None
             ]
         return out

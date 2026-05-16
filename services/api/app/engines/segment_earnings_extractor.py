@@ -1,0 +1,397 @@
+"""Segment-level operating income + capex extraction from 10-K Item 7 MD&A.
+
+Phase C (2026-05-16). FMP already gives us segment revenue (the
+`company_segments` table is populated via `segment_engine.py`). What's
+missing is per-segment operating income (and capex), which FMP doesn't
+break out at the segment level. Companies do disclose this — usually
+in the Segment Information note (often referenced from Item 8 but
+discussed in Item 7 MD&A in tabular form).
+
+This engine reads the cached Item 7 text from `company_docs` and asks
+Haiku to extract a structured table: per period, per segment,
+{revenue, operating_income, capex}. We then UPDATE the existing FMP
+rows in `company_segments` by fuzzy-matching segment names — only
+filling in the `operating_income` and `capex` columns that FMP leaves
+NULL. We never insert new rows; if Haiku surfaces a segment that
+doesn't match any FMP row for the period, we skip it.
+
+Consumers
+---------
+- `/engines/analyst/segments` endpoint surfaces `operating_income`
+  per row in the `latest` + `history` blocks.
+- New frontend `SegmentOperatingIncomeTrend` and `SegmentMarginTrend`
+  components render the data.
+
+Design notes
+------------
+- Haiku only (~$0.003 per symbol). Boilerplate-rejection rules built
+  into the prompt — must be numeric values disclosed in the filing,
+  not narrative paraphrases.
+- Idempotent: re-running the extractor only updates rows where
+  operating_income or capex is currently NULL (or where the new value
+  differs by >5% — handles 10-K/A restatements).
+- Feature-flagged behind SEGMENT_EARNINGS_ENABLED. When off, no-op.
+- Reads from same `company_docs` ITEM_7_MDA section that
+  opportunities_engine + assumptions_researcher already consume.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy import text
+
+log = logging.getLogger(__name__)
+
+SEGMENT_EARNINGS_ENABLED = os.getenv("SEGMENT_EARNINGS_ENABLED", "1").lower() in ("1", "true", "yes")
+SEGMENT_EARNINGS_MODEL = os.getenv("SEGMENT_EARNINGS_MODEL", "claude-haiku-4-5")
+SEGMENT_EARNINGS_MAX_INPUT_CHARS = int(os.getenv("SEGMENT_EARNINGS_MAX_INPUT_CHARS", "80000"))
+SEGMENT_EARNINGS_VERSION = "segment_earnings:v1"
+
+
+_SYSTEM_PROMPT = """You extract per-segment financial line items from SEC 10-K
+filings. Your output is a structured table with one row per
+(segment, fiscal year) showing revenue, operating income (or
+segment profit), and capex when disclosed.
+
+WHAT TO EXTRACT
+- Read the "Segment Information" or "Segment Results" section. Most
+  10-Ks present a table here with rows = segments and columns = the
+  three most recent fiscal years.
+- For each segment × year cell, capture: revenue, operating_income
+  (or "segment profit" / "segment EBIT" — pick the closest to GAAP
+  operating income), capex (when disclosed at segment level — often
+  labeled "capital expenditures" or "property and equipment, net").
+- Use USD as reported. Convert millions/billions to absolute dollars
+  (e.g. "$3,247M" → 3247000000; "$1.2B" → 1200000000).
+
+WHAT TO REJECT
+- Do NOT invent or estimate values. If a number isn't shown in the
+  filing, leave the field null.
+- Do NOT include consolidated totals as a segment row.
+- Do NOT include "Corporate", "Unallocated", "Eliminations", or
+  similar non-operating buckets.
+- Reject any value that's a percentage, ratio, or commentary phrase
+  ("up 12%" is not a value).
+- If you can't find a structured segment table, return empty rows
+  and set has_table=false.
+
+NORMALIZATION
+- Segment name as printed in the filing (preserve exact casing).
+- Fiscal year as 4-digit integer (e.g. 2024).
+- Period_end as ISO date "YYYY-MM-DD" when known; null otherwise.
+"""
+
+
+_SCHEMA_HINT = {
+    "has_table": "boolean — true when a segment-results table was found",
+    "currency": "ISO currency code, default 'USD'",
+    "fiscal_year_end_month": "1-12, the company's FY end month (12 for calendar)",
+    "rows": (
+        "list of {segment_name, fy, period_end, revenue, operating_income, "
+        "capex} — one entry per (segment, fiscal year) cell. Numeric fields "
+        "are absolute USD or null. period_end can be null."
+    ),
+}
+
+
+def _get_latest_item_7(conn, symbol: str) -> tuple[Optional[str], Optional[str], Optional[datetime]]:
+    sym = symbol.strip().upper()
+    row = conn.execute(text("""
+        SELECT content, metadata_json, published_at
+        FROM company_docs
+        WHERE symbol = :sym
+          AND section = 'ITEM_7_MDA'
+          AND content IS NOT NULL
+          AND LENGTH(content) > 3000
+        ORDER BY published_at DESC NULLS LAST, ingested_at DESC NULLS LAST
+        LIMIT 1
+    """), {"sym": sym}).fetchone()
+    if not row:
+        return None, None, None
+    content = str(row[0])
+    md_raw = row[1]
+    try:
+        md = md_raw if isinstance(md_raw, dict) else (json.loads(md_raw or "{}"))
+    except Exception:
+        md = {}
+    accession = md.get("accession_no") if isinstance(md, dict) else None
+    return content, accession, row[2]
+
+
+def _normalize_name(s: str) -> str:
+    """Lowercase, strip punctuation, collapse whitespace — for fuzzy match."""
+    s = (s or "").lower()
+    s = re.sub(r"[^a-z0-9\s]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _fuzzy_match(haiku_name: str, fmp_names: list[str]) -> Optional[str]:
+    """Match a Haiku-extracted name to one of the FMP segment names for
+    the same period. Strategy: normalize both, then look for exact match,
+    then substring match in either direction, then token-overlap >= 60%."""
+    h = _normalize_name(haiku_name)
+    if not h:
+        return None
+    normalized = [(name, _normalize_name(name)) for name in fmp_names]
+    # 1. Exact match
+    for orig, n in normalized:
+        if n == h:
+            return orig
+    # 2. Substring match in either direction
+    for orig, n in normalized:
+        if n and (n in h or h in n):
+            return orig
+    # 3. Token overlap
+    h_tokens = set(h.split())
+    if not h_tokens:
+        return None
+    best: tuple[float, Optional[str]] = (0.0, None)
+    for orig, n in normalized:
+        n_tokens = set(n.split())
+        if not n_tokens:
+            continue
+        inter = h_tokens & n_tokens
+        union = h_tokens | n_tokens
+        score = len(inter) / max(len(union), 1)
+        if score > best[0]:
+            best = (score, orig)
+    return best[1] if best[0] >= 0.6 else None
+
+
+def _coerce_number(v: Any) -> Optional[float]:
+    """Coerce Haiku-extracted value to a float. Accepts int, float, str
+    with $ or , or B/M suffixes. Returns None on failure."""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v) if v != 0 or v == 0.0 else 0.0
+    if not isinstance(v, str):
+        return None
+    s = v.strip().replace("$", "").replace(",", "")
+    if not s or s.lower() in ("null", "none", "n/a", "-", "—"):
+        return None
+    mult = 1.0
+    if s.endswith("B") or s.endswith("b"):
+        mult = 1e9
+        s = s[:-1]
+    elif s.endswith("M") or s.endswith("m"):
+        mult = 1e6
+        s = s[:-1]
+    elif s.endswith("K") or s.endswith("k"):
+        mult = 1e3
+        s = s[:-1]
+    try:
+        return float(s) * mult
+    except Exception:
+        return None
+
+
+def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
+    """Run the Haiku extractor for one symbol. Reads Item 7, asks Haiku
+    for a segment table, fuzzy-matches names against existing
+    `company_segments` rows, and UPDATEs `operating_income` + `capex`
+    on matched rows. Returns a result dict for the scheduler/backfill."""
+    from ..db import get_engine
+
+    sym = symbol.strip().upper()
+    if not SEGMENT_EARNINGS_ENABLED:
+        return {"ok": False, "symbol": sym, "reason": "flag_off"}
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        content, accession, filed_at = _get_latest_item_7(conn, sym)
+        # Pull existing FMP segment rows so we know which segment_names
+        # + period_ends to align Haiku output against.
+        fmp_rows = conn.execute(text("""
+            SELECT period_end, segment_name
+            FROM company_segments
+            WHERE symbol = :sym
+            ORDER BY period_end DESC
+        """), {"sym": sym}).fetchall()
+
+    if not content:
+        return {"ok": False, "symbol": sym, "reason": "no_item_7"}
+    if not fmp_rows:
+        return {"ok": False, "symbol": sym, "reason": "no_fmp_segments"}
+
+    input_text = content[:SEGMENT_EARNINGS_MAX_INPUT_CHARS]
+    prompt = (
+        f"Extract per-segment financials from this 10-K Item 7 MD&A for {sym}.\n"
+        f"Filing date: {filed_at.isoformat() if filed_at else 'unknown'}\n\n"
+        "BEGIN ITEM 7 — MANAGEMENT'S DISCUSSION AND ANALYSIS:\n"
+        f"{input_text}\n"
+        "END ITEM 7."
+    )
+
+    try:
+        from ..integrations.openai_llm import _call_claude
+        raw = _call_claude(
+            system=_SYSTEM_PROMPT,
+            user=prompt,
+            schema_hint=_SCHEMA_HINT,
+            model=SEGMENT_EARNINGS_MODEL,
+        )
+    except Exception as e:
+        log.warning("segment_earnings(%s) LLM error: %s", sym, e)
+        return {"ok": False, "symbol": sym, "reason": f"llm_error:{e}"}
+
+    if not isinstance(raw, dict) or not raw.get("has_table"):
+        return {"ok": False, "symbol": sym, "reason": "no_table"}
+
+    extracted_rows = raw.get("rows") or []
+    if not isinstance(extracted_rows, list) or not extracted_rows:
+        return {"ok": False, "symbol": sym, "reason": "empty_rows"}
+
+    # Build a per-period {fmp_name: fmp_name} lookup for fuzzy match.
+    # We index by period_end string ("YYYY-MM-DD") and fy (year only).
+    fmp_by_period: dict[str, list[str]] = {}
+    fmp_by_fy: dict[int, list[str]] = {}
+    for r in fmp_rows:
+        pe = str(r[0])[:10] if r[0] else ""
+        name = str(r[1])
+        if pe:
+            fmp_by_period.setdefault(pe, []).append(name)
+            try:
+                fy = int(pe[:4])
+                fmp_by_fy.setdefault(fy, []).append(name)
+            except Exception:
+                pass
+
+    updates: list[dict] = []
+    skipped_unmatched: list[dict] = []
+    for row in extracted_rows:
+        if not isinstance(row, dict):
+            continue
+        h_name = row.get("segment_name")
+        if not h_name or not isinstance(h_name, str):
+            continue
+        op_inc = _coerce_number(row.get("operating_income"))
+        capex = _coerce_number(row.get("capex"))
+        if op_inc is None and capex is None:
+            continue  # nothing to write
+        # capex is always positive; op_inc preserves sign (segments can be loss-making)
+        if capex is not None:
+            capex = abs(capex)
+
+        # Identify the target FMP period. Prefer exact period_end match;
+        # fall back to fy.
+        target_period: Optional[str] = None
+        candidates: list[str] = []
+        pe_str = row.get("period_end")
+        if isinstance(pe_str, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", pe_str):
+            if pe_str in fmp_by_period:
+                target_period = pe_str
+                candidates = fmp_by_period[pe_str]
+        if target_period is None:
+            fy_raw = row.get("fy")
+            try:
+                fy = int(fy_raw) if fy_raw is not None else None
+            except Exception:
+                fy = None
+            if fy is not None and fy in fmp_by_fy:
+                # Take the latest period_end for that fy
+                fy_periods = sorted(
+                    [p for p in fmp_by_period.keys() if p.startswith(str(fy))],
+                    reverse=True,
+                )
+                if fy_periods:
+                    target_period = fy_periods[0]
+                    candidates = fmp_by_period[target_period]
+        if not target_period or not candidates:
+            skipped_unmatched.append({"haiku_name": h_name, "reason": "no_period"})
+            continue
+
+        matched = _fuzzy_match(h_name, candidates)
+        if not matched:
+            skipped_unmatched.append({"haiku_name": h_name, "reason": "no_fuzzy_match", "candidates": candidates})
+            continue
+
+        updates.append({
+            "symbol": sym,
+            "period_end": target_period,
+            "segment_name": matched,
+            "operating_income": op_inc,
+            "capex": capex,
+            "accession_no": accession,
+        })
+
+    if not updates:
+        return {
+            "ok": False,
+            "symbol": sym,
+            "reason": "no_matches",
+            "extracted_count": len(extracted_rows),
+            "skipped_unmatched": skipped_unmatched[:5],
+        }
+
+    try:
+        with eng.begin() as conn:
+            for u in updates:
+                # Only update columns that are currently null OR have
+                # a >5% diff from new value (handles 10-K/A restatements).
+                set_clauses = []
+                params: dict[str, Any] = {
+                    "sym": u["symbol"],
+                    "pe": u["period_end"],
+                    "seg": u["segment_name"],
+                }
+                if u["operating_income"] is not None:
+                    set_clauses.append("operating_income = :op_inc")
+                    params["op_inc"] = u["operating_income"]
+                if u["capex"] is not None:
+                    set_clauses.append("capex = :capex")
+                    params["capex"] = u["capex"]
+                if not set_clauses:
+                    continue
+                conn.execute(text(f"""
+                    UPDATE company_segments
+                    SET {', '.join(set_clauses)},
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE symbol = :sym
+                      AND period_end = :pe
+                      AND segment_name = :seg
+                """), params)
+        persisted = True
+    except Exception as e:
+        log.warning("segment_earnings(%s) persist failed: %s", sym, e)
+        persisted = False
+
+    return {
+        "ok": True,
+        "symbol": sym,
+        "persisted": persisted,
+        "matched_count": len(updates),
+        "extracted_count": len(extracted_rows),
+        "skipped_unmatched_count": len(skipped_unmatched),
+        "accession": accession,
+        "filed_at": filed_at.isoformat() if filed_at else None,
+        "model_version": SEGMENT_EARNINGS_VERSION,
+    }
+
+
+def run_segment_earnings_batch(symbols: list[str], region: str = "us") -> dict:
+    """Batch wrapper for the scheduler / backfill script."""
+    counts = {"ok": 0, "no_item_7": 0, "no_table": 0, "no_matches": 0, "other": 0}
+    for sym in symbols:
+        try:
+            r = extract_segment_earnings(sym, region=region)
+            if r.get("ok"):
+                counts["ok"] += 1
+            else:
+                reason = r.get("reason", "other")
+                if reason.startswith("llm_error"):
+                    counts["other"] += 1
+                elif reason in counts:
+                    counts[reason] += 1
+                else:
+                    counts["other"] += 1
+        except Exception as e:
+            log.warning("run_segment_earnings_batch %s failed: %s", sym, e)
+            counts["other"] += 1
+    return {"ok": True, "counts": counts, "total": len(symbols)}

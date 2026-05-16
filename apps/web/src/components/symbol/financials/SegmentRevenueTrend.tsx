@@ -215,16 +215,6 @@ export function SegmentRevenueTrend({ history }: SegmentRevenueTrendProps) {
           })}
         </div>
 
-        <div
-          style={{
-            fontSize: "0.7rem",
-            color: "var(--muted)",
-            lineHeight: 1.5,
-          }}
-        >
-          Operating income per segment coming soon — FMP segments revenue only.
-          We're building a 10-K MD&amp;A parser for segment-level profitability.
-        </div>
       </div>
     </div>
   );

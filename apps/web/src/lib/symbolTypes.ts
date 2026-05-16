@@ -280,8 +280,19 @@ export type CompanySegmentRow = {
   ebitda?: number | null;
 };
 
-/** Multi-period response shape: { period_end: segments[] }. */
-export type SegmentHistory = Record<string, Array<{ name: string; revenue: number }>>;
+/** Multi-period response shape: { period_end: segments[] }.
+ *  operating_income + capex are optional — only populated when the
+ *  Phase C segment-earnings extractor has run for the symbol (FMP
+ *  itself only segments revenue). */
+export type SegmentHistory = Record<
+  string,
+  Array<{
+    name: string;
+    revenue: number;
+    operating_income?: number | null;
+    capex?: number | null;
+  }>
+>;
 
 // ---------------------------------------------------------------------------
 // Consolidated financials trajectory (Phase A, 2026-05-16)

@@ -40,6 +40,8 @@ import { approachDescription } from "../scenarios/approachHelpers";
 import { SegmentRevenueDonut } from "../financials/SegmentRevenueDonut";
 import { SegmentMixTrend } from "../financials/SegmentMixTrend";
 import { SegmentRevenueTrend } from "../financials/SegmentRevenueTrend";
+import { SegmentOperatingIncomeTrend } from "../financials/SegmentOperatingIncomeTrend";
+import { SegmentMarginTrend } from "../financials/SegmentMarginTrend";
 import { FinancialsTrajectoryChart } from "../financials/FinancialsTrajectoryChart";
 import { MarginsTrajectoryChart } from "../financials/MarginsTrajectoryChart";
 import { BalanceSheetTrajectoryChart } from "../financials/BalanceSheetTrajectoryChart";
@@ -391,6 +393,11 @@ function FinancialQualitySection({
           <SegmentRevenueDonut segments={latest} />
           <SegmentMixTrend history={history} />
           <SegmentRevenueTrend history={history} />
+          {/* Phase C — op income + margin trends. Render silently
+              (return null) when no rows have operating_income populated
+              (Item 7 MD&A extractor hasn't run or didn't find a table). */}
+          <SegmentOperatingIncomeTrend history={history} />
+          <SegmentMarginTrend history={history} />
         </>
       )}
 
