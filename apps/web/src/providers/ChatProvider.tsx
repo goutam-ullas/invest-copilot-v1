@@ -148,7 +148,7 @@ function saveMessages(sessionId: string, messages: UnifiedMessage[]) {
   } catch {}
 }
 
-const DEMO_WELCOME = "Welcome! You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\nTry asking me anything \u2014 tap a suggestion below or type your own question.\n\nWhen you\u2019re ready, sign up free to import your own holdings.";
+const DEMO_WELCOME = "You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\nTry asking me anything \u2014 tap a suggestion below or type your own question.\n\nWhen you\u2019re ready, sign up free to import your own holdings.";
 
 export function ChatProvider({ children }: { children: ReactNode }) {
   const { email: authEmail, isDemoSession } = useAuth();
