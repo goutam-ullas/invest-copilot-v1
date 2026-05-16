@@ -568,6 +568,10 @@ def blend_analyst_verdict(
     checklist["variant_perception"] = verdict.get("variant_perception")
     checklist["risk_reward_ratio"] = verdict.get("risk_reward_ratio")
     checklist["time_to_catalyst_days"] = verdict.get("time_to_catalyst_days")
+    # 2026-05-16 — LA-authored business-quality narrative. Sits on the
+    # Quality tab above the Trajectory charts. Single source of opinion
+    # (LA) means zero drift risk vs Thesis tab's variant_perception.
+    checklist["quality_narrative"] = verdict.get("quality_narrative")
     if verdict.get("catalysts") is not None:
         checklist["catalysts"] = json_safe(verdict["catalysts"])
 

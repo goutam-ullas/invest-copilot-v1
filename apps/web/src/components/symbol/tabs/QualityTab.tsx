@@ -40,6 +40,7 @@ import { ManagementContextBand } from "../catalysts/ManagementContextBand";
 import { ManagementCredibility } from "../catalysts/ManagementCredibility";
 import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
 import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
+import { QualityNarrative } from "../quality/QualityNarrative";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
 
@@ -128,8 +129,19 @@ export function QualityTab({
     !!guidanceTrajectory?.trajectory ||
     !!transcriptSignals?.signals;
 
+  // LA-authored quality narrative. Renders silently absent when missing
+  // (old verdict rows before this field shipped, or symbols where LA
+  // hasn't re-run yet). When present, sits ABOVE the section dividers
+  // as the lede — investors read "what the data shows" first, then
+  // scroll into the charts to verify.
+  const qualityNarrative = ck?.quality_narrative;
+  const runTs = research?.run_ts;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* ─── 0. LA-authored quality narrative (lede) ────────── */}
+      <QualityNarrative text={qualityNarrative} runTs={runTs} />
+
       {/* ─── 1. Scale & growth ──────────────────────────────── */}
       {hasScaleGrowth && <TabSectionDivider label="Scale & growth" />}
       {hasScaleGrowth && (

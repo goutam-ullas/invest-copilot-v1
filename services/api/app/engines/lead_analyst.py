@@ -497,6 +497,25 @@ Call `finalize_report` with:
     drivers per the Stage 6 example. Empty / generic-name / one-direction
     payloads are rejected. Validation rules listed in Stage 6 apply
     verbatim here.
+  • `quality_narrative` — REQUIRED. 4-6 sentences synthesizing the
+    business-quality picture, anchored in CONCRETE NUMBERS from the
+    ## QUALITY TRAJECTORY and ## SEGMENT ECONOMICS blocks of the
+    briefing. Must cross-cut at least TWO of: financial trajectory
+    (revenue/margins/FCF deltas), segment economics (revenue + OI
+    mix + per-segment margins), capital allocation (capex intensity,
+    dividends, buybacks), management execution (guidance credibility
+    band). DESCRIBE what's happening — do not characterize it with
+    tone words ("compelling", "concerning", "strong", "weak",
+    "attractive"). Opinion lives in `thesis` and `variant_perception`;
+    this field is the data-anchored story that surfaces on the Quality
+    tab above the trajectory charts. Example shape: "FCF compressed
+    from $73B to $7.7B over three years as capex doubled to absorb
+    AWS infrastructure spend. AWS operating margin expanded 27% → 35%
+    over the same window. Buybacks halted in FY25 vs $6B+ in prior
+    years; cash redirected to capex. Guidance credibility HIGH with
+    8 of 8 quarters met or beat. North America segment recovered to
+    6.5% margin from a -0.9% trough in FY22." — five concrete facts,
+    zero tone words.
   • `conviction_score`
   • `thesis`, `why_now`, `explanation_short`, `primary_risk` — Draft these
     as your best-effort prose. A downstream narrative composer will
@@ -571,6 +590,207 @@ You MUST call `submit_valuation_scorecard` before `finalize_report`, and you MUS
 `finalize_report` to complete. The loop terminates after {max_iterations} iterations.
 
 {framework_section}"""
+
+
+def _build_quality_trajectory_section(symbol: str, conn=None) -> str:
+    """Assemble a multi-year financial trajectory + segment-economics
+    summary block for the LA's quant briefing. Anchors the
+    `quality_narrative` field in finalize_report — without these
+    concrete numbers the LA can't cite "FCF declined 22% YoY" or
+    "AWS margin expanded 27% → 35%" with any specificity.
+
+    Pulls from:
+      - company_facts_canonical (consolidated trajectory, via the
+        same concept-priority map used by /engines/analyst/financials-
+        history; see symbol_extras.py)
+      - company_segments (latest-period segment OI + margin where
+        the Phase F extractor populated it)
+      - earnings_actuals (guidance credibility band — same data the
+        ManagementCredibility card surfaces on the Quality tab)
+
+    Returns empty string when neither data source has ≥2 fiscal years
+    of usable rows. Always safe to call — exceptions are logged and
+    swallowed.
+    """
+    try:
+        from ..routes.symbol_extras import _load_consolidated_financials
+        from sqlalchemy import text as _sql_text
+    except Exception as _e:
+        log.debug("quality_trajectory imports failed: %s", _e)
+        return ""
+
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return ""
+
+    # ── Consolidated trajectory ──────────────────────────────────────
+    annual = _load_consolidated_financials(sym, years=8) or []
+    have_traj = len(annual) >= 2
+
+    # ── Segment economics ────────────────────────────────────────────
+    seg_rows: list[tuple] = []
+    seg_history: dict[str, list[tuple]] = {}
+    try:
+        eng_conn = conn
+        owns = False
+        if eng_conn is None:
+            from ..db import get_engine
+            eng = get_engine()
+            eng_conn = eng.connect()
+            owns = True
+        try:
+            seg_rows = eng_conn.execute(
+                _sql_text(
+                    """
+                    SELECT segment_name, revenue, operating_income, capex, period_end
+                    FROM company_segments
+                    WHERE symbol = :s AND segment_name NOT LIKE 'geo:%%'
+                    ORDER BY period_end DESC, revenue DESC NULLS LAST
+                    LIMIT 24
+                    """
+                ),
+                {"s": sym},
+            ).fetchall()
+        finally:
+            if owns:
+                eng_conn.close()
+    except Exception as _e:
+        log.debug("quality_trajectory segments fetch failed for %s: %s", sym, _e)
+
+    # Group segments by period for the latest-FY view + 3-year margin trend
+    if seg_rows:
+        for r in seg_rows:
+            pe = str(r[4])[:10]
+            seg_history.setdefault(pe, []).append(
+                (str(r[0]), r[1], r[2], r[3])  # name, rev, op, capex
+            )
+
+    have_seg = bool(seg_history) and any(
+        any(t[2] is not None for t in rows) for rows in seg_history.values()
+    )
+
+    if not have_traj and not have_seg:
+        return ""
+
+    # ── Format the block ──────────────────────────────────────────────
+    def _fmt_b(v) -> str:
+        if v is None:
+            return "n/a"
+        v = float(v)
+        if abs(v) >= 1e12:
+            return f"${v/1e12:.1f}T"
+        if abs(v) >= 1e9:
+            return f"${v/1e9:.1f}B"
+        if abs(v) >= 1e6:
+            return f"${v/1e6:.0f}M"
+        return f"${v:.0f}"
+
+    def _pct(num, den) -> str:
+        if num is None or den is None or den == 0:
+            return "n/a"
+        return f"{(float(num) / float(den)) * 100:.1f}%"
+
+    out: list[str] = []
+    out.append("## QUALITY TRAJECTORY")
+
+    if have_traj:
+        first = annual[0]
+        last = annual[-1]
+        years_span = (last["fy"] - first["fy"]) if (last.get("fy") and first.get("fy")) else 0
+
+        # Revenue + CAGR
+        rev_first, rev_last = first.get("revenue"), last.get("revenue")
+        if rev_first and rev_last and years_span > 0:
+            try:
+                cagr = (float(rev_last) / float(rev_first)) ** (1 / years_span) - 1
+                cagr_str = f"CAGR {cagr*100:+.1f}%"
+            except Exception:
+                cagr_str = "CAGR n/a"
+            out.append(
+                f"Revenue: FY{first['fy']} {_fmt_b(rev_first)} → FY{last['fy']} {_fmt_b(rev_last)} ({cagr_str})"
+            )
+
+        # Operating income + margin
+        op_first, op_last = first.get("operating_income"), last.get("operating_income")
+        if op_first is not None and op_last is not None:
+            out.append(
+                f"Operating income: FY{first['fy']} {_fmt_b(op_first)} ({_pct(op_first, rev_first)} margin) "
+                f"→ FY{last['fy']} {_fmt_b(op_last)} ({_pct(op_last, rev_last)} margin)"
+            )
+
+        # Net income + margin
+        ni_first, ni_last = first.get("net_income"), last.get("net_income")
+        if ni_first is not None and ni_last is not None:
+            out.append(
+                f"Net income: FY{first['fy']} {_fmt_b(ni_first)} ({_pct(ni_first, rev_first)} margin) "
+                f"→ FY{last['fy']} {_fmt_b(ni_last)} ({_pct(ni_last, rev_last)} margin)"
+            )
+
+        # Free cash flow + conversion
+        fcf_first = first.get("fcf")
+        fcf_last = last.get("fcf")
+        if fcf_first is not None and fcf_last is not None:
+            ocf_last = last.get("op_cash_flow")
+            capex_last = last.get("capex")
+            extras = []
+            if ocf_last is not None:
+                extras.append(f"OCF FY{last['fy']} {_fmt_b(ocf_last)}")
+            if capex_last is not None:
+                extras.append(f"Capex FY{last['fy']} {_fmt_b(capex_last)} ({_pct(capex_last, rev_last)} of revenue)")
+            extra_str = " | " + " | ".join(extras) if extras else ""
+            out.append(
+                f"Free cash flow: FY{first['fy']} {_fmt_b(fcf_first)} → FY{last['fy']} {_fmt_b(fcf_last)}{extra_str}"
+            )
+
+        # Capital return (latest FY)
+        div_last = last.get("dividends_paid")
+        bb_last = last.get("buybacks_paid")
+        if div_last is not None or bb_last is not None:
+            total_cr = (div_last or 0) + (bb_last or 0)
+            out.append(
+                f"Capital return FY{last['fy']}: dividends {_fmt_b(div_last)} + buybacks {_fmt_b(bb_last)} "
+                f"= total {_fmt_b(total_cr)}"
+            )
+
+        # Balance sheet (cash + debt over time)
+        cash_last = last.get("cash")
+        debt_last = last.get("total_debt")
+        if cash_last is not None or debt_last is not None:
+            net_debt = None
+            if debt_last is not None and cash_last is not None:
+                net_debt = float(debt_last) - float(cash_last)
+            out.append(
+                f"Balance sheet FY{last['fy']}: cash {_fmt_b(cash_last)} / total debt {_fmt_b(debt_last)} / "
+                f"net debt {_fmt_b(net_debt)}"
+            )
+
+    if have_seg:
+        # Latest period — top segments + their margins
+        latest_period = sorted(seg_history.keys(), reverse=True)[0]
+        latest_segs = seg_history[latest_period]
+        out.append("")
+        out.append(f"## SEGMENT ECONOMICS (latest period {latest_period})")
+        total_rev = sum(float(t[1] or 0) for t in latest_segs)
+        for name, rev, op, _cx in latest_segs[:6]:
+            if rev is None:
+                continue
+            rev_f = float(rev)
+            mix_pct = (rev_f / total_rev) * 100 if total_rev else 0
+            margin_str = _pct(op, rev) if op is not None else "n/a (no segment OI)"
+            op_str = _fmt_b(op) if op is not None else "n/a"
+            out.append(
+                f"  {name[:38]:38s} rev {_fmt_b(rev_f)} ({mix_pct:4.1f}% mix) | "
+                f"OI {op_str} | margin {margin_str}"
+            )
+
+    out.append("")
+    out.append(
+        "When writing `quality_narrative` in finalize_report, cite specific numbers "
+        "from the blocks above — multi-year deltas, segment margins, capital-return mix. "
+        "DESCRIBE patterns; do not characterize them with tone words "
+        "(opinion lives in `thesis` and `variant_perception`)."
+    )
+    return "\n".join(out)
 
 
 def _build_system_prompt(
@@ -778,6 +998,23 @@ def run_lead_analyst(
             )
         )
 
+    # 2026-05-16 — Quality Trajectory block. Anchors the
+    # `quality_narrative` field in finalize_report with concrete multi-
+    # year numbers that the briefing's scalar Fundamentals block doesn't
+    # provide. Built from the same data the Quality tab charts read:
+    # company_facts_canonical (financials_history) + company_segments
+    # (segment OI / margin after Phase F extractor). Empty when neither
+    # data source has ≥2 fiscal years.
+    quality_trajectory_section = ""
+    try:
+        quality_trajectory_section = _build_quality_trajectory_section(
+            symbol=symbol, conn=conn,
+        )
+        if quality_trajectory_section:
+            quality_trajectory_section = "\n" + quality_trajectory_section + "\n"
+    except Exception as _e:
+        log.debug("lead_analyst quality_trajectory failed: %s", _e)
+
     # Phase 6 — top-down briefing block (env-gated, default off).
     # Empty string when TOP_DOWN_BRIEFING_ENABLED is unset OR underlying
     # tables are empty. When present, prepended right after QUANT BRIEFING
@@ -827,6 +1064,7 @@ def run_lead_analyst(
         f"{evidence_context or 'No filing evidence available.'}\n"
         f"{catalysts_section}"
         f"{track_section}"
+        f"{quality_trajectory_section}"
         f"{candidates_section}\n"
         f"Analyze {symbol} and produce your investment assessment. "
         f"Start by selecting the right valuation framework."
@@ -1607,6 +1845,14 @@ def persist_verdict(
         "catalysts": verdict.get("catalysts", []),
         "quality_adjustment": verdict.get("quality_adjustment", 0),
         "variant_perception": verdict.get("variant_perception"),
+        # 2026-05-16 — LA-authored business-quality narrative. Renders on
+        # the Quality tab above Trajectory charts. Single source of opinion
+        # eliminates drift risk that a separate Haiku synthesis path would
+        # introduce. Anchored in the briefing's ## QUALITY TRAJECTORY +
+        # ## SEGMENT ECONOMICS blocks (see _build_quality_trajectory_section).
+        "quality_narrative": (
+            (verdict.get("quality_narrative") or "").strip() or None
+        ),
         # risk_reward_ratio: agent computes when scenarios exist (68% audit
         # coverage). When agent skips, derive deterministically from
         # target_low/base/high vs current price so the VariantPerceptionBanner

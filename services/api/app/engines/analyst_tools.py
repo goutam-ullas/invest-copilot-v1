@@ -7342,6 +7342,25 @@ _register(
                     "say so explicitly — do not invent disagreement. 2-3 sentences."
                 ),
             },
+            "quality_narrative": {
+                "type": "string",
+                "description": (
+                    "REQUIRED: 4-6 sentence factual synthesis of the business-quality "
+                    "picture, anchored in concrete numbers from the ## QUALITY TRAJECTORY "
+                    "and ## SEGMENT ECONOMICS blocks of the briefing. Cross-cut at least "
+                    "TWO of: financial trajectory (revenue/margins/FCF), segment economics, "
+                    "capital allocation (capex/dividends/buybacks), management execution "
+                    "(guidance credibility). DESCRIBE what's happening — do NOT use tone "
+                    "words like 'compelling', 'concerning', 'strong', 'weak', 'attractive'. "
+                    "Opinion lives in `thesis` and `variant_perception`; this field is the "
+                    "data-anchored story. Example: 'FCF compressed from $73B to $7.7B over "
+                    "three years as capex doubled to absorb AWS infrastructure spend. AWS "
+                    "operating margin expanded 27% → 35% over the same window. Buybacks "
+                    "halted in FY25 vs $6B+ in prior years; cash redirected to capex. "
+                    "Guidance credibility HIGH with 8 of 8 quarters met or beat. North "
+                    "America segment recovered to 6.5% margin from a -0.9% trough in FY22.'"
+                ),
+            },
             "risk_reward_ratio": {
                 "type": "number",
                 "description": (
@@ -7566,6 +7585,7 @@ _register(
         "required": ["conviction_score", "target_base", "thesis",
                       "methodology_used", "explanation_short",
                       "variant_perception",
+                      "quality_narrative",
                       "narrative_sensitivity_drivers"],
     },
     handler=_handle_finalize_report,
