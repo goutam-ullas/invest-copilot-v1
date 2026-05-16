@@ -43,6 +43,8 @@ import { SegmentRevenueTrend } from "../financials/SegmentRevenueTrend";
 import { FinancialsTrajectoryChart } from "../financials/FinancialsTrajectoryChart";
 import { MarginsTrajectoryChart } from "../financials/MarginsTrajectoryChart";
 import { BalanceSheetTrajectoryChart } from "../financials/BalanceSheetTrajectoryChart";
+import { FCFTrajectoryChart } from "../financials/FCFTrajectoryChart";
+import { CapitalReturnChart } from "../financials/CapitalReturnChart";
 import { ForensicsGrid } from "../financials/ForensicsGrid";
 import { HeadlineMetrics } from "../financials/HeadlineMetrics";
 import { EarningsQualityCard } from "../financials/EarningsQualityCard";
@@ -377,6 +379,8 @@ function FinancialQualitySection({
         <>
           <FinancialsTrajectoryChart data={financialsHistory} />
           <MarginsTrajectoryChart data={financialsHistory} />
+          <FCFTrajectoryChart data={financialsHistory} />
+          <CapitalReturnChart data={financialsHistory} />
           <BalanceSheetTrajectoryChart data={financialsHistory} />
         </>
       )}

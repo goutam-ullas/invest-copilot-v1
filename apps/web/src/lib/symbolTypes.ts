@@ -289,7 +289,9 @@ export type SegmentHistory = Record<string, Array<{ name: string; revenue: numbe
 
 /** One annual fiscal-year row of consolidated financials read from
  *  `company_facts_canonical` (XBRL). All numeric fields are nullable —
- *  the backend leaves them null when no XBRL concept maps to the metric. */
+ *  the backend leaves them null when no XBRL concept maps to the metric.
+ *  Cash flow + capital return fields (Phase B): always reported as
+ *  positive magnitudes. */
 export type ConsolidatedFinancialsRow = {
   fy: number;
   period_end: string | null;
@@ -299,6 +301,11 @@ export type ConsolidatedFinancialsRow = {
   gross_profit: number | null;
   cash: number | null;
   total_debt: number | null;
+  op_cash_flow?: number | null;
+  capex?: number | null;
+  fcf?: number | null;
+  dividends_paid?: number | null;
+  buybacks_paid?: number | null;
 };
 
 export type ConsolidatedFinancialsHistory = {

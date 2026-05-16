@@ -382,6 +382,16 @@ _FIN_HISTORY_CONCEPTS: dict[str, list[str]] = {
         "ShortTermBorrowings",
         "CommercialPaper",
     ],
+    # Phase B (2026-05-16) — cash flow + capital return concepts.
+    # Already populated in company_facts_canonical by the XBRL pipeline;
+    # forensic_signals.py + forward_model.py read these for other metrics.
+    "op_cash_flow": ["NetCashProvidedByOperatingActivities"],
+    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"],
+    "dividends_paid": [
+        "PaymentsOfDividendsCommonStock",
+        "PaymentsOfDividends",
+    ],
+    "buybacks_paid": ["PaymentsForRepurchaseOfCommonStock"],
 }
 
 
@@ -470,6 +480,20 @@ def _load_consolidated_financials(sym: str, years: int = 8) -> list[dict]:
         ltd = _resolve(fy, "long_term_debt") or 0.0
         std = _resolve(fy, "short_term_debt") or 0.0
         total_debt = (ltd + std) if (ltd or std) else None
+
+        # Phase B — cash flow + capital return. XBRL convention: outflows
+        # are positive magnitudes for PaymentsTo*/PaymentsOf*. Normalize
+        # absolute values so dividends/buybacks/capex always render as
+        # positive (the chart implies the direction).
+        ocf = _resolve(fy, "op_cash_flow")
+        capex_raw = _resolve(fy, "capex")
+        capex = abs(capex_raw) if capex_raw is not None else None
+        fcf = (ocf - capex) if (ocf is not None and capex is not None) else None
+        div_raw = _resolve(fy, "dividends_paid")
+        dividends_paid = abs(div_raw) if div_raw is not None else None
+        bb_raw = _resolve(fy, "buybacks_paid")
+        buybacks_paid = abs(bb_raw) if bb_raw is not None else None
+
         out.append(
             {
                 "fy": fy,
@@ -480,6 +504,11 @@ def _load_consolidated_financials(sym: str, years: int = 8) -> list[dict]:
                 "gross_profit": gross,
                 "cash": cash,
                 "total_debt": total_debt,
+                "op_cash_flow": ocf,
+                "capex": capex,
+                "fcf": fcf,
+                "dividends_paid": dividends_paid,
+                "buybacks_paid": buybacks_paid,
             }
         )
     out.sort(key=lambda r: r.get("fy") or 0)  # ascending
