@@ -72,6 +72,12 @@ def _list_targets(conn, eligible_only: bool, symbols: list[str] | None, limit: i
         where = ""
         params = {}
 
+    # Phase H3 — relaxed: previously required `metadata_json ? 'object_store'`
+    # because S3-cached HTML is faster. TSM and other 20-F filers don't
+    # always have object_store populated; the per-row fetcher already
+    # falls back to a fresh SEC re-fetch via source_url. Keep the
+    # filter accepting either S3 OR a source_url, which covers all
+    # 10-K + 20-F filings that have been seen by docloader.
     sql = f"""
         SELECT DISTINCT ON (cd.symbol)
             cd.symbol, cd.doc_type, cd.source_url,
@@ -79,7 +85,7 @@ def _list_targets(conn, eligible_only: bool, symbols: list[str] | None, limit: i
             cd.metadata_json
         FROM company_docs cd
         WHERE cd.doc_type IN ('10-K', '20-F')
-          AND cd.metadata_json ? 'object_store'
+          AND (cd.metadata_json ? 'object_store' OR cd.source_url IS NOT NULL)
           {where}
         ORDER BY cd.symbol, cd.published_at DESC NULLS LAST, cd.ingested_at DESC NULLS LAST
         LIMIT :lim
