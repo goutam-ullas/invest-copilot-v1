@@ -8,21 +8,11 @@
 import React, { useMemo } from "react";
 import type { SegmentHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
+import { colorForSegment } from "./segmentPalette";
 
 export type SegmentMixTrendProps = {
   history?: SegmentHistory;
 };
-
-const PALETTE = [
-  "#1A8FD4",
-  "#4ade80",
-  "#a78bfa",
-  "#fbbf24",
-  "#22d3ee",
-  "#fb7185",
-  "#84cc16",
-  "#f472b6",
-];
 
 export function SegmentMixTrend({ history }: SegmentMixTrendProps) {
   const periods = history ? Object.keys(history).sort() : []; // ascending (oldest → newest)
@@ -41,11 +31,7 @@ export function SegmentMixTrend({ history }: SegmentMixTrendProps) {
     );
   }
 
-  // Assign each segment a color by index
-  const colorForSeg = (name: string) => {
-    const idx = allSegments.indexOf(name);
-    return PALETTE[idx % PALETTE.length];
-  };
+  const colorForSeg = (name: string) => colorForSegment(name, allSegments);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

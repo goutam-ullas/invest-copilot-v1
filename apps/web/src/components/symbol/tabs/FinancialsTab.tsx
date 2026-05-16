@@ -18,6 +18,7 @@ import React, { useEffect } from "react";
 import type { LazySection } from "../useSymbolData";
 import { SegmentRevenueDonut } from "../financials/SegmentRevenueDonut";
 import { SegmentMixTrend } from "../financials/SegmentMixTrend";
+import { SegmentRevenueTrend } from "../financials/SegmentRevenueTrend";
 import { ForensicsGrid } from "../financials/ForensicsGrid";
 import { HeadlineMetrics } from "../financials/HeadlineMetrics";
 import { EarningsQualityCard } from "../financials/EarningsQualityCard";
@@ -99,6 +100,7 @@ export function FinancialsTab({ data, segments, forensic, lazyLoad }: Financials
       {hasSegments && <TabSectionDivider label="Segment composition" />}
       <SegmentRevenueDonut segments={latest} />
       <SegmentMixTrend history={history} />
+      <SegmentRevenueTrend history={history} />
 
       {/* ─── Quality & capital allocation ───────────────────── */}
       {hasQualityCapital && (

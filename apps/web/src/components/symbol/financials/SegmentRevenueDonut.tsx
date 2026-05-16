@@ -11,21 +11,11 @@ import type { CompanySegmentRow } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { colorForSegment } from "./segmentPalette";
 
 export type SegmentRevenueDonutProps = {
   segments: CompanySegmentRow[];
 };
-
-const PALETTE = [
-  "#1A8FD4",
-  "#4ade80",
-  "#a78bfa",
-  "#fbbf24",
-  "#22d3ee",
-  "#fb7185",
-  "#84cc16",
-  "#f472b6",
-];
 
 export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
   const isMobile = useIsMobile();
@@ -38,10 +28,13 @@ export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
     );
   }
 
-  const data = segments.map((s, i) => ({
+  // Sorted-name-based color assignment so the donut matches mix-trend
+  // and the new revenue-trend chart below it.
+  const allNames = segments.map((s) => s.name);
+  const data = segments.map((s) => ({
     name: s.name,
     value: s.current_revenue,
-    color: PALETTE[i % PALETTE.length],
+    color: colorForSegment(s.name, allNames),
     fraction: s.fraction_of_revenue,
   }));
   const fy = segments[0]?.fy;
