@@ -367,7 +367,12 @@ _FIN_HISTORY_CONCEPTS: dict[str, list[str]] = {
     ],
     "gross_profit": ["GrossProfit"],
     "operating_income": ["OperatingIncomeLoss"],
-    "net_income": ["NetIncomeLoss"],
+    "net_income": [
+        "NetIncomeLoss",
+        # GOOGL / AVGO sometimes tag annual net income only under this
+        # alias (NetIncomeLossAvailableToCommonStockholdersBasic).
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
+    ],
     "cash": [
         "CashAndCashEquivalentsAtCarryingValue",
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
@@ -385,13 +390,27 @@ _FIN_HISTORY_CONCEPTS: dict[str, list[str]] = {
     # Phase B (2026-05-16) — cash flow + capital return concepts.
     # Already populated in company_facts_canonical by the XBRL pipeline;
     # forensic_signals.py + forward_model.py read these for other metrics.
-    "op_cash_flow": ["NetCashProvidedByOperatingActivities"],
-    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"],
+    "op_cash_flow": [
+        # FASB standard concept — handles both positive (provided) and
+        # negative (used) cash flow. This is the one ALL big filers tag.
+        # The non-"Used" variant ("NetCashProvidedByOperatingActivities")
+        # is far less common in practice.
+        "NetCashProvidedByUsedInOperatingActivities",
+        "NetCashProvidedByOperatingActivities",
+        "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+    ],
+    "capex": [
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PaymentsToAcquireProductiveAssets",
+    ],
     "dividends_paid": [
         "PaymentsOfDividendsCommonStock",
         "PaymentsOfDividends",
     ],
-    "buybacks_paid": ["PaymentsForRepurchaseOfCommonStock"],
+    "buybacks_paid": [
+        "PaymentsForRepurchaseOfCommonStock",
+        "PaymentsForRepurchaseOfCommonStockNet",
+    ],
 }
 
 
