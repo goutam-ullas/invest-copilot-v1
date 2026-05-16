@@ -186,6 +186,7 @@ export function SymbolPage({
                 guidanceTrajectory={guidanceTrajectory}
                 transcriptSignals={transcriptSignals}
                 lazyLoad={lazyLoad}
+                symbol={symbol}
               />
             )}
             {tab === "catalysts" && (

@@ -53,6 +53,10 @@ export type QualityTabProps = {
   guidanceTrajectory?: any | null;
   transcriptSignals?: any | null;
   lazyLoad?: (section: LazySection) => void;
+  /** 2026-05-16 (Phase I3) — passed through to QualityNarrative for
+   *  the `quality_narrative_viewed` PostHog event. Optional; null is
+   *  safe (event simply doesn't fire). */
+  symbol?: string | null;
 };
 
 export function QualityTab({
@@ -64,6 +68,7 @@ export function QualityTab({
   guidanceTrajectory,
   transcriptSignals,
   lazyLoad,
+  symbol,
 }: QualityTabProps) {
   const isMobile = useIsMobile();
 
@@ -140,7 +145,7 @@ export function QualityTab({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
       {/* ─── 0. LA-authored quality narrative (lede) ────────── */}
-      <QualityNarrative text={qualityNarrative} runTs={runTs} />
+      <QualityNarrative text={qualityNarrative} runTs={runTs} symbol={symbol} />
 
       {/* ─── 1. Scale & growth ──────────────────────────────── */}
       {hasScaleGrowth && <TabSectionDivider label="Scale & growth" />}

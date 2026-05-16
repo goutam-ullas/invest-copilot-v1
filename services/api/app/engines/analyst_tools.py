@@ -6090,6 +6090,62 @@ _GENERIC_NAME_REJECTLIST: set = {
 }
 
 
+# 2026-05-16 (Phase I1) — quality_narrative validator. The schema
+# marks the field REQUIRED with a prose specification ("4-6 sentences,
+# cite numbers, no tone words"), but schema enforcement only checks
+# string presence. Soft-validate the actual content here so the
+# reconciler can return an actionable error instead of accepting
+# tone-laden or too-short narratives.
+_QN_TONE_WORDS: set = {
+    "compelling", "concerning", "strong", "weak", "attractive",
+    "robust", "remarkable", "impressive", "troubling", "exceptional",
+    "stellar", "lackluster", "disappointing", "outstanding",
+    "worrisome", "encouraging", "alarming", "promising",
+}
+# Match $ amounts (with B/M/K suffix), percentages, multiples (1.5x),
+# bps, integer/decimal counts with comma grouping. Counts ≥ 3 = "well
+# anchored in concrete numbers."
+_QN_NUMERIC_RE = re.compile(
+    r"\$\s*[\d,]+(?:\.\d+)?\s*[BMKbmk]?\b"     # dollar amounts
+    r"|\d+(?:\.\d+)?\s*%"                         # percentages
+    r"|\d+(?:\.\d+)?\s*x\b"                       # multiples
+    r"|\d+\s*bps"                                  # basis points
+    r"|\b\d{1,3}(?:,\d{3})+\b"                    # comma-grouped
+)
+
+
+def _validate_quality_narrative(text) -> str | None:
+    """Soft validation for the LA's `quality_narrative` field. Returns
+    an error string when invalid, None when OK. Rules:
+      - Length ≥ 200 chars (4-6 sentences worth of citations).
+      - No tone words from `_QN_TONE_WORDS` (those belong in `thesis` /
+        `variant_perception`; quality_narrative is factual synthesis).
+      - At least 3 concrete numeric citations.
+    """
+    if not text or not isinstance(text, str):
+        return "field is missing or empty"
+    trimmed = text.strip()
+    if len(trimmed) < 200:
+        return (
+            f"too short ({len(trimmed)} chars) — must be 4-6 sentences "
+            "with concrete citations, target ≥200 chars"
+        )
+    lower = trimmed.lower()
+    found_tones = sorted(w for w in _QN_TONE_WORDS if w in lower)
+    if found_tones:
+        return (
+            f"contains tone words {found_tones}; restate as factual "
+            "(opinion lives in `thesis` and `variant_perception`)"
+        )
+    numeric_hits = len(_QN_NUMERIC_RE.findall(trimmed))
+    if numeric_hits < 3:
+        return (
+            f"only {numeric_hits} concrete numeric citation(s); must "
+            "cite ≥3 (deltas, margins, dollar amounts, percentages)"
+        )
+    return None
+
+
 def _validate_narrative_drivers(
     drivers: list,
 ) -> tuple[list | None, str | None]:
@@ -7062,6 +7118,32 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     # Persist for downstream — same path the standalone tool uses.
     if isinstance(run_overrides, dict):
         run_overrides["narrative_sensitivity"] = nsd_cleaned
+
+    # 2026-05-16 (Phase I1) — validate quality_narrative. The schema
+    # marks it REQUIRED and gives prose guidelines, but Anthropic's
+    # schema enforcement is just "string present, non-empty" — no
+    # length / tone-word / number-density check. Soft-validate here.
+    # On fail: same retry pattern as narrative_drivers. Capped at the
+    # existing reconciler retry limit (2 retries).
+    qn_text = params.get("quality_narrative")
+    qn_err = _validate_quality_narrative(qn_text)
+    if qn_err:
+        return {
+            "ok": False,
+            "finalized": False,
+            "reconciliation_ok": False,
+            "errors": [f"quality_narrative invalid: {qn_err}"],
+            "instruction": (
+                "finalize_report rejected: quality_narrative must be a 4-6 "
+                "sentence FACTUAL synthesis with concrete numbers, no tone "
+                "words. Read the ## QUALITY TRAJECTORY + ## SEGMENT ECONOMICS "
+                "blocks of the briefing; cite specific deltas, margins, "
+                "dollar amounts. Avoid 'compelling/concerning/strong/weak/"
+                "attractive/robust/remarkable' — opinion lives in `thesis` "
+                "and `variant_perception`. Fix and resubmit."
+            ),
+            "last_attempt": params,
+        }
 
     if not _reconcile_enabled():
         # Legacy path. Loop short-circuits and uses params verbatim.

@@ -114,6 +114,18 @@ export function SegmentRevenueTrend({ history }: SegmentRevenueTrendProps) {
   const cc = getChartColors();
   const ax = getAxisStyle();
 
+  // 2026-05-16 (Phase H2) — single-segment footer. When a company
+  // reports as a SINGLE reportable segment (e.g. AAPL: "Apple") and
+  // discloses revenue by product/geography but no operating income at
+  // the segment level, the SegmentOperatingIncomeTrend + Margin charts
+  // silently absent. Surface a one-line explanation under THIS chart
+  // so users understand why the deeper segment story isn't there.
+  const segmentHasAnyOp = periods.some((p) =>
+    (history?.[p] || []).some((r) => r.operating_income != null),
+  );
+  const showSingleSegmentFooter =
+    !segmentHasAnyOp && periods.length >= 3 && allSegments.length >= 2;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <SectionHeader
@@ -217,6 +229,21 @@ export function SegmentRevenueTrend({ history }: SegmentRevenueTrendProps) {
           })}
         </div>
 
+        {showSingleSegmentFooter && (
+          <div
+            style={{
+              fontSize: "0.7rem",
+              color: "var(--muted)",
+              lineHeight: 1.5,
+              paddingTop: 4,
+              borderTop: "1px solid var(--border, rgba(255,255,255,0.06))",
+            }}
+          >
+            This company reports as a single consolidated segment for operating
+            income. Revenue is disclosed by product/geography only — no
+            per-segment OI or margin to chart.
+          </div>
+        )}
       </div>
     </div>
   );

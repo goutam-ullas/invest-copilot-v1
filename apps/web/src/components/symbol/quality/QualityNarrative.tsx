@@ -17,13 +17,19 @@
  *     elsewhere via the existing StaleVerdictBanner)
  */
 
-import React from "react";
+import React, { useEffect } from "react";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 export type QualityNarrativeProps = {
   text?: string | null;
   /** When the LA last produced this narrative. Optional — shown as
    *  microcopy beneath the body so users see how fresh the synthesis is. */
   runTs?: string | null;
+  /** 2026-05-16 (Phase I3) — fired into PostHog when the narrative
+   *  renders. Lets us measure usage + correlate against the symbol +
+   *  narrative freshness without surfacing a per-component analytics
+   *  setup. Optional; component renders fine when undefined. */
+  symbol?: string | null;
 };
 
 function formatRelative(iso: string): string {
@@ -45,8 +51,22 @@ function formatRelative(iso: string): string {
   }
 }
 
-export function QualityNarrative({ text, runTs }: QualityNarrativeProps) {
+export function QualityNarrative({ text, runTs, symbol }: QualityNarrativeProps) {
   const trimmed = (text || "").trim();
+
+  // Phase I3 — fire `quality_narrative_viewed` on first render with
+  // non-empty content. Dependent on `symbol + narrative chars` so the
+  // event fires once per (symbol, narrative-text) combination instead
+  // of every re-render of the same data.
+  useEffect(() => {
+    if (!trimmed || !symbol) return;
+    trackEvent("quality_narrative_viewed", {
+      symbol,
+      narrative_chars: trimmed.length,
+      run_ts: runTs ?? null,
+    });
+  }, [symbol, trimmed.length, runTs, trimmed]);
+
   if (!trimmed) return null;
 
   return (

@@ -69,6 +69,23 @@ WHAT TO EXTRACT
 - Use USD as reported. Convert millions/billions to absolute dollars
   (e.g. "$3,247M" → 3247000000; "$1.2B" → 1200000000).
 
+MULTI-TABLE FILERS (IMPORTANT)
+- SOME 10-Ks SEPARATE REVENUE FROM OPERATING INCOME across different
+  tables in the same segment note. AMZN is the canonical example: one
+  table reports "Net sales by segment" (NA / International / AWS),
+  another reports "Operating income by segment" with the same names,
+  and a SEPARATE table reports "Net sales by product category" (Online
+  Stores / Third-Party Seller Services / AWS / Advertising / etc.).
+- ALWAYS prefer the REPORTABLE SEGMENT axis (e.g. NA / International /
+  AWS), NOT the product/category breakdown. The product breakdown has
+  no matching operating-income figures.
+- When revenue and operating income for the same segment appear in
+  different tables, UNIFY them into one row per segment × year. Match
+  the segment names verbatim between the two tables.
+- If revenue cannot be located for a segment that has operating income,
+  emit the row anyway with `revenue: null`. The extractor will look up
+  revenue from FMP-fed rows downstream when possible.
+
 WHAT TO REJECT
 - Do NOT invent or estimate values. If a number isn't shown in the
   filing, leave the field null.
@@ -197,6 +214,49 @@ def _fuzzy_match(haiku_name: str, fmp_names: list[str]) -> Optional[str]:
         if score > best[0]:
             best = (score, orig)
     return best[1] if best[0] >= 0.6 else None
+
+
+def _lookup_fmp_revenue(
+    sym: str,
+    period_end: str,
+    haiku_name: str,
+    fmp_rows: list,
+) -> Optional[float]:
+    """Look up revenue for `haiku_name` against same-period FMP rows.
+    Used when Haiku extracted op_income for a segment but couldn't pair
+    it with revenue from the same table (AMZN case: NA / Intl / AWS
+    operating income is in one table, revenue is in a separate by-
+    product table).
+
+    Returns the matching FMP row's revenue, or None when no match.
+    fmp_rows is the list of (period_end, segment_name) tuples already
+    queried by `extract_segment_earnings`. To get revenue we need a
+    fresh query — the original tuple only has the key columns.
+    """
+    try:
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                """
+                SELECT segment_name, revenue
+                FROM company_segments
+                WHERE symbol = :s AND period_end = :pe
+                  AND revenue IS NOT NULL AND revenue > 0
+                """
+            ), {"s": sym, "pe": period_end}).fetchall()
+        if not row:
+            return None
+        names = [str(r[0]) for r in row]
+        matched = _fuzzy_match(haiku_name, names)
+        if not matched:
+            return None
+        for r in row:
+            if str(r[0]) == matched:
+                return float(r[1]) if r[1] is not None else None
+    except Exception as e:
+        log.debug("_lookup_fmp_revenue(%s, %s, %s) failed: %s", sym, period_end, haiku_name, e)
+    return None
 
 
 def _coerce_number(v: Any) -> Optional[float]:
@@ -373,27 +433,28 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
             # that doesn't appear in FMP's product breakdown. Insert
             # under a distinct segment_name so the chart can render the
             # SEC-reported view alongside FMP's product view.
-            # We also need revenue for the insert; Haiku usually
-            # returned it on the same row. Skip if missing.
             seg_rev = _coerce_number(row.get("revenue"))
-            if seg_rev is not None and seg_rev > 0:
-                inserts.append({
-                    "symbol": sym,
-                    "period_end": target_period,
-                    "segment_name": h_name,
-                    "revenue": seg_rev,
-                    "operating_income": op_inc,
-                    "capex": capex,
-                    "accession_no": accession,
-                    # fy/fp inferred from period_end
-                    "fy": int(target_period[:4]),
-                })
-            else:
-                skipped_unmatched.append({
-                    "haiku_name": h_name,
-                    "reason": "no_revenue_for_insert",
-                    "candidates": candidates,
-                })
+            # 2026-05-16 (Phase H1) — relax revenue requirement. AMZN's
+            # 10-K reports operating income on one table (NA / Intl /
+            # AWS) and revenue on a SEPARATE table (by product), with
+            # different segment names. Haiku may produce a row with
+            # op_income but no revenue. When that happens, try to
+            # match revenue from same-period FMP rows by fuzzy name; if
+            # that also fails, insert anyway with revenue=null (the
+            # chart components handle null revenue gracefully).
+            if seg_rev is None or seg_rev <= 0:
+                seg_rev = _lookup_fmp_revenue(sym, target_period, h_name, fmp_rows)
+            inserts.append({
+                "symbol": sym,
+                "period_end": target_period,
+                "segment_name": h_name,
+                "revenue": seg_rev,  # may be None — handled at persist
+                "operating_income": op_inc,
+                "capex": capex,
+                "accession_no": accession,
+                # fy/fp inferred from period_end
+                "fy": int(target_period[:4]),
+            })
         else:
             skipped_unmatched.append({"haiku_name": h_name, "reason": "no_fuzzy_match", "candidates": candidates})
 
@@ -446,6 +507,7 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
                         (:sym, :pe, :seg, :rev, :op_inc, :capex,
                          'haiku_item8', :accn, :fy, 'FY', CURRENT_TIMESTAMP)
                     ON CONFLICT (symbol, period_end, segment_name) DO UPDATE SET
+                        revenue = COALESCE(EXCLUDED.revenue, company_segments.revenue),
                         operating_income = COALESCE(EXCLUDED.operating_income, company_segments.operating_income),
                         capex = COALESCE(EXCLUDED.capex, company_segments.capex),
                         updated_at = CURRENT_TIMESTAMP
