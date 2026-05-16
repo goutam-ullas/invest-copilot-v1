@@ -743,6 +743,12 @@ export async function fetchSegments(symbol: string, n = 4) {
   return fetchJson<any>(`/engines/analyst/segments?symbol=${encodeURIComponent(symbol)}&n=${n}`);
 }
 
+export async function fetchFinancialsHistory(symbol: string, years = 8) {
+  return fetchJson<any>(
+    `/engines/analyst/financials-history?symbol=${encodeURIComponent(symbol)}&years=${years}`,
+  );
+}
+
 export async function fetchCatalystsPlus(symbol: string, days = 180) {
   return fetchJson<any>(
     `/engines/analyst/catalysts-plus?symbol=${encodeURIComponent(symbol)}&days=${days}`,

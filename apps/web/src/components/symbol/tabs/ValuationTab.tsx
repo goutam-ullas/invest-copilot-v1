@@ -39,6 +39,10 @@ import { MethodologyFrame } from "../scenarios/MethodologyFrame";
 import { approachDescription } from "../scenarios/approachHelpers";
 import { SegmentRevenueDonut } from "../financials/SegmentRevenueDonut";
 import { SegmentMixTrend } from "../financials/SegmentMixTrend";
+import { SegmentRevenueTrend } from "../financials/SegmentRevenueTrend";
+import { FinancialsTrajectoryChart } from "../financials/FinancialsTrajectoryChart";
+import { MarginsTrajectoryChart } from "../financials/MarginsTrajectoryChart";
+import { BalanceSheetTrajectoryChart } from "../financials/BalanceSheetTrajectoryChart";
 import { ForensicsGrid } from "../financials/ForensicsGrid";
 import { HeadlineMetrics } from "../financials/HeadlineMetrics";
 import { EarningsQualityCard } from "../financials/EarningsQualityCard";
@@ -52,10 +56,17 @@ export type ValuationTabProps = {
   data: any;
   segments?: any | null;
   forensic?: any | null;
+  financialsHistory?: any | null;
   lazyLoad?: (section: LazySection) => void;
 };
 
-export function ValuationTab({ data, segments, forensic, lazyLoad }: ValuationTabProps) {
+export function ValuationTab({
+  data,
+  segments,
+  forensic,
+  financialsHistory,
+  lazyLoad,
+}: ValuationTabProps) {
   const isMobile = useIsMobile();
   // Trigger lazy loads on mount (idempotent; safe if upstream tabs
   // already triggered them).
@@ -63,6 +74,7 @@ export function ValuationTab({ data, segments, forensic, lazyLoad }: ValuationTa
     if (lazyLoad) {
       lazyLoad("segments");
       lazyLoad("forensic");
+      lazyLoad("financials_history");
     }
   }, [lazyLoad]);
   const research = data?.research || {};
@@ -278,6 +290,7 @@ export function ValuationTab({ data, segments, forensic, lazyLoad }: ValuationTa
         data={data}
         forensic={forensic}
         segments={segments}
+        financialsHistory={financialsHistory}
         isMobile={isMobile}
       />
 
@@ -296,11 +309,13 @@ function FinancialQualitySection({
   data,
   forensic,
   segments,
+  financialsHistory,
   isMobile,
 }: {
   data: any;
   forensic: any | null | undefined;
   segments: any | null | undefined;
+  financialsHistory: any | null | undefined;
   isMobile: boolean;
 }) {
   const research = data?.research || {};
@@ -333,8 +348,10 @@ function FinancialQualitySection({
     typeof forensic?.share_dilution_1y === "number";
   const hasQualityCapital = !!forensic || typeof beatRate === "number";
   const hasSegments = latest.length > 0 || Object.keys(history).length > 0;
+  const annual = financialsHistory?.annual || [];
+  const hasTrajectory = Array.isArray(annual) && annual.length >= 2;
 
-  if (!hasScaleGrowth && !hasQualityCapital && !hasSegments) return null;
+  if (!hasScaleGrowth && !hasQualityCapital && !hasSegments && !hasTrajectory) return null;
 
   return (
     <>
@@ -350,11 +367,26 @@ function FinancialQualitySection({
         />
       )}
 
+      {/* ─── Trajectory (consolidated trends over time) ─────── */}
+      {/* Phase A (2026-05-16) — consolidated trajectory layer.
+          Mounts between Scale & growth (latest scalars) and Segment
+          composition (mix breakdown). Reading order: where the company
+          IS today → where it's been heading → which segments drove it. */}
+      {hasTrajectory && <TabSectionDivider label="Trajectory" />}
+      {hasTrajectory && (
+        <>
+          <FinancialsTrajectoryChart data={financialsHistory} />
+          <MarginsTrajectoryChart data={financialsHistory} />
+          <BalanceSheetTrajectoryChart data={financialsHistory} />
+        </>
+      )}
+
       {hasSegments && <TabSectionDivider label="Segment composition" />}
       {hasSegments && (
         <>
           <SegmentRevenueDonut segments={latest} />
           <SegmentMixTrend history={history} />
+          <SegmentRevenueTrend history={history} />
         </>
       )}
 

@@ -284,6 +284,29 @@ export type CompanySegmentRow = {
 export type SegmentHistory = Record<string, Array<{ name: string; revenue: number }>>;
 
 // ---------------------------------------------------------------------------
+// Consolidated financials trajectory (Phase A, 2026-05-16)
+// ---------------------------------------------------------------------------
+
+/** One annual fiscal-year row of consolidated financials read from
+ *  `company_facts_canonical` (XBRL). All numeric fields are nullable —
+ *  the backend leaves them null when no XBRL concept maps to the metric. */
+export type ConsolidatedFinancialsRow = {
+  fy: number;
+  period_end: string | null;
+  revenue: number | null;
+  operating_income: number | null;
+  net_income: number | null;
+  gross_profit: number | null;
+  cash: number | null;
+  total_debt: number | null;
+};
+
+export type ConsolidatedFinancialsHistory = {
+  symbol: string;
+  annual: ConsolidatedFinancialsRow[];
+};
+
+// ---------------------------------------------------------------------------
 // Phase 7.2 — Verdict reconciliation (view derived from expected_price)
 // ---------------------------------------------------------------------------
 

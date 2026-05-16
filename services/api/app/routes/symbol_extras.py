@@ -343,3 +343,163 @@ def catalysts_plus(
     # Sort by days_out asc (nulls last)
     items.sort(key=lambda x: x.get("days_out") if x.get("days_out") is not None else 99999)
     return {"symbol": sym, "items": items}
+
+
+# ---------------------------------------------------------------------------
+# 8. Consolidated financials history (5–8yr trajectory from XBRL)
+# ---------------------------------------------------------------------------
+
+# Concept priority maps — first match wins per metric. Mirrors the
+# pattern in forward_model.py's _CONCEPT_MAP. Older XBRL filings used
+# `Revenues` / `SalesRevenueNet`; newer FASB ASC 606 filers use the
+# `RevenueFromContractWithCustomer*` family.
+_FIN_HISTORY_CONCEPTS: dict[str, list[str]] = {
+    "revenue": [
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "RevenueFromContractWithCustomerIncludingAssessedTax",
+        "Revenues",
+        "SalesRevenueNet",
+    ],
+    "cost_of_revenue": [
+        "CostOfRevenue",
+        "CostOfGoodsAndServicesSold",
+        "CostOfGoodsSold",
+    ],
+    "gross_profit": ["GrossProfit"],
+    "operating_income": ["OperatingIncomeLoss"],
+    "net_income": ["NetIncomeLoss"],
+    "cash": [
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+        "Cash",
+    ],
+    "long_term_debt": [
+        "LongTermDebtNoncurrent",
+        "LongTermDebt",
+    ],
+    "short_term_debt": [
+        "LongTermDebtCurrent",
+        "ShortTermBorrowings",
+        "CommercialPaper",
+    ],
+}
+
+
+def _load_consolidated_financials(sym: str, years: int = 8) -> list[dict]:
+    """Read up to `years` annual fiscal-year rows from company_facts_canonical
+    for the symbol; assemble a list of `{fy, period_end, revenue, op_income,
+    net_income, gross_profit, cash, total_debt}` dicts sorted ascending.
+
+    Missing concepts → None (frontend handles gracefully). For each metric,
+    iterates the priority list and takes the first concept that has a value
+    for the period. Income-statement totals (revenue/op_income/net_income)
+    use fp='FY' rows (full-year); balance-sheet items use whatever was
+    reported as of period_end. Gross profit falls back to revenue - cost_of_revenue
+    when GrossProfit isn't a tagged concept (many tech filers).
+    """
+    eng = get_engine()
+    try:
+        with eng.connect() as conn:
+            # Pull annual rows for all concepts of interest in one query.
+            all_concepts = sorted({
+                c for clist in _FIN_HISTORY_CONCEPTS.values() for c in clist
+            })
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT concept, fy, period_end, value
+                    FROM company_facts_canonical
+                    WHERE symbol = :sym
+                      AND fp = 'FY'
+                      AND concept = ANY(:concepts)
+                      AND value IS NOT NULL
+                      AND fy IS NOT NULL
+                    ORDER BY period_end DESC, filed DESC
+                    """
+                ),
+                {"sym": sym, "concepts": list(all_concepts)},
+            ).fetchall()
+    except Exception as e:
+        log.debug("financials-history load(%s) failed: %s", sym, e)
+        return []
+
+    # Index by (fy, concept) → first (most recent filed) value
+    by_fy_concept: dict[tuple[int, str], float] = {}
+    fy_period_end: dict[int, str] = {}
+    for r in rows:
+        concept = str(r[0])
+        try:
+            fy = int(r[1])
+        except Exception:
+            continue
+        pe = r[2]
+        val = r[3]
+        key = (fy, concept)
+        if key in by_fy_concept:
+            continue  # already took the freshest (ORDER BY filed DESC)
+        try:
+            by_fy_concept[key] = float(val) if val is not None else None  # type: ignore[assignment]
+        except Exception:
+            continue
+        if fy not in fy_period_end and pe is not None:
+            fy_period_end[fy] = str(pe)[:10]
+
+    def _resolve(fy: int, metric: str) -> float | None:
+        for c in _FIN_HISTORY_CONCEPTS.get(metric, []):
+            v = by_fy_concept.get((fy, c))
+            if v is not None:
+                return float(v)
+        return None
+
+    out: list[dict] = []
+    # Take the most recent `years` fiscal years that have at least
+    # revenue OR operating income (so we don't surface BS-only stubs).
+    all_fys = sorted({fy for (fy, _c) in by_fy_concept.keys()}, reverse=True)
+    for fy in all_fys[:years]:
+        rev = _resolve(fy, "revenue")
+        op = _resolve(fy, "operating_income")
+        ni = _resolve(fy, "net_income")
+        if rev is None and op is None and ni is None:
+            continue
+        gross = _resolve(fy, "gross_profit")
+        if gross is None and rev is not None:
+            cor = _resolve(fy, "cost_of_revenue")
+            if cor is not None:
+                gross = rev - cor
+        cash = _resolve(fy, "cash")
+        ltd = _resolve(fy, "long_term_debt") or 0.0
+        std = _resolve(fy, "short_term_debt") or 0.0
+        total_debt = (ltd + std) if (ltd or std) else None
+        out.append(
+            {
+                "fy": fy,
+                "period_end": fy_period_end.get(fy),
+                "revenue": rev,
+                "operating_income": op,
+                "net_income": ni,
+                "gross_profit": gross,
+                "cash": cash,
+                "total_debt": total_debt,
+            }
+        )
+    out.sort(key=lambda r: r.get("fy") or 0)  # ascending
+    return out
+
+
+@router.get("/financials-history")
+def financials_history(
+    symbol: str,
+    years: int = Query(8, ge=2, le=15),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Annual consolidated financials trajectory for the symbol —
+    revenue / op income / net income / gross profit / cash / total debt
+    over the last `years` fiscal years from XBRL (company_facts_canonical).
+    No new API calls; data is already ingested by the existing pipeline.
+
+    Returns `{"symbol": "AAPL", "annual": [{fy, period_end, ...}, ...]}`.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        raise HTTPException(400, "symbol required")
+    return {"symbol": sym, "annual": _load_consolidated_financials(sym, years=years)}

@@ -68,6 +68,7 @@ export function SymbolPage({
     catalystsPlus,
     forensic,
     earningsHistory,
+    financialsHistory,
     reanalysis,
     triggerReanalysis,
     isEtf,
@@ -176,6 +177,7 @@ export function SymbolPage({
                 data={data}
                 segments={segments}
                 forensic={forensic}
+                financialsHistory={financialsHistory}
                 lazyLoad={lazyLoad}
               />
             )}
