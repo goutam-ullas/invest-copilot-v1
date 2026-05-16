@@ -42,6 +42,7 @@ import { SegmentMixTrend } from "../financials/SegmentMixTrend";
 import { SegmentRevenueTrend } from "../financials/SegmentRevenueTrend";
 import { SegmentOperatingIncomeTrend } from "../financials/SegmentOperatingIncomeTrend";
 import { SegmentMarginTrend } from "../financials/SegmentMarginTrend";
+import { SegmentCapexTrend } from "../financials/SegmentCapexTrend";
 import { FinancialsTrajectoryChart } from "../financials/FinancialsTrajectoryChart";
 import { MarginsTrajectoryChart } from "../financials/MarginsTrajectoryChart";
 import { BalanceSheetTrajectoryChart } from "../financials/BalanceSheetTrajectoryChart";
@@ -398,6 +399,8 @@ function FinancialQualitySection({
               (Item 7 MD&A extractor hasn't run or didn't find a table). */}
           <SegmentOperatingIncomeTrend history={history} />
           <SegmentMarginTrend history={history} />
+          {/* Phase D — segment capex; same data source as Phase C. */}
+          <SegmentCapexTrend history={history} />
         </>
       )}
 
