@@ -150,6 +150,38 @@ function saveMessages(sessionId: string, messages: UnifiedMessage[]) {
 
 const DEMO_WELCOME = "You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\nTry asking me anything \u2014 tap a suggestion below or type your own question.\n\nWhen you\u2019re ready, sign up free to import your own holdings.";
 
+// 2026-05-16 \u2014 one-shot migration. Strips legacy "Welcome! " prefix
+// from any cached demo welcome message in localStorage. Runs once per
+// app load (idempotent \u2014 a no-op once the flag is set). Outside React
+// so it executes before any ChatProvider mount; this avoids the
+// isDemoSession-init race where the first render persisted the stale
+// content back to cache before the second render could migrate it.
+const WELCOME_MIGRATION_KEY = "dawo_demo_welcome_v2_migrated";
+function migrateLegacyDemoWelcome() {
+  if (typeof window === "undefined") return;
+  try {
+    if (localStorage.getItem(WELCOME_MIGRATION_KEY) === "1") return;
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(MESSAGES_PREFIX)) continue;
+      try {
+        const arr = JSON.parse(localStorage.getItem(k) || "[]");
+        if (!Array.isArray(arr) || arr.length === 0) continue;
+        const first = arr[0];
+        if (
+          first?.type === "assistant" &&
+          typeof first.content === "string" &&
+          first.content.startsWith("Welcome! ")
+        ) {
+          arr[0] = { ...first, content: first.content.slice("Welcome! ".length) };
+          localStorage.setItem(k, JSON.stringify(arr));
+        }
+      } catch {}
+    }
+    localStorage.setItem(WELCOME_MIGRATION_KEY, "1");
+  } catch {}
+}
+migrateLegacyDemoWelcome();
+
 export function ChatProvider({ children }: { children: ReactNode }) {
   const { email: authEmail, isDemoSession } = useAuth();
   const { startPlan, advanceStep, autoFinalize } = usePlan();
@@ -232,7 +264,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setMessages([welcomeMsg]);
         saveMessages(stored[0].id, [welcomeMsg]);
       } else {
-        setMessages(restored);
+        // 2026-05-16 migration: strip legacy "Welcome! " prefix from
+        // the cached opening assistant message in demo sessions, so
+        // returning visitors don't see the old text.
+        const migrated = isDemoSession
+          ? restored.map((m, i) =>
+              i === 0 && m.type === "assistant" && typeof m.content === "string" && m.content.startsWith("Welcome! ")
+                ? { ...m, content: m.content.slice("Welcome! ".length) }
+                : m
+            )
+          : restored;
+        setMessages(migrated);
+        if (isDemoSession && migrated !== restored) {
+          try { saveMessages(stored[0].id, migrated); } catch {}
+        }
       }
     } else {
       const id = genId();
