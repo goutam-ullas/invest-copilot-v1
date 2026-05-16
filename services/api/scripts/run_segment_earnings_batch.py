@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nRunning segment-earnings extractor on {len(symbols)} symbol(s): {symbols}\n")
     print("-" * 90)
 
-    counts = {"ok": 0, "no_item_7": 0, "no_table": 0, "no_matches": 0, "no_fmp_segments": 0, "flag_off": 0, "other": 0}
+    counts = {"ok": 0, "no_item_8_or_7": 0, "no_table": 0, "no_matches": 0, "no_fmp_segments": 0, "flag_off": 0, "other": 0}
     started = time.monotonic()
 
     for sym in symbols:
@@ -94,10 +94,11 @@ def main(argv: list[str] | None = None) -> int:
             matched = result.get("matched_count", 0)
             extracted = result.get("extracted_count", 0)
             skipped = result.get("skipped_unmatched_count", 0)
+            src = result.get("source_section", "?")
             print(
                 f"  {sym:6s}  OK         "
                 f"matched={matched}/{extracted}  skipped={skipped}  "
-                f"persisted={result.get('persisted')}  ({elapsed:.1f}s)"
+                f"src={src}  persisted={result.get('persisted')}  ({elapsed:.1f}s)"
             )
         else:
             reason = result.get("reason", "other")

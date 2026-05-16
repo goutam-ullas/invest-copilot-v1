@@ -206,6 +206,17 @@ ITEM_1_DB_CONTENT_MAX_CHARS = int(
     os.getenv("DOCLOADER_ITEM_1_DB_CONTENT_MAX_CHARS", "40000")
 )
 
+# Phase F (2026-05-16) — Item 8 Segment Information note extraction.
+# Where Item 7 MD&A discusses segments narratively, Item 8's segment
+# note contains the formal table (revenue + operating income + capex
+# + assets per segment). Feeds segment_earnings_extractor.
+ITEM_8_SEGMENT_EXTRACTION_ENABLED = os.getenv(
+    "DOCLOADER_ITEM_8_SEGMENT_EXTRACTION_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+ITEM_8_SEGMENT_DB_CONTENT_MAX_CHARS = int(
+    os.getenv("DOCLOADER_ITEM_8_SEGMENT_DB_CONTENT_MAX_CHARS", "60000")
+)
+
 # Facts ingestion
 FACTS_ENABLED = os.getenv("DOCLOADER_FACTS_ENABLED", "1").lower() in ("1", "true", "yes")
 FACTS_YEARS_BACK = int(os.getenv("DOCLOADER_FACTS_YEARS_BACK", "6"))
@@ -4612,6 +4623,7 @@ def run_doc_loader_latest(
                     item_1a_text: str | None = None
                     item_7_text: str | None = None
                     item_1_text: str | None = None
+                    item_8_segment_text: str | None = None
                     if f.form in ("10-K", "20-F") and html:
                         try:
                             if f.form == "20-F":
@@ -4620,11 +4632,16 @@ def run_doc_loader_latest(
                                     extract_item_5_mda_20f as _x_mda,
                                     extract_item_4_business_20f as _x_biz,
                                 )
+                                # Phase F — 20-F has segment notes too but at
+                                # different item structure; defer to a future
+                                # iteration. Domestic 10-Ks only for v1.
+                                _x_seg = None
                             else:
                                 from app.engines.sec_section_parser import (
                                     extract_item_1a as _x_risk,
                                     extract_item_7 as _x_mda,
                                     extract_item_1 as _x_biz,
+                                    extract_item_8_segment as _x_seg,
                                 )
                             if ITEM_1A_EXTRACTION_ENABLED:
                                 try:
@@ -4660,6 +4677,20 @@ def run_doc_loader_latest(
                                 except Exception as e:
                                     log.warning(
                                         "Item 1/4 extraction failed symbol=%s form=%s accession=%s err=%s",
+                                        sym, f.form, f.accession_no, e,
+                                    )
+                            # Phase F — Item 8 Segment Information note
+                            # (10-K only; 20-F deferred to a later phase).
+                            if ITEM_8_SEGMENT_EXTRACTION_ENABLED and _x_seg is not None:
+                                try:
+                                    item_8_segment_text = _x_seg(html)
+                                    if item_8_segment_text:
+                                        stage_counts["item_8_segment_extracted"] = (
+                                            stage_counts.get("item_8_segment_extracted", 0) + 1
+                                        )
+                                except Exception as e:
+                                    log.warning(
+                                        "Item 8 segment extraction failed symbol=%s form=%s accession=%s err=%s",
                                         sym, f.form, f.accession_no, e,
                                     )
                         except ImportError as e:
@@ -4813,6 +4844,47 @@ def run_doc_loader_latest(
                                 sym, f.accession_no, e,
                             )
                         item_1_text = None  # release
+
+                    # Fifth row: Item 8 Segment Information note (10-K only).
+                    # Phase F — feeds segment_earnings_extractor with the
+                    # canonical revenue + operating income + capex table per
+                    # segment. This is the section that has the structured
+                    # data, in contrast to Item 7 MD&A's narrative discussion.
+                    if item_8_segment_text:
+                        try:
+                            item_8_seg_md = {
+                                "accession_no": f.accession_no,
+                                "primary_document": f.primary_document,
+                                "used_url": used_url,
+                                "ingest_version": DOCLOADER_INGEST_VERSION,
+                                "item_8_segment_source_chars": len(item_8_segment_text),
+                            }
+                            item_8_seg_persist = item_8_segment_text[:ITEM_8_SEGMENT_DB_CONTENT_MAX_CHARS]
+                            if len(item_8_segment_text) > ITEM_8_SEGMENT_DB_CONTENT_MAX_CHARS:
+                                item_8_seg_md["db_content_trimmed"] = True
+                            insert_company_doc_zero_embedding(
+                                symbol=sym,
+                                doc_type=f.form,
+                                title=f"{sym} {f.form} {f.accession_no} Item 8 Segment Info",
+                                source_url=used_url,
+                                published_at=f.filed_at,
+                                content=item_8_seg_persist,
+                                target_run_ts=target,
+                                section="ITEM_8_SEGMENT_INFORMATION",
+                                source="SEC",
+                                metadata_json=item_8_seg_md,
+                                content_hash_text=item_8_seg_persist,
+                                max_chars=ITEM_8_SEGMENT_DB_CONTENT_MAX_CHARS,
+                            )
+                            stage_counts["item_8_segment_inserted"] = (
+                                stage_counts.get("item_8_segment_inserted", 0) + 1
+                            )
+                        except Exception as e:
+                            log.warning(
+                                "Item 8 segment insert failed symbol=%s accession=%s err=%s",
+                                sym, f.accession_no, e,
+                            )
+                        item_8_segment_text = None  # release
 
                     if status == "inserted":
                         inserted_docs_total += 1

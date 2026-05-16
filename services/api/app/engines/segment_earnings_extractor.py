@@ -99,20 +99,49 @@ _SCHEMA_HINT = {
 }
 
 
-def _get_latest_item_7(conn, symbol: str) -> tuple[Optional[str], Optional[str], Optional[datetime]]:
+def _get_latest_filing_section(conn, symbol: str) -> tuple[Optional[str], Optional[str], Optional[datetime], Optional[str]]:
+    """Phase F (2026-05-16) — prefer Item 8 Segment Information note (the
+    canonical segment-financials table) when available; fall back to
+    Item 7 MD&A's narrative segment discussion.
+
+    Returns (content, accession_no, filing_date, source_section) — the
+    fourth element is "ITEM_8_SEGMENT_INFORMATION" or "ITEM_7_MDA" so
+    callers can log which source the extraction used.
+    """
     sym = symbol.strip().upper()
+
+    # 1. Item 8 Segment Information (preferred — contains the formal
+    #    table with revenue + operating income + capex per segment).
     row = conn.execute(text("""
         SELECT content, metadata_json, published_at
         FROM company_docs
         WHERE symbol = :sym
-          AND section = 'ITEM_7_MDA'
+          AND section = 'ITEM_8_SEGMENT_INFORMATION'
           AND content IS NOT NULL
-          AND LENGTH(content) > 3000
+          AND LENGTH(content) > 1500
         ORDER BY published_at DESC NULLS LAST, ingested_at DESC NULLS LAST
         LIMIT 1
     """), {"sym": sym}).fetchone()
+    src = "ITEM_8_SEGMENT_INFORMATION"
+
+    # 2. Fall back to Item 7 MD&A (narrative; less reliable but better
+    #    than nothing for symbols not yet backfilled with Item 8).
     if not row:
-        return None, None, None
+        row = conn.execute(text("""
+            SELECT content, metadata_json, published_at
+            FROM company_docs
+            WHERE symbol = :sym
+              AND section = 'ITEM_7_MDA'
+              AND content IS NOT NULL
+              AND LENGTH(content) > 3000
+            ORDER BY published_at DESC NULLS LAST, ingested_at DESC NULLS LAST
+            LIMIT 1
+        """), {"sym": sym}).fetchone()
+        src = "ITEM_7_MDA"
+
+    if not row:
+        return None, None, None, None
+
     content = str(row[0])
     md_raw = row[1]
     try:
@@ -120,7 +149,13 @@ def _get_latest_item_7(conn, symbol: str) -> tuple[Optional[str], Optional[str],
     except Exception:
         md = {}
     accession = md.get("accession_no") if isinstance(md, dict) else None
-    return content, accession, row[2]
+    return content, accession, row[2], src
+
+
+# Legacy alias preserved for any caller that imports the old name.
+def _get_latest_item_7(conn, symbol: str) -> tuple[Optional[str], Optional[str], Optional[datetime]]:
+    content, accession, filed_at, _ = _get_latest_filing_section(conn, symbol)
+    return content, accession, filed_at
 
 
 def _normalize_name(s: str) -> str:
@@ -205,7 +240,7 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
 
     eng = get_engine()
     with eng.connect() as conn:
-        content, accession, filed_at = _get_latest_item_7(conn, sym)
+        content, accession, filed_at, source_section = _get_latest_filing_section(conn, sym)
         # Pull existing FMP segment rows so we know which segment_names
         # + period_ends to align Haiku output against.
         fmp_rows = conn.execute(text("""
@@ -216,17 +251,23 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
         """), {"sym": sym}).fetchall()
 
     if not content:
-        return {"ok": False, "symbol": sym, "reason": "no_item_7"}
+        return {"ok": False, "symbol": sym, "reason": "no_item_8_or_7"}
     if not fmp_rows:
         return {"ok": False, "symbol": sym, "reason": "no_fmp_segments"}
 
     input_text = content[:SEGMENT_EARNINGS_MAX_INPUT_CHARS]
+    section_label = (
+        "ITEM 8 — SEGMENT INFORMATION (Notes to Consolidated Financial Statements)"
+        if source_section == "ITEM_8_SEGMENT_INFORMATION"
+        else "ITEM 7 — MANAGEMENT'S DISCUSSION AND ANALYSIS"
+    )
     prompt = (
-        f"Extract per-segment financials from this 10-K Item 7 MD&A for {sym}.\n"
-        f"Filing date: {filed_at.isoformat() if filed_at else 'unknown'}\n\n"
-        "BEGIN ITEM 7 — MANAGEMENT'S DISCUSSION AND ANALYSIS:\n"
+        f"Extract per-segment financials from this 10-K for {sym}.\n"
+        f"Filing date: {filed_at.isoformat() if filed_at else 'unknown'}\n"
+        f"Source section: {source_section}\n\n"
+        f"BEGIN {section_label}:\n"
         f"{input_text}\n"
-        "END ITEM 7."
+        f"END SECTION."
     )
 
     try:
@@ -371,6 +412,7 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
         "skipped_unmatched_count": len(skipped_unmatched),
         "accession": accession,
         "filed_at": filed_at.isoformat() if filed_at else None,
+        "source_section": source_section,
         "model_version": SEGMENT_EARNINGS_VERSION,
     }
 

@@ -195,12 +195,64 @@ _NEXT_SECTION_AFTER_5_20F = re.compile(
 _MAX_ITEM_1A_CHARS = 120_000
 _MAX_ITEM_7_CHARS = 120_000
 _MAX_ITEM_1_CHARS = 80_000
+# Segment Information note: typically 3k-20k chars. Cap at 60k to allow
+# headroom for filers that include extensive segment commentary +
+# multi-year tables + geographic breakouts.
+_MAX_ITEM_8_SEGMENT_CHARS = 60_000
 
 # Minimum size for a "successful" extraction — sections shorter than
 # the minimum are almost certainly TOC-match false positives.
 _MIN_ITEM_1A_CHARS = 2_000
 _MIN_ITEM_7_CHARS = 3_000  # MD&A is always substantial on real filings
 _MIN_ITEM_1_CHARS = 2_000
+# Segment notes are typically ≥1.5k chars even when terse (need at
+# least a 2-3 year, N-segment table).
+_MIN_ITEM_8_SEGMENT_CHARS = 1_500
+
+# 2026-05-16 — Item 8 Segment Information note header. Lives inside
+# Item 8 (Notes to Consolidated Financial Statements). Common headings:
+#   • "Segment Information"
+#   • "Segment Reporting"
+#   • "Business Segments"
+#   • "Reportable Segments"
+#   • "Information About Segments"
+#   • "Note N — Segment Reporting" (filer-specific note number)
+# The formal segment-financials table (revenue + operating income +
+# capex + assets by segment) lives here, not in Item 7 MD&A. The
+# segment_earnings_extractor reads this section to populate
+# `company_segments.operating_income` + `.capex`.
+_ITEM_8_SEGMENT_HEADER = re.compile(
+    r"(?im)^\s*"
+    # Optional "Note N." or "N." prefix (filer-specific numbering)
+    r"(?:NOTE\s+\d+[\s\.\-:]+|\d+[\s\.\-:]+)?"
+    r"(?:"
+    r"SEGMENT\s+INFORMATION|"
+    r"SEGMENT\s+REPORTING|"
+    r"SEGMENT(?:\s+AND\s+GEOGRAPHIC)?\s+RESULTS|"
+    r"BUSINESS\s+SEGMENTS|"
+    r"REPORTABLE\s+SEGMENTS|"
+    r"INFORMATION\s+ABOUT\s+SEGMENTS|"
+    r"SEGMENT\s+AND\s+GEOGRAPHIC\s+INFORMATION|"
+    r"OPERATING\s+SEGMENTS"
+    r")\b",
+)
+
+# End boundary for Item 8 Segment Information — the next note ("Note
+# N+1: ...") OR the start of Item 9 OR a major schedule heading. Don't
+# rely on a fixed note number; filers vary (AAPL Note 13, MSFT Note 17).
+_NEXT_SECTION_AFTER_8_SEGMENT = re.compile(
+    r"(?im)^\s*(?:"
+    r"NOTE\s+\d+[\s\.\-:]"
+    r"|"
+    r"I\s?T\s?E\s?M\s*[\s ]*(?:9|9A|9B)\b"
+    r"|"
+    r"PART\s+III\b"
+    r"|"
+    r"REPORT\s+OF\s+INDEPENDENT"
+    r"|"
+    r"SCHEDULE\s+(?:I|II|III|IV|V)\b"
+    r")",
+)
 
 
 def _normalize_text(html_or_text: str) -> str:
@@ -378,6 +430,38 @@ def extract_item_1(html_or_text: str) -> Optional[str]:
     )
 
 
+def extract_item_8_segment(html_or_text: str) -> Optional[str]:
+    """Extract the Segment Information note from Item 8 (Notes to
+    Consolidated Financial Statements) of a 10-K.
+
+    Phase F (2026-05-16). Where Item 7 MD&A discusses segments in
+    prose, Item 8's Segment Information note contains the canonical
+    structured table: revenue + operating income + (often) capex +
+    D&A + assets per segment, typically across 2-3 fiscal years.
+    The `segment_earnings_extractor` reads this section to populate
+    `company_segments.operating_income` + `.capex` — fields FMP
+    doesn't break out at segment level.
+
+    Filers vary in note numbering and exact heading text. The header
+    regex above accepts the eight most common variants. Boundaries
+    end at the next note OR Item 9 OR a major schedule heading.
+
+    Args:
+        html_or_text: Raw filing HTML or pre-extracted plain text.
+
+    Returns:
+        The Segment Information note text (1.5k-60k chars), or None
+        when extraction could not be performed with confidence.
+    """
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_8_SEGMENT_HEADER,
+        next_section_re=_NEXT_SECTION_AFTER_8_SEGMENT,
+        min_chars=_MIN_ITEM_8_SEGMENT_CHARS,
+        max_chars=_MAX_ITEM_8_SEGMENT_CHARS,
+    )
+
+
 def extract_sections(html_or_text: str) -> dict[str, str]:
     """Extract multiple named sections. Missing sections are omitted
     from the returned dict — absent key means "could not extract"."""
@@ -391,6 +475,9 @@ def extract_sections(html_or_text: str) -> dict[str, str]:
     item_1 = extract_item_1(html_or_text)
     if item_1:
         out["item_1"] = item_1
+    item_8_seg = extract_item_8_segment(html_or_text)
+    if item_8_seg:
+        out["item_8_segment"] = item_8_seg
     return out
 
 
