@@ -92,13 +92,14 @@ def main(argv: list[str] | None = None) -> int:
         if result.get("ok"):
             counts["ok"] += 1
             matched = result.get("matched_count", 0)
+            inserted = result.get("inserted_count", 0)
             extracted = result.get("extracted_count", 0)
             skipped = result.get("skipped_unmatched_count", 0)
             src = result.get("source_section", "?")
             print(
                 f"  {sym:6s}  OK         "
-                f"matched={matched}/{extracted}  skipped={skipped}  "
-                f"src={src}  persisted={result.get('persisted')}  ({elapsed:.1f}s)"
+                f"matched={matched} inserted={inserted}/{extracted}  skipped={skipped}  "
+                f"src={src}  ({elapsed:.1f}s)"
             )
         else:
             reason = result.get("reason", "other")

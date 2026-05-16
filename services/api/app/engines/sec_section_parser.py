@@ -195,10 +195,12 @@ _NEXT_SECTION_AFTER_5_20F = re.compile(
 _MAX_ITEM_1A_CHARS = 120_000
 _MAX_ITEM_7_CHARS = 120_000
 _MAX_ITEM_1_CHARS = 80_000
-# Segment Information note: typically 3k-20k chars. Cap at 60k to allow
-# headroom for filers that include extensive segment commentary +
-# multi-year tables + geographic breakouts.
-_MAX_ITEM_8_SEGMENT_CHARS = 60_000
+# Segment Information note: typically 3k-15k chars on real filings.
+# Cap at 25k — observed MSFT 2025 segment note capture grabbed 45k
+# when the end-boundary regex missed the next-section transition, and
+# Haiku then reported "no table" because most of the slice was
+# non-segment competition narrative. Tight cap forces precision.
+_MAX_ITEM_8_SEGMENT_CHARS = 25_000
 
 # Minimum size for a "successful" extraction — sections shorter than
 # the minimum are almost certainly TOC-match false positives.
@@ -233,8 +235,19 @@ _ITEM_8_SEGMENT_HEADER = re.compile(
     r"REPORTABLE\s+SEGMENTS|"
     r"INFORMATION\s+ABOUT\s+SEGMENTS|"
     r"SEGMENT\s+AND\s+GEOGRAPHIC\s+INFORMATION|"
-    r"OPERATING\s+SEGMENTS"
-    r")\b",
+    r"OPERATING\s+SEGMENTS|"
+    # AMZN-style variants observed in real filings
+    r"SEGMENT\s+RESULTS|"
+    r"INFORMATION\s+BY\s+(?:OPERATING\s+)?SEGMENT|"
+    r"INFORMATION\s+BY\s+(?:OPERATING\s+)?SEGMENTS|"
+    r"SEGMENT\s+AND\s+ENTERPRISE-WIDE|"
+    r"SEGMENT\s+DATA"
+    r")\b"
+    # Filter false positives — match must NOT be immediately followed by
+    # the FASB ASU 2023-07 reference ("(Topic 280)"). AAPL's accounting
+    # policies section discusses "Segment Reporting (Topic 280)" and the
+    # previous regex matched it instead of the actual segment note.
+    r"(?!\s*\(?Topic\s+280)"
 )
 
 # End boundary for Item 8 Segment Information — the next note ("Note
@@ -251,6 +264,19 @@ _NEXT_SECTION_AFTER_8_SEGMENT = re.compile(
     r"REPORT\s+OF\s+INDEPENDENT"
     r"|"
     r"SCHEDULE\s+(?:I|II|III|IV|V)\b"
+    r"|"
+    # Common sibling-note titles that typically follow Segment
+    # Information when the filer doesn't number their notes. Tightens
+    # the slice on filers (like MSFT) where the regex above missed the
+    # next-note transition and the slice ran into 45k+ chars of
+    # unrelated content.
+    r"(?:INCOME\s+TAXES|GOODWILL\s+AND\s+INTANGIBLE|PROPERTY\s+AND\s+EQUIPMENT|"
+    r"PROPERTY,\s+PLANT\s+AND\s+EQUIPMENT|STOCK-BASED\s+COMPENSATION|"
+    r"COMMITMENTS\s+AND\s+CONTINGENCIES|SUBSEQUENT\s+EVENTS|"
+    r"EARNINGS\s+PER\s+SHARE|SHAREHOLDERS.\s+EQUITY|STOCKHOLDERS.\s+EQUITY|"
+    r"FAIR\s+VALUE\s+MEASUREMENTS|DERIVATIVES?\s+AND\s+HEDGING|"
+    r"LEASES|EMPLOYEE\s+BENEFIT\s+PLANS|REVENUE\s+RECOGNITION|"
+    r"ACCOUNTS\s+RECEIVABLE|RELATED\s+PARTY)\b"
     r")",
 )
 
@@ -430,6 +456,22 @@ def extract_item_1(html_or_text: str) -> Optional[str]:
     )
 
 
+def _numeric_table_density(s: str) -> int:
+    """Count "table-like" numeric lines in a slice. A real segment
+    table has rows like `Mobility    $ 14,017    $ 6,953` — at least 3
+    such rows is a strong signal we picked a real note vs accounting-
+    policy boilerplate (which contains few hard numbers)."""
+    # Match lines with $ amounts OR thousands-comma-separated numbers
+    # of at least 3 digits. Restrict to first 4000 chars so we don't
+    # reward slices that pick up tabular content far below the heading.
+    head = s[:4000]
+    rows = 0
+    for line in head.splitlines():
+        if re.search(r"\$\s*[\d,]+|\b\d{1,3}(?:,\d{3})+\b", line):
+            rows += 1
+    return rows
+
+
 def extract_item_8_segment(html_or_text: str) -> Optional[str]:
     """Extract the Segment Information note from Item 8 (Notes to
     Consolidated Financial Statements) of a 10-K.
@@ -442,24 +484,53 @@ def extract_item_8_segment(html_or_text: str) -> Optional[str]:
     `company_segments.operating_income` + `.capex` — fields FMP
     doesn't break out at segment level.
 
-    Filers vary in note numbering and exact heading text. The header
-    regex above accepts the eight most common variants. Boundaries
-    end at the next note OR Item 9 OR a major schedule heading.
+    Selection is "best numeric-table density" rather than longest
+    slice: among candidate header matches, picks the one whose first
+    4000 chars contain the most table-like numeric rows. This filters
+    out accounting-policy "Segment Reporting" mentions (e.g. AAPL's
+    FASB ASU 2023-07 discussion) that match the heading but contain
+    little numeric content.
 
     Args:
         html_or_text: Raw filing HTML or pre-extracted plain text.
 
     Returns:
-        The Segment Information note text (1.5k-60k chars), or None
-        when extraction could not be performed with confidence.
+        The Segment Information note text (1.5k-25k chars), or None
+        when no candidate slice has table-like content.
     """
-    return _extract_section(
-        html_or_text,
-        header_re=_ITEM_8_SEGMENT_HEADER,
-        next_section_re=_NEXT_SECTION_AFTER_8_SEGMENT,
-        min_chars=_MIN_ITEM_8_SEGMENT_CHARS,
-        max_chars=_MAX_ITEM_8_SEGMENT_CHARS,
-    )
+    if not html_or_text or len(html_or_text) < _MIN_ITEM_8_SEGMENT_CHARS:
+        return None
+    try:
+        text_normalized = _normalize_text(html_or_text)
+    except Exception as e:
+        log.warning("sec_section_parser: Item 8 segment normalization failed: %s", e)
+        return None
+
+    matches = list(_ITEM_8_SEGMENT_HEADER.finditer(text_normalized))
+    if not matches:
+        return None
+
+    # Require at least 3 numeric-table rows in the first 4000 chars of
+    # the slice — strong filter against accounting-policy false matches.
+    MIN_NUMERIC_ROWS = 3
+    best: tuple[int, str] | None = None  # (numeric_density, slice_text)
+
+    for m in matches:
+        start = m.end()
+        next_match = _NEXT_SECTION_AFTER_8_SEGMENT.search(text_normalized, pos=start)
+        end = next_match.start() if next_match else start + _MAX_ITEM_8_SEGMENT_CHARS
+        section_text = text_normalized[start:end].strip()
+        if len(section_text) > _MAX_ITEM_8_SEGMENT_CHARS:
+            section_text = section_text[:_MAX_ITEM_8_SEGMENT_CHARS]
+        if len(section_text) < _MIN_ITEM_8_SEGMENT_CHARS:
+            continue
+        density = _numeric_table_density(section_text)
+        if density < MIN_NUMERIC_ROWS:
+            continue
+        if best is None or density > best[0]:
+            best = (density, section_text)
+
+    return best[1] if best else None
 
 
 def extract_sections(html_or_text: str) -> dict[str, str]:

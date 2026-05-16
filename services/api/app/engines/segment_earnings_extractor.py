@@ -305,7 +305,16 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
                 pass
 
     updates: list[dict] = []
+    inserts: list[dict] = []
     skipped_unmatched: list[dict] = []
+    # 2026-05-16 — when Haiku extracts SEC reportable segment names
+    # that don't fuzzy-match any FMP row, we INSERT new rows with
+    # source='haiku_item8' instead of skipping. NVDA is the canonical
+    # case: FMP stores product segments (Data Center, Gaming, Tegra),
+    # the 10-K reports formal reportable segments (Compute & Networking,
+    # Graphics). Different axes, neither wrong — both should exist.
+    ALLOW_INSERTS_FOR_NEW_SEGMENTS = True
+
     for row in extracted_rows:
         if not isinstance(row, dict):
             continue
@@ -349,20 +358,46 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
             continue
 
         matched = _fuzzy_match(h_name, candidates)
-        if not matched:
+        if matched:
+            updates.append({
+                "symbol": sym,
+                "period_end": target_period,
+                "segment_name": matched,
+                "operating_income": op_inc,
+                "capex": capex,
+                "accession_no": accession,
+            })
+        elif ALLOW_INSERTS_FOR_NEW_SEGMENTS and op_inc is not None:
+            # No FMP row matches — Haiku probably extracted a formal
+            # reportable segment (e.g. NVDA "Compute & Networking")
+            # that doesn't appear in FMP's product breakdown. Insert
+            # under a distinct segment_name so the chart can render the
+            # SEC-reported view alongside FMP's product view.
+            # We also need revenue for the insert; Haiku usually
+            # returned it on the same row. Skip if missing.
+            seg_rev = _coerce_number(row.get("revenue"))
+            if seg_rev is not None and seg_rev > 0:
+                inserts.append({
+                    "symbol": sym,
+                    "period_end": target_period,
+                    "segment_name": h_name,
+                    "revenue": seg_rev,
+                    "operating_income": op_inc,
+                    "capex": capex,
+                    "accession_no": accession,
+                    # fy/fp inferred from period_end
+                    "fy": int(target_period[:4]),
+                })
+            else:
+                skipped_unmatched.append({
+                    "haiku_name": h_name,
+                    "reason": "no_revenue_for_insert",
+                    "candidates": candidates,
+                })
+        else:
             skipped_unmatched.append({"haiku_name": h_name, "reason": "no_fuzzy_match", "candidates": candidates})
-            continue
 
-        updates.append({
-            "symbol": sym,
-            "period_end": target_period,
-            "segment_name": matched,
-            "operating_income": op_inc,
-            "capex": capex,
-            "accession_no": accession,
-        })
-
-    if not updates:
+    if not updates and not inserts:
         return {
             "ok": False,
             "symbol": sym,
@@ -398,6 +433,32 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
                       AND period_end = :pe
                       AND segment_name = :seg
                 """), params)
+            for ins in inserts:
+                # New row keyed under SEC reportable-segment name with
+                # source='haiku_item8' so downstream readers can prefer
+                # FMP rows when both exist.
+                conn.execute(text("""
+                    INSERT INTO company_segments
+                        (symbol, period_end, segment_name, revenue,
+                         operating_income, capex, source, accession_no,
+                         fy, fp, updated_at)
+                    VALUES
+                        (:sym, :pe, :seg, :rev, :op_inc, :capex,
+                         'haiku_item8', :accn, :fy, 'FY', CURRENT_TIMESTAMP)
+                    ON CONFLICT (symbol, period_end, segment_name) DO UPDATE SET
+                        operating_income = COALESCE(EXCLUDED.operating_income, company_segments.operating_income),
+                        capex = COALESCE(EXCLUDED.capex, company_segments.capex),
+                        updated_at = CURRENT_TIMESTAMP
+                """), {
+                    "sym": ins["symbol"],
+                    "pe": ins["period_end"],
+                    "seg": ins["segment_name"],
+                    "rev": ins["revenue"],
+                    "op_inc": ins["operating_income"],
+                    "capex": ins["capex"],
+                    "accn": ins["accession_no"],
+                    "fy": ins["fy"],
+                })
         persisted = True
     except Exception as e:
         log.warning("segment_earnings(%s) persist failed: %s", sym, e)
@@ -408,6 +469,7 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
         "symbol": sym,
         "persisted": persisted,
         "matched_count": len(updates),
+        "inserted_count": len(inserts),
         "extracted_count": len(extracted_rows),
         "skipped_unmatched_count": len(skipped_unmatched),
         "accession": accession,
