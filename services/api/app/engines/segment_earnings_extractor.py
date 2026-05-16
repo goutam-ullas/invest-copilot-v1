@@ -458,29 +458,51 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
             log.info("segment_earnings(%s) Pass 1 found %d names: %s",
                      sym, len(pinned_names), pinned_names)
 
-    constraint_block = ""
+    # Build a constraint header. When name pinning is active, this is
+    # AGGRESSIVE — placed both at the top of the prompt AND repeated
+    # before the section text so Haiku can't miss it. Empirical: a
+    # mild "prefer these names" hint was ignored by the model on
+    # AMZN's filing; the constraint must read as a hard rule.
     if pinned_names:
-        names_str = "\n".join(f"  - {n!r}" for n in pinned_names[:10])
-        constraint_block = (
-            "\n\nNAME PINNING (CRITICAL — applies to this extraction)\n"
-            f"Pass 1 identified the following segment names from the "
-            f"operating-income-by-segment table:\n{names_str}\n"
-            "EXTRACT FINANCIALS ONLY FOR THESE EXACT NAMES. Use the exact\n"
-            "casing/wording above as segment_name in your output. Do NOT\n"
-            "substitute alternative names from other tables (product\n"
-            "categories, geographic breakdowns) — those belong to a\n"
-            "different axis and would conflict.\n"
+        names_bullets = "\n".join(f"  • {n!r}" for n in pinned_names[:10])
+        constraint_header = (
+            "=" * 60 + "\n"
+            "STRICT NAME CONSTRAINT — HARD RULE FOR THIS EXTRACTION\n"
+            + "=" * 60 + "\n"
+            f"Extract financials ONLY for these {len(pinned_names)} segment names:\n"
+            f"{names_bullets}\n\n"
+            "Use these names EXACTLY as written above for the segment_name\n"
+            "field in your output. Do NOT use any other names. Do NOT\n"
+            "include product-category rows (Online Stores, Third-Party\n"
+            "Seller Services, Subscription Services, etc.) or geographic\n"
+            "rows under a different axis.\n\n"
+            "If you cannot find financials for one of the named segments,\n"
+            "emit a row with that exact name and null values for the\n"
+            "missing fields.\n\n"
+            f"Total rows in your output must be: ≤ {len(pinned_names)} segments\n"
+            "× number of fiscal years disclosed.\n"
+            + "=" * 60 + "\n"
         )
-
-    prompt = (
-        f"Extract per-segment financials from this 10-K for {sym}.\n"
-        f"Filing date: {filed_at.isoformat() if filed_at else 'unknown'}\n"
-        f"Source section: {source_section}\n"
-        f"{constraint_block}\n"
-        f"BEGIN {section_label}:\n"
-        f"{input_text}\n"
-        f"END SECTION."
-    )
+        prompt = (
+            f"{constraint_header}\n"
+            f"Extract per-segment financials from this 10-K for {sym}.\n"
+            f"Filing date: {filed_at.isoformat() if filed_at else 'unknown'}\n"
+            f"Source section: {source_section}\n\n"
+            f"BEGIN {section_label}:\n"
+            f"{input_text}\n"
+            f"END SECTION.\n\n"
+            f"REMINDER: only output rows whose segment_name is one of:\n"
+            f"{', '.join(repr(n) for n in pinned_names[:10])}.\n"
+        )
+    else:
+        prompt = (
+            f"Extract per-segment financials from this 10-K for {sym}.\n"
+            f"Filing date: {filed_at.isoformat() if filed_at else 'unknown'}\n"
+            f"Source section: {source_section}\n\n"
+            f"BEGIN {section_label}:\n"
+            f"{input_text}\n"
+            f"END SECTION."
+        )
 
     try:
         from ..integrations.openai_llm import _call_claude
@@ -498,6 +520,16 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
         return {"ok": False, "symbol": sym, "reason": "no_table"}
 
     extracted_rows = raw.get("rows") or []
+    # Diagnostic: log the unique names Pass 2 actually returned. Compare
+    # against pinned_names to detect when the model ignored the
+    # constraint. Cheap (one log line per extraction).
+    if isinstance(extracted_rows, list) and extracted_rows:
+        _unique_names = sorted({
+            str(r.get("segment_name", "")).strip()
+            for r in extracted_rows if isinstance(r, dict)
+        })
+        log.info("segment_earnings(%s) Pass 2 returned names: %s (pinned was: %s)",
+                 sym, _unique_names, pinned_names or "(none)")
     if not isinstance(extracted_rows, list) or not extracted_rows:
         return {"ok": False, "symbol": sym, "reason": "empty_rows"}
 
