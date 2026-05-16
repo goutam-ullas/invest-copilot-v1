@@ -146,6 +146,99 @@ _SCHEMA_HINT = {
 }
 
 
+# ─── AMZN Stage 2 (Phase H4, 2026-05-16) ─────────────────────────────
+# Two-pass extraction for multi-table filers where the single-pass
+# Haiku call kept picking the product-axis revenue table (Online Stores,
+# 3P Seller) instead of the reportable-segment OI table (NA / Intl /
+# AWS). Pass 1 has a narrow task: "find the operating-income-by-segment
+# table and list the segment names that appear there." Pass 2 then
+# extracts financials constrained to those exact names.
+#
+# Only triggered when SEGMENT_EARNINGS_TWO_PASS_ENABLED=1 (defaults on).
+# Adds ~$0.003/symbol Haiku cost; acceptable for the active universe.
+
+SEGMENT_EARNINGS_TWO_PASS_ENABLED = os.getenv(
+    "SEGMENT_EARNINGS_TWO_PASS_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+
+
+_PASS1_SYSTEM_PROMPT = """You identify reportable operating segments from
+SEC filings. Your ONLY task is to return the names of segments that
+appear in an "operating income (loss) by segment" table.
+
+WHAT TO DO
+1. Scan the provided filing text for a table whose title or column header
+   is one of:
+     "Operating income (loss) by segment"
+     "Segment operating income"
+     "Operating profit by segment"
+     "Income (loss) from operations" with rows labeled by segment
+2. Read the SEGMENT NAMES from the ROWS of that table. Return them in
+   the order they appear.
+3. Return at most 10 names. Exclude:
+     - "Total" / consolidated rows
+     - "Corporate", "Unallocated", "Eliminations", "Reconciling items"
+     - Any name that's a product or service category rather than a
+       segment (see DO-NOT list below)
+
+WHAT TO REJECT (these are NOT reportable segments)
+- AMZN: Online Stores, Third-Party Seller Services, Advertising
+  Services, Subscription Services, Physical Stores, Net product sales,
+  Net service sales → product categories
+- MSFT: Server products and cloud services, Microsoft 365 Commercial
+  products and cloud services, LinkedIn Corporation, Gaming, Search
+  Advertising, Windows → product lines
+- GOOGL: Google Search & Other, YouTube Advertising Revenue, Google
+  Network → product lines
+
+If you cannot find an operating-income-by-segment table, return an empty
+list. DO NOT substitute names from a product-category revenue table.
+"""
+
+
+_PASS1_SCHEMA_HINT = {
+    "has_oi_table": "boolean — true when an operating-income-by-segment table was found",
+    "segment_names": "list of strings, the reportable segment names from the OI table",
+}
+
+
+def _extract_segment_names_first_pass(symbol: str, content: str, source_section: str) -> list[str]:
+    """Pass 1 of two-pass extraction. Returns the segment names from
+    the operating-income-by-segment table. Empty list when no OI table
+    is found or on LLM error.
+    """
+    if not content:
+        return []
+    section_label = (
+        "ITEM 8 — SEGMENT INFORMATION"
+        if source_section == "ITEM_8_SEGMENT_INFORMATION"
+        else "ITEM 7 — MD&A"
+    )
+    prompt = (
+        f"Identify the reportable operating segments for {symbol}.\n"
+        f"BEGIN {section_label}:\n"
+        f"{content[:SEGMENT_EARNINGS_MAX_INPUT_CHARS]}\n"
+        f"END SECTION."
+    )
+    try:
+        from ..integrations.openai_llm import _call_claude
+        raw = _call_claude(
+            system=_PASS1_SYSTEM_PROMPT,
+            user=prompt,
+            schema_hint=_PASS1_SCHEMA_HINT,
+            model=SEGMENT_EARNINGS_MODEL,
+        )
+    except Exception as e:
+        log.warning("segment_earnings pass1 (%s) LLM error: %s", symbol, e)
+        return []
+    if not isinstance(raw, dict):
+        return []
+    names = raw.get("segment_names") or []
+    if not isinstance(names, list):
+        return []
+    return [str(n).strip() for n in names if str(n).strip()]
+
+
 def _get_latest_filing_section(conn, symbol: str) -> tuple[Optional[str], Optional[str], Optional[datetime], Optional[str]]:
     """Phase F (2026-05-16) — prefer Item 8 Segment Information note (the
     canonical segment-financials table) when available; fall back to
@@ -351,10 +444,39 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
         if source_section == "ITEM_8_SEGMENT_INFORMATION"
         else "ITEM 7 — MANAGEMENT'S DISCUSSION AND ANALYSIS"
     )
+
+    # AMZN Stage 2 — two-pass extraction. Pass 1 identifies segment
+    # names from the operating-income-by-segment table; Pass 2 extracts
+    # financials constrained to those names. When Pass 1 returns names,
+    # Pass 2 gets a name-pinning constraint in the prompt. When Pass 1
+    # returns empty (no OI table found), Pass 2 falls back to the
+    # original single-pass behavior.
+    pinned_names: list[str] = []
+    if SEGMENT_EARNINGS_TWO_PASS_ENABLED:
+        pinned_names = _extract_segment_names_first_pass(sym, content, source_section)
+        if pinned_names:
+            log.info("segment_earnings(%s) Pass 1 found %d names: %s",
+                     sym, len(pinned_names), pinned_names)
+
+    constraint_block = ""
+    if pinned_names:
+        names_str = "\n".join(f"  - {n!r}" for n in pinned_names[:10])
+        constraint_block = (
+            "\n\nNAME PINNING (CRITICAL — applies to this extraction)\n"
+            f"Pass 1 identified the following segment names from the "
+            f"operating-income-by-segment table:\n{names_str}\n"
+            "EXTRACT FINANCIALS ONLY FOR THESE EXACT NAMES. Use the exact\n"
+            "casing/wording above as segment_name in your output. Do NOT\n"
+            "substitute alternative names from other tables (product\n"
+            "categories, geographic breakdowns) — those belong to a\n"
+            "different axis and would conflict.\n"
+        )
+
     prompt = (
         f"Extract per-segment financials from this 10-K for {sym}.\n"
         f"Filing date: {filed_at.isoformat() if filed_at else 'unknown'}\n"
-        f"Source section: {source_section}\n\n"
+        f"Source section: {source_section}\n"
+        f"{constraint_block}\n"
         f"BEGIN {section_label}:\n"
         f"{input_text}\n"
         f"END SECTION."
@@ -564,6 +686,8 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
         "inserted_count": len(inserts),
         "extracted_count": len(extracted_rows),
         "skipped_unmatched_count": len(skipped_unmatched),
+        "pinned_names_count": len(pinned_names),
+        "pinned_names": pinned_names[:10] if pinned_names else None,
         "accession": accession,
         "filed_at": filed_at.isoformat() if filed_at else None,
         "source_section": source_section,
