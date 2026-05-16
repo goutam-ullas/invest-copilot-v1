@@ -29,6 +29,7 @@ import { SectionHeader } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { colorForSegment } from "./segmentPalette";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { segmentCapexCaption } from "./captionHelpers";
 
 export type SegmentCapexTrendProps = {
   history?: SegmentHistory;
@@ -104,6 +105,7 @@ export function SegmentCapexTrend({ history }: SegmentCapexTrendProps) {
       <SectionHeader
         title="Segment capex over time"
         hint={`${periods.length} periods`}
+        caption={segmentCapexCaption(history)}
       />
       <div
         style={{

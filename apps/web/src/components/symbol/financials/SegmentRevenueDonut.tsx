@@ -12,6 +12,7 @@ import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { colorForSegment } from "./segmentPalette";
+import { segmentRevenueDonutCaption } from "./captionHelpers";
 
 export type SegmentRevenueDonutProps = {
   segments: CompanySegmentRow[];
@@ -45,6 +46,7 @@ export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
       <SectionHeader
         title="Segment revenue mix"
         hint={fy ? `${fp || "FY"} ${fy}` : undefined}
+        caption={segmentRevenueDonutCaption(segments)}
       />
       {fy && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.66rem", color: "var(--muted)" }}>

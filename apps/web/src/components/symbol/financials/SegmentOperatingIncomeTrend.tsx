@@ -31,6 +31,7 @@ import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { colorForSegment } from "./segmentPalette";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { segmentOIMarginCaption } from "./captionHelpers";
 
 export type SegmentOperatingIncomeTrendProps = {
   history?: SegmentHistory;
@@ -114,6 +115,7 @@ export function SegmentOperatingIncomeTrend({ history }: SegmentOperatingIncomeT
       <SectionHeader
         title="Segment operating income over time"
         hint={`${periods.length} periods`}
+        caption={segmentOIMarginCaption(history)}
       />
       <div
         style={{

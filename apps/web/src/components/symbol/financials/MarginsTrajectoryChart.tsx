@@ -32,6 +32,7 @@ import type { ConsolidatedFinancialsHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { marginsCaption } from "./captionHelpers";
 
 export type MarginsTrajectoryChartProps = {
   data?: ConsolidatedFinancialsHistory | null;
@@ -84,7 +85,11 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader title="Margins over time" hint={`${rows.length} fiscal years`} />
+      <SectionHeader
+        title="Margins over time"
+        hint={`${rows.length} fiscal years`}
+        caption={marginsCaption(annual)}
+      />
       <div
         style={{
           padding: isMobile ? "12px" : "14px 16px",

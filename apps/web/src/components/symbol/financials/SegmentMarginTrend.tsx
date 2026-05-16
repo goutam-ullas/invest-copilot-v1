@@ -27,6 +27,7 @@ import { SectionHeader } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { colorForSegment } from "./segmentPalette";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { segmentMarginCaption } from "./captionHelpers";
 
 export type SegmentMarginTrendProps = {
   history?: SegmentHistory;
@@ -98,6 +99,7 @@ export function SegmentMarginTrend({ history }: SegmentMarginTrendProps) {
       <SectionHeader
         title="Segment operating margin over time"
         hint={`${periods.length} periods`}
+        caption={segmentMarginCaption(history)}
       />
       <div
         style={{

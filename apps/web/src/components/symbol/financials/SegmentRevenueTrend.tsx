@@ -31,6 +31,7 @@ import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { colorForSegment } from "./segmentPalette";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { segmentRevenueTrendCaption } from "./captionHelpers";
 
 export type SegmentRevenueTrendProps = {
   history?: SegmentHistory;
@@ -118,6 +119,7 @@ export function SegmentRevenueTrend({ history }: SegmentRevenueTrendProps) {
       <SectionHeader
         title="Segment revenue over time"
         hint={`${periods.length} periods`}
+        caption={segmentRevenueTrendCaption(history)}
       />
       <div
         style={{

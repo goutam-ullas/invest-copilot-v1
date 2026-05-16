@@ -28,6 +28,7 @@ import type { ConsolidatedFinancialsHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { capitalReturnCaption } from "./captionHelpers";
 
 export type CapitalReturnChartProps = {
   data?: ConsolidatedFinancialsHistory | null;
@@ -82,6 +83,7 @@ export function CapitalReturnChart({ data }: CapitalReturnChartProps) {
       <SectionHeader
         title="Capital returned to shareholders"
         hint={`${rows.length} fiscal years`}
+        caption={capitalReturnCaption(annual)}
       />
       <div
         style={{

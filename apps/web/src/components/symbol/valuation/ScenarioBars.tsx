@@ -179,42 +179,68 @@ export function ScenarioBars(props: ScenarioBarsProps) {
   );
 }
 
-export function SectionHeader({ title, hint }: { title: string; hint?: string }) {
+export function SectionHeader({
+  title,
+  hint,
+  caption,
+}: {
+  title: string;
+  hint?: string;
+  /** 2026-05-16 (Phase J) — 1-line data-derived interpretation of the
+   *  chart below. Appears in muted body text on its own row beneath
+   *  the title chip. Empty string / undefined renders nothing —
+   *  backward-compatible with all existing SectionHeader callers. */
+  caption?: string;
+}) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "baseline",
-        gap: 8,
-        flexWrap: "wrap",
-        // Phase U follow-up — title must stay on one line. Without nowrap
-        // a flex sibling (the hint span) can compete for width and force
-        // an uppercase title like "CAPITAL ALLOCATION" to break across
-        // two lines, which misaligns adjacent cards in a 2-col grid.
-      }}
-    >
-      <span
+    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <div
         style={{
-          fontSize: "0.68rem",
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
-          color: "var(--muted)",
-          whiteSpace: "nowrap",
+          display: "flex",
+          alignItems: "baseline",
+          gap: 8,
+          flexWrap: "wrap",
+          // Phase U follow-up — title must stay on one line. Without nowrap
+          // a flex sibling (the hint span) can compete for width and force
+          // an uppercase title like "CAPITAL ALLOCATION" to break across
+          // two lines, which misaligns adjacent cards in a 2-col grid.
         }}
       >
-        {title}
-      </span>
-      {hint && (
         <span
           style={{
-            fontSize: "0.66rem",
+            fontSize: "0.68rem",
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
             color: "var(--muted)",
-            opacity: 0.7,
+            whiteSpace: "nowrap",
           }}
         >
-          · {hint}
+          {title}
         </span>
+        {hint && (
+          <span
+            style={{
+              fontSize: "0.66rem",
+              color: "var(--muted)",
+              opacity: 0.7,
+            }}
+          >
+            · {hint}
+          </span>
+        )}
+      </div>
+      {caption && (
+        <div
+          style={{
+            fontSize: "0.78rem",
+            color: "var(--muted)",
+            lineHeight: 1.4,
+            fontWeight: 400,
+          }}
+        >
+          {caption}
+        </div>
       )}
     </div>
   );

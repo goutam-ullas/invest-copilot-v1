@@ -32,6 +32,7 @@ import type { ConsolidatedFinancialsHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { fcfCaption } from "./captionHelpers";
 
 export type FCFTrajectoryChartProps = {
   data?: ConsolidatedFinancialsHistory | null;
@@ -81,6 +82,7 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
       <SectionHeader
         title="Free cash flow over time"
         hint={`${rows.length} fiscal years`}
+        caption={fcfCaption(annual)}
       />
       <div
         style={{

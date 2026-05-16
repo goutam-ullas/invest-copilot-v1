@@ -27,6 +27,7 @@ import type { ConsolidatedFinancialsHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { balanceSheetCaption } from "./captionHelpers";
 
 export type BalanceSheetTrajectoryChartProps = {
   data?: ConsolidatedFinancialsHistory | null;
@@ -86,7 +87,11 @@ export function BalanceSheetTrajectoryChart({ data }: BalanceSheetTrajectoryChar
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader title="Balance sheet over time" hint={`${rows.length} fiscal years`} />
+      <SectionHeader
+        title="Balance sheet over time"
+        hint={`${rows.length} fiscal years`}
+        caption={balanceSheetCaption(annual)}
+      />
       <div
         style={{
           padding: isMobile ? "12px" : "14px 16px",

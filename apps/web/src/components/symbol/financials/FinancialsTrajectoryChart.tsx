@@ -32,6 +32,7 @@ import type {
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { revenueOpNiCaption } from "./captionHelpers";
 
 export type FinancialsTrajectoryChartProps = {
   data?: ConsolidatedFinancialsHistory | null;
@@ -85,6 +86,7 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
       <SectionHeader
         title="Revenue · operating income · net income"
         hint={`${rows.length} fiscal years`}
+        caption={revenueOpNiCaption(annual)}
       />
       <div
         style={{

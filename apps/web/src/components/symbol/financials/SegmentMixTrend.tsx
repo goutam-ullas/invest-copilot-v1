@@ -9,6 +9,7 @@ import React, { useMemo } from "react";
 import type { SegmentHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { colorForSegment } from "./segmentPalette";
+import { segmentMixTrendCaption } from "./captionHelpers";
 
 export type SegmentMixTrendProps = {
   history?: SegmentHistory;
@@ -35,7 +36,11 @@ export function SegmentMixTrend({ history }: SegmentMixTrendProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader title="Segment mix over time" hint={`${periods.length} periods`} />
+      <SectionHeader
+        title="Segment mix over time"
+        hint={`${periods.length} periods`}
+        caption={segmentMixTrendCaption(history)}
+      />
       <div
         style={{
           padding: "14px 16px",
