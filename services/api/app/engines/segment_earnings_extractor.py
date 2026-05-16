@@ -535,11 +535,23 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
 
     # Build a per-period {fmp_name: fmp_name} lookup for fuzzy match.
     # We index by period_end string ("YYYY-MM-DD") and fy (year only).
+    # 2026-05-16 — EXCLUDE rows with `geo:` prefix from candidates.
+    # FMP returns both product-segmentation and geographic-segmentation
+    # rows; the geo rows use the `geo:` prefix in segment_name. AMZN's
+    # geo names ("geo:North America Segment", "geo:International
+    # Segment", "geo:Amazon Web Services Segment") substring-match
+    # Haiku's reportable-segment outputs ("North America",
+    # "International", "AWS") and divert the UPDATE to a geo row that
+    # the frontend filters out. Fix: don't consider geo rows as
+    # match candidates — let the reportable-segment names fall through
+    # to the INSERT path as new haiku_item8 rows that DO render.
     fmp_by_period: dict[str, list[str]] = {}
     fmp_by_fy: dict[int, list[str]] = {}
     for r in fmp_rows:
         pe = str(r[0])[:10] if r[0] else ""
         name = str(r[1])
+        if name.startswith("geo:"):
+            continue
         if pe:
             fmp_by_period.setdefault(pe, []).append(name)
             try:
