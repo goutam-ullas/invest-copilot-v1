@@ -102,10 +102,10 @@ export function NarrativeSensitivityChart({ drivers }: NarrativeSensitivityChart
               key={`${d.name}-${i}`}
               style={{
                 display: "grid",
-                gridTemplateColumns: "200px 1fr 80px",
+                gridTemplateColumns: "minmax(220px, 260px) 1fr 80px",
                 gap: 12,
                 alignItems: "center",
-                padding: "4px 0",
+                padding: "6px 0",
               }}
               title={
                 d.mechanism +
@@ -114,15 +114,20 @@ export function NarrativeSensitivityChart({ drivers }: NarrativeSensitivityChart
                 `\nSource: ${SOURCE_LABEL[d.source] || d.source}`
               }
             >
-              {/* Driver name */}
+              {/* Driver name — allow wrap to 2 lines so long scenario
+                  labels like "Frontier AI Models & Superintelligence
+                  Race" stay readable instead of getting cut off. */}
               <div
                 style={{
                   fontSize: "0.78rem",
                   color: "var(--text)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
                   fontWeight: 500,
+                  lineHeight: 1.3,
+                  display: "-webkit-box",
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: "vertical",
+                  overflow: "hidden",
+                  wordBreak: "break-word",
                 }}
               >
                 {d.name}
