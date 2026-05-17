@@ -210,6 +210,76 @@ def _upsert_rows(
 # Read — used by analyst_tools.segment_model auto_seed + 6.1d stress path
 # ---------------------------------------------------------------------------
 
+
+def _consolidated_revenue_for_period(conn, sym: str, period_end: str | None) -> float | None:
+    """Fetch consolidated company revenue around `period_end`. Used to
+    detect parent-rollup overcounting in the segment list. Returns None
+    when XBRL revenue is unavailable (dedup is skipped in that case)."""
+    try:
+        from .forward_model import _CONCEPT_MAP, _fetch_concept
+        rev_series = _fetch_concept(sym, conn, _CONCEPT_MAP["revenue"], fp="FY", limit=5)
+        if not rev_series:
+            return None
+        if period_end:
+            for pe, val in rev_series:
+                if pe == period_end:
+                    return val
+        return rev_series[0][1]  # most recent FY
+    except Exception:
+        return None
+
+
+def _dedupe_segment_rollups(
+    segments: list[dict[str, Any]],
+    consolidated_revenue: float | None,
+    sym: str,
+) -> list[dict[str, Any]]:
+    """Drop a parent segment when it's a roll-up of finer-grained siblings.
+
+    Heuristic: when segment revenues sum to materially more than
+    consolidated revenue (>10% overshoot), find the largest segment whose
+    removal brings the remaining sum within ±10% of consolidated and drop
+    it. Preserves the more granular breakdown, which is more useful for
+    sum-of-parts modelling.
+
+    Returns the segments unchanged when:
+      - consolidated_revenue is unknown
+      - total already within tolerance
+      - no single parent explains the overshoot
+    """
+    if consolidated_revenue is None or consolidated_revenue <= 0:
+        return segments
+    total = sum((s.get("current_revenue") or 0) for s in segments)
+    if total <= consolidated_revenue * 1.10:
+        return segments
+
+    sorted_segs = sorted(segments, key=lambda s: -(s.get("current_revenue") or 0))
+    for i, candidate in enumerate(sorted_segs):
+        rest = sorted_segs[:i] + sorted_segs[i + 1:]
+        rest_sum = sum((s.get("current_revenue") or 0) for s in rest)
+        if rest_sum <= 0:
+            continue
+        delta = abs(rest_sum - consolidated_revenue) / consolidated_revenue
+        if delta < 0.10:
+            log.info(
+                "segment dedup %s: dropped '%s' (rev=%.0f) — without it "
+                "sum %.0f matches consolidated %.0f (delta %.1f%%)",
+                sym, candidate.get("name"), candidate.get("current_revenue", 0),
+                rest_sum, consolidated_revenue, delta * 100,
+            )
+            # Recompute fraction_of_revenue against the deduped total so
+            # downstream SOTP bars sum to ~100%.
+            new_total = rest_sum
+            out: list[dict[str, Any]] = []
+            for s in rest:
+                ns = dict(s)
+                rev = ns.get("current_revenue") or 0
+                ns["fraction_of_revenue"] = round(rev / new_total, 4) if new_total else 0
+                out.append(ns)
+            return out
+    return segments
+
+
 def get_segment_historicals(
     symbol: str,
     conn=None,
@@ -313,6 +383,16 @@ def get_segment_historicals(
             entry["fy"] = r[4]
             entry["fp"] = r[5]
             out.append(entry)
+
+        # 2026-05-17 — drop parent-rollup segments to avoid double-counting.
+        # FMP's product-segment feed sometimes returns parent + child rows
+        # flat in the same array (e.g. GOOGL has "Google Services"
+        # alongside "Google Search & Other" + "YouTube Advertising" +
+        # "Google Network" — Services IS the sum of those children).
+        # Without dedup, SOTP bars sum to >100%.
+        if axis == "product" and len(out) >= 3:
+            consolidated = _consolidated_revenue_for_period(conn, sym, str(latest_pe))
+            out = _dedupe_segment_rollups(out, consolidated, sym)
         return out
     except Exception as e:
         log.debug("get_segment_historicals(%s) failed: %s", sym, e)
