@@ -682,6 +682,10 @@ export type StockPriceHistoryResponse = {
   price_series: number[];
   return_series: number[];
   spy_return_series: (number | null)[];
+  /** Daily volume per date. Null when the source row had no volume column
+   *  (e.g. thin international tickers). Optional for backward-compat with
+   *  cached responses that pre-date the field. */
+  volume_series?: (number | null)[];
   current_price?: number | null;
   price_change_1d_pct?: number | null;
   total_return_pct?: number | null;

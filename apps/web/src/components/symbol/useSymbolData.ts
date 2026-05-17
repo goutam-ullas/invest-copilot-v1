@@ -195,15 +195,18 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         const dates: string[] = resp.dates || [];
         const prices: number[] = resp.price_series || [];
         const spyReturns: (number | null)[] = resp.spy_return_series || [];
+        const volumes: (number | null)[] = resp.volume_series || [];
         if (dates.length > 0) {
           setPriceSeries(
             dates.map((d, i) => ({
               date: d,
               close: prices[i],
               // Surface SPY return % so the chart can render an SPY
-              // benchmark overlay (PR 2 chart-declutter). null when the
-              // backend couldn't pair the date with a SPY row.
+              // benchmark overlay. null when the backend couldn't pair
+              // the date with a SPY row.
               spyReturn: typeof spyReturns[i] === "number" ? spyReturns[i] : null,
+              // Daily volume for the Vol toggle. null when thin data.
+              volume: typeof volumes[i] === "number" ? volumes[i] : null,
             })),
           );
         } else {
@@ -253,11 +256,13 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
             const retryDates: string[] = (retry as any).dates || [];
             const retryPrices: number[] = (retry as any).price_series || [];
             const retrySpy: (number | null)[] = (retry as any).spy_return_series || [];
+            const retryVol: (number | null)[] = (retry as any).volume_series || [];
             if (retryDates.length > 0) {
               setPriceSeries(retryDates.map((d, i) => ({
                 date: d,
                 close: retryPrices[i],
                 spyReturn: typeof retrySpy[i] === "number" ? retrySpy[i] : null,
+                volume: typeof retryVol[i] === "number" ? retryVol[i] : null,
               })));
             }
           } catch (e) {
@@ -281,11 +286,13 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
             const retryDates: string[] = (retry as any).dates || [];
             const retryPrices: number[] = (retry as any).price_series || [];
             const retrySpy: (number | null)[] = (retry as any).spy_return_series || [];
+            const retryVol: (number | null)[] = (retry as any).volume_series || [];
             if (retryDates.length > 0) {
               setPriceSeries(retryDates.map((d, i) => ({
                 date: d,
                 close: retryPrices[i],
                 spyReturn: typeof retrySpy[i] === "number" ? retrySpy[i] : null,
+                volume: typeof retryVol[i] === "number" ? retryVol[i] : null,
               })));
             }
           } catch {}

@@ -6214,11 +6214,12 @@ def stock_price_history(
         return {
             "ok": True, "symbol": symbol, "window": window,
             "dates": [], "price_series": [], "return_series": [], "spy_return_series": [],
+            "volume_series": [],
             "current_price": None, "price_change_1d_pct": None, "total_return_pct": None,
         }
 
     spy_map = {r["ts"][:10]: r["close"] for r in spy_rows}
-    dates, prices, returns_, spy_returns = [], [], [], []
+    dates, prices, returns_, spy_returns, volumes = [], [], [], [], []
     base_price = rows[0]["close"]
     spy_base: float | None = None
 
@@ -6235,6 +6236,11 @@ def stock_price_history(
             spy_returns.append(round((float(spy_p) / spy_base - 1) * 100, 3))
         else:
             spy_returns.append(None)
+        # 2026-05-17 — surface volume so the chart can render a Vol toggle.
+        # `fetch_daily_history` already loads it from market_price_daily; row
+        # may legitimately omit it for thin/stale data (e.g. some intl tickers).
+        raw_vol = r.get("volume")
+        volumes.append(int(raw_vol) if isinstance(raw_vol, (int, float)) and raw_vol > 0 else None)
 
     price_change_1d = (
         round((rows[-1]["close"] / rows[-2]["close"] - 1) * 100, 3) if len(rows) >= 2 else None
@@ -6245,6 +6251,7 @@ def stock_price_history(
         "ok": True, "symbol": symbol, "window": window,
         "dates": dates, "price_series": prices,
         "return_series": returns_, "spy_return_series": spy_returns,
+        "volume_series": volumes,
         "current_price": round(float(rows[-1]["close"]), 2) if rows else None,
         "price_change_1d_pct": price_change_1d,
         "total_return_pct": total_return,

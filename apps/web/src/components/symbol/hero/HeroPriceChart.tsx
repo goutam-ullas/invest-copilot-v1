@@ -17,6 +17,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Bar,
   CartesianGrid,
   ComposedChart,
   Line,
@@ -37,6 +38,9 @@ export type PriceRow = {
   /** Optional SPY total-return % since the price-history window start.
    *  When present, the chart can render an SPY benchmark overlay. */
   spyReturn?: number | null;
+  /** Daily traded volume. When present, the chart can render a Vol
+   *  toggle (bar series at the bottom of the plot area). */
+  volume?: number | null;
 };
 
 export type ChartRange = "1w" | "1m" | "3m" | "6m" | "ytd" | "1y" | "5y";
@@ -237,12 +241,14 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const [showExtraMarkers, setShowExtraMarkers] = useState<boolean>(false);
   const [showSpy, setShowSpy] = useState<boolean>(false);
   const [showSma, setShowSma] = useState<boolean>(false);
+  const [showVolume, setShowVolume] = useState<boolean>(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
       setShowExtraMarkers(localStorage.getItem("dawo_chart_extra_markers") === "1");
       setShowSpy(localStorage.getItem("dawo_chart_spy") === "1");
       setShowSma(localStorage.getItem("dawo_chart_sma") === "1");
+      setShowVolume(localStorage.getItem("dawo_chart_volume") === "1");
     } catch {}
   }, []);
   function makeToggle(key: string, setter: (v: (prev: boolean) => boolean) => void) {
@@ -258,6 +264,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const toggleExtraMarkers = makeToggle("dawo_chart_extra_markers", setShowExtraMarkers);
   const toggleSpy = makeToggle("dawo_chart_spy", setShowSpy);
   const toggleSma = makeToggle("dawo_chart_sma", setShowSma);
+  const toggleVolume = makeToggle("dawo_chart_volume", setShowVolume);
 
   // Filter markers to the essential set (Dawo target / base only) when the
   // toggle is off. Caller can supply any subset of marker ids; we match
@@ -470,6 +477,12 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             title={showSma ? "Hide 50d / 200d moving averages" : "Show 50d / 200d moving averages"}
             isMobile={isMobile}
           >MA</ChartTogglePill>
+          <ChartTogglePill
+            on={showVolume}
+            onClick={toggleVolume}
+            title={showVolume ? "Hide volume bars" : "Show volume bars"}
+            isMobile={isMobile}
+          >Vol</ChartTogglePill>
           {hasExtraMarkersAvailable && (
             <ChartTogglePill
               on={showExtraMarkers}
@@ -649,6 +662,31 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                   connectNulls
                   name="SMA200"
                 />
+              )}
+
+              {showVolume && (
+                <>
+                  <YAxis
+                    yAxisId="vol"
+                    orientation="right"
+                    tick={false}
+                    axisLine={false}
+                    tickLine={false}
+                    width={0}
+                    // Bars take up the bottom ~25% of the price plot. Domain
+                    // top is 4x the max volume so bars never visually
+                    // dominate the price line.
+                    domain={[0, (dataMax: number) => Math.max(dataMax * 4, 1)]}
+                  />
+                  <Bar
+                    yAxisId="vol"
+                    dataKey="volume"
+                    fill="rgba(255,255,255,0.18)"
+                    isAnimationActive={false}
+                    barSize={Math.max(1, Math.floor(180 / Math.max(1, filtered.length)))}
+                    name="Volume"
+                  />
+                </>
               )}
 
               {/* Phase J4 — event dots no longer rendered via Recharts.
