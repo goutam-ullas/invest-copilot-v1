@@ -359,7 +359,29 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   const h = retry[1].value?.holdings || [];
                   if (h.length > 0) setHoldings(h);
                 }
-                if (retry[2].status === "fulfilled" && retry[2].value) setXray(retry[2].value?.xray || retry[2].value);
+                // 2026-05-17 — only overwrite xray when the retry returned
+                // RICHER data than we already have. Previously the retry
+                // always called `setXray(retry value || warming flag)`, so
+                // an in-flight retry that returned `{data_warming: true}`
+                // (no xray payload yet) would clobber a previously-good
+                // xray state, making Valuation + Quality + Concentration
+                // tiles disappear seconds after they first appeared.
+                if (retry[2].status === "fulfilled" && retry[2].value) {
+                  const candidate = (retry[2].value as any)?.xray || retry[2].value;
+                  const candidateHasSignals =
+                    Number.isFinite(candidate?.valuation?.pe) ||
+                    Number.isFinite(candidate?.quality?.roe) ||
+                    Number.isFinite(candidate?.income?.div_yield) ||
+                    (Array.isArray(candidate?.sector_weights) &&
+                      candidate.sector_weights.some(
+                        (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
+                      ));
+                  // Accept the retry value when (a) it has signals, or
+                  // (b) we have no existing xray yet (better than nothing).
+                  // Skip the overwrite when retry is degraded but we
+                  // already have a good xray cached in component state.
+                  setXray((prev: any) => (candidateHasSignals || !prev) ? candidate : prev);
+                }
                 if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
                 if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
                 if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
