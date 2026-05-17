@@ -7192,6 +7192,46 @@ html { scroll-behavior: smooth; }
   .strategyStickyNav { margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
   .strategyHealthHeader { flex-direction: column; gap: 12px; }
   .strategyImpactGrid { grid-template-columns: 1fr 1fr; }
+
+  /* Allocation charts: stack donut/radar above legend so the chart
+     graphic is always centered in the full card width, regardless of
+     how many legend items the card has. Without this the donut sits
+     at different horizontal positions across the 4 cards (Asset Class
+     has 2 items, Sector has 7+) — visually misaligned in the stack. */
+  .donutWithLegend,
+  .radarWithLegend {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .donutChartWrap,
+  .radarChartWrap {
+    flex: none;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+  .donutChartWrap > div,
+  .radarChartWrap > div {
+    max-width: 240px;
+    width: 100%;
+  }
+  .donutLegendSide,
+  .factorLegendSide {
+    max-width: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 12px;
+  }
+  .donutLegendItem,
+  .factorLegendItemRow {
+    flex: 0 1 auto;
+  }
+  .donutLegendValue,
+  .factorLegendVal {
+    margin-left: 4px;
+  }
 }
 
 /* ── Cookie / analytics consent banner ─────────────────────
