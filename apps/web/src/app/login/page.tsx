@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { getMe } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs = 12000): Promise<T> {
@@ -17,31 +16,11 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs = 12000): Promise<T
   }
 }
 
-function getOnboardingKey(userId: string) {
-  return `onboarding_done_${userId}`;
-}
-
-function needsOnboardingLocal(userId: string): boolean {
-  if (typeof window === "undefined") return false;
-  return !localStorage.getItem(getOnboardingKey(userId));
-}
-
-/** Two-phase check: localStorage (fast) → backend (fallback). */
-async function needsOnboarding(userId: string): Promise<boolean> {
-  // Fast path: localStorage says done
-  if (!needsOnboardingLocal(userId)) return false;
-  // Slow path: check backend
-  try {
-    const me = await getMe();
-    if (me?.onboarding_done) {
-      // Cache locally for future fast-path
-      localStorage.setItem(getOnboardingKey(userId), "1");
-      return false;
-    }
-  } catch {
-    // Backend unreachable — fall through to onboarding
-  }
-  return true;
+/** Always returns false — the four-step onboarding wizard was retired
+ *  2026-05-17. New users land on `/` and get the inline WelcomeCard.
+ *  Kept as a no-op so existing callers don't need to change shape. */
+async function needsOnboarding(_userId: string): Promise<boolean> {
+  return false;
 }
 
 type Mode = "signin" | "signup" | "reset";

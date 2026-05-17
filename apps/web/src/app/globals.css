@@ -5358,6 +5358,173 @@ html { scroll-behavior: smooth; }
   .samplePortfolioBannerTag { font-size: 0.6rem; padding: 2px 6px; }
 }
 
+/* ── WelcomeCard — new-user onboarding surface (2026-05-17) ──────
+   Unified card replacing FirstRunTour + OnboardingChecklist + the
+   amber SAMPLE banner. Renders at the top of the portfolio screen
+   for non-demo users with at least one outstanding checklist item.
+   Collapses to a thin pill row when partially complete; dismisses
+   permanently via the ✕ button.
+
+   Visual: elevated card on the `--card2` surface with a subtle
+   accent left-border, headline + subtitle, then a 3-item checklist.
+   Each unchecked item carries an inline action button on the right.
+   Matches the betaBanner / demoBanner vocabulary so it doesn't feel
+   like a foreign panel. */
+.welcomeCard {
+  background: var(--card2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 14px 16px 12px;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text);
+}
+.welcomeCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.welcomeCardTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.welcomeCardEmoji { font-size: 1.05rem; }
+.welcomeCardHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.welcomeCardCollapse {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.welcomeCardCollapse:hover {
+  color: var(--text);
+  background: rgba(var(--overlay-rgb), 0.06);
+}
+.welcomeCardSubtitle {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.welcomeCardChecklist {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.welcomeCardItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: var(--text);
+  padding: 4px 0;
+}
+.welcomeCardItemCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: rgba(var(--overlay-rgb), 0.06);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.welcomeCardItemDone .welcomeCardItemCheck {
+  background: var(--accent);
+  color: #fff;
+}
+.welcomeCardItemDone .welcomeCardItemLabel {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: rgba(var(--overlay-rgb), 0.2);
+}
+.welcomeCardItemLabel { flex: 1 1 auto; }
+.welcomeCardItemAction {
+  background: var(--accent);
+  border: none;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: opacity 0.15s;
+}
+.welcomeCardItemAction:hover { opacity: 0.88; }
+
+/* Collapsed pill — single row with the WELCOME tag + progress text
+   + expand chevron. Sits in the same screen slot as the full card. */
+.welcomeCardPill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  margin: 0 0 12px;
+  background: var(--card2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  font-size: 0.78rem;
+  color: var(--text);
+}
+.welcomeCardPillTag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+}
+.welcomeCardPillText { flex: 1 1 auto; color: var(--muted); }
+.welcomeCardPillExpand {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.welcomeCardPillExpand:hover {
+  color: var(--text);
+  background: rgba(var(--overlay-rgb), 0.06);
+}
+
+@media (max-width: 600px) {
+  .welcomeCard { padding: 10px 12px; }
+  .welcomeCardTitle { font-size: 0.86rem; }
+  .welcomeCardSubtitle { font-size: 0.78rem; }
+  .welcomeCardItem { font-size: 0.8rem; flex-wrap: wrap; }
+  .welcomeCardItemAction { padding: 5px 10px; font-size: 0.74rem; }
+  .welcomeCardPill { font-size: 0.74rem; }
+}
+
 /* Trial countdown banner — sits below betaBanner.
    Variants: trialBannerInfo (>3 days left), trialBannerWarn (≤3),
    trialBannerExpired (post-trial, starter). */

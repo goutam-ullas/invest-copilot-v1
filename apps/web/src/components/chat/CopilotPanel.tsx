@@ -93,7 +93,6 @@ function toolLabel(raw: string): string {
 import { parseMessageContent } from "@/lib/chatParser";
 import { useAuth } from "@/providers/AuthProvider";
 import { getAdvisorUsage, portfolioEnrichedHoldings } from "@/lib/client";
-import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
 import { ActionPanel } from "./ActionPanel";
 import type { ActionType } from "./actions/types";
 
@@ -728,16 +727,10 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         <div ref={bottomRef} />
       </div>
 
-      {/* ── Onboarding Checklist (for new authenticated users) ───── */}
-      {!isDemoSession && onSetGoal && onImportCsv && (
-        <OnboardingChecklist
-          chatMessageCount={chatSendCount}
-          onSetGoal={onSetGoal}
-          onImportCsv={onImportCsv}
-          onFocusChat={() => inputRef.current?.focus()}
-          isDemoSession={isDemoSession}
-        />
-      )}
+      {/* OnboardingChecklist retired 2026-05-17 — the new WelcomeCard
+          on the PortfolioScreen covers the same 3-item checklist in
+          one place instead of duplicating across CopilotPanel + the
+          portfolio empty state. */}
 
       {/* ── Context-aware Quick Actions (Phase 8.1 Day 4) ───────
             Chips are derived from the user's current context:

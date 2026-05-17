@@ -688,6 +688,13 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260513_0130",
         module="app.migrations.versions.v20260516_0131_forensic_altman_z",
     ),
+    # 2026-05-17: backfill onboarding_done=TRUE so the retired
+    # /onboarding wizard doesn't re-fire for users with mid-flight state.
+    Migration(
+        revision="20260517_0132",
+        down_revision="20260516_0131",
+        module="app.migrations.versions.v20260517_0132_onboarding_done_backfill",
+    ),
 ]
 
 

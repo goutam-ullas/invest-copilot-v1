@@ -6,6 +6,7 @@ import {
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, ideasToday, opportunities, getTaxUnrealized,
+  fetchGoals, brokerConnections,
 } from "@/lib/client";
 import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -19,12 +20,20 @@ import AccountCards, { type AccountSummary } from "@/components/portfolio/Accoun
 import { useAuth } from "@/providers/AuthProvider";
 import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { OpportunitiesGrid } from "@/components/opportunities/OpportunitiesGrid";
+import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onOpenHoldingDetail?: (symbol: string, holdingData?: any) => void;
   onUploadCSV?: () => void;
+  // 2026-05-17 — passed through from AppLayout so the new-user
+  // WelcomeCard can trigger the same SlideOver/broker-connect flows
+  // the TopNav already exposes. Optional so existing callers don't
+  // break; when unset the WelcomeCard's "Set goal" / "Connect" CTAs
+  // hash-navigate as a fallback.
+  onSetGoal?: () => void;
+  onConnectBroker?: () => void;
 };
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
@@ -40,7 +49,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "holdings", label: "Holdings" },
 ];
 
-export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV }: Props) {
+export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker }: Props) {
   const { planTier, isDemoSession } = useAuth();
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
@@ -616,11 +625,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => window.removeEventListener("portfolio-real-imported", onImport);
   }, []);
 
-  const dismissSampleBanner = useCallback(() => {
-    try { localStorage.removeItem("dawo_sample_active"); } catch {}
-    setSampleActive(false);
-  }, []);
-
   if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
   const sortIndicator = (key: SortKey) => {
@@ -1034,34 +1038,24 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   return (
     <div className="portfolioScreen">
-      {/* Sample-portfolio banner — Path B follow-up (2026-05-17). Surfaces
-          whenever the holdings came from the auto-loaded mega-cap sample
-          so the user doesn't confuse it with real positions. Disappears
-          on real CSV/broker import (via the `portfolio-real-imported`
-          event) or when the user clicks ✕ to dismiss. Hidden in demo
-          sessions because the demo banner above already explains state. */}
-      {sampleActive && !isDemoSession && (
-        <div className="samplePortfolioBanner">
-          <span className="samplePortfolioBannerTag">SAMPLE</span>
-          <span className="samplePortfolioBannerText">
-            Showing sample holdings so you can explore Dawo.&ensp;
-            <button className="samplePortfolioBannerLink" onClick={() => setShowCsvImport(true)}>
-              Import your portfolio
-            </button>
-            &ensp;or&ensp;
-            <button className="samplePortfolioBannerLink" onClick={() => { window.location.hash = "connect"; }}>
-              connect a broker
-            </button>
-            &ensp;to replace it.
-          </span>
-          <button
-            className="samplePortfolioBannerDismiss"
-            onClick={dismissSampleBanner}
-            aria-label="Dismiss sample portfolio banner"
-          >
-            ✕
-          </button>
-        </div>
+      {/* 2026-05-17 — WelcomeCard replaces the old SAMPLE strip + the
+          OnboardingChecklist + the FirstRunTour coachmarks. Single
+          surface, 3 actions (set goal / import portfolio / connect
+          broker), auto-hides when all done or user dismisses. Hidden
+          in demo session (the existing DemoWelcomeBanner covers that). */}
+      {!isDemoSession && (
+        <WelcomeCard
+          hasRealPortfolio={!sampleActive && holdings.length > 0}
+          onOpenGoalSheet={() => {
+            if (onSetGoal) onSetGoal();
+            else window.location.hash = "goal";
+          }}
+          onOpenCsvImport={() => setShowCsvImport(true)}
+          onOpenBrokerConnect={() => {
+            if (onConnectBroker) onConnectBroker();
+            else window.location.hash = "connect";
+          }}
+        />
       )}
 
       {/* ══════════════════════════════════════════

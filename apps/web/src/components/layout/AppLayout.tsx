@@ -23,7 +23,6 @@ import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { DemoFeedbackIntercept } from "@/components/feedback/DemoFeedbackIntercept";
 import { TrialBanner } from "@/components/billing/TrialBanner";
-import { FirstRunTour } from "@/components/onboarding/FirstRunTour";
 import {
   parseHash,
   screenFromHash,
@@ -580,6 +579,8 @@ export function AppLayout() {
               onOpenResearch={openResearch}
               onOpenHoldingDetail={openHoldingDetail}
               onUploadCSV={() => setShowCsvModal(true)}
+              onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+              onConnectBroker={handleConnectBroker}
             />
           )}
           {screen === "analysis" && (
@@ -778,8 +779,9 @@ export function AppLayout() {
 
       {/* BetaWelcomeModal retired — Pro trial now auto-activated during onboarding */}
 
-      {/* First-run 3-stop tour (suppressed in demo, runs once per user) */}
-      <FirstRunTour enabled={!isDemoSession && screen === "portfolio" && !selectedSymbol} />
+      {/* FirstRunTour 3-step coachmark retired 2026-05-17.
+          The new WelcomeCard at the top of PortfolioScreen captures
+          orientation + first-actions in one inline surface. */}
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />

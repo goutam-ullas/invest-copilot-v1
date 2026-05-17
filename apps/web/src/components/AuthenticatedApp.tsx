@@ -2,7 +2,6 @@
 
 import "@/app/app.css";
 import { Suspense, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { PlanProvider } from "@/components/chat/PlanContext";
@@ -29,18 +28,13 @@ function LoadingOverlay() {
 }
 
 function AuthGate() {
-  const router = useRouter();
-  const { ready, email, isDemoSession, onboardingDone } = useAuth();
+  const { ready, email, isDemoSession } = useAuth();
 
+  // 2026-05-17 — onboarding-gate redirect retired. New users land
+  // directly on AppLayout / PortfolioScreen with the WelcomeCard
+  // covering the orientation. `onboarding_done` is no longer a gate.
   const isAuthenticated = ready && (!!email || isDemoSession);
-  const showApp = isAuthenticated && (isDemoSession || onboardingDone === true);
-
-  // Redirect first-time users to full-page onboarding wizard
-  useEffect(() => {
-    if (isAuthenticated && !isDemoSession && onboardingDone === false) {
-      router.replace("/onboarding");
-    }
-  }, [isAuthenticated, isDemoSession, onboardingDone, router]);
+  const showApp = isAuthenticated;
 
   // Lock body scroll when app is visible so landing page underneath can't be scrolled
   useEffect(() => {

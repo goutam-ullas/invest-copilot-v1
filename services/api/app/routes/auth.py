@@ -45,18 +45,33 @@ def _touch_user(user_id: str, email: str | None) -> None:
             text("SELECT id FROM app_users WHERE id = :id"), {"id": user_id}
         ).fetchone()
         is_new = existing is None
+        # 2026-05-17 — onboarding wizard retired. Mark new accounts as
+        # onboarded immediately so AuthGate doesn't redirect them to the
+        # (now-deleted) /onboarding route. The welcome card on the home
+        # screen captures goal-setting + portfolio import inline instead.
         conn.execute(
             text(
                 """
-                INSERT INTO app_users (id, email, created_at, updated_at, last_seen_at)
-                VALUES (:id, :email, :ts, :ts, :ts)
+                INSERT INTO app_users (id, email, created_at, updated_at, last_seen_at, onboarding_done)
+                VALUES (:id, :email, :ts, :ts, :ts, TRUE)
                 ON CONFLICT (id) DO UPDATE SET
                   email = COALESCE(EXCLUDED.email, app_users.email),
                   updated_at = :ts,
-                  last_seen_at = :ts
+                  last_seen_at = :ts,
+                  onboarding_done = COALESCE(app_users.onboarding_done, TRUE)
                 """
             ),
             {"id": user_id, "email": email, "ts": now_iso},
+        )
+        # Backfill any pre-existing row where onboarding_done was NULL
+        # (mid-wizard abandonment from the old flow) so the user lands
+        # on the home screen directly on their next visit.
+        conn.execute(
+            text(
+                "UPDATE app_users SET onboarding_done = TRUE "
+                "WHERE id = :id AND onboarding_done IS NULL"
+            ),
+            {"id": user_id},
         )
 
     # Send welcome email for brand-new users (non-blocking)
