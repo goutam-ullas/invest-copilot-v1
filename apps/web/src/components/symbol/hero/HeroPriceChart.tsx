@@ -1264,15 +1264,21 @@ function PriceChartTooltip({
   return (
     <div
       style={{
-        background: "var(--card2, #1a1c20)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        // Fully opaque hex (was `var(--card2)` which can degrade if the
+        // variable's not in scope); reduces risk of chart lines reading
+        // through the tooltip card.
+        background: "#0e1014",
+        border: "1px solid rgba(255,255,255,0.22)",
         borderRadius: 8,
         padding: "8px 10px",
         fontSize: "0.75rem",
-        color: "var(--text, #e8eaed)",
+        color: "#e8eaed",
         minWidth: 180,
         maxWidth: 280,
-        boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
+        boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
+        // Bump above default Recharts cursor/grid so nothing renders
+        // visually on top of the card.
+        zIndex: 10,
       }}
     >
       <div style={{ color: "var(--muted)", fontSize: "0.68rem", marginBottom: 4 }}>
