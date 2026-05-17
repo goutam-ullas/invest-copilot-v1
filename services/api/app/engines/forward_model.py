@@ -100,6 +100,14 @@ _CONCEPT_MAP = {
         "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
         "RevenueFromContractWithCustomerIncludingAssessedTax",
         "SalesRevenueNet", "SalesRevenueGoodsNet",
+        # Phase 7.9b (2026-05-17) — bank-specific top-line. Many banks
+        # (WFC, BAC, USB, regional banks) don't tag the generic
+        # `Revenues` concept; their consolidated top line is the
+        # net-of-interest-expense aggregate (NII + non-interest income).
+        # Tier-2 priority: only fires when none of the standard concepts
+        # have FY rows for the symbol.
+        "RevenuesNetOfInterestExpense",
+        "InterestAndDividendIncomeOperating",
     ],
     "operating_income": [
         # Tier 1 — OI when the filer tags it (most S&P tech/consumer/retail)
