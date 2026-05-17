@@ -406,7 +406,7 @@ def enrich_holdings(
                     _cutoff = datetime.now(timezone.utc) - timedelta(days=_lookback)
                     if is_pg:
                         ar_rows = conn2.execute(text(
-                            "SELECT DISTINCT ON (symbol) symbol, view, conviction, upside_pct "
+                            "SELECT DISTINCT ON (symbol) symbol, view, conviction, upside_pct, target_range, price_snapshot "
                             "FROM analyst_research WHERE symbol = ANY(:syms) "
                             "  AND model_version = 'lead_analyst:v1' "
                             "  AND run_ts >= :cutoff "
@@ -417,13 +417,22 @@ def enrich_holdings(
                         rp = {f"s{i}": s for i, s in enumerate(syms_all)}
                         rp["cutoff"] = _cutoff
                         ar_rows = conn2.execute(text(
-                            f"SELECT symbol, view, conviction, upside_pct FROM analyst_research "
+                            f"SELECT symbol, view, conviction, upside_pct, target_range, price_snapshot FROM analyst_research "
                             f"WHERE symbol IN ({ph}) "
                             f"  AND model_version = 'lead_analyst:v1' "
                             f"  AND run_ts >= :cutoff "
                             f"GROUP BY symbol HAVING run_ts = MAX(run_ts)"
                         ), rp).fetchall()
-                    ar_map2 = {r[0]: {"analyst_view": r[1], "conviction": r[2], "upside_pct": r[3]} for r in ar_rows}
+                    ar_map2 = {
+                        r[0]: {
+                            "analyst_view": r[1],
+                            "conviction": r[2],
+                            "upside_pct": r[3],
+                            "target_range": r[4],
+                            "price_snapshot": r[5],
+                        }
+                        for r in ar_rows
+                    }
 
                     # Fallback: check analyst_rankings for symbols still missing
                     # an LA v1 row (rare — the LA pipeline covers the active
@@ -473,6 +482,56 @@ def enrich_holdings(
                             p["conviction"] = None
                             p["conviction_basis"] = "missing"
                         p["upside_pct"] = ar["upside_pct"]
+
+                        # 2026-05-17 — live-price rebase. The per-symbol
+                        # page (useSymbolData.ts ~line 316 +
+                        # SymbolHero.tsx:257) recomputes the view label
+                        # against live mkt_price when the LA analysis is
+                        # stale enough that drift sits in the 5-40% band.
+                        # GOOG hit this case: 26-day-old NEGATIVE call
+                        # (target $258.81 vs analysis price $306.02);
+                        # live price has drifted into the ±10% upside
+                        # band, so the per-symbol page shows NEUTRAL
+                        # while the holdings table was rendering raw
+                        # NEGATIVE. Apply the same logic here so the two
+                        # surfaces agree.
+                        try:
+                            tr = ar.get("target_range") or {}
+                            ps = ar.get("price_snapshot") or {}
+                            if isinstance(tr, str):
+                                import json as _json
+                                tr = _json.loads(tr) if tr else {}
+                            if isinstance(ps, str):
+                                import json as _json
+                                ps = _json.loads(ps) if ps else {}
+                            target_base = tr.get("target_base") if isinstance(tr, dict) else None
+                            analysis_price = (
+                                ps.get("analysis_price") if isinstance(ps, dict) else None
+                            ) or (ps.get("price") if isinstance(ps, dict) else None)
+                            live_price = p.get("mkt_price")
+                            if (
+                                target_base is not None
+                                and analysis_price is not None
+                                and live_price is not None
+                                and analysis_price > 0
+                                and live_price > 0
+                            ):
+                                drift = abs(live_price - analysis_price) / analysis_price
+                                if 0.05 < drift <= 0.40:
+                                    live_upside = (target_base - live_price) / live_price
+                                    if live_upside >= 0.10:
+                                        p["analyst_view_raw"] = "POSITIVE"
+                                    elif live_upside <= -0.10:
+                                        p["analyst_view_raw"] = "NEGATIVE"
+                                    else:
+                                        p["analyst_view_raw"] = "NEUTRAL"
+                                    p["upside_pct"] = live_upside
+                                    p["_rebased"] = True
+                                    p["_rebase_drift"] = drift
+                        except Exception:
+                            # Rebase is best-effort; never block the holdings
+                            # response. Falls through to raw analyst_view.
+                            pass
                     else:
                         # No analyst_rankings row → symbol hasn't been
                         # touched by the Lead Analyst yet (under-covered).
