@@ -4285,6 +4285,86 @@ select.input,
 
 .csvUploadActions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
 
+/* ── Import modal redesign (2026-05-17) ────────────────────────────
+   Alt-input links row + collapsible Format / Advanced disclosures.
+   The drop zone is now the visual centerpiece of the modal; these
+   classes provide the secondary affordances without competing for
+   prime space. */
+
+/* Single-row of link-style buttons under the drop zone */
+.csvUploadAltLinks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 12px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.csvUploadAltLink {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 4px;
+  transition: color 0.12s, background 0.12s;
+}
+.csvUploadAltLink:hover {
+  color: var(--accent-text);
+  background: rgba(var(--overlay-rgb), 0.05);
+}
+.csvUploadAltLinkActive {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.csvUploadAltSep {
+  color: rgba(var(--overlay-rgb), 0.18);
+  padding: 0 2px;
+  user-select: none;
+}
+
+/* Advanced options disclosure trigger + body */
+.csvUploadAdvancedTrigger {
+  background: none;
+  border: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 6px 8px;
+  margin: 0 0 8px;
+  border-radius: 6px;
+  letter-spacing: 0.01em;
+  transition: color 0.12s, background 0.12s;
+}
+.csvUploadAdvancedTrigger:hover {
+  color: var(--text);
+  background: rgba(var(--overlay-rgb), 0.05);
+}
+.csvUploadAdvanced {
+  margin-bottom: 14px;
+  padding: 4px 0 0;
+  animation: csvUploadAdvancedExpand 160ms ease-out;
+}
+@keyframes csvUploadAdvancedExpand {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Mobile reflow for the previously-crushed format grid + tighter
+   drop zone padding so the modal fits 375x812 comfortably. */
+@media (max-width: 600px) {
+  .csvFormatCols { flex-wrap: wrap; gap: 8px; }
+  .csvFormatCol { flex: 0 0 calc(50% - 4px); min-width: 0; }
+  .csvDropZone { padding: 20px 16px; }
+  .csvUploadAltLinks { font-size: 0.76rem; }
+}
+@media (max-width: 480px) {
+  .csvFormatCol { flex: 1 1 100%; }
+}
+
 .planSavedNudge {
   display: flex;
   align-items: center;

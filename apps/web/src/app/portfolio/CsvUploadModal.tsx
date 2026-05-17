@@ -256,6 +256,14 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   // Non-MAIN accounts for the existing account picker
   const clientAccounts = (accounts ?? []).filter(a => a !== "primary");
 
+  // 2026-05-17 — disclosure state for the redesign. Format guide +
+  // Advanced options (account targeting + import mode) are collapsed
+  // by default; the drop zone is the visual centerpiece. Auto-open
+  // Advanced for Pro users with multi-account so they don't need an
+  // extra click to pick a destination.
+  const [showFormatDetails, setShowFormatDetails] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(() => isPro && clientAccounts.length > 0);
+
   // Infer account type from new account name
   useEffect(() => {
     if (accountTarget === "new") {
@@ -488,11 +496,11 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         {/* Header */}
         <div className="csvUploadHeader">
           <div>
-            <div className="csvUploadTitle">Import from CSV</div>
+            <div className="csvUploadTitle">Import portfolio</div>
             <div className="csvUploadSub">
               {isTransactions
-                ? "Upload your trade history for cost-basis tracking and MWR calculations."
-                : "A simple spreadsheet with your holdings. Just 3 columns:"}
+                ? "Upload a CSV of your trade history for cost-basis + MWR calculations."
+                : "Drop a CSV file or screenshot from your broker."}
             </div>
           </div>
           <button className="csvUploadClose" onClick={onClose} aria-label="Close">✕</button>
@@ -508,222 +516,10 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           </button>
         </div>
 
-        {/* Format guide */}
-        <div className="csvFormatGuide">
-          {isTransactions ? (
-            <div className="csvFormatCols">
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvRequired">required</span>
-                <strong>symbol</strong>
-                <span className="csvFormatColDesc">Ticker (e.g. AAPL, HSBA.L)</span>
-              </div>
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvRequired">required</span>
-                <strong>action</strong>
-                <span className="csvFormatColDesc">buy or sell</span>
-              </div>
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvRequired">required</span>
-                <strong>qty</strong>
-                <span className="csvFormatColDesc">Number of shares</span>
-              </div>
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvOptional">optional</span>
-                <strong>price</strong>
-                <span className="csvFormatColDesc">Price per share</span>
-              </div>
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvOptional">optional</span>
-                <strong>trade_date</strong>
-                <span className="csvFormatColDesc">YYYY-MM-DD</span>
-              </div>
-            </div>
-          ) : (
-            <div className="csvFormatCols">
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvRequired">required</span>
-                <strong>symbol</strong>
-                <span className="csvFormatColDesc">Ticker (e.g. AAPL, HSBA.L)</span>
-              </div>
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvRequired">required</span>
-                <strong>qty</strong>
-                <span className="csvFormatColDesc">Number of shares</span>
-              </div>
-              <div className="csvFormatCol">
-                <span className="csvFormatColTag csvOptional">optional</span>
-                <strong>avg_cost</strong>
-                <span className="csvFormatColDesc">Avg price per share</span>
-              </div>
-            </div>
-          )}
-          <button type="button" className="csvDownloadTemplate" onClick={downloadTemplate}>
-            ↓ Download template CSV
-          </button>
-        </div>
-
-        {/* Transaction info */}
-        {isTransactions && (
-          <div style={{ padding: "10px 12px", background: "rgba(51,136,204,0.06)", borderRadius: 6, marginBottom: 12, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>
-            Transactions are added to your existing history. This enables money-weighted return (MWR) calculations and cost-basis tracking.
-          </div>
-        )}
-
-        {/* ── Section 1: Account targeting — holdings tab only ─────────── */}
-        {!isTransactions && (
-          <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8, border: "1px solid var(--border-soft, #222)" }}>
-            <div style={{ fontSize: "0.72rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8, fontWeight: 600 }}>
-              Import to
-            </div>
-
-            {isPro ? (
-              /* Pro: dropdown with accounts + create new */
-              <select
-                className="hdEditInput"
-                value={accountTarget === "primary" ? "__primary__" : accountTarget === "new" ? "__new__" : selectedAccount}
-                onChange={e => {
-                  const v = e.target.value;
-                  if (v === "__primary__") { setAccountTarget("primary"); setSelectedAccount(""); }
-                  else if (v === "__new__") { setAccountTarget("new"); setSelectedAccount(""); }
-                  else { setAccountTarget("existing"); setSelectedAccount(v); }
-                }}
-                style={{ width: "100%", marginBottom: 8 }}
-              >
-                <option value="__primary__">My Portfolio (primary)</option>
-                {clientAccounts.map(a => (
-                  <option key={a} value={a}>{a}</option>
-                ))}
-                <option value="__new__">+ Create new account</option>
-              </select>
-            ) : (
-              /* Starter: fixed label */
-              <div style={{ fontSize: "0.85rem", color: "var(--text-primary, #e0e0e0)", marginBottom: 8 }}>
-                My Portfolio
-              </div>
-            )}
-
-            {/* New account: name input + type + inference */}
-            {accountTarget === "new" && (
-              <div style={{ marginBottom: 8 }}>
-                <input
-                  type="text"
-                  className="hdEditInput"
-                  placeholder="Account name (e.g. Roth IRA, Joint Account)"
-                  value={accountName}
-                  onChange={e => setAccountName(e.target.value)}
-                  style={{ width: "100%", marginBottom: 4 }}
-                />
-                {inferredType && (
-                  <span style={{ fontSize: "0.7rem", color: "var(--accent, #1A8FD4)" }}>
-                    Detected from name
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Account type selector — shown for primary + new, hidden for existing */}
-            {accountTarget !== "existing" && (
-              <div>
-                <label style={{ fontSize: "0.72rem", color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                  Account type
-                </label>
-                <select
-                  className="hdEditInput"
-                  value={accountType}
-                  onChange={e => { setAccountType(e.target.value); setInferredType(false); }}
-                  style={{ width: "100%" }}
-                >
-                  <optgroup label="US Accounts">
-                    <option value="taxable">Taxable Brokerage</option>
-                    <option value="traditional_ira">Traditional IRA</option>
-                    <option value="roth_ira">Roth IRA</option>
-                    <option value="401k">401(k)</option>
-                    <option value="403b">403(b)</option>
-                    <option value="hsa">HSA</option>
-                    <option value="529">529 Plan</option>
-                  </optgroup>
-                  <optgroup label="UK Accounts">
-                    <option value="isa">ISA</option>
-                    <option value="sipp">SIPP</option>
-                    <option value="lisa">Lifetime ISA</option>
-                    <option value="gia">General Investment Account</option>
-                  </optgroup>
-                  <optgroup label="EU Accounts">
-                    <option value="pea">PEA</option>
-                  </optgroup>
-                  <optgroup label="Other">
-                    <option value="trust">Trust</option>
-                    <option value="joint">Joint</option>
-                    <option value="custodial">Custodial</option>
-                    <option value="tax_deferred_intl">Tax-Deferred (Intl)</option>
-                    <option value="tax_free_intl">Tax-Free (Intl)</option>
-                    <option value="other">Other</option>
-                  </optgroup>
-                </select>
-                {/* Tax classification hint */}
-                {(() => {
-                  const info = getTaxInfo(accountType);
-                  return (
-                    <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: "0.72rem", color: info.color }}>
-                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: info.color, flexShrink: 0 }} />
-                      <span style={{ fontWeight: 500 }}>{info.label}</span>
-                      <span style={{ color: "var(--muted)", fontWeight: 400 }}>&mdash; {info.desc}</span>
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-
-            {/* Existing account: read-only tax badge */}
-            {accountTarget === "existing" && selectedAccount && (
-              <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
-                Importing into existing account &mdash; type already set
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Section 2: Import mode — holdings tab only ──────────────── */}
-        {!isTransactions && (
-          <>
-            <div className="csvModeSelector">
-              {IMPORT_MODES.map(m => (
-                <label key={m.id} className={`csvModeOption ${importMode === m.id ? "csvModeOptionSelected" : ""}`} title={m.desc}>
-                  <input type="radio" className="csvModeRadio" checked={importMode === m.id} onChange={() => setImportMode(m.id)} />
-                  <span className="csvModeLabel">{m.label}</span>
-                </label>
-              ))}
-            </div>
-
-            {importMode === "replace" && (
-              <div className="csvModeWarning">
-                This will remove all existing positions{accountTarget !== "primary" && selectedAccount ? ` in ${selectedAccount}` : ""} before importing.
-              </div>
-            )}
-          </>
-        )}
-
-        {/* Tabs */}
-        <div className="csvUploadTabs">
-          <button
-            className={`csvUploadTab ${mode === "file" ? "csvUploadTabActive" : ""}`}
-            onClick={() => { setMode("file"); setPreview(selectedFile ? preview : null); }}
-          >
-            Upload file
-          </button>
-          <button
-            className={`csvUploadTab ${mode === "paste" ? "csvUploadTabActive" : ""}`}
-            onClick={() => { setMode("paste"); }}
-          >
-            Paste CSV
-          </button>
-          <button
-            className={`csvUploadTab ${mode === "demo" ? "csvUploadTabActive" : ""}`}
-            onClick={() => { setMode("demo"); }}
-          >
-            Demo Portfolio
-          </button>
-        </div>
+        {/* ─── INPUT AREA: drop zone (default) / paste / demo ────────────
+         *  2026-05-17 — drop zone promoted to be the first thing the
+         *  user sees after the tabs. The Format guide + account/mode
+         *  controls moved into collapsed disclosures below. */}
 
         {/* File / Screenshot upload (unified) */}
         {mode === "file" && (
@@ -936,18 +732,265 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           </div>
         )}
 
-        {/* Error */}
-        {error && <div className="csvUploadError">{error}</div>}
+        {/* ── Alt-input links + collapsed disclosures ─────────────────
+         *  2026-05-17 — the Upload/Paste/Demo tabs that previously sat
+         *  ABOVE the input area are now demoted to a single line of
+         *  text-links here. The drop zone gets prime visual space; the
+         *  alternates are one click away. */}
+        <div className="csvUploadAltLinks">
+          <button
+            type="button"
+            className={`csvUploadAltLink ${mode === "file" ? "csvUploadAltLinkActive" : ""}`}
+            onClick={() => { setMode("file"); setPreview(selectedFile ? preview : null); }}
+          >
+            {mode === "file" ? "↑ Upload file" : "Upload file"}
+          </button>
+          <span className="csvUploadAltSep">·</span>
+          <button
+            type="button"
+            className={`csvUploadAltLink ${mode === "paste" ? "csvUploadAltLinkActive" : ""}`}
+            onClick={() => { setMode("paste"); }}
+          >
+            Paste CSV
+          </button>
+          <span className="csvUploadAltSep">·</span>
+          <button
+            type="button"
+            className={`csvUploadAltLink ${mode === "demo" ? "csvUploadAltLinkActive" : ""}`}
+            onClick={() => { setMode("demo"); }}
+          >
+            Try demo data
+          </button>
+          <span className="csvUploadAltSep">·</span>
+          <button
+            type="button"
+            className="csvUploadAltLink"
+            onClick={() => setShowFormatDetails(v => !v)}
+            aria-expanded={showFormatDetails}
+          >
+            {showFormatDetails ? "Hide format details ▴" : "Show format details ▾"}
+          </button>
+        </div>
 
-        {/* Accepted formats hint */}
-        {mode !== "demo" && (
-          <div className="csvUploadTemplateHint">
-            {isTransactions
-              ? <>We also accept headers like <code>type</code>, <code>side</code>, <code>settlement_date</code> — or no headers (columns in order: symbol, action, qty, price, trade_date).</>
-              : <>We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code>, <code>purchase_date</code> (or <code>acquired_at</code> / <code>date</code>) — or no headers at all (columns in order: symbol, qty, avg_cost). A purchase date is optional but unlocks accurate split-adjusted cost basis for long holds like NVDA, AAPL, AMZN.</>
-            }
+        {/* Format guide — collapsed by default. Same content as before,
+         *  just gated behind the Show format details toggle. */}
+        {showFormatDetails && (
+          <div className="csvFormatGuide">
+            {isTransactions ? (
+              <div className="csvFormatCols">
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvRequired">required</span>
+                  <strong>symbol</strong>
+                  <span className="csvFormatColDesc">Ticker (e.g. AAPL, HSBA.L)</span>
+                </div>
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvRequired">required</span>
+                  <strong>action</strong>
+                  <span className="csvFormatColDesc">buy or sell</span>
+                </div>
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvRequired">required</span>
+                  <strong>qty</strong>
+                  <span className="csvFormatColDesc">Number of shares</span>
+                </div>
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvOptional">optional</span>
+                  <strong>price</strong>
+                  <span className="csvFormatColDesc">Price per share</span>
+                </div>
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvOptional">optional</span>
+                  <strong>trade_date</strong>
+                  <span className="csvFormatColDesc">YYYY-MM-DD</span>
+                </div>
+              </div>
+            ) : (
+              <div className="csvFormatCols">
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvRequired">required</span>
+                  <strong>symbol</strong>
+                  <span className="csvFormatColDesc">Ticker (e.g. AAPL, HSBA.L)</span>
+                </div>
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvRequired">required</span>
+                  <strong>qty</strong>
+                  <span className="csvFormatColDesc">Number of shares</span>
+                </div>
+                <div className="csvFormatCol">
+                  <span className="csvFormatColTag csvOptional">optional</span>
+                  <strong>avg_cost</strong>
+                  <span className="csvFormatColDesc">Avg price per share</span>
+                </div>
+              </div>
+            )}
+            <button type="button" className="csvDownloadTemplate" onClick={downloadTemplate}>
+              ↓ Download template CSV
+            </button>
+            {/* Accepted-headers hint — relocated from the bottom into
+                the format-details disclosure since it's reference info. */}
+            {mode !== "demo" && (
+              <div className="csvUploadTemplateHint" style={{ marginTop: 10 }}>
+                {isTransactions
+                  ? <>We also accept headers like <code>type</code>, <code>side</code>, <code>settlement_date</code> — or no headers (columns in order: symbol, action, qty, price, trade_date).</>
+                  : <>We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code>, <code>purchase_date</code> (or <code>acquired_at</code> / <code>date</code>) — or no headers at all (columns in order: symbol, qty, avg_cost). A purchase date is optional but unlocks accurate split-adjusted cost basis for long holds like NVDA, AAPL, AMZN.</>
+                }
+              </div>
+            )}
           </div>
         )}
+
+        {/* Advanced options — collapsed disclosure. Holds the account
+         *  selector + import mode radio + transaction info. Auto-opens
+         *  for multi-account Pro users (see useState initializer). */}
+        <button
+          type="button"
+          className="csvUploadAdvancedTrigger"
+          onClick={() => setShowAdvanced(v => !v)}
+          aria-expanded={showAdvanced}
+        >
+          {showAdvanced ? "Advanced options ▴" : "Advanced options ▾"}
+        </button>
+        {showAdvanced && (
+          <div className="csvUploadAdvanced">
+            {/* Transaction info */}
+            {isTransactions && (
+              <div style={{ padding: "10px 12px", background: "rgba(51,136,204,0.06)", borderRadius: 6, marginBottom: 12, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>
+                Transactions are added to your existing history. This enables money-weighted return (MWR) calculations and cost-basis tracking.
+              </div>
+            )}
+
+            {/* Account targeting — holdings tab only */}
+            {!isTransactions && (
+              <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8, border: "1px solid var(--border-soft, #222)" }}>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8, fontWeight: 600 }}>
+                  Import to
+                </div>
+
+                {isPro ? (
+                  <select
+                    className="hdEditInput"
+                    value={accountTarget === "primary" ? "__primary__" : accountTarget === "new" ? "__new__" : selectedAccount}
+                    onChange={e => {
+                      const v = e.target.value;
+                      if (v === "__primary__") { setAccountTarget("primary"); setSelectedAccount(""); }
+                      else if (v === "__new__") { setAccountTarget("new"); setSelectedAccount(""); }
+                      else { setAccountTarget("existing"); setSelectedAccount(v); }
+                    }}
+                    style={{ width: "100%", marginBottom: 8 }}
+                  >
+                    <option value="__primary__">My Portfolio (primary)</option>
+                    {clientAccounts.map(a => (
+                      <option key={a} value={a}>{a}</option>
+                    ))}
+                    <option value="__new__">+ Create new account</option>
+                  </select>
+                ) : (
+                  <div style={{ fontSize: "0.85rem", color: "var(--text-primary, #e0e0e0)", marginBottom: 8 }}>
+                    My Portfolio
+                  </div>
+                )}
+
+                {accountTarget === "new" && (
+                  <div style={{ marginBottom: 8 }}>
+                    <input
+                      type="text"
+                      className="hdEditInput"
+                      placeholder="Account name (e.g. Roth IRA, Joint Account)"
+                      value={accountName}
+                      onChange={e => setAccountName(e.target.value)}
+                      style={{ width: "100%", marginBottom: 4 }}
+                    />
+                    {inferredType && (
+                      <span style={{ fontSize: "0.7rem", color: "var(--accent, #1A8FD4)" }}>
+                        Detected from name
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {accountTarget !== "existing" && (
+                  <div>
+                    <label style={{ fontSize: "0.72rem", color: "var(--muted)", display: "block", marginBottom: 4 }}>
+                      Account type
+                    </label>
+                    <select
+                      className="hdEditInput"
+                      value={accountType}
+                      onChange={e => { setAccountType(e.target.value); setInferredType(false); }}
+                      style={{ width: "100%" }}
+                    >
+                      <optgroup label="US Accounts">
+                        <option value="taxable">Taxable Brokerage</option>
+                        <option value="traditional_ira">Traditional IRA</option>
+                        <option value="roth_ira">Roth IRA</option>
+                        <option value="401k">401(k)</option>
+                        <option value="403b">403(b)</option>
+                        <option value="hsa">HSA</option>
+                        <option value="529">529 Plan</option>
+                      </optgroup>
+                      <optgroup label="UK Accounts">
+                        <option value="isa">ISA</option>
+                        <option value="sipp">SIPP</option>
+                        <option value="lisa">Lifetime ISA</option>
+                        <option value="gia">General Investment Account</option>
+                      </optgroup>
+                      <optgroup label="EU Accounts">
+                        <option value="pea">PEA</option>
+                      </optgroup>
+                      <optgroup label="Other">
+                        <option value="trust">Trust</option>
+                        <option value="joint">Joint</option>
+                        <option value="custodial">Custodial</option>
+                        <option value="tax_deferred_intl">Tax-Deferred (Intl)</option>
+                        <option value="tax_free_intl">Tax-Free (Intl)</option>
+                        <option value="other">Other</option>
+                      </optgroup>
+                    </select>
+                    {(() => {
+                      const info = getTaxInfo(accountType);
+                      return (
+                        <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: "0.72rem", color: info.color }}>
+                          <span style={{ width: 6, height: 6, borderRadius: "50%", background: info.color, flexShrink: 0 }} />
+                          <span style={{ fontWeight: 500 }}>{info.label}</span>
+                          <span style={{ color: "var(--muted)", fontWeight: 400 }}>&mdash; {info.desc}</span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {accountTarget === "existing" && selectedAccount && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
+                    Importing into existing account &mdash; type already set
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Import mode — holdings tab only */}
+            {!isTransactions && (
+              <>
+                <div className="csvModeSelector">
+                  {IMPORT_MODES.map(m => (
+                    <label key={m.id} className={`csvModeOption ${importMode === m.id ? "csvModeOptionSelected" : ""}`} title={m.desc}>
+                      <input type="radio" className="csvModeRadio" checked={importMode === m.id} onChange={() => setImportMode(m.id)} />
+                      <span className="csvModeLabel">{m.label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                {importMode === "replace" && (
+                  <div className="csvModeWarning">
+                    This will remove all existing positions{accountTarget !== "primary" && selectedAccount ? ` in ${selectedAccount}` : ""} before importing.
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Error */}
+        {error && <div className="csvUploadError">{error}</div>}
 
         {/* Actions */}
         <div className="csvUploadActions">
