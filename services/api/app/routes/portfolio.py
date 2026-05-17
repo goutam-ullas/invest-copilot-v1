@@ -235,7 +235,16 @@ def _quick_profile_enrich(user_id: str, account_id: str | None = None) -> None:
                 if last_div and price and price > 0:
                     div_yield = round(float(last_div) / float(price), 6)
 
-                # Fetch key metrics for valuation + quality fields
+                # Fetch valuation + quality fields. 2026-05-17 — FMP renamed
+                # the response keys on `/key-metrics` (peRatioTTM, roeTTM,
+                # priceToSalesRatioTTM, dividendYieldTTM are all returned as
+                # null now); the active values live under different keys
+                # in both `/key-metrics` and `/ratios`. We pull from both:
+                #   /ratios       → priceToEarningsRatio, priceToSalesRatio,
+                #                   ebitdaMargin, evToEBITDA-via-EV-not-ratio
+                #   /key-metrics  → marketCap, returnOnEquity, evToEBITDA
+                # Both endpoints are best-effort; symbols missing either
+                # response still get profile data persisted.
                 pe_fwd = None
                 ps_fwd = None
                 ev_ebitda = None
@@ -245,15 +254,41 @@ def _quick_profile_enrich(user_id: str, account_id: str | None = None) -> None:
                     km = get_key_metrics(sym, period="annual", limit=1)
                     if km and isinstance(km, list) and len(km) > 0:
                         latest = km[0]
-                        pe_fwd = latest.get("peRatioTTM") or latest.get("peRatio")
-                        ps_fwd = latest.get("priceToSalesRatioTTM") or latest.get("priceToSalesRatio")
-                        ev_ebitda = latest.get("enterpriseValueOverEBITDATTM") or latest.get("evToEbitda")
-                        roe = latest.get("roeTTM") or latest.get("roe")
-                        _dy = latest.get("dividendYieldTTM") or latest.get("dividendYield")
-                        if _dy and div_yield is None:
-                            div_yield = round(float(_dy), 6)
+                        roe = latest.get("returnOnEquity")
+                        ev_ebitda = latest.get("evToEBITDA")
+                        # earningsYield is the inverse of P/E — if /ratios
+                        # didn't provide P/E below, we'll fall back to this.
+                        _ey = latest.get("earningsYield")
+                        if _ey and float(_ey) != 0 and pe_fwd is None:
+                            try: pe_fwd = round(1.0 / float(_ey), 4)
+                            except Exception: pass
+                        # Backstop market cap if profile didn't return it.
+                        if mkt_cap is None:
+                            mkt_cap = latest.get("marketCap")
                 except Exception:
                     pass  # Key metrics are optional; profile data alone is valuable
+                try:
+                    from ..integrations.fmp import get_ratios
+                    rt = get_ratios(sym, period="annual", limit=1)
+                    if rt and isinstance(rt, list) and len(rt) > 0:
+                        r0 = rt[0]
+                        pe_fwd = r0.get("priceToEarningsRatio") or pe_fwd
+                        ps_fwd = r0.get("priceToSalesRatio") or ps_fwd
+                        ebitda_margin = r0.get("ebitdaMargin")
+                except Exception:
+                    pass  # Ratios endpoint is optional
+
+                # Unit conversion: FMP returns roe + ebitda_margin as
+                # decimal fractions (0.15 = 15%). The frontend filters
+                # `roe` with `roeRaw > 1` to discard values that look
+                # like decimal fractions, so we need to store percentage
+                # points (15.0 for 15%, not 0.15). Same for margin.
+                if roe is not None:
+                    try: roe = round(float(roe) * 100.0, 4)
+                    except Exception: roe = None
+                if ebitda_margin is not None:
+                    try: ebitda_margin = round(float(ebitda_margin) * 100.0, 4)
+                    except Exception: ebitda_margin = None
 
                 # Upsert into screen_results
                 with eng.begin() as conn:
