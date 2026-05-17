@@ -6704,9 +6704,12 @@ select.input,
 }
 @media (max-width: 768px) {
   /* Path B1 — bottom comes from --mbs-fab-bottom token so this stays
-     in sync with the chat FAB on the opposite side. */
-  .feedbackContainer { bottom: var(--mbs-fab-bottom); left: 16px; right: auto; }
-  .feedbackPopover { width: 280px; right: auto; left: 0; }
+     in sync with the chat FAB on the opposite side.
+     2026-05-17 — feedback pill moved from left to right on mobile per
+     user request (the left edge felt off-balance with the right-anchored
+     scroll indicators / tab labels). */
+  .feedbackContainer { bottom: var(--mbs-fab-bottom); right: 16px; left: auto; }
+  .feedbackPopover { width: 280px; left: auto; right: 0; }
 }
 
 /* ── Beta Welcome Modal ───────────────────────────────────────────── */

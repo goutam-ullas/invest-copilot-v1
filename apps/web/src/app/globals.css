@@ -5821,7 +5821,7 @@ html { scroll-behavior: smooth; }
      :root; only override horizontal offset on this tier to keep the
      FAB hugging the edge at 375px. */
   .mobileChatFab { right: 10px; }
-  .feedbackContainer { left: 10px; right: auto; }
+  .feedbackContainer { right: 10px; left: auto; }
   .persistentHeader { margin: -4px -4px 8px; padding: 6px 8px; padding-right: 28px; }
   .portfolioStickyHeader { gap: 4px; }
   .anInsightCard { padding: 6px 8px; }

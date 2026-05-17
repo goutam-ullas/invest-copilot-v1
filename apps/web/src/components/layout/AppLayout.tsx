@@ -825,8 +825,15 @@ export function AppLayout() {
         {(["portfolio", "analysis", "research"] as Screen[]).map((s) => (
           <button
             key={s}
-            className={`mobileTab ${screen === s ? "mobileTabActive" : ""}`}
-            onClick={() => navigate(s)}
+            className={`mobileTab ${screen === s && !chatDrawerOpen ? "mobileTabActive" : ""}`}
+            onClick={() => {
+              navigate(s);
+              // Close chat / actions / more sheets when switching screens so
+              // the tap actually takes the user to the screen they picked.
+              if (chatDrawerOpen) toggleChatDrawer();
+              setMobileActionsOpen(false);
+              setMobileMoreOpen(false);
+            }}
           >
             {s === "portfolio" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
