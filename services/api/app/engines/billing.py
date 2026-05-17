@@ -191,6 +191,67 @@ def create_trial(user_id: str, tier: str = "pro", days: int = None) -> dict:
         return {"ok": False, "error": str(e)}
 
 
+def grant_default_pro(user_id: str) -> dict:
+    """Grant a brand-new user an indefinite Pro plan as a complimentary
+    default. Unlike `create_trial`, this writes `status='active'` and
+    leaves `trial_ends_at` null — the user stays Pro until they
+    explicitly cancel.
+
+    Idempotent: if the user already has any non-cancelled subscription,
+    do nothing (don't downgrade paid plans, don't reset).
+
+    Returns: {"ok": True, "tier": "pro", ...}
+    """
+    try:
+        existing = get_user_plan(user_id)
+        existing_tier = existing.get("tier", "starter")
+        existing_status = existing.get("status", "active")
+        # Skip when user already has any non-cancelled plan — including
+        # any in-progress trial or paid plan. Don't override.
+        if existing_status not in ("cancelled", "past_due") and existing_tier != "starter":
+            return {"ok": True, "tier": existing_tier, "already_active": True}
+    except Exception:
+        pass
+
+    try:
+        is_sqlite = _is_sqlite()
+        eng = get_engine()
+        with eng.connect() as conn:
+            if is_sqlite:
+                conn.execute(
+                    text("""
+                        INSERT INTO user_subscriptions
+                            (user_id, plan_tier, status, trial_ends_at, updated_at)
+                        VALUES (:uid, 'pro', 'active', NULL, CURRENT_TIMESTAMP)
+                        ON CONFLICT(user_id) DO UPDATE
+                          SET plan_tier = 'pro',
+                              status = 'active',
+                              trial_ends_at = NULL,
+                              updated_at = CURRENT_TIMESTAMP
+                    """),
+                    {"uid": user_id},
+                )
+            else:
+                conn.execute(
+                    text("""
+                        INSERT INTO user_subscriptions
+                            (user_id, plan_tier, status, trial_ends_at, updated_at)
+                        VALUES (:uid, 'pro', 'active', NULL, now())
+                        ON CONFLICT(user_id) DO UPDATE
+                          SET plan_tier = 'pro',
+                              status = 'active',
+                              trial_ends_at = NULL,
+                              updated_at = now()
+                    """),
+                    {"uid": user_id},
+                )
+            conn.commit()
+        return {"ok": True, "tier": "pro", "status": "active"}
+    except Exception as e:
+        log.exception("grant_default_pro(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
 # ---------------------------------------------------------------------------
 # Stripe checkout + portal
 # ---------------------------------------------------------------------------

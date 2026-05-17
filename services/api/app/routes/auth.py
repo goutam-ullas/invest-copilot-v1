@@ -82,20 +82,21 @@ def _touch_user(user_id: str, email: str | None) -> None:
         except Exception:
             pass
 
-    # 2026-05-17 — auto-activate the 30-day Pro trial for brand-new
-    # accounts. The deleted /onboarding wizard used to do this; without
-    # it, new users hit Starter-only restrictions on day-one features
-    # like /portfolio/xray (the Portfolio Health card) and Lead Analyst
-    # deep dives, which gave a degraded first impression. Non-blocking:
-    # if trial creation fails the user can still self-activate via
-    # /billing/trial/activate from the UI. Won't overwrite an existing
-    # paid plan (create_trial checks for that internally).
+    # 2026-05-17 — every new account is Pro by default (indefinitely,
+    # not a 14-day trial). The deleted /onboarding wizard used to
+    # activate a trial; without it, new users hit Starter-only
+    # restrictions on day-one features like /portfolio/xray (the
+    # Portfolio Health card) and the Lead Analyst deep dives. Marketing
+    # promises a no-strings tier upgrade, so we grant Pro outright.
+    # `grant_default_pro` is idempotent and won't overwrite paid plans
+    # or in-progress trials. Non-blocking on failure: the user can
+    # still self-activate via /billing/trial/activate from the UI.
     if is_new:
         try:
-            from ..engines.billing import create_trial
-            create_trial(user_id, tier="pro")
+            from ..engines.billing import grant_default_pro
+            grant_default_pro(user_id)
         except Exception as e:
-            log.warning("auto Pro-trial activation failed for %s: %s", user_id, e)
+            log.warning("default Pro grant failed for %s: %s", user_id, e)
 
 
 def backfill_app_users() -> dict:
