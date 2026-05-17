@@ -1266,11 +1266,24 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               ? "Pending"
               : missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
             term="sector_coverage"
-            explanation={sectorAgg.present === 0
-              ? "Sector data is being computed — refresh in a moment."
-              : missCount > 0
-                ? `No exposure to: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
-                : "Exposure across all 11 GICS sectors."}
+            explanation={(() => {
+              if (sectorAgg.present === 0) {
+                return "Sector data is being computed — refresh in a moment.";
+              }
+              // Show which sectors ARE covered (top weights) so the tile
+              // isn't asymmetric (previously only listed what's missing).
+              const top = sectorEntries.slice(0, 4)
+                .map((s: { sector: string; weight: number }) =>
+                  `${s.sector} ${(s.weight * 100).toFixed(0)}%`)
+                .join(", ");
+              const covered = top
+                ? `Covered: ${top}${sectorEntries.length > 4 ? ` +${sectorEntries.length - 4} more` : ""}.`
+                : "";
+              const missing = missCount > 0
+                ? ` Missing: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
+                : " Exposure across all 11 GICS sectors.";
+              return `${covered}${missing}`;
+            })()}
           />
           <MetricTile
             label="Valuation"
