@@ -326,17 +326,22 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
             ));
 
-        // Cap total visible warming at ~15s (was 59s).
-        const needsRetry = Boolean(needsWarmup) || xrayMissing || (!haveSignals && !!xrayVal) || factorsMissing || perfMissing;
-        if (needsRetry) setDataWarming(true);
+        // 2026-05-17 — show the warming banner ONLY when the xray data
+        // (the primary content of Portfolio Health) is missing. Factors
+        // + perf are slower-loading secondary data; they get retried in
+        // the background but don't block the warming banner from
+        // dismissing once xray is good. Previously the banner could
+        // stay up for ~70s while perf history caught up, even though
+        // the Portfolio Health tiles already had real data.
+        const xrayIncomplete = xrayMissing || (!haveSignals && !!xrayVal);
+        const needsRetry = Boolean(needsWarmup) || xrayIncomplete || factorsMissing || perfMissing;
+        if (xrayIncomplete) setDataWarming(true);
 
         if (needsRetry && !cancelled) {
-          // 2026-05-17 — extended retries beyond the original 15s cap.
-          // Fresh sample-portfolio imports occasionally need 25-45s for
-          // backend xray aggregation (sector weights, P/E, ROE) to land.
-          // Six tiers + exponential backoff = up to ~55s total before
-          // we give up and dismiss the warming banner.
-          const retryDelays = [2000, 5000, 8000, 12000, 18000, 25000];
+          // Shorter retry window now that xray data lands fast after
+          // the unit fix (no more 30-45s aggregation lag). Backoff up
+          // to ~25s — enough for any transient backend hiccup.
+          const retryDelays = [2000, 4000, 8000, 12000];
           let attempt = 0;
           const doRetry = () => {
             if (cancelled || attempt >= retryDelays.length) {
@@ -397,14 +402,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     retryXray.sector_weights.some(
                       (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
                     ));
-                const stillXrayIncomplete = retryXray && !stillHaveSignals;
+                const stillXrayIncomplete = !stillHaveSignals;
                 const stillMissingFactors = !(retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json);
                 const stillMissingPerf = !(retry[5].status === "fulfilled" && retry[5].value);
+                // 2026-05-17 — dismiss the warming banner as soon as
+                // xray is complete; factors + perf retry silently in
+                // the background but don't block UX. Previously the
+                // banner stayed up for ~70s waiting on perf history.
+                if (!stillXrayIncomplete) setDataWarming(false);
                 if (stillWarming || stillXrayIncomplete || stillMissingFactors || stillMissingPerf) {
                   attempt++;
                   doRetry();
-                } else {
-                  setDataWarming(false);
                 }
               });
             }, retryDelays[attempt]);
