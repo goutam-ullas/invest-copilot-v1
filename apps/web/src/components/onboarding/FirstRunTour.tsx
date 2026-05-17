@@ -140,10 +140,17 @@ export function FirstRunTour({ enabled }: { enabled: boolean }) {
     tipTop = rect.top + rect.height + 12;
     tipLeft = Math.max(16, rect.left + rect.width / 2 - tipW / 2);
   }
-  // Clamp horizontally so tooltip never overflows viewport.
+  // Clamp horizontally + vertically so the tooltip never overflows
+  // viewport. 2026-05-17 — vertical clamp added after a user report
+  // that step 2 left the screen "gray until clicked": the anchor was
+  // the entire portfolio screen (tall), bottom placement set tipTop
+  // past viewport height, so the tip rendered off-screen.
   if (typeof window !== "undefined") {
     const maxLeft = window.innerWidth - tipW - 16;
     if (tipLeft > maxLeft) tipLeft = Math.max(16, maxLeft);
+    const maxTop = window.innerHeight - tipH - 16;
+    if (tipTop > maxTop) tipTop = Math.max(16, maxTop);
+    if (tipTop < 16) tipTop = 16;
   }
 
   return (

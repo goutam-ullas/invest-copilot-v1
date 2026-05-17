@@ -5307,7 +5307,10 @@ html { scroll-behavior: smooth; }
   border-radius: 8px;
   font-size: 0.82rem;
   color: var(--text);
-  flex-wrap: wrap;
+  /* 2026-05-17 — keep row single-line on desktop so the ✕ doesn't
+     drop to its own row below the text. Mobile override below
+     allows wrap when the screen is too narrow for one line. */
+  flex-wrap: nowrap;
 }
 .samplePortfolioBannerTag {
   display: inline-block;
@@ -5349,7 +5352,9 @@ html { scroll-behavior: smooth; }
   background: rgba(var(--overlay-rgb), 0.06);
 }
 @media (max-width: 600px) {
-  .samplePortfolioBanner { font-size: 0.74rem; padding: 6px 10px; gap: 6px; }
+  /* Mobile: allow wrap so the action links can flow to a second line
+     when needed, but keep tag + dismiss on the same first row. */
+  .samplePortfolioBanner { font-size: 0.74rem; padding: 6px 10px; gap: 6px; flex-wrap: wrap; }
   .samplePortfolioBannerTag { font-size: 0.6rem; padding: 2px 6px; }
 }
 

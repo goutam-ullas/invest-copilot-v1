@@ -1033,7 +1033,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   };
 
   return (
-    <div className="portfolioScreen" data-tour="portfolio">
+    <div className="portfolioScreen">
       {/* Sample-portfolio banner — Path B follow-up (2026-05-17). Surfaces
           whenever the holdings came from the auto-loaded mega-cap sample
           so the user doesn't confuse it with real positions. Disappears
@@ -1067,7 +1067,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
-      <div className="portfolioStickyHeader" ref={stickyHeaderRef}>
+      <div className="portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio">
         <div className="portfolioTabRow">
           <nav className="portfolioSectionTabs">
             {SECTIONS.map((s) => (
