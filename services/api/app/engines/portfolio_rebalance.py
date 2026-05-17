@@ -386,53 +386,63 @@ def enrich_holdings(
                 from .symbol_enrichment import get_enriched_symbols
                 enriched = get_enriched_symbols(syms_all, region=region)
 
-                # Batch: conviction from analyst_rankings (domain-specific, not enrichment)
+                # Batch: conviction from analyst_research (LA v1) first, then
+                # fall back to analyst_rankings for any symbol the LA pipeline
+                # hasn't reached yet.
+                #
+                # 2026-05-17 — was reading `analyst_rankings` first and only
+                # falling back to `analyst_research` for symbols MISSING from
+                # rankings. The Lead Analyst (`lead_analyst:v1`) only writes
+                # to `analyst_research`; the retired `analyst.py:v5` pipeline
+                # is what populated `analyst_rankings`. Stale v5 rows were
+                # permanently shadowing fresh LA v1 verdicts in the holdings
+                # table (e.g. NVDA: rankings 50 vs research 78), even though
+                # the per-symbol research view read LA v1 directly. Inverted
+                # priority so both surfaces share a 1:1 source of truth.
                 with eng.connect() as conn2:
+                    from datetime import datetime, timedelta, timezone
+                    from ..core.config import settings as _settings_lookback
+                    _lookback = _settings_lookback.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
+                    _cutoff = datetime.now(timezone.utc) - timedelta(days=_lookback)
                     if is_pg:
                         ar_rows = conn2.execute(text(
-                            "SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction, upside_pct "
-                            "FROM analyst_rankings WHERE symbol = ANY(:syms) "
+                            "SELECT DISTINCT ON (symbol) symbol, view, conviction, upside_pct "
+                            "FROM analyst_research WHERE symbol = ANY(:syms) "
+                            "  AND model_version = 'lead_analyst:v1' "
+                            "  AND run_ts >= :cutoff "
                             "ORDER BY symbol, run_ts DESC"
-                        ), {"syms": syms_all}).fetchall()
+                        ), {"syms": syms_all, "cutoff": _cutoff}).fetchall()
                     else:
                         ph = ", ".join(f":s{i}" for i in range(len(syms_all)))
                         rp = {f"s{i}": s for i, s in enumerate(syms_all)}
+                        rp["cutoff"] = _cutoff
                         ar_rows = conn2.execute(text(
-                            f"SELECT symbol, analyst_view, conviction, upside_pct FROM analyst_rankings "
-                            f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
+                            f"SELECT symbol, view, conviction, upside_pct FROM analyst_research "
+                            f"WHERE symbol IN ({ph}) "
+                            f"  AND model_version = 'lead_analyst:v1' "
+                            f"  AND run_ts >= :cutoff "
+                            f"GROUP BY symbol HAVING run_ts = MAX(run_ts)"
                         ), rp).fetchall()
                     ar_map2 = {r[0]: {"analyst_view": r[1], "conviction": r[2], "upside_pct": r[3]} for r in ar_rows}
 
-                    # Fallback: check analyst_research for symbols not in analyst_rankings
-                    # (ETFs, below-top-n stocks, data-readiness-gated symbols).
-                    # Strict gating (added 2026-04-17): only fresh `lead_analyst:v1`
-                    # rows surface — legacy `analyst.py:v5` rows are excluded.
+                    # Fallback: check analyst_rankings for symbols still missing
+                    # an LA v1 row (rare — the LA pipeline covers the active
+                    # universe nightly, but graceful-degrade for edge cases
+                    # such as fresh data-readiness-gated symbols).
                     missing_syms = [s for s in syms_all if s not in ar_map2]
                     if missing_syms:
-                        from datetime import datetime, timedelta, timezone
-                        # Phase Q5 (2026-05-12) — read from settings so the
-                        # rebalancer's LA freshness cutoff stays aligned
-                        # with Opportunities + symbol-detail (default 30d).
-                        from ..core.config import settings as _settings_lookback
-                        _lookback = _settings_lookback.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
-                        _cutoff = datetime.now(timezone.utc) - timedelta(days=_lookback)
                         if is_pg:
                             ar_fb = conn2.execute(text(
-                                "SELECT DISTINCT ON (symbol) symbol, view, conviction, upside_pct "
-                                "FROM analyst_research WHERE symbol = ANY(:syms) "
-                                "  AND model_version = 'lead_analyst:v1' "
-                                "  AND run_ts >= :cutoff "
+                                "SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction, upside_pct "
+                                "FROM analyst_rankings WHERE symbol = ANY(:syms) "
                                 "ORDER BY symbol, run_ts DESC"
-                            ), {"syms": missing_syms, "cutoff": _cutoff}).fetchall()
+                            ), {"syms": missing_syms}).fetchall()
                         else:
                             ph_fb = ", ".join(f":fb{i}" for i in range(len(missing_syms)))
                             rp_fb = {f"fb{i}": s for i, s in enumerate(missing_syms)}
-                            rp_fb["cutoff"] = _cutoff
                             ar_fb = conn2.execute(text(
-                                f"SELECT symbol, view, conviction, upside_pct FROM analyst_research "
+                                f"SELECT symbol, analyst_view, conviction, upside_pct FROM analyst_rankings "
                                 f"WHERE symbol IN ({ph_fb}) "
-                                f"  AND model_version = 'lead_analyst:v1' "
-                                f"  AND run_ts >= :cutoff "
                                 f"GROUP BY symbol HAVING run_ts = MAX(run_ts)"
                             ), rp_fb).fetchall()
                         for r in ar_fb:

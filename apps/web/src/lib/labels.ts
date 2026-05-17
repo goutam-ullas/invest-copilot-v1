@@ -1,22 +1,20 @@
 /**
  * Analytical labels for portfolio intelligence.
  *
- * Regulatory framing: we provide data-driven analysis, not investment advice.
- * Labels describe what the data shows, not what the user should do.
- *
  * Internal (backend)  →  User-facing (frontend)
- * POSITIVE / BUY       →  "Undervalued"
- * NEGATIVE / SELL      →  "Overvalued"
- * NEUTRAL / HOLD       →  "Fair value"
- * TRIM                 →  "Overvalued"
- * BUY MORE / ADD MORE  →  "Undervalued"
+ * POSITIVE / BUY       →  "Buy"
+ * NEGATIVE / SELL      →  "Sell"
+ * NEUTRAL / HOLD       →  "Hold"
+ * TRIM                 →  "Sell"
+ * BUY MORE / ADD MORE  →  "Buy"
  * BUY NEW              →  "Opportunity"
  * SWAP                 →  "Alternative"
  *
- * 2026-05-17 — was mapping BUY/BUY MORE/ADD MORE/ADD to "Underweight",
- * which collides with the Wall Street meaning (Underweight = SELL in
- * analyst ratings). Switched to "Undervalued" so the label matches the
- * view-based path.
+ * 2026-05-17 — unified terminology across holdings table + per-symbol
+ * view. Was emitting "Undervalued / Overvalued / Fair value" here while
+ * the per-symbol hero badges showed raw "POSITIVE / NEGATIVE / NEUTRAL"
+ * — same data, two vocabularies. Both surfaces now use Buy / Sell /
+ * Hold; the per-symbol viewTone helpers were aligned in parallel.
  */
 
 export function analyticalLabel(
@@ -27,28 +25,28 @@ export function analyticalLabel(
   const v = (view || "").toUpperCase();
 
   // Action-based (from strategy trades)
-  if (a === "TRIM" || a === "SELL") return "Overvalued";
-  if (a === "BUY" || a === "BUY MORE" || a === "ADD MORE" || a === "ADD") return "Undervalued";
+  if (a === "TRIM" || a === "SELL") return "Sell";
+  if (a === "BUY" || a === "BUY MORE" || a === "ADD MORE" || a === "ADD") return "Buy";
   if (a === "BUY NEW") return "Opportunity";
   if (a === "SWAP") return "Alternative";
-  if (a === "HOLD") return "Fair value";
+  if (a === "HOLD") return "Hold";
 
   // View-based (from analyst rankings)
-  if (v === "POSITIVE") return "Undervalued";
-  if (v === "NEGATIVE") return "Overvalued";
-  if (v === "NEUTRAL") return "Fair value";
+  if (v === "POSITIVE") return "Buy";
+  if (v === "NEGATIVE") return "Sell";
+  if (v === "NEUTRAL") return "Hold";
 
   return "";
 }
 
 export function analyticalClass(label: string): string {
   switch (label) {
-    case "Undervalued":
+    case "Buy":
     case "Opportunity":
       return "verdictPositive";
-    case "Overvalued":
+    case "Sell":
       return "verdictNegative";
-    case "Fair value":
+    case "Hold":
       return "verdictNeutral";
     case "Alternative":
       return "verdictAlternative";
