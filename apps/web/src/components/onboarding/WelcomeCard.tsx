@@ -32,7 +32,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
-import { fetchGoals, brokerConnections } from "@/lib/client";
+import { fetchGoals } from "@/lib/client";
 
 type WelcomeCardProps = {
   // When true (real CSV/broker import landed), `hasRealPortfolio`
@@ -43,7 +43,6 @@ type WelcomeCardProps = {
   // flows so we reuse the same modals.
   onOpenGoalSheet: () => void;
   onOpenCsvImport: () => void;
-  onOpenBrokerConnect: () => void;
 };
 
 function hiddenKey(uid: string) { return `dawo_welcome_hidden_${uid}`; }
@@ -53,13 +52,11 @@ export function WelcomeCard({
   hasRealPortfolio,
   onOpenGoalSheet,
   onOpenCsvImport,
-  onOpenBrokerConnect,
 }: WelcomeCardProps) {
   const [userId, setUserId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [goalSet, setGoalSet] = useState(false);
-  const [brokerConnected, setBrokerConnected] = useState(false);
   const [statusReady, setStatusReady] = useState(false);
 
   // Resolve userId + load persisted dismissal flags + fetch status
@@ -76,22 +73,13 @@ export function WelcomeCard({
           setHidden(localStorage.getItem(hiddenKey(uid)) === "1");
           setCollapsed(localStorage.getItem(collapsedKey(uid)) === "1");
         } catch {}
-        // Fetch goal + broker status in parallel. Both are best-effort;
-        // on failure we treat the item as not-yet-done.
-        const [goalsRes, brokersRes] = await Promise.allSettled([
-          fetchGoals(),
-          brokerConnections(),
-        ]);
-        if (cancelled) return;
-        if (goalsRes.status === "fulfilled") {
-          const goals = (goalsRes.value as any)?.goals || [];
-          setGoalSet(Array.isArray(goals) && goals.length > 0);
-        }
-        if (brokersRes.status === "fulfilled") {
-          const conns = (brokersRes.value as any)?.connections || [];
-          setBrokerConnected(Array.isArray(conns) && conns.length > 0);
-        }
-        setStatusReady(true);
+        // Fetch goal status — best-effort; on failure treat as not-yet-done.
+        try {
+          const goals = (await fetchGoals()) as any;
+          const list = goals?.goals || [];
+          if (!cancelled) setGoalSet(Array.isArray(list) && list.length > 0);
+        } catch {}
+        if (!cancelled) setStatusReady(true);
       } catch {
         if (!cancelled) setStatusReady(true);
       }
@@ -99,16 +87,12 @@ export function WelcomeCard({
     return () => { cancelled = true; };
   }, []);
 
-  // Listen for the same events GoalFormPanel + broker flows already
-  // fire so we update without a full reload.
+  // Listen for goal-saved so we update without a full reload.
   useEffect(() => {
     const onGoalSaved = () => setGoalSet(true);
-    const onBrokerConnected = () => setBrokerConnected(true);
     window.addEventListener("goal-saved", onGoalSaved);
-    window.addEventListener("broker-connected", onBrokerConnected);
     return () => {
       window.removeEventListener("goal-saved", onGoalSaved);
-      window.removeEventListener("broker-connected", onBrokerConnected);
     };
   }, []);
 
@@ -134,11 +118,12 @@ export function WelcomeCard({
   // empty checklist before goal/broker fetches resolve.
   if (!userId || !statusReady) return null;
 
-  const allDone = goalSet && hasRealPortfolio && brokerConnected;
+  const allDone = goalSet && hasRealPortfolio;
   if (hidden || allDone) return null;
 
-  const completedCount =
-    Number(goalSet) + Number(hasRealPortfolio) + Number(brokerConnected);
+  // Account creation is always done (we only render for authenticated users),
+  // so it counts toward the total of 3.
+  const completedCount = 1 + Number(goalSet) + Number(hasRealPortfolio);
 
   // Collapsed pill — small chip at the top of the portfolio screen so
   // the user can return to the checklist without losing screen space.
@@ -207,12 +192,6 @@ export function WelcomeCard({
           label="Import your portfolio"
           action="Upload CSV →"
           onClick={onOpenCsvImport}
-        />
-        <Item
-          done={brokerConnected}
-          label="Connect a broker"
-          action="Connect →"
-          onClick={onOpenBrokerConnect}
         />
       </ul>
     </div>

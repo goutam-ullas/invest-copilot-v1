@@ -874,10 +874,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               else window.location.hash = "goal";
             }}
             onOpenCsvImport={() => setShowCsvImport(true)}
-            onOpenBrokerConnect={() => {
-              if (onConnectBroker) onConnectBroker();
-              else window.location.hash = "connect";
-            }}
           />
         )}
         <div className="portfolioEmptyState">
@@ -1133,10 +1129,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             else window.location.hash = "goal";
           }}
           onOpenCsvImport={() => setShowCsvImport(true)}
-          onOpenBrokerConnect={() => {
-            if (onConnectBroker) onConnectBroker();
-            else window.location.hash = "connect";
-          }}
         />
       )}
 
