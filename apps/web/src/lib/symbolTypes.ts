@@ -130,7 +130,19 @@ export type SegmentDcfRow = {
   fraction_of_revenue?: number | null;
   operating_margin?: number | null;
   ebitda_margin?: number | null;
+  /** Per-segment DCF EV. Legacy field name; the LA tool actually emits
+   *  `enterprise_value` — readers should accept either. */
   dcf_value?: number | null;
+  /** Per-segment DCF EV (canonical field name from the segment_model
+   *  tool handler). */
+  enterprise_value?: number | null;
+  /** Pre-computed share of total enterprise value (0..1). The tool
+   *  emits this so SOTP renderers don't have to re-divide. */
+  pct_of_total?: number | null;
+  /** Year-N projected revenue (5y forward by default). */
+  year_n_revenue?: number | null;
+  /** Year-N projected EBITDA margin (0..1). */
+  year_n_ebitda_margin?: number | null;
   fy?: number | null;
   fp?: string | null;
 };

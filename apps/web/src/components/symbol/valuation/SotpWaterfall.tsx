@@ -45,19 +45,33 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
   const impliedPrice = segmentModel?.implied_price;
 
   // 2026-05-17 — the bar represents share of VALUE only (canonical SOTP
-  // reading). When the LA hasn't modeled per-segment DCF values, we
-  // suppress the bar entirely rather than fall back to revenue share —
-  // showing revenue under a "sum-of-parts" header silently misrepresents
-  // the split because high-margin segments contribute disproportionately
-  // more value than revenue. Per-segment rows still surface revenue as
-  // context.
-  const allHaveDcf = segments.every(
-    (s) => typeof s.dcf_value === "number" && Number.isFinite(s.dcf_value as number),
+  // reading). Accept either `enterprise_value` (canonical field emitted
+  // by the segment_model tool handler) OR legacy `dcf_value`. Also
+  // accept the pre-computed `pct_of_total` so we don't have to redo the
+  // division. Per-segment rows below still surface revenue as context.
+  function segValue(s: typeof segments[number]): number | null {
+    if (typeof s.enterprise_value === "number" && Number.isFinite(s.enterprise_value)) return s.enterprise_value;
+    if (typeof s.dcf_value === "number" && Number.isFinite(s.dcf_value as number)) return s.dcf_value as number;
+    return null;
+  }
+  function segPctOfTotal(s: typeof segments[number]): number | null {
+    if (typeof s.pct_of_total === "number" && Number.isFinite(s.pct_of_total)) return s.pct_of_total;
+    return null;
+  }
+  const allHaveValue = segments.every(
+    (s) => segValue(s) !== null || segPctOfTotal(s) !== null,
   );
-  const valueBarReady = allHaveDcf && totalEv > 0;
-  const widths = segments.map((seg) =>
-    valueBarReady ? (seg.dcf_value as number) / totalEv : 0,
-  );
+  const valueBarReady =
+    allHaveValue &&
+    (totalEv > 0 || segments.every((s) => segPctOfTotal(s) !== null));
+  const widths = segments.map((seg) => {
+    if (!valueBarReady) return 0;
+    const pct = segPctOfTotal(seg);
+    if (pct !== null) return pct;
+    const ev = segValue(seg);
+    if (ev !== null && totalEv > 0) return ev / totalEv;
+    return 0;
+  });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
