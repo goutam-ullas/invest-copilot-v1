@@ -19,6 +19,13 @@ jobs:
     defaults:
       run:
         working-directory: services/api
+    env:
+      # Promote to job-level env so the post-deploy gate step can use
+      # a `secrets.*` check via env interpolation. GitHub Actions
+      # disallows `secrets.*` directly in `if:` conditions, which was
+      # silently failing the entire workflow (zero jobs created since
+      # 2026-04-17).
+      HAS_NEON_CONN: ${{ secrets.NEON_CONN_STR != '' && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +51,7 @@ jobs:
         run: flyctl scale count app=2 worker=2 scheduler=1 --app api-morning-silence-6501
 
       - name: Post-deploy production gates
-        if: ${{ secrets.NEON_CONN_STR != '' }}
+        if: env.HAS_NEON_CONN == 'yes'
         env:
           NEON_CONN_STR: ${{ secrets.NEON_CONN_STR }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
