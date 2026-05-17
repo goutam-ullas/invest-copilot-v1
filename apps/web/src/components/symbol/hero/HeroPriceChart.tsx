@@ -279,12 +279,13 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const hasExtraMarkersAvailable =
     Array.isArray(markers) && markers.some((m) => !ESSENTIAL_MARKER_IDS.has(m.id));
 
-  // 2026-05-17 — fixed right-margin gutter so the x-axis doesn't shift
-  // when the user toggles +/− Markers. Previously the gutter expanded
-  // from 50/60 → 80/110 on toggle, which re-laid-out the entire plot
-  // (jarring jump). Pick one width that fits the default 1-marker case
-  // cleanly and tolerates the 8-marker mode with mild label crowding.
-  const RIGHT_MARGIN = useMarkers ? (isMobile ? 60 : 80) : 10;
+  // 2026-05-17 — right-margin gutter sizing:
+  //   - Default (line-only mode): 10px — no chip column needed since
+  //     marker chips are hidden; the dashed line stretches to the edge.
+  //   - Expanded (toggle on): 60/80px to host the chip column.
+  // Single value per state keeps the x-axis from re-flowing on toggle.
+  const RIGHT_MARGIN =
+    useMarkers && showExtraMarkers ? (isMobile ? 60 : 80) : 10;
 
   // 2026-05-17 — enrich rows with SMA50/SMA200 + a rebased SPY series so
   // the chart can overlay them without recomputing on every render. SMA
@@ -829,6 +830,12 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             yDomain={yDomain as [number, number]}
             chartHeight={chartHeight}
             rightMargin={RIGHT_MARGIN}
+            // 2026-05-17 — default mode (showExtraMarkers=false) renders
+            // ONLY the dashed reference line for Dawo target, no chip/
+            // label. The TargetStrip below the chart carries the
+            // numeric breakdown so the on-chart chip was redundant.
+            // Toggle `+ Markers` brings the full 8-chip view back.
+            lineOnly={!showExtraMarkers}
           />
         )}
         {filtered.length > 1 && eventsInRange.length > 0 && (
@@ -892,11 +899,17 @@ function ChartMarkerOverlay({
   yDomain,
   chartHeight,
   rightMargin,
+  lineOnly = false,
 }: {
   markers: PriceMarker[];
   yDomain: [number, number];
   chartHeight: number;
   rightMargin: number;
+  /** When true, render only the horizontal reference lines — skip the
+   *  $value/label chips + leader-line layer. Used in the default
+   *  declutter pass where the TargetStrip below the chart carries the
+   *  numeric breakdown. */
+  lineOnly?: boolean;
 }) {
   // Phase N1g — single-lane labels with vertical push + leader lines.
   //
@@ -970,53 +983,52 @@ function ChartMarkerOverlay({
         zIndex: 1,
       }}
     >
-      {/* Leader-line layer — single SVG over the right gutter draws a
-          diagonal connector from each displaced label back to its true
-          marker Y. SVG sits above the labels (z-index implicit by DOM
-          order) but render labels last so they sit on top. */}
-      <svg
-        style={{
-          position: "absolute",
-          top: 0,
-          right: 0,
-          width: rightMargin,
-          height: "100%",
-          pointerEvents: "none",
-        }}
-        aria-hidden
-      >
-        {placed.map(({ m, anchorY, labelTop }) => {
-          const labelMidY = labelTop + MARKER_LABEL_HEIGHT / 2;
-          // Skip leader when label sits on its true anchor.
-          if (Math.abs(labelMidY - anchorY) < 1.5) return null;
-          const color = TONE_COLORS[m.tone];
-          const opacity = m.thick ? 0.55 : m.tone === "muted" ? 0.35 : 0.4;
-          // SVG x=0 is the right edge of the plot area (left edge of
-          // the gutter). Label left edge sits at SVG x = (rightMargin -
-          // MARKER_LABEL_RIGHT_INSET - MARKER_LABEL_WIDTH).
-          const labelLeftX =
-            rightMargin - MARKER_LABEL_RIGHT_INSET - MARKER_LABEL_WIDTH;
-          // Two-segment leader: short horizontal stub from the line,
-          // then a diagonal up/down to the label's vertical center.
-          const stubX = 6;
-          return (
-            <polyline
-              key={`leader-${m.id}`}
-              points={`0,${anchorY} ${stubX},${anchorY} ${labelLeftX - 4},${labelMidY}`}
-              fill="none"
-              stroke={color}
-              strokeWidth={0.8}
-              strokeOpacity={opacity}
-            />
-          );
-        })}
-      </svg>
+      {/* Leader-line layer — only rendered when chips are visible. In
+          line-only mode the reference line itself is the only visual. */}
+      {!lineOnly && (
+        <svg
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            width: rightMargin,
+            height: "100%",
+            pointerEvents: "none",
+          }}
+          aria-hidden
+        >
+          {placed.map(({ m, anchorY, labelTop }) => {
+            const labelMidY = labelTop + MARKER_LABEL_HEIGHT / 2;
+            if (Math.abs(labelMidY - anchorY) < 1.5) return null;
+            const color = TONE_COLORS[m.tone];
+            const opacity = m.thick ? 0.55 : m.tone === "muted" ? 0.35 : 0.4;
+            const labelLeftX =
+              rightMargin - MARKER_LABEL_RIGHT_INSET - MARKER_LABEL_WIDTH;
+            const stubX = 6;
+            return (
+              <polyline
+                key={`leader-${m.id}`}
+                points={`0,${anchorY} ${stubX},${anchorY} ${labelLeftX - 4},${labelMidY}`}
+                fill="none"
+                stroke={color}
+                strokeWidth={0.8}
+                strokeOpacity={opacity}
+              />
+            );
+          })}
+        </svg>
+      )}
 
       {placed.map(({ m, anchorY, labelTop }) => {
         const color = TONE_COLORS[m.tone];
         const dashStyle = m.style === "dash" ? "dashed" : m.style === "dot" ? "dotted" : "solid";
-        const lineThickness = m.thick ? 1.5 : 1;
-        const lineOpacity = m.thick ? 0.55 : m.tone === "muted" ? 0.38 : 0.4;
+        // In line-only mode the lone reference line is the entire
+        // marker visual, so render it slightly fainter so it doesn't
+        // compete with the price line.
+        const lineThickness = lineOnly ? 1 : m.thick ? 1.5 : 1;
+        const lineOpacity = lineOnly
+          ? 0.32
+          : m.thick ? 0.55 : m.tone === "muted" ? 0.38 : 0.4;
         const labelOpacity = m.thick ? 0.9 : m.tone === "muted" ? 0.7 : 0.75;
         return (
           <React.Fragment key={m.id}>
@@ -1027,12 +1039,17 @@ function ChartMarkerOverlay({
                 position: "absolute",
                 top: anchorY,
                 left: CHART_Y_AXIS_WIDTH,
-                right: rightMargin,
+                // In line-only mode there's no chip in the right gutter,
+                // so let the line extend to the chart edge instead of
+                // stopping at the gutter inset.
+                right: lineOnly ? 4 : rightMargin,
                 height: 0,
-                borderTop: `${lineThickness}px ${dashStyle} ${color}`,
+                borderTop: `${lineThickness}px ${lineOnly ? "dashed" : dashStyle} ${color}`,
                 opacity: lineOpacity,
               }}
             />
+            {!lineOnly && (
+            <>
             {/* 2-line chip: value on top, label below. Background +
                 tone-colored border keep the chip legible even when the
                 price line passes through. */}
@@ -1084,6 +1101,8 @@ function ChartMarkerOverlay({
                 {m.label}
               </span>
             </div>
+            </>
+            )}
           </React.Fragment>
         );
       })}
