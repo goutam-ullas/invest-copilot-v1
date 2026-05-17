@@ -37,41 +37,31 @@ def _ensure_app_users_table() -> None:
 
 
 def _touch_user(user_id: str, email: str | None) -> None:
-    _ensure_app_users_table()
-    now_iso = datetime.now(timezone.utc).isoformat()
+    # 2026-05-17 — the actual app_users schema has columns:
+    #   id (uuid), email, created_at, country_code, display_currency,
+    #   locale, is_demo, onboarding_done, onboarding_reminder_sent_at,
+    #   email_optout, email_optout_at
+    # The previous INSERT referenced `updated_at` + `last_seen_at` which
+    # don't exist on the production table — every call threw silently,
+    # caught by the outer try/except in `_me_payload`. Result: app_users
+    # never gained rows. Use only the columns that actually exist.
     is_new = False
     with get_engine().begin() as conn:
         existing = conn.execute(
             text("SELECT id FROM app_users WHERE id = :id"), {"id": user_id}
         ).fetchone()
         is_new = existing is None
-        # 2026-05-17 — onboarding wizard retired. Mark new accounts as
-        # onboarded immediately so AuthGate doesn't redirect them to the
-        # (now-deleted) /onboarding route. The welcome card on the home
-        # screen captures goal-setting + portfolio import inline instead.
         conn.execute(
             text(
                 """
-                INSERT INTO app_users (id, email, created_at, updated_at, last_seen_at, onboarding_done)
-                VALUES (:id, :email, :ts, :ts, :ts, TRUE)
+                INSERT INTO app_users (id, email, onboarding_done)
+                VALUES (:id, :email, TRUE)
                 ON CONFLICT (id) DO UPDATE SET
                   email = COALESCE(EXCLUDED.email, app_users.email),
-                  updated_at = :ts,
-                  last_seen_at = :ts,
                   onboarding_done = COALESCE(app_users.onboarding_done, TRUE)
                 """
             ),
-            {"id": user_id, "email": email, "ts": now_iso},
-        )
-        # Backfill any pre-existing row where onboarding_done was NULL
-        # (mid-wizard abandonment from the old flow) so the user lands
-        # on the home screen directly on their next visit.
-        conn.execute(
-            text(
-                "UPDATE app_users SET onboarding_done = TRUE "
-                "WHERE id = :id AND onboarding_done IS NULL"
-            ),
-            {"id": user_id},
+            {"id": user_id, "email": email},
         )
 
     # Send welcome email for brand-new users (non-blocking)
@@ -258,35 +248,13 @@ def demo_session():
     demo_user_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
 
-    # Create the demo user in app_users
-    _ensure_app_users_table()
-    now_iso = now.isoformat()
-    try:
-        with get_engine().begin() as conn:
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO app_users (id, email, is_demo, created_at, updated_at, last_seen_at)
-                    VALUES (:id, :email, :is_demo, :ts, :ts, :ts)
-                    """
-                ),
-                {
-                    "id": demo_user_id,
-                    "email": None,
-                    "is_demo": True,
-                    "ts": now_iso,
-                },
-            )
-    except Exception as e:
-        log.warning("Failed to create demo user row: %s", e)
-
-    # Grant demo user a Pro trial so all features are accessible
-    try:
-        from ..engines.billing import create_trial
-        trial_result = create_trial(demo_user_id, tier="pro", days=1)
-        log.info("Demo trial for %s: %s", demo_user_id, trial_result)
-    except Exception as e:
-        log.warning("Failed to create demo trial: %s", e)
+    # 2026-05-17 — retired the app_users + user_subscriptions writes
+    # for demo sessions. Both wrote rows for the ephemeral demo UUID
+    # that were never cleaned up (222 orphan user_subscriptions rows
+    # accumulated since March). Plan gating now bypasses for demo
+    # sessions via the `is_demo: True` JWT claim (see require_plan
+    # in core/user_scope.py). The app_users write was also broken —
+    # it referenced columns that don't exist in the live schema.
 
     # Seed demo portfolio
     from ..engines.demo_seeder import seed_demo_portfolio

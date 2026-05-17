@@ -519,6 +519,23 @@ def job_informational_segments_refresh():
         log.exception("scheduler: informational_segments failed: %s", e)
 
 
+def job_subscription_cleanup():
+    """Prune `user_subscriptions` rows whose user_id no longer exists in
+    Supabase auth.users. Catches orphan rows that leak in via any path
+    (historically: demo-session trial writes; now: stripe webhook race
+    conditions, manual deletes, etc.). Idempotent + safe — refuses to
+    DELETE if the Supabase admin fetch returns fewer than 3 real users
+    (defensive bail-out for transient API hiccups).
+    """
+    log.info("scheduler: starting subscription_cleanup")
+    try:
+        from ..engines.subscription_cleanup import run_subscription_cleanup
+        result = run_subscription_cleanup()
+        log.info("scheduler: subscription_cleanup done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: subscription_cleanup failed: %s", e)
+
+
 def job_opportunities_refresh():
     """Item 7 MD&A + Item 1 Business opportunities extraction —
     Haiku-backed structured bull-side categorization. Counterpart to
@@ -2204,6 +2221,20 @@ def start_scheduler():
         job_informational_segments_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=20),
         id="informational_segments_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # 2026-05-17 — daily subscription cleanup. Prunes orphan
+    # user_subscriptions rows whose user_id no longer exists in
+    # Supabase auth.users. Runs 04:50 UTC daily — late enough that
+    # most user activity is overnight quiet, early enough to not
+    # collide with morning data jobs.
+    sched.add_job(
+        job_subscription_cleanup,
+        CronTrigger(hour=4, minute=50),
+        id="subscription_cleanup",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

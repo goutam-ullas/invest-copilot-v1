@@ -79,9 +79,27 @@ def require_plan(min_tier: str):
     Raises HTTP 403 with upgrade_required if user is below min_tier.
     When PLAN_GATING_ENABLED=False, all users pass through (dev mode).
     """
-    def _check(user_id: str = Depends(get_authenticated_user_id)) -> str:
+    def _check(
+        user_id: str = Depends(get_authenticated_user_id),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> str:
         if not settings.PLAN_GATING_ENABLED:
             return user_id
+        # 2026-05-17 — bypass plan gating for demo sessions. The JWT
+        # carries `is_demo: True` for users on the demo flow; they're
+        # ephemeral, never persist to user_subscriptions, and should
+        # see the full Pro experience without a DB lookup.
+        if authorization:
+            try:
+                from ..security.supabase_auth import decode_access_token
+                parts = authorization.split(" ", 1)
+                token = parts[1].strip() if len(parts) > 1 else ""
+                if token:
+                    payload = decode_access_token(token) or {}
+                    if payload.get("is_demo"):
+                        return user_id
+            except Exception:
+                pass  # Fall through to DB-backed plan check
         try:
             from ..engines.billing import get_user_plan
             plan = get_user_plan(user_id)
