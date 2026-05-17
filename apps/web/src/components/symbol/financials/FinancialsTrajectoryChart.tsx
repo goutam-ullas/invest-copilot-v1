@@ -101,7 +101,17 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
       >
         <div style={{ width: "100%", height: isMobile ? 220 : 300 }}>
           <ResponsiveContainer>
-            <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+            <BarChart
+              data={rows}
+              margin={{ top: 8, right: 12, bottom: 4, left: 0 }}
+              // 2026-05-17 — barGap controls spacing BETWEEN bars in the
+              // same group (revenue/OI/NI for one FY). Default 4px made
+              // the 3 bars feel disconnected; 1px clusters them so each
+              // year reads as one "group" while still being individually
+              // distinguishable.
+              barGap={1}
+              barCategoryGap="22%"
+            >
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cc.grid} />
               <XAxis dataKey="fyLabel" tick={ax.tick} axisLine={ax.axisLine} tickLine={ax.tickLine} />
               <YAxis
@@ -112,11 +122,18 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
                 width={56}
               />
               <Tooltip
-                cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                // 2026-05-17 — disable the Recharts cursor highlight rect.
+                // It rendered as a dark band over the hovered bar group
+                // (4% white on a near-black background actually reads as
+                // a slightly lighter strip — but on the bars themselves
+                // it looked like a darkening overlay). The tooltip card
+                // is enough affordance.
+                cursor={false}
                 content={<GroupedTooltip />}
+                wrapperStyle={{ zIndex: 1000, outline: "none" }}
               />
               {SERIES.map((s) => (
-                <Bar key={s.key as string} dataKey={s.key as string} fill={s.color} maxBarSize={42} />
+                <Bar key={s.key as string} dataKey={s.key as string} fill={s.color} maxBarSize={36} />
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -152,13 +169,16 @@ function GroupedTooltip({ active, payload, label }: any) {
     <div
       style={{
         padding: "10px 12px",
-        background: "var(--card2, #1a1c20)",
-        border: "1px solid rgba(255,255,255,0.14)",
+        // Literal hex so the card is reliably opaque (matches the price
+        // chart tooltip treatment).
+        background: "#0e1014",
+        border: "1px solid rgba(255,255,255,0.22)",
         borderRadius: 6,
-        boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+        boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
         fontSize: "0.78rem",
-        color: "var(--text)",
+        color: "#e8eaed",
         minWidth: 220,
+        zIndex: 10,
       }}
     >
       <div style={{ fontWeight: 600, marginBottom: 6 }}>{label}</div>
