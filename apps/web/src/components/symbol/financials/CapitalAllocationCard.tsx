@@ -218,38 +218,11 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
 function Row(r: Row) {
   const captionColor = r.tone ? TONE_COLOR[r.tone] : "var(--muted)";
   return (
-    <div
-      title={r.hint}
-      style={{
-        display: "grid",
-        gridTemplateColumns: "1.1fr 0.7fr 1.4fr",
-        gap: 10,
-        alignItems: "baseline",
-        fontSize: "0.78rem",
-      }}
-    >
-      <div style={{ color: "var(--muted)", fontSize: "0.7rem" }}>{r.label}</div>
-      <div
-        style={{
-          color: "var(--text)",
-          fontWeight: 700,
-          fontVariantNumeric: "tabular-nums",
-          fontFamily: "var(--mono, ui-monospace, monospace)",
-          textAlign: "right",
-        }}
-      >
-        {r.value}
-      </div>
+    <div className="cardKvcRow" title={r.hint}>
+      <div className="cardKvcRowLabel">{r.label}</div>
+      <div className="cardKvcRowValue">{r.value}</div>
       {r.caption && (
-        <div
-          style={{
-            color: captionColor,
-            fontSize: "0.7rem",
-            fontWeight: 500,
-            textTransform: "lowercase",
-            textAlign: "right",
-          }}
-        >
+        <div className="cardKvcRowCaption" style={{ color: captionColor }}>
           {r.caption}
         </div>
       )}

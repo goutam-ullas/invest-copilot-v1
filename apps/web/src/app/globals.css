@@ -617,6 +617,13 @@ html { scroll-behavior: smooth; }
   margin-top: 10px;
   padding-right: 32px;
 }
+/* Path A P2 (2026-05-17) — FAQ answer text was crushed at <= 480px due
+   to the 32px right-pad that's there to keep the chevron from
+   colliding. On mobile the chevron is small enough that we can drop
+   the inset entirely. */
+@media (max-width: 480px) {
+  .landingFaqA { padding-right: 0; }
+}
 
 /* Demo stock ticker pills.
    Phase 7.49-followup — pills moved below the card to align card-body
@@ -820,6 +827,11 @@ html { scroll-behavior: smooth; }
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
+}
+/* Path A S6 (2026-05-17) — drop to 2 cols on narrow mobile. The 4-col
+   layout crushes the metric numbers under 560px. */
+@media (max-width: 560px) {
+  .landingDemoMetricGrid { grid-template-columns: repeat(2, 1fr); }
 }
 
 .landingDemoMetricCell {
@@ -2754,13 +2766,17 @@ html { scroll-behavior: smooth; }
   bottom: 0;
   left: 0;
   right: 0;
-  height: 56px;
+  /* Path A S5 (2026-05-17) — reserve safe-area-inset-bottom so tabs
+     don't sit under the iOS home indicator on notched phones. height
+     auto + min-height keeps the row hugging content while still
+     allowing the inset to expand the bar's effective size. */
+  min-height: 56px;
   background: var(--card);
   border-top: 1px solid var(--border);
   z-index: 30;
   align-items: center;
   justify-content: space-around;
-  padding: 0 8px;
+  padding: 0 8px env(safe-area-inset-bottom, 0px);
 }
 .mobileTab {
   display: flex;
@@ -3681,6 +3697,9 @@ html { scroll-behavior: smooth; }
   border: none;
   cursor: pointer;
   transition: opacity 0.15s;
+  /* Path A C1 (2026-05-17) — never wrap; keep the button compact */
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .topNavSignupBtn:hover { opacity: 0.85; }
 .topNavExitDemoBtn {
@@ -3696,6 +3715,9 @@ html { scroll-behavior: smooth; }
   border: 1px solid rgba(var(--overlay-rgb),0.15);
   cursor: pointer;
   transition: all 0.15s;
+  /* Path A C1 (2026-05-17) — icon + label must stay on one line */
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .topNavExitDemoBtn:hover { background: rgba(var(--overlay-rgb),0.1); color: #fff; border-color: rgba(var(--overlay-rgb),0.3); }
 .topNavLinks { display: flex; gap: 4px; }
@@ -5038,7 +5060,11 @@ html { scroll-behavior: smooth; }
   .topNavLinks { display: none; }
   .topNavCopilotBtn { display: none; }
   .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
-  .contentZone { padding: 16px; padding-bottom: 80px; max-width: 100vw; overflow-x: hidden; }
+  /* Path A C4 (2026-05-17) — bottom padding reserves space for tab bar
+     (~60px) + FAB row (56px) + breathing room (24px). Previous 80px only
+     cleared the tab bar; the FAB at bottom: 80px sat over the last visible
+     row of any list, occluding the last holding card / narrative tail. */
+  .contentZone { padding: 16px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); max-width: 100vw; overflow-x: hidden; }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -16px; padding: 10px 16px; }
   .actionsCollapsed { display: none; }
@@ -5099,7 +5125,8 @@ html { scroll-behavior: smooth; }
 
 /* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */
 @media (max-width: 640px) {
-  .contentZone { padding: 12px; padding-bottom: 80px; }
+  /* Path A C4 — same calc as 768px tier, slightly tighter side padding. */
+  .contentZone { padding: 12px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -12px; padding: 10px 12px; }
   .anJumpBar { padding: 0 8px; }
@@ -5112,7 +5139,8 @@ html { scroll-behavior: smooth; }
 /* ── Fix 4: Intermediate breakpoint at 480px ─────────────────── */
 @media (max-width: 480px) {
   .quickActions { padding: 0 12px; }
-  .contentZone { padding: 8px; padding-bottom: 80px; }
+  /* Path A C4 — same calc as 768/640px tiers. */
+  .contentZone { padding: 8px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -8px; padding: 10px 8px; }
   /* Fix 5: CSV modal reduced padding */
@@ -5473,7 +5501,10 @@ html { scroll-behavior: smooth; }
 
 /* ── 375px breakpoint (small phones) ───────────────────────────── */
 @media (max-width: 375px) {
-  .contentZone { padding: 4px; padding-bottom: 80px; }
+  /* Path A C4 (2026-05-17) — same FAB-clearance bottom padding as the
+     wider mobile tiers. Previous 80px left the last list row obscured
+     by the FAB at bottom: 72px. */
+  .contentZone { padding: 4px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -4px; padding: 10px 4px; }
   .quickActions { padding: 0 8px; }
@@ -6046,6 +6077,64 @@ html { scroll-behavior: smooth; }
 /* Mobile UX Phase 2 — keep labels visible at 768px (icons-only is unclear).
    Hide labels only at <= 480px where horizontal real estate is too tight. */
 @media (max-width: 480px) { .topNavActionLabel { display: none; } }
+
+/* Path A C1 + P4 (2026-05-17) — TopNav at narrow widths.
+   - <= 480px: tighten row gap + side padding so the right-side group fits.
+   - <= 380px: reduce signup/exit-demo padding further; hide the demo
+     "Tour" label (icon-only) since the row gets squeezed.
+   - Touch targets: bump the copilot + action buttons to 44px min on
+     mobile for WCAG-AA. The signup + exit buttons are >= 32px tall;
+     that's deliberately compact for the topbar density but still
+     thumb-reachable. */
+@media (max-width: 480px) {
+  .topNav { padding: 0 12px; }
+  .topNavRight { gap: 6px; }
+  .topNavCopilotBtn { min-width: 44px; min-height: 44px; padding: 10px; }
+}
+@media (max-width: 380px) {
+  .topNav { padding: 0 8px; }
+  .topNavRight { gap: 4px; }
+  .topNavSignupBtn { padding: 5px 10px; font-size: 0.78rem; }
+  .topNavExitDemoBtn { padding: 5px 8px; font-size: 0.78rem; gap: 3px; }
+  /* Hide the word "Tour" — the question-mark icon already conveys it. */
+  .topNavExitDemoBtn[aria-label="Show demo tour"] { font-size: 0; padding: 5px 10px; gap: 0; }
+  .topNavExitDemoBtn[aria-label="Show demo tour"] svg { width: 16px; height: 16px; }
+}
+
+/* Path A C2 + C3 (2026-05-17) — shared key-value-caption row used by
+   EarningsQualityCard, CapitalAllocationCard, and any sibling card that
+   shows `label | value | caption`. Replaces the inline
+   `gridTemplateColumns: "1.1fr 0.7fr 1.4fr"` hardcode which crushed text
+   on <= 375px screens. On mobile, drops the caption to its own row so
+   neither the value nor the caption is squeezed. */
+.cardKvcRow {
+  display: grid;
+  grid-template-columns: 1.1fr 0.7fr 1.4fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 0.78rem;
+}
+.cardKvcRowLabel { color: var(--muted); font-size: 0.7rem; }
+.cardKvcRowValue {
+  color: var(--text); font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--mono, ui-monospace, monospace);
+  text-align: right;
+}
+.cardKvcRowCaption {
+  font-size: 0.7rem; font-weight: 500;
+  text-transform: lowercase; text-align: right;
+}
+@media (max-width: 480px) {
+  .cardKvcRow {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "label value" "caption caption";
+    row-gap: 2px;
+  }
+  .cardKvcRowLabel { grid-area: label; }
+  .cardKvcRowValue { grid-area: value; }
+  .cardKvcRowCaption { grid-area: caption; text-align: left; }
+}
 
 /* Account filter + tab row */
 .portfolioTabRow { display: flex; align-items: center; justify-content: space-between; }
