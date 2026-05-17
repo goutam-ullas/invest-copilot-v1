@@ -232,6 +232,10 @@ def segments(
     sym = (symbol or "").strip().upper()
     if not sym:
         raise HTTPException(400, "symbol required")
+    latest: list = []
+    history: dict = {}
+    informational: list = []
+    informational_axis: str | None = None
     try:
         from app.engines.segment_engine import (
             get_segment_historicals, get_segment_history_multi_period,
@@ -240,10 +244,39 @@ def segments(
         with eng.connect() as c:
             latest = get_segment_historicals(sym, c, axis="product")
             history = get_segment_history_multi_period(sym, c, n_periods=n, axis="product")
+            # Phase H4 follow-up (2026-05-17) — informational alternate-axis
+            # rows (TSM technology nodes, etc.). Returned as a separate
+            # block so the frontend can render them in their own panel
+            # rather than mixing with reportable segments.
+            informational = get_segment_historicals(sym, c, axis="informational")
+            if informational:
+                from sqlalchemy import text as _text
+                axis_row = c.execute(_text(
+                    "SELECT source FROM company_segments "
+                    "WHERE symbol = :s AND segment_name LIKE 'info:%' "
+                    "ORDER BY period_end DESC LIMIT 1"
+                ), {"s": sym}).fetchone()
+                if axis_row and axis_row[0]:
+                    src = str(axis_row[0])
+                    if src.startswith("informational_"):
+                        informational_axis = src[len("informational_"):]
+                # Strip the `info:<axis>:` prefix from names so the UI
+                # gets clean labels (e.g. "3-nanometer" not
+                # "info:technology:3-nanometer").
+                for row in informational:
+                    nm = str(row.get("name") or "")
+                    parts = nm.split(":", 2)
+                    if len(parts) == 3 and parts[0] == "info":
+                        row["name"] = parts[2]
     except Exception as e:
         log.debug("segments(%s) failed: %s", sym, e)
-        latest, history = [], {}
-    return {"symbol": sym, "latest": latest, "history": history}
+    return {
+        "symbol": sym,
+        "latest": latest,
+        "history": history,
+        "informational": informational,
+        "informational_axis": informational_axis,
+    }
 
 
 # ---------------------------------------------------------------------------

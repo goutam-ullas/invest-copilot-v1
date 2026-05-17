@@ -33,6 +33,7 @@ import { SegmentRevenueTrend } from "../financials/SegmentRevenueTrend";
 import { SegmentOperatingIncomeTrend } from "../financials/SegmentOperatingIncomeTrend";
 import { SegmentMarginTrend } from "../financials/SegmentMarginTrend";
 import { SegmentCapexTrend } from "../financials/SegmentCapexTrend";
+import { InformationalDisclosurePanel } from "../financials/InformationalDisclosurePanel";
 import { EarningsQualityCard } from "../financials/EarningsQualityCard";
 import { CapitalAllocationCard } from "../financials/CapitalAllocationCard";
 import { ForensicsGrid } from "../financials/ForensicsGrid";
@@ -101,6 +102,8 @@ export function QualityTab({
 
   const latest = segments?.latest || [];
   const history = segments?.history || {};
+  const informational = segments?.informational || [];
+  const informationalAxis = segments?.informational_axis || null;
   const annual = financialsHistory?.annual || [];
 
   // Section-presence flags
@@ -114,6 +117,7 @@ export function QualityTab({
     typeof forensic?.share_dilution_1y === "number";
   const hasTrajectory = Array.isArray(annual) && annual.length >= 2;
   const hasSegments = latest.length > 0 || Object.keys(history).length > 0;
+  const hasInformationalSegments = informational.length > 0;
   const hasEarningsQuality =
     typeof forensic?.accruals_ratio === "number" ||
     typeof forensic?.cash_conversion_ratio === "number" ||
@@ -183,6 +187,17 @@ export function QualityTab({
           <SegmentMarginTrend history={history} />
           <SegmentCapexTrend history={history} />
         </>
+      )}
+
+      {/* ─── 3b. Additional disclosure (informational axis) ──── */}
+      {/* Renders ONLY when the company discloses an alternate-axis
+          revenue cut in MD&A that isn't a reportable segment under
+          ASC 280 — TSM technology nodes, BABA platform mix, etc.
+          Sits below reportable segments as a complement, never a
+          replacement. */}
+      {hasInformationalSegments && <TabSectionDivider label="Additional disclosure" />}
+      {hasInformationalSegments && (
+        <InformationalDisclosurePanel rows={informational} axis={informationalAxis} />
       )}
 
       {/* ─── 4. Earnings quality (forensic + accruals) ──────── */}

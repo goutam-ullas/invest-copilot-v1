@@ -251,11 +251,18 @@ def get_segment_historicals(
         conn = eng.connect()
 
     try:
-        # Resolve the most recent period_end with at least 2 segments
+        # Resolve the most recent period_end with at least 2 segments.
+        # Phase H4 follow-up (2026-05-17): `info:` prefix carries the
+        # informational alternate-axis breakdowns (TSM technology nodes,
+        # AAPL product lines on a single-segment filer). Treat them
+        # symmetrically to `geo:` — exclude from product axis, expose
+        # via axis="informational".
         if axis == "product":
-            where_axis = "AND segment_name NOT LIKE 'geo:%'"
+            where_axis = "AND segment_name NOT LIKE 'geo:%' AND segment_name NOT LIKE 'info:%'"
         elif axis == "geo":
             where_axis = "AND segment_name LIKE 'geo:%'"
+        elif axis == "informational":
+            where_axis = "AND segment_name LIKE 'info:%'"
         else:
             where_axis = ""
 
@@ -349,9 +356,11 @@ def get_segment_history_multi_period(
 
     try:
         if axis == "product":
-            where_axis = "AND segment_name NOT LIKE 'geo:%'"
+            where_axis = "AND segment_name NOT LIKE 'geo:%' AND segment_name NOT LIKE 'info:%'"
         elif axis == "geo":
             where_axis = "AND segment_name LIKE 'geo:%'"
+        elif axis == "informational":
+            where_axis = "AND segment_name LIKE 'info:%'"
         else:
             where_axis = ""
 
