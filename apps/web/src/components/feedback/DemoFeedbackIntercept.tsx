@@ -140,9 +140,12 @@ export function DemoFeedbackIntercept() {
       style={{
         position: "fixed",
         right: 24,
-        // Sit just above the feedback FAB (FAB is 38px + 24px from
-        // bottom = 62px reserved; we sit at 78px with 8px gap).
-        bottom: 78,
+        // Path B1 (2026-05-17) — use the MobileBottomStack toast tier
+        // instead of a hand-tuned offset. On mobile this auto-sits
+        // ABOVE the FAB row instead of overlapping it (was bottom:78
+        // which collided with the FAB's bottom:80). On desktop the
+        // fallback keeps the original feel.
+        bottom: "var(--mbs-toast-bottom, 78px)",
         zIndex: 121,
         width: 300,
         maxWidth: "calc(100vw - 32px)",

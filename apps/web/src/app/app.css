@@ -6479,9 +6479,11 @@ select.input,
 /* ── Feedback Button ──────────────────────────────────────────────── */
 .feedbackContainer {
   position: fixed;
+  /* Desktop baseline; the mobile override below + :root MobileBottomStack
+     tokens drive narrow-screen positioning (Path B1, 2026-05-17). */
   bottom: 24px;
   right: 24px;
-  z-index: 120;
+  z-index: var(--mbs-z-fab, 120);
 }
 .feedbackFab {
   /* 2026-05-15: was an icon-only 44px circle — most users didn't
@@ -6614,7 +6616,9 @@ select.input,
   font-size: 0.9rem;
 }
 @media (max-width: 768px) {
-  .feedbackContainer { bottom: 80px; left: 16px; right: auto; }
+  /* Path B1 — bottom comes from --mbs-fab-bottom token so this stays
+     in sync with the chat FAB on the opposite side. */
+  .feedbackContainer { bottom: var(--mbs-fab-bottom); left: 16px; right: auto; }
   .feedbackPopover { width: 280px; right: auto; left: 0; }
 }
 

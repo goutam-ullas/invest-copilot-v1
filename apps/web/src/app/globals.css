@@ -1,5 +1,33 @@
 /* apps/web/src/app/globals.css */
 :root {
+  /* ── Path B1 (2026-05-17) — MobileBottomStack tokens ────────────────
+     Single source of truth for the lower thumb-zone on mobile. Every
+     fixed-position widget that sits in the bottom strip should pick a
+     tier instead of declaring its own pixel offset. See
+     `apps/web/src/components/layout/MobileBottomStack.tsx` for the
+     React-side documentation + a TS constants mirror.
+
+     Tiers (bottom-up):
+       Tab bar     — pinned to viewport bottom (var(--mbs-tab-bar-bottom))
+       FAB row     — primary thumb-zone controls (chat, feedback)
+       Toast row   — transient prompts, never overlap FAB row
+
+     Content scroll areas reserve `--mbs-content-pad-bottom` of padding
+     so list tails don't hide behind the FAB. */
+  --mbs-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mbs-tab-bar-h: 56px;
+  --mbs-tab-bar-bottom: 0px;
+  --mbs-fab-h: 56px;
+  --mbs-fab-bottom: calc(var(--mbs-tab-bar-bottom) + var(--mbs-tab-bar-h) + var(--mbs-safe-bottom) + 12px);
+  --mbs-toast-bottom: calc(var(--mbs-fab-bottom) + var(--mbs-fab-h) + 8px);
+  --mbs-content-pad-bottom: calc(var(--mbs-tab-bar-bottom) + var(--mbs-tab-bar-h) + var(--mbs-safe-bottom) + var(--mbs-fab-h) + 36px);
+  /* z-index tiers — chosen to NOT collide with existing values
+     (drawer overlay 110, FAB 120, modal 200). Stack ladder is:
+       tab bar (30-50) < fab (60-120) < toast (121) < drawer (110+200) */
+  --mbs-z-tab-bar: 50;
+  --mbs-z-fab: 120;
+  --mbs-z-toast: 121;
+
   /* ── Core palette: minimalist B&W + Pantone 648 C lightened ── */
   --bg: #0a0b0d;
   --bg-rgb: 10, 11, 13;
@@ -4967,7 +4995,9 @@ html { scroll-behavior: smooth; }
 .mobileChatFab {
   display: none;
   position: fixed;
-  bottom: 80px; right: 16px;
+  /* Path B1 (2026-05-17) — use MobileBottomStack FAB tier instead of
+     hardcoded `bottom: 80px`. Single source of truth = :root tokens. */
+  bottom: var(--mbs-fab-bottom); right: 16px;
   width: 52px; height: 52px;
   border-radius: 50%;
   background: var(--accent);
@@ -4976,7 +5006,7 @@ html { scroll-behavior: smooth; }
   box-shadow: 0 4px 12px rgba(0,0,0,0.3);
   cursor: pointer;
   align-items: center; justify-content: center;
-  z-index: 120; /* above overlay backdrop */
+  z-index: var(--mbs-z-fab); /* above overlay backdrop */
   transition: background 0.15s;
 }
 /* Phase 13 P1 — when chat is open, hide the FAB entirely. The previous
@@ -5060,11 +5090,11 @@ html { scroll-behavior: smooth; }
   .topNavLinks { display: none; }
   .topNavCopilotBtn { display: none; }
   .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
-  /* Path A C4 (2026-05-17) — bottom padding reserves space for tab bar
-     (~60px) + FAB row (56px) + breathing room (24px). Previous 80px only
-     cleared the tab bar; the FAB at bottom: 80px sat over the last visible
-     row of any list, occluding the last holding card / narrative tail. */
-  .contentZone { padding: 16px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); max-width: 100vw; overflow-x: hidden; }
+  /* Path B1 (2026-05-17) — use MobileBottomStack content-pad tier
+     instead of hand-tuned 140px. The token derives from the same
+     primitives the FAB + tab bar use, so they stay in sync if any
+     single layer height changes. */
+  .contentZone { padding: 16px; padding-bottom: var(--mbs-content-pad-bottom); max-width: 100vw; overflow-x: hidden; }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -16px; padding: 10px 16px; }
   .actionsCollapsed { display: none; }
@@ -5125,8 +5155,8 @@ html { scroll-behavior: smooth; }
 
 /* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */
 @media (max-width: 640px) {
-  /* Path A C4 — same calc as 768px tier, slightly tighter side padding. */
-  .contentZone { padding: 12px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); }
+  /* Path B1 — use shared MobileBottomStack content-pad token. */
+  .contentZone { padding: 12px; padding-bottom: var(--mbs-content-pad-bottom); }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -12px; padding: 10px 12px; }
   .anJumpBar { padding: 0 8px; }
@@ -5139,8 +5169,8 @@ html { scroll-behavior: smooth; }
 /* ── Fix 4: Intermediate breakpoint at 480px ─────────────────── */
 @media (max-width: 480px) {
   .quickActions { padding: 0 12px; }
-  /* Path A C4 — same calc as 768/640px tiers. */
-  .contentZone { padding: 8px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); }
+  /* Path B1 — shared content-pad token. */
+  .contentZone { padding: 8px; padding-bottom: var(--mbs-content-pad-bottom); }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -8px; padding: 10px 8px; }
   /* Fix 5: CSV modal reduced padding */
@@ -5501,10 +5531,8 @@ html { scroll-behavior: smooth; }
 
 /* ── 375px breakpoint (small phones) ───────────────────────────── */
 @media (max-width: 375px) {
-  /* Path A C4 (2026-05-17) — same FAB-clearance bottom padding as the
-     wider mobile tiers. Previous 80px left the last list row obscured
-     by the FAB at bottom: 72px. */
-  .contentZone { padding: 4px; padding-bottom: calc(env(safe-area-inset-bottom, 6px) + 140px); }
+  /* Path B1 — shared content-pad token across all mobile tiers. */
+  .contentZone { padding: 4px; padding-bottom: var(--mbs-content-pad-bottom); }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -4px; padding: 10px 4px; }
   .quickActions { padding: 0 8px; }
@@ -5512,8 +5540,11 @@ html { scroll-behavior: smooth; }
   .quickActionBtn { font-size: 0.68rem; padding: 6px 8px; }
   .mobileTabBar { padding: 0 4px; }
   .mobileTab { font-size: 0.6rem; padding: 6px 4px; }
-  .mobileChatFab { bottom: 72px; right: 10px; }
-  .feedbackContainer { bottom: 72px; left: 10px; right: auto; }
+  /* Path B1 — bottom positioning now flows from --mbs-fab-bottom on
+     :root; only override horizontal offset on this tier to keep the
+     FAB hugging the edge at 375px. */
+  .mobileChatFab { right: 10px; }
+  .feedbackContainer { left: 10px; right: auto; }
   .persistentHeader { margin: -4px -4px 8px; padding: 6px 8px; padding-right: 28px; }
   .portfolioStickyHeader { gap: 4px; }
   .anInsightCard { padding: 6px 8px; }
