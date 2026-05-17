@@ -331,7 +331,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         if (needsRetry) setDataWarming(true);
 
         if (needsRetry && !cancelled) {
-          const retryDelays = [2000, 5000, 8000];
+          // 2026-05-17 — extended retries beyond the original 15s cap.
+          // Fresh sample-portfolio imports occasionally need 25-45s for
+          // backend xray aggregation (sector weights, P/E, ROE) to land.
+          // Six tiers + exponential backoff = up to ~55s total before
+          // we give up and dismiss the warming banner.
+          const retryDelays = [2000, 5000, 8000, 12000, 18000, 25000];
           let attempt = 0;
           const doRetry = () => {
             if (cancelled || attempt >= retryDelays.length) {
@@ -1205,17 +1210,26 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             term="hhi_lookthrough"
             explanation={maxSingleStr
               ? `Top underlying: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}`
-              : "Concentration data not yet available."}
+              : "Computing concentration metrics — refresh in a moment."}
           />
           <MetricTile
             label="Sector coverage"
             value={`${sectorAgg.present}/${sectorAgg.total} sectors`}
-            status={missStatus}
-            statusLabel={missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
+            // 2026-05-17 — when present===0 (e.g. xray sector_weights
+            // empty because backend enrichment hasn't run yet), the
+            // previous `missCount === 0 ? "Full coverage"` evaluated
+            // true, painting "0/11 sectors / Full coverage" (a
+            // contradiction). Treat present===0 as a pending state.
+            status={sectorAgg.present === 0 ? "caution" as const : missStatus}
+            statusLabel={sectorAgg.present === 0
+              ? "Pending"
+              : missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
             term="sector_coverage"
-            explanation={missCount > 0
-              ? `No exposure to: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
-              : "Exposure across all 11 GICS sectors."}
+            explanation={sectorAgg.present === 0
+              ? "Sector data is being computed — refresh in a moment."
+              : missCount > 0
+                ? `No exposure to: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
+                : "Exposure across all 11 GICS sectors."}
           />
           <MetricTile
             label="Valuation"
@@ -1228,7 +1242,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               ? portfolioPe > benchmarkPe
                 ? `Paying a ${((portfolioPe / benchmarkPe - 1) * 100).toFixed(0)}% premium to the market`
                 : `Trading at a ${((1 - portfolioPe / benchmarkPe) * 100).toFixed(0)}% discount to the market`
-              : "Valuation data not yet available."}
+              : "Computing valuation — refresh in a moment."}
           />
           <MetricTile
             label="Beta"
@@ -1254,7 +1268,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 ? `Weighted avg EBITDA margin: ${ebitdaMargin.toFixed(0)}%`
                 : qualityScore
                   ? `Composite score: ${qualityScore.toFixed(0)}/100`
-                  : "Quality metrics not yet available."}
+                  : "Computing quality metrics — refresh in a moment."}
           />
           <MetricTile
             label="Risk"
