@@ -9,6 +9,7 @@ import {
   fetchGoals, brokerConnections,
 } from "@/lib/client";
 import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
+import { supabase } from "@/lib/supabase";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
@@ -70,6 +71,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
+  // 2026-05-17 — user-scope the sample-portfolio flags so a user who
+  // deletes their account and creates a new one on the same browser
+  // doesn't inherit the stale "auto-load already done" flag.
+  const [userId, setUserId] = useState<string | null>(null);
   // 2026-05-17 — track whether the current holdings came from the auto-loaded
   // sample so we can render a "Sample portfolio — replace with yours" banner
   // above the holdings view until the user imports real data.
@@ -151,6 +156,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
+
+  // Resolve userId from supabase session — used to namespace the
+  // sample-portfolio + welcome-card localStorage flags so a user who
+  // deleted their account and signed up fresh on the same browser
+  // gets a clean onboarding (rather than inheriting the previous
+  // user's "auto-load already done" flag).
+  useEffect(() => {
+    let cancelled = false;
+    supabase.auth.getSession().then(({ data }) => {
+      const uid = data?.session?.user?.id;
+      if (!cancelled && uid) setUserId(uid);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   // IntersectionObserver to track active section
   useEffect(() => {
@@ -593,37 +612,44 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   //
   // Auto-load: silent CSV import of mega-cap sample for brand-new users
   // landing with 0 holdings (non-demo). Fires once per user thanks to
-  // the `dawo_autoload_sample_done` localStorage flag.
+  // the user-scoped `dawo_autoload_sample_done_{userId}` localStorage
+  // flag (2026-05-17 — was a global key, now per-user so account
+  // deletion + recreation on the same browser gets a fresh onboarding).
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (!userId) return; // wait for session resolution
     if (isDemoSession) return;
     if (loading || metricsReady === false) return;
     if (holdings.length > 0) return;
     if (loadingSample) return;
-    if (localStorage.getItem("dawo_autoload_sample_done") === "1") return;
+    if (localStorage.getItem(`dawo_autoload_sample_done_${userId}`) === "1") return;
     loadSamplePortfolio(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDemoSession, loading, metricsReady, holdings.length, loadingSample]);
+  }, [userId, isDemoSession, loading, metricsReady, holdings.length, loadingSample]);
 
   // Post-mount sync of sampleActive from localStorage. Separate from the
-  // useState initializer to avoid SSR/client hydration mismatch.
+  // useState initializer to avoid SSR/client hydration mismatch. Keyed
+  // by userId so it doesn't bleed across account switches on the same browser.
   useEffect(() => {
+    if (!userId) return;
     try {
-      if (localStorage.getItem("dawo_sample_active") === "1") {
+      if (localStorage.getItem(`dawo_sample_active_${userId}`) === "1") {
         setSampleActive(true);
       }
     } catch {}
-  }, []);
+  }, [userId]);
 
   // Clear the sample-active flag when a real (non-sample) import lands.
   useEffect(() => {
     const onImport = () => {
-      try { localStorage.removeItem("dawo_sample_active"); } catch {}
+      try {
+        if (userId) localStorage.removeItem(`dawo_sample_active_${userId}`);
+      } catch {}
       setSampleActive(false);
     };
     window.addEventListener("portfolio-real-imported", onImport);
     return () => window.removeEventListener("portfolio-real-imported", onImport);
-  }, []);
+  }, [userId]);
 
   if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
@@ -782,8 +808,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         throw new Error(res?.error || "Sample import failed");
       }
       try {
-        localStorage.setItem("dawo_sample_active", "1");
-        localStorage.setItem("dawo_autoload_sample_done", "1");
+        if (userId) {
+          localStorage.setItem(`dawo_sample_active_${userId}`, "1");
+          localStorage.setItem(`dawo_autoload_sample_done_${userId}`, "1");
+        }
       } catch {}
       setSampleActive(true);
       clearApiCache();
@@ -798,6 +826,25 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   if (!loading && holdings.length === 0) {
     return (
       <div className="portfolioScreen">
+        {/* 2026-05-17 — defensive WelcomeCard render. If the auto-load
+            sample-portfolio effect didn't fire (network error, API
+            failure, transient state mismatch) the user still gets the
+            unified onboarding checklist above the bare empty state.
+            Suppressed in demo sessions per the existing convention. */}
+        {!isDemoSession && (
+          <WelcomeCard
+            hasRealPortfolio={false}
+            onOpenGoalSheet={() => {
+              if (onSetGoal) onSetGoal();
+              else window.location.hash = "goal";
+            }}
+            onOpenCsvImport={() => setShowCsvImport(true)}
+            onOpenBrokerConnect={() => {
+              if (onConnectBroker) onConnectBroker();
+              else window.location.hash = "connect";
+            }}
+          />
+        )}
         <div className="portfolioEmptyState">
           <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
