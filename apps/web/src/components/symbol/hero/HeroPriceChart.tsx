@@ -381,39 +381,37 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   // bottom slice (~20% of visible height) so the volume bars share the
   // main y-axis. Avoids the Recharts secondary-y-axis-hidden trick which
   // we found unreliable when the axis has width 0.
-  // X-axis ticks — hand-picked at structured boundaries so labels are
-  // predictable instead of letting Recharts auto-pick with minTickGap.
-  //   1W / 1M     → 4-5 evenly-spaced trading days
-  //   3M / 6M / YTD → first trading day of each month
-  //   1Y          → bimonthly (every 2nd month-first)
-  //   5Y          → semi-annual (every 6th month-first)
-  // Combined with a range-aware tickFormatter this kills the "same
-  // month repeated multiple times" feel.
+  // X-axis ticks — pick at evenly-spaced INDEXES so the visual gap
+  // between adjacent labels is uniform. Previous approach picked the
+  // "first trading day of each month", but trading-day counts vary by
+  // month (Jan has 21, Feb has 19, etc.) and on a categorical axis
+  // each trading day gets equal horizontal space — so month-first
+  // ticks render with visibly uneven gaps. Index-based sampling gives
+  // perfectly uniform spacing; the formatter still produces readable
+  // labels because the underlying data is daily.
   const xTicks = useMemo(() => {
     if (filtered.length === 0) return undefined;
     const len = filtered.length;
-    if (range === "1w" || range === "1m") {
-      const count = Math.min(range === "1w" ? 4 : 5, len);
-      if (count < 2) return [filtered[0].date];
-      const step = (len - 1) / (count - 1);
-      const out: string[] = [];
-      for (let i = 0; i < count; i++) {
-        out.push(filtered[Math.round(i * step)].date);
-      }
-      return Array.from(new Set(out));
+    const TICK_COUNT: Record<ChartRange, number> = {
+      "1w": 4,
+      "1m": 5,
+      "3m": 4,
+      "6m": 6,
+      "ytd": 5,
+      "1y": 6,
+      "5y": 7,
+    };
+    const count = Math.min(TICK_COUNT[range] ?? 5, len);
+    if (count < 2) return [filtered[0].date];
+    const out: string[] = [];
+    for (let i = 0; i < count; i++) {
+      // Evenly-spaced indexes from 0..len-1 inclusive.
+      const idx = Math.round((i * (len - 1)) / (count - 1));
+      out.push(filtered[idx].date);
     }
-    const monthFirsts: string[] = [];
-    let prevMonth = -1;
-    for (const p of filtered) {
-      const m = Number(p.date.slice(5, 7));
-      if (m !== prevMonth) {
-        monthFirsts.push(p.date);
-        prevMonth = m;
-      }
-    }
-    if (range === "5y") return monthFirsts.filter((_, i) => i % 6 === 0);
-    if (range === "1y") return monthFirsts.filter((_, i) => i % 2 === 0);
-    return monthFirsts; // 3m, 6m, ytd → monthly
+    // Deduplicate in case rounding lands two ticks on the same date
+    // (only possible when len < count, which the clamp above prevents).
+    return Array.from(new Set(out));
   }, [filtered, range]);
 
   const chartData = useMemo(() => {
