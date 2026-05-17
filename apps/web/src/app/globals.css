@@ -5108,6 +5108,16 @@ html { scroll-behavior: smooth; }
      primitives the FAB + tab bar use, so they stay in sync if any
      single layer height changes. */
   .contentZone { padding: 16px; padding-bottom: var(--mbs-content-pad-bottom); max-width: 100vw; overflow-x: hidden; }
+  /* 2026-05-17 — AnalysisTerminal owns its own scroll container
+     (.anRoot { height: 100%; overflow: hidden } with internal
+     overflow-y on .anContent). The universal contentZone padding-
+     bottom that protects other screens from sliding under the fixed
+     tab bar leaves an empty strip below .anRoot — visible as a
+     "black ribbon" at the bottom. Neutralize the parent padding for
+     this layout and reserve the tab-bar clearance internally so the
+     scroll content can extend all the way down. */
+  .contentZone:has(.anRoot) { padding-bottom: 0; }
+  .anRoot { padding-bottom: calc(var(--mbs-tab-bar-h) + var(--mbs-safe-bottom)); }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -16px; padding: 10px 16px; }
   .actionsCollapsed { display: none; }
