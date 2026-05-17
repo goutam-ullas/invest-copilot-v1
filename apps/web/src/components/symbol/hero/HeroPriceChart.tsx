@@ -15,7 +15,7 @@
  * to Dawo's thesis at a glance.
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid,
   ComposedChart,
@@ -36,14 +36,16 @@ export type PriceRow = {
   close: number;
 };
 
-export type ChartRange = "1m" | "3m" | "6m" | "1y" | "5y";
+export type ChartRange = "1w" | "1m" | "3m" | "6m" | "ytd" | "1y" | "5y";
 // Backward-compat alias.
 type Range = ChartRange;
 
 export const CHART_RANGES: { key: ChartRange; label: string }[] = [
+  { key: "1w", label: "1W" },
   { key: "1m", label: "1M" },
   { key: "3m", label: "3M" },
   { key: "6m", label: "6M" },
+  { key: "ytd", label: "YTD" },
   { key: "1y", label: "1Y" },
   { key: "5y", label: "5Y" },
 ];
@@ -54,6 +56,9 @@ export function cutoffForRange(r: ChartRange): string {
   const now = new Date();
   const d = new Date(now);
   switch (r) {
+    case "1w":
+      d.setDate(now.getDate() - 7);
+      break;
     case "1m":
       d.setMonth(now.getMonth() - 1);
       break;
@@ -63,6 +68,8 @@ export function cutoffForRange(r: ChartRange): string {
     case "6m":
       d.setMonth(now.getMonth() - 6);
       break;
+    case "ytd":
+      return `${now.getFullYear()}-01-01`;
     case "1y":
       d.setFullYear(now.getFullYear() - 1);
       break;
@@ -216,7 +223,44 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const isPrimary = variant === "primary";
   const isMobile = useIsMobile();
   const chartHeight = isPrimary ? (isMobile ? 200 : 260) : (isMobile ? 160 : 200);
-  const useMarkers = Array.isArray(markers) && markers.length > 0;
+
+  // 2026-05-17 — declutter pass. The chart used to render every supplied
+  // marker (up to 8: 52w hi/lo, bear/bull, consensus, street hi/lo, base)
+  // alongside event dots + event-chip legend + range selector. Users
+  // reported it felt cluttered. Default to ONE marker (Dawo target)
+  // + price line + event dots; everything else lives behind a `+ markers`
+  // toggle, persisted in localStorage so power users keep their
+  // preferences across sessions.
+  const [showExtraMarkers, setShowExtraMarkers] = useState<boolean>(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      setShowExtraMarkers(localStorage.getItem("dawo_chart_extra_markers") === "1");
+    } catch {}
+  }, []);
+  const toggleExtraMarkers = () => {
+    setShowExtraMarkers((prev) => {
+      const next = !prev;
+      try {
+        if (next) localStorage.setItem("dawo_chart_extra_markers", "1");
+        else localStorage.removeItem("dawo_chart_extra_markers");
+      } catch {}
+      return next;
+    });
+  };
+
+  // Filter markers to the essential set (Dawo target / base only) when the
+  // toggle is off. Caller can supply any subset of marker ids; we match
+  // both `base` and `dawo_base` for safety.
+  const ESSENTIAL_MARKER_IDS = new Set(["base", "dawo_base"]);
+  const visibleMarkers = useMemo(() => {
+    if (!Array.isArray(markers) || markers.length === 0) return undefined;
+    if (showExtraMarkers) return markers;
+    return markers.filter((m) => ESSENTIAL_MARKER_IDS.has(m.id));
+  }, [markers, showExtraMarkers]);
+  const useMarkers = Array.isArray(visibleMarkers) && visibleMarkers.length > 0;
+  const hasExtraMarkersAvailable =
+    Array.isArray(markers) && markers.some((m) => !ESSENTIAL_MARKER_IDS.has(m.id));
 
   const filtered = useMemo(() => {
     const cutoff = cutoffForRange(range);
@@ -240,8 +284,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
       }
     }
     // Phase H1: also include marker values so labeled lines stay on-canvas.
-    if (useMarkers && markers) {
-      for (const m of markers) {
+    if (useMarkers && visibleMarkers) {
+      for (const m of visibleMarkers) {
         if (typeof m.value === "number" && Number.isFinite(m.value)) {
           yMin = Math.min(yMin, m.value);
           yMax = Math.max(yMax, m.value);
@@ -251,7 +295,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     // Pad 4%
     const pad = Math.max(0.01, (yMax - yMin) * 0.04);
     return [yMin - pad, yMax + pad];
-  }, [filtered, targetLow, targetBase, targetHigh, useMarkers, markers]);
+  }, [filtered, targetLow, targetBase, targetHigh, useMarkers, visibleMarkers]);
 
   const hasAnyTarget =
     typeof targetLow === "number" ||
@@ -333,21 +377,21 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               cites both target + scenario markers as the chart's role. */}
           {`Price · ${range.toUpperCase()} · with target & scenario markers`}
         </span>
-        <div style={{ display: "flex", gap: 2 }}>
+        <div style={{ display: "flex", gap: isMobile ? 1 : 2, alignItems: "center" }}>
           {RANGES.map((r) => (
             <button
               key={r.key}
               type="button"
               onClick={() => setRange(r.key)}
               style={{
-                fontSize: "0.62rem",
+                fontSize: isMobile ? "0.58rem" : "0.62rem",
                 fontWeight: range === r.key ? 700 : 500,
                 color: range === r.key ? "var(--accent, #1A8FD4)" : "var(--muted)",
                 background:
                   range === r.key ? "rgba(26,143,212,0.12)" : "transparent",
                 border: "none",
                 borderRadius: 6,
-                padding: "3px 8px",
+                padding: isMobile ? "3px 5px" : "3px 8px",
                 cursor: "pointer",
                 fontFamily: "inherit",
               }}
@@ -355,6 +399,29 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               {r.label}
             </button>
           ))}
+          {hasExtraMarkersAvailable && (
+            <button
+              type="button"
+              onClick={toggleExtraMarkers}
+              title={showExtraMarkers ? "Hide 52w / consensus / bear-bull markers" : "Show 52w / consensus / bear-bull markers"}
+              style={{
+                fontSize: isMobile ? "0.58rem" : "0.62rem",
+                fontWeight: showExtraMarkers ? 700 : 500,
+                color: showExtraMarkers ? "var(--accent, #1A8FD4)" : "var(--muted)",
+                background:
+                  showExtraMarkers ? "rgba(26,143,212,0.12)" : "transparent",
+                border: "1px dashed rgba(255,255,255,0.18)",
+                borderRadius: 6,
+                padding: isMobile ? "2px 6px" : "2px 8px",
+                marginLeft: 4,
+                cursor: "pointer",
+                fontFamily: "inherit",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {showExtraMarkers ? "− Markers" : "+ Markers"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -363,10 +430,19 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
           <ResponsiveContainer>
             <ComposedChart
               data={filtered}
-              // Phase J1 — V3 import: reserve a wider right gutter so the
-              // collision-avoidance label column has room for `$NNN Label`
-              // pairs without overlapping the price line.
-              margin={{ top: 6, right: useMarkers ? 96 : 10, bottom: 2, left: 0 }}
+              // 2026-05-17 — dynamic right margin. With the declutter pass
+              // the default is 1 marker (Dawo target) so 60px desktop / 50px
+              // mobile is enough. When the user toggles `+ markers`, expand
+              // the gutter back to the legacy size (110/80) so all 8 labels
+              // can stack without overlap.
+              margin={{
+                top: 6,
+                right: useMarkers
+                  ? (showExtraMarkers ? (isMobile ? 80 : 110) : (isMobile ? 50 : 60))
+                  : 10,
+                bottom: 2,
+                left: 0,
+              }}
             >
               <CartesianGrid
                 strokeDasharray="3 3"
@@ -543,12 +619,16 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             and known chart geometry constants below. Bypasses every
             Recharts-internal rendering surface that the J1/J3 attempts
             were depending on. */}
-        {filtered.length > 1 && useMarkers && markers && markers.length > 0 && (
+        {filtered.length > 1 && useMarkers && visibleMarkers && visibleMarkers.length > 0 && (
           <ChartMarkerOverlay
-            markers={markers}
+            markers={visibleMarkers}
             yDomain={yDomain as [number, number]}
             chartHeight={chartHeight}
-            rightMargin={USE_MARKERS_RIGHT_MARGIN}
+            rightMargin={
+              showExtraMarkers
+                ? (isMobile ? 80 : USE_MARKERS_RIGHT_MARGIN)
+                : (isMobile ? 50 : 60)
+            }
           />
         )}
         {filtered.length > 1 && eventsInRange.length > 0 && (
@@ -557,15 +637,19 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             filtered={filtered}
             yDomain={yDomain as [number, number]}
             chartHeight={chartHeight}
-            rightMargin={USE_MARKERS_RIGHT_MARGIN}
+            rightMargin={
+              showExtraMarkers
+                ? (isMobile ? 80 : USE_MARKERS_RIGHT_MARGIN)
+                : (isMobile ? 50 : 60)
+            }
           />
         )}
       </div>
 
-      {/* Phase J2 — event legend below the chart. Renders one numbered chip
-          per visible dot: `w8 · Q3 FY26: beat`. Wraps on narrow viewports
-          via auto-fit grid. Hidden entirely when no events. */}
-      {eventsInRange.length > 0 && <EventLegend events={eventsInRange} />}
+      {/* 2026-05-17 — event-chip legend dropped. The in-line event dots
+          already convey position + (on hover) the same info the chips
+          carried, and the chips ate 50-80px of vertical real estate that
+          mattered most on mobile. */}
     </div>
   );
 }
