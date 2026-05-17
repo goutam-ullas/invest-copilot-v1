@@ -44,6 +44,50 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
   const equity = segmentModel?.equity_value || totalEv - netDebt;
   const impliedPrice = segmentModel?.implied_price;
 
+  // 2026-05-17 — pick a single bar mode for the whole chart so the
+  // widths are consistent (and we can name what they represent). The
+  // previous per-segment cascade mixed dcf%, revenue%, and 1/n fallbacks
+  // into the same bar, which produced ambiguous "equal-looking" widths
+  // when most segments fell into the 1/n branch.
+  const allHaveDcf = segments.every(
+    (s) => typeof s.dcf_value === "number" && Number.isFinite(s.dcf_value as number),
+  );
+  const totalRevenue = segments.reduce(
+    (acc, s) => acc + (typeof s.current_revenue === "number" ? s.current_revenue : 0),
+    0,
+  );
+  const allHaveRevenue = segments.every(
+    (s) => typeof s.current_revenue === "number" && Number.isFinite(s.current_revenue as number),
+  );
+  const anyHaveRevFrac = segments.some(
+    (s) => typeof s.fraction_of_revenue === "number" && Number.isFinite(s.fraction_of_revenue as number),
+  );
+
+  type BarMode = "ev" | "revenue" | "placeholder";
+  const barMode: BarMode = allHaveDcf && totalEv > 0
+    ? "ev"
+    : (allHaveRevenue && totalRevenue > 0) || anyHaveRevFrac
+    ? "revenue"
+    : "placeholder";
+
+  const widths = segments.map((seg) => {
+    if (barMode === "ev") return (seg.dcf_value as number) / totalEv;
+    if (barMode === "revenue") {
+      if (typeof seg.fraction_of_revenue === "number") return seg.fraction_of_revenue;
+      if (typeof seg.current_revenue === "number" && totalRevenue > 0) {
+        return seg.current_revenue / totalRevenue;
+      }
+      return 1 / segments.length;
+    }
+    return 1 / segments.length;
+  });
+
+  const captionByMode: Record<BarMode, string> = {
+    ev: "Share of total enterprise value",
+    revenue: "Share of revenue",
+    placeholder: "Equal weighting (segment value not modeled)",
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <SectionHeader title="Segment sum-of-parts" hint="Contributions to total enterprise value" />
@@ -58,33 +102,57 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
           gap: 12,
         }}
       >
-        {/* Stacked horizontal bar of segment EVs */}
+        {/* Caption — names what the bar widths mean. */}
+        <div
+          style={{
+            fontSize: "0.66rem",
+            color: barMode === "placeholder" ? "var(--tone-warn, #fbbf24)" : "var(--muted)",
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
+            fontWeight: 600,
+          }}
+        >
+          {captionByMode[barMode]}
+        </div>
+
+        {/* Stacked horizontal bar of segment widths */}
         <div
           style={{
             display: "flex",
             gap: 2,
-            height: 24,
+            height: 28,
             borderRadius: 6,
             overflow: "hidden",
             background: "var(--border, rgba(255,255,255,0.06))",
           }}
         >
           {segments.map((seg, i) => {
-            const frac =
-              typeof seg.dcf_value === "number" && totalEv > 0
-                ? seg.dcf_value / totalEv
-                : typeof seg.fraction_of_revenue === "number"
-                ? seg.fraction_of_revenue
-                : 1 / segments.length;
+            const frac = widths[i];
+            const pct = frac * 100;
             return (
               <div
                 key={seg.name + i}
-                title={`${seg.name}: ${(frac * 100).toFixed(1)}%`}
+                title={`${seg.name}: ${pct.toFixed(1)}%`}
                 style={{
-                  flexBasis: `${frac * 100}%`,
+                  flexBasis: `${pct}%`,
                   background: PALETTE[i % PALETTE.length],
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minWidth: 0,
+                  overflow: "hidden",
+                  color: "rgba(0,0,0,0.78)",
+                  fontWeight: 700,
+                  fontSize: "0.66rem",
+                  fontVariantNumeric: "tabular-nums",
+                  whiteSpace: "nowrap",
                 }}
-              />
+              >
+                {/* Inline % label inside the bar when wide enough to fit.
+                    Below ~8% the chip would overflow; hover tooltip
+                    (title attribute) carries the value at any width. */}
+                {pct >= 8 ? `${pct.toFixed(0)}%` : ""}
+              </div>
             );
           })}
         </div>
@@ -92,12 +160,7 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
         {/* Per-segment rows */}
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {segments.map((seg, i) => {
-            const frac =
-              typeof seg.dcf_value === "number" && totalEv > 0
-                ? seg.dcf_value / totalEv
-                : typeof seg.fraction_of_revenue === "number"
-                ? seg.fraction_of_revenue
-                : null;
+            const frac = barMode === "placeholder" ? null : widths[i];
             return (
               <div
                 key={seg.name + i}
