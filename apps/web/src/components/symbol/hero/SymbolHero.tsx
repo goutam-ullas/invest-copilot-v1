@@ -299,7 +299,20 @@ export function SymbolHero({
     { id: "bear",      value: bearPrice,     label: "Bear",      tone: "bad",     style: "dash" },
     { id: "streetLo",  value: sellSidePtLow, label: "Street lo", tone: "bad",     style: "dot" },
     { id: "consensus", value: sellSidePt,    label: "Consensus", tone: "muted",   style: "dash" },
-    { id: "base",      value: headlineTarget,label: "Target",    tone: "good",   style: "solid", thick: true },
+    { id: "base",      value: headlineTarget,label: "Target",
+      // 2026-05-17 — color the Target marker by live upside, not a
+      // hardcoded "good". Aligns with the ±10% bands the rebased view
+      // uses (POSITIVE / NEUTRAL / NEGATIVE in SymbolHero:257), so a
+      // green Target reads "fresh upside" and a red one reads "current
+      // price has exceeded our base case" rather than always-green.
+      tone: (
+        typeof upsidePct === "number" && Number.isFinite(upsidePct)
+          ? upsidePct >= 10 ? "good"
+            : upsidePct <= -10 ? "bad"
+            : "warn"
+          : "good"
+      ) as PriceMarker["tone"],
+      style: "solid", thick: true },
     { id: "streetHi",  value: sellSidePtHigh,label: "Street hi", tone: "good",    style: "dot" },
     { id: "bull",      value: targetHigh,    label: "Bull",      tone: "good",    style: "dash" },
     { id: "high52",    value: high52,        label: "52w high",  tone: "muted",   style: "dash" },
