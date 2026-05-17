@@ -745,17 +745,18 @@ def compute_portfolio_xray(
             "ev_ebitda": _weighted_avg("ev_ebitda"),
             "ps": _weighted_avg("ps_fwd"),
         }
-        # Quality & income metrics are stored as fractions (0.60 = 60%) in screener.
-        # Convert to percentage scale here so they match benchmarks (roe=18, margin=22, yield=1.35).
+        # 2026-05-17 — convention change: screen_results.roe + ebitda_margin
+        # now stored as PERCENTAGE POINTS (e.g. 15.0 for 15%, see screener.py
+        # + analyst.py + portfolio.py writers all aligned to this).
+        # Previously this code multiplied by 100 assuming decimal-fraction
+        # storage; that doubled the unit and produced 4622% ROEs.
+        # div_yield retains the decimal-fraction convention (0.013 = 1.3%).
         _roe_raw = _weighted_avg("roe")
         _margin_raw = _weighted_avg("ebitda_margin")
-        # div_yield stored as fraction (0.013 = 1.3%). Values > 0.25 (25%)
-        # are almost certainly bad normalizations from Finnhub — exclude them.
-        # Use precision=6 since fractions like 0.001562 round to 0.00 at precision=2.
         _yield_raw = _weighted_avg("div_yield", max_sane=0.25, precision=6)
         quality = {
-            "roe": round(_roe_raw * 100, 1) if _roe_raw is not None else None,
-            "ebitda_margin": round(_margin_raw * 100, 1) if _margin_raw is not None else None,
+            "roe": round(_roe_raw, 1) if _roe_raw is not None else None,
+            "ebitda_margin": round(_margin_raw, 1) if _margin_raw is not None else None,
         }
         income = {
             "div_yield": round(_yield_raw * 100, 2) if _yield_raw is not None else None,
