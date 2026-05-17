@@ -194,6 +194,9 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         // Clear stale cache and notify screens to refresh
         clearApiCache();
         window.dispatchEvent(new Event("portfolio-imported"));
+        // 2026-05-17 — user-driven import via Copilot drop-zone; hide the
+        // sample-portfolio banner on PortfolioScreen.
+        window.dispatchEvent(new Event("portfolio-real-imported"));
         setArtifact({ type: "portfolio_summary" });
         // Refresh portfolio symbols for @ mentions
         portfolioEnrichedHoldings().then((res) => {

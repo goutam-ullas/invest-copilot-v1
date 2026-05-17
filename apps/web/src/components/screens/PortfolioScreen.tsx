@@ -61,6 +61,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
+  // 2026-05-17 — track whether the current holdings came from the auto-loaded
+  // sample so we can render a "Sample portfolio — replace with yours" banner
+  // above the holdings view until the user imports real data.
+  const [sampleActive, setSampleActive] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("dawo_sample_active") === "1";
+  });
   const [accounts, setAccounts] = useState<string[]>([]);
   const [accountTypeMap, setAccountTypeMap] = useState<Record<string, string>>({});
   const [accountNameMap, setAccountNameMap] = useState<Record<string, string>>({});
@@ -694,7 +701,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
 
   // ── Empty state for new users with no holdings ────────────────────────
-  async function loadSamplePortfolio() {
+  // 2026-05-17 — `auto` flag distinguishes the silent first-visit preload
+  // from the user clicking "Try a sample portfolio". Both end up writing
+  // the same rows, but only the auto-call sets the `dawo_autoload_sample_done`
+  // localStorage flag — so a user who imports real data + later clears it
+  // will see the empty state again (not be auto-reloaded into sample).
+  async function loadSamplePortfolio(auto: boolean = false) {
     setSampleError(null);
     setLoadingSample(true);
     try {
@@ -714,6 +726,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       if (!res?.ok) {
         throw new Error(res?.error || "Sample import failed");
       }
+      try {
+        localStorage.setItem("dawo_sample_active", "1");
+        // 2026-05-17 — set the auto-load-done flag whether the load was
+        // triggered automatically or by the user clicking "Try a sample
+        // portfolio". Once the user has EVER loaded sample data (and
+        // optionally cleared it), we don't want to silently auto-reload
+        // them later — that'd feel pushy and confusing.
+        localStorage.setItem("dawo_autoload_sample_done", "1");
+      } catch {}
+      setSampleActive(true);
       clearApiCache();
       window.dispatchEvent(new Event("portfolio-imported"));
     } catch (e: any) {
@@ -722,6 +744,48 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       setLoadingSample(false);
     }
   }
+
+  // ── Auto-load sample portfolio for brand-new users ───────────────────
+  // 2026-05-17 — surfaced from user feedback ("on new login should we
+  // preload it with demo portfolio so they see something instead of
+  // blank?"). Fires once per user: if they land on the portfolio
+  // screen with 0 holdings AND haven't been auto-loaded before AND
+  // aren't in a demo session (separate flow), we silently import the
+  // mega-cap sample so the page renders with real numbers + charts.
+  // The SamplePortfolioBanner above the holdings table makes the
+  // sample state obvious + invites a real import.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (isDemoSession) return;                 // demo sessions have their own seeded data
+    if (loading || metricsReady === false) return; // wait for initial fetch to settle
+    if (holdings.length > 0) return;           // user already has data
+    if (loadingSample) return;
+    if (localStorage.getItem("dawo_autoload_sample_done") === "1") return;
+    loadSamplePortfolio(true);
+    // intentionally fire-and-forget; the function manages its own state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDemoSession, loading, metricsReady, holdings.length, loadingSample]);
+
+  // Clear the "sample active" flag whenever the portfolio gets a real
+  // import (CSV upload + broker connect both dispatch this event).
+  useEffect(() => {
+    const onImport = () => {
+      try {
+        localStorage.removeItem("dawo_sample_active");
+      } catch {}
+      setSampleActive(false);
+    };
+    // Listen to a separate event fired by real (non-sample) imports.
+    window.addEventListener("portfolio-real-imported", onImport);
+    return () => window.removeEventListener("portfolio-real-imported", onImport);
+  }, []);
+
+  const dismissSampleBanner = useCallback(() => {
+    try {
+      localStorage.removeItem("dawo_sample_active");
+    } catch {}
+    setSampleActive(false);
+  }, []);
 
   if (!loading && holdings.length === 0) {
     return (
@@ -737,7 +801,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           <div className="portfolioEmptyActions">
             <button
               className="portfolioEmptyBtn portfolioEmptyBtnPrimary"
-              onClick={loadSamplePortfolio}
+              onClick={() => loadSamplePortfolio(false)}
               disabled={loadingSample}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg>
@@ -771,6 +835,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               setShowCsvImport(false);
               clearApiCache();
               window.dispatchEvent(new Event("portfolio-imported"));
+              // Real (user-driven) import — clears the sample-active flag so
+              // the SAMPLE banner stops showing.
+              window.dispatchEvent(new Event("portfolio-real-imported"));
             }}
             onClose={() => setShowCsvImport(false)}
           />
@@ -963,6 +1030,36 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   return (
     <div className="portfolioScreen" data-tour="portfolio">
+      {/* Sample-portfolio banner — Path B follow-up (2026-05-17). Surfaces
+          whenever the holdings came from the auto-loaded mega-cap sample
+          so the user doesn't confuse it with real positions. Disappears
+          on real CSV/broker import (via the `portfolio-real-imported`
+          event) or when the user clicks ✕ to dismiss. Hidden in demo
+          sessions because the demo banner above already explains state. */}
+      {sampleActive && !isDemoSession && (
+        <div className="samplePortfolioBanner">
+          <span className="samplePortfolioBannerTag">SAMPLE</span>
+          <span className="samplePortfolioBannerText">
+            Showing sample holdings so you can explore Dawo.&ensp;
+            <button className="samplePortfolioBannerLink" onClick={() => setShowCsvImport(true)}>
+              Import your portfolio
+            </button>
+            &ensp;or&ensp;
+            <button className="samplePortfolioBannerLink" onClick={() => { window.location.hash = "connect"; }}>
+              connect a broker
+            </button>
+            &ensp;to replace it.
+          </span>
+          <button
+            className="samplePortfolioBannerDismiss"
+            onClick={dismissSampleBanner}
+            aria-label="Dismiss sample portfolio banner"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}

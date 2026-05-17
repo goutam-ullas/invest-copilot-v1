@@ -635,6 +635,9 @@ export function AppLayout() {
             setShowCsvModal(false);
             clearApiCache();
             window.dispatchEvent(new Event("portfolio-imported"));
+            // 2026-05-17 — flag a "real" import so the sample-portfolio
+            // banner (PortfolioScreen) hides itself.
+            window.dispatchEvent(new Event("portfolio-real-imported"));
           }}
           onClose={() => setShowCsvModal(false)}
           planTier={planTier || undefined}
