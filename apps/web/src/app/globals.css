@@ -5027,7 +5027,12 @@ html { scroll-behavior: smooth; }
 /* ── Mobile Chat Drawer Overlay ──────────────────────────────── */
 .mobileChatOverlay {
   display: none; /* shown only at ≤768px */
-  position: fixed; inset: 0;
+  /* 2026-05-17 — clip the overlay above the bottom tab bar so it
+     doesn't cover the nav. Matches .mobileActionsOverlay below. The
+     chat tab itself stays accessible while the drawer is open, so
+     the user can close chat by tapping the highlighted Chat tab. */
+  position: fixed; top: 0; left: 0; right: 0;
+  bottom: calc(var(--mbs-tab-bar-h) + var(--mbs-safe-bottom));
   background: rgba(0, 0, 0, 0.5);
   z-index: 110;
 }
