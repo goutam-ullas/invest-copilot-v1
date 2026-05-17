@@ -21,6 +21,7 @@
 import React, { useMemo } from "react";
 import {
   CartesianGrid,
+  LabelList,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -103,7 +104,12 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
       >
         <div style={{ width: "100%", height: isMobile ? 200 : 260 }}>
           <ResponsiveContainer>
-            <LineChart data={rows} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+            <LineChart
+              data={rows}
+              // Top margin bumped for endpoint labels; right margin
+              // expanded so labels at the rightmost point don't clip.
+              margin={{ top: 22, right: 56, bottom: 4, left: 0 }}
+            >
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cc.grid} />
               <XAxis dataKey="fyLabel" tick={ax.tick} axisLine={ax.axisLine} tickLine={ax.tickLine} />
               <YAxis
@@ -123,7 +129,22 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
                   dot={{ fill: s.color, r: 3 }}
                   connectNulls
                   isAnimationActive={false}
-                />
+                >
+                  {/* Endpoint label only — value in line tone, no YoY%
+                      since the legend below already carries the latest
+                      number plus margins read trend-first. */}
+                  <LabelList
+                    dataKey={s.key}
+                    content={(props: any) => (
+                      <LatestPointLabel
+                        {...props}
+                        rows={rows}
+                        seriesKey={s.key}
+                        color={s.color}
+                      />
+                    )}
+                  />
+                </Line>
               ))}
             </LineChart>
           </ResponsiveContainer>
@@ -159,18 +180,41 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
   );
 }
 
+/** Endpoint label for the latest year on each margin line. */
+function LatestPointLabel({ x, y, index, rows, seriesKey, color }: any) {
+  const lastIdx = rows.length - 1;
+  if (index !== lastIdx) return null;
+  const v = rows[index]?.[seriesKey];
+  if (v == null || !Number.isFinite(v)) return null;
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <text
+        x={(x ?? 0) + 6}
+        y={(y ?? 0) + 4}
+        fontSize={10}
+        fontWeight={700}
+        fill={color}
+        fontFamily="var(--mono, ui-monospace, monospace)"
+        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}
+      >
+        {`${(v * 100).toFixed(1)}%`}
+      </text>
+    </g>
+  );
+}
+
 function MarginTooltip({ active, payload, label }: any) {
   if (!active || !payload || payload.length === 0) return null;
   return (
     <div
       style={{
         padding: "10px 12px",
-        background: "var(--card2, #1a1c20)",
-        border: "1px solid rgba(255,255,255,0.14)",
+        background: "#0e1014",
+        border: "1px solid rgba(255,255,255,0.22)",
         borderRadius: 6,
-        boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+        boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
         fontSize: "0.78rem",
-        color: "var(--text)",
+        color: "#e8eaed",
         minWidth: 220,
       }}
     >

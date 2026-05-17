@@ -20,6 +20,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -53,6 +54,16 @@ function fmtUsdShort(v: number | null | undefined): string {
   if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(0)}M`;
   if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(0)}K`;
   return `${sign}$${abs.toFixed(0)}`;
+}
+
+function fmtYoyPct(curr: number | null | undefined, prev: number | null | undefined): string | null {
+  if (curr == null || prev == null || !Number.isFinite(curr) || !Number.isFinite(prev) || prev === 0) {
+    return null;
+  }
+  const pct = ((curr - prev) / Math.abs(prev)) * 100;
+  if (!Number.isFinite(pct)) return null;
+  const sign = pct >= 0 ? "+" : "";
+  return `${sign}${pct.toFixed(0)}%`;
 }
 
 export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartProps) {
@@ -103,7 +114,9 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
           <ResponsiveContainer>
             <BarChart
               data={rows}
-              margin={{ top: 8, right: 12, bottom: 4, left: 0 }}
+              // top margin bumped from 8 → 28 to host the value + YoY%
+              // labels above the latest-year bar group.
+              margin={{ top: 28, right: 12, bottom: 4, left: 0 }}
               // 2026-05-17 — barGap controls spacing BETWEEN bars in the
               // same group (revenue/OI/NI for one FY). Default 4px made
               // the 3 bars feel disconnected; 1px clusters them so each
@@ -133,7 +146,23 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
                 wrapperStyle={{ zIndex: 1000, outline: "none" }}
               />
               {SERIES.map((s) => (
-                <Bar key={s.key as string} dataKey={s.key as string} fill={s.color} maxBarSize={36} />
+                <Bar key={s.key as string} dataKey={s.key as string} fill={s.color} maxBarSize={36}>
+                  {/* 2026-05-17 — value + YoY% chip on the latest year
+                      ONLY. All other bars render no label so the chart
+                      stays clean. Renderer reads the row index and
+                      compares to lastIndex computed in scope. */}
+                  <LabelList
+                    dataKey={s.key as string}
+                    content={(props: any) => (
+                      <LatestBarLabel
+                        {...props}
+                        rows={rows}
+                        seriesKey={s.key as string}
+                        color={s.color}
+                      />
+                    )}
+                  />
+                </Bar>
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -160,6 +189,68 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * LatestBarLabel — renders a small "$value · +YoY%" chip above the
+ * rightmost bar in a series; returns null for all other bars so the
+ * chart stays clean. Reads the data row from the rows array passed
+ * down (Recharts' default props don't carry the previous row, so we
+ * thread the full list in).
+ */
+function LatestBarLabel({
+  x,
+  y,
+  width,
+  index,
+  rows,
+  seriesKey,
+  color,
+}: any) {
+  const lastIdx = rows.length - 1;
+  if (index !== lastIdx) return null;
+  const curr = rows[index]?.[seriesKey];
+  const prev = rows[index - 1]?.[seriesKey];
+  if (curr == null || !Number.isFinite(curr)) return null;
+  const valueStr = fmtUsdShort(curr);
+  const yoy = fmtYoyPct(curr, prev);
+  // Centered above the bar with a 4px gap. Recharts gives top-left x/y
+  // plus width of the bar — center = x + width/2.
+  const cx = (x ?? 0) + (width ?? 0) / 2;
+  const cy = (y ?? 0) - 6;
+  // Color the YoY % by direction (green up / red down).
+  const yoyColor =
+    yoy && yoy.startsWith("-") ? "#f87171" : "#4ade80";
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <text
+        x={cx}
+        y={cy}
+        textAnchor="middle"
+        fontSize={10}
+        fontWeight={700}
+        fill={color}
+        fontFamily="var(--mono, ui-monospace, monospace)"
+        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}
+      >
+        {valueStr}
+      </text>
+      {yoy && (
+        <text
+          x={cx}
+          y={cy - 11}
+          textAnchor="middle"
+          fontSize={8.5}
+          fontWeight={600}
+          fill={yoyColor}
+          fontFamily="var(--mono, ui-monospace, monospace)"
+          style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}
+        >
+          {yoy}
+        </text>
+      )}
+    </g>
   );
 }
 

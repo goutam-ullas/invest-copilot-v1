@@ -19,6 +19,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -98,7 +99,7 @@ export function CapitalReturnChart({ data }: CapitalReturnChartProps) {
       >
         <div style={{ width: "100%", height: isMobile ? 200 : 260 }}>
           <ResponsiveContainer>
-            <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+            <BarChart data={rows} margin={{ top: 28, right: 12, bottom: 4, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cc.grid} />
               <XAxis dataKey="fyLabel" tick={ax.tick} axisLine={ax.axisLine} tickLine={ax.tickLine} />
               <YAxis
@@ -108,15 +109,32 @@ export function CapitalReturnChart({ data }: CapitalReturnChartProps) {
                 tickLine={ax.tickLine}
                 width={56}
               />
-              <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} content={<CRTooltip />} />
-              {SERIES.map((s) => (
+              <Tooltip cursor={false} content={<CRTooltip />} wrapperStyle={{ zIndex: 1000, outline: "none" }} />
+              {SERIES.map((s, i) => (
                 <Bar
                   key={s.key}
                   dataKey={s.key}
                   stackId="cr"
                   fill={s.color}
                   maxBarSize={48}
-                />
+                >
+                  {/* Label only on the TOP of the stack (the last
+                      series rendered). The label shows the TOTAL
+                      capital return (dividends + buybacks), not just
+                      this segment, because that's the meaningful
+                      headline number for a stacked chart. */}
+                  {i === SERIES.length - 1 && (
+                    <LabelList
+                      dataKey={s.key}
+                      content={(props: any) => (
+                        <LatestStackTotalLabel
+                          {...props}
+                          rows={rows}
+                        />
+                      )}
+                    />
+                  )}
+                </Bar>
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -207,5 +225,50 @@ function CRTooltip({ active, payload, label }: any) {
         <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmtUsdShort(total)}</span>
       </div>
     </div>
+  );
+}
+
+function fmtYoyPct(curr: number, prev: number | null | undefined): string | null {
+  if (prev == null || !Number.isFinite(prev) || prev === 0) return null;
+  const pct = ((curr - prev) / Math.abs(prev)) * 100;
+  if (!Number.isFinite(pct)) return null;
+  return `${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%`;
+}
+
+/** Label above the top of a stacked bar showing the TOTAL capital
+ *  return (dividends + buybacks) + YoY%. Renders on the latest year
+ *  only. Receives the position of the top segment via Recharts; we
+ *  add the segment's own bar height so the label sits ABOVE the full
+ *  stack rather than above the top segment. */
+function LatestStackTotalLabel({ x, y, width, index, rows }: any) {
+  const lastIdx = rows.length - 1;
+  if (index !== lastIdx) return null;
+  const row = rows[index];
+  const prevRow = rows[index - 1];
+  if (!row) return null;
+  const total = (row.dividends_paid || 0) + (row.buybacks_paid || 0);
+  if (!total || !Number.isFinite(total)) return null;
+  const prevTotal = prevRow
+    ? (prevRow.dividends_paid || 0) + (prevRow.buybacks_paid || 0)
+    : null;
+  const yoy = fmtYoyPct(total, prevTotal);
+  const cx = (x ?? 0) + (width ?? 0) / 2;
+  const cy = (y ?? 0) - 6;
+  const yoyColor = yoy && yoy.startsWith("-") ? "#f87171" : "#4ade80";
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <text x={cx} y={cy} textAnchor="middle" fontSize={10} fontWeight={700} fill="#e8eaed"
+        fontFamily="var(--mono, ui-monospace, monospace)"
+        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+        {fmtUsdShort(total)}
+      </text>
+      {yoy && (
+        <text x={cx} y={cy - 11} textAnchor="middle" fontSize={8.5} fontWeight={600} fill={yoyColor}
+          fontFamily="var(--mono, ui-monospace, monospace)"
+          style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+          {yoy}
+        </text>
+      )}
+    </g>
   );
 }

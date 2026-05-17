@@ -20,6 +20,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Line,
   ComposedChart,
   ReferenceLine,
@@ -97,7 +98,10 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
       >
         <div style={{ width: "100%", height: isMobile ? 200 : 260 }}>
           <ResponsiveContainer>
-            <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+            <ComposedChart
+              data={rows}
+              margin={{ top: 28, right: 56, bottom: 4, left: 0 }}
+            >
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cc.grid} />
               <XAxis dataKey="fyLabel" tick={ax.tick} axisLine={ax.axisLine} tickLine={ax.tickLine} />
               <YAxis
@@ -108,7 +112,7 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
                 width={64}
               />
               <ReferenceLine y={0} stroke="rgba(255,255,255,0.20)" strokeDasharray="2 2" />
-              <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} content={<FCFTooltip />} />
+              <Tooltip cursor={false} content={<FCFTooltip />} wrapperStyle={{ zIndex: 1000, outline: "none" }} />
               <Bar dataKey="fcf" maxBarSize={48}>
                 {rows.map((r, i) => {
                   const prev = i > 0 ? rows[i - 1].fcf : null;
@@ -121,6 +125,17 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
                       : "#1A8FD4";
                   return <Cell key={i} fill={color} />;
                 })}
+                <LabelList
+                  dataKey="fcf"
+                  content={(props: any) => (
+                    <LatestBarLabel
+                      {...props}
+                      rows={rows}
+                      seriesKey="fcf"
+                      color="#1A8FD4"
+                    />
+                  )}
+                />
               </Bar>
               <Line
                 type="monotone"
@@ -130,7 +145,19 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
                 dot={{ fill: "#fbbf24", r: 3 }}
                 connectNulls
                 isAnimationActive={false}
-              />
+              >
+                <LabelList
+                  dataKey="op_cash_flow"
+                  content={(props: any) => (
+                    <LatestPointLabel
+                      {...props}
+                      rows={rows}
+                      seriesKey="op_cash_flow"
+                      color="#fbbf24"
+                    />
+                  )}
+                />
+              </Line>
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -213,5 +240,58 @@ function Row({ label, value, color, bold }: { label: string; value: number; colo
         {fmtUsdShort(value)}
       </span>
     </div>
+  );
+}
+
+function fmtYoyPct(curr: number | null | undefined, prev: number | null | undefined): string | null {
+  if (curr == null || prev == null || !Number.isFinite(curr) || !Number.isFinite(prev) || prev === 0) return null;
+  const pct = ((curr - prev) / Math.abs(prev)) * 100;
+  if (!Number.isFinite(pct)) return null;
+  return `${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%`;
+}
+
+/** "$value · +YoY%" chip above the latest bar. */
+function LatestBarLabel({ x, y, width, index, rows, seriesKey, color }: any) {
+  const lastIdx = rows.length - 1;
+  if (index !== lastIdx) return null;
+  const curr = rows[index]?.[seriesKey];
+  if (curr == null || !Number.isFinite(curr)) return null;
+  const prev = rows[index - 1]?.[seriesKey];
+  const yoy = fmtYoyPct(curr, prev);
+  const cx = (x ?? 0) + (width ?? 0) / 2;
+  const cy = (y ?? 0) - 6;
+  const yoyColor = yoy && yoy.startsWith("-") ? "#f87171" : "#4ade80";
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <text x={cx} y={cy} textAnchor="middle" fontSize={10} fontWeight={700} fill={color}
+        fontFamily="var(--mono, ui-monospace, monospace)"
+        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+        {fmtUsdShort(curr)}
+      </text>
+      {yoy && (
+        <text x={cx} y={cy - 11} textAnchor="middle" fontSize={8.5} fontWeight={600} fill={yoyColor}
+          fontFamily="var(--mono, ui-monospace, monospace)"
+          style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+          {yoy}
+        </text>
+      )}
+    </g>
+  );
+}
+
+/** Right-of-endpoint label for a line series. */
+function LatestPointLabel({ x, y, index, rows, seriesKey, color }: any) {
+  const lastIdx = rows.length - 1;
+  if (index !== lastIdx) return null;
+  const v = rows[index]?.[seriesKey];
+  if (v == null || !Number.isFinite(v)) return null;
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <text x={(x ?? 0) + 6} y={(y ?? 0) + 4} fontSize={10} fontWeight={700} fill={color}
+        fontFamily="var(--mono, ui-monospace, monospace)"
+        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+        {fmtUsdShort(v)}
+      </text>
+    </g>
   );
 }
