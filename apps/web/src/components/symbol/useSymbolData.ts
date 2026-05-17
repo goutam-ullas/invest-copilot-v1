@@ -194,8 +194,18 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         const resp: any = pRes.value;
         const dates: string[] = resp.dates || [];
         const prices: number[] = resp.price_series || [];
+        const spyReturns: (number | null)[] = resp.spy_return_series || [];
         if (dates.length > 0) {
-          setPriceSeries(dates.map((d, i) => ({ date: d, close: prices[i] })));
+          setPriceSeries(
+            dates.map((d, i) => ({
+              date: d,
+              close: prices[i],
+              // Surface SPY return % so the chart can render an SPY
+              // benchmark overlay (PR 2 chart-declutter). null when the
+              // backend couldn't pair the date with a SPY row.
+              spyReturn: typeof spyReturns[i] === "number" ? spyReturns[i] : null,
+            })),
+          );
         } else {
           // Backend returned 200 but no rows (e.g. cold-start race for a
           // freshly-seeded demo symbol, or transient market_data outage).
@@ -208,8 +218,13 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
               if (cancelled || !retry) return;
               const retryDates: string[] = (retry as any).dates || [];
               const retryPrices: number[] = (retry as any).price_series || [];
+              const retrySpy: (number | null)[] = (retry as any).spy_return_series || [];
               if (retryDates.length > 0) {
-                setPriceSeries(retryDates.map((d, i) => ({ date: d, close: retryPrices[i] })));
+                setPriceSeries(retryDates.map((d, i) => ({
+                  date: d,
+                  close: retryPrices[i],
+                  spyReturn: typeof retrySpy[i] === "number" ? retrySpy[i] : null,
+                })));
               } else {
                 console.warn(`[priceSeries] retry still empty for ${symbol}`);
               }
@@ -237,8 +252,13 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
             if (cancelled || !retry) return;
             const retryDates: string[] = (retry as any).dates || [];
             const retryPrices: number[] = (retry as any).price_series || [];
+            const retrySpy: (number | null)[] = (retry as any).spy_return_series || [];
             if (retryDates.length > 0) {
-              setPriceSeries(retryDates.map((d, i) => ({ date: d, close: retryPrices[i] })));
+              setPriceSeries(retryDates.map((d, i) => ({
+                date: d,
+                close: retryPrices[i],
+                spyReturn: typeof retrySpy[i] === "number" ? retrySpy[i] : null,
+              })));
             }
           } catch (e) {
             if (isAuthExpiredError(e)) {
@@ -260,8 +280,13 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
             if (cancelled || !retry) return;
             const retryDates: string[] = (retry as any).dates || [];
             const retryPrices: number[] = (retry as any).price_series || [];
+            const retrySpy: (number | null)[] = (retry as any).spy_return_series || [];
             if (retryDates.length > 0) {
-              setPriceSeries(retryDates.map((d, i) => ({ date: d, close: retryPrices[i] })));
+              setPriceSeries(retryDates.map((d, i) => ({
+                date: d,
+                close: retryPrices[i],
+                spyReturn: typeof retrySpy[i] === "number" ? retrySpy[i] : null,
+              })));
             }
           } catch {}
         }, 2000);

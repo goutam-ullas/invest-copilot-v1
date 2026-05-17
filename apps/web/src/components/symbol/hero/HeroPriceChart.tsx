@@ -34,6 +34,9 @@ import { legendLabelFor, weeksAgo } from "./priceEventClassifier";
 export type PriceRow = {
   date: string; // ISO "YYYY-MM-DD"
   close: number;
+  /** Optional SPY total-return % since the price-history window start.
+   *  When present, the chart can render an SPY benchmark overlay. */
+  spyReturn?: number | null;
 };
 
 export type ChartRange = "1w" | "1m" | "3m" | "6m" | "ytd" | "1y" | "5y";
@@ -232,22 +235,29 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   // toggle, persisted in localStorage so power users keep their
   // preferences across sessions.
   const [showExtraMarkers, setShowExtraMarkers] = useState<boolean>(false);
+  const [showSpy, setShowSpy] = useState<boolean>(false);
+  const [showSma, setShowSma] = useState<boolean>(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
       setShowExtraMarkers(localStorage.getItem("dawo_chart_extra_markers") === "1");
+      setShowSpy(localStorage.getItem("dawo_chart_spy") === "1");
+      setShowSma(localStorage.getItem("dawo_chart_sma") === "1");
     } catch {}
   }, []);
-  const toggleExtraMarkers = () => {
-    setShowExtraMarkers((prev) => {
+  function makeToggle(key: string, setter: (v: (prev: boolean) => boolean) => void) {
+    return () => setter((prev) => {
       const next = !prev;
       try {
-        if (next) localStorage.setItem("dawo_chart_extra_markers", "1");
-        else localStorage.removeItem("dawo_chart_extra_markers");
+        if (next) localStorage.setItem(key, "1");
+        else localStorage.removeItem(key);
       } catch {}
       return next;
     });
-  };
+  }
+  const toggleExtraMarkers = makeToggle("dawo_chart_extra_markers", setShowExtraMarkers);
+  const toggleSpy = makeToggle("dawo_chart_spy", setShowSpy);
+  const toggleSma = makeToggle("dawo_chart_sma", setShowSma);
 
   // Filter markers to the essential set (Dawo target / base only) when the
   // toggle is off. Caller can supply any subset of marker ids; we match
@@ -262,11 +272,58 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const hasExtraMarkersAvailable =
     Array.isArray(markers) && markers.some((m) => !ESSENTIAL_MARKER_IDS.has(m.id));
 
+  // 2026-05-17 — enrich rows with SMA50/SMA200 + a rebased SPY series so
+  // the chart can overlay them without recomputing on every render. SMA
+  // is computed over the FULL priceSeries (not the visible window) so
+  // values near the start of the window are still accurate. SPY is
+  // renormalized to the first visible close so it sits on the same Y
+  // axis as price.
+  const enriched = useMemo(() => {
+    const src = priceSeries || [];
+    if (src.length === 0) return [] as Array<PriceRow & {
+      sma50?: number | null;
+      sma200?: number | null;
+      spyRebased?: number | null;
+    }>;
+    // Rolling SMA — naive O(N·W), fine for ≤5y daily data (~1300 rows).
+    const computeSma = (w: number) => {
+      const out: (number | null)[] = new Array(src.length).fill(null);
+      let sum = 0;
+      for (let i = 0; i < src.length; i++) {
+        sum += src[i].close;
+        if (i >= w) sum -= src[i - w].close;
+        if (i >= w - 1) out[i] = sum / w;
+      }
+      return out;
+    };
+    const sma50 = computeSma(50);
+    const sma200 = computeSma(200);
+    return src.map((row, i) => ({
+      ...row,
+      sma50: sma50[i],
+      sma200: sma200[i],
+    }));
+  }, [priceSeries]);
+
   const filtered = useMemo(() => {
     const cutoff = cutoffForRange(range);
-    const f = (priceSeries || []).filter((p) => p.date >= cutoff);
-    return f.length >= 2 ? f : priceSeries || [];
-  }, [priceSeries, range]);
+    const f = enriched.filter((p) => p.date >= cutoff);
+    const base = f.length >= 2 ? f : enriched;
+    // Rebase SPY to match the price scale at the start of the window.
+    if (base.length === 0) return base;
+    const firstClose = base[0].close;
+    const firstSpy = base.find((p) => typeof p.spyReturn === "number")?.spyReturn;
+    if (typeof firstClose !== "number" || typeof firstSpy !== "number") {
+      return base.map((p) => ({ ...p, spyRebased: null }));
+    }
+    return base.map((p) => {
+      if (typeof p.spyReturn !== "number") return { ...p, spyRebased: null };
+      // delta in % points → multiplier vs start
+      const deltaPct = p.spyReturn - firstSpy;
+      const spyRebased = firstClose * (1 + deltaPct / 100);
+      return { ...p, spyRebased };
+    });
+  }, [enriched, range]);
 
   // Compute the Y domain. Expand to include the target band / markers + some
   // headroom so reference lines aren't clipped on extreme scenarios.
@@ -399,28 +456,27 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               {r.label}
             </button>
           ))}
+          {/* Toggle pills — declutter pass keeps SPY / MA / Markers behind
+              opt-in toggles persisted in localStorage. */}
+          <ChartTogglePill
+            on={showSpy}
+            onClick={toggleSpy}
+            title={showSpy ? "Hide SPY benchmark line" : "Show SPY benchmark line"}
+            isMobile={isMobile}
+          >SPY</ChartTogglePill>
+          <ChartTogglePill
+            on={showSma}
+            onClick={toggleSma}
+            title={showSma ? "Hide 50d / 200d moving averages" : "Show 50d / 200d moving averages"}
+            isMobile={isMobile}
+          >MA</ChartTogglePill>
           {hasExtraMarkersAvailable && (
-            <button
-              type="button"
+            <ChartTogglePill
+              on={showExtraMarkers}
               onClick={toggleExtraMarkers}
               title={showExtraMarkers ? "Hide 52w / consensus / bear-bull markers" : "Show 52w / consensus / bear-bull markers"}
-              style={{
-                fontSize: isMobile ? "0.58rem" : "0.62rem",
-                fontWeight: showExtraMarkers ? 700 : 500,
-                color: showExtraMarkers ? "var(--accent, #1A8FD4)" : "var(--muted)",
-                background:
-                  showExtraMarkers ? "rgba(26,143,212,0.12)" : "transparent",
-                border: "1px dashed rgba(255,255,255,0.18)",
-                borderRadius: 6,
-                padding: isMobile ? "2px 6px" : "2px 8px",
-                marginLeft: 4,
-                cursor: "pointer",
-                fontFamily: "inherit",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {showExtraMarkers ? "− Markers" : "+ Markers"}
-            </button>
+              isMobile={isMobile}
+            >Markers</ChartTogglePill>
           )}
         </div>
       </div>
@@ -479,15 +535,14 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 tickFormatter={(v: number) => `$${Math.round(v)}`}
               />
               <Tooltip
-                contentStyle={{
-                  background: "var(--card2, #1a1c20)",
-                  border: "1px solid var(--border, rgba(255,255,255,0.08))",
-                  borderRadius: 8,
-                  fontSize: "0.75rem",
-                }}
-                labelStyle={{ color: "var(--muted)", fontSize: "0.7rem" }}
-                formatter={(v: any) => [`$${Number(v).toFixed(2)}`, "Price"]}
-                labelFormatter={(l) => l}
+                cursor={{ stroke: "rgba(255,255,255,0.18)", strokeWidth: 1 }}
+                content={(tProps: any) => (
+                  <PriceChartTooltip
+                    {...tProps}
+                    filtered={filtered}
+                    showSpy={showSpy}
+                  />
+                )}
               />
 
               {/* Phase J4 — markers no longer render via Recharts. Both
@@ -555,6 +610,46 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 dot={false}
                 isAnimationActive={false}
               />
+
+              {showSpy && (
+                <Line
+                  type="monotone"
+                  dataKey="spyRebased"
+                  stroke="rgba(255,255,255,0.55)"
+                  strokeWidth={1.1}
+                  strokeDasharray="4 3"
+                  dot={false}
+                  isAnimationActive={false}
+                  connectNulls
+                  name="SPY"
+                />
+              )}
+              {showSma && (
+                <Line
+                  type="monotone"
+                  dataKey="sma50"
+                  stroke="#fbbf24"
+                  strokeWidth={1}
+                  strokeOpacity={0.65}
+                  dot={false}
+                  isAnimationActive={false}
+                  connectNulls
+                  name="SMA50"
+                />
+              )}
+              {showSma && (
+                <Line
+                  type="monotone"
+                  dataKey="sma200"
+                  stroke="#a78bfa"
+                  strokeWidth={1}
+                  strokeOpacity={0.65}
+                  dot={false}
+                  isAnimationActive={false}
+                  connectNulls
+                  name="SMA200"
+                />
+              )}
 
               {/* Phase J4 — event dots no longer rendered via Recharts.
                   See the HTML overlay below the chart wrapper. */}
@@ -991,3 +1086,148 @@ function EventLegend({ events }: { events: PriceEvent[] }) {
 // the native `<Scatter>` component which integrates with the chart's
 // existing axis scales. The earlier Customized layers never drew on
 // production for reasons we couldn't fully diagnose remotely.
+
+// 2026-05-17 — small toggle pill used for SPY / MA / Markers controls.
+function ChartTogglePill({
+  on,
+  onClick,
+  title,
+  isMobile,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  title: string;
+  isMobile?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      style={{
+        fontSize: isMobile ? "0.58rem" : "0.62rem",
+        fontWeight: on ? 700 : 500,
+        color: on ? "var(--accent, #1A8FD4)" : "var(--muted)",
+        background: on ? "rgba(26,143,212,0.12)" : "transparent",
+        border: "1px dashed rgba(255,255,255,0.18)",
+        borderRadius: 6,
+        padding: isMobile ? "2px 6px" : "2px 8px",
+        marginLeft: 4,
+        cursor: "pointer",
+        fontFamily: "inherit",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {on ? "− " : "+ "}{children}
+    </button>
+  );
+}
+
+// Custom tooltip: date, price, intraday %, % since range start, vs SPY.
+function PriceChartTooltip({
+  active,
+  label,
+  payload,
+  filtered,
+  showSpy,
+}: {
+  active?: boolean;
+  label?: string;
+  payload?: any[];
+  filtered: Array<PriceRow & { spyRebased?: number | null }>;
+  showSpy: boolean;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  // The payload entry whose dataKey is "close" carries the hovered row.
+  const closeEntry = payload.find((p) => p && p.dataKey === "close") || payload[0];
+  const row = closeEntry?.payload as (PriceRow & { spyRebased?: number | null }) | undefined;
+  if (!row) return null;
+  const close = typeof row.close === "number" ? row.close : null;
+  const date = row.date || label || "";
+
+  // Intraday % vs previous trading day.
+  const idx = filtered.findIndex((r) => r.date === row.date);
+  const prevClose = idx > 0 ? filtered[idx - 1].close : null;
+  const intradayPct =
+    typeof close === "number" && typeof prevClose === "number" && prevClose > 0
+      ? ((close - prevClose) / prevClose) * 100
+      : null;
+
+  // % since visible range start.
+  const firstClose = filtered[0]?.close;
+  const rangePct =
+    typeof close === "number" && typeof firstClose === "number" && firstClose > 0
+      ? ((close - firstClose) / firstClose) * 100
+      : null;
+
+  // SPY rebased delta vs price delta (rough alpha proxy).
+  const spyRebased = row.spyRebased;
+  const firstSpyRebased = filtered.find((r) => typeof r.spyRebased === "number")?.spyRebased;
+  const spyRangePct =
+    typeof spyRebased === "number" && typeof firstSpyRebased === "number" && firstSpyRebased > 0
+      ? ((spyRebased - firstSpyRebased) / firstSpyRebased) * 100
+      : null;
+
+  // Format helpers.
+  const fmtPct = (n: number | null) => {
+    if (n == null || !Number.isFinite(n)) return "—";
+    const sign = n >= 0 ? "+" : "";
+    return `${sign}${n.toFixed(2)}%`;
+  };
+  const toneColor = (n: number | null) => {
+    if (n == null || !Number.isFinite(n)) return "var(--muted)";
+    return n >= 0 ? "#4ade80" : "#f87171";
+  };
+
+  // Date label like "May 14, 2026".
+  let dateLabel = date;
+  if (date && /^\d{4}-\d{2}-\d{2}/.test(date)) {
+    const [y, m, d] = date.slice(0, 10).split("-");
+    const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    dateLabel = `${months[Number(m) - 1] || m} ${Number(d)}, ${y}`;
+  }
+
+  return (
+    <div
+      style={{
+        background: "var(--card2, #1a1c20)",
+        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        borderRadius: 8,
+        padding: "8px 10px",
+        fontSize: "0.75rem",
+        color: "var(--text, #e8eaed)",
+        minWidth: 180,
+        maxWidth: 280,
+        boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
+      }}
+    >
+      <div style={{ color: "var(--muted)", fontSize: "0.68rem", marginBottom: 4 }}>
+        {dateLabel}
+      </div>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 4 }}>
+        <span style={{ fontWeight: 700, fontSize: "0.92rem" }}>
+          {typeof close === "number" ? `$${close.toFixed(2)}` : "—"}
+        </span>
+        {intradayPct != null && (
+          <span style={{ color: toneColor(intradayPct), fontSize: "0.72rem", fontWeight: 600 }}>
+            {fmtPct(intradayPct)}
+          </span>
+        )}
+      </div>
+      <div style={{ color: "var(--muted)", fontSize: "0.68rem", lineHeight: 1.45 }}>
+        <span>Since range start: </span>
+        <span style={{ color: toneColor(rangePct), fontWeight: 600 }}>{fmtPct(rangePct)}</span>
+        {showSpy && spyRangePct != null && (
+          <>
+            <span> · vs SPY </span>
+            <span style={{ color: toneColor(spyRangePct), fontWeight: 600 }}>
+              {fmtPct(spyRangePct)}
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
