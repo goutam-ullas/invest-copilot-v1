@@ -279,6 +279,13 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const hasExtraMarkersAvailable =
     Array.isArray(markers) && markers.some((m) => !ESSENTIAL_MARKER_IDS.has(m.id));
 
+  // 2026-05-17 — fixed right-margin gutter so the x-axis doesn't shift
+  // when the user toggles +/− Markers. Previously the gutter expanded
+  // from 50/60 → 80/110 on toggle, which re-laid-out the entire plot
+  // (jarring jump). Pick one width that fits the default 1-marker case
+  // cleanly and tolerates the 8-marker mode with mild label crowding.
+  const RIGHT_MARGIN = useMarkers ? (isMobile ? 60 : 80) : 10;
+
   // 2026-05-17 — enrich rows with SMA50/SMA200 + a rebased SPY series so
   // the chart can overlay them without recomputing on every render. SMA
   // is computed over the FULL priceSeries (not the visible window) so
@@ -316,19 +323,28 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     const cutoff = cutoffForRange(range);
     const f = enriched.filter((p) => p.date >= cutoff);
     const base = f.length >= 2 ? f : enriched;
-    // Rebase SPY to match the price scale at the start of the window.
     if (base.length === 0) return base;
+    // Rebase SPY to match the price scale at the start of the window.
     const firstClose = base[0].close;
     const firstSpy = base.find((p) => typeof p.spyReturn === "number")?.spyReturn;
-    if (typeof firstClose !== "number" || typeof firstSpy !== "number") {
-      return base.map((p) => ({ ...p, spyRebased: null }));
+    // Max volume in window — used to scale volume bars into the bottom
+    // slice of the price y-domain so they share the main axis (the
+    // secondary-axis approach broke in production because Recharts
+    // collapses a width:0 YAxis).
+    let maxVol = 0;
+    for (const p of base) {
+      if (typeof p.volume === "number" && p.volume > maxVol) maxVol = p.volume;
     }
     return base.map((p) => {
-      if (typeof p.spyReturn !== "number") return { ...p, spyRebased: null };
-      // delta in % points → multiplier vs start
-      const deltaPct = p.spyReturn - firstSpy;
-      const spyRebased = firstClose * (1 + deltaPct / 100);
-      return { ...p, spyRebased };
+      const out: typeof p & { spyRebased?: number | null; volumeScaled?: number | null } = { ...p };
+      if (typeof p.spyReturn === "number" && typeof firstSpy === "number" && typeof firstClose === "number") {
+        const deltaPct = p.spyReturn - firstSpy;
+        out.spyRebased = firstClose * (1 + deltaPct / 100);
+      } else {
+        out.spyRebased = null;
+      }
+      out.volumeScaled = typeof p.volume === "number" && maxVol > 0 ? p.volume / maxVol : null;
+      return out;
     });
   }, [enriched, range]);
 
@@ -360,6 +376,24 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     const pad = Math.max(0.01, (yMax - yMin) * 0.04);
     return [yMin - pad, yMax + pad];
   }, [filtered, targetLow, targetBase, targetHigh, useMarkers, visibleMarkers]);
+
+  // Second pass: map normalized 0..1 volumeScaled into the price y-domain
+  // bottom slice (~20% of visible height) so the volume bars share the
+  // main y-axis. Avoids the Recharts secondary-y-axis-hidden trick which
+  // we found unreliable when the axis has width 0.
+  const chartData = useMemo(() => {
+    const [yMin, yMax] = yDomain as [number, number];
+    if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) return filtered;
+    const span = yMax - yMin;
+    if (span <= 0) return filtered;
+    return filtered.map((p: any) => ({
+      ...p,
+      volumePriceY:
+        typeof p.volumeScaled === "number"
+          ? yMin + p.volumeScaled * 0.22 * span
+          : null,
+    }));
+  }, [filtered, yDomain]);
 
   const hasAnyTarget =
     typeof targetLow === "number" ||
@@ -498,20 +532,12 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
         {filtered.length > 1 ? (
           <ResponsiveContainer>
             <ComposedChart
-              data={filtered}
-              // 2026-05-17 — dynamic right margin. With the declutter pass
-              // the default is 1 marker (Dawo target) so 60px desktop / 50px
-              // mobile is enough. When the user toggles `+ markers`, expand
-              // the gutter back to the legacy size (110/80) so all 8 labels
-              // can stack without overlap.
-              margin={{
-                top: 6,
-                right: useMarkers
-                  ? (showExtraMarkers ? (isMobile ? 80 : 110) : (isMobile ? 50 : 60))
-                  : 10,
-                bottom: 2,
-                left: 0,
-              }}
+              data={chartData}
+              // 2026-05-17 — fixed right margin so the x-axis doesn't
+              // shift when the user toggles +/− Markers. Width chosen to
+              // fit the default 1-marker case cleanly; 8-marker mode
+              // crowds slightly which is fine for opt-in display.
+              margin={{ top: 6, right: RIGHT_MARGIN, bottom: 2, left: 0 }}
             >
               <CartesianGrid
                 strokeDasharray="3 3"
@@ -554,6 +580,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                     {...tProps}
                     filtered={filtered}
                     showSpy={showSpy}
+                    showSma={showSma}
                   />
                 )}
               />
@@ -665,28 +692,13 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               )}
 
               {showVolume && (
-                <>
-                  <YAxis
-                    yAxisId="vol"
-                    orientation="right"
-                    tick={false}
-                    axisLine={false}
-                    tickLine={false}
-                    width={0}
-                    // Bars take up the bottom ~25% of the price plot. Domain
-                    // top is 4x the max volume so bars never visually
-                    // dominate the price line.
-                    domain={[0, (dataMax: number) => Math.max(dataMax * 4, 1)]}
-                  />
-                  <Bar
-                    yAxisId="vol"
-                    dataKey="volume"
-                    fill="rgba(255,255,255,0.18)"
-                    isAnimationActive={false}
-                    barSize={Math.max(1, Math.floor(180 / Math.max(1, filtered.length)))}
-                    name="Volume"
-                  />
-                </>
+                <Bar
+                  dataKey="volumePriceY"
+                  fill="rgba(255,255,255,0.20)"
+                  isAnimationActive={false}
+                  barSize={Math.max(1, Math.floor(180 / Math.max(1, chartData.length)))}
+                  name="Volume"
+                />
               )}
 
               {/* Phase J4 — event dots no longer rendered via Recharts.
@@ -757,11 +769,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             markers={visibleMarkers}
             yDomain={yDomain as [number, number]}
             chartHeight={chartHeight}
-            rightMargin={
-              showExtraMarkers
-                ? (isMobile ? 80 : USE_MARKERS_RIGHT_MARGIN)
-                : (isMobile ? 50 : 60)
-            }
+            rightMargin={RIGHT_MARGIN}
           />
         )}
         {filtered.length > 1 && eventsInRange.length > 0 && (
@@ -770,11 +778,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             filtered={filtered}
             yDomain={yDomain as [number, number]}
             chartHeight={chartHeight}
-            rightMargin={
-              showExtraMarkers
-                ? (isMobile ? 80 : USE_MARKERS_RIGHT_MARGIN)
-                : (isMobile ? 50 : 60)
-            }
+            rightMargin={RIGHT_MARGIN}
           />
         )}
       </div>
@@ -801,10 +805,13 @@ const CHART_Y_AXIS_WIDTH = 44;       // YAxis width prop
 // layout was visually noisy; this is the standard treatment used by
 // professional charts (Bloomberg, FactSet) for stacked annotations.
 const USE_MARKERS_RIGHT_MARGIN = 110;
-const MARKER_LABEL_WIDTH = 86;
-const MARKER_LABEL_HEIGHT = 12;
-const MARKER_LABEL_RIGHT_INSET = 4;
-const MARKER_MIN_LABEL_GAP_PX = 13;
+// 2026-05-17 — 2-line chip (value on top, label below). Both visible, no
+// truncation. Chip carries a tone-colored border + solid bg so the
+// label reads even when the price line passes through.
+const MARKER_LABEL_WIDTH = 72;
+const MARKER_LABEL_HEIGHT = 28;
+const MARKER_LABEL_RIGHT_INSET = 2;
+const MARKER_MIN_LABEL_GAP_PX = 32;
 
 function plotBottomPx(chartHeight: number): number {
   return chartHeight - CHART_X_AXIS_HEIGHT - CHART_BOTTOM_MARGIN;
@@ -964,29 +971,54 @@ function ChartMarkerOverlay({
                 opacity: lineOpacity,
               }}
             />
-            {/* Single-column label, vertically displaced for collision. */}
+            {/* 2-line chip: value on top, label below. Background +
+                tone-colored border keep the chip legible even when the
+                price line passes through. */}
             <div
+              title={`${m.label} · $${m.value.toFixed(m.value < 100 ? 2 : 0)}`}
               style={{
                 position: "absolute",
                 top: labelTop,
                 right: MARKER_LABEL_RIGHT_INSET,
                 width: MARKER_LABEL_WIDTH,
-                color,
-                fontSize: 9.5,
-                fontWeight: m.thick ? 600 : 500,
-                fontFamily: "var(--mono, ui-monospace, monospace)",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                opacity: labelOpacity,
-                lineHeight: `${MARKER_LABEL_HEIGHT}px`,
-                letterSpacing: "0.01em",
-                textAlign: "left",
                 height: MARKER_LABEL_HEIGHT,
+                background: "rgba(10,11,13,0.88)",
+                border: `1px solid ${color}`,
+                borderRadius: 4,
+                boxSizing: "border-box",
+                padding: "2px 4px",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "center",
+                alignItems: "flex-start",
+                gap: 0,
+                lineHeight: 1.1,
+                pointerEvents: "auto",
               }}
             >
-              ${m.value.toFixed(m.value < 100 ? 2 : 0)}{" "}
-              <span style={{ fontWeight: 400, opacity: 0.8, fontSize: 8.5 }}>
+              <span
+                style={{
+                  color,
+                  fontSize: 10,
+                  fontWeight: m.thick ? 700 : 600,
+                  fontFamily: "var(--mono, ui-monospace, monospace)",
+                  letterSpacing: "0.01em",
+                }}
+              >
+                ${m.value.toFixed(m.value < 100 ? 2 : 0)}
+              </span>
+              <span
+                style={{
+                  color: "rgba(255,255,255,0.7)",
+                  fontSize: 8.5,
+                  fontWeight: 500,
+                  letterSpacing: "0.02em",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  maxWidth: "100%",
+                }}
+              >
                 {m.label}
               </span>
             </div>
@@ -1163,24 +1195,26 @@ function ChartTogglePill({
   );
 }
 
-// Custom tooltip: date, price, intraday %, % since range start, vs SPY.
+// Custom tooltip: date, price, intraday %, % since range start, vs SPY, MA values.
 function PriceChartTooltip({
   active,
   label,
   payload,
   filtered,
   showSpy,
+  showSma,
 }: {
   active?: boolean;
   label?: string;
   payload?: any[];
-  filtered: Array<PriceRow & { spyRebased?: number | null }>;
+  filtered: Array<PriceRow & { spyRebased?: number | null; sma50?: number | null; sma200?: number | null }>;
   showSpy: boolean;
+  showSma: boolean;
 }) {
   if (!active || !payload || payload.length === 0) return null;
   // The payload entry whose dataKey is "close" carries the hovered row.
   const closeEntry = payload.find((p) => p && p.dataKey === "close") || payload[0];
-  const row = closeEntry?.payload as (PriceRow & { spyRebased?: number | null }) | undefined;
+  const row = closeEntry?.payload as (PriceRow & { spyRebased?: number | null; sma50?: number | null; sma200?: number | null }) | undefined;
   if (!row) return null;
   const close = typeof row.close === "number" ? row.close : null;
   const date = row.date || label || "";
@@ -1266,6 +1300,38 @@ function PriceChartTooltip({
           </>
         )}
       </div>
+      {showSma && (typeof row.sma50 === "number" || typeof row.sma200 === "number") && (
+        <div
+          style={{
+            color: "var(--muted)",
+            fontSize: "0.66rem",
+            marginTop: 4,
+            paddingTop: 4,
+            borderTop: "1px solid rgba(255,255,255,0.06)",
+            lineHeight: 1.4,
+          }}
+        >
+          {typeof row.sma50 === "number" && (
+            <span>
+              <span style={{ color: "#fbbf24", fontWeight: 700 }}>●</span> 50d MA{" "}
+              <span style={{ color: "var(--text)", fontWeight: 600 }}>
+                ${row.sma50.toFixed(2)}
+              </span>
+            </span>
+          )}
+          {typeof row.sma50 === "number" && typeof row.sma200 === "number" && (
+            <span style={{ color: "rgba(255,255,255,0.25)", margin: "0 6px" }}>·</span>
+          )}
+          {typeof row.sma200 === "number" && (
+            <span>
+              <span style={{ color: "#a78bfa", fontWeight: 700 }}>●</span> 200d MA{" "}
+              <span style={{ color: "var(--text)", fontWeight: 600 }}>
+                ${row.sma200.toFixed(2)}
+              </span>
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

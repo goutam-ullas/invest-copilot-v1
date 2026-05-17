@@ -299,7 +299,7 @@ export function SymbolHero({
     { id: "bear",      value: bearPrice,     label: "Bear",      tone: "bad",     style: "dash" },
     { id: "streetLo",  value: sellSidePtLow, label: "Street lo", tone: "bad",     style: "dot" },
     { id: "consensus", value: sellSidePt,    label: "Consensus", tone: "muted",   style: "dash" },
-    { id: "base",      value: headlineTarget,label: "Dawo target",tone: "good",   style: "solid", thick: true },
+    { id: "base",      value: headlineTarget,label: "Target",    tone: "good",   style: "solid", thick: true },
     { id: "streetHi",  value: sellSidePtHigh,label: "Street hi", tone: "good",    style: "dot" },
     { id: "bull",      value: targetHigh,    label: "Bull",      tone: "good",    style: "dash" },
     { id: "high52",    value: high52,        label: "52w high",  tone: "muted",   style: "dash" },
