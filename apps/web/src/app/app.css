@@ -4360,9 +4360,16 @@ select.input,
   .csvFormatCol { flex: 0 0 calc(50% - 4px); min-width: 0; }
   .csvDropZone { padding: 20px 16px; }
   .csvUploadAltLinks { font-size: 0.76rem; }
+  /* 2026-05-17 — tighten the wrapping modalCard's internal padding at
+     mobile widths. Default `padding: 24px` x2 = 48px ate ~13% of the
+     375px viewport, which (combined with backdrop padding) pushed
+     `Transaction History` onto a second line. 16px gives back the
+     space for the tab labels to fit one row. */
+  .modalCard { padding: 16px; }
 }
 @media (max-width: 480px) {
   .csvFormatCol { flex: 1 1 100%; }
+  .modalCard { padding: 14px; }
 }
 
 .planSavedNudge {

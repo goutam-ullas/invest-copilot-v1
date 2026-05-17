@@ -6457,7 +6457,7 @@ html { scroll-behavior: smooth; }
 }
 
 .portfolioActionBtns { display: flex; gap: 6px; align-items: center; }
-.portfolioActionBtn { padding: 6px 12px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; display: flex; align-items: center; gap: 4px; }
+.portfolioActionBtn { padding: 6px 12px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; display: flex; align-items: center; gap: 4px; white-space: nowrap; flex-shrink: 0; }
 .portfolioActionBtn:hover { border-color: var(--accent); color: var(--accent); }
 
 /* CSV import mode */

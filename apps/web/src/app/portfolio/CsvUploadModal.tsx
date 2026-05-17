@@ -512,7 +512,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
             Holdings
           </button>
           <button className={`csvTab ${importTab === "transactions" ? "csvTabActive" : ""}`} onClick={() => switchImportTab("transactions")}>
-            Transaction History
+            Transactions
           </button>
         </div>
 
