@@ -612,14 +612,16 @@ export function AppLayout() {
         )}
       </div>
 
-      {/* Slide-over for Goal form only — symbol detail migrated to the
-          middle-panel overlay (see `selectedSymbol` in contentZone). */}
-      {slideOver && (
-        <SlideOver onClose={() => setSlideOver(null)}>
-          {slideOver.type === "goal_form" && (
-            <GoalFormPanel onClose={() => { setSlideOver(null); slideOver.onSave?.(); }} />
-          )}
-        </SlideOver>
+      {/* 2026-05-17 — Goal form rendered as a centered modal (matches the
+          CSV import modal). The SlideOver wrapper retired since this is
+          the only consumer left after symbol detail moved to the
+          middle-panel overlay. */}
+      {slideOver && slideOver.type === "goal_form" && (
+        <GoalFormPanel onClose={() => {
+          const onSave = slideOver.onSave;
+          setSlideOver(null);
+          onSave?.();
+        }} />
       )}
 
       {/* CSV Upload Modal — rendered at top level, not inside SlideOver */}

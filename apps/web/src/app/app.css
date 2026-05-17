@@ -4137,6 +4137,11 @@ select.input,
 /* ── CSV Upload Modal ── */
 .csvUploadModal { max-width: 560px; }
 
+/* ── Goal Form Modal (2026-05-17) ── */
+/* Shares the modalBackdrop + modalCard + csvUploadHeader chrome so the
+   goal form and CSV import read as part of the same modal family. */
+.goalFormModal { max-width: 560px; }
+
 .csvUploadHeader {
   display: flex;
   align-items: flex-start;

@@ -113,18 +113,34 @@ export function GoalFormPanel({ onClose }: Props) {
     }
   };
 
-  if (loadingGoals) return <div className="goalPanelLoading">Loading...</div>;
-
   const selectedPreset = GOAL_OPTIONS.find(o => o.key === selectedType);
 
+  // 2026-05-17 — rendered as a centered modal (matching CsvUploadModal)
+  // instead of a side SlideOver. Same modalBackdrop + modalCard chrome
+  // so the goal form, csv import, and other primary forms share visual
+  // language.
   return (
-    <div className="goalPanel">
-      <h2 className="goalPanelTitle">
-        {existingGoals.length > 0 ? "Edit your goal" : "Set your investment goal"}
-      </h2>
-      <p className="goalPanelSubtitle">
-        This helps inform Dawo's analysis of your portfolio.
-      </p>
+    <div
+      className="modalBackdrop"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="modalCard goalFormModal">
+        <div className="csvUploadHeader">
+          <div>
+            <div className="csvUploadTitle">
+              {existingGoals.length > 0 ? "Edit your goal" : "Set your investment goal"}
+            </div>
+            <div className="csvUploadSub">
+              This helps inform Dawo's analysis of your portfolio.
+            </div>
+          </div>
+          <button className="csvUploadClose" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        {loadingGoals ? (
+          <div className="goalPanelLoading">Loading...</div>
+        ) : (
+        <>
 
       {/* Goal type cards — 2x2 grid */}
       <div className="goalTypeGrid">
@@ -223,6 +239,9 @@ export function GoalFormPanel({ onClose }: Props) {
           <button className="goalPanelDelete" onClick={handleDelete}>
             Remove goal
           </button>
+        )}
+      </div>
+        </>
         )}
       </div>
     </div>
