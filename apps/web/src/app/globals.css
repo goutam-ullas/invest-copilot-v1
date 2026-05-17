@@ -5376,7 +5376,13 @@ html { scroll-behavior: smooth; }
   border-left: 3px solid var(--accent);
   border-radius: 10px;
   padding: 14px 16px 12px;
-  margin: 0 0 12px;
+  /* 2026-05-17 — bottom margin must clear the 24px negative margin on
+     the sibling `.portfolioStickyHeader` (sticky-positioned with
+     `margin-top: -24px` so its solid background paints over whatever
+     sits above it). Without 36px here (24 to compensate + 12 breathing
+     room), the card's bottom border + last checklist row get hidden
+     under the sticky header's background. */
+  margin: 0 0 36px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -5481,7 +5487,9 @@ html { scroll-behavior: smooth; }
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  margin: 0 0 12px;
+  /* Same 36px clearance as `.welcomeCard` — see comment there for the
+     `.portfolioStickyHeader { margin-top: -24px }` overlap. */
+  margin: 0 0 36px;
   background: var(--card2);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
