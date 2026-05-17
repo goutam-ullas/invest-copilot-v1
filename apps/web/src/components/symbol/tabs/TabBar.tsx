@@ -22,13 +22,16 @@ export type SymbolTab = "thesis" | "valuation" | "quality" | "catalysts";
 export const TABS: {
   key: SymbolTab;
   label: string;
+  /** Shorter label used in the mobile segmented control where 4 tabs
+   *  share ~343px of width and the long desktop labels would truncate. */
+  mobileLabel?: string;
   subtle?: string;
   comingSoon?: boolean;
 }[] = [
   // 2026-05-15 — "Thesis" → "Investment thesis" so the label disambiguates
   // from generic research-paper usage and matches the canonical sell-side
   // / buy-side terminology lay investors expect to see.
-  { key: "thesis", label: "Investment thesis" },
+  { key: "thesis", label: "Investment thesis", mobileLabel: "Thesis" },
   // 2026-05-16 — Valuation slimmed back to pure valuation work after
   // the financial-quality content moved to its own tab.
   { key: "valuation", label: "Valuation" },
@@ -37,7 +40,7 @@ export const TABS: {
   // allocation, and management execution credibility (previously
   // split between Valuation and Catalysts).
   { key: "quality", label: "Quality" },
-  { key: "catalysts", label: "Catalysts & Filings" },
+  { key: "catalysts", label: "Catalysts & Filings", mobileLabel: "Catalysts" },
 ];
 
 /** Legacy hash routes that should redirect to a new tab. */
@@ -58,11 +61,13 @@ export type TabBarProps = {
 
 export function TabBar({ active, onChange }: TabBarProps) {
   const isMobile = useIsMobile();
-  // Path B3 (2026-05-17) — on mobile, replace the horizontal-scroll
-  // tab strip (no scroll affordance → users missed the 4th tab) with
-  // a native `<select>` dropdown. The active tab is visible on its
-  // face; the rest are one tap away in the OS-native picker.
-  if (isMobile) return <MobileTabSelect active={active} onChange={onChange} />;
+  // Path B3 (2026-05-17, revised) — on mobile, render all 4 tabs as an
+  // equal-width segmented control with short labels. The prior native
+  // `<select>` only showed the active tab + a ▾ chevron, and users
+  // didn't notice the chevron — discovery was as bad as the horizontal
+  // scroll strip we'd replaced. The segmented control makes every tab
+  // visible and tappable in one row at 375px width.
+  if (isMobile) return <MobileTabSegmented active={active} onChange={onChange} />;
   return (
     <div
       role="tablist"
@@ -88,22 +93,22 @@ export function TabBar({ active, onChange }: TabBarProps) {
 }
 
 /**
- * MobileTabSelect — Path B3 mobile-only tab picker.
+ * MobileTabSegmented — Path B3 (revised 2026-05-17) mobile tab picker.
  *
- * Uses a native `<select>` so we inherit OS-native picker affordance
- * + keyboard accessibility + screen-reader support for free. The
- * styled wrapper carries the visual chrome (sticky bar, accent
- * underline, chevron) so it reads like a tab nav, not a form field.
+ * Equal-width segmented control. All 4 tabs are visible at 375px so
+ * discovery is solved by construction — there's no "did you know
+ * there's a 4th tab?" question.
  *
- * Why a select and not a custom dropdown: discovery. With the
- * horizontal-scroll strip, users would land on Quality and never
- * realise the Catalysts tab existed (no scrollbar shown, no fade
- * indicator). A native select shows the OS picker with ALL options
- * the moment the user taps — there is no "did you know there's a
- * 4th tab?" question to ask.
+ * Compared with the prior native-select implementation: the select
+ * required users to tap a single visible label + a ▾ chevron to
+ * discover the other tabs. Users repeatedly missed the chevron.
+ * Equal-width buttons + accent underline restore the standard
+ * segmented-tab affordance.
+ *
+ * Labels use the optional `mobileLabel` (short form) so all 4 fit
+ * comfortably. Active tab gets bold weight + accent underline.
  */
-function MobileTabSelect({ active, onChange }: TabBarProps) {
-  const activeTab = TABS.find((t) => t.key === active) ?? TABS[0];
+function MobileTabSegmented({ active, onChange }: TabBarProps) {
   return (
     <div
       role="tablist"
@@ -114,79 +119,58 @@ function MobileTabSelect({ active, onChange }: TabBarProps) {
         zIndex: 4,
         background: "var(--bg, #0a0b0d)",
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
-        padding: "8px 0",
+        display: "flex",
+        alignItems: "stretch",
+        padding: "4px 0",
       }}
     >
-      <div
-        style={{
-          position: "relative",
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          paddingLeft: 4,
-          paddingRight: 28, // room for chevron
-          minHeight: 44,    // WCAG-AA tap target
-        }}
-      >
-        <span
-          aria-hidden
-          style={{
-            fontSize: "0.92rem",
-            fontWeight: 700,
-            letterSpacing: "-0.01em",
-            color: "var(--text, #e8eaed)",
-            pointerEvents: "none",
-          }}
-        >
-          {activeTab.label}
-        </span>
-        <span
-          aria-hidden
-          style={{
-            position: "absolute",
-            right: 8,
-            top: "50%",
-            transform: "translateY(-50%)",
-            color: "var(--muted, #9ca3af)",
-            fontSize: "0.7rem",
-            pointerEvents: "none",
-          }}
-        >
-          ▾
-        </span>
-        <select
-          aria-label="Switch section"
-          value={active}
-          onChange={(e) => onChange(e.target.value as SymbolTab)}
-          style={{
-            position: "absolute",
-            inset: 0,
-            opacity: 0,
-            border: 0,
-            background: "transparent",
-            font: "inherit",
-            cursor: "pointer",
-          }}
-        >
-          {TABS.map((t) => (
-            <option key={t.key} value={t.key}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-        <span
-          aria-hidden
-          style={{
-            position: "absolute",
-            left: 4,
-            right: 28,
-            bottom: -9,
-            height: 2,
-            background: "var(--accent, #1A8FD4)",
-            borderRadius: 2,
-          }}
-        />
-      </div>
+      {TABS.map((t) => {
+        const isActive = active === t.key;
+        const label = t.mobileLabel ?? t.label;
+        return (
+          <button
+            key={t.key}
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onChange(t.key)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 44,
+              padding: "10px 4px",
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              position: "relative",
+              fontSize: "0.78rem",
+              fontWeight: isActive ? 700 : 500,
+              color: isActive ? "var(--text, #e8eaed)" : "var(--muted, #9ca3af)",
+              letterSpacing: "-0.01em",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              fontFamily: "inherit",
+              transition: "color 120ms ease",
+            }}
+          >
+            {label}
+            {isActive && (
+              <span
+                aria-hidden
+                style={{
+                  position: "absolute",
+                  left: 8,
+                  right: 8,
+                  bottom: -1,
+                  height: 2,
+                  background: "var(--accent, #1A8FD4)",
+                  borderRadius: 2,
+                }}
+              />
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
