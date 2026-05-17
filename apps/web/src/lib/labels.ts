@@ -5,14 +5,18 @@
  * Labels describe what the data shows, not what the user should do.
  *
  * Internal (backend)  →  User-facing (frontend)
- * POSITIVE / BUY      →  "Undervalued"
+ * POSITIVE / BUY       →  "Undervalued"
  * NEGATIVE / SELL      →  "Overvalued"
  * NEUTRAL / HOLD       →  "Fair value"
  * TRIM                 →  "Overvalued"
- * BUY MORE             →  "Underweight"
+ * BUY MORE / ADD MORE  →  "Undervalued"
  * BUY NEW              →  "Opportunity"
- * ADD MORE             →  "Underweight"
  * SWAP                 →  "Alternative"
+ *
+ * 2026-05-17 — was mapping BUY/BUY MORE/ADD MORE/ADD to "Underweight",
+ * which collides with the Wall Street meaning (Underweight = SELL in
+ * analyst ratings). Switched to "Undervalued" so the label matches the
+ * view-based path.
  */
 
 export function analyticalLabel(
@@ -24,7 +28,7 @@ export function analyticalLabel(
 
   // Action-based (from strategy trades)
   if (a === "TRIM" || a === "SELL") return "Overvalued";
-  if (a === "BUY" || a === "BUY MORE" || a === "ADD MORE" || a === "ADD") return "Underweight";
+  if (a === "BUY" || a === "BUY MORE" || a === "ADD MORE" || a === "ADD") return "Undervalued";
   if (a === "BUY NEW") return "Opportunity";
   if (a === "SWAP") return "Alternative";
   if (a === "HOLD") return "Fair value";
@@ -40,7 +44,6 @@ export function analyticalLabel(
 export function analyticalClass(label: string): string {
   switch (label) {
     case "Undervalued":
-    case "Underweight":
     case "Opportunity":
       return "verdictPositive";
     case "Overvalued":
