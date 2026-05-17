@@ -438,18 +438,13 @@ export function AppLayout() {
         </div>
       )}
 
-      {/* Phase 7.53 — beta banner. Shown to every signed-in user (suppressed
-          in demo mode where the demo banner already takes the slot). Thin
-          ribbon under the top nav, sticks until the product exits beta. */}
-      {!isDemoSession && (
-        <div className="betaBanner">
-          <span className="betaBannerTag">BETA</span>
-          <span className="betaBannerText">
-            Research refreshes daily during beta&ensp;·&ensp;30-day Pro trial — no card required
-          </span>
-          <a href="/contact" className="betaBannerLink">Send feedback →</a>
-        </div>
-      )}
+      {/* 2026-05-17 — betaBanner retired. Three roles collapsed:
+            - "BETA" indicator → users already know they're in beta;
+              the DEMO badge in TopNav is sufficient state
+            - "30-day Pro trial — no card required" → TrialBanner
+              (below) already surfaces trial state contextually
+            - "Send feedback →" → the floating FeedbackButton (FAB)
+              covers this affordance from any screen */}
 
       <TrialBanner isDemoSession={isDemoSession} />
 
