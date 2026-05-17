@@ -58,6 +58,11 @@ export type TabBarProps = {
 
 export function TabBar({ active, onChange }: TabBarProps) {
   const isMobile = useIsMobile();
+  // Path B3 (2026-05-17) — on mobile, replace the horizontal-scroll
+  // tab strip (no scroll affordance → users missed the 4th tab) with
+  // a native `<select>` dropdown. The active tab is visible on its
+  // face; the rest are one tap away in the OS-native picker.
+  if (isMobile) return <MobileTabSelect active={active} onChange={onChange} />;
   return (
     <div
       role="tablist"
@@ -78,6 +83,110 @@ export function TabBar({ active, onChange }: TabBarProps) {
       {TABS.map((t) => (
         <TabButton key={t.key} tab={t} active={active === t.key} onClick={() => onChange(t.key)} isMobile={isMobile} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * MobileTabSelect — Path B3 mobile-only tab picker.
+ *
+ * Uses a native `<select>` so we inherit OS-native picker affordance
+ * + keyboard accessibility + screen-reader support for free. The
+ * styled wrapper carries the visual chrome (sticky bar, accent
+ * underline, chevron) so it reads like a tab nav, not a form field.
+ *
+ * Why a select and not a custom dropdown: discovery. With the
+ * horizontal-scroll strip, users would land on Quality and never
+ * realise the Catalysts tab existed (no scrollbar shown, no fade
+ * indicator). A native select shows the OS picker with ALL options
+ * the moment the user taps — there is no "did you know there's a
+ * 4th tab?" question to ask.
+ */
+function MobileTabSelect({ active, onChange }: TabBarProps) {
+  const activeTab = TABS.find((t) => t.key === active) ?? TABS[0];
+  return (
+    <div
+      role="tablist"
+      aria-label="Symbol detail sections"
+      style={{
+        position: "sticky",
+        top: 44,
+        zIndex: 4,
+        background: "var(--bg, #0a0b0d)",
+        borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
+        padding: "8px 0",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          paddingLeft: 4,
+          paddingRight: 28, // room for chevron
+          minHeight: 44,    // WCAG-AA tap target
+        }}
+      >
+        <span
+          aria-hidden
+          style={{
+            fontSize: "0.92rem",
+            fontWeight: 700,
+            letterSpacing: "-0.01em",
+            color: "var(--text, #e8eaed)",
+            pointerEvents: "none",
+          }}
+        >
+          {activeTab.label}
+        </span>
+        <span
+          aria-hidden
+          style={{
+            position: "absolute",
+            right: 8,
+            top: "50%",
+            transform: "translateY(-50%)",
+            color: "var(--muted, #9ca3af)",
+            fontSize: "0.7rem",
+            pointerEvents: "none",
+          }}
+        >
+          ▾
+        </span>
+        <select
+          aria-label="Switch section"
+          value={active}
+          onChange={(e) => onChange(e.target.value as SymbolTab)}
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 0,
+            border: 0,
+            background: "transparent",
+            font: "inherit",
+            cursor: "pointer",
+          }}
+        >
+          {TABS.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <span
+          aria-hidden
+          style={{
+            position: "absolute",
+            left: 4,
+            right: 28,
+            bottom: -9,
+            height: 2,
+            background: "var(--accent, #1A8FD4)",
+            borderRadius: 2,
+          }}
+        />
+      </div>
     </div>
   );
 }
