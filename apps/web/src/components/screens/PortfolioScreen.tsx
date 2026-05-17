@@ -42,6 +42,17 @@ type SortDir = "asc" | "desc";
 type SectionId = "overview" | "health" | "allocation" | "opportunities" | "holdings";
 type HoldingsView = "all" | "day";
 
+// 2026-05-17 — detect the auto-loaded sample portfolio by content. The
+// `sampleActive` localStorage flag is per-browser, so a user logging in
+// on a 2nd device sees the same server-side rows but no flag → wrongly
+// counted as a real portfolio. Symbol-set match is cross-device-safe.
+const SAMPLE_PORTFOLIO_SYMBOLS = ["AAPL", "MSFT", "GOOGL", "NVDA", "AMZN", "TSLA", "JPM"];
+function isSampleHoldings(holdings: { symbol: string }[]): boolean {
+  if (!holdings || holdings.length !== SAMPLE_PORTFOLIO_SYMBOLS.length) return false;
+  const symSet = new Set(holdings.map((h) => (h?.symbol || "").toUpperCase()));
+  return SAMPLE_PORTFOLIO_SYMBOLS.every((s) => symSet.has(s));
+}
+
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "health", label: "Health" },
@@ -1123,7 +1134,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           in demo session (the existing DemoWelcomeBanner covers that). */}
       {!isDemoSession && (
         <WelcomeCard
-          hasRealPortfolio={!sampleActive && holdings.length > 0}
+          hasRealPortfolio={!sampleActive && !isSampleHoldings(holdings) && holdings.length > 0}
           onOpenGoalSheet={() => {
             if (onSetGoal) onSetGoal();
             else window.location.hash = "goal";
