@@ -64,10 +64,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // 2026-05-17 — track whether the current holdings came from the auto-loaded
   // sample so we can render a "Sample portfolio — replace with yours" banner
   // above the holdings view until the user imports real data.
-  const [sampleActive, setSampleActive] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("dawo_sample_active") === "1";
-  });
+  //
+  // CRITICAL: initialize to `false` on BOTH server and client. Reading
+  // localStorage in the useState initializer caused an SSR/client
+  // hydration mismatch (server rendered false, client rendered true if
+  // the flag was set) → Next.js threw → error boundary surfaced
+  // "Something went wrong". Sync from localStorage in a useEffect
+  // instead — runs only after hydration.
+  const [sampleActive, setSampleActive] = useState<boolean>(false);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [accountTypeMap, setAccountTypeMap] = useState<Record<string, string>>({});
   const [accountNameMap, setAccountNameMap] = useState<Record<string, string>>({});
@@ -569,6 +573,54 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     finally { setBulkSaving(false); }
   };
 
+  // ── Sample portfolio: auto-load on first visit + banner state ────────
+  // 2026-05-17 — CRITICAL: these hooks MUST stay above the early-return
+  // at line 576 below ("if (loading && (!metricsReady || !xray)) return
+  // <LoadingState />"). React's Rules of Hooks require hook count to be
+  // stable across renders; placing these effects after the early return
+  // caused "Rendered more hooks than during the previous render" — the
+  // initial render returned before they fired, subsequent renders (with
+  // data loaded) ran them all.
+  //
+  // Auto-load: silent CSV import of mega-cap sample for brand-new users
+  // landing with 0 holdings (non-demo). Fires once per user thanks to
+  // the `dawo_autoload_sample_done` localStorage flag.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (isDemoSession) return;
+    if (loading || metricsReady === false) return;
+    if (holdings.length > 0) return;
+    if (loadingSample) return;
+    if (localStorage.getItem("dawo_autoload_sample_done") === "1") return;
+    loadSamplePortfolio(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDemoSession, loading, metricsReady, holdings.length, loadingSample]);
+
+  // Post-mount sync of sampleActive from localStorage. Separate from the
+  // useState initializer to avoid SSR/client hydration mismatch.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("dawo_sample_active") === "1") {
+        setSampleActive(true);
+      }
+    } catch {}
+  }, []);
+
+  // Clear the sample-active flag when a real (non-sample) import lands.
+  useEffect(() => {
+    const onImport = () => {
+      try { localStorage.removeItem("dawo_sample_active"); } catch {}
+      setSampleActive(false);
+    };
+    window.addEventListener("portfolio-real-imported", onImport);
+    return () => window.removeEventListener("portfolio-real-imported", onImport);
+  }, []);
+
+  const dismissSampleBanner = useCallback(() => {
+    try { localStorage.removeItem("dawo_sample_active"); } catch {}
+    setSampleActive(false);
+  }, []);
+
   if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
   const sortIndicator = (key: SortKey) => {
@@ -701,11 +753,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
 
   // ── Empty state for new users with no holdings ────────────────────────
-  // 2026-05-17 — `auto` flag distinguishes the silent first-visit preload
-  // from the user clicking "Try a sample portfolio". Both end up writing
-  // the same rows, but only the auto-call sets the `dawo_autoload_sample_done`
-  // localStorage flag — so a user who imports real data + later clears it
-  // will see the empty state again (not be auto-reloaded into sample).
+  // `auto` flag distinguishes the silent first-visit preload from the
+  // user clicking "Try a sample portfolio". Both end up writing the
+  // same rows; both set `dawo_autoload_sample_done` so a user who
+  // clears + revisits isn't surprised by a silent re-import.
   async function loadSamplePortfolio(auto: boolean = false) {
     setSampleError(null);
     setLoadingSample(true);
@@ -728,11 +779,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       }
       try {
         localStorage.setItem("dawo_sample_active", "1");
-        // 2026-05-17 — set the auto-load-done flag whether the load was
-        // triggered automatically or by the user clicking "Try a sample
-        // portfolio". Once the user has EVER loaded sample data (and
-        // optionally cleared it), we don't want to silently auto-reload
-        // them later — that'd feel pushy and confusing.
         localStorage.setItem("dawo_autoload_sample_done", "1");
       } catch {}
       setSampleActive(true);
@@ -744,48 +790,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       setLoadingSample(false);
     }
   }
-
-  // ── Auto-load sample portfolio for brand-new users ───────────────────
-  // 2026-05-17 — surfaced from user feedback ("on new login should we
-  // preload it with demo portfolio so they see something instead of
-  // blank?"). Fires once per user: if they land on the portfolio
-  // screen with 0 holdings AND haven't been auto-loaded before AND
-  // aren't in a demo session (separate flow), we silently import the
-  // mega-cap sample so the page renders with real numbers + charts.
-  // The SamplePortfolioBanner above the holdings table makes the
-  // sample state obvious + invites a real import.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (isDemoSession) return;                 // demo sessions have their own seeded data
-    if (loading || metricsReady === false) return; // wait for initial fetch to settle
-    if (holdings.length > 0) return;           // user already has data
-    if (loadingSample) return;
-    if (localStorage.getItem("dawo_autoload_sample_done") === "1") return;
-    loadSamplePortfolio(true);
-    // intentionally fire-and-forget; the function manages its own state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDemoSession, loading, metricsReady, holdings.length, loadingSample]);
-
-  // Clear the "sample active" flag whenever the portfolio gets a real
-  // import (CSV upload + broker connect both dispatch this event).
-  useEffect(() => {
-    const onImport = () => {
-      try {
-        localStorage.removeItem("dawo_sample_active");
-      } catch {}
-      setSampleActive(false);
-    };
-    // Listen to a separate event fired by real (non-sample) imports.
-    window.addEventListener("portfolio-real-imported", onImport);
-    return () => window.removeEventListener("portfolio-real-imported", onImport);
-  }, []);
-
-  const dismissSampleBanner = useCallback(() => {
-    try {
-      localStorage.removeItem("dawo_sample_active");
-    } catch {}
-    setSampleActive(false);
-  }, []);
 
   if (!loading && holdings.length === 0) {
     return (
