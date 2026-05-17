@@ -704,13 +704,21 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return sortDir === "desc" ? " ▾" : " ▴";
   };
 
-  // Analytical label helper — regulatory-safe framing
+  // Analytical label helper — regulatory-safe framing.
+  //
+  // 2026-05-17 — use the analyst VIEW (POSITIVE/NEGATIVE/NEUTRAL → Buy/
+  // Sell/Hold) so the holdings badge matches the per-symbol page's
+  // hero badge exactly. Previously the helper also looked at
+  // `analyst_action` (BUY/SELL/HOLD from user_recommendations /
+  // analyst_rankings), which is a portfolio-trade signal — and it was
+  // overriding the valuation view when the two disagreed. Example:
+  // GOOGL had view=NEUTRAL (fresh LA v1) but action=SELL (stale
+  // rankings), so holdings showed "Sell" while per-symbol showed
+  // "Hold". Pass empty action so analyticalLabel takes the view path.
   const getVerdict = (h: EnrichedHolding) => {
-    const action = h.analyst_action || "";
     const view = h.analyst_view_raw || "";
-    // Use centralized labels
     const { analyticalLabel } = require("@/lib/labels");
-    return analyticalLabel(action, view);
+    return analyticalLabel("", view);
   };
 
   const verdictClass = (v: string) => {
