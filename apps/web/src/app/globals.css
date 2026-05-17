@@ -5333,6 +5333,28 @@ html { scroll-behavior: smooth; }
   .feedbackFab { padding: 0; width: 38px; gap: 0; justify-content: center; }
 }
 
+/* Path B follow-up (2026-05-17) — yellow demo banner cleanup on mobile.
+   Reported issue: text "You're exploring sample data · Sign up to
+   analyze your real portfolio (Esc to exit)" had `white-space: nowrap`
+   and spilled past viewport edges on iPhone. Worse, the banner duplicated
+   information already covered by:
+     - TopNav DEMO badge + "Sign up free" + "Exit demo" buttons
+     - The blue DemoWelcomeBanner card directly below (on first visit)
+   Mobile fix: drop the text + the duplicate exit + duplicate signup;
+   keep only what TopNav doesn't already surface — the "Start 30-day
+   Pro trial" CTA and the "Send feedback" link. Banner stays a thin
+   ribbon with the two unique actions centred. */
+@media (max-width: 640px) {
+  .demoBanner { gap: 10px; padding: 6px 10px; flex-wrap: nowrap; }
+  .demoBannerText { display: none; }
+  .demoBannerBtn { display: none; }     /* duplicated in TopNav */
+  .demoBannerExit { display: none; }    /* duplicated in TopNav */
+  /* Let the trial CTA grow naturally; remove the no-wrap that caused
+     overflow on the (now-hidden) text but might still apply to any
+     future inline content. */
+  .demoBanner > * { white-space: normal; }
+}
+
 /* ── Onboarding Checklist ─────────────────────────────────── */
 /* First-run tour — three-stop coachmarks for new authenticated users.
    Hand-rolled (no library); halo highlights anchor, tooltip floats next
