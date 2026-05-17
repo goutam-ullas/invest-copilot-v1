@@ -149,8 +149,6 @@ CATEGORIES = [
             "tests/test_research_planner.py",
             "tests/test_shared_research_orchestrator.py",
             "tests/test_thesis_manager.py",
-            "tests/test_debate_agent.py",
-            "tests/test_debate_wiring.py",
             "tests/test_opportunities.py",
             "tests/test_copilot_tools_opportunities.py",
         ],

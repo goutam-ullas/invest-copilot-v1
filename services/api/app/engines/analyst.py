@@ -118,7 +118,9 @@ ANALYST_EARNINGS_CONTEXT_ENABLED = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED",
 ANALYST_FACTOR_SCORES_ENABLED = os.getenv("ANALYST_FACTOR_SCORES_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_QUANT_FALLBACK_ENABLED = os.getenv("ANALYST_QUANT_FALLBACK_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_QUANT_BLEND_WEIGHT = float(os.getenv("ANALYST_QUANT_BLEND_WEIGHT", "0.35"))
-ANALYST_ADVERSARIAL_DEBATE = os.getenv("ANALYST_ADVERSARIAL_DEBATE", "0").lower() in ("1", "true", "yes")
+# Legacy debate flag retired 2026-05-17. Lead Analyst is the sole production
+# path; left as a constant for any caller still importing the name.
+ANALYST_ADVERSARIAL_DEBATE = True
 IDEAS_LOOKBACK_DAYS = int(os.getenv("IDEAS_LOOKBACK_DAYS", "14"))
 
 
@@ -4939,17 +4941,15 @@ def run_analyst_latest(
                 except Exception as _qb_e:
                     log.warning("quant_baseline load failed for %s: %s", sym, _qb_e)
 
-            # ── Adversarial debate path (quant briefing → bull/bear/arbitrator) ──
+            # ── Lead Analyst path (quant briefing → agentic Sonnet/Opus loop) ──
+            # Phase H5 (2026-05-17): legacy `debate_agent` removed. LA is
+            # the sole modern path; if it fails or is disabled the symbol
+            # is skipped (legacy single-pass fallback was retired
+            # 2026-04-17, see comment below).
             _used_adversarial = False
-            if ANALYST_ADVERSARIAL_DEBATE:
+            if True:
                 try:
                     from .quant_briefing import build_quant_briefing
-                    from .debate_agent import (
-                        run_adversarial_debate as _run_adversarial,
-                        run_single_pass_analysis as _run_single_pass,
-                        is_debate_eligible as _is_debate_eligible_v2,
-                        ANALYST_ADVERSARIAL_DEBATE as _ADV_FLAG,
-                    )
                     from .analyst_modules.evidence import blend_analyst_verdict
 
                     _qb = build_quant_briefing(
@@ -4975,7 +4975,7 @@ def run_analyst_latest(
                     )
                     _used_lead_analyst = False
                     _la_cal_ctx = None
-                    if _LA_ENABLED and _is_debate_eligible_v2(sym, coverage_tier):
+                    if _LA_ENABLED:
                         try:
                             from .analyst_calibration import fetch_calibration_context
                             _la_cal_ctx = fetch_calibration_context(sector)
@@ -5054,17 +5054,17 @@ def run_analyst_latest(
                                     upside_pct,
                                 )
                             else:
-                                log.warning("lead_analyst failed for %s: %s, falling back to debate",
+                                log.warning("lead_analyst failed for %s: %s — skipping symbol",
                                             sym, _la_verdict.get("error"))
                         except Exception as _la_e:
-                            log.warning("lead_analyst error for %s, falling back to debate: %s", sym, _la_e)
+                            log.warning("lead_analyst error for %s — skipping symbol: %s", sym, _la_e)
 
-                    # Fallback: adversarial debate or single-pass
+                    # H5 (2026-05-17): legacy `debate_agent` fallback removed.
+                    # When LA fails or is disabled, `_used_lead_analyst` stays
+                    # False and the `_used_adversarial` skip-check below at
+                    # line ~5120 catches the case and skips the symbol.
                     if not _used_lead_analyst:
-                        if _is_debate_eligible_v2(sym, coverage_tier):
-                            _verdict = _run_adversarial(sym, _quant_ctx, _evidence_ctx)
-                        else:
-                            _verdict = _run_single_pass(sym, _quant_ctx, _evidence_ctx)
+                        raise RuntimeError("lead_analyst_unavailable")
 
                     # Build merged_signals base from facts (same as legacy path)
                     _facts_sigs = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
@@ -5086,7 +5086,7 @@ def run_analyst_latest(
                         symbol=sym,
                     )
                     _used_adversarial = True
-                    log.info("adversarial_debate: completed for %s (view=%s, conv=%.0f)",
+                    log.info("lead_analyst: persisted for %s (view=%s, conv=%.0f)",
                              sym, analysis.get("view"), analysis.get("score", 0))
                     # Track freshness for event-driven re-analysis —
                     # but only if debate produced actual content (bull/bear cases).

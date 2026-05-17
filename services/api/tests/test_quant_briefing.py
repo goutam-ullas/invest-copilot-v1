@@ -205,29 +205,7 @@ def test_blend_analyst_verdict_basic():
     assert result["thesis"] == "Strong growth story with improving margins."
 
 
-def test_debate_agent_legacy_imports():
-    """Legacy debate functions should still be importable."""
-    from app.engines.debate_agent import (
-        run_debate, argue_bull_case, argue_bear_case, adjudicate,
-        is_debate_eligible, ANALYST_USE_DEBATE,
-    )
-    assert callable(run_debate)
-    assert callable(is_debate_eligible)
-
-
-def test_debate_agent_adversarial_imports():
-    """New adversarial debate functions should be importable."""
-    from app.engines.debate_agent import (
-        run_adversarial_debate, run_single_pass_analysis,
-        argue_bull_case_v2, argue_bear_case_v2, adjudicate_v2,
-        ANALYST_ADVERSARIAL_DEBATE, DEBATE_BULL_MODEL, DEBATE_BEAR_MODEL,
-        DEBATE_ARBITRATOR_MODEL,
-    )
-    assert callable(run_adversarial_debate)
-    assert callable(run_single_pass_analysis)
-    # Phase 7.8+: ANALYST_ADVERSARIAL_DEBATE is env-driven (cold fallback for
-    # Lead Analyst v2). Only assert the value is a bool — default shipped as 1.
-    assert isinstance(ANALYST_ADVERSARIAL_DEBATE, bool)
-    assert "haiku" in DEBATE_BULL_MODEL
-    assert "haiku" in DEBATE_BEAR_MODEL
-    assert "sonnet" in DEBATE_ARBITRATOR_MODEL
+# Phase H5 (2026-05-17) — debate_agent.py removed. Lead Analyst is the
+# sole production path; the legacy 3-role debate + adversarial debate
+# tests are no longer applicable. Module-deletion is itself the proof
+# that nothing in production imports debate_agent.

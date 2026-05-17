@@ -8,7 +8,10 @@ from typing import Any, Callable
 
 log = logging.getLogger(__name__)
 
-ANALYST_USE_DEBATE = os.getenv("ANALYST_USE_DEBATE", "1").lower() in ("1", "true", "yes")
+# Legacy Phase 7A debate path retired 2026-05-17 along with debate_agent.py.
+# Constant kept at False so the dead code block below is bypassed and any
+# external caller importing this name still resolves.
+ANALYST_USE_DEBATE = False
 
 
 def _normalize_excerpt_sentence_chunks(text: str) -> list[str]:
@@ -368,47 +371,9 @@ def analyze_narrative_and_facts(
         result["scenario_triggers"] = llm_out.get("scenario_triggers") or {}
         result["monitoring"] = llm_out.get("monitoring") or {}
 
-    # Phase 7A: Debate agent — 3-role LLM pipeline for active_coverage symbols
-    if ANALYST_USE_DEBATE and symbol:
-        try:
-            from ..debate_agent import run_debate, is_debate_eligible
-            coverage_tier = checklist.get("coverage_tier")
-            if is_debate_eligible(symbol, coverage_tier):
-                evidence_context = "\n\n".join(
-                    f"[{doc.get('doc_type', 'filing')}] {str(doc.get('content', ''))[:2000]}"
-                    for doc in (evidence or [])[:5]
-                )
-                facts_context = ""
-                if isinstance(facts_out, dict):
-                    facts_context = (
-                        f"Facts: {json.dumps(facts_out.get('facts') or {}, default=str)[:1000]}\n"
-                        f"Signals: {json.dumps(facts_out.get('signals') or {}, default=str)[:500]}"
-                    )
-                debate_result = run_debate(
-                    symbol=symbol,
-                    evidence_context=evidence_context,
-                    facts_context=facts_context,
-                )
-                if debate_result.get("debate"):
-                    result["debate"] = debate_result["debate"]
-                    if debate_result.get("net_thesis"):
-                        result["net_thesis"] = debate_result["net_thesis"]
-                        result["thesis"] = debate_result["net_thesis"]
-                    if debate_result.get("conviction"):
-                        result["conviction"] = debate_result["conviction"]
-                    if debate_result.get("analyst_view"):
-                        result["analyst_view"] = debate_result["analyst_view"]
-                    checklist["debate_used"] = True
-                    checklist["debate_probability_bull"] = debate_result["debate"].get("probability_bull")
-                    checklist["debate"] = debate_result["debate"]
-                    log.info(
-                        "debate_agent: used for %s (prob_bull=%.2f)",
-                        symbol,
-                        debate_result["debate"].get("probability_bull", 0.5),
-                    )
-        except Exception as e:
-            log.warning("debate_agent failed for %s: %s — using single-pass", symbol, e)
-
+    # Phase 7A legacy debate path retired 2026-05-17. The Lead Analyst
+    # agent (see lead_analyst.py) is the sole modern path and runs
+    # separately in analyst.py; nothing else lives here.
     return result
 
 
