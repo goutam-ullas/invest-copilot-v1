@@ -1254,21 +1254,36 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                 except Exception:
                     pass
 
-            # Live FMP key-metrics fallback for pe_fwd, ev_ebitda, fcf_yield
+            # Live FMP fallback for pe_fwd, ev_ebitda, fcf_yield.
+            # 2026-05-17 — FMP renamed the response keys on /key-metrics
+            # (peRatio, enterpriseValueOverEBITDA, dividendYield all
+            # return null now). Read from /ratios for valuation +
+            # /key-metrics for EV/EBITDA + free-cash-flow yield.
             if not result.get("pe_fwd") or not result.get("ev_ebitda") or not result.get("fcf_yield"):
                 try:
-                    from ..integrations.fmp import get_key_metrics as _fmp_km
+                    from ..integrations.fmp import get_key_metrics as _fmp_km, get_ratios as _fmp_ratios
                     km_list = _fmp_km(symbol, period="annual", limit=1)
-                    if km_list and isinstance(km_list, list) and km_list[0]:
-                        km = km_list[0]
-                        if km.get("peRatio") is not None and not result.get("pe_fwd"):
-                            result.setdefault("pe_fwd", round(float(km["peRatio"]), 2))
-                        if km.get("enterpriseValueOverEBITDA") is not None and not result.get("ev_ebitda"):
-                            result.setdefault("ev_ebitda", round(float(km["enterpriseValueOverEBITDA"]), 2))
-                        if km.get("freeCashFlowYield") is not None and not result.get("fcf_yield"):
-                            result.setdefault("fcf_yield", round(float(km["freeCashFlowYield"]) * 100, 2))
-                        if km.get("dividendYield") is not None and not result.get("div_yield"):
-                            result.setdefault("div_yield", round(float(km["dividendYield"]) * 100, 2))
+                    rt_list = _fmp_ratios(symbol, period="annual", limit=1)
+                    km = km_list[0] if (km_list and isinstance(km_list, list) and km_list[0]) else {}
+                    rt = rt_list[0] if (rt_list and isinstance(rt_list, list) and rt_list[0]) else {}
+                    # P/E — prefer /ratios.priceToEarningsRatio; backstop
+                    # to 1 / km.earningsYield
+                    if not result.get("pe_fwd"):
+                        pe_v = rt.get("priceToEarningsRatio")
+                        if pe_v is None:
+                            ey = km.get("earningsYield")
+                            if ey and float(ey) != 0:
+                                pe_v = 1.0 / float(ey)
+                        if pe_v is not None:
+                            result.setdefault("pe_fwd", round(float(pe_v), 2))
+                    # EV/EBITDA — /key-metrics.evToEBITDA (capital EBITDA)
+                    if not result.get("ev_ebitda") and km.get("evToEBITDA") is not None:
+                        result.setdefault("ev_ebitda", round(float(km["evToEBITDA"]), 2))
+                    # FCF yield — /key-metrics.freeCashFlowYield (no TTM suffix)
+                    if not result.get("fcf_yield") and km.get("freeCashFlowYield") is not None:
+                        result.setdefault("fcf_yield", round(float(km["freeCashFlowYield"]) * 100, 2))
+                    # Dividend yield no longer in /key-metrics; compute
+                    # downstream from profile.lastDiv/price if needed
                 except Exception:
                     pass
     except Exception as e:

@@ -1567,11 +1567,23 @@ def run_hybrid_screener_configurable(
                             if roe is None or (isinstance(roe, float) and np.isnan(roe)):
                                 _v = _to_float(_bm.get("roeTTM"))
                                 if _v is not None:
-                                    roe = _v / 100.0 if abs(_v) > 2.0 else _v
+                                    # 2026-05-17 — Finnhub returns ROE in
+                                    # percentage points (15.2 for 15.2%).
+                                    # The previous `/ 100 if > 2` line
+                                    # converted to decimal fraction (0.152),
+                                    # but the frontend filters `roe > 1` and
+                                    # formats as `${roe.toFixed(1)}%` — i.e.
+                                    # expects percentage points. Store as-is.
+                                    # Defensive: if upstream gave decimal,
+                                    # promote it to percentage points so the
+                                    # frontend filter passes.
+                                    roe = _v * 100.0 if abs(_v) < 2.0 else _v
                             if ebitda_margin is None or (isinstance(ebitda_margin, float) and np.isnan(ebitda_margin)):
                                 _v = _to_float(_bm.get("operatingMarginTTM"))
                                 if _v is not None:
-                                    ebitda_margin = _v / 100.0 if abs(_v) > 2.0 else _v
+                                    # Same convention as roe — store as
+                                    # percentage points (e.g. 25 for 25%).
+                                    ebitda_margin = _v * 100.0 if abs(_v) < 2.0 else _v
                     except Exception as e:
                         log.debug("screener finnhub enrich failed for %s: %s", sym, e)
 

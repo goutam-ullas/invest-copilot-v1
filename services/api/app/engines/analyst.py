@@ -4463,11 +4463,14 @@ def run_analyst_latest(
                         if not _val_metrics.get("roe"):
                             _roe_fh = _safe_float(_bf_enrich.get("roeTTM"))
                             if _roe_fh is not None:
-                                _val_metrics["roe"] = _roe_fh / 100.0 if abs(_roe_fh) > 2.0 else _roe_fh
+                                # 2026-05-17 — store in percentage points
+                                # (15.0 for 15%) to match screen_results +
+                                # frontend `roeRaw > 1` filter.
+                                _val_metrics["roe"] = _roe_fh * 100.0 if abs(_roe_fh) < 2.0 else _roe_fh
                         if not _val_metrics.get("ebitda_margin"):
                             _em_fh = _safe_float(_bf_enrich.get("operatingMarginTTM"))
                             if _em_fh is not None:
-                                _val_metrics["ebitda_margin"] = _em_fh / 100.0 if abs(_em_fh) > 2.0 else _em_fh
+                                _val_metrics["ebitda_margin"] = _em_fh * 100.0 if abs(_em_fh) < 2.0 else _em_fh
                 except Exception:
                     pass
             if _val_metrics:
