@@ -1048,6 +1048,32 @@ function ChartMarkerOverlay({
                 opacity: lineOpacity,
               }}
             />
+            {lineOnly && (
+              // Quiet inline label: just "$258 Target" floating above the
+              // right end of the dashed line, no chip / border / bg. Tone
+              // color tints the value; the trailing word reads in muted
+              // white so the eye lands on the price first.
+              <div
+                style={{
+                  position: "absolute",
+                  top: Math.max(2, anchorY - 14),
+                  right: 6,
+                  fontSize: 9.5,
+                  fontFamily: "var(--mono, ui-monospace, monospace)",
+                  letterSpacing: "0.02em",
+                  lineHeight: 1,
+                  whiteSpace: "nowrap",
+                  pointerEvents: "none",
+                }}
+              >
+                <span style={{ color, fontWeight: m.thick ? 700 : 600, opacity: 0.85 }}>
+                  ${m.value.toFixed(m.value < 100 ? 2 : 0)}
+                </span>
+                <span style={{ color: "rgba(255,255,255,0.5)", fontWeight: 400, marginLeft: 4 }}>
+                  {m.label}
+                </span>
+              </div>
+            )}
             {!lineOnly && (
             <>
             {/* 2-line chip: value on top, label below. Background +
