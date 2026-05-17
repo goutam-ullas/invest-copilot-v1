@@ -481,6 +481,44 @@ def job_segments_refresh():
         log.exception("scheduler: segments_refresh failed: %s", e)
 
 
+def job_informational_segments_refresh():
+    """Phase H4 follow-up (2026-05-17) — informational alternate-axis
+    revenue breakdowns (TSM technology nodes, JD product lines, NIO
+    brand sub-marques, etc.) for filers with no useful FMP reportable
+    segments.
+
+    Runs Sunday 04:20 UTC, AFTER job_segments_refresh (03:50) so the
+    FMP reportable data is fresh when the skip-heuristic counts
+    `[member]`-stripped reportable rows. Cost ~$0.003/symbol × ~20
+    actual extractions/run ≈ $0.06/week; skip-gate filters out the
+    bulk of the eligible universe.
+    """
+    log.info("scheduler: starting informational_segments_refresh")
+    try:
+        from ..engines.informational_segments_extractor import (
+            run_informational_segments_batch,
+            INFORMATIONAL_SEGMENTS_ENABLED,
+        )
+        if not INFORMATIONAL_SEGMENTS_ENABLED:
+            log.info("scheduler: informational_segments flag off, skipping")
+            return
+        try:
+            from ..engines.analysis_eligibility import get_analysis_eligible_symbols
+            symbols = list(get_analysis_eligible_symbols(region="us"))
+        except Exception:
+            from ..db import get_engine
+            from sqlalchemy import text as _text
+            with get_engine().connect() as conn:
+                rows = conn.execute(_text(
+                    "SELECT DISTINCT symbol FROM screen_results WHERE symbol IS NOT NULL"
+                )).fetchall()
+            symbols = [str(r[0]).upper() for r in rows if r[0]]
+        result = run_informational_segments_batch(symbols=symbols, region="us")
+        log.info("scheduler: informational_segments done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: informational_segments failed: %s", e)
+
+
 def job_opportunities_refresh():
     """Item 7 MD&A + Item 1 Business opportunities extraction —
     Haiku-backed structured bull-side categorization. Counterpart to
@@ -2154,6 +2192,18 @@ def start_scheduler():
         job_segments_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=50),
         id="segments_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase H4 follow-up — informational alternate-axis segment extraction.
+    # Runs 30 min after job_segments_refresh so the skip-heuristic sees
+    # fresh FMP reportable counts.
+    sched.add_job(
+        job_informational_segments_refresh,
+        CronTrigger(day_of_week="sun", hour=4, minute=20),
+        id="informational_segments_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
