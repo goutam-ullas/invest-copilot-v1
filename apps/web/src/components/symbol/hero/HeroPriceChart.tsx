@@ -381,6 +381,41 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   // bottom slice (~20% of visible height) so the volume bars share the
   // main y-axis. Avoids the Recharts secondary-y-axis-hidden trick which
   // we found unreliable when the axis has width 0.
+  // X-axis ticks — hand-picked at structured boundaries so labels are
+  // predictable instead of letting Recharts auto-pick with minTickGap.
+  //   1W / 1M     → 4-5 evenly-spaced trading days
+  //   3M / 6M / YTD → first trading day of each month
+  //   1Y          → bimonthly (every 2nd month-first)
+  //   5Y          → semi-annual (every 6th month-first)
+  // Combined with a range-aware tickFormatter this kills the "same
+  // month repeated multiple times" feel.
+  const xTicks = useMemo(() => {
+    if (filtered.length === 0) return undefined;
+    const len = filtered.length;
+    if (range === "1w" || range === "1m") {
+      const count = Math.min(range === "1w" ? 4 : 5, len);
+      if (count < 2) return [filtered[0].date];
+      const step = (len - 1) / (count - 1);
+      const out: string[] = [];
+      for (let i = 0; i < count; i++) {
+        out.push(filtered[Math.round(i * step)].date);
+      }
+      return Array.from(new Set(out));
+    }
+    const monthFirsts: string[] = [];
+    let prevMonth = -1;
+    for (const p of filtered) {
+      const m = Number(p.date.slice(5, 7));
+      if (m !== prevMonth) {
+        monthFirsts.push(p.date);
+        prevMonth = m;
+      }
+    }
+    if (range === "5y") return monthFirsts.filter((_, i) => i % 6 === 0);
+    if (range === "1y") return monthFirsts.filter((_, i) => i % 2 === 0);
+    return monthFirsts; // 3m, 6m, ytd → monthly
+  }, [filtered, range]);
+
   const chartData = useMemo(() => {
     const [yMin, yMax] = yDomain as [number, number];
     if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) return filtered;
@@ -550,7 +585,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 tick={{ fontSize: 10, fill: "#9ca3af" }}
                 tickLine={false}
                 axisLine={{ stroke: "rgba(255,255,255,0.18)" }}
-                minTickGap={32}
+                ticks={xTicks}
+                interval={0}
                 tickFormatter={(d: string) => {
                   const parts = d.split("-");
                   if (parts.length !== 3) return d;
@@ -560,9 +596,17 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
                   ];
                   const mShort = months[Number(m) - 1] || m;
-                  return range === "1m" || range === "3m"
-                    ? `${mShort} ${Number(day)}`
-                    : `${mShort} '${y.slice(2)}`;
+                  // Range-aware format: drop year for sub-1Y ranges to
+                  // remove redundancy; keep MMM 'YY for 5Y so years
+                  // disambiguate; show day for ranges where each tick
+                  // sits within a month.
+                  if (range === "1w" || range === "1m" || range === "3m") {
+                    return `${mShort} ${Number(day)}`;
+                  }
+                  if (range === "5y") {
+                    return `${mShort} '${y.slice(2)}`;
+                  }
+                  return mShort; // 6m / ytd / 1y → month-only
                 }}
               />
               <YAxis
@@ -575,6 +619,12 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               />
               <Tooltip
                 cursor={{ stroke: "rgba(255,255,255,0.18)", strokeWidth: 1 }}
+                // 2026-05-17 — z-index 1000 lifts the Recharts tooltip
+                // wrapper above our HTML marker overlay (which is a
+                // later DOM sibling in the chart container and was
+                // otherwise rendering the dashed target reference line
+                // on top of the tooltip card).
+                wrapperStyle={{ zIndex: 1000, outline: "none" }}
                 content={(tProps: any) => (
                   <PriceChartTooltip
                     {...tProps}
@@ -906,6 +956,9 @@ function ChartMarkerOverlay({
         position: "absolute",
         inset: 0,
         pointerEvents: "none",
+        // Sit BELOW the Recharts tooltip wrapper (zIndex 1000) so the
+        // hover card always reads over the marker reference lines.
+        zIndex: 1,
       }}
     >
       {/* Leader-line layer — single SVG over the right gutter draws a
@@ -1056,6 +1109,7 @@ function ChartEventDotsOverlay({
         right: rightMargin,
         height: plotBottomPx(chartHeight) - CHART_PLOT_TOP,
         pointerEvents: "none",
+        zIndex: 1,
       }}
     >
       {events.map((e) => {
