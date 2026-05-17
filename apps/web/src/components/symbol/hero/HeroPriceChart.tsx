@@ -381,17 +381,18 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   // bottom slice (~20% of visible height) so the volume bars share the
   // main y-axis. Avoids the Recharts secondary-y-axis-hidden trick which
   // we found unreliable when the axis has width 0.
-  // X-axis ticks — pick at evenly-spaced INDEXES so the visual gap
-  // between adjacent labels is uniform. Previous approach picked the
-  // "first trading day of each month", but trading-day counts vary by
-  // month (Jan has 21, Feb has 19, etc.) and on a categorical axis
-  // each trading day gets equal horizontal space — so month-first
-  // ticks render with visibly uneven gaps. Index-based sampling gives
-  // perfectly uniform spacing; the formatter still produces readable
-  // labels because the underlying data is daily.
-  const xTicks = useMemo(() => {
+  // X-axis ticks — evenly-spaced timestamps so the visual gap between
+  // labels is pixel-uniform regardless of trading-day distribution.
+  // (Previous approach used a categorical axis where each trading day
+  // got an equal-width band; calendar months with fewer trading days
+  // visually compressed.)
+  const xTicks = useMemo<number[] | undefined>(() => {
     if (filtered.length === 0) return undefined;
-    const len = filtered.length;
+    const firstTs = new Date(filtered[0].date).getTime();
+    const lastTs = new Date(filtered[filtered.length - 1].date).getTime();
+    if (!Number.isFinite(firstTs) || !Number.isFinite(lastTs) || lastTs <= firstTs) {
+      return [firstTs];
+    }
     const TICK_COUNT: Record<ChartRange, number> = {
       "1w": 4,
       "1m": 5,
@@ -401,17 +402,12 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
       "1y": 6,
       "5y": 7,
     };
-    const count = Math.min(TICK_COUNT[range] ?? 5, len);
-    if (count < 2) return [filtered[0].date];
-    const out: string[] = [];
+    const count = TICK_COUNT[range] ?? 5;
+    const out: number[] = [];
     for (let i = 0; i < count; i++) {
-      // Evenly-spaced indexes from 0..len-1 inclusive.
-      const idx = Math.round((i * (len - 1)) / (count - 1));
-      out.push(filtered[idx].date);
+      out.push(firstTs + ((lastTs - firstTs) * i) / (count - 1));
     }
-    // Deduplicate in case rounding lands two ticks on the same date
-    // (only possible when len < count, which the clamp above prevents).
-    return Array.from(new Set(out));
+    return out;
   }, [filtered, range]);
 
   const chartData = useMemo(() => {
@@ -421,6 +417,9 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     if (span <= 0) return filtered;
     return filtered.map((p: any) => ({
       ...p,
+      // Numeric timestamp so the chart can render on a time-numerical
+      // x-axis (the only way to get pixel-proportional time spacing).
+      ts: new Date(p.date).getTime(),
       volumePriceY:
         typeof p.volumeScaled === "number"
           ? yMin + p.volumeScaled * 0.22 * span
@@ -579,33 +578,21 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 vertical={false}
               />
               <XAxis
-                dataKey="date"
+                // 2026-05-17 — time-numerical axis. The earlier categorical
+                // axis placed each trading day in a fixed-width band, so
+                // gaps between month-labels reflected trading-day counts
+                // (Jan has 21, Feb 19, etc.) rather than elapsed time.
+                // Users perceived this as uneven spacing. Numerical
+                // timestamps give pixel-proportional time spacing.
+                type="number"
+                dataKey="ts"
+                domain={["dataMin", "dataMax"]}
+                scale="time"
                 tick={{ fontSize: 10, fill: "#9ca3af" }}
                 tickLine={false}
                 axisLine={{ stroke: "rgba(255,255,255,0.18)" }}
                 ticks={xTicks}
-                interval={0}
-                tickFormatter={(d: string) => {
-                  const parts = d.split("-");
-                  if (parts.length !== 3) return d;
-                  const [y, m, day] = parts;
-                  const months = [
-                    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-                  ];
-                  const mShort = months[Number(m) - 1] || m;
-                  // Range-aware format: drop year for sub-1Y ranges to
-                  // remove redundancy; keep MMM 'YY for 5Y so years
-                  // disambiguate; show day for ranges where each tick
-                  // sits within a month.
-                  if (range === "1w" || range === "1m" || range === "3m") {
-                    return `${mShort} ${Number(day)}`;
-                  }
-                  if (range === "5y") {
-                    return `${mShort} '${y.slice(2)}`;
-                  }
-                  return mShort; // 6m / ytd / 1y → month-only
-                }}
+                tickFormatter={(t: any) => formatTickFromTs(Number(t), range)}
               />
               <YAxis
                 domain={yDomain}
@@ -1208,6 +1195,20 @@ function EventLegend({ events }: { events: PriceEvent[] }) {
 // the native `<Scatter>` component which integrates with the chart's
 // existing axis scales. The earlier Customized layers never drew on
 // production for reasons we couldn't fully diagnose remotely.
+
+// Range-aware tick formatter for the time-numerical x-axis.
+// Used by both the chart axis and (potentially) the cursor label.
+function formatTickFromTs(ts: number, range: ChartRange): string {
+  if (!Number.isFinite(ts)) return "";
+  const dt = new Date(ts);
+  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const mShort = months[dt.getUTCMonth()] || "";
+  const day = dt.getUTCDate();
+  const yShort = String(dt.getUTCFullYear()).slice(2);
+  if (range === "1w" || range === "1m" || range === "3m") return `${mShort} ${day}`;
+  if (range === "5y") return `${mShort} '${yShort}`;
+  return mShort; // 6m / ytd / 1y → month-only
+}
 
 // 2026-05-17 — small toggle pill used for SPY / MA / Markers controls.
 function ChartTogglePill({
