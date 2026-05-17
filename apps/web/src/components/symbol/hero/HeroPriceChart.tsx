@@ -381,11 +381,13 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   // bottom slice (~20% of visible height) so the volume bars share the
   // main y-axis. Avoids the Recharts secondary-y-axis-hidden trick which
   // we found unreliable when the axis has width 0.
-  // X-axis ticks — evenly-spaced timestamps so the visual gap between
-  // labels is pixel-uniform regardless of trading-day distribution.
-  // (Previous approach used a categorical axis where each trading day
-  // got an equal-width band; calendar months with fewer trading days
-  // visually compressed.)
+  // X-axis ticks — pick at calendar boundaries so labels are always
+  // recognizable (no skipped months / days). Previously tried
+  // evenly-spaced timestamps which produced pixel-uniform gaps but
+  // skipped Feb on 6M, Aug/Sep/Nov/Jan on 1Y, etc. With a
+  // time-numerical x-axis, calendar-aligned ticks have only ~10%
+  // visual variance (28-day Feb vs 31-day Mar) — far less noticeable
+  // than missing months.
   const xTicks = useMemo<number[] | undefined>(() => {
     if (filtered.length === 0) return undefined;
     const firstTs = new Date(filtered[0].date).getTime();
@@ -393,22 +395,44 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     if (!Number.isFinite(firstTs) || !Number.isFinite(lastTs) || lastTs <= firstTs) {
       return [firstTs];
     }
-    const TICK_COUNT: Record<ChartRange, number> = {
-      "1w": 4,
-      "1m": 5,
-      "3m": 4,
-      "6m": 6,
-      "ytd": 5,
-      "1y": 6,
-      "5y": 7,
-    };
-    const count = TICK_COUNT[range] ?? 5;
-    const out: number[] = [];
-    for (let i = 0; i < count; i++) {
-      out.push(firstTs + ((lastTs - firstTs) * i) / (count - 1));
+
+    const candidates: number[] = [];
+    if (range === "1w") {
+      // Every calendar day
+      for (let t = firstTs; t <= lastTs; t += 86400000) candidates.push(t);
+    } else if (range === "1m") {
+      // Every 7 days from the start
+      for (let t = firstTs; t <= lastTs; t += 7 * 86400000) candidates.push(t);
+      if (candidates[candidates.length - 1] !== lastTs) candidates.push(lastTs);
+    } else if (range === "5y") {
+      // Quarter-starts (Jan, Apr, Jul, Oct) — 20 ticks over 5y; thinned below.
+      const start = new Date(firstTs);
+      let m = start.getUTCMonth();
+      const startQ = Math.ceil(m / 3) * 3;
+      let cursor = new Date(Date.UTC(start.getUTCFullYear(), startQ, 1));
+      while (cursor.getTime() <= lastTs) {
+        candidates.push(cursor.getTime());
+        cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 3, 1));
+      }
+    } else {
+      // 3m / 6m / ytd / 1y → first day of each month
+      const start = new Date(firstTs);
+      let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
+      while (cursor.getTime() <= lastTs) {
+        candidates.push(cursor.getTime());
+        cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
+      }
     }
-    return out;
-  }, [filtered, range]);
+
+    // Cap tick count so mobile + desktop layouts don't crowd labels.
+    const MAX: Record<ChartRange, number> = isMobile
+      ? { "1w": 5, "1m": 5, "3m": 4, "6m": 6, "ytd": 6, "1y": 6, "5y": 6 }
+      : { "1w": 7, "1m": 5, "3m": 4, "6m": 6, "ytd": 7, "1y": 7, "5y": 8 };
+    const max = MAX[range] ?? 6;
+    if (candidates.length <= max) return candidates;
+    const step = Math.ceil(candidates.length / max);
+    return candidates.filter((_, i) => i % step === 0);
+  }, [filtered, range, isMobile]);
 
   const chartData = useMemo(() => {
     const [yMin, yMax] = yDomain as [number, number];
