@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BP, BREAKPOINT_MOBILE as BP_MOBILE } from "./breakpoints";
 
 /**
  * Mobile breakpoint — matches Tailwind's `sm` (640px). Below this we
  * collapse multi-column grids on the symbol-detail page to avoid
  * crushed content + horizontal scroll on 375px viewports.
  *
- * Keep in sync with any CSS media-query @media rules that share this
- * threshold (e.g. `ScenarioAnalysisPanel.tsx:175` will be aligned
- * during Phase R1 to remove the 720px split).
+ * Path B2 (2026-05-17): now sourced from `lib/breakpoints.ts` which
+ * holds the canonical tier map (XS=380, SM=640, MD=768, LG=1024).
+ * Existing callers continue to import `BREAKPOINT_MOBILE` from here;
+ * new code should reach for `BP.SM` directly.
  */
-export const BREAKPOINT_MOBILE = 640;
+export const BREAKPOINT_MOBILE = BP_MOBILE;
+// Re-export so single-import sites can grab the tier map too.
+export { BP } from "./breakpoints";
 
 /**
  * Returns true when `window.innerWidth < BREAKPOINT_MOBILE`. SSR-safe
