@@ -763,9 +763,16 @@ def get_insights_unread_count(user_id: str = Depends(get_authenticated_user_id))
         is_sqlite = eng.dialect.name == "sqlite"
         dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
         with eng.connect() as conn:
+            # Dedupe in SQL so the unread badge matches the visible feed
+            # length even when duplicate rows exist from before the
+            # persistence-time dedupe shipped.
             row = conn.execute(text(
-                "SELECT COUNT(*) AS cnt FROM user_advisor_insights "
-                f"WHERE user_id = :uid AND {dismissed_expr} AND viewed_at IS NULL"
+                "SELECT COUNT(*) AS cnt FROM ("
+                "  SELECT DISTINCT insight_date, type, COALESCE(symbol, '') AS sym "
+                "  FROM user_advisor_insights "
+                f"  WHERE user_id = :uid AND {dismissed_expr} AND viewed_at IS NULL "
+                "    AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear')"
+                ") sub"
             ), {"uid": user_id}).first()
         return {"ok": True, "count": int(row[0]) if row else 0}
     except Exception as e:
@@ -804,20 +811,33 @@ def get_insights_feed(
             date_filter = "insight_date::date >= CURRENT_DATE - (:since || ' days')::interval"
             since_param = str(since_days)
         with eng.connect() as conn:
+            # Fetch up to 2x limit so the dedup pass below has room to
+            # collapse duplicates without truncating the visible feed.
             rows = conn.execute(text(
                 f"""
                 SELECT id, insight_date, type, symbol, headline, detail, action, urgency,
                        data_json, viewed_at, acted_on, reaction, created_at
                 FROM user_advisor_insights
                 WHERE user_id = :uid AND {dismissed_expr} AND {date_filter}
-                ORDER BY insight_date DESC, id DESC
+                  AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear')
+                ORDER BY insight_date DESC, id ASC
                 LIMIT :lim
                 """
-            ), {"uid": user_id, "since": since_param, "lim": limit}).all()
+            ), {"uid": user_id, "since": since_param, "lim": limit * 2}).all()
 
+        # 2026-05-18 — read-time dedupe on (date, type, symbol). Existing
+        # rows persisted before the dedupe shipped don't pollute the feed.
+        # ORDER BY insight_date DESC, id ASC keeps the EARLIEST row per
+        # tuple per day (so view/react state on the first emission is
+        # what we surface).
+        seen: set[tuple[str, str, str]] = set()
         items: list[dict] = []
         for r in rows:
             d = dict(r._mapping)
+            key = (str(d.get("insight_date") or ""), str(d.get("type") or ""), str(d.get("symbol") or ""))
+            if key in seen:
+                continue
+            seen.add(key)
             data_json_raw = d.get("data_json")
             if isinstance(data_json_raw, str) and data_json_raw:
                 try:
@@ -827,6 +847,8 @@ def get_insights_feed(
             if isinstance(d.get("data_json"), dict) and "action_type" in d["data_json"]:
                 d["action_type"] = d["data_json"]["action_type"]
             items.append(d)
+            if len(items) >= limit:
+                break
 
         # Tier-gating: Starter users see STARTER_INSIGHTS_VISIBLE only.
         if settings.PLAN_GATING_ENABLED:

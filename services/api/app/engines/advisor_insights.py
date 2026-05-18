@@ -83,7 +83,12 @@ def _trigger_background_build(user_id: str) -> None:
 
 
 def _fetch_from_db(eng, user_id: str) -> list[dict]:
-    """Fetch today's persisted insights from DB. Returns list or empty."""
+    """Fetch today's persisted insights from DB. Returns list or empty.
+
+    2026-05-18 — `portfolio_pulse` + `portfolio_all_clear` are filtered
+    here as a read-side belt-and-suspenders so existing persisted rows
+    from before the emitter was disabled don't keep appearing.
+    """
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     is_sqlite = eng.dialect.name == "sqlite"
     dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
@@ -97,15 +102,25 @@ def _fetch_from_db(eng, user_id: str) -> list[dict]:
                 WHERE user_id = :user_id
                   AND insight_date = :today
                   AND {dismissed_expr}
+                  AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear')
                 ORDER BY id ASC
-                LIMIT 12
+                LIMIT 50
                 """
             ),
             {"user_id": user_id, "today": today},
         ).all()
-    out = []
+    # 2026-05-18 — read-time dedupe on (type, symbol). Catches existing
+    # duplicates from before the persistence-time dedupe shipped (old
+    # rows stay in the DB but only the earliest copy of each tuple is
+    # returned). New rows already converge via `_persist_insights`.
+    seen: set[tuple[str, str]] = set()
+    out: list[dict] = []
     for r in rows:
         d = dict(r._mapping)
+        key = (str(d.get("type") or ""), str(d.get("symbol") or ""))
+        if key in seen:
+            continue
+        seen.add(key)
         if d.get("data_json"):
             try:
                 d["data_json"] = json.loads(d["data_json"])
@@ -115,6 +130,8 @@ def _fetch_from_db(eng, user_id: str) -> list[dict]:
         if isinstance(d.get("data_json"), dict) and "action_type" in d["data_json"]:
             d["action_type"] = d["data_json"]["action_type"]
         out.append(d)
+        if len(out) >= 12:
+            break
     return out
 
 
@@ -165,16 +182,17 @@ def fetch_todays_insights(user_id: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def _build_insights(eng, user_id: str) -> list[dict]:
-    """Build up to 5 insights from live data. Portfolio pulse comes first."""
+    """Build up to 12 insights from live data.
+
+    2026-05-18 (Updates rebuild iteration 2) — `_portfolio_pulse_insights`
+    no longer emits. The "Your portfolio needs attention" item is now
+    covered by the Analysis screen's Findings section; surfacing it
+    here too cluttered the Updates feed with content the user could
+    already see one click away.
+    """
     insights: list[dict] = []
 
-    # Portfolio-level pulse (highest priority — appears first)
-    try:
-        insights.extend(_portfolio_pulse_insights(user_id))
-    except Exception as exc:
-        log.warning("portfolio pulse insight build failed: %s", exc)
-
-    # Goal progress (right after pulse)
+    # Goal progress
     try:
         insights.extend(_goal_progress_insights(user_id))
     except Exception as exc:
@@ -1196,13 +1214,43 @@ def _per_user_type_weights(eng, user_id: str) -> dict[str, float]:
 
 
 def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
-    """Insert insights into user_advisor_insights, skip duplicates."""
+    """Persist insights into user_advisor_insights, deduping on (user_id,
+    insight_date, type, symbol).
+
+    The intraday refresh job runs 3x daily and re-builds up to 12 insights
+    per user per run. Without dedupe each run blindly appended a fresh
+    row for every emitted item — by end-of-day a user could see 3-4
+    copies of the same earnings beat / news event / accounting flag
+    cluttering the feed. This pre-checks existing rows for today and
+    only INSERTs tuples that don't already exist.
+
+    A symbol-less insight (NULL symbol) is keyed on (user_id, date, type)
+    alone — at most one of each portfolio-wide type per day.
+    """
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     is_sqlite = eng.dialect.name == "sqlite"
     dismissed_default = "0" if is_sqlite else "false"
 
     with eng.begin() as conn:
+        # Load today's existing (type, symbol) tuples for this user once,
+        # so the loop is one round-trip + N inserts.
+        existing_rows = conn.execute(
+            text(
+                "SELECT type, COALESCE(symbol, '') AS sym FROM user_advisor_insights "
+                "WHERE user_id = :user_id AND insight_date = :insight_date"
+            ),
+            {"user_id": user_id, "insight_date": today},
+        ).all()
+        existing: set[tuple[str, str]] = {
+            (str(r._mapping["type"]), str(r._mapping["sym"] or ""))
+            for r in existing_rows
+        }
+
         for ins in insights:
+            t = str(ins.get("type", "general"))
+            sym = str(ins.get("symbol") or "")
+            if (t, sym) in existing:
+                continue  # already persisted today; skip the duplicate
             data_json = json.dumps(ins.get("data_json") or {})
             conn.execute(
                 text(
@@ -1218,7 +1266,7 @@ def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
                 {
                     "user_id": user_id,
                     "insight_date": today,
-                    "type": ins.get("type", "general"),
+                    "type": t,
                     "symbol": ins.get("symbol"),
                     "headline": ins.get("headline", ""),
                     "detail": ins.get("detail"),
@@ -1227,3 +1275,4 @@ def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
                     "data_json": data_json,
                 },
             )
+            existing.add((t, sym))

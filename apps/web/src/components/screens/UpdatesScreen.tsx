@@ -235,26 +235,30 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         const group = grouped[key];
         if (group.length === 0) return null;
         return (
-          <section key={key} style={{ marginBottom: 22 }}>
+          <section key={key} style={{ marginBottom: 18 }}>
             <h2
               style={{
-                fontSize: "0.7rem",
+                fontSize: "0.66rem",
                 fontWeight: 700,
                 textTransform: "uppercase",
-                letterSpacing: "0.1em",
+                letterSpacing: "0.12em",
                 color: "var(--muted)",
-                margin: "0 0 8px",
+                opacity: 0.7,
+                margin: "0 0 4px",
+                paddingLeft: 4,
               }}
             >
               {GROUP_LABELS[key]}
-              <span style={{ marginLeft: 8, fontWeight: 500 }}>· {group.length}</span>
+              <span style={{ marginLeft: 8, fontWeight: 500, opacity: 0.6 }}>· {group.length}</span>
             </h2>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {/* Feed-style stack: rows share a top divider, no inter-card gap */}
+            <div style={{ display: "flex", flexDirection: "column" }}>
               {group.map((insight, idx) => (
                 <InsightCard
                   key={insight.id}
                   insight={insight}
                   positionInFeed={idx}
+                  isFirstInGroup={idx === 0}
                   onOpenResearch={onOpenResearch}
                   onDismissed={onDismissed}
                 />
