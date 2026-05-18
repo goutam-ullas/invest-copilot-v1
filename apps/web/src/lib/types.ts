@@ -1666,6 +1666,7 @@ export type PolicyStanceAggregate = Record<
 export type PolicyStanceSnapshot = {
   region: string | null;
   lookback_days: number;
+  asof: string | null;
   rows: PolicyStanceRow[];
   aggregate_by_region: PolicyStanceAggregate;
 };

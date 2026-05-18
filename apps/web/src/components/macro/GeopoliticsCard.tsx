@@ -9,14 +9,16 @@
 
 import React from "react";
 import type { MacroGeopolitics } from "@/lib/types";
+import { CardHeader } from "./_internal/CardHeader";
+import { FONT, SPACE, RADIUS, BORDER, TONE } from "./_tokens";
 
 type Props = {
   geo: MacroGeopolitics | null;
 };
 
 const SEVERITY_COLOR: Record<string, string> = {
-  high: "#f87171",
-  med:  "#fbbf24",
+  high: TONE.bear,
+  med:  TONE.caution,
   low:  "#9ca3af",
 };
 
@@ -40,32 +42,22 @@ export function GeopoliticsCard({ geo }: Props) {
     <div
       style={{
         background: "var(--card, #16181c)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderRadius: 12,
-        padding: "16px 20px",
+        border: BORDER.card,
+        borderRadius: RADIUS.card,
+        padding: SPACE.cardPad,
         display: "flex",
         flexDirection: "column",
         gap: 12,
       }}
     >
+      <CardHeader title="Geopolitics" />
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <span
-          style={{
-            fontSize: "0.76rem",
-            textTransform: "uppercase",
-            letterSpacing: "0.08em",
-            fontWeight: 700,
-            color: "var(--text)",
-          }}
-        >
-          Geopolitics
-        </span>
         {typeof geo.stress_score === "number" && (
-          <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+          <span style={{ fontSize: FONT.base, color: "var(--muted)" }}>
             Stress:{" "}
             <strong
               style={{
-                color: geo.stress_score > 60 ? "#fbbf24" : "var(--text)",
+                color: geo.stress_score > 60 ? TONE.caution : "var(--text)",
               }}
             >
               {geo.stress_score}/100
@@ -73,7 +65,7 @@ export function GeopoliticsCard({ geo }: Props) {
           </span>
         )}
         {typeof geo.gpr_index === "number" && (
-          <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+          <span style={{ fontSize: FONT.base, color: "var(--muted)" }}>
             Policy uncertainty:{" "}
             <strong style={{ color: "var(--text)" }}>{geo.gpr_index.toFixed(0)}</strong>
           </span>
@@ -81,7 +73,7 @@ export function GeopoliticsCard({ geo }: Props) {
       </div>
 
       {themes.length === 0 ? (
-        <div style={{ fontSize: "0.78rem", color: "var(--muted)", fontStyle: "italic" }}>
+        <div style={{ fontSize: FONT.sm, color: "var(--muted)", fontStyle: "italic" }}>
           No active geopolitical themes flagged.
         </div>
       ) : (
@@ -93,7 +85,7 @@ export function GeopoliticsCard({ geo }: Props) {
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
-                fontSize: "0.82rem",
+                fontSize: FONT.base,
                 color: "var(--text)",
               }}
             >
@@ -102,7 +94,7 @@ export function GeopoliticsCard({ geo }: Props) {
                 style={{
                   width: 8,
                   height: 8,
-                  borderRadius: 999,
+                  borderRadius: RADIUS.pill,
                   background: SEVERITY_COLOR[t.severity] || SEVERITY_COLOR.med,
                   flexShrink: 0,
                 }}
@@ -122,7 +114,7 @@ export function GeopoliticsCard({ geo }: Props) {
                 </span>
               )}
               {t.regions.length > 0 && (
-                <span style={{ fontSize: "0.66rem", color: "var(--muted)" }}>
+                <span style={{ fontSize: FONT.xs, color: "var(--muted)" }}>
                   {t.regions.slice(0, 3).join(", ")}
                 </span>
               )}

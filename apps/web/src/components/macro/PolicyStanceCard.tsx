@@ -18,7 +18,10 @@
 import React, { useEffect, useState } from "react";
 import { fetchPolicyStance } from "@/lib/client";
 import type { PolicyStanceSnapshot, PolicyStanceRow } from "@/lib/types";
-import { Jargon } from "@/components/shared/Jargon";
+import { CardHeader } from "./_internal/CardHeader";
+import { formatAsof } from "./_internal/formatAsof";
+import { FONT, SPACE, RADIUS, BORDER, TONE } from "./_tokens";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 type RegionKey = "US" | "EU" | "GB" | "JP" | "CN";
 
@@ -40,8 +43,8 @@ const CB_LABEL: Record<RegionKey, string> = {
 
 function stanceLabel(score: number | null): { label: string; fg: string } {
   if (score == null) return { label: "no data", fg: "var(--muted)" };
-  if (score >= 0.25) return { label: "hawkish", fg: "#f87171" };
-  if (score <= -0.25) return { label: "dovish", fg: "#4ade80" };
+  if (score >= 0.25) return { label: "hawkish", fg: TONE.bear };
+  if (score <= -0.25) return { label: "dovish", fg: TONE.bull };
   return { label: "neutral", fg: "var(--muted)" };
 }
 
@@ -84,7 +87,7 @@ function StanceBar({ score }: { score: number | null }) {
             background: isHawkish
               ? "rgba(248,113,113,0.55)"
               : "rgba(74,222,128,0.55)",
-            borderRadius: 4,
+            borderRadius: RADIUS.badge,
           }}
         />
       )}
@@ -95,6 +98,7 @@ function StanceBar({ score }: { score: number | null }) {
 export function PolicyStanceCard() {
   const [snapshot, setSnapshot] = useState<PolicyStanceSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
+  const isMobile = useIsMobile();
 
   useEffect(() => {
     let cancelled = false;
@@ -138,29 +142,19 @@ export function PolicyStanceCard() {
     <div
       style={{
         background: "var(--card, #16181c)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderRadius: 12,
-        padding: "14px 18px",
+        border: BORDER.card,
+        borderRadius: RADIUS.card,
+        padding: SPACE.cardPad,
         display: "flex",
         flexDirection: "column",
         gap: 12,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          fontSize: "0.78rem",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-          fontWeight: 700,
-          color: "var(--text)",
-        }}
-      >
-        Central-bank policy stance · 30d recency-weighted
-        <Jargon term="policy_stance" iconOnly />
-      </div>
+      <CardHeader
+        title="Central-bank policy stance · 30d"
+        jargonTerm="policy_stance"
+        right={formatAsof(snapshot.asof) || undefined}
+      />
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {REGION_ORDER.map((reg) => {
           const a = snapshot.aggregate_by_region[reg];
@@ -173,9 +167,9 @@ export function PolicyStanceCard() {
               key={reg}
               style={{
                 display: "grid",
-                gridTemplateColumns: "100px 1fr 130px",
+                gridTemplateColumns: isMobile ? "1fr" : "100px 1fr 130px",
                 alignItems: "center",
-                gap: 12,
+                gap: isMobile ? 6 : 12,
               }}
             >
               <div
@@ -183,7 +177,7 @@ export function PolicyStanceCard() {
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
-                  fontSize: "0.84rem",
+                  fontSize: FONT.base,
                   color: "var(--text)",
                   fontWeight: 500,
                 }}
@@ -199,7 +193,7 @@ export function PolicyStanceCard() {
                   alignItems: "center",
                   justifyContent: "flex-end",
                   gap: 8,
-                  fontSize: "0.78rem",
+                  fontSize: FONT.sm,
                 }}
               >
                 <span
@@ -211,10 +205,10 @@ export function PolicyStanceCard() {
                 >
                   {score == null ? "—" : score.toFixed(2)}
                 </span>
-                <span style={{ color: "var(--muted)", fontSize: "0.7rem" }}>
+                <span style={{ color: "var(--muted)", fontSize: FONT.xs }}>
                   {tone.label}
                 </span>
-                <span style={{ color: "var(--muted)", fontSize: "0.7rem" }}>
+                <span style={{ color: "var(--muted)", fontSize: FONT.xs }}>
                   · {n} speech{n === 1 ? "" : "es"}
                 </span>
               </div>
@@ -224,7 +218,7 @@ export function PolicyStanceCard() {
       </div>
       <div
         style={{
-          fontSize: "0.7rem",
+          fontSize: FONT.xs,
           color: "var(--muted)",
           lineHeight: 1.5,
         }}

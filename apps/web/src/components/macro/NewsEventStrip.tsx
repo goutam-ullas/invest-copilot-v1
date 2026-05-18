@@ -16,7 +16,8 @@
 import React, { useEffect, useState } from "react";
 import { fetchMacroNewsStream } from "@/lib/client";
 import type { NewsEvent, NewsEventSeverity } from "@/lib/types";
-import { Jargon } from "@/components/shared/Jargon";
+import { CardHeader } from "./_internal/CardHeader";
+import { FONT, SPACE, RADIUS, BORDER, TONE } from "./_tokens";
 
 type Props = {
   region: string;
@@ -27,10 +28,10 @@ const SEVERITY_TONE: Record<
   string,
   { fg: string; bg: string; border: string; label: string }
 > = {
-  severe: { fg: "#f87171", bg: "rgba(248,113,113,0.12)", border: "#f8717155", label: "SEVERE" },
-  high:   { fg: "#fbbf24", bg: "rgba(251,191,36,0.10)",  border: "#fbbf2455", label: "HIGH" },
-  medium: { fg: "#94a3b8", bg: "rgba(148,163,184,0.10)", border: "#94a3b855", label: "MED" },
-  low:    { fg: "#6b7280", bg: "rgba(107,114,128,0.06)", border: "#6b728044", label: "LOW" },
+  severe: { fg: TONE.bear,    bg: "rgba(248,113,113,0.12)", border: "#f8717155", label: "SEVERE" },
+  high:   { fg: TONE.caution, bg: "rgba(251,191,36,0.10)",  border: "#fbbf2455", label: "HIGH" },
+  medium: { fg: "#94a3b8",    bg: "rgba(148,163,184,0.10)", border: "#94a3b855", label: "MED" },
+  low:    { fg: "#6b7280",    bg: "rgba(107,114,128,0.06)", border: "#6b728044", label: "LOW" },
 };
 
 const EVENT_TYPE_LABEL: Record<string, string> = {
@@ -92,29 +93,18 @@ export function NewsEventStrip({ region, onSelect }: Props) {
     <div
       style={{
         background: "var(--card, #16181c)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderRadius: 12,
-        padding: "12px 16px",
+        border: BORDER.card,
+        borderRadius: RADIUS.card,
+        padding: SPACE.stripPad,
         display: "flex",
         flexDirection: "column",
         gap: 8,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          fontSize: "0.66rem",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-          fontWeight: 700,
-          color: "var(--muted)",
-        }}
-      >
-        Recent macro events · last 72h
-        <Jargon term="news_event_severity" iconOnly />
-      </div>
+      <CardHeader
+        title="Recent macro events · last 72h"
+        jargonTerm="news_event_severity"
+      />
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {events.slice(0, 6).map((e) => {
           const tone =
@@ -130,8 +120,9 @@ export function NewsEventStrip({ region, onSelect }: Props) {
                 alignItems: "center",
                 gap: 10,
                 padding: "8px 10px",
+                minHeight: 40,
                 background: "rgba(255,255,255,0.02)",
-                border: "1px solid rgba(255,255,255,0.06)",
+                border: BORDER.faint,
                 borderRadius: 8,
                 cursor: onSelect ? "pointer" : "default",
                 textAlign: "left",
@@ -155,7 +146,7 @@ export function NewsEventStrip({ region, onSelect }: Props) {
                   color: tone.fg,
                   background: tone.bg,
                   border: `1px solid ${tone.border}`,
-                  borderRadius: 4,
+                  borderRadius: RADIUS.badge,
                   flexShrink: 0,
                 }}
               >
@@ -164,7 +155,7 @@ export function NewsEventStrip({ region, onSelect }: Props) {
               {e.event_type && (
                 <span
                   style={{
-                    fontSize: "0.66rem",
+                    fontSize: FONT.xs,
                     color: "var(--muted)",
                     fontWeight: 600,
                     flexShrink: 0,
@@ -175,7 +166,7 @@ export function NewsEventStrip({ region, onSelect }: Props) {
               )}
               <span
                 style={{
-                  fontSize: "0.84rem",
+                  fontSize: FONT.base,
                   color: "var(--text)",
                   flex: 1,
                   overflow: "hidden",
@@ -185,7 +176,7 @@ export function NewsEventStrip({ region, onSelect }: Props) {
               >
                 {e.headline}
               </span>
-              <span style={{ fontSize: "0.66rem", color: "var(--muted)", flexShrink: 0 }}>
+              <span style={{ fontSize: FONT.xs, color: "var(--muted)", flexShrink: 0 }}>
                 {timeAgo(e.classified_at)}
               </span>
             </button>

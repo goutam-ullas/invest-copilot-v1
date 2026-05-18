@@ -253,9 +253,16 @@ export function MacroResearchPanel() {
 
       <GeopoliticsCard geo={snapshot.geopolitics} />
 
-      <PolicyStanceCard />
-
-      <RegionalRotationMatrix />
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
+          gap: 16,
+        }}
+      >
+        <PolicyStanceCard />
+        <RegionalRotationMatrix />
+      </div>
 
       <PortfolioMacroExposure />
 

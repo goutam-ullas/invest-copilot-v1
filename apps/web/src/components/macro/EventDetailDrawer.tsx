@@ -9,6 +9,7 @@
 
 import React, { useEffect } from "react";
 import type { NewsEvent } from "@/lib/types";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 type Props = {
   event: NewsEvent;
@@ -51,6 +52,7 @@ function formatTs(iso: string): string {
 }
 
 export function EventDetailDrawer({ event, onClose }: Props) {
+  const isMobile = useIsMobile();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -81,7 +83,7 @@ export function EventDetailDrawer({ event, onClose }: Props) {
           height: "100vh",
           background: "var(--card, #16181c)",
           borderLeft: "1px solid var(--border, rgba(255,255,255,0.10))",
-          padding: "20px 24px",
+          padding: isMobile ? "16px 16px" : "20px 24px",
           overflowY: "auto",
           display: "flex",
           flexDirection: "column",

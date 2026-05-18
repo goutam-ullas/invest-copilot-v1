@@ -14,7 +14,10 @@
 import React, { useEffect, useState } from "react";
 import { fetchRegionalFlow } from "@/lib/client";
 import type { RegionalFlowRow } from "@/lib/types";
-import { Jargon } from "@/components/shared/Jargon";
+import { CardHeader } from "./_internal/CardHeader";
+import { formatAsof } from "./_internal/formatAsof";
+import { FONT, SPACE, RADIUS, BORDER } from "./_tokens";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 const REGION_ORDER: Array<RegionalFlowRow["region"]> = ["US", "EU", "GB", "JP", "CN"];
 const REGION_FLAG: Record<RegionalFlowRow["region"], string> = {
@@ -66,7 +69,11 @@ function fmtPp(v: number | null): string {
 
 export function RegionalRotationMatrix() {
   const [rows, setRows] = useState<RegionalFlowRow[]>([]);
+  const [asof, setAsof] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const isMobile = useIsMobile();
+  // Drop YTD column on mobile to keep cells readable on a 375px screen.
+  const visibleColumns = isMobile ? COLUMNS.filter((c) => c.key !== "rs_vs_spx_ytd") : COLUMNS;
 
   useEffect(() => {
     let cancelled = false;
@@ -74,6 +81,7 @@ export function RegionalRotationMatrix() {
       .then((s) => {
         if (cancelled) return;
         setRows(s.rows || []);
+        setAsof(s.asof || null);
       })
       .catch(() => {
         if (cancelled) return;
@@ -101,43 +109,35 @@ export function RegionalRotationMatrix() {
     <div
       style={{
         background: "var(--card, #16181c)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderRadius: 12,
-        padding: "14px 18px",
+        border: BORDER.card,
+        borderRadius: RADIUS.card,
+        padding: SPACE.cardPad,
         display: "flex",
         flexDirection: "column",
         gap: 12,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          fontSize: "0.78rem",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-          fontWeight: 700,
-          color: "var(--text)",
-        }}
-      >
-        Cross-region rotation · relative strength vs S&amp;P 500
-        <Jargon term="regional_rotation" iconOnly />
-      </div>
+      <CardHeader
+        title="Cross-region rotation · vs S&P 500"
+        jargonTerm="regional_rotation"
+        right={formatAsof(asof) || undefined}
+      />
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "160px repeat(3, 1fr)",
+          gridTemplateColumns: isMobile
+            ? `100px repeat(${visibleColumns.length}, 1fr)`
+            : "160px repeat(3, 1fr)",
           gap: 6,
           fontVariantNumeric: "tabular-nums",
         }}
       >
         <div />
-        {COLUMNS.map((c) => (
+        {visibleColumns.map((c) => (
           <div
             key={c.key}
             style={{
-              fontSize: "0.66rem",
+              fontSize: FONT.xs,
               color: "var(--muted)",
               textTransform: "uppercase",
               letterSpacing: "0.06em",
@@ -158,7 +158,7 @@ export function RegionalRotationMatrix() {
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
-                  fontSize: "0.82rem",
+                  fontSize: FONT.base,
                   color: "var(--text)",
                   fontWeight: 500,
                   padding: "6px 0",
@@ -168,12 +168,12 @@ export function RegionalRotationMatrix() {
                 <span style={{ fontSize: "1rem" }}>{REGION_FLAG[reg]}</span>
                 <span>{reg}</span>
                 {row?.primary_etf && (
-                  <span style={{ fontSize: "0.66rem", color: "var(--muted)" }}>
+                  <span style={{ fontSize: FONT.xs, color: "var(--muted)" }}>
                     {row.primary_etf}
                   </span>
                 )}
               </div>
-              {COLUMNS.map((c) => {
+              {visibleColumns.map((c) => {
                 const rs = row?.[c.key] ?? null;
                 const tone = cellTone(rs);
                 const isBase = reg === "US";
@@ -182,10 +182,10 @@ export function RegionalRotationMatrix() {
                     key={c.key}
                     style={{
                       background: isBase ? "rgba(255,255,255,0.03)" : tone.bg,
-                      border: "1px solid rgba(255,255,255,0.06)",
-                      borderRadius: 6,
+                      border: BORDER.faint,
+                      borderRadius: RADIUS.cell,
                       padding: "6px 8px",
-                      fontSize: "0.84rem",
+                      fontSize: FONT.base,
                       fontWeight: 600,
                       color: isBase ? "var(--muted)" : tone.fg,
                       textAlign: "center",
@@ -201,7 +201,7 @@ export function RegionalRotationMatrix() {
       </div>
       <div
         style={{
-          fontSize: "0.7rem",
+          fontSize: FONT.xs,
           color: "var(--muted)",
           lineHeight: 1.5,
         }}

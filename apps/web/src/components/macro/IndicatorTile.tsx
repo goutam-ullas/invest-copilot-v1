@@ -64,6 +64,7 @@ export function IndicatorTile({ indicator, onClick }: Props) {
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderRadius: 10,
         padding: "12px 14px",
+        minHeight: 84,
         display: "flex",
         flexDirection: "column",
         gap: 6,
@@ -71,7 +72,8 @@ export function IndicatorTile({ indicator, onClick }: Props) {
         textAlign: "left",
         fontFamily: "inherit",
         color: "var(--text)",
-        transition: "border-color 0.15s ease",
+        transition: "border-color 0.15s ease, outline 0.1s ease",
+        outlineOffset: 2,
       }}
       onMouseEnter={(e) => {
         if (onClick) e.currentTarget.style.borderColor = "var(--accent, #1A8FD4)";
@@ -79,6 +81,8 @@ export function IndicatorTile({ indicator, onClick }: Props) {
       onMouseLeave={(e) => {
         e.currentTarget.style.borderColor = "var(--border, rgba(255,255,255,0.08))";
       }}
+      onFocus={(e) => { if (onClick) e.currentTarget.style.outline = "2px solid var(--accent, #1A8FD4)"; }}
+      onBlur={(e) => { e.currentTarget.style.outline = "none"; }}
     >
       <div
         style={{

@@ -483,9 +483,18 @@ def policy_stance(
         for reg, vals in aggregate.items()
     }
 
+    # `asof` = most-recent statement_date across all returned rows;
+    # surfaced for the UI so users see how fresh the snapshot is.
+    asof = None
+    for r in rows:
+        d = r.get("statement_date") or r.get("classified_at")
+        if d and (asof is None or str(d) > asof):
+            asof = str(d)
+
     return {
         "region": region,
         "lookback_days": lookback_days,
+        "asof": asof,
         "rows": rows,
         "aggregate_by_region": aggregate_out,
     }

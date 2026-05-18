@@ -110,9 +110,9 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 14,
-          height: 14,
-          fontSize: "0.6rem",
+          width: 18,
+          height: 18,
+          fontSize: "0.68rem",
           fontWeight: 600,
           background: "rgba(255,255,255,0.06)",
           border: "1px solid rgba(255,255,255,0.15)",
@@ -121,7 +121,10 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
           cursor: "help",
           padding: 0,
           verticalAlign: "middle",
+          outlineOffset: 2,
         }}
+        onFocus={(e) => { e.currentTarget.style.outline = "2px solid var(--accent, #1A8FD4)"; }}
+        onBlur={(e) => { e.currentTarget.style.outline = "none"; }}
       >
         ?
       </button>
