@@ -264,6 +264,21 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("big_price_move insight build failed: %s", exc)
 
+    # 2026-05-18 (Commit A) — Lead Analyst output deltas. view_change
+    # surfaces when our own model flips POSITIVE↔NEUTRAL↔NEGATIVE on a
+    # held name; target_change surfaces when the LA's base-case price
+    # target moves ≥8% between runs. Both gate on data presence — no
+    # analyst_research rows for the symbol → no insight.
+    try:
+        insights.extend(_view_change_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("view_change insight build failed: %s", exc)
+
+    try:
+        insights.extend(_target_change_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("target_change insight build failed: %s", exc)
+
     # Apply per-user reaction-driven type weights (downweight types this
     # user has reacted "not_useful" on).
     try:
@@ -288,21 +303,35 @@ def _build_insights(eng, user_id: str) -> list[dict]:
         "forensic_flag": 0,
         "big_price_move": 1,
         "earnings_beat_miss": 2,
-        # Tier 2 — material updates
+        "portfolio_milestone": 3,
+        "macro_regime_change": 4,
+        # Tier 2 — material updates (LA-output deltas first, then sell-side)
+        "view_change": 8,
+        "target_change": 9,
         "rating_change": 10,
         "estimate_revision": 11,
         "material_event": 12,
         "thesis_updated": 13,
         "conviction_change": 14,
-        "portfolio_pulse": 15,
+        "filing_dropped": 15,
+        "catalyst_window": 16,
+        "variant_perception_changed": 17,
+        "insider_transaction": 18,
+        "sector_move": 19,
         # Tier 3 — context / cadence
         "news_sentiment": 20,
         "earnings_upcoming": 21,
         "market_context": 22,
         "goal_behind": 23,
         "goal_on_track": 24,
-        "action_reminder": 25,
-        "portfolio_all_clear": 26,
+        "goal_milestone_hit": 25,
+        "action_reminder": 26,
+        "fifty_two_week_extreme": 27,
+        "short_interest_change": 28,
+        "splits_corp_action": 29,
+        "concentration_drift": 30,
+        "portfolio_pulse": 31,
+        "portfolio_all_clear": 32,
     }
     def _sort_key(ins: dict) -> tuple[int, int, float]:
         type_pri = _TYPE_PRIORITY.get(ins.get("type", ""), 99)
@@ -1211,6 +1240,213 @@ def _per_user_type_weights(eng, user_id: str) -> dict[str, float]:
         if viewed >= 3 and negs / max(viewed, 1) > 0.5:
             weights[str(d.get("type") or "")] = 0.5
     return weights
+
+
+# ---------------------------------------------------------------------------
+# Lead Analyst output deltas (Commit A — 2026-05-18)
+# ---------------------------------------------------------------------------
+
+def _view_change_insights(eng, user_id: str) -> list[dict]:
+    """Surface LA `view` flips on held positions (last 14 days).
+
+    Compares consecutive analyst_research rows per symbol where
+    model_version='lead_analyst:v1' and the view string differs. Urgency:
+    POSITIVE↔NEGATIVE flips → high; moves through NEUTRAL → normal.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    ts_filter = (
+        "ar.run_ts >= datetime('now', '-14 days')"
+        if is_sqlite
+        else "ar.run_ts >= now() - interval '14 days'"
+    )
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT ar.symbol, ar.view, ar.run_ts,
+                       LAG(ar.view) OVER (PARTITION BY ar.symbol ORDER BY ar.run_ts ASC) AS prior_view
+                FROM analyst_research ar
+                JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
+                WHERE ar.model_version = 'lead_analyst:v1'
+                  AND {ts_filter}
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY ar.symbol, ar.run_ts DESC
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d.get("symbol", "") or "")
+        if sym in seen:
+            continue
+        cur = str(d.get("view") or "").upper().strip()
+        prior = str(d.get("prior_view") or "").upper().strip()
+        if not cur or not prior or cur == prior:
+            continue
+        seen.add(sym)
+        is_dramatic = (
+            (cur == "POSITIVE" and prior == "NEGATIVE")
+            or (cur == "NEGATIVE" and prior == "POSITIVE")
+        )
+        # Translate to research vocabulary (matches the Path C rename).
+        _LABEL = {"POSITIVE": "Undervalued", "NEUTRAL": "Fair value", "NEGATIVE": "Overvalued"}
+        new_label = _LABEL.get(cur, cur.capitalize())
+        prior_label = _LABEL.get(prior, prior.capitalize())
+        out.append({
+            "type": "view_change",
+            "symbol": sym,
+            "headline": f"{sym}: view changed to {new_label}",
+            "detail": (
+                f"Dawo's analysis on {sym} moved from {prior_label} to {new_label} "
+                "on the latest run. Open the research card to see what shifted "
+                "in the thesis."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "high" if is_dramatic else "normal",
+            "data_json": {
+                "action_type": "open_research",
+                "view_from": prior,
+                "view_to": cur,
+            },
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _target_change_insights(eng, user_id: str) -> list[dict]:
+    """Surface LA base-case price target moves ≥8% (last 14 days).
+
+    Compares CAST(target_range->>'target_base' AS FLOAT) across consecutive
+    analyst_research runs per held symbol. Trigger at |Δ%| ≥ 8%; urgency
+    high at ≥ 15%.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    if is_sqlite:
+        # SQLite: target_range is TEXT/JSON; parse in Python after the query.
+        ts_filter = "ar.run_ts >= datetime('now', '-14 days')"
+        target_expr = "ar.target_range"  # raw text, parsed in Python
+    else:
+        ts_filter = "ar.run_ts >= now() - interval '14 days'"
+        target_expr = "CAST(ar.target_range->>'target_base' AS FLOAT)"
+
+    with eng.connect() as conn:
+        if is_sqlite:
+            # Two-step: pull raw rows, parse in Python, then compute LAG.
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT ar.symbol, ar.target_range, ar.run_ts
+                    FROM analyst_research ar
+                    JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
+                    WHERE ar.model_version = 'lead_analyst:v1'
+                      AND {ts_filter}
+                      AND COALESCE(p.qty, 0) <> 0
+                      AND ar.target_range IS NOT NULL
+                    ORDER BY ar.symbol, ar.run_ts ASC
+                    """
+                ),
+                {"uid": user_id},
+            ).all()
+        else:
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT ar.symbol,
+                           {target_expr} AS cur_target,
+                           LAG({target_expr}) OVER (PARTITION BY ar.symbol ORDER BY ar.run_ts ASC) AS prior_target,
+                           ar.run_ts
+                    FROM analyst_research ar
+                    JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
+                    WHERE ar.model_version = 'lead_analyst:v1'
+                      AND {ts_filter}
+                      AND COALESCE(p.qty, 0) <> 0
+                      AND ar.target_range IS NOT NULL
+                    ORDER BY ar.symbol, ar.run_ts DESC
+                    """
+                ),
+                {"uid": user_id},
+            ).all()
+
+    # Build (cur, prior) pairs per symbol.
+    out: list[dict] = []
+    if is_sqlite:
+        # Walk rows in ASC order grouping by symbol; keep the LAST (cur)
+        # and SECOND-TO-LAST (prior).
+        latest_per_sym: dict[str, tuple[float, float | None]] = {}
+        for r in rows:
+            d = dict(r._mapping)
+            sym = str(d.get("symbol", "") or "")
+            raw = d.get("target_range")
+            try:
+                if isinstance(raw, str) and raw:
+                    parsed = json.loads(raw)
+                elif isinstance(raw, dict):
+                    parsed = raw
+                else:
+                    continue
+                cur_t = float(parsed.get("target_base") or 0)
+                if cur_t <= 0:
+                    continue
+            except Exception:
+                continue
+            prior_t = latest_per_sym.get(sym, (None, None))[0]
+            latest_per_sym[sym] = (cur_t, prior_t)
+        items = [(sym, cur, prior) for sym, (cur, prior) in latest_per_sym.items() if prior]
+    else:
+        items = []
+        seen: set[str] = set()
+        for r in rows:
+            d = dict(r._mapping)
+            sym = str(d.get("symbol", "") or "")
+            if sym in seen:
+                continue
+            seen.add(sym)
+            cur_t = d.get("cur_target")
+            prior_t = d.get("prior_target")
+            if cur_t is None or prior_t is None:
+                continue
+            try:
+                items.append((sym, float(cur_t), float(prior_t)))
+            except Exception:
+                continue
+
+    for sym, cur_t, prior_t in items:
+        if not prior_t or prior_t <= 0:
+            continue
+        pct = (cur_t - prior_t) / prior_t * 100.0
+        if abs(pct) < 8.0:
+            continue
+        verb = "raised" if pct > 0 else "cut"
+        urgency = "high" if abs(pct) >= 15.0 else "normal"
+        out.append({
+            "type": "target_change",
+            "symbol": sym,
+            "headline": f"{sym}: base target {verb} to ${cur_t:.0f} ({pct:+.1f}%)",
+            "detail": (
+                f"Dawo's base-case price target for {sym} moved from "
+                f"${prior_t:.2f} to ${cur_t:.2f} ({pct:+.1f}%) on the latest "
+                "analysis run. Open the research card to see what changed in "
+                "the scenario model."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": urgency,
+            "data_json": {
+                "action_type": "open_research",
+                "target_from": prior_t,
+                "target_to": cur_t,
+                "pct_change": pct,
+            },
+        })
+    # Cap at 3, sort by |Δ| descending for prioritization within the type.
+    out.sort(key=lambda x: -abs(float(x.get("data_json", {}).get("pct_change", 0))))
+    return out[:3]
 
 
 def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
