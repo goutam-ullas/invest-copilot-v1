@@ -132,9 +132,34 @@ def add_to_coverage(
     - If active (removed_at IS NULL): update tier and notes in-place.
     - If removed (removed_at IS NOT NULL): re-insert as new row.
     Validates tier and active_coverage cap.
+
+    The `symbol` parameter is run through `symbol_resolver.resolve_and_cache`
+    so a user typing "APPLE" or "alphabet inc" lands as AAPL / GOOGL in
+    coverage_universe. Low-confidence resolves are still accepted (we
+    write whatever the resolver returned), but the original typed input
+    is preserved in `coverage_notes` for audit.
     """
     if tier not in _VALID_TIERS:
         return {"ok": False, "error": f"Invalid tier '{tier}'. Must be one of: {sorted(_VALID_TIERS)}"}
+
+    # Symbol canonicalization. Falls back to raw input on resolver
+    # failure so we never reject a user write because of an external
+    # API hiccup. The resolver dedupe cache makes this near-free on
+    # repeat lookups.
+    original_input = symbol
+    try:
+        from .symbol_resolver import resolve_and_cache
+        resolved = resolve_and_cache(symbol)
+        canonical = resolved.get("canonical_ticker")
+        confidence = float(resolved.get("confidence") or 0.0)
+        if canonical and confidence >= 0.3:
+            symbol = canonical
+            if symbol != original_input:
+                # Annotate the audit note so we can find auto-corrections.
+                note_suffix = f" [resolved from {original_input!r}]"
+                notes = (notes + note_suffix) if notes else note_suffix.strip()
+    except Exception as e:
+        log.debug("add_to_coverage symbol resolve skipped for %r: %s", original_input, e)
 
     try:
         eng = get_engine()

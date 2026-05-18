@@ -719,6 +719,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260520_0135",
         module="app.migrations.versions.v20260521_0136_policy_statements",
     ),
+    # Symbol resolver — alias cache.
+    Migration(
+        revision="20260522_0137",
+        down_revision="20260521_0136",
+        module="app.migrations.versions.v20260522_0137_symbol_alias",
+    ),
 ]
 
 
