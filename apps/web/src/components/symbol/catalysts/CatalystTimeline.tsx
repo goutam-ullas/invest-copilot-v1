@@ -121,11 +121,14 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
       <SectionHeader title="Catalyst timeline" hint={`Next ${daysSpan} days · hover a dot for details`} />
       <div
         style={{
-          padding: "14px 8px",
+          padding: isMobile ? "10px 6px" : "14px 8px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
-          overflowX: "auto",
+          // No horizontal scroll — the SVG below scales to container
+          // width via viewBox + preserveAspectRatio (was overflowX:auto,
+          // which let any layout glitch leak as a scrollbar).
+          overflow: "hidden",
         }}
       >
         {/* Phase 7.39 — legend so users know what each color means.
@@ -155,7 +158,12 @@ export function CatalystTimeline({ items, daysSpan = 180 }: CatalystTimelineProp
           height="auto"
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           preserveAspectRatio="xMidYMid meet"
-          style={{ display: "block", maxWidth: WIDTH }}
+          // 2026-05-18 — was capped at maxWidth: WIDTH (780). Drop the
+          // cap so the SVG fills its container at any width; the viewBox
+          // + preserveAspectRatio handle proportional scaling. On a
+          // 343px mobile container the SVG renders at 343×62 — short
+          // but readable for the rail + dots + labels.
+          style={{ display: "block", maxWidth: "100%" }}
         >
           {/* Rail */}
           <line

@@ -424,7 +424,7 @@ function RiskListItem({
       onClick={onClick}
       style={{
         display: "grid",
-        gridTemplateColumns: "14px 1fr auto",
+        gridTemplateColumns: "14px minmax(0, 1fr) auto",
         gap: 10,
         alignItems: "center",
         padding: "8px 12px",
@@ -438,7 +438,7 @@ function RiskListItem({
       }}
     >
       <div style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />
-      <div style={{ overflow: "hidden" }}>
+      <div style={{ overflow: "hidden", minWidth: 0 }}>
         <div
           style={{
             fontSize: "0.78rem",
