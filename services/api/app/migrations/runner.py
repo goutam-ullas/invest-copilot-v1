@@ -731,6 +731,13 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260522_0137",
         module="app.migrations.versions.v20260518_0138_idempotency_cache",
     ),
+    # Insight tracking columns (viewed_at, acted_on, reaction) for the
+    # Updates engagement loop.
+    Migration(
+        revision="20260518_0139",
+        down_revision="20260518_0138",
+        module="app.migrations.versions.v20260518_0139_insight_tracking",
+    ),
 ]
 
 

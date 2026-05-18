@@ -655,6 +655,201 @@ def dismiss_advisor_insight(
 
 
 # ---------------------------------------------------------------------------
+# 2026-05-18 — Updates rebuild C2: engagement-loop endpoints
+# ---------------------------------------------------------------------------
+
+@router.post("/insights/{insight_id}/view")
+def mark_insight_viewed(
+    insight_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Mark an insight as viewed (idempotent — only sets viewed_at if null).
+
+    Fired by the frontend IntersectionObserver when a card crosses into the
+    viewport for ≥800ms. Drives the unread-count badge + the email-digest
+    suppression rule.
+    """
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+        now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+        with eng.connect() as conn:
+            conn.execute(text(
+                f"UPDATE user_advisor_insights SET viewed_at = {now_expr} "
+                "WHERE id = :id AND user_id = :uid AND viewed_at IS NULL"
+            ), {"id": insight_id, "uid": user_id})
+            conn.commit()
+        return {"ok": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class _ReactBody(BaseModel):
+    reaction: str  # "useful" | "not_useful"
+
+
+@router.post("/insights/{insight_id}/react")
+def react_to_insight(
+    insight_id: int,
+    body: _ReactBody,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Record a thumbs-up / thumbs-down on an insight.
+
+    Body: {"reaction": "useful" | "not_useful"}. Drives the per-user type
+    weight learner in `_per_user_type_weights` — types a user repeatedly
+    flags as `not_useful` are downweighted for 14 days.
+    """
+    if body.reaction not in ("useful", "not_useful"):
+        raise HTTPException(status_code=400, detail="reaction must be 'useful' or 'not_useful'")
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        with eng.connect() as conn:
+            result = conn.execute(text(
+                "UPDATE user_advisor_insights SET reaction = :r "
+                "WHERE id = :id AND user_id = :uid"
+            ), {"id": insight_id, "uid": user_id, "r": body.reaction})
+            conn.commit()
+            if result.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Insight not found")
+        return {"ok": True, "reaction": body.reaction}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/insights/{insight_id}/act")
+def mark_insight_acted_on(
+    insight_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Mark an insight as acted-on (user followed the CTA).
+
+    Fired by the frontend when the user clicks 'Open {symbol} research' or
+    'Ask Dawo about this'. Conversion-rate signal for per-type tuning.
+    """
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+        true_val = "1" if is_sqlite else "true"
+        with eng.connect() as conn:
+            conn.execute(text(
+                f"UPDATE user_advisor_insights SET acted_on = {true_val} "
+                "WHERE id = :id AND user_id = :uid"
+            ), {"id": insight_id, "uid": user_id})
+            conn.commit()
+        return {"ok": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/insights/unread-count")
+def get_insights_unread_count(user_id: str = Depends(get_authenticated_user_id)):
+    """Count of non-dismissed, never-viewed insights for the user.
+
+    Powers the unread badge on the top-nav Updates tab.
+    """
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+        dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT COUNT(*) AS cnt FROM user_advisor_insights "
+                f"WHERE user_id = :uid AND {dismissed_expr} AND viewed_at IS NULL"
+            ), {"uid": user_id}).first()
+        return {"ok": True, "count": int(row[0]) if row else 0}
+    except Exception as e:
+        return {"ok": False, "count": 0, "error": str(e)}
+
+
+@router.get("/insights/feed")
+def get_insights_feed(
+    since_days: int = 7,
+    limit: int = 50,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Paginated feed of insights for the Updates screen.
+
+    Returns up to `limit` non-dismissed insights from the last `since_days`
+    days, ordered by insight_date DESC then id DESC. Grouped client-side
+    into Today / Yesterday / This Week sections.
+
+    Starter users get the same gating as /advisor/insights — first
+    STARTER_INSIGHTS_VISIBLE shown with a `gated` flag set.
+    """
+    if since_days < 1: since_days = 1
+    if since_days > 30: since_days = 30
+    if limit < 1: limit = 1
+    if limit > 100: limit = 100
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+        dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
+        if is_sqlite:
+            date_filter = "insight_date >= date('now', :since)"
+            since_param = f"-{since_days} days"
+        else:
+            date_filter = "insight_date::date >= CURRENT_DATE - (:since || ' days')::interval"
+            since_param = str(since_days)
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                f"""
+                SELECT id, insight_date, type, symbol, headline, detail, action, urgency,
+                       data_json, viewed_at, acted_on, reaction, created_at
+                FROM user_advisor_insights
+                WHERE user_id = :uid AND {dismissed_expr} AND {date_filter}
+                ORDER BY insight_date DESC, id DESC
+                LIMIT :lim
+                """
+            ), {"uid": user_id, "since": since_param, "lim": limit}).all()
+
+        items: list[dict] = []
+        for r in rows:
+            d = dict(r._mapping)
+            data_json_raw = d.get("data_json")
+            if isinstance(data_json_raw, str) and data_json_raw:
+                try:
+                    d["data_json"] = json.loads(data_json_raw)
+                except Exception:
+                    d["data_json"] = {}
+            if isinstance(d.get("data_json"), dict) and "action_type" in d["data_json"]:
+                d["action_type"] = d["data_json"]["action_type"]
+            items.append(d)
+
+        # Tier-gating: Starter users see STARTER_INSIGHTS_VISIBLE only.
+        if settings.PLAN_GATING_ENABLED:
+            try:
+                from ..engines.billing import is_plan_at_least
+                if not is_plan_at_least(user_id, "pro"):
+                    visible = settings.STARTER_INSIGHTS_VISIBLE
+                    return {
+                        "ok": True,
+                        "items": items[:visible],
+                        "count": len(items),
+                        "gated": len(items) > visible,
+                        "upgrade_feature": "daily_insights",
+                    }
+            except Exception:
+                pass
+
+        return {"ok": True, "items": items, "count": len(items)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
 # GET /advisor/usage — daily usage counters for Starter limits
 # ---------------------------------------------------------------------------
 
