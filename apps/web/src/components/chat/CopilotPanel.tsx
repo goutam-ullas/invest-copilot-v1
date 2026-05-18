@@ -571,6 +571,39 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       <>
       {/* ── Messages (flex: 1, scrollable) ──────────────────── */}
       <div ref={messageListRef} className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
+        {/* Path C extension (2026-05-18) — sticky research-publication
+            disclaimer pinned to the top of the scrollable chat area.
+            Same amber tone the symbol hero / scenarios / research banners
+            use elsewhere in the product. DRAFT, counsel review. */}
+        <div
+          role="note"
+          style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 5,
+            margin: "0 0 8px",
+            padding: "6px 10px",
+            background: "rgba(234,179,8,0.08)",
+            border: "1px solid rgba(234,179,8,0.22)",
+            borderRadius: 8,
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 8,
+            fontSize: "0.7rem",
+            lineHeight: 1.45,
+            color: "var(--muted)",
+          }}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0, marginTop: 1 }}>
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span>
+            <strong style={{ color: "var(--text)" }}>Research output · not personalized investment advice.</strong>{" "}
+            Outputs depend on the data and assumptions visible to you.
+          </span>
+        </div>
         {dragging && (
           <div className="copilotDropOverlay">
             <div className="copilotDropOverlayInner">Drop a CSV or screenshot of your portfolio</div>

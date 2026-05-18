@@ -2,6 +2,7 @@
 
 import type { ChatMessage as ChatMessageType } from "@/lib/chat-types";
 import { useChat } from "@/providers/ChatProvider";
+import { useAuth } from "@/providers/AuthProvider";
 
 const STOP_WORDS = new Set(["a", "an", "the", "at", "me", "my", "it", "is", "on", "to", "do", "in", "up", "if", "or", "so", "no", "of", "for"]);
 
@@ -228,7 +229,18 @@ function renderTable(tableLines: string[], keyBase: number): React.ReactNode {
 
 export function ChatMessage({ msg }: { msg: ChatMessageType }) {
   const { setArtifact } = useChat();
-  const detectedArtifact = msg.role === "user" ? detectArtifact(msg.content) : null;
+  const { planTier } = useAuth();
+  const isAdvisor = planTier === "advisor";
+  const rawArtifact = msg.role === "user" ? detectArtifact(msg.content) : null;
+  // Path C extension (2026-05-18) — the "contribution" artifact opens a
+  // new-money allocator that emits specific suggested_vehicle picks per
+  // dollar amount. That reads as personalized recommendation, so it's
+  // Advisor-tier only. Silent absence elsewhere; the chat prose still
+  // describes the math.
+  const detectedArtifact =
+    rawArtifact && rawArtifact.type === "contribution" && !isAdvisor
+      ? null
+      : rawArtifact;
 
   return (
     <div className={`chatMsg ${msg.role}`}>
@@ -245,6 +257,24 @@ export function ChatMessage({ msg }: { msg: ChatMessageType }) {
             <>
               {parseContent(msg.content)}
               {msg.streaming && <span className="streamCursor" />}
+              {/* Path C extension (2026-05-18) — per-message research
+                  disclaimer pinned below every assistant bubble. Shown
+                  once streaming completes so it doesn't flicker. */}
+              {!msg.streaming && msg.content && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    paddingTop: 6,
+                    borderTop: "1px solid rgba(255,255,255,0.05)",
+                    fontSize: "0.66rem",
+                    color: "var(--muted)",
+                    opacity: 0.7,
+                    letterSpacing: "0.01em",
+                  }}
+                >
+                  Research output · not personalized investment advice.
+                </div>
+              )}
             </>
           )}
         </div>

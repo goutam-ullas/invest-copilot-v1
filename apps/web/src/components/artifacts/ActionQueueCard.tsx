@@ -7,6 +7,7 @@ import {
   completeAction,
   skipAction,
 } from "@/lib/client";
+import { useAuth } from "@/providers/AuthProvider";
 import type { ActionItem } from "@/lib/types";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -156,7 +157,19 @@ function SkipDropdown({ onSkip }: { onSkip: (reason: string) => void }) {
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
+// Path C extension (2026-05-18) — the action-queue / post-execution
+// logging flow is the system-suggestion-to-user-trade trail the
+// regulatory review flagged. Render only for Advisor-tier users; silent
+// absence for everyone else. The tier check lives in a thin wrapper so
+// the inner component is mounted unconditionally per the rules-of-hooks
+// only when the user IS Advisor.
 export default function ActionQueueCard() {
+  const { planTier } = useAuth();
+  if (planTier !== "advisor") return null;
+  return <ActionQueueCardInner />;
+}
+
+function ActionQueueCardInner() {
   const [items, setItems] = useState<ActionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);

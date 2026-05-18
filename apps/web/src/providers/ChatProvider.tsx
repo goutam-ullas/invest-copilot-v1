@@ -183,7 +183,7 @@ function migrateLegacyDemoWelcome() {
 migrateLegacyDemoWelcome();
 
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const { email: authEmail, isDemoSession } = useAuth();
+  const { email: authEmail, isDemoSession, planTier } = useAuth();
   const { startPlan, advanceStep, autoFinalize } = usePlan();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
@@ -485,7 +485,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           // SynthesisCard) for the visible ones; update_plan_step is
           // invisible (just advances the existing plan card's progress).
           try {
-            if (tool === "propose_plan" && result) {
+            // Path C extension (2026-05-18) — propose_plan / update_plan_step
+            // / finalize_analysis are Advisor-only tools (backend gates the
+            // dispatcher in advisor.py). Defense-in-depth: also drop the
+            // PlanContext side-effects here so a stray backend payload can't
+            // open the plan tracker for non-Advisor users.
+            const isAdvisor = planTier === "advisor";
+            if (tool === "propose_plan" && result && isAdvisor) {
               const r = result as { title?: string; steps?: string[] };
               if (Array.isArray(r.steps) && r.steps.length > 0) {
                 startPlan({
@@ -498,7 +504,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                   title_class: classifyPlanTitle(r.title || ""),
                 });
               }
-            } else if (tool === "update_plan_step" && result) {
+            } else if (tool === "update_plan_step" && result && isAdvisor) {
               const r = result as { index?: number; status?: string; note?: string };
               if (
                 typeof r.index === "number" &&
@@ -514,7 +520,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                   status: r.status,
                 });
               }
-            } else if (tool === "finalize_analysis" && result) {
+            } else if (tool === "finalize_analysis" && result && isAdvisor) {
               const r = result as { action_items?: string[]; continuation_questions?: string[] };
               trackEvent("agentic_synthesis_emitted", {
                 action_item_count: Array.isArray(r.action_items) ? r.action_items.length : 0,
