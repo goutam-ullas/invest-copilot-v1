@@ -38,7 +38,11 @@ log = logging.getLogger(__name__)
 
 POLICY_INGEST_ENABLED = os.getenv("POLICY_INGEST_ENABLED", "1").lower() in ("1", "true", "yes")
 
-BIS_RSS_URL = "https://www.bis.org/list/cbspeeches/cbspeeches.rss"
+# BIS RSS for central-bank speeches. The old /list/cbspeeches/cbspeeches.rss
+# URL now 302-redirects to the HTML page; the canonical feed lives under
+# /doclist/cbspeeches.rss. `paging_length=50` requests the full latest
+# batch (default is 15).
+BIS_RSS_URL = "https://www.bis.org/doclist/cbspeeches.rss?paging_length=50"
 
 # Match the speaker's institution to a Dawo MacroRegion. Order matters
 # — earlier patterns win. The trailing rules are intentionally loose
@@ -64,62 +68,94 @@ def _region_for_institution(institution: str | None) -> str:
     return "other"
 
 
+def _extract_role_institution_from_summary(summary: str) -> tuple[str | None, str | None]:
+    """Pull "<Role> of the <Institution>" or similar out of the BIS summary.
+
+    Example summaries:
+      "Keynote address by Mr Michael Atingi-Ego, Governor of the Bank of
+       Uganda, at aBi Finance..."
+      "Speech by Ms Christine Lagarde, President of the European Central
+       Bank, at the ECB Forum..."
+      "Remarks by Mr Jerome Powell, Chair of the Board of Governors of
+       the Federal Reserve System, at the National Association..."
+
+    Returns (role, institution) or (None, None) when no clean parse.
+    """
+    if not summary:
+        return None, None
+    # Look for "Role of the Institution" within the comma-bracketed
+    # second clause after the speaker's name.
+    # Greedy on institution, but stops at the next comma or "at " or
+    # end-of-string.
+    patterns = [
+        # "Governor of the Bank of Uganda, at ..."
+        r",\s*([A-Z][\w/\s\-]+?)\s+of\s+(?:the\s+)?([A-Z][\w\s\-&()]+?)\s*(?:,|\s+at\s|\s+during|\s*$)",
+        # "Chair of the Board of Governors of the Federal Reserve System"
+        r",\s*([A-Z][\w/\s\-]+?)\s+of\s+(?:the\s+)?([A-Z][\w\s\-&()/,]+?)(?:,\s+at|\s+at\s|\s*$)",
+    ]
+    for pat in patterns:
+        m = re.search(pat, summary)
+        if m:
+            role = m.group(1).strip().rstrip(",")
+            institution = m.group(2).strip().rstrip(",")
+            # Strip a trailing "System" or similar over-capture.
+            return role[:300], institution[:200]
+    return None, None
+
+
 def _parse_bis_entry(entry: Any) -> dict[str, Any] | None:
     """Map one feedparser entry to a raw-row dict.
 
-    BIS RSS entries carry:
-      title       — "Speech by <person>, <role>, <institution> — <topic>"
-      link        — landing-page URL
-      published   — RFC 2822 datestring
-      summary     — short snippet
-    The author/role/institution split lives in the title; we parse it
-    out heuristically (fall through gracefully on unusual formats).
+    BIS RSS entries (as of 2026-05-18) include custom namespace fields:
+      author / cb_byline / cb_nameaswritten — speaker name
+      cb_simpletitle / title                — "<Name>: <Topic>"
+      summary                                — "<Type> by <Honorific> <Name>,
+                                                <Role> of the <Institution>,
+                                                at <Venue>, <Date>."
+      cb_occurrencedate / updated_parsed     — speech timestamp
+      link                                    — HTML landing-page URL
     """
     try:
         url = (entry.get("link") or "").strip()
         if not url:
             return None
-        title = (entry.get("title") or "").strip()
+        title = (entry.get("title") or entry.get("cb_simpletitle") or "").strip()
         if not title:
             return None
         summary = (entry.get("summary") or "").strip()
-        # BIS uses RFC 2822 "Mon, 15 May 2026 09:00:00 GMT"; feedparser
-        # exposes `published_parsed` as a time.struct_time.
-        published_iso = ""
-        published_parsed = entry.get("published_parsed")
-        if published_parsed:
-            try:
-                dt = datetime(*published_parsed[:6], tzinfo=timezone.utc)
-                published_iso = dt.isoformat()
-            except Exception:
-                pass
-        if not published_iso:
-            published_iso = (entry.get("published") or "").strip()
-            if not published_iso:
-                published_iso = datetime.now(timezone.utc).isoformat()
 
-        # Parse "Speaker, Role(s), Institution — Title".
-        speaker = role = institution = None
-        # BIS commonly uses "Speech/Remarks/Address by NAME, ROLE, BANK"
-        m = re.match(
-            r"^(?:speech|remarks|address|lecture|opening|keynote|panel|statement|interview|presentation|introduction)\s+by\s+(.+?)\s*[—–-]\s*",
-            title,
-            re.IGNORECASE,
+        # Date: prefer cb_occurrencedate (ISO), then updated_parsed.
+        published_iso = ""
+        cb_occ = entry.get("cb_occurrencedate")
+        if cb_occ:
+            published_iso = str(cb_occ).strip()
+        if not published_iso:
+            for time_key in ("updated_parsed", "published_parsed"):
+                tp = entry.get(time_key)
+                if tp:
+                    try:
+                        dt = datetime(*tp[:6], tzinfo=timezone.utc)
+                        published_iso = dt.isoformat()
+                        break
+                    except Exception:
+                        continue
+        if not published_iso:
+            published_iso = datetime.now(timezone.utc).isoformat()
+
+        # Speaker: prefer the BIS custom fields.
+        speaker = (
+            (entry.get("cb_byline") or "").strip()
+            or (entry.get("cb_nameaswritten") or "").strip()
+            or (entry.get("author") or "").strip()
+            or None
         )
-        author_block = m.group(1) if m else None
-        if not author_block:
-            # Fallback: maybe the format is just "NAME, ROLE, BANK: TITLE"
-            m2 = re.match(r"^([^:]+):\s*", title)
-            if m2:
-                author_block = m2.group(1)
-        if author_block:
-            parts = [p.strip() for p in author_block.split(",") if p.strip()]
-            if len(parts) >= 1:
-                speaker = parts[0]
-            if len(parts) >= 2:
-                role = parts[1] if len(parts) == 2 else ", ".join(parts[1:-1])
-            if len(parts) >= 3:
-                institution = parts[-1]
+
+        # Role + institution: extracted from the summary text. We
+        # could also use BIS's custom `cb_institutionabbrev` field,
+        # but it's set to "BIS" on every entry (the aggregator), not
+        # the speaker's home institution — so it isn't usable for
+        # region routing.
+        role, institution = _extract_role_institution_from_summary(summary)
 
         url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
         return {

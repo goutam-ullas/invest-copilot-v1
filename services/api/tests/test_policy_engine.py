@@ -44,15 +44,20 @@ def test_region_mapping_unknown_falls_to_other():
 
 
 def test_parse_bis_entry_standard_format():
-    """Standard BIS title: 'Speech by NAME, ROLE, INSTITUTION — TOPIC'"""
+    """BIS feed (as of 2026-05-18) uses custom namespace fields:
+       title = '<Name>: <Topic>'; speaker/role/institution come from
+       custom fields + summary text."""
     from app.engines.policy_ingestion import _parse_bis_entry
     import time
     entry = {
         "link": "https://www.bis.org/review/r260518a.htm",
-        "title": "Speech by Christine Lagarde, President, European Central Bank — Monetary policy in a fragmenting world",
-        "summary": "Speech at the European Banking Congress, Frankfurt, 18 May 2026.",
-        "published": "Mon, 18 May 2026 09:00:00 GMT",
-        "published_parsed": time.struct_time((2026, 5, 18, 9, 0, 0, 0, 138, 0)),
+        "title": "Christine Lagarde: Monetary policy in a fragmenting world",
+        "cb_byline": "Christine Lagarde",
+        "cb_nameaswritten": "Christine Lagarde",
+        "cb_simpletitle": "Christine Lagarde: Monetary policy in a fragmenting world",
+        "cb_occurrencedate": "2026-05-18T09:00:00Z",
+        "summary": "Speech by Ms Christine Lagarde, President of the European Central Bank, at the European Banking Congress, Frankfurt, 18 May 2026.",
+        "updated_parsed": time.struct_time((2026, 5, 18, 9, 0, 0, 0, 138, 0)),
     }
     row = _parse_bis_entry(entry)
     assert row is not None
@@ -61,7 +66,32 @@ def test_parse_bis_entry_standard_format():
     assert "President" in (row["role"] or "")
     assert "European Central Bank" in (row["institution"] or "")
     assert row["source"] == "bis"
-    assert row["url_hash"]  # SHA-256 hex
+    assert row["url_hash"]
+
+
+def test_extract_role_institution_powell():
+    """Fed format: 'Chair of the Board of Governors of the Federal Reserve System'"""
+    from app.engines.policy_ingestion import _extract_role_institution_from_summary
+    summary = (
+        "Remarks by Mr Jerome Powell, Chair of the Board of Governors of "
+        "the Federal Reserve System, at the National Association for "
+        "Business Economics annual meeting, 17 May 2026."
+    )
+    role, institution = _extract_role_institution_from_summary(summary)
+    assert role and "Chair" in role
+    assert institution and "Federal Reserve" in institution
+
+
+def test_extract_role_institution_boe():
+    """BoE format: 'Governor of the Bank of England'"""
+    from app.engines.policy_ingestion import _extract_role_institution_from_summary
+    summary = (
+        "Speech by Mr Andrew Bailey, Governor of the Bank of England, "
+        "at Mansion House, London, 16 May 2026."
+    )
+    role, institution = _extract_role_institution_from_summary(summary)
+    assert role and "Governor" in role
+    assert institution and "Bank of England" in institution
 
 
 def test_parse_bis_entry_skips_no_link():
@@ -84,15 +114,19 @@ def test_refresh_with_fake_feed_persists_rows(db_engine, monkeypatch):
                 "entries": [
                     {
                         "link": "https://www.bis.org/review/r260518a.htm",
-                        "title": "Speech by Christine Lagarde, President, European Central Bank — Monetary policy",
-                        "summary": "EU monetary policy speech.",
-                        "published_parsed": time.struct_time((2026, 5, 18, 9, 0, 0, 0, 138, 0)),
+                        "title": "Christine Lagarde: Monetary policy",
+                        "cb_byline": "Christine Lagarde",
+                        "cb_occurrencedate": "2026-05-18T09:00:00Z",
+                        "summary": "Speech by Ms Christine Lagarde, President of the European Central Bank, at Frankfurt, 18 May 2026.",
+                        "updated_parsed": time.struct_time((2026, 5, 18, 9, 0, 0, 0, 138, 0)),
                     },
                     {
                         "link": "https://www.bis.org/review/r260517a.htm",
-                        "title": "Remarks by Jerome Powell, Chair, Federal Reserve — Inflation outlook",
-                        "summary": "US inflation remarks.",
-                        "published_parsed": time.struct_time((2026, 5, 17, 14, 0, 0, 0, 137, 0)),
+                        "title": "Jerome Powell: Inflation outlook",
+                        "cb_byline": "Jerome Powell",
+                        "cb_occurrencedate": "2026-05-17T14:00:00Z",
+                        "summary": "Remarks by Mr Jerome Powell, Chair of the Board of Governors of the Federal Reserve System, at the NABE meeting, 17 May 2026.",
+                        "updated_parsed": time.struct_time((2026, 5, 17, 14, 0, 0, 0, 137, 0)),
                     },
                 ],
             })()
