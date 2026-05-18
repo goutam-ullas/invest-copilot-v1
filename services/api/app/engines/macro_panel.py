@@ -92,10 +92,11 @@ INDICATORS: list[MacroSeries] = [
     MacroSeries("vixcls", "VIXCLS", "cross_asset"),
     MacroSeries("dtwexbgs", "DTWEXBGS", "cross_asset"),  # DXY broad
     MacroSeries("dcoilwtico", "DCOILWTICO", "cross_asset"),
-    # 2026-05-18 — was GOLDPMGBD228NLBM (London PM fix, returns 400 from
-    # FRED — discontinued). GOLDAMGBD228NLBM (London AM fix) is the
-    # current public-feed gold series.
-    MacroSeries("gold", "GOLDAMGBD228NLBM", "cross_asset"),
+    # 2026-05-18 — gold removed. Both LBMA London fixings
+    # (GOLDPMGBD228NLBM, GOLDAMGBD228NLBM) return 400 from FRED — the
+    # ICE-published series was retired. The remaining cross-asset
+    # signals (VIX, DXY, WTI) cover risk + liquidity for our purposes;
+    # gold can be added back via an FMP or Polygon path when needed.
     # Cycle
     MacroSeries("recproba", "RECPROUSM156N", "cycle"),  # NY Fed recession prob
     # Geopolitics — was Caldara-Iacoviello GPR (matteoiacoviello.com).
