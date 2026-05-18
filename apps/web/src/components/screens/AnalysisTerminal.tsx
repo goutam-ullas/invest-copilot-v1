@@ -1080,9 +1080,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       : enrichedHoldings.map((h: any) => ({ symbol: h.symbol, weight: h.current_weight || 0 }));
     for (const p of source) {
       if (p.weight > 20) {
-        items.push({ severity: "high", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `High single-stock concentration. A 30% drop in ${p.symbol} would cost ~${(p.weight * 0.30).toFixed(1)}% of your portfolio.`, symbol: p.symbol });
+        items.push({ severity: "high", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `Single-stock weight above 20%. A 30% drawdown in ${p.symbol} would translate to a ~${(p.weight * 0.30).toFixed(1)}% portfolio drawdown. Concentration above this level has historically correlated with higher drawdown variance.`, symbol: p.symbol });
       } else if (p.weight > 15) {
-        items.push({ severity: "medium", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `Notable position concentration. Consider whether this is intentional.`, symbol: p.symbol });
+        items.push({ severity: "medium", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `Single-stock weight above the typical 5–10% range. Diagnostic only — concentration level is a portfolio characteristic, not a defect.`, symbol: p.symbol });
       }
     }
     if (missingSectors.length >= 3) {
@@ -1128,7 +1128,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       const title = s.type === "international_allocation" ? "International Allocation Gap" : s.type || "Rebalance Opportunity";
       const detail = s.note || `Current: ${s.current_pct?.toFixed(1)}% → Target: ${s.target_pct}%`;
       const extra = s.gap_dollars != null
-        ? ` Gap: $${Math.round(s.gap_dollars).toLocaleString("en-US")}${s.recommended_etf ? ` — consider ${s.recommended_etf}` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
+        ? ` Gap: $${Math.round(s.gap_dollars).toLocaleString("en-US")}${s.recommended_etf ? ` — ${s.recommended_etf} is a category-typical fit` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
         : "";
       items.push({
         severity: "info",
@@ -1163,7 +1163,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <div className="rptAttentionTitle">{item.title}</div>
             <div className="rptAttentionDetail">{item.explanation || item.detail}</div>
             {item.type === "etf_strategy" && item.symbol && <button className="rptExploreBtn" onClick={() => investigate(`Tell me about ${item.symbol}'s strategy and how it affects my portfolio`)} disabled={streaming}>Analyze strategy →</button>}
-            {item.type === "rebalancing" && <button className="rptExploreBtn" onClick={() => investigate("Help me plan rebalancing to improve international diversification")} disabled={streaming}>Plan rebalance →</button>}
+            {item.type === "rebalancing" && <button className="rptExploreBtn" onClick={() => investigate("Explain the international-diversification gap and the trade-offs of closing it")} disabled={streaming}>Explore gap →</button>}
             {item.symbol && item.type !== "etf_strategy" && <button className="rptExploreBtn" onClick={() => investigate(`Tell me more about the ${item.type || "risk"} issue with ${item.symbol}`)} disabled={streaming}>Explore →</button>}
             {item.hasForensic && <button className="rptExploreBtn" onClick={() => investigate(`Run a full forensic quality check on ${item.symbol}`)} disabled={streaming}>Deep forensic →</button>}
             {!item.symbol && item.type === "missing_sectors" && <button className="rptExploreBtn" onClick={() => investigate("Screen for quality stocks in my missing sectors")} disabled={streaming}>Find stocks →</button>}
@@ -1705,8 +1705,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <div className="anInvestigateCardDesc">
               {(p.weight * 100).toFixed(1)}% effective exposure{hasEtfs ? " (including through ETFs)" : ""}. A 30% drop would cost you {fmtMoney(totalValue * p.weight * 0.3)} ({(p.weight * 30).toFixed(1)}% portfolio loss).
             </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Should I reduce my ${p.symbol} exposure? It's ${(p.weight * 100).toFixed(0)}% of my portfolio across direct and ETF holdings. Analyze the risk and suggest how to reduce concentration.`)} disabled={streaming}>
-              Evaluate trimming →
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the concentration risk from my ${p.symbol} position. It's ${(p.weight * 100).toFixed(0)}% of my portfolio across direct and ETF holdings. Quantify the drawdown sensitivity and explain how concentration interacts with my other holdings.`)} disabled={streaming}>
+              Analyze concentration →
             </button>
           </div>
         ))}
@@ -1751,7 +1751,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                 </span>
               ))}
             </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze earnings risk for my holdings reporting soon: ${upcomingEarnings.map((e: any) => e.symbol).join(", ")}. Should I adjust position sizes before earnings?`)} disabled={streaming}>
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the earnings-event volatility for my holdings reporting soon: ${upcomingEarnings.map((e: any) => e.symbol).join(", ")}. Explain expected move magnitudes and historical post-earnings behavior.`)} disabled={streaming}>
               Analyze earnings risk →
             </button>
           </div>
@@ -1769,7 +1769,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                 ? `${maxCorr[0]} and ${maxCorr[1]}`
                 : typeof maxCorr === "string" ? maxCorr : "Two holdings"} have a {(maxCorrVal * 100).toFixed(0)}% correlation — they move together. In a downturn, both drop simultaneously, amplifying losses.
             </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the correlation between my most correlated holdings and suggest whether I should reduce overlap.`)} disabled={streaming}>
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the correlation between my most correlated holdings and explain the diversification implications.`)} disabled={streaming}>
               Analyze overlap →
             </button>
           </div>
