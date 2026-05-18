@@ -29,6 +29,7 @@ import { RiskHeatmap } from "../risks/RiskHeatmap";
 import { OpportunitiesToWatch } from "../risks/OpportunitiesToWatch";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { MacroContextBlock } from "../catalysts/MacroContextBlock";
 
 export type CatalystsTabProps = {
   /** 2026-05-15 — passed in so we can read the LA-authored
@@ -211,8 +212,21 @@ export function CatalystsTab({
   const hasFilingFlags = riskItems.length > 0 || oppItems.length > 0;
   const hasOpportunities = Boolean(keyOpportunities && keyOpportunities.length > 0);
 
+  const macroContext = catalystsPlus?.macro_context || null;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* ─── Macro context ──────────────────────────────────
+          2026-05-18 — live macro regime + key indicators + geopolitics
+          + sector-specific implication. Hides itself when the
+          /catalysts-plus endpoint returns no macro_context payload. */}
+      {macroContext && (
+        <>
+          <TabSectionDivider label="Macro context" />
+          <MacroContextBlock macro={macroContext} />
+        </>
+      )}
+
       {/* ─── Upcoming catalysts ─────────────────────────────── */}
       {hasUpcoming && <TabSectionDivider label="Upcoming catalysts" />}
       {/* Phase N2 — single most-imminent material catalyst */}

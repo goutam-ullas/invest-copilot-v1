@@ -375,7 +375,133 @@ def catalysts_plus(
 
     # Sort by days_out asc (nulls last)
     items.sort(key=lambda x: x.get("days_out") if x.get("days_out") is not None else 99999)
-    return {"symbol": sym, "items": items}
+
+    # 2026-05-18 — macro context block. Reads the latest panel + regime
+    # + geopolitics and shapes them for the UI's MacroContextBlock. Best-
+    # effort — returns null when macro overlay is disabled or panel
+    # empty, so the front-end can hide the section gracefully.
+    macro_context = None
+    try:
+        from app.core.config import settings
+        if getattr(settings, "MACRO_OVERLAY_ENABLED", True):
+            macro_context = _build_macro_context_payload(sym, eng)
+    except Exception as e:
+        log.debug("catalysts_plus macro_context(%s) failed: %s", sym, e)
+
+    return {"symbol": sym, "items": items, "macro_context": macro_context}
+
+
+def _build_macro_context_payload(sym: str, eng) -> dict | None:
+    """Shape macro panel + regime + geopolitics for the Catalysts tab UI.
+
+    Returns None when the panel is empty.
+    """
+    try:
+        from app.engines.macro_panel import get_latest_panel, get_trend
+        from app.engines.macro_regime import (
+            get_latest_regime,
+            get_implication,
+        )
+        from app.engines.geopolitics_engine import get_latest_geopolitics
+        from app.engines.symbol_enrichment import get_enriched_symbols
+    except Exception:
+        return None
+
+    with eng.connect() as c:
+        panel = get_latest_panel(c)
+        if not panel:
+            return None
+        regime_row = get_latest_regime(c) or {}
+        geo_row = get_latest_geopolitics(c) or {}
+
+    # Symbol's sector for the implication line.
+    try:
+        enr = get_enriched_symbols([sym])
+        sector = (enr or {}).get(sym, {}).get("sector")
+    except Exception:
+        sector = None
+
+    def trend_label(indicator: str) -> dict | None:
+        try:
+            with eng.connect() as c:
+                t = get_trend(indicator, lookback_days=90, conn=c)
+            if not t:
+                return None
+            return {
+                "direction": t.get("direction"),
+                "change_90d": t.get("change"),
+            }
+        except Exception:
+            return None
+
+    indicators_payload = []
+
+    if panel.get("dgs10") is not None:
+        tr = trend_label("dgs10")
+        indicators_payload.append({
+            "label": "10Y Treasury",
+            "value": f"{float(panel['dgs10']):.2f}%",
+            "direction": (tr or {}).get("direction"),
+            "tag": None,
+        })
+
+    if panel.get("t10y2y") is not None:
+        v = float(panel["t10y2y"])
+        indicators_payload.append({
+            "label": "Curve (2s10s)",
+            "value": f"{v * 100:.0f} bps",
+            "direction": None,
+            "tag": "inverted" if v < 0 else None,
+        })
+
+    if panel.get("bamlh0a0hym2") is not None:
+        tr = trend_label("bamlh0a0hym2")
+        indicators_payload.append({
+            "label": "HY credit spread",
+            "value": f"{float(panel['bamlh0a0hym2']):.0f}%",
+            "direction": (tr or {}).get("direction"),
+            "tag": None,
+        })
+
+    if panel.get("vixcls") is not None:
+        v = float(panel["vixcls"])
+        indicators_payload.append({
+            "label": "VIX",
+            "value": f"{v:.0f}",
+            "direction": None,
+            "tag": "elevated" if v > 25 else None,
+        })
+
+    geo_payload = None
+    if geo_row:
+        themes_raw = geo_row.get("active_themes") or []
+        # Each theme is {theme, severity, regions} — flatten to strings.
+        theme_strings: list[str] = []
+        for t in themes_raw[:4]:
+            if isinstance(t, dict) and t.get("theme"):
+                theme_strings.append(str(t["theme"]))
+            elif isinstance(t, str):
+                theme_strings.append(t)
+        geo_payload = {
+            "stress_score": geo_row.get("stress_score"),
+            "active_themes": theme_strings,
+        }
+
+    implication = ""
+    try:
+        implication = get_implication(regime_row.get("regime") or "expansion", sector)
+    except Exception:
+        pass
+
+    return {
+        "regime": regime_row.get("regime") or "expansion",
+        "recession_prob": regime_row.get("recession_prob"),
+        "active_signals": regime_row.get("active_signals") or [],
+        "key_indicators": indicators_payload,
+        "geopolitics": geo_payload,
+        "sector_implication": implication,
+        "sector": sector,
+    }
 
 
 # ---------------------------------------------------------------------------
