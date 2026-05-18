@@ -1,0 +1,206 @@
+"use client";
+
+/**
+ * MacroResearchPanel — the Macro tab body inside the Research screen.
+ *
+ * Fetches the full snapshot from `/engines/macro/snapshot` once on
+ * mount. Renders:
+ *   - RegimeHeaderStrip
+ *   - MacroCategorySection × N (one per category, collapsible on mobile)
+ *   - GeopoliticsCard
+ *   - SectorImplicationsMatrix
+ *
+ * Detail drawer + portfolio exposure ship in PR 3.
+ *
+ * Empty state: when the snapshot returns no indicators (panel
+ * warming up), shows a quiet "Macro data warming" placeholder
+ * with a manual refresh option.
+ */
+
+import React, { useEffect, useMemo, useState } from "react";
+import { fetchMacroSnapshot } from "@/lib/client";
+import type { MacroSnapshot, MacroIndicator } from "@/lib/types";
+import { useIsMobile } from "@/lib/useIsMobile";
+import { RegimeHeaderStrip } from "@/components/macro/RegimeHeaderStrip";
+import { MacroCategorySection } from "@/components/macro/MacroCategorySection";
+import { GeopoliticsCard } from "@/components/macro/GeopoliticsCard";
+import { SectorImplicationsMatrix } from "@/components/macro/SectorImplicationsMatrix";
+
+const CATEGORY_ORDER = [
+  "rates",
+  "credit",
+  "cycle",
+  "growth",
+  "inflation",
+  "labor",
+  "consumer",
+  "activity",
+  "cross_asset",
+  "debt",
+  "geopolitics",
+];
+
+// Default expanded categories on mobile — the 3 the user cares about
+// most. Others collapse with count badges. Persisted to localStorage.
+const DEFAULT_MOBILE_EXPANDED = new Set(["rates", "credit", "cycle"]);
+
+export function MacroResearchPanel() {
+  const isMobile = useIsMobile();
+  const [snapshot, setSnapshot] = useState<MacroSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Track expanded categories. Mobile starts with the 3 priorities; desktop
+  // shows all. Persists per-user via localStorage.
+  const [expanded, setExpanded] = useState<Set<string>>(() => {
+    if (typeof window === "undefined") return new Set(CATEGORY_ORDER);
+    try {
+      const raw = localStorage.getItem("dawo_macro_expanded");
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return new Set(arr);
+      }
+    } catch {}
+    return new Set(CATEGORY_ORDER);
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetchMacroSnapshot()
+      .then((s) => {
+        if (cancelled) return;
+        setSnapshot(s);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(String(e?.message || e));
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // On the first transition from desktop → mobile (or initial mount on
+  // mobile), collapse to the default-3 unless the user has overridden.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem("dawo_macro_expanded");
+      if (raw) return; // user already has a preference; honour it
+    } catch {}
+    if (isMobile) {
+      setExpanded(new Set(DEFAULT_MOBILE_EXPANDED));
+    } else {
+      setExpanded(new Set(CATEGORY_ORDER));
+    }
+  }, [isMobile]);
+
+  const toggle = (category: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(category)) next.delete(category);
+      else next.add(category);
+      try {
+        localStorage.setItem("dawo_macro_expanded", JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Group indicators by category in CATEGORY_ORDER.
+  const byCategory = useMemo(() => {
+    const map: Record<string, MacroIndicator[]> = {};
+    if (!snapshot?.indicators) return map;
+    for (const ind of snapshot.indicators) {
+      const cat = ind.category || "other";
+      if (!map[cat]) map[cat] = [];
+      map[cat].push(ind);
+    }
+    return map;
+  }, [snapshot]);
+
+  if (loading) {
+    return (
+      <div style={{ padding: "32px 0", textAlign: "center", color: "var(--muted)" }}>
+        Loading macro data…
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div
+        style={{
+          padding: "16px 20px",
+          background: "rgba(248,113,113,0.08)",
+          border: "1px solid rgba(248,113,113,0.30)",
+          borderRadius: 10,
+          color: "#f87171",
+          fontSize: "0.8rem",
+        }}
+      >
+        Macro data unavailable: {error}
+      </div>
+    );
+  }
+
+  const hasData = snapshot && snapshot.indicators.length > 0;
+
+  if (!hasData) {
+    return (
+      <div
+        style={{
+          padding: "24px 20px",
+          background: "var(--card, #16181c)",
+          border: "1px dashed var(--border, rgba(255,255,255,0.10))",
+          borderRadius: 12,
+          textAlign: "center",
+          color: "var(--muted)",
+          fontSize: "0.86rem",
+        }}
+      >
+        Macro data is warming up. The daily refresh runs at 06:00 UTC.
+        Check back in a few minutes.
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <RegimeHeaderStrip
+        regime={snapshot.regime}
+        indicators={snapshot.indicators}
+        asof={{
+          panel_date: snapshot.asof.panel_date,
+          regime_date: snapshot.asof.regime_date,
+        }}
+      />
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        {CATEGORY_ORDER.filter((c) => byCategory[c]?.length).map((cat) => (
+          <MacroCategorySection
+            key={cat}
+            category={cat}
+            indicators={byCategory[cat]}
+            expanded={expanded.has(cat)}
+            onToggle={toggle}
+            isMobile={isMobile}
+          />
+        ))}
+      </div>
+
+      <GeopoliticsCard geo={snapshot.geopolitics} />
+
+      <SectorImplicationsMatrix
+        implications={snapshot.sector_implications}
+        isMobile={isMobile}
+      />
+    </div>
+  );
+}

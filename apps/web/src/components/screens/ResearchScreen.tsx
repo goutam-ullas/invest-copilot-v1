@@ -7,6 +7,9 @@ import { useAuth } from "@/providers/AuthProvider";
 import { CompareTable } from "@/components/shared/CompareTable";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
+import { ResearchTabs } from "@/components/research/ResearchTabs";
+import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
+import { parseHash, type ResearchTab } from "@/lib/hashRoute";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -42,6 +45,36 @@ function timeAgo(ts: string | null | undefined): string {
 export function ResearchScreen({ onOpenResearch }: Props) {
   const { planTier } = useAuth();
   const isPro = planTier && planTier !== "starter";
+
+  // 2026-05-18 — sub-tab state. Mirrors `#research/macro` in the hash
+  // so deep-linking + back/forward work. Defaults to "stocks" (the
+  // existing surface). The hash listener below keeps the two in sync.
+  const [activeTab, setActiveTab] = useState<ResearchTab>(() => {
+    if (typeof window === "undefined") return "stocks";
+    const parsed = parseHash(window.location.hash);
+    return parsed.researchTab || "stocks";
+  });
+
+  useEffect(() => {
+    function onHash() {
+      const parsed = parseHash(window.location.hash);
+      if (parsed.screen === "research") {
+        setActiveTab(parsed.researchTab || "stocks");
+      }
+    }
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  function changeTab(tab: ResearchTab) {
+    setActiveTab(tab);
+    if (typeof window !== "undefined") {
+      const target = tab === "macro" ? "#research/macro" : "#research";
+      if (window.location.hash !== target) {
+        window.history.replaceState(null, "", target);
+      }
+    }
+  }
 
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
@@ -184,12 +217,26 @@ export function ResearchScreen({ onOpenResearch }: Props) {
     return groups;
   }, [sorted, sortMode]);
 
+  // Macro tab short-circuits the rest of the screen.
+  if (activeTab === "macro") {
+    return (
+      <div className="researchScreen">
+        <div className="researchHeader">
+          <h1 className="researchTitle">Research</h1>
+        </div>
+        <ResearchTabs active={activeTab} onChange={changeTab} />
+        <MacroResearchPanel />
+      </div>
+    );
+  }
+
   // Progressive: show search bar + message immediately while data loads
   if (loading && holdings.length === 0) return (
     <div className="researchScreen">
       <div className="researchHeader">
         <h1 className="researchTitle">Research</h1>
       </div>
+      <ResearchTabs active={activeTab} onChange={changeTab} />
       <form onSubmit={handleSearch} className="researchSearchForm">
         <input
           type="text"
@@ -225,6 +272,8 @@ export function ResearchScreen({ onOpenResearch }: Props) {
           )}
         </span>
       </div>
+
+      <ResearchTabs active={activeTab} onChange={changeTab} />
 
       {/* ── Search Bar ────────────────────────────────────────── */}
       <form onSubmit={handleSearch} className="researchSearchForm">

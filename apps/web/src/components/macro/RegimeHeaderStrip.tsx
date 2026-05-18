@@ -1,0 +1,147 @@
+"use client";
+
+/**
+ * RegimeHeaderStrip — the masthead row at the top of the Macro tab.
+ *
+ * Renders the current regime as a tone-pill plus headline stats
+ * (recession probability, 10Y Treasury, regime score) and the list
+ * of active signals (`curve_inverted`, `lei_negative`, ...).
+ */
+
+import React from "react";
+import type { MacroRegime, MacroIndicator } from "@/lib/types";
+
+type Props = {
+  regime: MacroRegime | null;
+  indicators: MacroIndicator[];
+  asof: { panel_date: string | null; regime_date: string | null };
+};
+
+const REGIME_TONE: Record<string, { color: string; bg: string; label: string }> = {
+  expansion:  { color: "#4ade80", bg: "rgba(74,222,128,0.10)",  label: "EXPANSION" },
+  late_cycle: { color: "#fbbf24", bg: "rgba(251,191,36,0.10)",  label: "LATE CYCLE" },
+  recession:  { color: "#f87171", bg: "rgba(248,113,113,0.12)", label: "RECESSION" },
+  recovery:   { color: "#22d3ee", bg: "rgba(34,211,238,0.10)",  label: "RECOVERY" },
+};
+
+const SIGNAL_LABEL: Record<string, string> = {
+  curve_inverted:        "Curve inverted",
+  lei_negative:          "LEI negative",
+  hy_widening:           "HY widening",
+  vix_elevated:          "VIX elevated",
+  recession_prob_high:   "Recession prob high",
+  unemployment_elevated: "Unemployment elevated",
+};
+
+function formatAsof(panel: string | null, regime: string | null): string {
+  const dt = panel || regime;
+  if (!dt) return "warming up";
+  try {
+    return new Date(String(dt).slice(0, 10)).toLocaleDateString(undefined, {
+      month: "short", day: "numeric", year: "numeric",
+    });
+  } catch {
+    return String(dt).slice(0, 10);
+  }
+}
+
+export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
+  const tone = REGIME_TONE[String(regime?.regime || "expansion").toLowerCase()] || REGIME_TONE.expansion;
+  const ind10y = indicators.find((i) => i.indicator === "dgs10");
+  const indCurve = indicators.find((i) => i.indicator === "t10y2y");
+
+  return (
+    <div
+      style={{
+        background: "var(--card, #16181c)",
+        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        borderRadius: 12,
+        padding: "16px 20px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <span
+          style={{
+            padding: "5px 12px",
+            fontSize: "0.72rem",
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+            color: tone.color,
+            background: tone.bg,
+            border: `1px solid ${tone.color}55`,
+            borderRadius: 4,
+          }}
+        >
+          {tone.label}
+        </span>
+        {regime?.recession_prob != null && (
+          <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+            Recession prob:{" "}
+            <strong style={{ color: regime.recession_prob > 30 ? "#fbbf24" : "var(--text)" }}>
+              {regime.recession_prob.toFixed(1)}%
+            </strong>
+          </span>
+        )}
+        {ind10y && ind10y.value != null && (
+          <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+            10Y:{" "}
+            <strong style={{ color: "var(--text)" }}>{ind10y.value_fmt}</strong>
+            {ind10y.trend_90d?.direction && (
+              <span
+                style={{
+                  marginLeft: 4,
+                  fontSize: "0.7rem",
+                  color: ind10y.trend_90d.direction === "rising" ? "#fbbf24" : "#4ade80",
+                }}
+              >
+                {ind10y.trend_90d.direction === "rising" ? "↑" : ind10y.trend_90d.direction === "falling" ? "↓" : "→"}
+                {ind10y.trend_90d.change != null && ` ${ind10y.trend_90d.change >= 0 ? "+" : ""}${(ind10y.trend_90d.change * 100).toFixed(0)} bps 90d`}
+              </span>
+            )}
+          </span>
+        )}
+        {indCurve && indCurve.value != null && (
+          <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+            Curve 2s10s:{" "}
+            <strong style={{ color: indCurve.value < 0 ? "#f87171" : "var(--text)" }}>
+              {indCurve.value_fmt}
+            </strong>
+            {indCurve.value < 0 && (
+              <span style={{ marginLeft: 4, fontSize: "0.62rem", color: "#f87171", fontWeight: 600 }}>
+                INVERTED
+              </span>
+            )}
+          </span>
+        )}
+        <span style={{ marginLeft: "auto", fontSize: "0.7rem", color: "var(--muted)" }}>
+          Last refresh: {formatAsof(asof.panel_date, asof.regime_date)}
+        </span>
+      </div>
+
+      {regime?.active_signals && regime.active_signals.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Active signals:</span>
+          {regime.active_signals.map((s) => (
+            <span
+              key={s}
+              style={{
+                padding: "2px 8px",
+                fontSize: "0.7rem",
+                background: "rgba(248,113,113,0.10)",
+                border: "1px solid rgba(248,113,113,0.35)",
+                borderRadius: 999,
+                color: "#f87171",
+                fontWeight: 600,
+              }}
+            >
+              {SIGNAL_LABEL[s] || s.replace(/_/g, " ")}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,139 @@
+"use client";
+
+/**
+ * IndicatorTile — one tile in the Macro panel grid.
+ *
+ * Shows the indicator label, current value, 90d sparkline, and 90d
+ * % change with a direction arrow. Tap/click opens the detail
+ * drawer with the full 5y history.
+ */
+
+import React from "react";
+import { LineChart, Line, ResponsiveContainer, YAxis } from "recharts";
+import type { MacroIndicator } from "@/lib/types";
+
+type Props = {
+  indicator: MacroIndicator;
+  onClick?: (indicator: string) => void;
+};
+
+function changeColor(direction: string | null | undefined, isInverted = false): string {
+  if (!direction) return "var(--muted)";
+  // For inverted indicators (where higher = worse, e.g. recession_prob)
+  // we'd flip semantics; left as a hook for the future. Today: rising
+  // = amber (caution), falling = green, stable = muted.
+  if (direction === "rising") return isInverted ? "#f87171" : "#fbbf24";
+  if (direction === "falling") return "#4ade80";
+  return "var(--muted)";
+}
+
+function changeArrow(direction: string | null | undefined): string {
+  if (direction === "rising") return "↑";
+  if (direction === "falling") return "↓";
+  return "→";
+}
+
+export function IndicatorTile({ indicator, onClick }: Props) {
+  const trend = indicator.trend_90d;
+  const sparkData = (indicator.sparkline || []).filter((p) => typeof p.value === "number");
+  const isInverted =
+    indicator.indicator === "recproba" ||
+    indicator.indicator === "unrate" ||
+    indicator.indicator === "icsa_4wma" ||
+    indicator.indicator === "vixcls" ||
+    indicator.indicator === "gpr_index";
+  const cColor = changeColor(trend?.direction, isInverted);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onClick?.(indicator.indicator)}
+      title={indicator.description}
+      style={{
+        background: "var(--card2, rgba(255,255,255,0.02))",
+        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        borderRadius: 10,
+        padding: "12px 14px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        cursor: onClick ? "pointer" : "default",
+        textAlign: "left",
+        fontFamily: "inherit",
+        color: "var(--text)",
+        transition: "border-color 0.15s ease",
+      }}
+      onMouseEnter={(e) => {
+        if (onClick) e.currentTarget.style.borderColor = "var(--accent, #1A8FD4)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.borderColor = "var(--border, rgba(255,255,255,0.08))";
+      }}
+    >
+      <div
+        style={{
+          fontSize: "0.62rem",
+          color: "var(--muted)",
+          textTransform: "uppercase",
+          letterSpacing: "0.05em",
+          fontWeight: 600,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {indicator.label}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: 4,
+        }}
+      >
+        <span
+          style={{
+            fontSize: "1.05rem",
+            fontWeight: 700,
+            fontVariantNumeric: "tabular-nums",
+            color: "var(--text)",
+          }}
+        >
+          {indicator.value_fmt}
+        </span>
+        {trend?.direction && trend.change_pct != null && (
+          <span
+            style={{
+              fontSize: "0.7rem",
+              fontWeight: 600,
+              color: cColor,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {changeArrow(trend.direction)}{" "}
+            {trend.change_pct >= 0 ? "+" : ""}
+            {trend.change_pct.toFixed(1)}%
+          </span>
+        )}
+      </div>
+      {sparkData.length >= 2 && (
+        <div style={{ width: "100%", height: 24, marginTop: 2 }}>
+          <ResponsiveContainer>
+            <LineChart data={sparkData}>
+              <YAxis hide domain={["dataMin", "dataMax"]} />
+              <Line
+                type="monotone"
+                dataKey="value"
+                stroke={cColor}
+                strokeWidth={1.4}
+                dot={false}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </button>
+  );
+}

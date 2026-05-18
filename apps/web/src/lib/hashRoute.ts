@@ -15,9 +15,15 @@
 
 export type Screen = "portfolio" | "analysis" | "research";
 
+/** Sub-tab inside the Research screen. `null` = default (Stocks). */
+export type ResearchTab = "stocks" | "macro";
+
 export type HashState = {
   screen: Screen | null;
   symbol: string | null;
+  /** Set when the hash carries a research sub-tab segment
+   *  (`#research/macro`). Otherwise null. */
+  researchTab?: ResearchTab | null;
 };
 
 export const SYMBOL_HASH_PREFIX = "symbol/";
@@ -69,7 +75,15 @@ export function parseHash(raw?: string): HashState {
     return { screen: null, symbol: sym || null };
   }
   if (h === "portfolio" || h === "analysis" || h === "research") {
-    return { screen: h as Screen, symbol: null };
+    return { screen: h as Screen, symbol: null, researchTab: null };
+  }
+  // `research/macro` (or any future research/<tab>) routes to the Research
+  // screen with a sub-tab selected. Unknown sub-tabs fall through to null
+  // (the screen treats null as the default Stocks tab).
+  if (h.startsWith("research/")) {
+    const sub = h.slice("research/".length).split("/", 1)[0].toLowerCase().trim();
+    const tab: ResearchTab | null = sub === "macro" || sub === "stocks" ? (sub as ResearchTab) : null;
+    return { screen: "research", symbol: null, researchTab: tab };
   }
   if (h === "strategy") {
     return { screen: "analysis", symbol: null };
