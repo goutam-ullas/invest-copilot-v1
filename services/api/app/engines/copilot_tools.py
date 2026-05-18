@@ -158,6 +158,11 @@ def _concentration_analysis(params: dict, user_id: str | None = None) -> dict:
         "concentration": _prepare_concentration_for_llm(x.get("concentration", {})),
         "sector_weights": x.get("sector_weights", []),
         "missing_sectors": x.get("missing_sectors", []),
+        # Tell the LLM that S&P 500 deltas in `sector_details` are
+        # reference data, not a target. Without this, the model
+        # defaults to recommending sector additions that fill the
+        # gap vs S&P weights — index-matching by default.
+        "sector_benchmark_meta": x.get("sector_benchmark_meta"),
         "risk_flags": x.get("risk_flags", []),
     }
 
@@ -1538,6 +1543,10 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
         "concentration": _prepare_concentration_for_llm(x.get("concentration", {})),
         "sector_weights": sector_weights,
         "missing_sectors": x.get("missing_sectors", []),
+        # Reference-not-target framing for the LLM (see portfolio_xray
+        # for the full meta block). Without this, the model defaults
+        # to recommending sector additions that match S&P 500 weights.
+        "sector_benchmark_meta": x.get("sector_benchmark_meta"),
         "risk_flags": raw_flags,
         "style": x.get("style", {}),
         "valuation": x.get("valuation", {}),

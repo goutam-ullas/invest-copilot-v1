@@ -801,6 +801,21 @@ def compute_portfolio_xray(
                 "enabled": len(etfs_decomposed) > 0,
                 "etfs_decomposed": etfs_decomposed,
             },
+            # Tell the LLM exactly what `benchmark_pct` and `delta_pct`
+            # in sector_details mean. Previously the model treated the
+            # delta as "deficit to fix" — index-matching by default.
+            # This meta explicitly labels the benchmark as reference,
+            # not target, and lists when the gap actually matters.
+            "sector_benchmark_meta": {
+                "benchmark_source": "S&P 500 (approximate March 2026 weights)",
+                "purpose": "reference_only",
+                "interpretation": (
+                    "Delta vs S&P 500 is reference data, NOT a target to converge to. "
+                    "A deliberate growth/value/sector portfolio will show large negative "
+                    "deltas by design. Do not flag a missing sector as a 'gap to fill' "
+                    "unless the user's stated goal/thesis would benefit from it."
+                ),
+            },
             "missing_sectors": missing_sectors,
             "geography_weights": geography_weights,
             "theme_weights": theme_weights,
@@ -1100,14 +1115,23 @@ def _compute_risk_flags(
                 "message": f"{sw['sector']} is {sw['weight']}% — notable sector tilt",
             })
 
-    if len(missing_sectors) >= 3:
+    # "Missing" sectors are flagged at INFO level (not yellow). Absence
+    # of an S&P 500 sector is not by itself a risk — many deliberate
+    # portfolios (growth-focused, value-focused, dividend-focused,
+    # sector-bet) intentionally exclude entire S&P sectors. The LLM
+    # gets to see the gap and decide whether it matters; we don't
+    # pre-judge it as a yellow-level concern. Single-stock and
+    # single-sector CONCENTRATION (>40% sector, >20% single position)
+    # remain yellow/red because those are real risks regardless of
+    # the user's stance.
+    if len(missing_sectors) >= 5:
         sectors_str = ", ".join(missing_sectors[:4])
         if len(missing_sectors) > 4:
             sectors_str += f" +{len(missing_sectors) - 4} more"
         flags.append({
-            "level": "yellow",
+            "level": "info",
             "category": "diversification",
-            "message": f"No exposure to {sectors_str}",
+            "message": f"No exposure to {sectors_str} (may be intentional)",
         })
 
     # --- Valuation flags ---
