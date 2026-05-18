@@ -118,6 +118,31 @@ export function AppLayout() {
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  // 2026-05-18 — Updates unread badge for the mobile bottom-bar tab.
+  // Polls /advisor/insights/unread-count every 60s; also listens for
+  // the `dawo:insight-viewed` event so the badge decrements optimistically
+  // when the user scrolls a card into view.
+  const [mobileUnreadCount, setMobileUnreadCount] = useState<number>(0);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const { getInsightsUnreadCount } = await import("@/lib/client");
+        const r = await getInsightsUnreadCount();
+        if (!cancelled && r) setMobileUnreadCount(r.count || 0);
+      } catch { /* best-effort */ }
+    };
+    tick();
+    const t = setInterval(tick, 60_000);
+    const onViewed = () => setMobileUnreadCount((c) => Math.max(0, c - 1));
+    window.addEventListener("dawo:insight-viewed", onViewed);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+      window.removeEventListener("dawo:insight-viewed", onViewed);
+    };
+  }, []);
   const [analysisData, setAnalysisData] = useState<{ positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }>({
     positions: [], totalValue: 0, attentionItems: [], missingSectors: [],
   });
@@ -874,6 +899,51 @@ export function AppLayout() {
 
       {/* Mobile: Bottom Tab Bar */}
       <nav className="mobileBottomBar">
+        {/* 2026-05-18 — Updates as the first mobile tab, matching the
+            desktop top-nav order. Unread badge mirrors the desktop one. */}
+        <button
+          className={`mobileTab ${screen === "updates" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
+          onClick={() => {
+            navigate("updates");
+            if (chatDrawerOpen) toggleChatDrawer();
+            setMobileActionsOpen(false);
+            setMobileMoreOpen(false);
+          }}
+          style={{ position: "relative" }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="16" y1="13" x2="8" y2="13" />
+            <line x1="16" y1="17" x2="8" y2="17" />
+          </svg>
+          <span>Updates</span>
+          {mobileUnreadCount > 0 && (
+            <span
+              aria-label={`${mobileUnreadCount} unread updates`}
+              style={{
+                position: "absolute",
+                top: 4,
+                right: "50%",
+                marginRight: -22,
+                minWidth: 16,
+                height: 16,
+                padding: "0 4px",
+                fontSize: "0.6rem",
+                fontWeight: 700,
+                color: "#fff",
+                background: "rgba(239,68,68,0.95)",
+                borderRadius: 8,
+                lineHeight: 1.45,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {mobileUnreadCount > 99 ? "99+" : mobileUnreadCount}
+            </span>
+          )}
+        </button>
         {(["portfolio", "analysis", "research"] as Screen[]).map((s) => (
           <button
             key={s}
