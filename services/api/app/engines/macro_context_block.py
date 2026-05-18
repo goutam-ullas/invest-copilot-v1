@@ -10,14 +10,33 @@ Block format (example):
   Active signals: curve_inverted, lei_negative, hy_widening
   Geopolitics: stress 62/100 — themes: US-China tariffs, Middle East tension
   Implication for Technology: <one-line LA-readable guidance>
+  Recent macro events: [SEVERE] Trump 25% tariff on EU autos — 2d ago …
 """
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 log = logging.getLogger(__name__)
+
+
+# Anti-overreaction guardrail #4: time-decay weighting. Events whose
+# horizon_impact_days field has elapsed get suppressed from the LA
+# context block. The LA never sees stale severity spikes; the math
+# only acts on signals within their declared impact window.
+_DECAY_FLOOR = 0.20  # events past 80% of their horizon are dropped.
+
+
+def _event_decay_multiplier(age_days: float, horizon_days: int | None) -> float:
+    """Linear decay over the event's declared horizon.
+
+    age_days=0 → 1.0; age_days=horizon → 0.0; clamped to [0,1].
+    Falls back to a 14-day default horizon when the classifier didn't
+    supply one (matches the cadence at which `severity` becomes stale).
+    """
+    h = float(horizon_days) if horizon_days and horizon_days > 0 else 14.0
+    return max(0.0, min(1.0, 1.0 - (max(0.0, age_days) / h)))
 
 
 def _fmt_pct(v: Any, places: int = 1) -> str:
@@ -139,8 +158,110 @@ def build_macro_context_block(symbol: str, sector: str | None, conn=None) -> str
     except Exception:
         pass
 
+    # Recent macro-level events (policy / geopolitical / regulatory).
+    # Time-decayed so the LA only sees signals still within their
+    # declared impact window — this is anti-overreaction guardrail #4.
+    try:
+        events_block = _render_macro_events_block(conn=conn, lookback_days=7, max_events=5)
+        if events_block:
+            lines.append(events_block)
+    except Exception as e:
+        log.debug("macro_context_block events read failed: %s", e)
+
     if not lines:
         return ""
 
     header = f"## MACRO CONTEXT (as of {today_iso})"
     return header + "\n" + "\n".join(lines)
+
+
+def _render_macro_events_block(
+    conn=None,
+    lookback_days: int = 7,
+    max_events: int = 5,
+) -> str:
+    """Return a one-line summary of recent material macro events.
+
+    Filters: severity in (high, severe); event_type in
+    (macro_pivot, geopolitical, regulatory_action). Time-decay
+    suppresses events past 80% of their declared horizon.
+    Empty string when nothing qualifies.
+    """
+    try:
+        from sqlalchemy import text
+        from app.db import get_engine
+    except Exception:
+        return ""
+
+    eng_local = None
+    own_conn = False
+    if conn is None:
+        try:
+            eng_local = get_engine()
+            conn = eng_local.connect()
+            own_conn = True
+        except Exception:
+            return ""
+
+    since = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).isoformat()
+    try:
+        rows = conn.execute(
+            text("""
+                SELECT e.event_type, e.severity, e.rationale,
+                       e.horizon_impact_days, e.classified_at,
+                       a.headline
+                  FROM news_events e
+                  JOIN news_articles_raw a ON a.id = e.article_id
+                 WHERE e.is_material = 1
+                   AND e.severity IN ('high','severe')
+                   AND e.event_type IN ('macro_pivot','geopolitical','regulatory_action')
+                   AND e.classified_at >= :since
+                 ORDER BY
+                   CASE e.severity WHEN 'severe' THEN 2 ELSE 1 END DESC,
+                   e.classified_at DESC
+                 LIMIT :lim
+            """),
+            {"since": since, "lim": max_events * 3},  # over-pull, then decay-filter
+        ).fetchall()
+    except Exception:
+        if own_conn and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return ""
+    if own_conn and conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    now = datetime.now(timezone.utc)
+    surviving: list[str] = []
+    for r in rows:
+        d = dict(r._mapping) if hasattr(r, "_mapping") else dict(r)
+        ts_raw = d.get("classified_at")
+        try:
+            ts = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+        age_days = (now - ts).total_seconds() / 86400.0
+        decay = _event_decay_multiplier(age_days, d.get("horizon_impact_days"))
+        if decay <= _DECAY_FLOOR:
+            continue
+        # Compact tag line: [SEVERE] headline — Nd ago
+        sev = (d.get("severity") or "").upper()
+        head = (d.get("headline") or "").strip()
+        if len(head) > 110:
+            head = head[:107] + "…"
+        days_ago = max(0, int(round(age_days)))
+        ago = "today" if days_ago == 0 else f"{days_ago}d ago"
+        surviving.append(f"  • [{sev}] {head} — {ago}")
+        if len(surviving) >= max_events:
+            break
+
+    if not surviving:
+        return ""
+    return "Recent macro events (time-decayed):\n" + "\n".join(surviving)

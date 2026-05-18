@@ -7672,3 +7672,165 @@ _register(
     },
     handler=_handle_finalize_report,
 )
+
+
+# ===========================================================================
+# Tool: query_news_events
+# ===========================================================================
+# Lets the agent pull the latest material news/event headlines that touched
+# this symbol (direct hits + adjacent fanout) so it can reconcile its thesis
+# against tariff/policy/litigation/M&A shocks within the last N days.
+#
+# Anti-overreaction guardrail #4 (time-decay) is applied: events past 80% of
+# their declared horizon_impact_days are suppressed even if they fall inside
+# the lookback window.
+
+def _handle_query_news_events(params: dict, **kwargs) -> dict:
+    """Return recent material events touching this symbol."""
+    symbol = kwargs.get("symbol", "UNKNOWN")
+    severity_min = (params.get("severity_min") or "medium").lower()
+    if severity_min not in ("low", "medium", "high", "severe"):
+        severity_min = "medium"
+    lookback_days = int(params.get("lookback_days") or 14)
+    lookback_days = max(1, min(90, lookback_days))
+    max_events = int(params.get("max_events") or 8)
+    max_events = max(1, min(20, max_events))
+
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import text
+    from ..db import get_engine
+
+    severity_rank = {"low": 1, "medium": 2, "high": 3, "severe": 4}
+    allowed = [s for s, r in severity_rank.items() if r >= severity_rank[severity_min]]
+    severity_in = "(" + ",".join(f"'{s}'" for s in allowed) + ")"
+    since = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).isoformat()
+
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine") or get_engine()
+    owns_conn = False
+    if conn is None:
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        rows = conn.execute(
+            text(f"""
+                SELECT e.article_id, e.event_type, e.severity, e.rationale,
+                       e.horizon_impact_days, e.classified_at,
+                       a.headline, a.url, a.source, a.published_at,
+                       l.relevance
+                  FROM news_event_symbol_link l
+                  JOIN news_events e ON e.article_id = l.article_id
+                  JOIN news_articles_raw a ON a.id = e.article_id
+                 WHERE l.symbol = :sym
+                   AND e.is_material = 1
+                   AND e.severity IN {severity_in}
+                   AND e.classified_at >= :since
+                 ORDER BY
+                   CASE e.severity
+                     WHEN 'severe' THEN 4
+                     WHEN 'high'   THEN 3
+                     WHEN 'medium' THEN 2
+                     ELSE 1
+                   END DESC,
+                   e.classified_at DESC
+                 LIMIT :lim
+            """),
+            {"sym": symbol.upper(), "since": since, "lim": max_events * 3},
+        ).fetchall()
+
+        # Apply time-decay (guardrail #4).
+        from .macro_context_block import _event_decay_multiplier, _DECAY_FLOOR
+
+        now = datetime.now(timezone.utc)
+        events: list[dict] = []
+        for r in rows:
+            d = dict(r._mapping) if hasattr(r, "_mapping") else dict(r)
+            try:
+                ts = datetime.fromisoformat(str(d.get("classified_at")).replace("Z", "+00:00"))
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+            except Exception:
+                continue
+            age_days = (now - ts).total_seconds() / 86400.0
+            decay = _event_decay_multiplier(age_days, d.get("horizon_impact_days"))
+            if decay <= _DECAY_FLOOR:
+                continue
+            events.append({
+                "article_id": d.get("article_id"),
+                "event_type": d.get("event_type"),
+                "severity": d.get("severity"),
+                "decay_multiplier": round(decay, 2),
+                "rationale": d.get("rationale"),
+                "headline": d.get("headline"),
+                "url": d.get("url"),
+                "source": d.get("source"),
+                "horizon_impact_days": d.get("horizon_impact_days"),
+                "classified_at": str(d.get("classified_at") or ""),
+                "relevance": d.get("relevance"),
+            })
+            if len(events) >= max_events:
+                break
+
+        return {
+            "ok": True,
+            "result": {
+                "symbol": symbol.upper(),
+                "lookback_days": lookback_days,
+                "severity_min": severity_min,
+                "events": events,
+                "n_events": len(events),
+                "guidance": (
+                    "Time-decayed material events touching this symbol. "
+                    "Anti-overreaction guardrails apply: the LA verdict's "
+                    "target_base should only move if an event materially "
+                    "shifts an underlying assumption (margin, growth, WACC). "
+                    "Otherwise reflect impact in caveats + scenario weights "
+                    "(<=15pp shift) and cite the event in variant_perception."
+                ),
+            },
+        }
+    finally:
+        if owns_conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+_register(
+    name="query_news_events",
+    description=(
+        "Retrieve recent material news/events touching this symbol "
+        "(direct + adjacent fanout). Returns time-decayed events with "
+        "severity, event_type, horizon, and a decay multiplier. Use after "
+        "scenario authoring to confirm or challenge the bull/base/bear "
+        "frames against real-world news. IMPORTANT: events shift "
+        "scenario weights (capped at +/-15pp) and caveats; they should "
+        "only move target_base when they alter a fundamental assumption."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "severity_min": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "severe"],
+                "description": "Minimum severity to include. Default 'medium'.",
+            },
+            "lookback_days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 90,
+                "description": "How far back to look. Default 14.",
+            },
+            "max_events": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "Cap on returned events. Default 8.",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_query_news_events,
+)

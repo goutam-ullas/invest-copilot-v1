@@ -775,6 +775,38 @@ export async function fetchPortfolioMacroExposure(region = "us") {
   );
 }
 
+// ── News events (Macro tab event strip + symbol-page timeline) ────────
+
+export async function fetchMacroNewsStream(
+  region: string = "US",
+  hours: number = 72,
+  severityMin: "high" | "severe" = "high",
+) {
+  const params = new URLSearchParams({
+    region,
+    hours: String(hours),
+    severity_min: severityMin,
+  });
+  return fetchJson<import("./types").NewsEventStream>(
+    `/engines/news/macro-stream?${params.toString()}`,
+  );
+}
+
+export async function fetchSymbolNewsEvents(
+  symbol: string,
+  hours: number = 168,
+  severityMin: "low" | "medium" | "high" | "severe" = "medium",
+) {
+  const params = new URLSearchParams({
+    symbol,
+    hours: String(hours),
+    severity_min: severityMin,
+  });
+  return fetchJson<import("./types").NewsEventStream>(
+    `/engines/news/events?${params.toString()}`,
+  );
+}
+
 // Phase J2 — past earnings events for the price-chart event-dot overlay.
 // Hits the existing `/engines/earnings/{symbol}/history` route which
 // returns up to 20 rows from the `earnings_events` table with

@@ -1255,6 +1255,26 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
     except Exception as e:
         log.debug("assumptions_researcher: macro tilt skipped: %s", e)
 
+    # Event overlay (anti-overreaction guardrail #3: capped at ±15pp,
+    # time-decayed, sector-elasticity-moderated). Layers on top of the
+    # macro tilt — both share the same cap so total shock to the prior
+    # remains bounded.
+    try:
+        bull3, base3, bear3, event_notes = _apply_event_overlay(
+            bull, base_p, bear,
+            symbol=packet.get("symbol"),
+            sector=sector_for_tilt,
+        )
+        if event_notes:
+            event_rationale = "events: " + "; ".join(event_notes[:5])
+            sp_rationale = (
+                (sp_rationale or "") + (" · " if sp_rationale else "") + event_rationale
+            )[:700]
+            sp_source = f"{sp_source}+events"
+        bull, base_p, bear = bull3, base3, bear3
+    except Exception as e:
+        log.debug("assumptions_researcher: event overlay skipped: %s", e)
+
     overrides["scenario_probabilities"] = {
         "value": {"bull": bull, "base": base_p, "bear": bear},
         "rationale": sp_rationale,
@@ -1337,6 +1357,131 @@ def _apply_macro_tilt(
     if total <= 0:
         return bull, base, bear, []
     return bull / total, new_base / total, new_bear / total, notes
+
+
+def _apply_event_overlay(
+    bull: float, base: float, bear: float,
+    symbol: str | None,
+    sector: str | None,
+    *,
+    lookback_days: int = 14,
+) -> tuple[float, float, float, list[str]]:
+    """Adjust scenario probabilities for recent material news events.
+
+    Anti-overreaction guardrails:
+      - Only events with severity in (high, severe) contribute.
+      - Each event's contribution is scaled by its time-decay multiplier
+        (matches macro_context_block._event_decay_multiplier).
+      - Net tilt is sector-elasticity-moderated and **hard-capped at ±15pp**
+        — a single shock cannot whipsaw the entire scenario frame.
+      - Direction inferred from event_type:
+          regulatory_action  → bearish (default; tariffs, fines, sanctions)
+          geopolitical       → bearish
+          supply_disruption  → bearish
+          macro_pivot        → bias toward base (uncertainty); small bear tilt
+          m_and_a            → mildly bullish
+          everything else    → neutral (no-op)
+
+    Returns (bull, base, bear, notes). Renormalised. Pass-through when the
+    event feed is empty or the engine can't read it.
+    """
+    if symbol is None:
+        return bull, base, bear, []
+    try:
+        from ..core.config import settings as _settings
+        if not getattr(_settings, "MACRO_OVERLAY_ENABLED", True):
+            return bull, base, bear, []
+    except Exception:
+        pass
+
+    try:
+        from .macro_regime import sector_elasticity
+        from .macro_context_block import _event_decay_multiplier, _DECAY_FLOOR
+        from ..db import get_engine
+        from sqlalchemy import text
+        from datetime import datetime, timedelta, timezone
+    except Exception:
+        return bull, base, bear, []
+
+    since = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).isoformat()
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT e.event_type, e.severity, e.horizon_impact_days,
+                           e.classified_at
+                      FROM news_event_symbol_link l
+                      JOIN news_events e ON e.article_id = l.article_id
+                     WHERE l.symbol = :sym
+                       AND e.is_material = 1
+                       AND e.severity IN ('high','severe')
+                       AND e.classified_at >= :since
+                """),
+                {"sym": symbol.upper(), "since": since},
+            ).fetchall()
+    except Exception:
+        return bull, base, bear, []
+
+    if not rows:
+        return bull, base, bear, []
+
+    bear_weight: dict[str, float] = {
+        "regulatory_action": 1.0,
+        "geopolitical": 0.8,
+        "supply_disruption": 0.7,
+        "litigation": 0.6,
+        "cyber_incident": 0.5,
+        "macro_pivot": 0.3,
+        "management_change": 0.4,
+        "m_and_a": -0.4,  # mildly bullish
+    }
+
+    now = datetime.now(timezone.utc)
+    bear_tilt = 0.0
+    notes: list[str] = []
+    for r in rows:
+        d = dict(r._mapping) if hasattr(r, "_mapping") else dict(r)
+        try:
+            ts = datetime.fromisoformat(str(d.get("classified_at")).replace("Z", "+00:00"))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+        age_days = (now - ts).total_seconds() / 86400.0
+        decay = _event_decay_multiplier(age_days, d.get("horizon_impact_days"))
+        if decay <= _DECAY_FLOOR:
+            continue
+        sev = (d.get("severity") or "").lower()
+        sev_mult = 0.04 if sev == "severe" else 0.02  # per-event pp contribution
+        dir_w = bear_weight.get((d.get("event_type") or "").lower(), 0.0)
+        if dir_w == 0.0:
+            continue
+        bear_tilt += sev_mult * dir_w * decay
+        notes.append(f"{(d.get('event_type') or '')}/{sev}")
+
+    if abs(bear_tilt) < 1e-4:
+        return bull, base, bear, []
+
+    elasticity = sector_elasticity(sector)
+    bear_tilt *= elasticity
+
+    # Guardrail #3: hard cap at ±15pp.
+    bear_tilt = max(-0.15, min(0.15, bear_tilt))
+
+    new_base = max(0.05, base - bear_tilt)
+    new_bear = max(0.0, bear + bear_tilt) if bear_tilt > 0 else bear
+    new_bull = bull
+    if bear_tilt < 0:
+        # Bullish shift moves weight from base into bull.
+        new_bull = bull + (-bear_tilt)
+        new_base = max(0.05, base - (-bear_tilt))
+        new_bear = bear
+
+    total = new_bull + new_base + new_bear
+    if total <= 0:
+        return bull, base, bear, []
+    return new_bull / total, new_base / total, new_bear / total, notes
 
 
 def packet_to_calibration_context(packet: dict) -> str:

@@ -1573,3 +1573,45 @@ export type PortfolioMacroExposure = {
   sector_breakdown: PortfolioMacroExposureSector[];
   top_sensitive_holdings: PortfolioMacroExposureHolding[];
 };
+
+// ── News events ───────────────────────────────────────────────────────
+
+export type NewsEventSeverity = "low" | "medium" | "high" | "severe";
+
+export type NewsEventType =
+  | "product_launch"
+  | "m_and_a"
+  | "regulatory_action"
+  | "management_change"
+  | "cyber_incident"
+  | "litigation"
+  | "customer_event"
+  | "supply_disruption"
+  | "geopolitical"
+  | "macro_pivot"
+  | "other";
+
+export type NewsEvent = {
+  article_id: number;
+  event_type: NewsEventType | null;
+  severity: NewsEventSeverity | null;
+  rationale: string | null;
+  horizon_impact_days: number | null;
+  classified_at: string;
+  headline: string;
+  url: string;
+  source: string;
+  published_at: string;
+  affected_symbols: string[];
+  industries_touched: string[];
+  relevance?: "direct" | "adjacent" | "sector_wide" | null;
+};
+
+export type NewsEventStream = {
+  events: NewsEvent[];
+  asof: string;
+  region?: string;
+  symbol?: string;
+  lookback_hours?: number;
+  error?: string;
+};

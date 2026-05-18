@@ -466,6 +466,16 @@ Call `finalize_report` with:
     (e.g. "Consensus underweights 'FSD unsupervised approval' bull optionality
     while overweighting 'Demand compression 20% YoY' bear risk"). Do not invent
     disagreement — if you agree with consensus, say so.
+
+    **Anti-overreaction anchoring rule** (added 2026-05-18): if the
+    `query_news_events` tool returned material events that influenced your
+    scenario weights or caveats, `variant_perception` MUST reconcile them
+    against the fundamental valuation. State explicitly which assumption
+    they shifted (margin / growth / WACC / scenario probability) and which
+    they DID NOT. Example: "Iran-strike oil spike widens the base-case
+    discount rate by ~30 bps but does NOT change the 2027e revenue
+    trajectory — base target unchanged; bear-case weight up 8 pp." This
+    prevents narrative drift where a coincident event drags target_base.
   • `caveats` — REQUIRED, ≥2 entries (high-variance calls need ≥3).
     Unquantifiable risks OUTSIDE the per-scenario frame (momentum,
     consensus revision direction, governance, binary regulatory). Each caveat

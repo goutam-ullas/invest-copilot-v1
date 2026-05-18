@@ -28,6 +28,9 @@ import { SectorImplicationsMatrix } from "@/components/macro/SectorImplicationsM
 import { IndicatorDetailDrawer } from "@/components/macro/IndicatorDetailDrawer";
 import { PortfolioMacroExposure } from "@/components/macro/PortfolioMacroExposure";
 import { RegionSelector, type MacroRegion } from "@/components/macro/RegionSelector";
+import { NewsEventStrip } from "@/components/macro/NewsEventStrip";
+import { EventDetailDrawer } from "@/components/macro/EventDetailDrawer";
+import type { NewsEvent } from "@/lib/types";
 
 const CATEGORY_ORDER = [
   "rates",
@@ -53,6 +56,7 @@ export function MacroResearchPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [drawerIndicator, setDrawerIndicator] = useState<string | null>(null);
+  const [eventDrawer, setEventDrawer] = useState<NewsEvent | null>(null);
 
   const [region, setRegion] = useState<MacroRegion>(() => {
     if (typeof window === "undefined") return "US";
@@ -211,6 +215,7 @@ export function MacroResearchPanel() {
         }}
         region={region}
       />
+      <NewsEventStrip region={region} onSelect={setEventDrawer} />
       {region !== "US" && (
         <div
           style={{
@@ -258,6 +263,10 @@ export function MacroResearchPanel() {
           indicator={drawerIndicator}
           onClose={() => setDrawerIndicator(null)}
         />
+      )}
+
+      {eventDrawer && (
+        <EventDetailDrawer event={eventDrawer} onClose={() => setEventDrawer(null)} />
       )}
     </div>
   );

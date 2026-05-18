@@ -1034,6 +1034,47 @@ export const GLOSSARY = {
     why_it_matters: "Used to compute portfolio-level macro exposure vs the S&P 500 benchmark.",
     domain: "macro",
   },
+
+  // ---------------------------------------------------------------------
+  // News events
+  // ---------------------------------------------------------------------
+  news_event_severity: {
+    label: "News Event Severity",
+    short: "Severity",
+    definition:
+      "Dawo's classifier rates each material news event as low / medium / high / severe based on the magnitude and persistence of the implied earnings impact. Only high+ events feed the Lead Analyst's scenario weights, and shifts are capped at ±15pp so a single headline can't whipsaw a thesis.",
+    why_it_matters:
+      "Severe = recession-sized shock (tariffs, war, major guidance cut). High = quarter-mover. Below high = surfaced for awareness only.",
+    domain: "macro",
+  },
+  event_type_geopolitical: {
+    label: "Geopolitical Event",
+    short: "Geopolitical",
+    definition:
+      "Wars, sanctions, election shocks, sovereign crises. Drives risk-off rotations (energy + defense up; cyclicals down) and elevates the cross-asset GPR Index.",
+    domain: "macro",
+  },
+  event_type_macro_pivot: {
+    label: "Macro Pivot",
+    short: "Macro pivot",
+    definition:
+      "A discrete shift in central-bank stance, fiscal policy, or major macro indicator (e.g. ECB cut announcement, US debt-ceiling deal, surprise NFP print). Often the proximate cause of regime-level repricing.",
+    domain: "macro",
+  },
+  event_type_regulatory_action: {
+    label: "Regulatory Action",
+    short: "Regulatory",
+    definition:
+      "Tariffs, fines, antitrust decisions, export controls, drug approvals/denials. Surface area is huge — these are the most-frequent severe events in modern markets.",
+    domain: "macro",
+  },
+  event_horizon_impact: {
+    label: "Horizon Impact (Days)",
+    short: "Horizon",
+    definition:
+      "How long the classifier estimates the event will materially affect earnings. Dawo uses this to time-decay the event's weight: a 30-day-horizon event has zero weight by day 31. Prevents stale shocks from dragging today's verdict.",
+    domain: "macro",
+  },
 } as const satisfies Record<string, GlossaryEntry>;
 
 // Phase E1 (2026-05-15) — reconciled threshold note on diversification_ratio.
