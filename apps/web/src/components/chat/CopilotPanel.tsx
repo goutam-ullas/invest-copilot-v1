@@ -583,8 +583,13 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             zIndex: 5,
             margin: "0 0 8px",
             padding: "6px 10px",
-            background: "rgba(234,179,8,0.08)",
-            border: "1px solid rgba(234,179,8,0.22)",
+            // Solid panel surface with amber tint layered on top — the
+            // previous 0.08-opacity amber let scrolled chat text show
+            // through the pill, making it unreadable on busy turns.
+            background:
+              "linear-gradient(rgba(234,179,8,0.10), rgba(234,179,8,0.10)), var(--card, #15171a)",
+            backgroundColor: "var(--card, #15171a)",
+            border: "1px solid rgba(234,179,8,0.35)",
             borderRadius: 8,
             display: "flex",
             alignItems: "flex-start",
@@ -592,6 +597,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             fontSize: "0.7rem",
             lineHeight: 1.45,
             color: "var(--muted)",
+            boxShadow: "0 1px 0 rgba(0,0,0,0.4)",
           }}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0, marginTop: 1 }}>
