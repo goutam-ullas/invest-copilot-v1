@@ -24,6 +24,7 @@ const DOMAIN_LABELS: Record<GlossaryDomain, string> = {
   capital: "Capital allocation",
   performance: "Performance",
   structural: "Concepts & jargon",
+  macro: "Macroeconomics",
 };
 
 // Stable display order. Matches roughly the order users encounter
@@ -35,6 +36,7 @@ const DOMAIN_ORDER: GlossaryDomain[] = [
   "portfolio_risk",
   "performance",
   "capital",
+  "macro",
   "structural",
 ];
 
@@ -53,6 +55,7 @@ export default function GlossaryPage() {
       capital: [],
       performance: [],
       structural: [],
+      macro: [],
     };
     for (const [key, entry] of Object.entries(GLOSSARY)) {
       const e = entry as GlossaryEntry;
@@ -77,6 +80,7 @@ export default function GlossaryPage() {
       capital: [],
       performance: [],
       structural: [],
+      macro: [],
     };
     for (const d of DOMAIN_ORDER) {
       result[d] = grouped[d].filter((e) =>

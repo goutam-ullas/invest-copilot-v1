@@ -11,6 +11,8 @@
 import React from "react";
 import { LineChart, Line, ResponsiveContainer, YAxis } from "recharts";
 import type { MacroIndicator } from "@/lib/types";
+import { Jargon } from "@/components/shared/Jargon";
+import { glossaryTermForIndicator } from "@/lib/macroGlossaryMap";
 
 type Props = {
   indicator: MacroIndicator;
@@ -43,11 +45,19 @@ export function IndicatorTile({ indicator, onClick }: Props) {
     indicator.indicator === "vixcls" ||
     indicator.indicator === "gpr_index";
   const cColor = changeColor(trend?.direction, isInverted);
+  const glossaryTerm = glossaryTermForIndicator(indicator.indicator);
 
   return (
-    <button
-      type="button"
+    <div
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
       onClick={() => onClick?.(indicator.indicator)}
+      onKeyDown={(e) => {
+        if (onClick && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onClick(indicator.indicator);
+        }
+      }}
       title={indicator.description}
       style={{
         background: "var(--card2, rgba(255,255,255,0.02))",
@@ -77,12 +87,27 @@ export function IndicatorTile({ indicator, onClick }: Props) {
           textTransform: "uppercase",
           letterSpacing: "0.05em",
           fontWeight: 600,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          minWidth: 0,
         }}
       >
-        {indicator.label}
+        <span
+          style={{
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            minWidth: 0,
+          }}
+        >
+          {indicator.label}
+        </span>
+        {glossaryTerm && (
+          <span onClick={(e) => e.stopPropagation()} style={{ flexShrink: 0 }}>
+            <Jargon term={glossaryTerm} iconOnly />
+          </span>
+        )}
       </div>
       <div
         style={{
@@ -134,6 +159,6 @@ export function IndicatorTile({ indicator, onClick }: Props) {
           </ResponsiveContainer>
         </div>
       )}
-    </button>
+    </div>
   );
 }

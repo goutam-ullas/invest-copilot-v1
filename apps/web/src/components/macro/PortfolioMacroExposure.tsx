@@ -11,6 +11,7 @@
 import React, { useEffect, useState } from "react";
 import { fetchPortfolioMacroExposure } from "@/lib/client";
 import type { PortfolioMacroExposure as PME } from "@/lib/types";
+import { Jargon } from "@/components/shared/Jargon";
 
 function ElasticityBar({ value, max }: { value: number; max: number }) {
   const pct = Math.max(0, Math.min(100, (value / Math.max(0.001, max)) * 100));
@@ -100,9 +101,13 @@ export function PortfolioMacroExposure() {
           letterSpacing: "0.08em",
           fontWeight: 700,
           color: "var(--text)",
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
         }}
       >
         Your portfolio · macro exposure
+        <Jargon term="macro_elasticity" iconOnly />
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

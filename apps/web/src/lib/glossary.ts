@@ -27,7 +27,8 @@ export type GlossaryDomain =
   | "portfolio_risk"
   | "capital"
   | "performance"
-  | "structural";
+  | "structural"
+  | "macro";
 
 export type GlossaryEntry = {
   /** Full canonical name shown as the tooltip title. */
@@ -829,6 +830,209 @@ export const GLOSSARY = {
     definition:
       "NAV (Net Asset Value) is the per-share value of a fund's underlying holdings: total assets − total liabilities, divided by shares outstanding. For ETFs, the market price usually tracks NAV closely (within a few basis points); a persistent gap is called a premium or discount.",
     domain: "structural",
+  },
+
+  // ---------------------------------------------------------------------
+  // Macro overlay — categories
+  // ---------------------------------------------------------------------
+  macro_rates: {
+    label: "Rates",
+    short: "Rates",
+    definition:
+      "Government bond yields and central-bank policy rates. The 'risk-free rate' anchor for every stock's discount rate — when rates rise, future cash flows are worth less today, so growth stocks compress.",
+    why_it_matters: "10Y Treasury is the global benchmark; central-bank rates (Fed, ECB, BoE, BoJ) set the front end.",
+    domain: "macro",
+  },
+  macro_credit: {
+    label: "Credit",
+    short: "Credit",
+    definition:
+      "Corporate-bond risk premia — how much extra yield investors demand to lend to companies vs governments. Widening spreads = market expects more defaults.",
+    why_it_matters: "HY OAS above 6% historically flags recession stress; below 3% signals complacency.",
+    domain: "macro",
+  },
+  macro_cycle: {
+    label: "Cycle",
+    short: "Cycle",
+    definition:
+      "Forward-looking indicators that flag where in the business cycle we are: recession probability, yield curve shape, leading economic index.",
+    domain: "macro",
+  },
+  macro_growth: {
+    label: "Growth",
+    short: "Growth",
+    definition:
+      "Realized economic output growth: GDP, industrial production, retail sales. Backward-looking but anchors earnings expectations.",
+    domain: "macro",
+  },
+  macro_inflation: {
+    label: "Inflation",
+    short: "Inflation",
+    definition:
+      "Year-over-year change in consumer or producer prices. Drives central-bank policy and erodes nominal returns.",
+    why_it_matters: "Most central banks target ~2% CPI; sustained readings above 3% trigger tightening cycles.",
+    domain: "macro",
+  },
+  macro_labor: {
+    label: "Labor",
+    short: "Labor",
+    definition:
+      "Employment and wage indicators: unemployment, jobless claims, payrolls. Tight labor markets fuel inflation; loose ones flag recession.",
+    domain: "macro",
+  },
+  macro_consumer: {
+    label: "Consumer",
+    short: "Consumer",
+    definition:
+      "Consumer demand pulse: retail sales, sentiment, real disposable income. ~70% of US GDP is consumer spending.",
+    domain: "macro",
+  },
+  macro_activity: {
+    label: "Activity",
+    short: "Activity",
+    definition:
+      "Business-activity surveys (ISM Manufacturing & Services PMI). Above 50 = expansion, below 50 = contraction.",
+    domain: "macro",
+  },
+  macro_cross_asset: {
+    label: "Cross-Asset",
+    short: "Cross-Asset",
+    definition:
+      "Markets outside equities that signal global risk appetite: oil, the dollar, gold, copper, FX rates, volatility.",
+    domain: "macro",
+  },
+  macro_debt: {
+    label: "Debt",
+    short: "Debt",
+    definition:
+      "Aggregate leverage indicators (government, corporate, household). High levels constrain future policy space.",
+    domain: "macro",
+  },
+  macro_geopolitics: {
+    label: "Geopolitics",
+    short: "Geopolitics",
+    definition:
+      "Quantitative measures of policy uncertainty and geopolitical risk based on news-text analysis.",
+    domain: "macro",
+  },
+
+  // ---------------------------------------------------------------------
+  // Macro overlay — specific indicators (the acronym terms)
+  // ---------------------------------------------------------------------
+  macro_dgs10: {
+    label: "10-Year Treasury Yield",
+    short: "10Y Treasury",
+    definition:
+      "Yield on the 10-year US Treasury note. The benchmark long-term US 'risk-free rate' that anchors every DCF discount rate globally.",
+    why_it_matters: "Rising yields compress growth-stock multiples; falling yields lift them. Historical norm: 3-5%.",
+    domain: "macro",
+  },
+  macro_t10y2y: {
+    label: "Yield Curve (10Y − 2Y)",
+    short: "Curve 10Y-2Y",
+    definition:
+      "Spread between 10-year and 2-year Treasury yields. When negative ('inverted'), short-term rates exceed long-term rates — a classic recession-warning signal.",
+    why_it_matters: "Every US recession since 1970 was preceded by a 10Y-2Y inversion 6-18 months prior.",
+    domain: "macro",
+  },
+  macro_fedfunds: {
+    label: "Fed Funds Rate",
+    short: "Fed Funds",
+    definition:
+      "The target overnight rate set by the US Federal Reserve. Sets the floor for all other US short-term rates.",
+    domain: "macro",
+  },
+  macro_vix: {
+    label: "VIX — Volatility Index",
+    short: "VIX",
+    definition:
+      "Forward-looking 30-day implied volatility of the S&P 500, derived from option prices. Often called the 'fear gauge'.",
+    why_it_matters: "Below 15 = complacent; 15-25 = normal; above 30 = panic. Spikes typically mark short-term lows.",
+    domain: "macro",
+  },
+  macro_hy_oas: {
+    label: "High-Yield OAS",
+    short: "HY OAS",
+    definition:
+      "Option-Adjusted Spread for the US High-Yield (junk-bond) index — the extra yield investors demand vs Treasuries to compensate for default risk.",
+    why_it_matters: "Below 3% = complacent; 3-5% = normal; above 6% = stress; above 8% = recession-style.",
+    domain: "macro",
+  },
+  macro_recproba: {
+    label: "Recession Probability (NY Fed)",
+    short: "Recession Prob.",
+    definition:
+      "Smoothed 12-month-ahead US recession probability from the New York Fed, derived from the yield curve.",
+    why_it_matters: "Above 30% historically marks elevated risk; readings above 40% have preceded every modern US recession.",
+    domain: "macro",
+  },
+  macro_dxy: {
+    label: "Dollar Index (DXY/DTWEXBGS)",
+    short: "DXY",
+    definition:
+      "Trade-weighted US dollar value vs a basket of foreign currencies. A stronger dollar hurts US exporters and dollar-denominated commodities.",
+    domain: "macro",
+  },
+  macro_gpr: {
+    label: "Geopolitical Risk Index",
+    short: "GPR",
+    definition:
+      "Daily geopolitical-risk index based on news-text analysis (Caldara & Iacoviello). Spikes during wars, terror events, and major diplomatic crises.",
+    domain: "macro",
+  },
+  macro_lei: {
+    label: "Leading Economic Index",
+    short: "LEI",
+    definition:
+      "Composite of 10 forward-looking US indicators (manufacturing orders, building permits, claims, etc.) compiled by the Conference Board.",
+    why_it_matters: "Sustained year-over-year decline historically precedes recession by 6-12 months.",
+    domain: "macro",
+  },
+  macro_ism_pmi: {
+    label: "ISM PMI",
+    short: "ISM PMI",
+    definition:
+      "Purchasing Managers' Index — monthly survey of supply-chain managers' new orders, production, employment, and inventories.",
+    why_it_matters: "Above 50 = expansion; below 50 = contraction; below 45 = recession-style stress.",
+    domain: "macro",
+  },
+  macro_cpi: {
+    label: "CPI (Consumer Price Index)",
+    short: "CPI",
+    definition:
+      "Year-over-year change in a basket of consumer prices. The headline inflation measure central banks target.",
+    domain: "macro",
+  },
+  macro_erp: {
+    label: "Equity Risk Premium",
+    short: "ERP",
+    definition:
+      "Extra return investors demand for holding equities vs risk-free bonds. Dawo proxies this from HY credit spreads — higher spreads = higher ERP = higher discount rates.",
+    domain: "macro",
+  },
+  macro_wacc: {
+    label: "WACC (Weighted-Average Cost of Capital)",
+    short: "WACC",
+    definition:
+      "The blended discount rate for a company's future cash flows, weighting equity and debt costs. Dawo computes a live WACC per symbol using the local risk-free rate + ERP from credit spreads.",
+    why_it_matters: "WACC is the most sensitive DCF input — a 100 bps change can move fair value by 15-25%.",
+    domain: "macro",
+  },
+  macro_regime: {
+    label: "Macro Regime",
+    short: "Regime",
+    definition:
+      "Dawo's automated classification of where the economy sits in the business cycle, based on curve, credit, growth, and labor signals. Four states: expansion, late_cycle, recession, recovery.",
+    why_it_matters: "Drives sector elasticity in scenarios — defensives outperform in recession, cyclicals in recovery.",
+    domain: "macro",
+  },
+  macro_elasticity: {
+    label: "Sector Macro Elasticity",
+    short: "Elasticity",
+    definition:
+      "How sensitive a sector's earnings are to the macro cycle. Cyclicals (Industrials, Financials, Materials) = 1.0×; Defensives (Staples, Utilities, Healthcare) ≈ 0.3×.",
+    why_it_matters: "Used to compute portfolio-level macro exposure vs the S&P 500 benchmark.",
+    domain: "macro",
   },
 } as const satisfies Record<string, GlossaryEntry>;
 

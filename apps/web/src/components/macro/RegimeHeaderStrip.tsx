@@ -10,6 +10,7 @@
 
 import React from "react";
 import type { MacroRegime, MacroIndicator } from "@/lib/types";
+import { Jargon } from "@/components/shared/Jargon";
 
 type Props = {
   regime: MacroRegime | null;
@@ -73,16 +74,21 @@ export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
             background: tone.bg,
             border: `1px solid ${tone.color}55`,
             borderRadius: 4,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
           }}
         >
           {tone.label}
+          <Jargon term="macro_regime" iconOnly />
         </span>
         {regime?.recession_prob != null && (
-          <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+          <span style={{ fontSize: "0.84rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
             Recession prob:{" "}
             <strong style={{ color: regime.recession_prob > 30 ? "#fbbf24" : "var(--text)" }}>
               {regime.recession_prob.toFixed(1)}%
             </strong>
+            <Jargon term="macro_recproba" iconOnly />
           </span>
         )}
         {ind10y && ind10y.value != null && (
@@ -104,8 +110,8 @@ export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
           </span>
         )}
         {indCurve && indCurve.value != null && (
-          <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
-            Curve 2s10s:{" "}
+          <span style={{ fontSize: "0.84rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <Jargon term="macro_t10y2y" label="Curve 2s10s" />
             <strong style={{ color: indCurve.value < 0 ? "#f87171" : "var(--text)" }}>
               {indCurve.value_fmt}
             </strong>
