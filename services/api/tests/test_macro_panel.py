@@ -85,3 +85,46 @@ def test_get_trend_insufficient_history(db_engine):
         conn.commit()
         result = mp.get_trend("dgs10", conn=conn)
         assert result is None
+
+
+# ── Region routing (PR 1 of global macro coverage) ────────────────
+
+
+def test_rfr_indicator_for_region_us():
+    from app.engines.macro_panel import rfr_indicator_for_region
+    assert rfr_indicator_for_region("US") == "dgs10"
+
+
+def test_rfr_indicator_for_region_uk_aliases():
+    from app.engines.macro_panel import rfr_indicator_for_region
+    assert rfr_indicator_for_region("GB") == "gb_10y_monthly"
+    assert rfr_indicator_for_region("UK") == "gb_10y_monthly"
+
+
+def test_rfr_indicator_for_region_eurozone_uses_bund():
+    from app.engines.macro_panel import rfr_indicator_for_region
+    for c in ["DE", "FR", "IT", "ES", "NL", "IE", "AT", "BE", "FI", "LU", "PT", "GR"]:
+        assert rfr_indicator_for_region(c) == "de_10y_monthly", f"{c} should map to Bund"
+
+
+def test_rfr_indicator_for_region_japan():
+    from app.engines.macro_panel import rfr_indicator_for_region
+    assert rfr_indicator_for_region("JP") == "jp_10y_monthly"
+
+
+def test_rfr_indicator_for_region_unmapped_fallback_us():
+    """Symbols with unknown/null country fall back to US — no regression."""
+    from app.engines.macro_panel import rfr_indicator_for_region
+    assert rfr_indicator_for_region(None) == "dgs10"
+    assert rfr_indicator_for_region("") == "dgs10"
+    assert rfr_indicator_for_region("CN") == "dgs10"
+    assert rfr_indicator_for_region("XX") == "dgs10"
+
+
+def test_erp_indicator_for_region():
+    from app.engines.macro_panel import erp_indicator_for_region
+    assert erp_indicator_for_region("US") == "bamlh0a0hym2"
+    assert erp_indicator_for_region("DE") == "eu_hy_oas"
+    assert erp_indicator_for_region("GB") == "eu_hy_oas"
+    assert erp_indicator_for_region("JP") == "bamlh0a0hym2"  # JP has no clean FRED credit feed
+    assert erp_indicator_for_region(None) == "bamlh0a0hym2"

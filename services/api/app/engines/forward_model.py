@@ -590,22 +590,42 @@ def _compute_wacc(
     except Exception:
         erp = WACC_ERP
 
-    # 2026-05-18 — Macro overlay: live RFR + credit-spread-derived ERP.
-    # Applies only when MACRO_OVERLAY_ENABLED is on AND the caller didn't
-    # already supply an explicit `wacc_risk_free` (which still wins).
+    # 2026-05-18 — Macro overlay (region-aware as of PR 1 global coverage).
+    # Looks up the symbol's country → picks the regional RFR + ERP series
+    # → reads the live value from macro_panel. US is the fallback for
+    # unmapped countries so non-US ADRs / OTC tickers don't regress.
+    # Only fires when MACRO_OVERLAY_ENABLED is on AND the caller didn't
+    # supply an explicit `wacc_risk_free` (which still wins).
     try:
         from ..core.config import settings as _settings
         if _settings.MACRO_OVERLAY_ENABLED and a.get("wacc_risk_free") is None:
-            from .macro_panel import get_latest_panel
+            from .macro_panel import (
+                get_latest_panel,
+                rfr_indicator_for_region,
+                erp_indicator_for_region,
+            )
+            # Resolve the symbol's country. Best-effort — failure falls
+            # back to US.
+            country = None
+            try:
+                from .symbol_enrichment import get_enriched_symbols
+                enr = get_enriched_symbols([symbol]) or {}
+                country = (enr.get(symbol) or {}).get("country")
+            except Exception:
+                country = None
             panel = get_latest_panel(conn)
-            live_rfr = panel.get("dgs10")  # FRED stores % as units (e.g. 4.47)
-            if live_rfr is not None and 1.5 < float(live_rfr) < 8.0:
+            rfr_key = rfr_indicator_for_region(country)
+            erp_key = erp_indicator_for_region(country)
+            live_rfr = panel.get(rfr_key)
+            # Bond yields stored as % (e.g. 4.47, 3.85). Relaxed band so
+            # JGB (low) and EM yields (high) fit; clamp downstream.
+            if live_rfr is not None and 0.1 < float(live_rfr) < 12.0:
                 risk_free = float(live_rfr) / 100.0
-            hy_oas = panel.get("bamlh0a0hym2")
+            hy_oas = panel.get(erp_key)
             # ERP ≈ 3% base + HY-OAS / 4 (empirical proxy: tighter spreads
-            # → lower ERP, widening spreads → higher ERP). Clamp 4–9%.
+            # → lower ERP, widening spreads → higher ERP). Clamp 4–10%.
             if hy_oas is not None and 0.5 < float(hy_oas) < 15.0:
-                erp = max(0.04, min(0.09, 0.03 + float(hy_oas) / 4.0 / 100.0))
+                erp = max(0.04, min(0.10, 0.03 + float(hy_oas) / 4.0 / 100.0))
     except Exception:
         pass  # fall through to env-driven defaults
 

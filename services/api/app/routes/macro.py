@@ -82,6 +82,21 @@ INDICATOR_META: dict[str, dict[str, str]] = {
     "recproba":  {"label": "Recession prob",   "unit": "pct",  "description": "NY Fed yield-curve-derived 12-month recession probability."},
     # Geopolitics
     "gpr_index": {"label": "Policy uncertainty","unit": "level","description": "Baker-Bloom-Davis US Economic Policy Uncertainty Index, daily."},
+    # ── Regional rates (PR 1 of global macro coverage) ──
+    "de_10y_monthly": {"label": "Germany 10Y",   "unit": "pct",   "description": "Germany 10-year government bond yield (Bund) — eurozone proxy."},
+    "gb_10y_monthly": {"label": "UK 10Y (Gilt)", "unit": "pct",   "description": "UK 10-year government bond yield (Gilt)."},
+    "jp_10y_monthly": {"label": "Japan 10Y",     "unit": "pct",   "description": "Japan 10-year government bond yield (JGB)."},
+    "ecb_depo_rate":  {"label": "ECB depo rate", "unit": "pct",   "description": "European Central Bank deposit facility rate."},
+    "boe_rate":       {"label": "BOE bank rate", "unit": "pct",   "description": "Bank of England bank rate (OECD-published)."},
+    "boj_rate":       {"label": "BOJ call rate", "unit": "pct",   "description": "Bank of Japan uncollateralized overnight call rate."},
+    # ── Regional credit (PR 1) ──
+    "eu_hy_oas":      {"label": "EUR HY OAS",    "unit": "pct",   "description": "ICE BofA Euro High Yield index OAS — eurozone credit stress proxy."},
+    # ── Global cross-asset (PR 2) ──
+    "dcoilbrenteu":     {"label": "Brent Crude",   "unit": "level", "description": "Brent crude oil spot price ($/bbl)."},
+    "usd_jpy":          {"label": "USD / JPY",     "unit": "level", "description": "USD to Japanese Yen exchange rate."},
+    "usd_cny":          {"label": "USD / CNY",     "unit": "level", "description": "USD to Chinese Yuan exchange rate."},
+    "copper_monthly":   {"label": "Copper (LME)",  "unit": "level", "description": "Copper spot price, LME, $/metric ton (monthly)."},
+    "iron_ore_monthly": {"label": "Iron Ore",      "unit": "level", "description": "Iron ore spot price, $/metric ton (monthly)."},
 }
 
 

@@ -107,6 +107,28 @@ INDICATORS: list[MacroSeries] = [
     # daily resolution, on FRED. Naming kept as `gpr_index` so
     # downstream readers don't need to change.
     MacroSeries("gpr_index", "USEPUINDXD", "geopolitics"),
+    # ── Regional rates (PR 1 of global macro coverage, 2026-05-18) ──
+    # Indicator naming convention: `<iso2>_<series>_monthly`. These are
+    # monthly on FRED — daily intl bond yields aren't free. Acceptable
+    # for WACC since rates move slowly enough that monthly resolution
+    # doesn't materially mis-discount a DCF. Daily upgrade via Polygon
+    # is a v2 effort.
+    MacroSeries("de_10y_monthly", "IRLTLT01DEM156N", "rates"),  # Germany 10Y govt bond
+    MacroSeries("gb_10y_monthly", "IRLTLT01GBM156N", "rates"),  # UK 10Y govt bond (Gilt)
+    MacroSeries("jp_10y_monthly", "IRLTLT01JPM156N", "rates"),  # Japan 10Y govt bond (JGB)
+    MacroSeries("ecb_depo_rate",  "ECBDFR",          "rates"),  # ECB deposit facility rate
+    MacroSeries("boe_rate",       "INTGSBGBM193N",   "rates"),  # BOE bank rate (FRED via OECD)
+    MacroSeries("boj_rate",       "IRSTCI01JPM156N", "rates"),  # BOJ call rate
+    # ── Regional credit (PR 1) ──────────────────────────────────
+    MacroSeries("eu_hy_oas",      "BAMLHE00EHYIOAS", "credit"), # EUR HY OAS
+    # ── Global cross-asset (PR 2 of global macro coverage) ──────
+    # Commodities + FX that drive every market regardless of where
+    # the security trades.
+    MacroSeries("dcoilbrenteu",  "DCOILBRENTEU",   "cross_asset"),  # Brent crude (daily)
+    MacroSeries("usd_jpy",       "DEXJPUS",        "cross_asset"),  # USD/JPY (daily)
+    MacroSeries("usd_cny",       "DEXCHUS",        "cross_asset"),  # USD/CNY (daily)
+    MacroSeries("copper_monthly","PCOPPUSDM",      "cross_asset"),  # LME copper (monthly)
+    MacroSeries("iron_ore_monthly","PIORECRUSDM",  "cross_asset"),  # Iron ore (monthly)
 ]
 
 
@@ -370,3 +392,61 @@ def get_trend(
                 conn.close()
             except Exception:
                 pass
+
+
+# ── Region routing (PR 1 of global macro coverage, 2026-05-18) ────
+
+
+# Map a symbol's country ISO-2 code to the macro_panel indicator that
+# represents its risk-free rate. The eurozone uses Bund as the proxy
+# for any EUR-denominated security (monetary union → single curve).
+# Countries not in this map fall through to US (no regression vs the
+# pre-global behavior).
+RFR_INDICATOR_BY_COUNTRY: dict[str, str] = {
+    "US": "dgs10",
+    # United Kingdom
+    "GB": "gb_10y_monthly", "UK": "gb_10y_monthly",
+    # Eurozone — Bund 10Y as proxy
+    "DE": "de_10y_monthly", "FR": "de_10y_monthly",
+    "NL": "de_10y_monthly", "IT": "de_10y_monthly",
+    "ES": "de_10y_monthly", "IE": "de_10y_monthly",
+    "AT": "de_10y_monthly", "BE": "de_10y_monthly",
+    "FI": "de_10y_monthly", "LU": "de_10y_monthly",
+    "PT": "de_10y_monthly", "GR": "de_10y_monthly",
+    # Japan
+    "JP": "jp_10y_monthly",
+}
+
+
+# Map country to the credit-spread series used to derive the ERP. EUR
+# HY OAS for eurozone + UK; no clean JP credit feed on FRED so JP
+# falls back to US HY OAS (defensible: BOJ guides JP credit independently
+# of the broader cycle).
+ERP_INDICATOR_BY_COUNTRY: dict[str, str] = {
+    "US": "bamlh0a0hym2",
+    "GB": "eu_hy_oas", "UK": "eu_hy_oas",
+    "DE": "eu_hy_oas", "FR": "eu_hy_oas",
+    "NL": "eu_hy_oas", "IT": "eu_hy_oas",
+    "ES": "eu_hy_oas", "IE": "eu_hy_oas",
+    "AT": "eu_hy_oas", "BE": "eu_hy_oas",
+    "FI": "eu_hy_oas", "LU": "eu_hy_oas",
+    "PT": "eu_hy_oas", "GR": "eu_hy_oas",
+}
+
+
+def rfr_indicator_for_region(country: str | None) -> str:
+    """Return the macro_panel indicator key for the risk-free rate of
+    a given country's market. US is the fallback for unmapped or null
+    countries — no regression vs pre-PR-1 behavior."""
+    if not country:
+        return "dgs10"
+    return RFR_INDICATOR_BY_COUNTRY.get(country.upper().strip(), "dgs10")
+
+
+def erp_indicator_for_region(country: str | None) -> str:
+    """Return the macro_panel indicator key for the credit-spread
+    series used to derive ERP for a given country. US HY OAS is the
+    fallback."""
+    if not country:
+        return "bamlh0a0hym2"
+    return ERP_INDICATOR_BY_COUNTRY.get(country.upper().strip(), "bamlh0a0hym2")
