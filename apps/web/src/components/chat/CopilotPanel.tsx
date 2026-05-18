@@ -150,6 +150,10 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   // under "auto-collapse on stream end" management.
   const userToggledToolsRef = useRef<Set<string>>(new Set());
   const [unreadBelow, setUnreadBelow] = useState(false);
+  // Delay the "Loading conversation…" spinner so warm-cache session
+  // switches don't flash a spinner for ~150-200ms. Only show after
+  // 1.5s of actually waiting for the backend.
+  const [sessionLoadingDelayed, setSessionLoadingDelayed] = useState(false);
   // 2026-05-16 — tracks which tool result cards have been auto-expanded
   // already. Without this, every re-render re-auto-expanded rich tool
   // results, defeating the user's Hide toggle.
@@ -363,6 +367,16 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
+  // sessionLoading → sessionLoadingDelayed (1.5s delay).
+  useEffect(() => {
+    if (!sessionLoading) {
+      setSessionLoadingDelayed(false);
+      return;
+    }
+    const t = setTimeout(() => setSessionLoadingDelayed(true), 1500);
+    return () => clearTimeout(t);
+  }, [sessionLoading]);
+
   // Auto-collapse tool cards once streaming ends.
   //
   // The "1 finding, 3 surfaces" anti-pattern: tool-complete card
@@ -570,12 +584,16 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             (c) Session had messages but switchSession's fetch came
                 back empty (shouldn't happen in practice — backend
                 always carries at least the user turn): treat as (b). */}
-        {messages.length === 0 && sessionLoading && (
+        {messages.length === 0 && sessionLoading && sessionLoadingDelayed && (
           <div className="copilotEmpty">
             <div className="copilotSpinner" aria-hidden />
             Loading conversation…
           </div>
         )}
+        {/* During the 1.5s grace window (sessionLoading=true but
+            sessionLoadingDelayed=false) we render nothing — keeps
+            warm-cache switches from flashing the "Ask Dawo" empty
+            state for a frame. */}
         {messages.length === 0 && !sessionLoading && (
           <div className="copilotEmpty">
             Ask Dawo anything about your portfolio, strategy, or any stock.
@@ -739,12 +757,47 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
               </div>
             );
           }
-          if (m.type === "tool_error") return (
-            <div key={m.id} className="chatToolEvent chatToolError">
-              <span className="chatToolIcon">✗</span>
-              <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).error}</span>
-            </div>
-          );
+          if (m.type === "tool_error") {
+            // When a tool fails but Dawo keeps streaming, surface
+            // "still attempting…" so the user understands the agent
+            // is trying a fallback rather than silently broken.
+            // Once the stream ends with no recovery, the error stays
+            // visible by itself — which is the failure state.
+            return (
+              <div
+                key={m.id}
+                className="chatToolEvent chatToolError"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                  padding: "8px 12px",
+                  background: "rgba(248,113,113,0.08)",
+                  border: "1px solid rgba(248,113,113,0.30)",
+                  borderRadius: 6,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="chatToolIcon">✗</span>
+                  <span>
+                    <strong>{toolLabel((m as any).tool)}</strong> — {(m as any).error}
+                  </span>
+                </div>
+                {streaming && (
+                  <div
+                    style={{
+                      fontSize: "0.72rem",
+                      color: "var(--muted)",
+                      fontStyle: "italic",
+                      paddingLeft: 22,
+                    }}
+                  >
+                    Attempting alternate approach…
+                  </div>
+                )}
+              </div>
+            );
+          }
           if (m.type === "suggestions") return (
             <div key={m.id} className="copilotChips" style={{ padding: "4px 0" }}>
               {(m as any).items.map((s: string, i: number) => (
@@ -782,12 +835,19 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             </span>
           </div>
         )}
-        {/* Error with retry */}
+        {/* Error with retry. "Retry" was ambiguous — users couldn't
+            tell whether the click would resume the partial stream
+            (cheap) or restart the whole thing (expensive on tool-heavy
+            flows). Today it always restarts; the label now says so. */}
         {streamError && !streaming && !thinking && (
           <div className="copilotStreamError">
             <span>{streamError}</span>
-            <button className="copilotRetryBtn" onClick={retryLastMessage}>
-              Retry
+            <button
+              className="copilotRetryBtn"
+              onClick={retryLastMessage}
+              title="Re-send the last message from scratch"
+            >
+              Restart from last message
             </button>
           </div>
         )}
@@ -1038,7 +1098,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             (!input.trim() ||
               (isStarter && !!chatUsage && chatUsage.remaining === 0))
           }
-          aria-label={streaming ? "Stop" : "Send"}
+          aria-label={streaming ? "Stop generating" : "Send"}
           title={
             streaming
               ? "Stop generating"
@@ -1046,9 +1106,22 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                 ? "Out of free messages — upgrade to Pro"
                 : "Send message"
           }
+          // 2026-05-18 — During streaming, show a visible "Stop" label
+          // alongside the icon so mobile users (no hover tooltips) and
+          // newcomers immediately understand the icon's role. The square
+          // icon alone was ambiguous: "is it record? a stop block? a
+          // placeholder?". Width auto-grows from icon-only to icon+label.
+          style={
+            streaming
+              ? { display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 10, width: "auto" }
+              : undefined
+          }
         >
           {streaming ? (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+            <>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+              <span style={{ fontSize: "0.78rem", fontWeight: 600 }}>Stop</span>
+            </>
           ) : (
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
           )}
