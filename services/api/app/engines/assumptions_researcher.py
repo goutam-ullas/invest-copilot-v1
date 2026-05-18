@@ -1206,7 +1206,15 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
     # fields — they are consumed as a dict by run_scenario_stress for the
     # probability-weighted expected-price calculation. Store the raw dict
     # under the key run_scenario_stress reads.
+    #
+    # 2026-05-18 macro overlay: apply a macro-driven tilt to whatever
+    # the researcher (or default prior) emitted. Recession_prob, LEI
+    # rollover, curve inversion, VIX spike, GPR spike all nudge weight
+    # from base→bear. Sector elasticity moderates the tilt.
     sp = packet.get("scenario_probabilities")
+    bull = base_p = bear = None
+    sp_rationale = None
+    sp_source = "default_prior"
     if isinstance(sp, dict):
         try:
             bull = float(sp.get("bull", 0.25))
@@ -1214,20 +1222,121 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
             bear = float(sp.get("bear", 0.25))
             total = bull + base_p + bear
             if total > 0:
-                overrides["scenario_probabilities"] = {
-                    "value": {
-                        "bull": bull / total,
-                        "base": base_p / total,
-                        "bear": bear / total,
-                    },
-                    "rationale": (sp.get("rationale") or "researcher packet")[:500],
-                    "recorded_at": now_iso,
-                    "source": "researcher",
-                }
+                bull, base_p, bear = bull / total, base_p / total, bear / total
+                sp_rationale = (sp.get("rationale") or "researcher packet")[:500]
+                sp_source = "researcher"
         except (TypeError, ValueError):
-            pass
+            bull = base_p = bear = None
+    if bull is None:
+        bull, base_p, bear = 0.25, 0.50, 0.25
+        sp_rationale = "default prior (no strong signal)"
+
+    # Macro tilt.
+    try:
+        sym_for_sector = packet.get("symbol")
+        sector_for_tilt: str | None = None
+        if sym_for_sector:
+            try:
+                from .symbol_enrichment import get_enriched_symbols
+                enr = get_enriched_symbols([sym_for_sector])
+                sector_for_tilt = (enr or {}).get(sym_for_sector, {}).get("sector")
+            except Exception:
+                sector_for_tilt = None
+        bull2, base2, bear2, tilt_notes = _apply_macro_tilt(
+            bull, base_p, bear, sector_for_tilt
+        )
+        if tilt_notes:
+            tilt_rationale = "macro tilt: " + "; ".join(tilt_notes)
+            sp_rationale = (
+                (sp_rationale or "") + (" · " if sp_rationale else "") + tilt_rationale
+            )[:600]
+            sp_source = f"{sp_source}+macro"
+        bull, base_p, bear = bull2, base2, bear2
+    except Exception as e:
+        log.debug("assumptions_researcher: macro tilt skipped: %s", e)
+
+    overrides["scenario_probabilities"] = {
+        "value": {"bull": bull, "base": base_p, "bear": bear},
+        "rationale": sp_rationale,
+        "recorded_at": now_iso,
+        "source": sp_source,
+    }
 
     return overrides
+
+
+def _apply_macro_tilt(
+    bull: float, base: float, bear: float, sector: str | None,
+) -> tuple[float, float, float, list[str]]:
+    """Shift weight from base→bear based on macro panel + regime signals.
+    Sector elasticity moderates the magnitude. Net tilt capped at ±15pp
+    so the LA's narrative-derived probabilities still dominate.
+
+    Returns (bull, base, bear, notes[]). Renormalised to sum=1.0.
+    Pass-through when the macro overlay is disabled or panel unavailable.
+    """
+    try:
+        from ..core.config import settings as _settings
+        if not getattr(_settings, "MACRO_OVERLAY_ENABLED", True):
+            return bull, base, bear, []
+    except Exception:
+        pass
+
+    notes: list[str] = []
+    try:
+        from .macro_panel import get_latest_panel
+        from .macro_regime import get_latest_regime, sector_elasticity
+        panel = get_latest_panel()
+        regime = get_latest_regime() or {}
+    except Exception:
+        return bull, base, bear, []
+    if not panel:
+        return bull, base, bear, []
+
+    elasticity = sector_elasticity(sector)
+
+    bear_tilt = 0.0  # absolute pp to add to bear
+
+    rec_prob = regime.get("recession_prob") or panel.get("recproba")
+    if rec_prob is not None and float(rec_prob) > 30:
+        increment = 0.10 if float(rec_prob) > 50 else 0.05
+        bear_tilt += increment
+        notes.append(f"recession_prob {float(rec_prob):.0f}%")
+    if regime.get("regime") == "recession":
+        bear_tilt += 0.05
+        notes.append("regime=recession")
+    lei = panel.get("lei_yoy")
+    if lei is not None and float(lei) < 0:
+        bear_tilt += 0.03
+        notes.append(f"LEI YoY {float(lei):.1f}%")
+    t10y2y = panel.get("t10y2y")
+    if t10y2y is not None and float(t10y2y) < 0:
+        bear_tilt += 0.02
+        notes.append("curve inverted")
+    vix = panel.get("vixcls")
+    if vix is not None and float(vix) > 25:
+        bear_tilt += 0.02
+        notes.append(f"VIX {float(vix):.0f}")
+    gpr = panel.get("gpr_index")
+    # GPR >150 ≈ 95th percentile historically.
+    if gpr is not None and float(gpr) > 150:
+        bear_tilt += 0.03
+        notes.append(f"GPR {float(gpr):.0f}")
+
+    # Apply sector elasticity + cap.
+    bear_tilt *= elasticity
+    bear_tilt = max(-0.15, min(0.15, bear_tilt))
+
+    if abs(bear_tilt) < 1e-4:
+        return bull, base, bear, []
+
+    # Shift from base→bear.
+    new_base = max(0.05, base - bear_tilt)
+    new_bear = bear + bear_tilt
+    total = bull + new_base + new_bear
+    if total <= 0:
+        return bull, base, bear, []
+    return bull / total, new_base / total, new_bear / total, notes
 
 
 def packet_to_calibration_context(packet: dict) -> str:

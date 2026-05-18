@@ -632,16 +632,17 @@ def job_citation_health():
 
 
 def job_macro_panel_refresh():
-    """Macro overlay — daily spot-panel refresh.
+    """Macro overlay — daily refresh of panel + regime + geopolitics.
 
-    Pulls the ~25-indicator institutional macro panel (rates / credit /
-    inflation / growth / labor / consumer / debt / activity /
-    cross-asset / cycle / geopolitics) from FRED + GPR. Persists to
-    `macro_panel` via idempotent upsert on (asof_date, indicator).
+    Chains three engines:
+      1. refresh_macro_panel  — pulls FRED + GPR into macro_panel
+      2. refresh_macro_regime — classifies regime from latest panel
+      3. refresh_geopolitics  — Haiku extraction of active themes
 
     Consumers: `_compute_wacc` (live RFR + ERP), `assumptions_researcher`
     (scenario probability tilts), `lead_analyst.build_macro_context_block`
-    (LA prompt). No-op when MACRO_PANEL_REFRESH_ENABLED is off.
+    (LA prompt), `/engines/analyst/catalysts-plus` (UI). No-op when
+    MACRO_PANEL_REFRESH_ENABLED is off.
     """
     log.info("scheduler: starting macro_panel_refresh")
     try:
@@ -658,6 +659,28 @@ def job_macro_panel_refresh():
             result.get("n_series"),
             result.get("n_updates"),
         )
+        # Chain: regime classification (deterministic, cheap).
+        try:
+            from ..engines.macro_regime import refresh_macro_regime
+            regime = refresh_macro_regime()
+            log.info(
+                "scheduler: macro_regime classified: %s · signals=%s",
+                regime.get("regime"),
+                regime.get("active_signals"),
+            )
+        except Exception as e:
+            log.exception("scheduler: macro_regime failed: %s", e)
+        # Chain: geopolitics (Haiku call, ~$0.10).
+        try:
+            from ..engines.geopolitics_engine import refresh_geopolitics
+            geo = refresh_geopolitics()
+            log.info(
+                "scheduler: geopolitics done: stress=%s n_themes=%s",
+                geo.get("stress_score"),
+                geo.get("n_themes"),
+            )
+        except Exception as e:
+            log.exception("scheduler: geopolitics failed: %s", e)
     except Exception as e:
         log.exception("scheduler: macro_panel_refresh failed: %s", e)
 

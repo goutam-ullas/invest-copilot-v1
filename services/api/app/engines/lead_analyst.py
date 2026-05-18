@@ -1031,6 +1031,20 @@ def run_lead_analyst(
     except Exception as _e:
         log.debug("lead_analyst top_down_briefing failed: %s", _e)
 
+    # 2026-05-18 — Macro context block. Live macro panel + regime +
+    # sector implication. Rendered AFTER top_down_section so the LA
+    # reads sector-level context first, then today's macro print.
+    macro_context_section = ""
+    try:
+        from ..core.config import settings as _settings
+        if _settings.MACRO_OVERLAY_ENABLED:
+            from .macro_context_block import build_macro_context_block
+            macro_context_section = build_macro_context_block(symbol, sector, conn)
+            if macro_context_section:
+                macro_context_section = macro_context_section + "\n\n"
+    except Exception as _e:
+        log.debug("lead_analyst macro_context block failed: %s", _e)
+
     # Bug 6 — narrative_sensitivity_drivers candidate seed (Layer 3).
     # Pre-extract candidate drivers from risk_factors / opportunities so
     # the agent's Stage 6b job is selection + refinement, not
@@ -1060,6 +1074,7 @@ def run_lead_analyst(
     initial_message = (
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
         f"{top_down_section}"
+        f"{macro_context_section}"
         f"## EVIDENCE (SEC Filings & Other Sources)\n"
         f"{evidence_context or 'No filing evidence available.'}\n"
         f"{catalysts_section}"
