@@ -29,11 +29,15 @@ export function ResearchTabs({ active, onChange }: Props) {
         display: "flex",
         gap: 4,
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
-        marginBottom: 16,
+        // Pad the sticky bar so the strip masks the flex-gap above and
+        // below it as content scrolls past — otherwise the 16px gap on
+        // .researchScreen lets the next sibling peek through.
+        padding: "8px 0 0",
+        marginBottom: 0,
         position: "sticky",
         top: 0,
         background: "var(--bg, #0a0b0d)",
-        zIndex: 4,
+        zIndex: 20,
       }}
     >
       {tabs.map((t) => {

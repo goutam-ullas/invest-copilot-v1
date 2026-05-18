@@ -308,8 +308,11 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         </span>
       </div>
 
-      {/* ── Search Bar — type-ahead-resolved tickers ────────────── */}
-      <div className="researchSearchForm" style={{ position: "relative" }}>
+      {/* ── Search Bar — type-ahead-resolved tickers ──────────────
+          SymbolSearchInput renders its own input chrome (border,
+          background, padding), so we don't wrap it in researchSearchForm
+          here — that produced a double-box / oversized field. */}
+      <div style={{ position: "relative" }}>
         <SymbolSearchInput
           placeholder="Research any stock or ETF..."
           onSelect={(ticker) => onOpenResearch(ticker)}
