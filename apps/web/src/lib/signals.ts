@@ -122,10 +122,21 @@ export function convictionColor(pct: number): string {
   return "var(--tone-bad)";
 }
 
-/** View label mapping: POSITIVE→BUY, NEGATIVE→SELL, else as-is or HOLD. */
+/**
+ * View label mapping (research vocabulary, Path C 2026-05-18):
+ *   POSITIVE → UNDERVALUED
+ *   NEGATIVE → OVERVALUED
+ *   NEUTRAL  → FAIR VALUE
+ * The Lead Analyst emits POSITIVE/NEUTRAL/NEGATIVE valuation
+ * assessments; the labels render those assessments as research output,
+ * not personalized buy/sell calls.
+ */
 export function viewLabel(view: string): string {
   const v = (view || "").toUpperCase();
-  return v === "POSITIVE" ? "BUY" : v === "NEGATIVE" ? "SELL" : v || "HOLD";
+  if (v === "POSITIVE") return "UNDERVALUED";
+  if (v === "NEGATIVE") return "OVERVALUED";
+  if (v === "NEUTRAL" || v === "") return "FAIR VALUE";
+  return v;
 }
 
 /** View color based on view string. */

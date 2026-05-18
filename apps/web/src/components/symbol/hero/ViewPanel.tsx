@@ -51,10 +51,10 @@ export type ViewPanelProps = {
 function viewTone(view?: string | null): { color: string; label: string } {
   const v = String(view || "").toUpperCase();
   if (v === "POSITIVE" || v === "BUY")
-    return { color: "var(--tone-good, #4ade80)", label: "BUY" };
+    return { color: "var(--tone-good, #4ade80)", label: "UNDERVALUED" };
   if (v === "NEGATIVE" || v === "SELL")
-    return { color: "var(--tone-bad, #f87171)", label: "SELL" };
-  return { color: "var(--tone-warn, #fbbf24)", label: "HOLD" };
+    return { color: "var(--tone-bad, #f87171)", label: "OVERVALUED" };
+  return { color: "var(--tone-warn, #fbbf24)", label: "FAIR VALUE" };
 }
 
 export function ViewPanel(props: ViewPanelProps) {

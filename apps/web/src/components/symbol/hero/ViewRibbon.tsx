@@ -64,10 +64,10 @@ export type ViewRibbonProps = {
 function viewTone(view?: string | null): { color: string; label: string } {
   const v = String(view || "").toUpperCase();
   if (v === "POSITIVE" || v === "BUY")
-    return { color: "var(--tone-good, #4ade80)", label: "POSITIVE" };
+    return { color: "var(--tone-good, #4ade80)", label: "UNDERVALUED" };
   if (v === "NEGATIVE" || v === "SELL")
-    return { color: "var(--tone-bad, #f87171)", label: "NEGATIVE" };
-  return { color: "var(--tone-warn, #fbbf24)", label: "NEUTRAL" };
+    return { color: "var(--tone-bad, #f87171)", label: "OVERVALUED" };
+  return { color: "var(--tone-warn, #fbbf24)", label: "FAIR VALUE" };
 }
 
 function targetLabel(targetIsProbWeighted?: boolean, triadSource?: string | null): string {
