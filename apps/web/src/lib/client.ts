@@ -130,22 +130,60 @@ function initAuthCache() {
   });
 }
 
-async function fetchWithTimeout(
+async function _fetchOnce(
   input: RequestInfo | URL,
-  init?: RequestInit,
-  timeoutMs: number = FETCH_TIMEOUT_MS
+  init: RequestInit | undefined,
+  timeoutMs: number,
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  timeoutMs: number = FETCH_TIMEOUT_MS
+): Promise<Response> {
+  // 2026-05-18 — retry-once on transient failures. A cold-starting Fly
+  // machine, a brief platform stutter, or a 502/503 from fly-proxy
+  // surfaces as a native `TypeError: Failed to fetch` (TCP RST during
+  // wake-up). Without a retry the user sees the error instantly with
+  // no recovery. We retry once with a small backoff on TypeError or
+  // on a 5xx response. Mutation methods are NOT retried (POST/PUT/etc.
+  // are not idempotent — caller may have already produced a side
+  // effect). AbortError is also not retried (caller intent).
+  const method = (init?.method || "GET").toUpperCase();
+  const retriable = method === "GET" || method === "HEAD" || method === "OPTIONS";
+
+  try {
+    const res = await _fetchOnce(input, init, timeoutMs);
+    // 5xx → retry once for idempotent methods.
+    if (retriable && res.status >= 500 && res.status < 600) {
+      await new Promise((r) => setTimeout(r, 600));
+      try {
+        return await _fetchOnce(input, init, timeoutMs);
+      } catch {
+        return res; // return original 5xx if retry itself blows up
+      }
+    }
+    return res;
   } catch (e: any) {
     if (e?.name === "AbortError") {
       throw new Error(`Request timeout after ${Math.round(timeoutMs / 1000)}s`);
     }
+    // Network-level error ("TypeError: Failed to fetch"). Retry once for
+    // idempotent methods; otherwise rethrow so the caller sees the original
+    // failure unchanged.
+    if (retriable && e?.name === "TypeError") {
+      await new Promise((r) => setTimeout(r, 600));
+      return await _fetchOnce(input, init, timeoutMs);
+    }
     throw e;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 

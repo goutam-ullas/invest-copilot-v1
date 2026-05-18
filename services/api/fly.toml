@@ -16,7 +16,14 @@ primary_region = 'fra'
   force_https = true
   auto_stop_machines = 'stop'
   auto_start_machines = true
-  min_machines_running = 1
+  # 2026-05-18 — keep BOTH app machines warm. Was 1; when the second
+  # machine auto-stopped on idle, fly-proxy had to cold-start it on
+  # the next burst of traffic (5-15s wake), and the frontend's 20s
+  # fetchWithTimeout could fire before the machine answered. Users
+  # saw the cold-start window as 'Failed to fetch' errors. The lone
+  # warm machine also saturated under parallel screen-mount bursts
+  # (~10 concurrent endpoints) when chat streams were in-flight.
+  min_machines_running = 2
   processes = ['app']
 
   [[http_service.checks]]
