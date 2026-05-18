@@ -129,6 +129,43 @@ def test_gate_skipped_when_user_id_missing(db_engine, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Pro users bypass the gate entirely (regression for the 2026-05-18 bug
+# where the chat path paywalled Pro users on tools they could already
+# access for free via the symbol page).
+# ---------------------------------------------------------------------------
+
+def test_pro_user_bypasses_coverage_gate(db_engine, monkeypatch):
+    """A Pro user should NOT see unlock_required even on an uncovered
+    symbol. Their plan grants unlimited deep-research access."""
+    monkeypatch.setattr("app.engines.etf_constituents_engine.is_etf", lambda s: False)
+    monkeypatch.setattr(
+        "app.engines.forensic_signals.fetch_forensic_signals",
+        lambda sym: {"ok": True, "piotroski": 8},
+    )
+    # Pretend this user is on Pro.
+    monkeypatch.setattr(
+        "app.engines.billing.is_plan_at_least",
+        lambda uid, tier: tier in ("starter", "pro"),
+    )
+    result = run_tool("valuation_deep_dive", {"symbol": "NVDA"}, user_id="u_pro_user")
+    inner = result["result"]
+    assert inner.get("type") != "unlock_required", inner
+
+
+def test_starter_user_still_sees_unlock_required(db_engine, monkeypatch):
+    """Counterpart: confirm Starter users still hit the gate
+    (otherwise the Pro bypass would have over-applied)."""
+    monkeypatch.setattr("app.engines.etf_constituents_engine.is_etf", lambda s: False)
+    monkeypatch.setattr(
+        "app.engines.billing.is_plan_at_least",
+        lambda uid, tier: tier == "starter",  # Pro check returns False
+    )
+    result = run_tool("valuation_deep_dive", {"symbol": "NVDA"}, user_id="u_starter")
+    inner = result["result"]
+    assert inner["type"] == "unlock_required"
+
+
+# ---------------------------------------------------------------------------
 # ETF short-circuit beats coverage gate (existing behaviour preserved)
 # ---------------------------------------------------------------------------
 

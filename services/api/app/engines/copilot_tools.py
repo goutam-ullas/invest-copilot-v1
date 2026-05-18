@@ -90,12 +90,31 @@ def _symbol_coverage_gate(tool_name: str, symbol: str, user_id: str | None) -> d
       - user_id is missing (legacy/internal call paths)
       - WALLET_ENFORCEMENT_ENABLED is off (kill switch for the whole
         wallet system; treat as "everything free")
+      - **The user is on Pro tier (or higher)**. Pro is unlimited
+        per the pricing page and CLAUDE.md ("Unlimited (full depth)").
+        Without this check, the chat path was paywalling Pro users
+        on tools they could already access for free via the symbol
+        page — a bug reported 2026-05-18.
     """
     import os
     if not user_id:
         return None
     if os.getenv("WALLET_ENFORCEMENT_ENABLED", "1").lower() in {"0", "false", "no"}:
         return None
+
+    # Pro+ → never gate. Same tier check used by `require_plan("pro")`
+    # in the REST routes (`/forensic`, `/insider`, `/comps`, etc.) so
+    # the chat path now matches the per-symbol REST path.
+    try:
+        from .billing import is_plan_at_least
+        if is_plan_at_least(user_id, "pro"):
+            return None
+    except Exception:
+        # If billing lookup itself fails, fall through to the wallet
+        # check rather than locking the user out — better to bill once
+        # in error than to falsely upgrade them.
+        pass
+
     try:
         from .wallet import is_symbol_covered, ANALYSIS_COST_CENTS
     except Exception:
