@@ -25,6 +25,8 @@ import { RegimeHeaderStrip } from "@/components/macro/RegimeHeaderStrip";
 import { MacroCategorySection } from "@/components/macro/MacroCategorySection";
 import { GeopoliticsCard } from "@/components/macro/GeopoliticsCard";
 import { SectorImplicationsMatrix } from "@/components/macro/SectorImplicationsMatrix";
+import { IndicatorDetailDrawer } from "@/components/macro/IndicatorDetailDrawer";
+import { PortfolioMacroExposure } from "@/components/macro/PortfolioMacroExposure";
 
 const CATEGORY_ORDER = [
   "rates",
@@ -49,6 +51,7 @@ export function MacroResearchPanel() {
   const [snapshot, setSnapshot] = useState<MacroSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [drawerIndicator, setDrawerIndicator] = useState<string | null>(null);
 
   // Track expanded categories. Mobile starts with the 3 priorities; desktop
   // shows all. Persists per-user via localStorage.
@@ -190,6 +193,7 @@ export function MacroResearchPanel() {
             indicators={byCategory[cat]}
             expanded={expanded.has(cat)}
             onToggle={toggle}
+            onTileClick={(ind) => setDrawerIndicator(ind)}
             isMobile={isMobile}
           />
         ))}
@@ -197,10 +201,19 @@ export function MacroResearchPanel() {
 
       <GeopoliticsCard geo={snapshot.geopolitics} />
 
+      <PortfolioMacroExposure />
+
       <SectorImplicationsMatrix
         implications={snapshot.sector_implications}
         isMobile={isMobile}
       />
+
+      {drawerIndicator && (
+        <IndicatorDetailDrawer
+          indicator={drawerIndicator}
+          onClose={() => setDrawerIndicator(null)}
+        />
+      )}
     </div>
   );
 }
