@@ -36,25 +36,28 @@ import { HistoricalReplayPanel } from "@/components/analysis/HistoricalReplayPan
 // S1, T) for macro-grouping. Cross-folder import is fine since the
 // component is a tiny pure UI primitive.
 import { TabSectionDivider } from "@/components/symbol/tabs/TabSectionDivider";
+// 2026-05-18 — Findings consolidation: single hybrid card component
+// (rich layout for high-severity, compact row for medium/info) drives
+// the merged section that replaces Attention + Next Steps.
+import { FindingCard, type Finding } from "@/components/analysis/FindingCard";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
-type Section = "snapshot" | "performance" | "exposure" | "risk" | "attention" | "opportunities" | "next_steps";
+type Section = "snapshot" | "performance" | "exposure" | "risk" | "findings" | "opportunities";
 
-// Phase 7.54d — diagnose-first, prescribe-second flow:
-// Overview -> Performance -> Exposure -> Risk -> Attention -> Opportunities -> Next Steps.
+// Diagnose-first, prescribe-second flow:
+// Overview -> Performance -> Exposure -> Risk -> Findings -> Opportunities.
 // Drives both the jump-to tabs and the page render order via Object.keys ordering.
 const SECTION_LABELS: Record<Section, string> = {
   snapshot: "Overview",
   performance: "Performance",
   exposure: "Exposure",
   risk: "Risk",
-  attention: "Attention",
+  findings: "Findings",
   opportunities: "Opportunities",
-  next_steps: "Next Steps",
 };
 
 
@@ -317,7 +320,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // IntersectionObserver for active section tracking
   useEffect(() => {
     const visibleSections = new Set<string>();
-    const sectionOrder = ["snapshot", "exposure", "attention", "opportunities", "performance", "risk", "next_steps"];
+    const sectionOrder = ["snapshot", "performance", "exposure", "risk", "findings", "opportunities"];
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) visibleSections.add(entry.target.id);
@@ -1067,111 +1070,277 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     );
   };
 
-  // ── Section: Attention (merged with Quality) ─────────────────
-  // Derive attention items client-side if backend review is empty
-  const derivedAttentionItems = (() => {
-    if (attentionItems.length > 0) return attentionItems;
+  // ── Section: Findings (replaces Attention + Next Steps, 2026-05-18) ───
+  // Single unified register. One concern → one finding. High-severity
+  // items render as rich icon+paragraph cards via FindingCard; medium/info
+  // items render as compact rows in the same grid. The Findings section
+  // consumes the same data sources the two old functions used (look-through
+  // overweight, HHI, forensic flags, ETF strategy, rebalancing, correlation,
+  // upcoming earnings, factor tilt, missing sectors) — no backend change.
+
+  // Style-bias detection (was inline in renderNextSteps).
+  const factorTiltSummary = (() => {
+    const keys = ["momentum", "value", "quality", "growth", "risk"] as const;
+    const entries = keys.map((k) => {
+      const raw = tilts[k];
+      const tilt = typeof raw === "object" ? (raw?.tilt || raw?.portfolio || 0) : (raw || 0);
+      return { factor: k, tilt: Number(tilt) };
+    }).filter((e) => Math.abs(e.tilt) > 0.15);
+    if (entries.length === 0) return null;
+    return entries.reduce((a, b) => Math.abs(a.tilt) > Math.abs(b.tilt) ? a : b);
+  })();
+
+  // Upcoming earnings within 14 days (only for held symbols).
+  const holdingSymbols = new Set(positions.map((p: any) => p.symbol));
+  const upcomingEarnings = earningsItems.filter((e: any) => {
+    if (!e.symbol || !e.report_date || !holdingSymbols.has(e.symbol)) return false;
+    const days = Math.ceil((new Date(e.report_date).getTime() - Date.now()) / 86400000);
+    return days >= 0 && days <= 14;
+  });
+
+  const maxCorr = risk?.max_correlation_pair;
+  const maxCorrVal = risk?.max_correlation;
+
+  // One sector_gap finding per missing sector — per-sector card with
+  // Top-Rated chips collapses the previous aggregate "Missing N sectors"
+  // row into the same render path.
+  const sectorSuggestions = missingSectors.map((sector: string) => {
+    const matches = screenerStocks
+      .filter((s: any) => s.sector === sector)
+      .sort((a: any, b: any) => (b.score_total || 0) - (a.score_total || 0))
+      .slice(0, 2);
+    return { sector, spWeight: SP500_SECTORS[sector] || 3, stocks: matches };
+  });
+
+  // Severity sort key for the unified findings list.
+  const SEVERITY_RANK: Record<string, number> = { high: 0, medium: 1, info: 2 };
+
+  const findings: Finding[] = (() => {
     if (dataLoading) return [];
-    const items: any[] = [];
-    // Use positions if available, otherwise enrichedHoldings for concentration checks
-    // Note: enrichedHoldings.current_weight is already a percentage (34.4 = 34.4%), not a fraction
-    const source = sortedPositions.length > 0
-      ? sortedPositions.map((p) => ({ symbol: p.symbol, weight: totalValue > 0 ? (p.mkt_value || 0) / totalValue * 100 : 0 }))
-      : enrichedHoldings.map((h: any) => ({ symbol: h.symbol, weight: h.current_weight || 0 }));
-    for (const p of source) {
-      if (p.weight > 20) {
-        items.push({ severity: "high", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `Single-stock weight above 20%. A 30% drawdown in ${p.symbol} would translate to a ~${(p.weight * 0.30).toFixed(1)}% portfolio drawdown. Concentration above this level has historically correlated with higher drawdown variance.`, symbol: p.symbol });
-      } else if (p.weight > 15) {
-        items.push({ severity: "medium", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `Single-stock weight above the typical 5–10% range. Diagnostic only — concentration level is a portfolio characteristic, not a defect.`, symbol: p.symbol });
-      }
+    const list: Finding[] = [];
+
+    // Concentration — prefer look-through (decomposes ETFs), bucket by
+    // 20%/15%/8% thresholds. One row per overweight symbol.
+    const ltTop = xray?.concentration?.look_through?.effective_top_holdings || [];
+    const concSource: { symbol: string; weight: number }[] = ltTop.length > 0
+      ? ltTop
+          .filter((h: any) => (h.weight_pct || 0) > 8)
+          .slice(0, 8)
+          .map((h: any) => ({ symbol: h.symbol, weight: (h.weight_pct || 0) / 100 }))
+      : (totalValue > 0 && sortedPositions.length > 0
+          ? sortedPositions
+              .filter((p) => (p.mkt_value || 0) / totalValue > 0.08)
+              .map((p) => ({ symbol: p.symbol, weight: (p.mkt_value || 0) / totalValue }))
+          : enrichedHoldings
+              .filter((h: any) => (h.current_weight || 0) > 8)
+              .map((h: any) => ({ symbol: h.symbol, weight: (h.current_weight || 0) / 100 })));
+
+    for (const p of concSource) {
+      const wpct = p.weight * 100;
+      const severity: "high" | "medium" | "info" =
+        wpct >= 20 ? "high" : wpct >= 15 ? "medium" : "info";
+      const dollarLoss = totalValue * p.weight * 0.30;
+      const portfolioLoss = wpct * 0.30;
+      list.push({
+        severity,
+        type: "concentration",
+        symbol: p.symbol,
+        title: `Concentration: ${p.symbol}`,
+        description:
+          `${wpct.toFixed(1)}% effective exposure${hasEtfs ? " (including through ETFs)" : ""}. ` +
+          `A 30% drawdown in ${p.symbol} would translate to roughly ${fmtMoney(dollarLoss)} ` +
+          `(${portfolioLoss.toFixed(1)}% of portfolio). Diagnostic — concentration level is a ` +
+          `portfolio characteristic.`,
+        cta: {
+          label: "Analyze concentration →",
+          prompt: `Analyze the concentration risk from my ${p.symbol} position. It's ${wpct.toFixed(0)}% of my portfolio across direct and ETF holdings. Quantify the drawdown sensitivity and explain how concentration interacts with my other holdings.`,
+        },
+      });
     }
-    if (missingSectors.length >= 3) {
-      items.push({ severity: "medium", type: "missing_sectors", title: `Missing ${missingSectors.length} sectors`, explanation: `No exposure to: ${missingSectors.slice(0, 3).join(", ")}${missingSectors.length > 3 ? ` +${missingSectors.length - 3} more` : ""}` });
-    }
+
+    // HHI (look-through concentration index).
     if (hhi > 2000) {
-      items.push({ severity: hhi > 2500 ? "high" : "medium", type: "concentration", title: `Effective HHI: ${hhi.toLocaleString("en-US")} (Concentrated)`, explanation: `Look-through HHI above 2,000 indicates concentrated exposure across underlying holdings. ${hasEtfs ? "ETFs are decomposed into constituents for true concentration. " : "Concentration measured across all individual positions. "}S&P 500 HHI is ~222.` });
+      const severity: "high" | "medium" = hhi > 2500 ? "high" : "medium";
+      list.push({
+        severity,
+        type: "hhi",
+        title: `Effective HHI: ${hhi.toLocaleString("en-US")} (Concentrated)`,
+        description:
+          `Look-through HHI above 2,000 indicates concentrated exposure across underlying holdings. ` +
+          `${hasEtfs ? "ETFs are decomposed into constituents for true concentration. " : "Concentration measured across all individual positions. "}` +
+          `S&P 500 HHI is ~222.`,
+        cta: {
+          label: "Explore concentration →",
+          prompt: "Explain the HHI concentration metric for my portfolio and what drives the elevated reading.",
+        },
+      });
     }
-    // Merge forensic quality flags into attention items
+
+    // Forensic quality flags (high-severity).
     for (const h of flaggedHoldings) {
-      const forensicDetail =
+      const detail =
         h.forensic_detail === "manipulation_flag" ? "Beneish M-Score flags possible earnings manipulation." :
         h.forensic_detail === "quality_flag" ? "Low Piotroski F-Score — weak financial quality." :
         h.forensic_detail === "accruals_flag" ? "High accruals ratio — earnings quality concern." :
         h.forensic_detail || "Forensic quality flag detected.";
-      const existing = items.find((i: any) => i.symbol === h.symbol);
-      if (existing) {
-        existing.explanation = (existing.explanation || existing.detail || "") + ` Also flagged: ${forensicDetail}`;
-        existing.hasForensic = true;
-      } else {
-        items.push({
-          severity: "high",
-          type: "forensic",
-          title: `${h.symbol} — Quality Flag`,
-          explanation: forensicDetail,
-          symbol: h.symbol,
-          hasForensic: true,
-        });
-      }
-    }
-    // ETF strategy warnings
-    for (const etf of etfWarnings) {
-      items.push({
-        severity: "medium",
-        type: "etf_strategy",
-        title: `${etf.symbol}: ${etf.name}`,
-        explanation: etf.strategy_warning,
-        symbol: etf.symbol,
+      list.push({
+        severity: "high",
+        type: "forensic",
+        symbol: h.symbol,
+        title: `${h.symbol} — Quality Flag`,
+        description: detail,
+        cta: {
+          label: "Deep forensic →",
+          prompt: `Run a full forensic quality check on ${h.symbol}.`,
+        },
       });
     }
-    // Rebalancing suggestions
+
+    // ETF strategy warnings.
+    for (const etf of etfWarnings) {
+      list.push({
+        severity: "medium",
+        type: "etf_strategy",
+        symbol: etf.symbol,
+        title: `${etf.symbol}: ${etf.name}`,
+        description: etf.strategy_warning,
+        cta: {
+          label: "Analyze strategy →",
+          prompt: `Tell me about ${etf.symbol}'s strategy and how it affects my portfolio.`,
+        },
+      });
+    }
+
+    // High correlation (>0.8 pair).
+    if (maxCorrVal != null && maxCorrVal > 0.8 && maxCorr) {
+      const pairLabel = typeof maxCorr === "object"
+        ? `${maxCorr[0]} and ${maxCorr[1]}`
+        : typeof maxCorr === "string" ? maxCorr : "Two holdings";
+      list.push({
+        severity: "medium",
+        type: "correlation",
+        title: "Correlated Positions",
+        description: `${pairLabel} have a ${(maxCorrVal * 100).toFixed(0)}% correlation — they move together. In a downturn both drop simultaneously, amplifying losses.`,
+        cta: {
+          label: "Analyze overlap →",
+          prompt: "Analyze the correlation between my most correlated holdings and explain the diversification implications.",
+        },
+      });
+    }
+
+    // Upcoming earnings (event awareness).
+    if (upcomingEarnings.length > 0) {
+      list.push({
+        severity: "info",
+        type: "earnings",
+        title: "Upcoming Earnings",
+        description: `${upcomingEarnings.length} holding${upcomingEarnings.length > 1 ? "s" : ""} report${upcomingEarnings.length === 1 ? "s" : ""} earnings in the next 2 weeks:`,
+        earningTags: upcomingEarnings.slice(0, 5).map((e: any) => ({
+          symbol: e.symbol,
+          date: e.report_date ? fmtDS(e.report_date) : null,
+        })),
+        cta: {
+          label: "Analyze earnings risk →",
+          prompt: `Analyze the earnings-event volatility for my holdings reporting soon: ${upcomingEarnings.map((e: any) => e.symbol).join(", ")}. Explain expected move magnitudes and historical post-earnings behavior.`,
+        },
+      });
+    }
+
+    // Factor / style tilt.
+    if (factorTiltSummary) {
+      const f = factorTiltSummary.factor;
+      const factorContext =
+        f === "growth" ? " Growth tilts tend to underperform when interest rates rise." :
+        f === "momentum" ? " Momentum can reverse sharply during regime changes." :
+        f === "value" ? " Value can lag in tech rallies but outperforms in downturns." :
+        f === "risk" ? " You're taking more systematic risk than average." :
+        f === "quality" ? " Quality bias is defensive — holds up better in downturns." : "";
+      list.push({
+        severity: "info",
+        type: "factor_tilt",
+        title: `Style Bias: ${f.charAt(0).toUpperCase() + f.slice(1)}`,
+        description: `Portfolio tilts ${factorTiltSummary.tilt > 0 ? "+" : ""}${factorTiltSummary.tilt.toFixed(2)} toward ${f}.${factorContext}`,
+        cta: {
+          label: "Analyze factor exposure →",
+          prompt: "Analyze my portfolio's factor tilts and explain the diversification implications.",
+        },
+      });
+    }
+
+    // Sector gaps — one per missing sector (replaces the aggregate
+    // "Missing N sectors" line; sector chips render inline).
+    for (const sg of sectorSuggestions) {
+      list.push({
+        severity: "info",
+        type: "sector_gap",
+        title: `${sg.sector}`,
+        description: `0% exposure — S&P 500 weight is ${sg.spWeight}%.`,
+        sectorChips: sg.stocks.map((s: any) => ({ symbol: s.symbol, score: s.score_total ?? null })),
+        cta: {
+          label: `Explore ${sg.sector} →`,
+          prompt: `Research the best ${sg.sector} stocks. I currently have 0% exposure.${sg.stocks.length > 0 ? ` Consider ${sg.stocks.map((s: any) => s.symbol).join(", ")}.` : ""}`,
+        },
+      });
+    }
+
+    // Rebalancing (e.g., international allocation gap).
     for (const s of rebalSuggestions) {
       const title = s.type === "international_allocation" ? "International Allocation Gap" : s.type || "Rebalance Opportunity";
       const detail = s.note || `Current: ${s.current_pct?.toFixed(1)}% → Target: ${s.target_pct}%`;
       const extra = s.gap_dollars != null
         ? ` Gap: $${Math.round(s.gap_dollars).toLocaleString("en-US")}${s.recommended_etf ? ` — ${s.recommended_etf} is a category-typical fit` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
         : "";
-      items.push({
+      list.push({
         severity: "info",
         type: "rebalancing",
         title,
-        explanation: detail + extra,
+        description: detail + extra,
+        cta: {
+          label: "Explore gap →",
+          prompt: "Explain the international-diversification gap and the trade-offs of closing it.",
+        },
       });
     }
-    return items;
+
+    // Stable sort: high → medium → info. Within tier, insertion order is preserved.
+    list.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+    return list;
   })();
-  const renderAttention = () => {
-    const highCount = derivedAttentionItems.filter((i: any) => i.severity === "high").length;
-    const medCount = derivedAttentionItems.filter((i: any) => i.severity === "medium").length;
+
+  const renderFindings = () => {
+    const highCount = findings.filter((f) => f.severity === "high").length;
+    const medCount = findings.filter((f) => f.severity === "medium").length;
+    const infoCount = findings.filter((f) => f.severity === "info").length;
     return (
-    <section className="rptSection">
-      <h2 className="rptSectionTitle">
-        {derivedAttentionItems.length === 0 ? "All Clear" : "What Needs Attention"}
-        {derivedAttentionItems.length > 0 && <span className="rptBadgeCount">{derivedAttentionItems.length}</span>}
-      </h2>
-      {derivedAttentionItems.length === 0 && <p className="rptNarrative">No critical issues detected. Your portfolio looks well-balanced with no concentration risks or quality flags.</p>}
-      {derivedAttentionItems.length > 0 && (
-        <p className="rptNarrative">
-          {highCount > 0
-            ? `There ${highCount === 1 ? "is" : "are"} ${highCount} high-priority item${highCount > 1 ? "s" : ""} that need${highCount === 1 ? "s" : ""} your attention${medCount > 0 ? ` and ${medCount} worth monitoring` : ""}.`
-            : `No critical issues, but ${derivedAttentionItems.length} item${derivedAttentionItems.length > 1 ? "s" : ""} worth keeping an eye on.`}
-          {derivedAttentionItems[0]?.title ? ` Most pressing: ${derivedAttentionItems[0].title.toLowerCase()}.` : ""}
-        </p>
-      )}
-      <div className="anAttentionGrid">
-        {derivedAttentionItems.map((item: any, i: number) => (
-          <div key={i} className={`rptAttentionCard rptAttentionCard--${item.severity || "medium"}`}>
-            <div className="rptAttentionTitle">{item.title}</div>
-            <div className="rptAttentionDetail">{item.explanation || item.detail}</div>
-            {item.type === "etf_strategy" && item.symbol && <button className="rptExploreBtn" onClick={() => investigate(`Tell me about ${item.symbol}'s strategy and how it affects my portfolio`)} disabled={streaming}>Analyze strategy →</button>}
-            {item.type === "rebalancing" && <button className="rptExploreBtn" onClick={() => investigate("Explain the international-diversification gap and the trade-offs of closing it")} disabled={streaming}>Explore gap →</button>}
-            {item.symbol && item.type !== "etf_strategy" && <button className="rptExploreBtn" onClick={() => investigate(`Tell me more about the ${item.type || "risk"} issue with ${item.symbol}`)} disabled={streaming}>Explore →</button>}
-            {item.hasForensic && <button className="rptExploreBtn" onClick={() => investigate(`Run a full forensic quality check on ${item.symbol}`)} disabled={streaming}>Deep forensic →</button>}
-            {!item.symbol && item.type === "missing_sectors" && <button className="rptExploreBtn" onClick={() => investigate("Screen for quality stocks in my missing sectors")} disabled={streaming}>Find stocks →</button>}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
+      <section className="rptSection">
+        <h2 className="rptSectionTitle">
+          {findings.length === 0 ? "All Clear" : "Findings"}
+          {findings.length > 0 && <span className="rptBadgeCount">{findings.length}</span>}
+        </h2>
+        {findings.length === 0 && (
+          <p className="rptNarrative">All clear — no findings.</p>
+        )}
+        {findings.length > 0 && (
+          <p className="rptNarrative">
+            {findings.length} finding{findings.length === 1 ? "" : "s"} surfaced from your portfolio diagnostic
+            {highCount > 0 ? ` — ${highCount} high-priority` : ""}
+            {medCount > 0 ? `${highCount > 0 ? "," : " —"} ${medCount} worth reviewing` : ""}
+            {infoCount > 0 ? `${highCount > 0 || medCount > 0 ? "," : " —"} ${infoCount} for awareness` : ""}.
+          </p>
+        )}
+        <div className="anAttentionGrid">
+          {findings.map((f, i) => (
+            <FindingCard
+              key={`${f.type}-${f.symbol ?? i}-${i}`}
+              finding={f}
+              onInvestigate={(prompt) => investigate(prompt)}
+              onOpenResearch={onOpenResearch}
+              disabled={streaming}
+            />
+          ))}
+        </div>
+      </section>
+    );
   };
 
   // (Exposure section merged into Snapshot)
@@ -1654,156 +1823,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     </section>
   );
 
-  // (Quality section merged into Attention)
-
-  // ── Section: What to Investigate ──
-  const factorTiltSummary = (() => {
-    const keys = ["momentum", "value", "quality", "growth", "risk"] as const;
-    const entries = keys.map((k) => {
-      const raw = tilts[k];
-      const tilt = typeof raw === "object" ? (raw?.tilt || raw?.portfolio || 0) : (raw || 0);
-      return { factor: k, tilt: Number(tilt) };
-    }).filter((e) => Math.abs(e.tilt) > 0.15);
-    if (entries.length === 0) return null;
-    const strongest = entries.reduce((a, b) => Math.abs(a.tilt) > Math.abs(b.tilt) ? a : b);
-    return strongest;
-  })();
-
-  // Derive investigation data
-  const holdingSymbols = new Set(positions.map((p: any) => p.symbol));
-  const upcomingEarnings = earningsItems.filter((e: any) => {
-    if (!e.symbol || !e.report_date || !holdingSymbols.has(e.symbol)) return false;
-    const days = Math.ceil((new Date(e.report_date).getTime() - Date.now()) / 86400000);
-    return days >= 0 && days <= 14;
-  });
-  const maxCorr = risk?.max_correlation_pair;
-  const maxCorrVal = risk?.max_correlation;
-
-  // Map missing sectors to top screener stocks in those sectors
-  const sectorSuggestions = missingSectors.map((sector: string) => {
-    const matches = screenerStocks
-      .filter((s: any) => s.sector === sector)
-      .sort((a: any, b: any) => (b.score_total || 0) - (a.score_total || 0))
-      .slice(0, 2);
-    return { sector, spWeight: SP500_SECTORS[sector] || 3, stocks: matches };
-  });
-
-  const renderNextSteps = () => (
-    <section className="rptSection">
-      <h2 className="rptSectionTitle">Worth investigating</h2>
-      <p className="rptNarrative">
-        Based on the analysis above, here are areas worth exploring further to improve your risk-adjusted returns.
-      </p>
-      <div className="anInvestigateCards">
-        {/* Concentration Risks */}
-        {overweight.map((p: any) => (
-          <div key={`conc-${p.symbol}`} className="anInvestigateCard anInvestigateCard--warning">
-            <div className="anInvestigateCardIcon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            </div>
-            <div className="anInvestigateCardTitle">Concentration: {p.symbol}</div>
-            <div className="anInvestigateCardDesc">
-              {(p.weight * 100).toFixed(1)}% effective exposure{hasEtfs ? " (including through ETFs)" : ""}. A 30% drop would cost you {fmtMoney(totalValue * p.weight * 0.3)} ({(p.weight * 30).toFixed(1)}% portfolio loss).
-            </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the concentration risk from my ${p.symbol} position. It's ${(p.weight * 100).toFixed(0)}% of my portfolio across direct and ETF holdings. Quantify the drawdown sensitivity and explain how concentration interacts with my other holdings.`)} disabled={streaming}>
-              Analyze concentration →
-            </button>
-          </div>
-        ))}
-
-        {/* Missing Sectors with Stock Suggestions */}
-        {sectorSuggestions.map((sg: { sector: string; spWeight: number; stocks: any[] }) => (
-          <div key={`sector-${sg.sector}`} className="anInvestigateCard anInvestigateCard--opportunity">
-            <div className="anInvestigateCardIcon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            </div>
-            <div className="anInvestigateCardTitle">{sg.sector}</div>
-            <div className="anInvestigateCardDesc">
-              0% exposure — S&P 500 weight is {sg.spWeight}%.
-              {sg.stocks.length > 0 && (
-                <span className="anInvestigateCardStocks">
-                  {" "}Top rated: {sg.stocks.map((s: any) => (
-                    <button key={s.symbol} className="anInvestigateStockChip" onClick={() => onOpenResearch(s.symbol)}>
-                      {s.symbol}{s.score_total ? ` (${s.score_total.toFixed(0)})` : ""}
-                    </button>
-                  ))}
-                </span>
-              )}
-            </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Research the best ${sg.sector} stocks to add to my portfolio. I currently have 0% exposure.${sg.stocks.length > 0 ? ` Consider ${sg.stocks.map((s: any) => s.symbol).join(", ")}.` : ""}`)} disabled={streaming}>
-              Explore {sg.sector} →
-            </button>
-          </div>
-        ))}
-
-        {/* Upcoming Earnings */}
-        {upcomingEarnings.length > 0 && (
-          <div className="anInvestigateCard anInvestigateCard--info">
-            <div className="anInvestigateCardIcon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            </div>
-            <div className="anInvestigateCardTitle">Upcoming Earnings</div>
-            <div className="anInvestigateCardDesc">
-              {upcomingEarnings.length} holding{upcomingEarnings.length > 1 ? "s" : ""} report{upcomingEarnings.length === 1 ? "s" : ""} earnings in the next 2 weeks:{" "}
-              {upcomingEarnings.slice(0, 5).map((e: any) => (
-                <span key={e.symbol} className="anInvestigateEarningTag">
-                  {e.symbol} {e.report_date ? fmtDS(e.report_date) : ""}
-                </span>
-              ))}
-            </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the earnings-event volatility for my holdings reporting soon: ${upcomingEarnings.map((e: any) => e.symbol).join(", ")}. Explain expected move magnitudes and historical post-earnings behavior.`)} disabled={streaming}>
-              Analyze earnings risk →
-            </button>
-          </div>
-        )}
-
-        {/* High Correlation */}
-        {maxCorrVal != null && maxCorrVal > 0.8 && maxCorr && (
-          <div className="anInvestigateCard anInvestigateCard--warning">
-            <div className="anInvestigateCardIcon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-            </div>
-            <div className="anInvestigateCardTitle">Correlated Positions</div>
-            <div className="anInvestigateCardDesc">
-              {typeof maxCorr === "object"
-                ? `${maxCorr[0]} and ${maxCorr[1]}`
-                : typeof maxCorr === "string" ? maxCorr : "Two holdings"} have a {(maxCorrVal * 100).toFixed(0)}% correlation — they move together. In a downturn, both drop simultaneously, amplifying losses.
-            </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the correlation between my most correlated holdings and explain the diversification implications.`)} disabled={streaming}>
-              Analyze overlap →
-            </button>
-          </div>
-        )}
-
-        {/* Style Bias */}
-        {factorTiltSummary && (
-          <div className="anInvestigateCard anInvestigateCard--info">
-            <div className="anInvestigateCardIcon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-            </div>
-            <div className="anInvestigateCardTitle">Style Bias: {factorTiltSummary.factor.charAt(0).toUpperCase() + factorTiltSummary.factor.slice(1)}</div>
-            <div className="anInvestigateCardDesc">
-              Portfolio tilts {factorTiltSummary.tilt > 0 ? "+" : ""}{factorTiltSummary.tilt.toFixed(2)} toward {factorTiltSummary.factor}.
-              {factorTiltSummary.factor === "growth" ? " Growth stocks tend to underperform when interest rates rise." : ""}
-              {factorTiltSummary.factor === "momentum" ? " Momentum can reverse sharply during regime changes." : ""}
-              {factorTiltSummary.factor === "value" ? " Value can lag in tech rallies but outperforms in downturns." : ""}
-              {factorTiltSummary.factor === "risk" ? " You're taking more systematic risk than average." : ""}
-              {factorTiltSummary.factor === "quality" ? " Quality bias is defensive — holds up better in downturns." : ""}
-            </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate("Analyze my portfolio's factor tilts and suggest how to rebalance them")} disabled={streaming}>
-              Analyze factor exposure →
-            </button>
-          </div>
-        )}
-      </div>
-
-      {overweight.length === 0 && missingSectors.length === 0 && !factorTiltSummary && upcomingEarnings.length === 0 && (
-        <div className="rptCallout rptCalloutInfo" style={{ marginTop: 12 }}>
-          Your portfolio appears well-diversified with no major concentration issues or style biases. Consider reviewing periodically as market conditions change.
-        </div>
-      )}
-    </section>
-  );
+  // Old "Worth investigating" section + its derivations were merged
+  // into Findings (renderFindings, above) on 2026-05-18.
 
   // ═══════════════════════════════════════════════════════════════════
   // RENDER — Single scrollable Intelligence Report
@@ -1842,9 +1863,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
             <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
             <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
-            <div id="attention" ref={setSectionRef("attention")}>{renderAttention()}</div>
+            <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
             <div id="opportunities" ref={setSectionRef("opportunities")}>{renderOpportunities()}</div>
-            <div id="next_steps" ref={setSectionRef("next_steps")}>{renderNextSteps()}</div>
           </div>
         )}
       </div>
