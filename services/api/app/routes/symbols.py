@@ -21,6 +21,28 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/engines/symbols", tags=["symbols"])
 
 
+@router.get("/search")
+def search(
+    q: str = Query(..., min_length=1, max_length=64),
+    limit: int = Query(8, ge=1, le=20),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return ranked candidate symbols for a type-ahead dropdown.
+
+    Differs from `/resolve`: returns multiple candidates so the user
+    can pick (instead of forcing a single canonical choice). Best
+    match has match_tier=1 (exact ticker), then 2 (name-prefix),
+    then 3 (substring), then 4 (fuzzy fallback).
+    """
+    from app.engines.symbol_resolver import search_candidates
+    try:
+        candidates = search_candidates(q, limit=limit)
+    except Exception as e:
+        log.warning("symbol_search(%r) failed: %s", q, e)
+        candidates = []
+    return {"query": q, "candidates": candidates}
+
+
 @router.get("/resolve")
 def resolve(
     q: str = Query(..., min_length=1, max_length=64),

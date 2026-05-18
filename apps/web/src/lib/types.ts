@@ -1663,6 +1663,21 @@ export type PolicyStanceAggregate = Record<
   { score: number | null; n_statements: number }
 >;
 
+// ── Symbol resolver ───────────────────────────────────────────────────
+
+export type SymbolCandidate = {
+  ticker: string;
+  name: string;
+  exchange: string | null;
+  match_tier: 1 | 2 | 3 | 4;
+  confidence: number;
+};
+
+export type SymbolSearchResponse = {
+  query: string;
+  candidates: SymbolCandidate[];
+};
+
 export type PolicyStanceSnapshot = {
   region: string | null;
   lookback_days: number;

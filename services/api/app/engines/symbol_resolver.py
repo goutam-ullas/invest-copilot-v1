@@ -304,6 +304,81 @@ def resolve_symbol(raw_input: str, *, conn=None) -> dict:
                 pass
 
 
+def search_candidates(query: str, *, limit: int = 8) -> list[dict]:
+    """Return ranked candidate symbols for an autocomplete dropdown.
+
+    Used by the frontend type-ahead — gives the user a chance to pick
+    the right ticker before anything is persisted. Differs from
+    `resolve_and_cache` in that it returns multiple options instead
+    of forcing a single choice.
+
+    Ranking mirrors `_external_search`:
+      tier 1: exact ticker match (input == result.ticker)
+      tier 2: name starts with the input
+      tier 3: input is substring of the name
+      tier 4: everything else (the alphabetical leftovers)
+
+    Each candidate carries the same fields as the single-result
+    resolver plus a `match_tier` integer (1-4) so the UI can render
+    the strongest match distinctly.
+    """
+    cleaned = _cleanup(query)
+    if not cleaned:
+        return []
+
+    try:
+        from ..integrations.polygon import search_tickers
+        results = search_tickers(cleaned, limit=max(limit * 2, 15))
+    except Exception as e:
+        log.debug("polygon search failed for %r: %s", cleaned, e)
+        return []
+    if not results:
+        return []
+
+    def _ticker_of(row: dict) -> str:
+        return (row.get("ticker") or row.get("symbol") or "").upper()
+
+    def _name_of(row: dict) -> str:
+        return (row.get("name") or row.get("description") or "")
+
+    def _tier(row: dict) -> int:
+        sym = _ticker_of(row)
+        name = _name_of(row).upper()
+        if not sym:
+            return 5
+        if sym == cleaned:
+            return 1
+        if name.startswith(cleaned + " ") or name == cleaned or name.startswith(cleaned + ","):
+            return 2
+        if cleaned in name:
+            return 3
+        return 4
+
+    tiered = sorted(
+        (r for r in results if _ticker_of(r)),
+        key=lambda r: (_tier(r), _ticker_of(r)),
+    )
+
+    out: list[dict] = []
+    for r in tiered[:limit]:
+        sym = _ticker_of(r)
+        tier = _tier(r)
+        confidence = {
+            1: CONFIDENCE_EXACT,
+            2: CONFIDENCE_NAME,
+            3: CONFIDENCE_NAME,
+            4: CONFIDENCE_FUZZY,
+        }.get(tier, CONFIDENCE_FUZZY)
+        out.append({
+            "ticker": sym,
+            "name": _name_of(r),
+            "exchange": r.get("exchange") or r.get("primary_exchange"),
+            "match_tier": tier,
+            "confidence": confidence,
+        })
+    return out
+
+
 def resolve_and_cache(raw_input: str) -> dict:
     """Resolve and persist the result to the alias cache. Safe to call
     in write paths (CSV upload, coverage_universe add, etc.).

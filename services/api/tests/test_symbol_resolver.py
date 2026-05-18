@@ -122,6 +122,35 @@ def test_resolve_caches_results(db_engine, monkeypatch):
     assert call_count["n"] == 1  # external not hit again
 
 
+def test_search_candidates_returns_tiered_results(monkeypatch):
+    """The autocomplete endpoint should rank exact-ticker > name-prefix >
+    substring > fuzzy and return the tier so the UI can highlight the
+    strongest match."""
+    from app.engines import symbol_resolver
+
+    monkeypatch.setattr(
+        "app.integrations.polygon.search_tickers",
+        lambda q, limit=15: [
+            {"symbol": "AAPB", "description": "GraniteShares 2x Long AAPL ETF"},
+            {"symbol": "AAPL", "description": "Apple Inc"},
+            {"symbol": "AAPLZ", "description": "Apple zillion thing"},
+        ],
+    )
+
+    out = symbol_resolver.search_candidates("AAPL", limit=5)
+    assert len(out) >= 2
+    # First entry must be the exact match.
+    assert out[0]["ticker"] == "AAPL"
+    assert out[0]["match_tier"] == 1
+    assert out[0]["confidence"] == 1.0
+
+
+def test_search_candidates_empty_input():
+    from app.engines import symbol_resolver
+    assert symbol_resolver.search_candidates("") == []
+    assert symbol_resolver.search_candidates("   ") == []
+
+
 def test_external_search_prefers_exact_ticker_over_alphabetical(monkeypatch):
     """Regression: Polygon returns results sorted by ticker ASC. For
     query 'MSFT', the alphabetical first might be 'MSFD' (a Direxion

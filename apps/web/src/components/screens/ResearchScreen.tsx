@@ -9,6 +9,7 @@ import { OpportunityCard, type ResearchContext } from "@/components/opportunitie
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchTabs } from "@/components/research/ResearchTabs";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
+import { SymbolSearchInput } from "@/components/shared/SymbolSearchInput";
 import { parseHash, type ResearchTab } from "@/lib/hashRoute";
 
 type Props = {
@@ -275,24 +276,14 @@ export function ResearchScreen({ onOpenResearch }: Props) {
 
       <ResearchTabs active={activeTab} onChange={changeTab} />
 
-      {/* ── Search Bar ────────────────────────────────────────── */}
-      <form onSubmit={handleSearch} className="researchSearchForm">
-        <svg className="researchSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
-        </svg>
-        <input
-          type="text"
-          className="researchSearchInput"
+      {/* ── Search Bar — type-ahead-resolved tickers ────────────── */}
+      <div className="researchSearchForm" style={{ position: "relative" }}>
+        <SymbolSearchInput
           placeholder="Research any stock or ETF..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onSelect={(ticker) => onOpenResearch(ticker)}
+          variant="overlay"
         />
-        {searchQuery.trim() && (
-          <button type="submit" className="researchSearchBtn">
-            Research →
-          </button>
-        )}
-      </form>
+      </div>
 
       {/* ── Usage (Starter only) ──────────────────────────────── */}
       {!isPro && usage && (

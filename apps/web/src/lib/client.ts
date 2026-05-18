@@ -814,6 +814,14 @@ export async function fetchRegionalFlow() {
   );
 }
 
+// Symbol resolver — backs the SymbolSearchInput type-ahead.
+export async function searchSymbols(q: string, limit: number = 8) {
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  return fetchJson<import("./types").SymbolSearchResponse>(
+    `/engines/symbols/search?${params.toString()}`,
+  );
+}
+
 // Policy stance — recent central-bank speeches with hawkish/dovish scores.
 export async function fetchPolicyStance(
   region?: "US" | "EU" | "GB" | "JP" | "CN",
