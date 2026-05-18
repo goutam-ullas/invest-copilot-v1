@@ -18,6 +18,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { NarrativeSensitivityDriver } from "@/lib/symbolTypes";
 import { SectionHeader } from "./ScenarioBars";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type NarrativeSensitivityChartProps = {
   drivers?: NarrativeSensitivityDriver[] | null;
@@ -112,6 +113,7 @@ function SensitivityRow({
   driver: NarrativeSensitivityDriver;
   maxAbs: number;
 }) {
+  const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -151,10 +153,12 @@ function SensitivityRow({
       style={{
         position: "relative",
         display: "grid",
-        gridTemplateColumns: "minmax(220px, 260px) 1fr 80px",
-        gap: 12,
+        gridTemplateColumns: isMobile
+          ? "minmax(100px, 1fr) 70px 56px"
+          : "minmax(220px, 260px) 1fr 80px",
+        gap: isMobile ? 8 : 12,
         alignItems: "center",
-        padding: "6px 0",
+        padding: isMobile ? "5px 0" : "6px 0",
         cursor: "help",
       }}
     >

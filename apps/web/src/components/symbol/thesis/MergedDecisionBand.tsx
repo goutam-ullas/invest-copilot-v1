@@ -21,6 +21,7 @@
 
 import React from "react";
 import { ViewGauge } from "../hero/ViewGauge";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type MergedDecisionBandProps = {
   view?: "POSITIVE" | "NEUTRAL" | "NEGATIVE" | string | null;
@@ -52,6 +53,7 @@ function fmtPrice(v: number | null | undefined): string | null {
 }
 
 export function MergedDecisionBand(props: MergedDecisionBandProps) {
+  const isMobile = useIsMobile();
   const tone = viewTone(props.view);
   const targetStr = fmtPrice(props.headlineTarget);
   const expectedStr = fmtPrice(props.expectedPrice);
@@ -86,8 +88,8 @@ export function MergedDecisionBand(props: MergedDecisionBandProps) {
         display: "flex",
         flexWrap: "wrap",
         alignItems: "center",
-        gap: 18,
-        padding: "14px 16px",
+        gap: isMobile ? 10 : 18,
+        padding: isMobile ? "10px 12px" : "14px 16px",
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderLeft: `4px solid ${tone.color}`,

@@ -18,6 +18,8 @@ import {
   Tooltip,
 } from "recharts";
 import { DataGapBand } from "./DataGapBand";
+import { useIsMobile } from "@/lib/useIsMobile";
+import { getChartSize, getChartMargin, getYAxisWidth } from "@/components/charts/theme";
 
 export type ScenarioBarsProps = {
   bullPrice?: number | null;
@@ -34,6 +36,9 @@ export type ScenarioBarsProps = {
 };
 
 export function ScenarioBars(props: ScenarioBarsProps) {
+  const isMobile = useIsMobile();
+  const { height: chartHeight } = getChartSize("compact", isMobile);
+  const yAxisWidth = getYAxisWidth("money", isMobile);
   const rows = [
     {
       name: "Bull",
@@ -86,26 +91,26 @@ export function ScenarioBars(props: ScenarioBarsProps) {
         title="Probability-weighted outcomes"
         hint="Bull/base/bear prices weighted by scenario odds"
       />
-      <div style={{ width: "100%", height: 220 }}>
+      <div style={{ width: "100%", height: chartHeight }}>
         <ResponsiveContainer>
           <BarChart
             data={rows}
-            margin={{ top: 18, right: 16, bottom: 6, left: 8 }}
+            margin={{ top: isMobile ? 14 : 18, right: isMobile ? 8 : 16, bottom: 6, left: isMobile ? 0 : 8 }}
             barCategoryGap="22%"
           >
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" horizontal vertical={false} />
             <XAxis
               dataKey="name"
-              tick={{ fontSize: 11, fill: "#9ca3af" }}
+              tick={{ fontSize: isMobile ? 10 : 11, fill: "#9ca3af" }}
               axisLine={false}
               tickLine={false}
-              padding={{ left: 18, right: 18 }}
+              padding={{ left: isMobile ? 10 : 18, right: isMobile ? 10 : 18 }}
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "#9ca3af" }}
+              tick={{ fontSize: isMobile ? 9 : 10, fill: "#9ca3af" }}
               tickLine={false}
               axisLine={false}
-              width={50}
+              width={yAxisWidth}
               tickFormatter={(v: number) => `$${Math.round(v)}`}
             />
             <Tooltip

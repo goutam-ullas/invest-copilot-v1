@@ -12,6 +12,7 @@ import React from "react";
 import type { SensitivityAnalysis, SensitivityVariable } from "@/lib/symbolTypes";
 import { SectionHeader } from "./ScenarioBars";
 import { DataGapBand } from "./DataGapBand";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type TornadoChartProps = {
   sensitivity?: SensitivityAnalysis | null;
@@ -53,6 +54,7 @@ export function TornadoChart({
   modelingFrame,
   hasNarrativeDrivers,
 }: TornadoChartProps) {
+  const isMobile = useIsMobile();
   if (!sensitivity?.ranked || sensitivity.ranked.length === 0) {
     // When the analyst deliberately zeroed DCF in the blend, the tornado
     // tool suppresses itself — the message below should reflect that
@@ -153,13 +155,13 @@ export function TornadoChart({
       />
       <div
         style={{
-          padding: "14px 16px",
+          padding: isMobile ? "10px 12px" : "14px 16px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
           display: "flex",
           flexDirection: "column",
-          gap: 8,
+          gap: isMobile ? 4 : 8,
         }}
       >
         {rows.map((row, i) => {
@@ -167,10 +169,6 @@ export function TornadoChart({
           const isTop = sensitivity.top_sensitivity === row.assumption;
           const downWidth = Math.abs(row.delta_down_pct) * scale;
           const upWidth = Math.abs(row.delta_up_pct) * scale;
-          // Phase I3 — V3 import: prefer signed dollar amounts on the
-          // right column, computed as baseline × delta_pct/100. Falls
-          // back to the legacy ±N% read when baseline_price is missing
-          // or the row was display-clamped (raw % more truthful then).
           const hasBaseline = baseline > 0;
           const downDollar = hasBaseline ? (baseline * row.delta_down_pct) / 100 : null;
           const upDollar = hasBaseline ? (baseline * row.delta_up_pct) / 100 : null;
@@ -179,10 +177,11 @@ export function TornadoChart({
               key={i}
               style={{
                 display: "grid",
-                gridTemplateColumns: "140px 1fr 110px",
-                gap: 10,
+                // Tighter grid on mobile: 80px label / bar / 70px values.
+                gridTemplateColumns: isMobile ? "82px 1fr 70px" : "140px 1fr 110px",
+                gap: isMobile ? 6 : 10,
                 alignItems: "center",
-                padding: "6px 8px",
+                padding: isMobile ? "4px 6px" : "6px 8px",
                 borderRadius: 6,
                 background: isTop ? "rgba(26,143,212,0.08)" : "transparent",
                 border: isTop
@@ -192,7 +191,7 @@ export function TornadoChart({
             >
               <div
                 style={{
-                  fontSize: "0.74rem",
+                  fontSize: isMobile ? "0.66rem" : "0.74rem",
                   fontWeight: isTop ? 700 : 500,
                   color: "var(--text)",
                   overflow: "hidden",
@@ -207,7 +206,7 @@ export function TornadoChart({
               <div
                 style={{
                   position: "relative",
-                  height: 20,
+                  height: isMobile ? 16 : 20,
                   display: "flex",
                   justifyContent: "center",
                 }}
@@ -258,7 +257,7 @@ export function TornadoChart({
               </div>
               <div
                 style={{
-                  fontSize: "0.7rem",
+                  fontSize: isMobile ? "0.62rem" : "0.7rem",
                   textAlign: "right",
                   fontVariantNumeric: "tabular-nums",
                   fontFamily: "var(--mono, ui-monospace, monospace)",

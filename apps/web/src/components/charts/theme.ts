@@ -125,3 +125,41 @@ export function getTooltipStyle() {
 export function getAxisStyle() {
   return isLightMode() ? AXIS_STYLE_LIGHT : AXIS_STYLE;
 }
+
+/* ─── Mobile-aware sizing helpers (2026-05-18) ─────────────────────────
+   Single source of truth for trajectory/donut chart heights, Recharts
+   margins, and y-axis width on mobile vs desktop. Lets later tightening
+   be a 3-line change. */
+
+/** Chart canvas height by visual variant. */
+export function getChartSize(
+  variant: "trajectory" | "donut" | "compact",
+  isMobile: boolean,
+): { height: number } {
+  if (variant === "trajectory") return { height: isMobile ? 180 : 260 };
+  if (variant === "donut") return { height: isMobile ? 180 : 220 };
+  return { height: isMobile ? 140 : 180 };
+}
+
+/** Default Recharts margin for trajectory charts. `extraTop` reserves
+ *  extra headroom (useful when a chart has data labels above bars). */
+export function getChartMargin(
+  isMobile: boolean,
+  extraTop = 0,
+): { top: number; right: number; bottom: number; left: number } {
+  return isMobile
+    ? { top: 12 + extraTop, right: 8, bottom: 4, left: 0 }
+    : { top: 16 + extraTop, right: 12, bottom: 4, left: 0 };
+}
+
+/** Y-axis label width by formatter variant. Mobile values are calibrated
+ *  to fit `$NNN.NB` / `100%` cleanly without clipping. */
+export function getYAxisWidth(
+  variant: "money" | "percent" | "compact",
+  isMobile: boolean,
+): number {
+  if (isMobile) {
+    return variant === "money" ? 40 : variant === "percent" ? 32 : 28;
+  }
+  return variant === "money" ? 60 : variant === "percent" ? 48 : 36;
+}

@@ -11,6 +11,7 @@
 import React from "react";
 import type { SegmentModelOutput } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "./ScenarioBars";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type SotpWaterfallProps = {
   segmentModel?: SegmentModelOutput | null;
@@ -29,6 +30,7 @@ const PALETTE = [
 ];
 
 export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
+  const isMobile = useIsMobile();
   const segments = segmentModel?.segments ?? [];
   if (segments.length === 0) {
     return (
@@ -78,13 +80,13 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
       <SectionHeader title="Segment sum-of-parts" hint="Contributions to total enterprise value" />
       <div
         style={{
-          padding: "14px 16px",
+          padding: isMobile ? "10px 12px" : "14px 16px",
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
           display: "flex",
           flexDirection: "column",
-          gap: 12,
+          gap: isMobile ? 8 : 12,
         }}
       >
         {valueBarReady ? (
@@ -107,7 +109,7 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
               style={{
                 display: "flex",
                 gap: 2,
-                height: 28,
+                height: isMobile ? 22 : 28,
                 borderRadius: 6,
                 overflow: "hidden",
                 background: "var(--border, rgba(255,255,255,0.06))",
@@ -167,28 +169,32 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
                 key={seg.name + i}
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "14px 1fr auto auto",
-                  gap: 10,
+                  // Mobile drops the revenue column to keep the row in
+                  // ~343px viewport without truncating the segment name.
+                  gridTemplateColumns: isMobile ? "12px 1fr 44px" : "14px 1fr auto auto",
+                  gap: isMobile ? 8 : 10,
                   alignItems: "center",
-                  fontSize: "0.76rem",
+                  fontSize: isMobile ? "0.72rem" : "0.76rem",
                 }}
               >
                 <div
                   style={{
-                    width: 10,
-                    height: 10,
+                    width: isMobile ? 8 : 10,
+                    height: isMobile ? 8 : 10,
                     borderRadius: 2,
                     background: PALETTE[i % PALETTE.length],
                   }}
                 />
-                <span style={{ color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis" }}>
+                <span style={{ color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {seg.name}
                 </span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums", fontSize: "0.72rem" }}>
-                  {typeof seg.current_revenue === "number"
-                    ? `$${(seg.current_revenue / 1e9).toFixed(1)}B rev`
-                    : ""}
-                </span>
+                {!isMobile && (
+                  <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums", fontSize: "0.72rem" }}>
+                    {typeof seg.current_revenue === "number"
+                      ? `$${(seg.current_revenue / 1e9).toFixed(1)}B rev`
+                      : ""}
+                  </span>
+                )}
                 <span
                   style={{
                     color: "var(--text)",
