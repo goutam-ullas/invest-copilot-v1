@@ -110,14 +110,14 @@ function portfolioChips(holdings: Holding[]): SuggestionChip[] {
 
   const out: SuggestionChip[] = [
     {
-      label: "What's wrong with my portfolio?",
+      label: "Diagnose my portfolio",
       message:
-        "Walk me through what's wrong with my portfolio — concentration, factor tilts, missing sectors, risk-adjusted return. Then propose 3 specific rebalancing moves with target weights.",
+        "Walk me through the diagnostic snapshot of my portfolio — concentration, factor tilts, missing sectors, risk-adjusted return. Then walk through the 3 most informative observations and the tradeoffs each implies.",
     },
     {
       label: "Top 3 risks",
       message:
-        "What are the top 3 risks in my portfolio right now? For each, give me the specific number and explain why it matters.",
+        "What are the top 3 risks in my portfolio right now? For each, give me the specific number and explain what it implies.",
     },
   ];
 
@@ -142,9 +142,9 @@ function portfolioChips(holdings: Holding[]): SuggestionChip[] {
   }
 
   out.push({
-    label: "Where should I put $50k more?",
+    label: "Analyze a $50k addition",
     message:
-      "If I had $50k more to invest, where should it go given my current allocation? Consider missing sectors, factor tilts, and risk-adjusted return.",
+      "Analyze how a $50k addition could be allocated given my current portfolio. Walk through what the math implies for missing sectors, factor tilts, and risk-adjusted return — the decision is mine.",
   });
 
   return out.slice(0, 5);
@@ -156,19 +156,19 @@ function analysisChips(holdings: Holding[]): SuggestionChip[] {
     {
       label: "Full portfolio review",
       message:
-        "Give me a comprehensive portfolio review. Lead with the single most important thing, then a ranked list of 5 specific actions with target weights.",
+        "Give me a comprehensive portfolio review. Lead with the single most important diagnostic finding, then a ranked list of 5 observations worth understanding, with the data behind each.",
     },
   ];
 
   if (top) {
     out.push({
-      label: `What if I trim ${top.symbol}?`,
-      message: `What if I trimmed ${top.symbol} from ${((top.weight ?? 0) * 100).toFixed(1)}% to 10%? Show portfolio P&L impact, concentration change, and what to do with the proceeds.`,
+      label: `Analyze ${top.symbol} at lower weight`,
+      message: `What would happen analytically if ${top.symbol} were 10% of my portfolio instead of ${((top.weight ?? 0) * 100).toFixed(1)}%? Show concentration change, P&L sensitivity, and which other holdings the math would interact with.`,
     });
   } else {
     out.push({
-      label: "Simulate rebalance",
-      message: "What if I trimmed my top 2 holdings to 15% each and spread the proceeds across my smaller positions? Show before and after.",
+      label: "Analyze a rebalance",
+      message: "Analytically, what would change if my top 2 holdings were 15% each instead of their current weights, with the freed weight spread proportionally across smaller positions? Show before and after.",
     });
   }
 
@@ -213,7 +213,7 @@ function researchChips(holdings: Holding[]): SuggestionChip[] {
     },
     {
       label: "Weakest positions",
-      message: "Which positions in my portfolio are weakest? Give me a ranked list of exit candidates with one reason per position.",
+      message: "Which positions in my portfolio rate weakest on quality + valuation? Give me a ranked list with one reason per position.",
     },
     {
       label: "Find similar stocks",
