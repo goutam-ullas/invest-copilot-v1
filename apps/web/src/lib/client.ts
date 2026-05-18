@@ -2265,12 +2265,54 @@ export function streamAdvisorMessage(
       const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
         ? "https://api-morning-silence-6501.fly.dev/advisor/stream"
         : `${STREAM_BASE}/advisor/stream`;
-      const res = await fetch(streamUrl, {
-        method: "POST",
-        headers,
-        body,
-        signal: controller.signal,
-      });
+
+      // 2026-05-18 — retry-once on PRE-stream connection failures only.
+      // A TypeError ("Failed to fetch") means the request never produced
+      // a response — almost always a TCP-level drop before the server
+      // started processing. Safe to retry without duplicating Claude
+      // calls.
+      //
+      // We do NOT retry on 5xx because the server clearly received the
+      // request and may have begun the (expensive) Claude stream before
+      // failing. Retrying would double the cost.
+      //
+      // Once we start reading SSE tokens, this retry layer is no longer
+      // in scope — partial-stream failures are surfaced to the caller
+      // as-is.
+      async function _streamFetchOnce(): Promise<Response> {
+        return await fetch(streamUrl, {
+          method: "POST",
+          headers,
+          body,
+          signal: controller.signal,
+        });
+      }
+      let res: Response;
+      try {
+        res = await _streamFetchOnce();
+      } catch (firstErr: any) {
+        if (aborted) throw firstErr;
+        if (firstErr?.name === "TypeError") {
+          // Connection-level failure with no response — likely TCP reset
+          // during a Fly machine cold-start or transient platform stutter.
+          // Wait briefly and retry once.
+          await new Promise((r) => setTimeout(r, 600));
+          try {
+            // Sentry breadcrumb: this is the retry path
+            // @ts-ignore — optional dep
+            const Sentry = typeof window !== "undefined" ? (window as any).Sentry : null;
+            Sentry?.addBreadcrumb?.({
+              category: "fetch",
+              level: "info",
+              message: "POST /advisor/stream → retrying after TypeError",
+              data: { path: "/advisor/stream", method: "POST", retries: 1 },
+            });
+          } catch { /* never break on telemetry */ }
+          res = await _streamFetchOnce();
+        } else {
+          throw firstErr;
+        }
+      }
       if (!res.ok || !res.body) {
         if (res.status === 429) {
           try {
@@ -2377,12 +2419,41 @@ export function streamAnalysis(
       const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
         ? "https://api-morning-silence-6501.fly.dev/advisor/analysis-stream"
         : `${STREAM_BASE}/advisor/analysis-stream`;
-      const res = await fetch(streamUrl, {
-        method: "POST",
-        headers,
-        body,
-        signal: controller.signal,
-      });
+      // 2026-05-18 — same retry-once-on-TypeError pattern as
+      // streamAdvisorMessage. Only retry pre-stream connection failures
+      // (TCP drop before any response headers); never retry 5xx
+      // because the server may have already begun the expensive Claude
+      // + tool-loop work.
+      async function _analysisFetchOnce(): Promise<Response> {
+        return await fetch(streamUrl, {
+          method: "POST",
+          headers,
+          body,
+          signal: controller.signal,
+        });
+      }
+      let res: Response;
+      try {
+        res = await _analysisFetchOnce();
+      } catch (firstErr: any) {
+        if (aborted) throw firstErr;
+        if (firstErr?.name === "TypeError") {
+          await new Promise((r) => setTimeout(r, 600));
+          try {
+            // @ts-ignore — optional dep
+            const Sentry = typeof window !== "undefined" ? (window as any).Sentry : null;
+            Sentry?.addBreadcrumb?.({
+              category: "fetch",
+              level: "info",
+              message: "POST /advisor/analysis-stream → retrying after TypeError",
+              data: { path: "/advisor/analysis-stream", method: "POST", retries: 1 },
+            });
+          } catch { /* never break on telemetry */ }
+          res = await _analysisFetchOnce();
+        } else {
+          throw firstErr;
+        }
+      }
       if (!res.ok || !res.body) {
         onError(`Analysis stream error ${res.status}`);
         return;
