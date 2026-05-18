@@ -103,13 +103,17 @@ export function BrokerConnectCard() {
       const res = await portfolioImportCsv(file, accountId ?? undefined, mode);
       if (res.ok) {
         setMsg(`Imported ${res.rows_upserted || res.rows_inserted || 0} holdings from CSV.`);
-        setShowCsvUpload(false);
+        window.dispatchEvent(new Event("portfolio-imported"));
+        window.dispatchEvent(new Event("portfolio-real-imported"));
         await loadConnections();
+        return res;
       } else {
         setMsg(`Import error: ${res.error || "unknown"}`);
+        return res;
       }
     } catch (e: any) {
       setMsg(`CSV import failed: ${e?.message || "unknown"}`);
+      throw e;
     } finally { setBusy(false); }
   }
 

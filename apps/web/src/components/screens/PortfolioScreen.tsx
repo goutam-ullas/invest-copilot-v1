@@ -697,6 +697,18 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => window.removeEventListener("portfolio-real-imported", onImport);
   }, [userId]);
 
+  // Refetch holdings whenever any import lands (CSV via AppLayout,
+  // CSV via PortfolioScreen, transactions, etc.). Without this listener
+  // the table only updated on SWR's natural refresh cycle, which made
+  // it look like nothing happened after the modal closed.
+  useEffect(() => {
+    const onPortfolioImported = () => {
+      refreshHoldings().catch(() => {});
+    };
+    window.addEventListener("portfolio-imported", onPortfolioImported);
+    return () => window.removeEventListener("portfolio-imported", onPortfolioImported);
+  }, [refreshHoldings]);
+
   if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
   const sortIndicator = (key: SortKey) => {
@@ -936,13 +948,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           <CsvUploadModal
             busy={false}
             onUpload={async (file: File, mode?: string, accountId?: string | null) => {
-              await portfolioImportCsv(file, accountId ?? undefined, mode);
-              setShowCsvImport(false);
+              const response = await portfolioImportCsv(file, accountId ?? undefined, mode);
               clearApiCache();
               window.dispatchEvent(new Event("portfolio-imported"));
               // Real (user-driven) import — clears the sample-active flag so
               // the SAMPLE banner stops showing.
               window.dispatchEvent(new Event("portfolio-real-imported"));
+              return response;
             }}
             onClose={() => setShowCsvImport(false)}
           />
@@ -1595,10 +1607,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <CsvUploadModal
           busy={false}
           onUpload={async (file: File, mode?: string, accountId?: string | null) => {
-            await portfolioImportCsv(file, accountId ?? undefined, mode);
-            setShowCsvImport(false);
-            showToast("CSV imported successfully");
+            const response = await portfolioImportCsv(file, accountId ?? undefined, mode);
+            window.dispatchEvent(new Event("portfolio-imported"));
+            window.dispatchEvent(new Event("portfolio-real-imported"));
             await refreshHoldings();
+            return response;
           }}
           onClose={() => setShowCsvImport(false)}
           planTier={planTier || undefined}

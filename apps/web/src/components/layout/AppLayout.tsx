@@ -624,18 +624,21 @@ export function AppLayout() {
         }} />
       )}
 
-      {/* CSV Upload Modal — rendered at top level, not inside SlideOver */}
+      {/* CSV Upload Modal — rendered at top level, not inside SlideOver.
+          Modal owns its own busy/result state; we just resolve the
+          backend response back to it so it can show the success summary
+          and we trigger downstream refreshes. */}
       {showCsvModal && (
         <CsvUploadModal
           busy={false}
           onUpload={async (file: File, mode?: string, accountId?: string | null, accountType?: string | null) => {
-            await portfolioImportCsv(file, accountId ?? undefined, mode, accountType ?? undefined);
-            setShowCsvModal(false);
+            const response = await portfolioImportCsv(file, accountId ?? undefined, mode, accountType ?? undefined);
             clearApiCache();
             window.dispatchEvent(new Event("portfolio-imported"));
             // 2026-05-17 — flag a "real" import so the sample-portfolio
             // banner (PortfolioScreen) hides itself.
             window.dispatchEvent(new Event("portfolio-real-imported"));
+            return response;
           }}
           onClose={() => setShowCsvModal(false)}
           planTier={planTier || undefined}

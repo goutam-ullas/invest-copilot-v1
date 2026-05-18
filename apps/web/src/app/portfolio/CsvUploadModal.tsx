@@ -213,9 +213,37 @@ function parseTransactionCsv(text: string): TransactionParseResult {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+/**
+ * Upload response — what the backend returns from POST /portfolio/import-csv.
+ * We surface this in the success summary so the user sees "Imported N
+ * holdings, K skipped" instead of a silent close.
+ */
+export type CsvUploadResult = {
+  ok?: boolean;
+  imported?: number;
+  rows_upserted?: number;
+  rows_inserted?: number;
+  skipped?: string[];
+  errors?: string[];
+  warnings?: string[];
+  format?: string;
+};
+
 interface Props {
+  /**
+   * Optional external busy flag. Most callers should leave this as
+   * `false` — the modal manages its own `submitting` state during
+   * upload. The prop is kept for callers that want to disable the
+   * import button from outside (e.g. while a sibling broker-connect
+   * is in flight).
+   */
   busy: boolean;
-  onUpload: (file: File, mode?: string, accountId?: string | null, accountType?: string | null) => Promise<void>;
+  /**
+   * Upload handler. May return the backend response so the modal can
+   * render a success summary ("Imported N holdings, K warnings").
+   * Returning void is still supported for back-compat.
+   */
+  onUpload: (file: File, mode?: string, accountId?: string | null, accountType?: string | null) => Promise<CsvUploadResult | void>;
   onClose: () => void;
   planTier?: string;
   accounts?: string[];
@@ -250,6 +278,33 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [accountType, setAccountType] = useState("taxable");
   const [inferredType, setInferredType] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Internal submission state — the modal owns the lifecycle of its
+  // own import. Parents may still pass `busy` to lock the button for
+  // external reasons (e.g. a sibling broker connect in flight) but
+  // the import progress + success summary are local.
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<CsvUploadResult | null>(null);
+  // Synthetic progress step that ticks every ~3s during a long
+  // upload so the user sees the modal is alive. Backend doesn't
+  // stream progress so we cycle through plausible stage labels.
+  const [progressStep, setProgressStep] = useState(0);
+  useEffect(() => {
+    if (!submitting) {
+      setProgressStep(0);
+      return;
+    }
+    const t = setInterval(() => setProgressStep((s) => Math.min(s + 1, 4)), 4000);
+    return () => clearInterval(t);
+  }, [submitting]);
+
+  const PROGRESS_LABELS = [
+    "Uploading file…",
+    "Parsing rows…",
+    "Resolving symbols…",
+    "Fetching prices…",
+    "Finalizing…",
+  ];
 
   const isAdvisor = planTier === "advisor";
   const isPro = planTier === "pro" || planTier === "investor" || isAdvisor;
@@ -463,10 +518,27 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         : !isTransactions && accountTarget === "existing"
           ? selectedAccount
           : null;
-      await onUpload(file, backendMode, accountId, accountType || null);
+      setSubmitting(true);
+      setError(null);
+      const response = await onUpload(file, backendMode, accountId, accountType || null);
       trackEvent("portfolio_uploaded", { mode: importMode, accountTarget, type: importTab, accountType });
-      onClose();
+
+      // If the caller returned the backend payload, show a brief
+      // success summary before closing. Otherwise close immediately
+      // (back-compat for callers that haven't been migrated).
+      if (response && typeof response === "object") {
+        setResult(response);
+        setSubmitting(false);
+        // Auto-close after 2s so the user sees the summary without
+        // having to click. They can click Done immediately to close
+        // sooner.
+        window.setTimeout(() => onClose(), 2000);
+      } else {
+        setSubmitting(false);
+        onClose();
+      }
     } catch (e: any) {
+      setSubmitting(false);
       setError(e?.message || "Upload failed");
     }
   }
@@ -482,8 +554,13 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
     : accountTarget === "existing" && selectedAccount
       ? ` to ${selectedAccount}`
       : "";
-  const buttonLabel = busy
-    ? "Importing..."
+  // Combined "is the import in flight?" flag — true if either an
+  // external caller signalled busy OR the modal's own submitting
+  // state is active.
+  const isBusy = busy || submitting;
+
+  const buttonLabel = isBusy
+    ? (PROGRESS_LABELS[progressStep] || "Importing...")
     : isTransactions
       ? validCount > 0 ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}` : "Import transactions"
       : validCount > 0
@@ -992,13 +1069,105 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         {/* Error */}
         {error && <div className="csvUploadError">{error}</div>}
 
+        {/* In-flight progress banner — shows during submitting, makes
+            the long backend pipeline (parse → resolve → price-fetch →
+            persist) visible to the user. Without this the modal looked
+            stalled for 30-90s after clicking Import. */}
+        {isBusy && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "12px 14px",
+              background: "rgba(26,143,212,0.08)",
+              border: "1px solid rgba(26,143,212,0.30)",
+              borderRadius: 8,
+              fontSize: "0.84rem",
+              color: "var(--text)",
+              marginTop: 8,
+            }}
+          >
+            <div
+              style={{
+                width: 14,
+                height: 14,
+                border: "2px solid rgba(26,143,212,0.30)",
+                borderTopColor: "var(--accent, #1A8FD4)",
+                borderRadius: "50%",
+                animation: "spin 0.9s linear infinite",
+                flexShrink: 0,
+              }}
+            />
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 600 }}>{PROGRESS_LABELS[progressStep]}</div>
+              <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 2 }}>
+                Usually takes 30–90 seconds. Please don't close this window.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Success summary — surfaces backend response counts so the
+            user sees what landed. Auto-closes after 2s; user can click
+            Done to close immediately. */}
+        {result && !isBusy && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "12px 14px",
+              background: "rgba(74,222,128,0.08)",
+              border: "1px solid rgba(74,222,128,0.35)",
+              borderRadius: 8,
+              fontSize: "0.84rem",
+              color: "var(--text)",
+              marginTop: 8,
+            }}
+          >
+            <span style={{ fontSize: "1.1rem" }}>✓</span>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 600 }}>
+                Imported{" "}
+                {result.imported ??
+                  result.rows_inserted ??
+                  result.rows_upserted ??
+                  "your"}
+                {" "}
+                {isTransactions ? "transaction" : "holding"}
+                {(result.imported ?? result.rows_inserted ?? result.rows_upserted ?? 0) === 1 ? "" : "s"}
+                .
+              </div>
+              {(result.warnings?.length ?? 0) > 0 && (
+                <div style={{ fontSize: "0.74rem", color: "#fbbf24", marginTop: 2 }}>
+                  {result.warnings!.length} warning{result.warnings!.length === 1 ? "" : "s"} — check the console
+                </div>
+              )}
+              {(result.skipped?.length ?? 0) > 0 && (
+                <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 2 }}>
+                  {result.skipped!.length} row{result.skipped!.length === 1 ? "" : "s"} skipped
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn"
+              style={{ fontSize: "0.74rem", padding: "4px 10px" }}
+            >
+              Done
+            </button>
+          </div>
+        )}
+
         {/* Actions */}
         <div className="csvUploadActions">
-          <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn" onClick={onClose} disabled={isBusy}>Cancel</button>
           {mode === "demo" ? (
             <button
               className="btn btnPrimary"
-              disabled={busy || !selectedDemo}
+              disabled={isBusy || !selectedDemo}
               onClick={() => {
                 if (!selectedDemo) return;
                 const blob = new Blob([selectedDemo.csv], { type: "text/csv" });
@@ -1006,13 +1175,13 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 onUpload(file, "replace", null, null);
               }}
             >
-              {busy ? "Importing..." : selectedDemo ? `Import ${selectedDemo.name}` : "Select a demo portfolio"}
+              {isBusy ? PROGRESS_LABELS[progressStep] : selectedDemo ? `Import ${selectedDemo.name}` : "Select a demo portfolio"}
             </button>
           ) : (
             <button
               className="btn btnPrimary"
               onClick={handleSubmit}
-              disabled={busy || (mode === "file" && !selectedFile && screenshotFiles.length === 0) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && accountTarget === "new" && !accountName.trim()) || (!isTransactions && accountTarget === "existing" && !selectedAccount)}
+              disabled={isBusy || !!result || (mode === "file" && !selectedFile && screenshotFiles.length === 0) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && accountTarget === "new" && !accountName.trim()) || (!isTransactions && accountTarget === "existing" && !selectedAccount)}
             >
               {buttonLabel}
             </button>
