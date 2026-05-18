@@ -16,6 +16,21 @@ type Props = {
   regime: MacroRegime | null;
   indicators: MacroIndicator[];
   asof: { panel_date: string | null; regime_date: string | null };
+  /**
+   * The user's selected region. Drives which long-rate ("10Y") is
+   * surfaced in the header strip and whether US-only widgets like
+   * recession_prob / curve 2s10s are shown.
+   */
+  region?: string;
+};
+
+// Region → preferred long-rate indicator key for the "10Y" tile.
+// Falls back to dgs10 when the panel doesn't have a regional series.
+const LONG_RATE_BY_REGION: Record<string, { key: string; label: string }> = {
+  US: { key: "dgs10",          label: "10Y" },
+  EU: { key: "de_10y_monthly", label: "Bund 10Y" },
+  GB: { key: "gb_10y_monthly", label: "Gilt 10Y" },
+  JP: { key: "jp_10y_monthly", label: "JGB 10Y" },
 };
 
 const REGIME_TONE: Record<string, { color: string; bg: string; label: string }> = {
@@ -46,10 +61,14 @@ function formatAsof(panel: string | null, regime: string | null): string {
   }
 }
 
-export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
+export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: Props) {
   const tone = REGIME_TONE[String(regime?.regime || "expansion").toLowerCase()] || REGIME_TONE.expansion;
-  const ind10y = indicators.find((i) => i.indicator === "dgs10");
+  const longRate = LONG_RATE_BY_REGION[region] ?? LONG_RATE_BY_REGION.US;
+  const ind10y =
+    indicators.find((i) => i.indicator === longRate.key) ??
+    indicators.find((i) => i.indicator === "dgs10");
   const indCurve = indicators.find((i) => i.indicator === "t10y2y");
+  const isUS = region === "US";
 
   return (
     <div
@@ -82,7 +101,20 @@ export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
           {tone.label}
           <Jargon term="macro_regime" iconOnly />
         </span>
-        {regime?.recession_prob != null && (
+        {!isUS && (
+          <span
+            title="The macro regime classifier is anchored on US signals (yield curve, HY credit, LEI, recession probability). For non-US regions it shows the global cycle proxy."
+            style={{
+              fontSize: "0.66rem",
+              color: "var(--muted)",
+              fontStyle: "italic",
+              letterSpacing: "0.02em",
+            }}
+          >
+            US cycle proxy
+          </span>
+        )}
+        {isUS && regime?.recession_prob != null && (
           <span style={{ fontSize: "0.84rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
             Recession prob:{" "}
             <strong style={{ color: regime.recession_prob > 30 ? "#fbbf24" : "var(--text)" }}>
@@ -93,7 +125,7 @@ export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
         )}
         {ind10y && ind10y.value != null && (
           <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
-            10Y:{" "}
+            {longRate.label}:{" "}
             <strong style={{ color: "var(--text)" }}>{ind10y.value_fmt}</strong>
             {ind10y.trend_90d?.direction && (
               <span
@@ -109,7 +141,7 @@ export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
             )}
           </span>
         )}
-        {indCurve && indCurve.value != null && (
+        {isUS && indCurve && indCurve.value != null && (
           <span style={{ fontSize: "0.84rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
             <Jargon term="macro_t10y2y" label="Curve 2s10s" />
             <strong style={{ color: indCurve.value < 0 ? "#f87171" : "var(--text)" }}>
@@ -127,7 +159,7 @@ export function RegimeHeaderStrip({ regime, indicators, asof }: Props) {
         </span>
       </div>
 
-      {regime?.active_signals && regime.active_signals.length > 0 && (
+      {isUS && regime?.active_signals && regime.active_signals.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Active signals:</span>
           {regime.active_signals.map((s) => (

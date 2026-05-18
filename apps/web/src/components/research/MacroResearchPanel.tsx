@@ -209,7 +209,26 @@ export function MacroResearchPanel() {
           panel_date: snapshot.asof.panel_date,
           regime_date: snapshot.asof.regime_date,
         }}
+        region={region}
       />
+      {region !== "US" && (
+        <div
+          style={{
+            padding: "8px 12px",
+            background: "rgba(26,143,212,0.06)",
+            border: "1px solid rgba(26,143,212,0.20)",
+            borderRadius: 8,
+            fontSize: "0.74rem",
+            color: "var(--muted)",
+            lineHeight: 1.5,
+          }}
+        >
+          Non-US coverage relies on FRED's monthly international series, so
+          regional panels are sparser than the US. The regime classifier and
+          recession probability remain US-anchored — most cycles correlate
+          globally, but treat the cycle pill as a US proxy.
+        </div>
+      )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {CATEGORY_ORDER.filter((c) => byCategory[c]?.length).map((cat) => (
