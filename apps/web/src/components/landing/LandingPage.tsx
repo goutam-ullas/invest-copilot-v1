@@ -75,14 +75,16 @@ const FAQS = [
   { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "ChatGPT and Perplexity generate answers from a single language model \u2014 they can summarize what they\u2019ve seen in training data, but they don\u2019t run real analysis. Dawo is different: every query activates a full research stack that pulls live SEC filings, runs valuation models, performs forensic accounting checks, and benchmarks results against peer-reviewed sources. You get a conviction score and an evidence trail, not a plausible-sounding paragraph. Think of it as the difference between asking a friend who reads the news and hiring an analyst who runs the numbers." },
 ];
 
-// Phase 7.23n — demo stocks refreshed to plausible Q2 2026 numbers,
-// loosely calibrated against current prod output for AAPL / NVDA / COST.
-// Specific fundamentals / targets are illustrative (see landingDemoDisclaimer).
+// 2026-05-18 — demo stocks reworked from real tickers (NVDA / AAPL / COST)
+// to abstract illustrative companies. Real-ticker examples on a public
+// marketing surface read as security-specific stock-picking content
+// under the Adviser Act; abstract examples preserve the visual layout
+// of the demo without that exposure. See the pre-launch regulatory plan.
 const DEMO_STOCKS = [
   {
-    name: "NVIDIA Corp.", ticker: "NVDA", price: "$182.81",
+    name: "Acme Industries", ticker: "ACME", price: "$182.81",
     verdict: "Undervalued", verdictColor: "good" as const, conviction: 68, convictionLabel: "High",
-    thesis: "Probability-weighted expected price of $300, +64% upside from $183. Blackwell ramp running ahead of supply; hyperscaler capex backlog locks in demand through FY27. Piotroski 8/9, clean forensics. Key risk: customer concentration in top-4 hyperscalers (~50% of revenue).",
+    thesis: "Illustrative example. Probability-weighted expected price implies meaningful upside vs current. Capex backlog underpins multi-year demand visibility; clean forensics (Piotroski 8/9) and accelerating margins support the thesis. Key risk: customer concentration in top-4 buyers.",
     signals: [
       { label: "Revenue trend", value: "Accelerating", positive: true },
       { label: "Profitability", value: "Expanding", positive: true },
@@ -95,9 +97,9 @@ const DEMO_STOCKS = [
     targets: { bear: "$175", base: "$282", bull: "$390" },
   },
   {
-    name: "Apple Inc.", ticker: "AAPL", price: "$255.78",
+    name: "BetaCo Holdings", ticker: "BETA", price: "$255.78",
     verdict: "Fairly valued", verdictColor: "warn" as const, conviction: 37, convictionLabel: "Low",
-    thesis: "Expected price $243, -5% vs current $256. Apple Intelligence rollout modestly boosts iPhone upgrade cycle but Services growth decelerating. Quality intact (Piotroski 7/9, clean Beneish) but priced for perfection. Key risks: China revenue and antitrust overhangs.",
+    thesis: "Illustrative example. Scenario base case roughly matches current price; quality is intact (Piotroski 7/9, clean Beneish) but the multiple is priced for perfection. Key risks: revenue concentration in a single geography and regulatory overhangs.",
     signals: [
       { label: "Revenue trend", value: "Slow growth", positive: null as boolean | null },
       { label: "Profitability", value: "Strong margins", positive: true },
@@ -110,9 +112,9 @@ const DEMO_STOCKS = [
     targets: { bear: "$198", base: "$235", bull: "$285" },
   },
   {
-    name: "Costco Wholesale", ticker: "COST", price: "$980.85",
+    name: "Gamma Defensives Inc", ticker: "GAMA", price: "$980.85",
     verdict: "Overvalued", verdictColor: "bad" as const, conviction: 75, convictionLabel: "High",
-    thesis: "Multiple compression risk against decelerating growth. Trades at ~53x forward P/E - 2x sector median - while same-store-sales normalization bites. Piotroski 6/9 signals solid-but-not-exceptional quality. Membership fee hike already priced in.",
+    thesis: "Illustrative example. Trades at ~2x sector median while same-store-sales normalize; multiple compression risk against decelerating growth. Piotroski 6/9 signals solid-but-not-exceptional quality. Recent fee hike already priced in.",
     signals: [
       { label: "Revenue trend", value: "Decelerating", positive: null as boolean | null },
       { label: "Profitability", value: "Stable margins", positive: true },
@@ -207,7 +209,7 @@ export function LandingPage() {
               <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score - grounded in SEC filings.</p>
             </div>
             <DemoCycler stocks={DEMO_STOCKS} />
-            <p className="landingDemoDisclaimer">Illustrative Q2 2026 prices. Run it on any ticker for live output. Not a recommendation.</p>
+            <p className="landingDemoDisclaimer">Illustrative examples — not real companies. Run Dawo on any ticker for live output.</p>
           </div>
 
           {/* RHS — every portfolio, scored across six dimensions */}
