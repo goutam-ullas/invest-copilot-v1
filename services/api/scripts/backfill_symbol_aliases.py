@@ -1,29 +1,35 @@
-"""One-shot backfill — find non-ticker entries in coverage_universe
-and rewrite them to their canonical tickers via symbol_resolver.
+"""One-shot backfill — find junk entries in coverage_universe and
+rewrite them to their canonical tickers via symbol_resolver.
 
-Scans coverage_universe for rows where `removed_at IS NULL` and the
-`symbol` value doesn't match the canonical ticker pattern
-(^[A-Z][A-Z0-9\\.\\-]{0,9}$). For each, runs resolve_and_cache and
-updates the row's symbol IF the resolver returned a confident match
-(confidence ≥ 0.7). Lower-confidence matches are logged but NOT
-written automatically — they get surfaced for a human review step.
+Resolves EVERY active row through the symbol resolver and flags any
+where the canonical_ticker differs from the stored symbol. Naively
+regex-filtering by "looks like a ticker" misses the most common
+failure mode — company names typed in all-uppercase ("APPLE",
+"ENOVIX") match the ticker pattern but resolve to different
+canonicals (AAPL, ENVX).
+
+Strategy:
+  1. Pull every active coverage_universe row.
+  2. For each, run resolve_and_cache (uses the alias cache so
+     repeats are cheap).
+  3. If canonical_ticker != stored symbol AND confidence ≥ 0.7,
+     rewrite. Lower-confidence matches are logged for human review.
+  4. Tickers we already know locally short-circuit before the
+     external call (cached + cheap).
 
 Run from services/api/:
     PYTHONPATH=. .venv/bin/python scripts/backfill_symbol_aliases.py
 
-Idempotent — after the first run, repeat invocations report 0 fixes.
+Idempotent — after the first run, the alias cache makes repeat
+invocations near-instant.
 """
 from __future__ import annotations
 
 import logging
-import re
 import sys
 from datetime import datetime, timezone
 
 from sqlalchemy import text
-
-
-_TICKER_PATTERN = re.compile(r"^[A-Z][A-Z0-9\.\-]{0,9}$")
 
 
 def main() -> int:
@@ -47,18 +53,13 @@ def main() -> int:
              WHERE removed_at IS NULL
         """)).fetchall()
 
-    candidates: list[dict] = []
-    for r in rows:
-        d = dict(r._mapping) if hasattr(r, "_mapping") else dict(r)
-        sym = (d.get("symbol") or "").strip()
-        if not sym:
-            continue
-        # Already canonical-looking — leave alone.
-        if _TICKER_PATTERN.match(sym):
-            continue
-        candidates.append(d)
+    candidates = [
+        dict(r._mapping) if hasattr(r, "_mapping") else dict(r)
+        for r in rows
+    ]
+    candidates = [c for c in candidates if (c.get("symbol") or "").strip()]
 
-    log.info("backfill: found %d candidate row(s) to attempt", len(candidates))
+    log.info("backfill: scanning %d active row(s)", len(candidates))
     if not candidates:
         log.info("backfill: nothing to do")
         return 0
@@ -68,35 +69,38 @@ def main() -> int:
     n_unresolved = 0
     n_unchanged = 0
 
-    with eng.connect() as conn:
-        for row in candidates:
-            sym = row["symbol"]
-            try:
-                result = resolve_and_cache(sym)
-            except Exception as e:
-                log.warning("backfill: resolve(%r) raised: %s", sym, e)
-                n_unresolved += 1
-                continue
-            canonical = result.get("canonical_ticker")
-            confidence = float(result.get("confidence") or 0.0)
-            name = result.get("resolved_name") or "?"
+    for row in candidates:
+        sym = row["symbol"]
+        try:
+            result = resolve_and_cache(sym)
+        except Exception as e:
+            log.warning("backfill: resolve(%r) raised: %s", sym, e)
+            n_unresolved += 1
+            continue
+        canonical = result.get("canonical_ticker")
+        confidence = float(result.get("confidence") or 0.0)
+        name = result.get("resolved_name") or "?"
 
-            if not canonical:
-                log.info("UNRESOLVED  %-30s user=%s", sym, row["user_id"])
-                n_unresolved += 1
-                continue
-            if canonical == sym:
-                n_unchanged += 1
-                continue
-            if confidence < 0.7:
-                log.info(
-                    "LOW-CONF    %s → %s (%.2f, %s)  user=%s  [NOT WRITTEN]",
-                    sym, canonical, confidence, name, row["user_id"],
-                )
-                n_low_conf += 1
-                continue
+        if not canonical:
+            log.info("UNRESOLVED  %-30s user=%s", sym, row["user_id"])
+            n_unresolved += 1
+            continue
+        if canonical == sym:
+            n_unchanged += 1
+            continue
+        if confidence < 0.7:
+            log.info(
+                "LOW-CONF    %s -> %s (%.2f, %s)  user=%s  [NOT WRITTEN]",
+                sym, canonical, confidence, name, row["user_id"],
+            )
+            n_low_conf += 1
+            continue
 
-            try:
+        # eng.begin() = managed transaction context (auto-commits on
+        # __exit__). Per-row commit so a single bad row doesn't roll
+        # back the rest of the batch.
+        try:
+            with eng.begin() as conn:
                 conn.execute(
                     text("""
                         UPDATE coverage_universe
@@ -114,17 +118,13 @@ def main() -> int:
                         "id": row["id"],
                     },
                 )
-                log.info(
-                    "FIXED       %s → %s (%.2f, %s)  user=%s",
-                    sym, canonical, confidence, name, row["user_id"],
-                )
-                n_fixed += 1
-            except Exception as e:
-                log.warning("backfill: update failed id=%s: %s", row["id"], e)
-        try:
-            conn.commit()
-        except Exception:
-            pass
+            log.info(
+                "FIXED       %s -> %s (%.2f, %s)  user=%s",
+                sym, canonical, confidence, name, row["user_id"],
+            )
+            n_fixed += 1
+        except Exception as e:
+            log.warning("backfill: update failed id=%s: %s", row["id"], e)
 
     log.info(
         "backfill: done — fixed=%d low_conf=%d unresolved=%d unchanged=%d",

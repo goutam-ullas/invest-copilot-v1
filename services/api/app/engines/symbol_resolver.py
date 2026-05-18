@@ -105,7 +105,13 @@ def _alias_lookup(raw_input: str, conn) -> dict | None:
 
 
 def _alias_save(raw_input: str, canonical: str | None, confidence: float, source: str, resolved_name: str | None, conn) -> None:
-    """Upsert the alias cache."""
+    """Upsert the alias cache.
+
+    Does NOT commit — caller is responsible. Logs (not swallows) on
+    failure so callers can see what went wrong; the resolver itself
+    is best-effort so a failed cache write doesn't break user-facing
+    resolution, but the warning makes debugging surfaceable.
+    """
     try:
         conn.execute(
             text("""
@@ -121,7 +127,9 @@ def _alias_save(raw_input: str, canonical: str | None, confidence: float, source
             {"raw": raw_input, "ct": canonical, "conf": confidence, "src": source, "name": resolved_name},
         )
     except Exception as e:
-        log.debug("symbol_alias save failed for %r: %s", raw_input, e)
+        # Promoted from debug → warning so prod alerts when the cache
+        # write fails (was silently dropping writes in 0137-era code).
+        log.warning("symbol_alias save failed for %r: %s: %s", raw_input, type(e).__name__, e)
 
 
 def _external_search(query: str) -> dict | None:
@@ -242,16 +250,23 @@ def resolve_and_cache(raw_input: str) -> dict:
     Returns the same dict shape as `resolve_symbol`. When the result
     is already cached we don't re-write."""
     eng = get_engine()
+    # Step 1: read (may not need a write at all).
     with eng.connect() as conn:
         result = resolve_symbol(raw_input, conn=conn)
-        # Only persist when we actually got an answer AND it wasn't
-        # already cached.
-        if (
-            result.get("canonical_ticker")
-            and not result.get("cached")
-            and result.get("source") not in ("local_universe", "empty", "unresolved")
-        ):
-            cleaned = _cleanup(raw_input)
+
+    # Step 2: write through to the cache when applicable. Uses
+    # `eng.begin()` (a managed transaction context) so the commit is
+    # explicit and the connection isn't left in an autobegin limbo
+    # after the earlier read — that limbo was silently dropping
+    # writes when this used `eng.connect()` + manual `conn.commit()`
+    # against Neon's pooled connection.
+    if (
+        result.get("canonical_ticker")
+        and not result.get("cached")
+        and result.get("source") not in ("local_universe", "empty", "unresolved")
+    ):
+        cleaned = _cleanup(raw_input)
+        with eng.begin() as conn:
             _alias_save(
                 cleaned,
                 result["canonical_ticker"],
@@ -260,5 +275,4 @@ def resolve_and_cache(raw_input: str) -> dict:
                 result.get("resolved_name"),
                 conn,
             )
-            conn.commit()
-        return result
+    return result
