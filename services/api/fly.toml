@@ -7,7 +7,7 @@ primary_region = 'fra'
   release_command = "python -c \"from app.migrations import run_migrations; run_migrations()\""
 
 [processes]
-  app = "uvicorn app.main:app --host 0.0.0.0 --port 8080"
+  app = "uvicorn app.main:app --host 0.0.0.0 --port 8080 --workers 2"
   worker = "python -m app.workers.runner"
   scheduler = "python -m scripts.run_scheduler"
 
@@ -26,6 +26,16 @@ primary_region = 'fra'
   min_machines_running = 2
   processes = ['app']
 
+  # 2026-05-18 — explicit concurrency caps so fly-proxy spreads load
+  # across both warm machines instead of overloading the first one and
+  # then queuing. Generous headroom because Dawo screens fire ~10
+  # parallel endpoint loads on mount and chat streams hold a connection
+  # for 30-120s.
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 80
+    soft_limit = 60
+
   [[http_service.checks]]
     interval = "15s"
     timeout = "5s"
@@ -34,9 +44,12 @@ primary_region = 'fra'
     path = "/health"
 
 [[vm]]
+  # 2026-05-18 — bump app VMs from shared-cpu-1x:1024MB to
+  # shared-cpu-2x:2048MB to absorb chat-stream load + parallel
+  # screen-mount bursts. Pairs with --workers 2 in the app CMD.
   cpu_kind = 'shared'
-  cpus = 1
-  memory_mb = 1024
+  cpus = 2
+  memory_mb = 2048
   processes = ['app']
 
 [[vm]]
