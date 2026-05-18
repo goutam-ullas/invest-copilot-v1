@@ -64,6 +64,12 @@ export function AppLayout() {
   const suppressHashSyncRef = useRef<boolean>(false);
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
+  // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
+  // home for action-verb / personalized-recommendation surfaces, so it lives
+  // behind the Advisor tier. Non-Advisor users see silent absence — no
+  // "coming soon" message, no upgrade CTA. Flips on automatically when
+  // post-license Advisor purchases land.
+  const isAdvisor = planTier === "advisor";
   const [userAccounts, setUserAccounts] = useState<string[]>([]);
   const [copilotOpen, setCopilotOpen] = useState(true);
   // Phase D1 iteration 6 (2026-05-15) — demo tour modal state lifted
@@ -592,8 +598,11 @@ export function AppLayout() {
           )}
         </main>
 
-        {/* Actions Panel — RIGHT side, all tabs (collapsed by default) */}
-        {!copilotExpanded && (
+        {/* Actions Panel — RIGHT side, all tabs (collapsed by default).
+            Advisor-tier only: the panel is the home for action-verb /
+            personalized-recommendation surfaces. Center content widens to
+            fill the slot when hidden. */}
+        {!copilotExpanded && isAdvisor && (
           <>
             {actionsOpen && <div className="resizeHandle" onMouseDown={handleActionsResizeStart} />}
             <div style={actionsOpen ? { width: actionsWidth, flexShrink: 0 } : undefined}>
@@ -807,8 +816,8 @@ export function AppLayout() {
         </div>
       )}
 
-      {/* Mobile: Actions Drawer Overlay */}
-      {mobileActionsOpen && (
+      {/* Mobile: Actions Drawer Overlay — Advisor-tier only (see desktop note). */}
+      {mobileActionsOpen && isAdvisor && (
         <div className="mobileActionsOverlay" onClick={(e) => { if (e.target === e.currentTarget) setMobileActionsOpen(false); }}>
           <div className="mobileActionsDrawer">
             <ActionsPanel
@@ -874,11 +883,14 @@ export function AppLayout() {
           <div className="mobileMoreSheet" onClick={() => setMobileMoreOpen(false)}>
             {/* Phase 13 P2 — Actions moved from primary tab into More so
                 Chat could take the primary slot. Recommendations and
-                simulations are secondary tools — one tap deeper is fine. */}
-            <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setMobileActionsOpen(true); chatDrawerOpen && toggleChatDrawer(); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              Actions
-            </button>
+                simulations are secondary tools — one tap deeper is fine.
+                Path C (2026-05-18) — Advisor-tier only entry point. */}
+            {isAdvisor && (
+              <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setMobileActionsOpen(true); chatDrawerOpen && toggleChatDrawer(); }}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                Actions
+              </button>
+            )}
             <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
               Set Goal
