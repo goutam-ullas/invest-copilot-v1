@@ -122,6 +122,50 @@ def test_resolve_caches_results(db_engine, monkeypatch):
     assert call_count["n"] == 1  # external not hit again
 
 
+def test_external_search_prefers_exact_ticker_over_alphabetical(monkeypatch):
+    """Regression: Polygon returns results sorted by ticker ASC. For
+    query 'MSFT', the alphabetical first might be 'MSFD' (a Direxion
+    bear ETF). The resolver must pick MSFT itself, not MSFD."""
+    from app.engines import symbol_resolver
+
+    monkeypatch.setattr(
+        "app.integrations.polygon.search_tickers",
+        lambda q, limit=15: [
+            {"symbol": "MSFB", "description": "Some MSFT-related thing"},
+            {"symbol": "MSFD", "description": "Direxion Daily MSFT Bear 1X ETF"},
+            {"symbol": "MSFT", "description": "Microsoft Corp"},
+            {"symbol": "MSFU", "description": "MSFT 2x Bull ETF"},
+        ],
+    )
+
+    result = symbol_resolver._external_search("MSFT")
+    assert result is not None
+    assert result["canonical_ticker"] == "MSFT"
+    assert result["confidence"] == 1.0  # exact match wins
+    assert result["resolved_name"] == "Microsoft Corp"
+
+
+def test_external_search_falls_back_to_name_match(monkeypatch):
+    """No exact ticker — pick the result whose company name starts
+    with the query."""
+    from app.engines import symbol_resolver
+
+    monkeypatch.setattr(
+        "app.integrations.polygon.search_tickers",
+        lambda q, limit=15: [
+            {"symbol": "AABB", "description": "Asia Broadband Inc"},
+            {"symbol": "AAPL", "description": "Apple Inc"},
+            {"symbol": "AAPB", "description": "GraniteShares 2x Long AAPL Daily ETF"},
+        ],
+    )
+
+    result = symbol_resolver._external_search("APPLE")
+    assert result is not None
+    assert result["canonical_ticker"] == "AAPL"
+    assert result["confidence"] == 0.7  # name match
+    assert "Apple Inc" in result["resolved_name"]
+
+
 def test_resolve_unresolved_returns_null(db_engine, monkeypatch):
     from app.engines import symbol_resolver
     from app import db as db_module

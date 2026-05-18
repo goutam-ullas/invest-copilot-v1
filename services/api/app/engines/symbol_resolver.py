@@ -58,24 +58,34 @@ def _looks_like_ticker(s: str) -> bool:
 
 def _is_known_locally(ticker: str, conn) -> bool:
     """Check whether `ticker` already appears in our universe — meaning
-    we have analyst_research, company_facts, or symbol_enrichment rows
-    for it. Used to short-circuit external calls when the input is
-    already a valid ticker we know about."""
-    try:
-        # Look at the most-likely sources in order of cheapness.
-        for table, col in [
-            ("symbol_enrichment", "symbol"),
-            ("company_facts", "symbol"),
-            ("analyst_research", "symbol"),
-        ]:
-            row = conn.execute(
-                text(f"SELECT 1 FROM {table} WHERE {col} = :sym LIMIT 1"),
-                {"sym": ticker},
-            ).fetchone()
+    we have market_price_daily, company_facts, or analyst_research
+    rows for it. Used to short-circuit external calls when the input
+    is already a valid ticker we know about.
+
+    Each table check runs in its own savepoint so a missing-table
+    error (which Postgres marks the whole transaction as aborted)
+    doesn't poison the next table check. `market_price_daily` covers
+    the broadest universe (~8.5k symbols in prod).
+    """
+    # Largest → smallest so we hit on the cheapest lookup most of the time.
+    for table, col in [
+        ("market_price_daily", "symbol"),
+        ("company_facts", "symbol"),
+        ("analyst_research", "symbol"),
+    ]:
+        try:
+            with conn.begin_nested():
+                row = conn.execute(
+                    text(f"SELECT 1 FROM {table} WHERE {col} = :sym LIMIT 1"),
+                    {"sym": ticker},
+                ).fetchone()
             if row:
                 return True
-    except Exception:
-        pass
+        except Exception:
+            # Missing table or other schema drift — silently fall
+            # through to the next candidate. Won't break the outer
+            # transaction because savepoint scoped the rollback.
+            continue
     return False
 
 
@@ -133,11 +143,19 @@ def _alias_save(raw_input: str, canonical: str | None, confidence: float, source
 
 
 def _external_search(query: str) -> dict | None:
-    """Hit Polygon's reference-data search. Returns the top match or None.
+    """Hit Polygon's reference-data search and pick the BEST match.
 
-    Polygon's `search` param does both name and ticker matching. We
-    take the first result; downstream callers can call us again with
-    different inputs if they need disambiguation UI.
+    Polygon returns results sorted by ticker alphabetically, which
+    means for input "MSFT" the leveraged Direxion bear ETF "MSFD"
+    sorts before "MSFT" itself — naive `results[0]` would mis-resolve
+    a clean ticker to its derivative. We scan all results and prefer
+    in order:
+      1. exact ticker match (query == result.ticker)
+      2. company-name prefix match
+      3. fuzzy fallback (the alphabetical first)
+
+    Confidence reflects which tier we matched on so callers can gate
+    writes on quality (back-fill requires ≥0.7).
     """
     try:
         from ..integrations.polygon import search_tickers
@@ -145,7 +163,8 @@ def _external_search(query: str) -> dict | None:
         return None
 
     try:
-        results = search_tickers(query, limit=5)
+        # Pull a wider net so the exact-match scan has good coverage.
+        results = search_tickers(query, limit=15)
     except Exception as e:
         log.debug("polygon search failed for %r: %s", query, e)
         return None
@@ -153,23 +172,65 @@ def _external_search(query: str) -> dict | None:
     if not results:
         return None
 
+    q_clean = _cleanup(query)
+
+    def _ticker_of(row: dict) -> str:
+        return (row.get("ticker") or row.get("symbol") or "").upper()
+
+    def _name_of(row: dict) -> str:
+        return (row.get("name") or row.get("description") or "")
+
+    # Tier 1: any result whose ticker EQUALS the cleaned query.
+    for r in results:
+        sym = _ticker_of(r)
+        if sym and sym == q_clean:
+            return {
+                "canonical_ticker": sym,
+                "confidence": CONFIDENCE_EXACT,
+                "resolved_name": _name_of(r),
+                "source": "polygon",
+            }
+
+    # Tier 2: any result whose company name STARTS with the cleaned
+    # query (length-bounded to avoid matching "Apple" inside "Application").
+    for r in results:
+        name = _name_of(r).upper()
+        if name and name.startswith(q_clean + " ") or name == q_clean or name.startswith(q_clean + ","):
+            sym = _ticker_of(r)
+            if sym:
+                return {
+                    "canonical_ticker": sym,
+                    "confidence": CONFIDENCE_NAME,
+                    "resolved_name": _name_of(r),
+                    "source": "polygon",
+                }
+
+    # Tier 3: fall back to a substring-in-name match (the old
+    # "first-alphabetical" behavior would mis-route here).
+    for r in results:
+        name = _name_of(r).upper()
+        if q_clean in name:
+            sym = _ticker_of(r)
+            if sym:
+                return {
+                    "canonical_ticker": sym,
+                    "confidence": CONFIDENCE_NAME,
+                    "resolved_name": _name_of(r),
+                    "source": "polygon",
+                }
+
+    # Tier 4: nothing matched well — return the alphabetical-first
+    # as a low-confidence fuzzy fallback.
     top = results[0]
-    sym = (top.get("ticker") or top.get("symbol") or "").upper()
+    sym = _ticker_of(top)
     if not sym:
         return None
-    name = top.get("name") or top.get("description") or ""
-
-    # Heuristic for confidence: if the cleaned query equals the
-    # ticker, that's exact; if the query appears in the company name
-    # at the start, treat as a confident name match; otherwise fuzzy.
-    q_clean = _cleanup(query)
-    if q_clean == sym:
-        conf = CONFIDENCE_EXACT
-    elif name and q_clean in name.upper()[: len(q_clean) + 5]:
-        conf = CONFIDENCE_NAME
-    else:
-        conf = CONFIDENCE_FUZZY
-    return {"canonical_ticker": sym, "confidence": conf, "resolved_name": name, "source": "polygon"}
+    return {
+        "canonical_ticker": sym,
+        "confidence": CONFIDENCE_FUZZY,
+        "resolved_name": _name_of(top),
+        "source": "polygon",
+    }
 
 
 def resolve_symbol(raw_input: str, *, conn=None) -> dict:
