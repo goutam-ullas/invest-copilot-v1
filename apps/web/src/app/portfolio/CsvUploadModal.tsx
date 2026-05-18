@@ -471,12 +471,12 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
       // Screenshot extraction: convert extracted preview data back to CSV for the import pipeline
       if (isTransactions && txnPreview) {
         const validRows = txnPreview.rows.filter((r) => !r.error);
-        if (validRows.length === 0) { setError("No valid rows to import."); return; }
+        if (validRows.length === 0) { setError("All rows have errors. Fix the issues shown in the preview above and try again."); return; }
         const csv = "symbol,action,qty,price,trade_date\n" + validRows.map((r) => `${r.symbol},${r.action},${r.qty},${r.price},${r.trade_date}`).join("\n");
         file = new File([csv], "screenshot_transactions.csv", { type: "text/csv" });
       } else if (preview) {
         const validRows = preview.rows.filter((r) => !r.error);
-        if (validRows.length === 0) { setError("No valid rows to import."); return; }
+        if (validRows.length === 0) { setError("All rows have errors. Fix the issues shown in the preview above and try again."); return; }
         // Phase 7.33 — only include purchase_date in the re-emitted
         // CSV when at least one row carries a date. Preserves the
         // 3-column schema for screenshot imports that don't capture
@@ -499,11 +499,11 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
       if (isTransactions) {
         const result = parseTransactionCsv(pasteText);
         if (result.headerError) { setError(result.headerError); return; }
-        if (result.rows.filter((r) => !r.error).length === 0) { setError("No valid rows found. Fix errors above."); return; }
+        if (result.rows.filter((r) => !r.error).length === 0) { setError("All rows have errors. Fix the issues shown in the preview above and try again."); return; }
       } else {
         const result = parseCsvText(pasteText);
         if (result.headerError) { setError(result.headerError); return; }
-        if (result.rows.filter((r) => !r.error).length === 0) { setError("No valid rows found. Fix errors above."); return; }
+        if (result.rows.filter((r) => !r.error).length === 0) { setError("All rows have errors. Fix the issues shown in the preview above and try again."); return; }
       }
       const filename = isTransactions ? "transactions.csv" : "portfolio.csv";
       file = new File([pasteText], filename, { type: "text/csv" });
@@ -567,8 +567,27 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}${targetLabel}`
         : "Import";
 
+  // Escape closes the modal — but never during submission, so a mid-
+  // upload Escape doesn't dismiss the only window showing the user
+  // their import is alive.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !submitting) onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [submitting, onClose]);
+
   return (
-    <div className="modalBackdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div
+      className="modalBackdrop"
+      onClick={(e) => {
+        // Backdrop click closes — UNLESS the upload is in flight.
+        // Accidental backdrop clicks mid-upload were dismissing the
+        // only window showing the user the import was progressing.
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+    >
       <div className="modalCard csvUploadModal">
         {/* Header */}
         <div className="csvUploadHeader">
@@ -580,18 +599,56 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 : "Drop a CSV file or screenshot from your broker."}
             </div>
           </div>
-          <button className="csvUploadClose" onClick={onClose} aria-label="Close">✕</button>
+          <button
+            className="csvUploadClose"
+            onClick={onClose}
+            aria-label="Close"
+            disabled={submitting}
+            style={submitting ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
+          >
+            ✕
+          </button>
         </div>
 
-        {/* Holdings / Transactions tab */}
+        {/* Holdings / Transactions tab — disabled mid-upload so a
+            stray tap doesn't wipe the preview while the import is
+            in flight. */}
         <div className="csvTabSelector">
-          <button className={`csvTab ${importTab === "holdings" ? "csvTabActive" : ""}`} onClick={() => switchImportTab("holdings")}>
+          <button
+            className={`csvTab ${importTab === "holdings" ? "csvTabActive" : ""}`}
+            onClick={() => switchImportTab("holdings")}
+            disabled={submitting}
+          >
             Holdings
           </button>
-          <button className={`csvTab ${importTab === "transactions" ? "csvTabActive" : ""}`} onClick={() => switchImportTab("transactions")}>
+          <button
+            className={`csvTab ${importTab === "transactions" ? "csvTabActive" : ""}`}
+            onClick={() => switchImportTab("transactions")}
+            disabled={submitting}
+          >
             Transactions
           </button>
         </div>
+
+        {/* Surface what the transactions tab does. Previously this was
+            buried inside the Advanced disclosure and many first-time
+            users never saw it. */}
+        {isTransactions && (
+          <div
+            style={{
+              padding: "10px 12px",
+              background: "rgba(51,136,204,0.06)",
+              border: "1px solid rgba(51,136,204,0.18)",
+              borderRadius: 6,
+              fontSize: "0.78rem",
+              color: "var(--muted)",
+              lineHeight: 1.5,
+              marginBottom: 4,
+            }}
+          >
+            Transactions are <strong style={{ color: "var(--text)" }}>added to</strong> your existing history (never replaced). This enables money-weighted return (MWR) calculations and cost-basis tracking.
+          </div>
+        )}
 
         {/* ─── INPUT AREA: drop zone (default) / paste / demo ────────────
          *  2026-05-17 — drop zone promoted to be the first thing the
@@ -688,9 +745,23 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               </div>
             )}
             {extracting && (
-              <div className="csvDropZone" style={{ cursor: "default" }}>
-                <div className="skeletonLine" style={{ width: 200, height: 16, marginBottom: 8 }} />
-                <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Extracting portfolio data from screenshot{screenshotFiles.length > 1 ? ` (${screenshotFiles.length})` : ""}...</span>
+              <div className="csvDropZone" style={{ cursor: "default", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: "28px 16px" }}>
+                <div
+                  style={{
+                    width: 24,
+                    height: 24,
+                    border: "2px solid rgba(26,143,212,0.30)",
+                    borderTopColor: "var(--accent, #1A8FD4)",
+                    borderRadius: "50%",
+                    animation: "spin 0.9s linear infinite",
+                  }}
+                />
+                <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>
+                  Reading {screenshotFiles.length > 1 ? `${screenshotFiles.length} screenshots` : "screenshot"}…
+                </div>
+                <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+                  Usually ~10–30 seconds. We'll show you the rows to review before importing.
+                </div>
               </div>
             )}
             {extractError && (
@@ -707,9 +778,56 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           </>
         )}
 
-        {/* Paste input */}
+        {/* Paste input — inline format hint avoids the two-click
+            discovery problem when users land on this tab cold. */}
         {mode === "paste" && (
           <div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                marginBottom: 8,
+                padding: "8px 10px",
+                background: "rgba(255,255,255,0.03)",
+                border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                borderRadius: 6,
+                fontSize: "0.74rem",
+                color: "var(--muted)",
+              }}
+            >
+              <span>
+                {isTransactions
+                  ? "Required: symbol, action (buy/sell), qty, price, trade_date"
+                  : "Required: symbol, qty, avg_cost. Optional: purchase_date"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const csv = isTransactions ? TEMPLATE_TXN_CSV : TEMPLATE_CSV;
+                  const blob = new Blob([csv], { type: "text/csv" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = isTransactions ? "transactions_template.csv" : "portfolio_template.csv";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--accent, #1A8FD4)",
+                  cursor: "pointer",
+                  fontSize: "inherit",
+                  fontFamily: "inherit",
+                  padding: 0,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Download template
+              </button>
+            </div>
             <textarea
               className="csvPasteArea"
               placeholder={isTransactions
@@ -929,13 +1047,6 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         </button>
         {showAdvanced && (
           <div className="csvUploadAdvanced">
-            {/* Transaction info */}
-            {isTransactions && (
-              <div style={{ padding: "10px 12px", background: "rgba(51,136,204,0.06)", borderRadius: 6, marginBottom: 12, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>
-                Transactions are added to your existing history. This enables money-weighted return (MWR) calculations and cost-basis tracking.
-              </div>
-            )}
-
             {/* Account targeting — holdings tab only */}
             {!isTransactions && (
               <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8, border: "1px solid var(--border-soft, #222)" }}>
@@ -1167,12 +1278,36 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           {mode === "demo" ? (
             <button
               className="btn btnPrimary"
-              disabled={isBusy || !selectedDemo}
-              onClick={() => {
+              disabled={isBusy || !!result || !selectedDemo}
+              onClick={async () => {
                 if (!selectedDemo) return;
+                // Route demo imports through the same submit flow as
+                // a real upload so the user sees the progress banner
+                // and the success summary. Previously the demo path
+                // fired onUpload directly and skipped both.
                 const blob = new Blob([selectedDemo.csv], { type: "text/csv" });
-                const file = new File([blob], `demo_${selectedDemo.name.toLowerCase().replace(/\s+/g, "_")}.csv`, { type: "text/csv" });
-                onUpload(file, "replace", null, null);
+                const file = new File(
+                  [blob],
+                  `demo_${selectedDemo.name.toLowerCase().replace(/\s+/g, "_")}.csv`,
+                  { type: "text/csv" },
+                );
+                try {
+                  setSubmitting(true);
+                  setError(null);
+                  const response = await onUpload(file, "replace", null, null);
+                  trackEvent("portfolio_uploaded", { mode: "replace", accountTarget: "primary", type: "holdings", demo: selectedDemo.name });
+                  if (response && typeof response === "object") {
+                    setResult(response);
+                    setSubmitting(false);
+                    window.setTimeout(() => onClose(), 2000);
+                  } else {
+                    setSubmitting(false);
+                    onClose();
+                  }
+                } catch (e: any) {
+                  setSubmitting(false);
+                  setError(e?.message || "Demo import failed");
+                }
               }}
             >
               {isBusy ? PROGRESS_LABELS[progressStep] : selectedDemo ? `Import ${selectedDemo.name}` : "Select a demo portfolio"}
