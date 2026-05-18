@@ -32,7 +32,7 @@ import {
 import type { ConsolidatedFinancialsHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { getAxisStyle, getChartColors, getYAxisWidth } from "@/components/charts/theme";
 import { fcfCaption } from "./captionHelpers";
 
 export type FCFTrajectoryChartProps = {
@@ -96,11 +96,16 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
           gap: 12,
         }}
       >
-        <div style={{ width: "100%", height: isMobile ? 200 : 260 }}>
+        <div style={{ width: "100%", height: isMobile ? 180 : 260 }}>
           <ResponsiveContainer>
             <ComposedChart
               data={rows}
-              margin={{ top: 28, right: 56, bottom: 4, left: 0 }}
+              margin={{
+                top: isMobile ? 20 : 28,
+                right: isMobile ? 36 : 56,
+                bottom: 4,
+                left: 0,
+              }}
             >
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cc.grid} />
               <XAxis dataKey="fyLabel" tick={ax.tick} axisLine={ax.axisLine} tickLine={ax.tickLine} />
@@ -109,7 +114,7 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
                 tick={ax.tick}
                 axisLine={ax.axisLine}
                 tickLine={ax.tickLine}
-                width={64}
+                width={getYAxisWidth("money", isMobile)}
               />
               <ReferenceLine y={0} stroke="rgba(255,255,255,0.20)" strokeDasharray="2 2" />
               <Tooltip cursor={false} content={<FCFTooltip />} wrapperStyle={{ zIndex: 1000, outline: "none" }} />

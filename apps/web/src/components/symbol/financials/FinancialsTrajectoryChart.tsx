@@ -32,7 +32,7 @@ import type {
 } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { getAxisStyle, getChartColors, getChartSize, getChartMargin, getYAxisWidth } from "@/components/charts/theme";
 import { revenueOpNiCaption } from "./captionHelpers";
 
 export type FinancialsTrajectoryChartProps = {
@@ -110,13 +110,11 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
           gap: 12,
         }}
       >
-        <div style={{ width: "100%", height: isMobile ? 220 : 300 }}>
+        <div style={{ width: "100%", height: isMobile ? 200 : 300 }}>
           <ResponsiveContainer>
             <BarChart
               data={rows}
-              // top margin bumped from 8 → 28 to host the value + YoY%
-              // labels above the latest-year bar group.
-              margin={{ top: 28, right: 12, bottom: 4, left: 0 }}
+              margin={getChartMargin(isMobile, isMobile ? 6 : 20)}
               // 2026-05-17 — barGap controls spacing BETWEEN bars in the
               // same group (revenue/OI/NI for one FY). Default 4px made
               // the 3 bars feel disconnected; 1px clusters them so each
@@ -132,7 +130,7 @@ export function FinancialsTrajectoryChart({ data }: FinancialsTrajectoryChartPro
                 tick={ax.tick}
                 axisLine={ax.axisLine}
                 tickLine={ax.tickLine}
-                width={56}
+                width={getYAxisWidth("money", isMobile)}
               />
               <Tooltip
                 // 2026-05-17 — disable the Recharts cursor highlight rect.

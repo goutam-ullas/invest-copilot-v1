@@ -235,8 +235,12 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: `repeat(auto-fit, minmax(${isMobile ? 140 : 180}px, 1fr))`,
-          gap: 12,
+          // 2x2 on mobile (was auto-fit, which could collapse to 1 col
+          // on the narrowest phones). 4 columns on desktop.
+          gridTemplateColumns: isMobile
+            ? "repeat(2, 1fr)"
+            : "repeat(auto-fit, minmax(180px, 1fr))",
+          gap: isMobile ? 8 : 12,
         }}
       >
         <ForensicCard

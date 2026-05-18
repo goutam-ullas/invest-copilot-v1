@@ -32,7 +32,7 @@ import {
 import type { ConsolidatedFinancialsHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { getAxisStyle, getChartColors, getYAxisWidth } from "@/components/charts/theme";
 import { marginsCaption } from "./captionHelpers";
 
 export type MarginsTrajectoryChartProps = {
@@ -102,13 +102,16 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
           gap: 12,
         }}
       >
-        <div style={{ width: "100%", height: isMobile ? 200 : 260 }}>
+        <div style={{ width: "100%", height: isMobile ? 180 : 260 }}>
           <ResponsiveContainer>
             <LineChart
               data={rows}
-              // Top margin bumped for endpoint labels; right margin
-              // expanded so labels at the rightmost point don't clip.
-              margin={{ top: 22, right: 56, bottom: 4, left: 0 }}
+              margin={{
+                top: isMobile ? 18 : 22,
+                right: isMobile ? 36 : 56,
+                bottom: 4,
+                left: 0,
+              }}
             >
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cc.grid} />
               <XAxis dataKey="fyLabel" tick={ax.tick} axisLine={ax.axisLine} tickLine={ax.tickLine} />
@@ -117,7 +120,7 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
                 tick={ax.tick}
                 axisLine={ax.axisLine}
                 tickLine={ax.tickLine}
-                width={48}
+                width={getYAxisWidth("percent", isMobile)}
               />
               <Tooltip cursor={{ stroke: "rgba(255,255,255,0.12)" }} content={<MarginTooltip />} />
               {SERIES.map((s) => (

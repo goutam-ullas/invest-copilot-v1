@@ -28,7 +28,7 @@ import {
 import type { ConsolidatedFinancialsHistory } from "@/lib/symbolTypes";
 import { SectionHeader, EmptyState } from "../valuation/ScenarioBars";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { getAxisStyle, getChartColors } from "@/components/charts/theme";
+import { getAxisStyle, getChartColors, getYAxisWidth } from "@/components/charts/theme";
 import { capitalReturnCaption } from "./captionHelpers";
 
 export type CapitalReturnChartProps = {
@@ -97,7 +97,7 @@ export function CapitalReturnChart({ data }: CapitalReturnChartProps) {
           gap: 12,
         }}
       >
-        <div style={{ width: "100%", height: isMobile ? 200 : 260 }}>
+        <div style={{ width: "100%", height: isMobile ? 180 : 260 }}>
           <ResponsiveContainer>
             <BarChart data={rows} margin={{ top: 28, right: 12, bottom: 4, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cc.grid} />
@@ -107,7 +107,7 @@ export function CapitalReturnChart({ data }: CapitalReturnChartProps) {
                 tick={ax.tick}
                 axisLine={ax.axisLine}
                 tickLine={ax.tickLine}
-                width={56}
+                width={getYAxisWidth("money", isMobile)}
               />
               <Tooltip cursor={false} content={<CRTooltip />} wrapperStyle={{ zIndex: 1000, outline: "none" }} />
               {SERIES.map((s, i) => (
