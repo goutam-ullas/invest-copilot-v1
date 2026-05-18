@@ -2931,3 +2931,151 @@ async def set_account_type(
         conn.commit()
 
     return {"ok": True, "account_id": acct, "account_type": atype}
+
+
+# ── /portfolio/macro-exposure ──────────────────────────────────────
+
+
+@router.get("/macro-exposure", dependencies=[])
+def portfolio_macro_exposure(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Per-user portfolio macro exposure.
+
+    Multiplies sector weights × SECTOR_ELASTICITY → weighted elasticity.
+    Compares against S&P 500's weighted elasticity (static reference
+    snapshot, refreshed quarterly).
+
+    Returns {has_holdings: false} when the user has no positions —
+    the front-end renders a CTA instead of an empty card.
+    """
+    from ..engines.portfolio_rebalance import enrich_holdings
+    from ..engines.macro_regime import (
+        SECTOR_ELASTICITY,
+        get_latest_regime,
+        get_implication,
+    )
+    from ..data.sp500_sector_weights import benchmark_weighted_elasticity
+
+    try:
+        holdings = enrich_holdings(user_id, region=region) or []
+    except Exception as e:
+        log.warning("macro_exposure enrich_holdings(%s) failed: %s", user_id, e)
+        holdings = []
+
+    if not holdings:
+        return {
+            "has_holdings": False,
+            "weighted_elasticity": None,
+            "benchmark_elasticity": benchmark_weighted_elasticity(),
+            "delta_pct": None,
+            "sector_breakdown": [],
+            "top_sensitive_holdings": [],
+            "regime_implication": None,
+        }
+
+    # Aggregate sector weights from holdings.
+    total_value = sum(float(h.get("mkt_value") or 0) for h in holdings)
+    if total_value <= 0:
+        return {
+            "has_holdings": False,
+            "weighted_elasticity": None,
+            "benchmark_elasticity": benchmark_weighted_elasticity(),
+            "delta_pct": None,
+            "sector_breakdown": [],
+            "top_sensitive_holdings": [],
+            "regime_implication": None,
+        }
+
+    sector_groups: dict[str, dict] = {}
+    holding_records: list[dict] = []
+    for h in holdings:
+        sector = h.get("sector") or "Unknown"
+        mkt_value = float(h.get("mkt_value") or 0)
+        if mkt_value <= 0:
+            continue
+        weight_pct = (mkt_value / total_value) * 100
+        elasticity = SECTOR_ELASTICITY.get(sector, 0.7)
+        g = sector_groups.setdefault(
+            sector,
+            {"sector": sector, "weight_pct": 0.0, "elasticity": elasticity, "holdings": []},
+        )
+        g["weight_pct"] += weight_pct
+        g["holdings"].append({"symbol": h.get("symbol"), "weight_pct": round(weight_pct, 2)})
+        holding_records.append({
+            "symbol": h.get("symbol"),
+            "weight_pct": weight_pct,
+            "elasticity": elasticity,
+            "sector": sector,
+        })
+
+    # Weighted elasticity = sum(weight × elasticity) / sum(weights).
+    user_weighted = 0.0
+    total_weight = 0.0
+    for g in sector_groups.values():
+        user_weighted += g["weight_pct"] * g["elasticity"]
+        total_weight += g["weight_pct"]
+    weighted_elasticity = user_weighted / total_weight if total_weight > 0 else 0.7
+
+    bench = benchmark_weighted_elasticity()
+    delta_pct = ((weighted_elasticity - bench) / bench * 100) if bench > 0 else 0.0
+
+    # Sort sector breakdown by weight desc.
+    sector_breakdown = sorted(
+        sector_groups.values(), key=lambda x: -x["weight_pct"]
+    )
+    for g in sector_breakdown:
+        g["weight_pct"] = round(g["weight_pct"], 2)
+        # Sort holdings inside each sector by weight desc.
+        g["holdings"].sort(key=lambda h: -h["weight_pct"])
+
+    # Top sensitive holdings = top 5 by weight × elasticity.
+    holding_records.sort(key=lambda h: -(h["weight_pct"] * h["elasticity"]))
+    top_sensitive = [
+        {**h, "weight_pct": round(h["weight_pct"], 2)} for h in holding_records[:5]
+    ]
+
+    # Regime implication — short prose explaining what this means.
+    regime_row = get_latest_regime()
+    regime_label = (regime_row or {}).get("regime") or "expansion"
+    regime_implication = _build_regime_implication(
+        weighted_elasticity, bench, delta_pct, regime_label
+    )
+
+    return {
+        "has_holdings": True,
+        "weighted_elasticity": round(weighted_elasticity, 3),
+        "benchmark_elasticity": round(bench, 3),
+        "delta_pct": round(delta_pct, 1),
+        "regime": regime_label,
+        "regime_implication": regime_implication,
+        "sector_breakdown": sector_breakdown,
+        "top_sensitive_holdings": top_sensitive,
+    }
+
+
+def _build_regime_implication(
+    user_e: float, bench_e: float, delta_pct: float, regime: str,
+) -> str:
+    """One-line interpretation of the user's macro exposure in the
+    current regime."""
+    direction = "more" if delta_pct > 5 else "less" if delta_pct < -5 else "similarly"
+    magnitude = ""
+    if abs(delta_pct) > 5:
+        magnitude = f" (~{abs(delta_pct):.0f}% {direction})"
+    regime_phrases = {
+        "expansion":
+            f"Your book is {direction} macro-sensitive than the S&P{magnitude}. "
+            f"In expansions, cyclical tilt typically helps but watch margin pressure.",
+        "late_cycle":
+            f"Your book is {direction} macro-sensitive than the S&P{magnitude}. "
+            f"Late-cycle regimes historically derate cyclicals 2 quarters before earnings revisions.",
+        "recession":
+            f"Your book is {direction} macro-sensitive than the S&P{magnitude}. "
+            f"Recessions hit cyclical earnings hardest; defensive tilts outperform.",
+        "recovery":
+            f"Your book is {direction} macro-sensitive than the S&P{magnitude}. "
+            f"Recoveries reward cyclical operating leverage; defensives typically lag.",
+    }
+    return regime_phrases.get(regime, regime_phrases["expansion"])

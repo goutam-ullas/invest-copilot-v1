@@ -755,6 +755,26 @@ export async function fetchCatalystsPlus(symbol: string, days = 180) {
   );
 }
 
+// ── Macro Research tab ─────────────────────────────────────────────
+
+export async function fetchMacroSnapshot() {
+  return fetchJson<import("./types").MacroSnapshot>(
+    "/engines/macro/snapshot",
+  );
+}
+
+export async function fetchMacroIndicator(indicator: string) {
+  return fetchJson<import("./types").MacroIndicatorDetail>(
+    `/engines/macro/indicator/${encodeURIComponent(indicator)}`,
+  );
+}
+
+export async function fetchPortfolioMacroExposure(region = "us") {
+  return fetchJson<import("./types").PortfolioMacroExposure>(
+    `/portfolio/macro-exposure?region=${encodeURIComponent(region)}`,
+  );
+}
+
 // Phase J2 — past earnings events for the price-chart event-dot overlay.
 // Hits the existing `/engines/earnings/{symbol}/history` route which
 // returns up to 20 rows from the `earnings_events` table with

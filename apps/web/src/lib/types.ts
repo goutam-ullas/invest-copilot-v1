@@ -1465,3 +1465,111 @@ export type Section104PoolsResponse = {
   ok: boolean;
   pools: Record<string, { qty: number; pool_cost: number; avg_cost: number }>;
 };
+
+// ── Macro tab (#research/macro) ─────────────────────────────────────
+
+export type MacroIndicatorTrend = {
+  direction: "rising" | "falling" | "stable" | null;
+  change: number | null;
+  change_pct: number | null;
+};
+
+export type MacroSparklinePoint = {
+  date: string;
+  value: number | null;
+};
+
+export type MacroIndicator = {
+  indicator: string;
+  label: string;
+  category: string;
+  value: number | null;
+  value_fmt: string;
+  unit: string;
+  description: string;
+  asof_date: string;
+  trend_30d: MacroIndicatorTrend | null;
+  trend_90d: MacroIndicatorTrend | null;
+  sparkline: MacroSparklinePoint[];
+};
+
+export type MacroRegime = {
+  asof_date?: string;
+  regime: string;
+  recession_prob: number | null;
+  expansion_score: number | null;
+  rate_trend: string | null;
+  active_signals: string[];
+};
+
+export type MacroGeopolitics = {
+  asof_date?: string;
+  stress_score: number | null;
+  gpr_index: number | null;
+  active_themes: Array<{ theme: string; severity: string; regions?: string[] } | string>;
+};
+
+export type MacroSectorImplications = {
+  regime_used: string;
+  by_sector: Record<string, string>;
+  elasticity: Record<string, number>;
+};
+
+export type MacroSnapshot = {
+  asof: {
+    panel_date: string | null;
+    regime_date: string | null;
+    geopolitics_date: string | null;
+  };
+  regime: MacroRegime | null;
+  indicators: MacroIndicator[];
+  geopolitics: MacroGeopolitics | null;
+  sector_implications: MacroSectorImplications | null;
+};
+
+export type MacroIndicatorDetail = {
+  indicator: string;
+  label: string;
+  category: string;
+  unit: string;
+  description: string;
+  history: MacroSparklinePoint[];
+  current: {
+    value: number;
+    value_fmt: string;
+    asof_date: string;
+    trend_30d: MacroIndicatorTrend | null;
+    trend_90d: MacroIndicatorTrend | null;
+    percentile_5y: number;
+  } | null;
+  recent_extremes?: {
+    high_5y: MacroSparklinePoint | null;
+    low_5y: MacroSparklinePoint | null;
+  };
+  interpretation: string | null;
+};
+
+export type PortfolioMacroExposureSector = {
+  sector: string;
+  weight_pct: number;
+  elasticity: number;
+  holdings: Array<{ symbol: string; weight_pct: number }>;
+};
+
+export type PortfolioMacroExposureHolding = {
+  symbol: string;
+  weight_pct: number;
+  elasticity: number;
+  sector: string;
+};
+
+export type PortfolioMacroExposure = {
+  has_holdings: boolean;
+  weighted_elasticity: number | null;
+  benchmark_elasticity: number;
+  delta_pct: number | null;
+  regime?: string;
+  regime_implication: string | null;
+  sector_breakdown: PortfolioMacroExposureSector[];
+  top_sensitive_holdings: PortfolioMacroExposureHolding[];
+};
