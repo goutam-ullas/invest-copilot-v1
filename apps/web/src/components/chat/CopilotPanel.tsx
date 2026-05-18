@@ -506,6 +506,43 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       {/* ── Header ──────────────────────────────────────────── */}
       <div className="copilotHeader">
         <span className="copilotTitle">Ask Dawo</span>
+        {/* Path C extension (2026-05-18) — compressed research disclaimer
+            inline in the header to save vertical space (replaces the
+            sticky pill that previously sat above the message list).
+            DRAFT, counsel review. */}
+        <span
+          role="note"
+          title="Outputs depend on the data and assumptions visible to you."
+          style={{
+            flex: "1 1 auto",
+            minWidth: 0,
+            margin: "0 10px",
+            padding: "3px 8px",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: "0.66rem",
+            lineHeight: 1.2,
+            color: "var(--muted)",
+            background:
+              "linear-gradient(rgba(234,179,8,0.10), rgba(234,179,8,0.10)), var(--card, #15171a)",
+            backgroundColor: "var(--card, #15171a)",
+            border: "1px solid rgba(234,179,8,0.35)",
+            borderRadius: 999,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0 }}>
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+            Research · not personalized advice
+          </span>
+        </span>
         <div className="copilotHeaderActions">
           <button
             className="copilotIconBtn"
@@ -571,45 +608,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       <>
       {/* ── Messages (flex: 1, scrollable) ──────────────────── */}
       <div ref={messageListRef} className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
-        {/* Path C extension (2026-05-18) — sticky research-publication
-            disclaimer pinned to the top of the scrollable chat area.
-            Same amber tone the symbol hero / scenarios / research banners
-            use elsewhere in the product. DRAFT, counsel review. */}
-        <div
-          role="note"
-          style={{
-            position: "sticky",
-            top: 0,
-            zIndex: 5,
-            margin: "0 0 8px",
-            padding: "6px 10px",
-            // Solid panel surface with amber tint layered on top — the
-            // previous 0.08-opacity amber let scrolled chat text show
-            // through the pill, making it unreadable on busy turns.
-            background:
-              "linear-gradient(rgba(234,179,8,0.10), rgba(234,179,8,0.10)), var(--card, #15171a)",
-            backgroundColor: "var(--card, #15171a)",
-            border: "1px solid rgba(234,179,8,0.35)",
-            borderRadius: 8,
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 8,
-            fontSize: "0.7rem",
-            lineHeight: 1.45,
-            color: "var(--muted)",
-            boxShadow: "0 1px 0 rgba(0,0,0,0.4)",
-          }}
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0, marginTop: 1 }}>
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="16" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-          <span>
-            <strong style={{ color: "var(--text)" }}>Research output · not personalized investment advice.</strong>{" "}
-            Outputs depend on the data and assumptions visible to you.
-          </span>
-        </div>
+        {/* Path C extension (2026-05-18) — the research-publication
+            disclaimer moved into the copilotHeader (compressed) to
+            save vertical space inside the chat panel. The per-message
+            footer in ChatMessage still carries the same line on every
+            assistant bubble. */}
         {dragging && (
           <div className="copilotDropOverlay">
             <div className="copilotDropOverlayInner">Drop a CSV or screenshot of your portfolio</div>
