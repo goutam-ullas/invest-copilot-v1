@@ -1,10 +1,19 @@
 "use client";
 
 import { useChat } from "@/providers/ChatProvider";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 export function MobileTabBar() {
   const { artifact, setArtifact, chatDrawerOpen, toggleChatDrawer } = useChat();
   const active = artifact?.type || "";
+
+  // 2026-05-18 — Pulse tab now navigates to the dedicated #updates screen
+  // instead of opening the DailyBriefCard artifact. Same source data;
+  // unified surface across desktop + mobile.
+  const isUpdatesActive =
+    typeof window !== "undefined" &&
+    window.location.hash === "#updates" &&
+    !chatDrawerOpen;
 
   return (
     <div className="mobileTabBar">
@@ -21,16 +30,17 @@ export function MobileTabBar() {
         <span>Portfolio</span>
       </button>
       <button
-        className={`mobileTab ${active === "daily_brief" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
+        className={`mobileTab ${isUpdatesActive ? "mobileTabActive" : ""}`}
         onClick={() => {
-          setArtifact({ type: "daily_brief" });
+          trackEvent("updates_visited", { route_source: "mobile_tab" });
+          try { window.location.hash = "updates"; } catch { /* noop */ }
           if (chatDrawerOpen) toggleChatDrawer();
         }}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" />
         </svg>
-        <span>Pulse</span>
+        <span>Updates</span>
       </button>
       <button
         className={`mobileTab ${active === "portfolio_review" && !chatDrawerOpen ? "mobileTabActive" : ""}`}

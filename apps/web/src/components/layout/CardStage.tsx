@@ -4,9 +4,12 @@ import { useChat } from "@/providers/ChatProvider";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import type { ChatArtifact, ArtifactType } from "@/lib/chat-types";
 
+// 2026-05-18 — Pulse tab removed from the permanent carousel; the canonical
+// Updates surface is now the dedicated #updates screen reached via the
+// top-nav tab and the mobile bottom bar. CardStage continues to handle the
+// remaining artifact-style tabs (portfolio_summary, stock_research, etc.).
 const PERMANENT_TABS: { type: ArtifactType; label: string }[] = [
   { type: "portfolio_summary", label: "Portfolio" },
-  { type: "daily_brief", label: "Pulse" },
 ];
 
 function tabLabel(a: ChatArtifact): string {

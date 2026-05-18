@@ -10,10 +10,12 @@ type QuickAction = {
   artifact?: { type: string; symbol?: string };
 };
 
-const QUICK_ACTIONS: QuickAction[] = [
+type QuickActionExtra = QuickAction & { navigate?: string };
+const QUICK_ACTIONS: QuickActionExtra[] = [
   { label: "Review portfolio", artifact: { type: "portfolio_review" } },
   { label: "Where to invest?", artifact: { type: "contribution" } },
-  { label: "Daily pulse", artifact: { type: "daily_brief" } },
+  // 2026-05-18 — chip now navigates to the canonical Updates feed.
+  { label: "Today's updates", navigate: "updates" },
   { label: "Tax overview", artifact: { type: "tax_summary" } },
 ];
 
@@ -96,7 +98,9 @@ export function ChatInput() {
               key={a.label}
               className="quickActionBtn"
               onClick={() => {
-                if (a.artifact) {
+                if (a.navigate) {
+                  try { window.location.hash = a.navigate; } catch { /* noop */ }
+                } else if (a.artifact) {
                   setArtifact(a.artifact as any);
                 } else if (a.msg) {
                   sendMessage(a.msg);
