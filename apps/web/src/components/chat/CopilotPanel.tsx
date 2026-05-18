@@ -464,8 +464,10 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (mentionOpen && mentionFiltered.length > 0) {
-      if (e.key === "ArrowDown") { e.preventDefault(); setMentionIndex((i) => Math.min(i + 1, mentionFiltered.length - 1)); return; }
-      if (e.key === "ArrowUp") { e.preventDefault(); setMentionIndex((i) => Math.max(i - 1, 0)); return; }
+      // Wrap-around navigation so the dropdown is keyboard-cyclable.
+      // Previously ArrowDown past the last item just stayed put.
+      if (e.key === "ArrowDown") { e.preventDefault(); setMentionIndex((i) => (i + 1) % mentionFiltered.length); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setMentionIndex((i) => (i - 1 + mentionFiltered.length) % mentionFiltered.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); insertMention(mentionFiltered[mentionIndex].symbol); return; }
       if (e.key === "Escape") { e.preventDefault(); setMentionOpen(false); return; }
     }
@@ -631,9 +633,52 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             <div key={m.id} className="chatMsg user"><div className="chatMsgBubble">{m.content}</div></div>
           );
           if (m.type === "assistant") return (
-            <div key={m.id} className="chatMsg assistant">
+            <div
+              key={m.id}
+              className="chatMsg assistant"
+              style={{ position: "relative" }}
+            >
               {parseMessageContent(m.content, m.streaming)}
               {m.streaming && <span className="streamCursor" />}
+              {/* Hover-to-reveal copy button. Only on completed
+                  messages (no point copying a partial stream). */}
+              {!m.streaming && m.content && (
+                <button
+                  type="button"
+                  className="chatMsgCopyBtn"
+                  onClick={() => {
+                    try {
+                      navigator.clipboard.writeText(m.content);
+                    } catch {}
+                  }}
+                  title="Copy message"
+                  aria-label="Copy message"
+                  style={{
+                    position: "absolute",
+                    top: 4,
+                    right: 4,
+                    background: "rgba(255,255,255,0.04)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    color: "var(--muted)",
+                    fontSize: "0.66rem",
+                    padding: "2px 6px",
+                    borderRadius: 4,
+                    cursor: "pointer",
+                    // Always discoverable on touch, but subtle —
+                    // brighter on hover/focus so it feels like an
+                    // optional action rather than chrome.
+                    opacity: 0.5,
+                    transition: "opacity 0.15s ease",
+                    fontFamily: "inherit",
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.opacity = "0.5"; }}
+                  onFocus={(e) => { e.currentTarget.style.opacity = "1"; }}
+                  onBlur={(e) => { e.currentTarget.style.opacity = "0.5"; }}
+                >
+                  Copy
+                </button>
+              )}
             </div>
           );
           if (m.type === "tool_start") {
@@ -1056,6 +1101,17 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                 {s.sector && <span className="copilotMentionSector">{s.sector}</span>}
               </div>
             ))}
+            <div
+              style={{
+                padding: "6px 12px",
+                fontSize: "0.66rem",
+                color: "var(--muted)",
+                borderTop: "1px solid rgba(255,255,255,0.06)",
+                fontStyle: "italic",
+              }}
+            >
+              ↑↓ navigate · Enter to insert · Esc to close
+            </div>
           </div>
         )}
         <button
@@ -1136,7 +1192,20 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
               key={d}
               className={`copilotDepthOption ${depth === d ? "copilotDepthActive" : ""}`}
               onClick={() => setDepth(d)}
-              title={d === "quick" ? "Fast, 1-2 tools" : d === "deep" ? "Thorough, 3-5+ tools" : "Let Dawo decide"}
+              title={
+                d === "quick"
+                  ? "Quick · 1–2 tools, ~10s. Best for definitions, lookups, simple comparisons."
+                  : d === "deep"
+                    ? "Deep · 3–5+ tools, ~30–90s. Best for portfolio audits, multi-factor analysis."
+                    : "Auto · Dawo picks based on the question. Default."
+              }
+              aria-label={
+                d === "quick"
+                  ? "Quick mode, 1 to 2 tools"
+                  : d === "deep"
+                    ? "Deep mode, 3 to 5 plus tools"
+                    : "Auto mode, Dawo decides"
+              }
             >
               {d.charAt(0).toUpperCase() + d.slice(1)}
             </button>
