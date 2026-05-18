@@ -1615,3 +1615,24 @@ export type NewsEventStream = {
   lookback_hours?: number;
   error?: string;
 };
+
+// ── Regional flow proxy ──────────────────────────────────────────────
+
+export type RegionalFlowRow = {
+  region: "US" | "EU" | "GB" | "JP" | "CN";
+  asof_date: string;
+  primary_etf: string;
+  close: number | null;
+  return_30d_pct: number | null;
+  return_90d_pct: number | null;
+  return_ytd_pct: number | null;
+  rs_vs_spx_30d: number | null;
+  rs_vs_spx_90d: number | null;
+  rs_vs_spx_ytd: number | null;
+  volume_z_30d: number | null;
+};
+
+export type RegionalFlowSnapshot = {
+  asof: string | null;
+  rows: RegionalFlowRow[];
+};

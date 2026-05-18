@@ -427,6 +427,29 @@ def macro_indicator(
     }
 
 
+@router.get("/regional-flow")
+def regional_flow(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Latest regional ETF flow proxy snapshot.
+
+    Returns one row per region (US/EU/GB/JP/CN) with 30d/90d/YTD
+    returns + relative strength vs SPY + 30d volume z-score. Read
+    path for the Macro tab rotation matrix.
+    """
+    from app.engines.regional_flow import get_latest_flow
+    try:
+        rows = get_latest_flow()
+    except Exception as e:
+        log.warning("regional_flow read failed: %s", e)
+        rows = []
+
+    return {
+        "asof": rows[0]["asof_date"] if rows else None,
+        "rows": rows,
+    }
+
+
 def _build_interpretation(
     value: float, percentile: float, trend_90d: dict | None, unit: str, label: str,
 ) -> str:

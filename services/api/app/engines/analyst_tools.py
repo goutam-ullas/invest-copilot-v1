@@ -7798,6 +7798,79 @@ def _handle_query_news_events(params: dict, **kwargs) -> dict:
                 pass
 
 
+# ===========================================================================
+# Tool: get_regional_rotation
+# ===========================================================================
+# Surfaces the latest regional_flow_proxy snapshot (5 regions × RS vs SPY)
+# so the agent can sanity-check geographic exposure assumptions. For a
+# non-US holding (e.g. SAP.DE, TSCO.L, 7203.T) the LA can see whether the
+# region is in net-inflow or net-outflow mode vs the US benchmark.
+
+def _handle_get_regional_rotation(params: dict, **kwargs) -> dict:
+    """Return the latest cross-region relative-strength snapshot."""
+    region_filter = (params.get("region") or "").upper().strip()
+    try:
+        from .regional_flow import get_latest_flow
+        rows = get_latest_flow(conn=kwargs.get("conn"))
+    except Exception as e:
+        return {"ok": False, "error": f"regional_flow read failed: {e}"}
+
+    if region_filter:
+        rows = [r for r in rows if r.get("region") == region_filter]
+
+    if not rows:
+        return {
+            "ok": True,
+            "result": {
+                "rows": [],
+                "guidance": (
+                    "No regional_flow_proxy data available. The daily refresh "
+                    "may still be warming up. Treat regional rotation as null "
+                    "context for this verdict."
+                ),
+            },
+        }
+
+    return {
+        "ok": True,
+        "result": {
+            "asof": rows[0].get("asof_date"),
+            "rows": rows,
+            "guidance": (
+                "Regional ETF relative strength vs SPY (in percentage points). "
+                "Positive rs_vs_spx_* = region outperforming US over that window. "
+                "ETFs used: US=SPY, EU=EZU, GB=EWU, JP=EWJ, CN=FXI. "
+                "Use this to confirm or challenge cross-region exposure "
+                "assumptions; it is a coincident signal — capital has already "
+                "moved. Do not treat as a leading indicator."
+            ),
+        },
+    }
+
+
+_register(
+    name="get_regional_rotation",
+    description=(
+        "Retrieve cross-region equity relative-strength snapshot "
+        "(SPY baseline; EU/GB/JP/CN ETFs vs SPY at 30d/90d/YTD horizons "
+        "plus volume z-score). Use when valuing a non-US symbol or when "
+        "scenario authoring needs to reconcile against regional rotation."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "region": {
+                "type": "string",
+                "enum": ["US", "EU", "GB", "JP", "CN"],
+                "description": "Optional. Filter to one region. Omit to receive all 5.",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_get_regional_rotation,
+)
+
+
 _register(
     name="query_news_events",
     description=(

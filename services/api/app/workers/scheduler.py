@@ -685,6 +685,30 @@ def job_macro_panel_refresh():
         log.exception("scheduler: macro_panel_refresh failed: %s", e)
 
 
+def job_regional_flow_refresh():
+    """Phase 2 of news/macro plan — daily regional ETF flow proxy.
+
+    Pulls SPY + 4 regional ETFs (EZU/EWU/EWJ/FXI) from Polygon daily
+    aggregates, computes 30d/90d/YTD returns + RS vs SPY + volume z,
+    upserts one row per region into `regional_flow_proxy`. Idempotent.
+    """
+    log.info("scheduler: starting regional_flow_refresh")
+    try:
+        from ..engines.regional_flow import refresh_regional_flow, REGIONAL_FLOW_ENABLED
+        if not REGIONAL_FLOW_ENABLED:
+            log.info("scheduler: regional_flow_refresh flag off, skipping")
+            return
+        result = refresh_regional_flow()
+        log.info(
+            "scheduler: regional_flow_refresh done: ok=%s n_regions=%s n_failed=%s",
+            result.get("ok"),
+            result.get("n_regions"),
+            result.get("n_failed"),
+        )
+    except Exception as e:
+        log.exception("scheduler: regional_flow_refresh failed: %s", e)
+
+
 def job_macro_outlook_monthly():
     """Top-down Phase 1 — monthly macro outlook refresh.
 
@@ -2115,6 +2139,19 @@ def start_scheduler():
         job_macro_panel_refresh,
         CronTrigger(hour=6, minute=0),
         id="macro_panel_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # News/macro Phase 2 — regional ETF flow proxy.
+    # Daily at 22:30 UTC (after US close + processing buffer). Pulls
+    # SPY + 4 regional ETFs from Polygon, computes RS metrics, upserts
+    # one row per region into `regional_flow_proxy`.
+    sched.add_job(
+        job_regional_flow_refresh,
+        CronTrigger(hour=22, minute=30),
+        id="regional_flow_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

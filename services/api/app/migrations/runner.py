@@ -707,6 +707,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260518_0133",
         module="app.migrations.versions.v20260519_0134_macro_panel_region",
     ),
+    # News/macro Phase 2 — regional ETF flow proxy.
+    Migration(
+        revision="20260520_0135",
+        down_revision="20260519_0134",
+        module="app.migrations.versions.v20260520_0135_regional_flow_proxy",
+    ),
 ]
 
 

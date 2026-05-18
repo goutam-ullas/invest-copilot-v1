@@ -807,6 +807,13 @@ export async function fetchSymbolNewsEvents(
   );
 }
 
+// Regional flow proxy — cross-region ETF relative-strength snapshot.
+export async function fetchRegionalFlow() {
+  return fetchJson<import("./types").RegionalFlowSnapshot>(
+    `/engines/macro/regional-flow`,
+  );
+}
+
 // Phase J2 — past earnings events for the price-chart event-dot overlay.
 // Hits the existing `/engines/earnings/{symbol}/history` route which
 // returns up to 20 rows from the `earnings_events` table with

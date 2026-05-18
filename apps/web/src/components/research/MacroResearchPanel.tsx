@@ -30,6 +30,7 @@ import { PortfolioMacroExposure } from "@/components/macro/PortfolioMacroExposur
 import { RegionSelector, type MacroRegion } from "@/components/macro/RegionSelector";
 import { NewsEventStrip } from "@/components/macro/NewsEventStrip";
 import { EventDetailDrawer } from "@/components/macro/EventDetailDrawer";
+import { RegionalRotationMatrix } from "@/components/macro/RegionalRotationMatrix";
 import type { NewsEvent } from "@/lib/types";
 
 const CATEGORY_ORDER = [
@@ -250,6 +251,8 @@ export function MacroResearchPanel() {
       </div>
 
       <GeopoliticsCard geo={snapshot.geopolitics} />
+
+      <RegionalRotationMatrix />
 
       <PortfolioMacroExposure />
 

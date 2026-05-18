@@ -1075,6 +1075,15 @@ export const GLOSSARY = {
       "How long the classifier estimates the event will materially affect earnings. Dawo uses this to time-decay the event's weight: a 30-day-horizon event has zero weight by day 31. Prevents stale shocks from dragging today's verdict.",
     domain: "macro",
   },
+  regional_rotation: {
+    label: "Regional Rotation (Relative Strength)",
+    short: "Regional rotation",
+    definition:
+      "Each non-US region's ETF total return minus SPY's over the same window — measured in percentage points. Positive = region outperforming US. Dawo proxies regional flow via EZU (Eurozone), EWU (UK), EWJ (Japan), FXI (China) — free-tier substitute for the paid EPFR feed.",
+    why_it_matters:
+      "Coincident signal: capital has already moved. Useful for confirming a regional thesis or flagging where the market has rotated; not a leading indicator of where it will go next.",
+    domain: "macro",
+  },
 } as const satisfies Record<string, GlossaryEntry>;
 
 // Phase E1 (2026-05-15) — reconciled threshold note on diversification_ratio.
