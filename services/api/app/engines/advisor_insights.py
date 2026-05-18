@@ -98,7 +98,7 @@ def _fetch_from_db(eng, user_id: str) -> list[dict]:
                   AND insight_date = :today
                   AND {dismissed_expr}
                 ORDER BY id ASC
-                LIMIT 5
+                LIMIT 12
                 """
             ),
             {"user_id": user_id, "today": today},
@@ -145,10 +145,10 @@ def fetch_todays_insights(user_id: str) -> list[dict]:
 
         # Supplement persisted insights with live news if missing
         has_news = any(o.get("type") == "news_sentiment" for o in out)
-        if not has_news and len(out) < 5:
+        if not has_news and len(out) < 12:
             try:
                 news = _news_headline_insights(eng, user_id)
-                out.extend(news[:5 - len(out)])
+                out.extend(news[:12 - len(out)])
             except Exception:
                 pass
 
@@ -218,17 +218,91 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("pending action reminder build failed: %s", exc)
 
-    # Deduplicate by symbol+type, keep highest urgency first
+    # 2026-05-18 — five new event-driven signal sources (richer asset).
+    # Each gated by data presence; they only emit when the underlying
+    # tables have qualifying rows.
+    try:
+        insights.extend(_earnings_actuals_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("earnings_actuals insight build failed: %s", exc)
+
+    try:
+        insights.extend(_rating_change_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("rating_change insight build failed: %s", exc)
+
+    try:
+        insights.extend(_estimate_revision_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("estimate_revision insight build failed: %s", exc)
+
+    try:
+        insights.extend(_material_event_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("material_event insight build failed: %s", exc)
+
+    try:
+        insights.extend(_big_price_move_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("big_price_move insight build failed: %s", exc)
+
+    # Apply per-user reaction-driven type weights (downweight types this
+    # user has reacted "not_useful" on).
+    try:
+        weights = _per_user_type_weights(eng, user_id)
+        if weights:
+            for ins in insights:
+                w = weights.get(ins.get("type", ""), 1.0)
+                if w < 1.0:
+                    ins["_weight_multiplier"] = w
+    except Exception:
+        pass  # weights are best-effort
+
+    # Deduplicate by (symbol, type), keep highest urgency first within
+    # each (symbol, type) bucket — but allow multiple types per symbol.
     seen: set[tuple[str, str]] = set()
     deduped: list[dict] = []
+    # Sort by urgency rank first so when we dedupe we keep the highest-
+    # urgency emitter per (symbol, type) — also feeds the final cap order.
+    _URGENCY_RANK = {"high": 0, "normal": 1, "low": 2}
+    _TYPE_PRIORITY = {
+        # Tier 1 — urgent / high-signal
+        "forensic_flag": 0,
+        "big_price_move": 1,
+        "earnings_beat_miss": 2,
+        # Tier 2 — material updates
+        "rating_change": 10,
+        "estimate_revision": 11,
+        "material_event": 12,
+        "thesis_updated": 13,
+        "conviction_change": 14,
+        "portfolio_pulse": 15,
+        # Tier 3 — context / cadence
+        "news_sentiment": 20,
+        "earnings_upcoming": 21,
+        "market_context": 22,
+        "goal_behind": 23,
+        "goal_on_track": 24,
+        "action_reminder": 25,
+        "portfolio_all_clear": 26,
+    }
+    def _sort_key(ins: dict) -> tuple[int, int, float]:
+        type_pri = _TYPE_PRIORITY.get(ins.get("type", ""), 99)
+        urg_rank = _URGENCY_RANK.get(ins.get("urgency", "normal"), 1)
+        weight = float(ins.get("_weight_multiplier", 1.0))
+        # Lower sort value = higher priority. weight<1.0 demotes.
+        return (urg_rank, type_pri, -weight)
+    insights.sort(key=_sort_key)
     for ins in insights:
+        ins.pop("_weight_multiplier", None)
         key = (str(ins.get("symbol") or ""), ins.get("type", ""))
         if key in seen:
             continue
         seen.add(key)
         deduped.append(ins)
 
-    return deduped[:5]
+    # Cap raised from 5 → 12 (2026-05-18 — richer asset).
+    return deduped[:12]
 
 
 def _portfolio_pulse_insights(user_id: str) -> list[dict]:
@@ -697,6 +771,428 @@ def _pending_action_reminders(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("_pending_action_reminders failed for %s: %s", user_id, exc)
     return insights
+
+
+# ---------------------------------------------------------------------------
+# New signal-source emitters (2026-05-18) — richer asset for Updates rebuild
+# ---------------------------------------------------------------------------
+
+def _earnings_actuals_insights(eng, user_id: str) -> list[dict]:
+    """Surface recent earnings beats / misses on held positions.
+
+    Looks at the last 7 days of `earnings_actuals` with a known surprise_pct;
+    prioritizes |surprise| >= 10%. One insight per symbol, max 3.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    interval_clause = (
+        "ea.reported_at >= datetime('now', '-7 days')"
+        if is_sqlite
+        else "ea.reported_at >= now() - interval '7 days'"
+    )
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT ea.symbol, ea.actual_eps, ea.estimated_eps,
+                       ea.surprise_pct, ea.surprise_dir, ea.reported_at
+                FROM earnings_actuals ea
+                JOIN portfolio_positions p ON p.symbol = ea.symbol AND p.user_id = :uid
+                WHERE {interval_clause}
+                  AND ea.surprise_pct IS NOT NULL
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY ABS(ea.surprise_pct) DESC, ea.reported_at DESC
+                LIMIT 3
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        spct = float(d.get("surprise_pct") or 0)
+        is_beat = spct > 0
+        is_big = abs(spct) >= 10.0
+        actual = d.get("actual_eps")
+        estimated = d.get("estimated_eps")
+        verb = "beat" if is_beat else "missed"
+        eps_str = ""
+        if actual is not None and estimated is not None:
+            try:
+                eps_str = f" Actual ${float(actual):.2f} vs consensus ${float(estimated):.2f}."
+            except Exception:
+                eps_str = ""
+        out.append({
+            "type": "earnings_beat_miss",
+            "symbol": sym,
+            "headline": f"{sym} {verb} consensus by {abs(spct):.1f}%",
+            "detail": (
+                f"{sym} reported earnings that {verb} the consensus estimate by "
+                f"{abs(spct):.1f}%.{eps_str} Read the call notes and the analyst "
+                "thesis update — surprise prints are when the assumptions get "
+                "tested."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "high" if is_big else "normal",
+            "data_json": {
+                "action_type": "open_research",
+                "surprise_pct": spct,
+                "direction": "beat" if is_beat else "miss",
+            },
+        })
+    return out
+
+
+def _rating_change_insights(eng, user_id: str) -> list[dict]:
+    """Compare today's sell_side_ratings to prior-day per symbol.
+
+    Surfaces a rating shift (consensus_rating Δ ≥ 0.3 on a 1–5 scale) OR a
+    target_mean Δ > 5% on held positions. Max 3 insights.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    interval_now = "datetime('now', '-2 days')" if is_sqlite else "now() - interval '2 days'"
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT s.symbol, s.consensus_rating, s.target_mean, s.run_ts,
+                       LAG(s.consensus_rating) OVER (PARTITION BY s.symbol ORDER BY s.run_ts ASC) AS prior_rating,
+                       LAG(s.target_mean) OVER (PARTITION BY s.symbol ORDER BY s.run_ts ASC) AS prior_target
+                FROM sell_side_ratings s
+                JOIN portfolio_positions p ON p.symbol = s.symbol AND p.user_id = :uid
+                WHERE s.run_ts >= {interval_now}
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY s.symbol, s.run_ts DESC
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        if sym in seen:
+            continue
+        cur_rating = d.get("consensus_rating")
+        prior_rating = d.get("prior_rating")
+        cur_target = d.get("target_mean")
+        prior_target = d.get("prior_target")
+
+        rating_delta = None
+        if cur_rating is not None and prior_rating is not None:
+            try:
+                rating_delta = float(cur_rating) - float(prior_rating)
+            except Exception:
+                rating_delta = None
+        target_pct = None
+        if cur_target and prior_target:
+            try:
+                target_pct = (float(cur_target) - float(prior_target)) / float(prior_target) * 100.0
+            except Exception:
+                target_pct = None
+
+        triggered = False
+        if rating_delta is not None and abs(rating_delta) >= 0.3:
+            triggered = True
+        if target_pct is not None and abs(target_pct) >= 5.0:
+            triggered = True
+        if not triggered:
+            continue
+        seen.add(sym)
+
+        bits: list[str] = []
+        if rating_delta is not None and abs(rating_delta) >= 0.3:
+            direction = "more bullish" if rating_delta < 0 else "more bearish"  # rating scale 1=buy..5=sell
+            bits.append(f"consensus rating shifted {direction} ({rating_delta:+.1f})")
+        if target_pct is not None and abs(target_pct) >= 5.0:
+            bits.append(f"average price target moved {target_pct:+.1f}%")
+
+        headline = f"{sym}: sell-side {' and '.join(bits)}"
+        detail = (
+            f"The street's view on {sym} shifted in the last day. "
+            f"{(' '.join(bits) + '.').capitalize()} "
+            "Open the research card to see what's driving the revision."
+        )
+        out.append({
+            "type": "rating_change",
+            "symbol": sym,
+            "headline": headline[:160],
+            "detail": detail,
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "high" if (target_pct or 0) > 10 or abs(rating_delta or 0) >= 0.6 else "normal",
+            "data_json": {
+                "action_type": "open_research",
+                "rating_delta": rating_delta,
+                "target_pct": target_pct,
+            },
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _estimate_revision_insights(eng, user_id: str) -> list[dict]:
+    """Surface EPS estimate revisions ≥ 5% in the last 24h on held positions."""
+    is_sqlite = eng.dialect.name == "sqlite"
+    if is_sqlite:
+        date_filter = "er.revision_date >= date('now', '-1 day')"
+    else:
+        date_filter = "er.revision_date::date >= CURRENT_DATE - interval '1 day'"
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT er.symbol, er.period_end, er.revision_pct, er.direction,
+                       er.eps_est_before, er.eps_est_after
+                FROM estimate_revisions er
+                JOIN portfolio_positions p ON p.symbol = er.symbol AND p.user_id = :uid
+                WHERE {date_filter}
+                  AND er.revision_pct IS NOT NULL
+                  AND ABS(er.revision_pct) >= 5.0
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY ABS(er.revision_pct) DESC
+                LIMIT 3
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        pct = float(d.get("revision_pct") or 0)
+        direction_raw = (d.get("direction") or "").lower()
+        verb = "raised" if pct > 0 or direction_raw in {"up", "raise"} else "cut"
+        out.append({
+            "type": "estimate_revision",
+            "symbol": sym,
+            "headline": f"Analysts {verb} {sym} EPS estimates by {abs(pct):.1f}%",
+            "detail": (
+                f"Sell-side analysts revised their {sym} EPS estimate by {pct:+.1f}% "
+                f"for period {d.get('period_end','')}. Revision direction is "
+                "historically the single strongest forward signal — review what the "
+                "latest research note implies for the thesis."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "high" if abs(pct) >= 10.0 else "normal",
+            "data_json": {"action_type": "open_research", "revision_pct": pct},
+        })
+    return out
+
+
+def _material_event_insights(eng, user_id: str) -> list[dict]:
+    """Surface classified material news events on held positions in last 24h.
+
+    Reads `news_events` (is_material, severity ∈ {high, critical}) joined with
+    `news_event_symbol_link` for symbol fanout. Severity is text in the
+    classifier output.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    if is_sqlite:
+        ts_filter = "ne.classified_at >= datetime('now', '-1 day')"
+    else:
+        ts_filter = "ne.classified_at >= now() - interval '1 day'"
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT DISTINCT ne.article_id, ne.event_type, ne.severity,
+                       ne.rationale, nel.symbol, nel.relevance
+                FROM news_events ne
+                JOIN news_event_symbol_link nel ON nel.article_id = ne.article_id
+                JOIN portfolio_positions p ON p.symbol = nel.symbol AND p.user_id = :uid
+                WHERE ne.is_material = 1
+                  AND LOWER(COALESCE(ne.severity, '')) IN ('high', 'critical')
+                  AND {ts_filter}
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY
+                  CASE LOWER(COALESCE(ne.severity, ''))
+                    WHEN 'critical' THEN 0
+                    WHEN 'high' THEN 1
+                    ELSE 2
+                  END,
+                  ne.article_id DESC
+                LIMIT 3
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    seen_sym: set[str] = set()
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        if sym in seen_sym:
+            continue
+        seen_sym.add(sym)
+        event_type = (d.get("event_type") or "event").replace("_", " ")
+        severity = (d.get("severity") or "").lower()
+        rationale = (d.get("rationale") or "").strip()
+        rationale_short = rationale[:240] + ("…" if len(rationale) > 240 else "")
+        headline_event = event_type.capitalize()
+        out.append({
+            "type": "material_event",
+            "symbol": sym,
+            "headline": f"{sym}: {headline_event} flagged",
+            "detail": (
+                f"News classifier flagged a {severity} material {event_type} event "
+                f"affecting {sym}. {rationale_short}"
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "high" if severity == "critical" else "normal",
+            "data_json": {
+                "action_type": "open_research",
+                "event_type": d.get("event_type"),
+                "severity": severity,
+                "article_id": d.get("article_id"),
+            },
+        })
+    return out
+
+
+def _big_price_move_insights(eng, user_id: str) -> list[dict]:
+    """Surface holdings with >10% single-day price move (up or down).
+
+    Uses the most recent `market_price_intraday` (or daily close fallback)
+    vs the prior session's close. Max 3 insights, sorted by |Δ| descending.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    with eng.connect() as conn:
+        # 1) get user holdings
+        sym_rows = conn.execute(
+            text(
+                "SELECT symbol FROM portfolio_positions "
+                "WHERE user_id = :uid AND COALESCE(qty, 0) <> 0 "
+                "ORDER BY COALESCE(mkt_value, 0) DESC LIMIT 25"
+            ),
+            {"uid": user_id},
+        ).all()
+        symbols = [str(dict(r._mapping)["symbol"]).upper() for r in sym_rows]
+        if not symbols:
+            return []
+
+        # 2) for each symbol fetch latest intraday price + the most recent
+        #    prior daily close. Then compute pct change.
+        moves: list[tuple[str, float, float, float]] = []
+        for sym in symbols:
+            try:
+                latest = conn.execute(
+                    text(
+                        "SELECT price FROM market_price_intraday "
+                        "WHERE symbol = :sym ORDER BY ts DESC LIMIT 1"
+                    ),
+                    {"sym": sym},
+                ).first()
+                latest_price = float(latest[0]) if latest and latest[0] is not None else None
+            except Exception:
+                latest_price = None
+            if latest_price is None:
+                continue
+            try:
+                # Most recent daily close prior to today (use 1d lookback)
+                if is_sqlite:
+                    prev_close_q = (
+                        "SELECT close FROM market_price_daily "
+                        "WHERE symbol = :sym AND ts < datetime('now', 'start of day') "
+                        "ORDER BY ts DESC LIMIT 1"
+                    )
+                else:
+                    prev_close_q = (
+                        "SELECT close FROM market_price_daily "
+                        "WHERE symbol = :sym AND ts::date < CURRENT_DATE "
+                        "ORDER BY ts DESC LIMIT 1"
+                    )
+                prev = conn.execute(text(prev_close_q), {"sym": sym}).first()
+                prev_close = float(prev[0]) if prev and prev[0] is not None else None
+            except Exception:
+                prev_close = None
+            if not prev_close or prev_close <= 0:
+                continue
+            pct = (latest_price - prev_close) / prev_close * 100.0
+            if abs(pct) >= 10.0:
+                moves.append((sym, pct, latest_price, prev_close))
+
+    moves.sort(key=lambda t: -abs(t[1]))
+    out: list[dict] = []
+    for sym, pct, latest_price, prev_close in moves[:3]:
+        direction = "up" if pct > 0 else "down"
+        out.append({
+            "type": "big_price_move",
+            "symbol": sym,
+            "headline": f"{sym} {direction} {abs(pct):.1f}% today",
+            "detail": (
+                f"{sym} is trading at ${latest_price:.2f} vs the prior close of "
+                f"${prev_close:.2f} — a {pct:+.1f}% single-session move. "
+                "Open the research card to see what's driving it."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "high",
+            "data_json": {
+                "action_type": "open_research",
+                "pct_change": pct,
+                "latest_price": latest_price,
+                "prior_close": prev_close,
+            },
+        })
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Per-user reaction-driven type weighting (2026-05-18 — C2 hook)
+# ---------------------------------------------------------------------------
+
+def _per_user_type_weights(eng, user_id: str) -> dict[str, float]:
+    """Return a multiplier per insight type reflecting this user's reactions.
+
+    When more than half of viewed insights of a type carried a `not_useful`
+    reaction in the trailing 14 days, halve that type's weight for the next
+    generation. Best-effort; returns empty dict on any failure.
+
+    Reads from columns added in migration v20260518_0139_insight_tracking
+    (viewed_at, reaction). If those columns don't exist yet, returns empty.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    if is_sqlite:
+        ts_filter = "created_at >= datetime('now', '-14 days')"
+    else:
+        ts_filter = "created_at >= now() - interval '14 days'"
+    try:
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT type,
+                           COUNT(*) AS viewed,
+                           SUM(CASE WHEN reaction = 'not_useful' THEN 1 ELSE 0 END) AS negs
+                    FROM user_advisor_insights
+                    WHERE user_id = :uid
+                      AND viewed_at IS NOT NULL
+                      AND {ts_filter}
+                    GROUP BY type
+                    """
+                ),
+                {"uid": user_id},
+            ).all()
+    except Exception:
+        return {}
+    weights: dict[str, float] = {}
+    for r in rows:
+        d = dict(r._mapping)
+        viewed = int(d.get("viewed") or 0)
+        negs = int(d.get("negs") or 0)
+        if viewed >= 3 and negs / max(viewed, 1) > 0.5:
+            weights[str(d.get("type") or "")] = 0.5
+    return weights
 
 
 def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:

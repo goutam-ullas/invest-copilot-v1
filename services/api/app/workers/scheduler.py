@@ -1265,6 +1265,54 @@ def job_advisor_insights():
         log.exception("scheduler: advisor_insights failed: %s", e)
 
 
+def job_send_daily_digest():
+    """2026-05-18 — daily email digest at 12:00 UTC (≈7am ET / 8am London).
+
+    Sends the top-3 unviewed insights per opt-in active user via Resend.
+    Suppression: users whose top picks are all already viewed get no
+    email. Gated behind DIGEST_EMAIL_ENABLED env flag (default off).
+    """
+    log.info("scheduler: starting send_daily_digest")
+    try:
+        from ..engines.digest_email import run_daily_digest_batch
+        result = run_daily_digest_batch()
+        log.info("scheduler: send_daily_digest done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: send_daily_digest failed: %s", e)
+
+
+def job_advisor_insights_intraday():
+    """2026-05-18 — intraday refresh during US market hours (every 3h).
+
+    Re-runs `generate_proactive_insights` for all users with active
+    positions so freshly classified material events, big price moves,
+    new ratings/estimate revisions, and earnings actuals surface mid-day
+    rather than waiting for the next 06:30 batch. Dedupe inside the
+    engine + the `(user_id, insight_date, type, symbol)` semantics of
+    persistence keep existing rows intact — newly qualifying tuples
+    are appended.
+    """
+    log.info("scheduler: starting advisor_insights_intraday")
+    try:
+        from ..engines.advisor_insights import generate_proactive_insights
+        from ..db import get_engine
+        from sqlalchemy import text
+        with get_engine().connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT user_id FROM portfolio_positions "
+                "WHERE qty > 0 AND user_id IS NOT NULL "
+                "LIMIT 500"
+            )).fetchall()
+        user_ids = [str(r[0]) for r in rows if r[0]]
+        counts = []
+        for uid in user_ids:
+            result = generate_proactive_insights(uid)
+            counts.append(result.get("count", 0))
+        log.info("scheduler: advisor_insights_intraday done for %d users, total insights: %d", len(user_ids), sum(counts))
+    except Exception as e:
+        log.exception("scheduler: advisor_insights_intraday failed: %s", e)
+
+
 def job_broker_auto_sync():
     """Sprint 2 — B3: Auto-sync broker connections every 4 hours during market hours."""
     log.info("scheduler: starting broker_auto_sync")
@@ -2515,6 +2563,33 @@ def start_scheduler():
             job_advisor_insights,
             CronTrigger(hour="*/6", minute=30),
             id="advisor.insights",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+
+        # 2026-05-18 — intraday refresh during US market hours, Mon-Fri.
+        # Three runs per session: 14:30, 17:30, 20:30 UTC (≈ 9:30am ET,
+        # 12:30pm ET, 3:30pm ET). Same job body as the daily generator;
+        # backend dedupe + per-(user, date, type, symbol) persistence
+        # semantics mean dismissed / reacted rows survive intact.
+        sched.add_job(
+            job_advisor_insights_intraday,
+            CronTrigger(day_of_week="mon-fri", hour="14,17,20", minute=30),
+            id="advisor.insights.intraday",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+
+        # 2026-05-18 — daily email digest at 12:00 UTC. Gated behind
+        # DIGEST_EMAIL_ENABLED env var (default off). Job runs every
+        # day; the runtime no-op when DIGEST_EMAIL_ENABLED=0 so we can
+        # ship the wiring before flipping the flag.
+        sched.add_job(
+            job_send_daily_digest,
+            CronTrigger(hour=12, minute=0),
+            id="advisor.insights.daily_digest",
             replace_existing=True,
             max_instances=1,
             coalesce=True,
