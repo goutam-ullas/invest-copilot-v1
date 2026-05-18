@@ -27,6 +27,7 @@ import { GeopoliticsCard } from "@/components/macro/GeopoliticsCard";
 import { SectorImplicationsMatrix } from "@/components/macro/SectorImplicationsMatrix";
 import { IndicatorDetailDrawer } from "@/components/macro/IndicatorDetailDrawer";
 import { PortfolioMacroExposure } from "@/components/macro/PortfolioMacroExposure";
+import { RegionSelector, type MacroRegion } from "@/components/macro/RegionSelector";
 
 const CATEGORY_ORDER = [
   "rates",
@@ -53,6 +54,22 @@ export function MacroResearchPanel() {
   const [error, setError] = useState<string | null>(null);
   const [drawerIndicator, setDrawerIndicator] = useState<string | null>(null);
 
+  const [region, setRegion] = useState<MacroRegion>(() => {
+    if (typeof window === "undefined") return "US";
+    try {
+      const raw = localStorage.getItem("dawo_macro_region");
+      if (raw === "US" || raw === "EU" || raw === "GB" || raw === "JP" || raw === "CN") return raw;
+    } catch {}
+    return "US";
+  });
+
+  const handleRegionChange = (next: MacroRegion) => {
+    setRegion(next);
+    try {
+      localStorage.setItem("dawo_macro_region", next);
+    } catch {}
+  };
+
   // Track expanded categories. Mobile starts with the 3 priorities; desktop
   // shows all. Persists per-user via localStorage.
   const [expanded, setExpanded] = useState<Set<string>>(() => {
@@ -71,7 +88,7 @@ export function MacroResearchPanel() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchMacroSnapshot()
+    fetchMacroSnapshot(region)
       .then((s) => {
         if (cancelled) return;
         setSnapshot(s);
@@ -87,7 +104,7 @@ export function MacroResearchPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [region]);
 
   // On the first transition from desktop → mobile (or initial mount on
   // mobile), collapse to the default-3 unless the user has overridden.
@@ -130,25 +147,31 @@ export function MacroResearchPanel() {
 
   if (loading) {
     return (
-      <div style={{ padding: "32px 0", textAlign: "center", color: "var(--muted)" }}>
-        Loading macro data…
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <RegionSelector value={region} onChange={handleRegionChange} />
+        <div style={{ padding: "32px 0", textAlign: "center", color: "var(--muted)" }}>
+          Loading macro data…
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div
-        style={{
-          padding: "16px 20px",
-          background: "rgba(248,113,113,0.08)",
-          border: "1px solid rgba(248,113,113,0.30)",
-          borderRadius: 10,
-          color: "#f87171",
-          fontSize: "0.8rem",
-        }}
-      >
-        Macro data unavailable: {error}
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <RegionSelector value={region} onChange={handleRegionChange} />
+        <div
+          style={{
+            padding: "16px 20px",
+            background: "rgba(248,113,113,0.08)",
+            border: "1px solid rgba(248,113,113,0.30)",
+            borderRadius: 10,
+            color: "#f87171",
+            fontSize: "0.8rem",
+          }}
+        >
+          Macro data unavailable: {error}
+        </div>
       </div>
     );
   }
@@ -157,25 +180,28 @@ export function MacroResearchPanel() {
 
   if (!hasData) {
     return (
-      <div
-        style={{
-          padding: "24px 20px",
-          background: "var(--card, #16181c)",
-          border: "1px dashed var(--border, rgba(255,255,255,0.10))",
-          borderRadius: 12,
-          textAlign: "center",
-          color: "var(--muted)",
-          fontSize: "0.86rem",
-        }}
-      >
-        Macro data is warming up. The daily refresh runs at 06:00 UTC.
-        Check back in a few minutes.
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <RegionSelector value={region} onChange={handleRegionChange} />
+        <div
+          style={{
+            padding: "24px 20px",
+            background: "var(--card, #16181c)",
+            border: "1px dashed var(--border, rgba(255,255,255,0.10))",
+            borderRadius: 12,
+            textAlign: "center",
+            color: "var(--muted)",
+            fontSize: "0.86rem",
+          }}
+        >
+          Macro data is warming up for this region. The daily refresh runs at 06:00 UTC.
+        </div>
       </div>
     );
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <RegionSelector value={region} onChange={handleRegionChange} />
       <RegimeHeaderStrip
         regime={snapshot.regime}
         indicators={snapshot.indicators}

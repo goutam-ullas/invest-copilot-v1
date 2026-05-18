@@ -25,7 +25,7 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 
 from app.core.user_scope import get_authenticated_user_id
@@ -97,6 +97,15 @@ INDICATOR_META: dict[str, dict[str, str]] = {
     "usd_cny":          {"label": "USD / CNY",     "unit": "level", "description": "USD to Chinese Yuan exchange rate."},
     "copper_monthly":   {"label": "Copper (LME)",  "unit": "level", "description": "Copper spot price, LME, $/metric ton (monthly)."},
     "iron_ore_monthly": {"label": "Iron Ore",      "unit": "level", "description": "Iron ore spot price, $/metric ton (monthly)."},
+    # ── Regional inflation (PR 3 of global macro coverage) ──
+    "eu_cpi_yoy": {"label": "Eurozone CPI YoY",  "unit": "pct", "description": "Eurozone HICP, year-over-year change."},
+    "gb_cpi_yoy": {"label": "UK CPI YoY",        "unit": "pct", "description": "UK Consumer Price Index, YoY change."},
+    "jp_cpi_yoy": {"label": "Japan CPI YoY",     "unit": "pct", "description": "Japan CPI, YoY change."},
+    "cn_cpi_yoy": {"label": "China CPI YoY",     "unit": "pct", "description": "China CPI, YoY change."},
+    # ── Regional labor (PR 3) ──
+    "eu_unrate":  {"label": "Eurozone unemp",    "unit": "pct", "description": "Eurozone harmonised unemployment rate."},
+    "gb_unrate":  {"label": "UK unemployment",   "unit": "pct", "description": "UK harmonised unemployment rate."},
+    "jp_unrate":  {"label": "Japan unemployment","unit": "pct", "description": "Japan harmonised unemployment rate."},
 }
 
 
@@ -126,14 +135,16 @@ def _unit_format(value: float | None, unit: str) -> str:
 
 @router.get("/snapshot")
 def macro_snapshot(
+    region: str = Query("US", pattern="^(US|EU|GB|JP|CN|global)$"),
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Full Macro tab snapshot. Single round-trip for the screen.
+    """Full Macro tab snapshot, scoped to a region.
 
-    Returns regime + ~27 indicators with 90d sparklines + geopolitics
-    + sector-implication phrases. Each component is graceful — when
-    the underlying table is empty we return a null/empty shape and
-    the UI shows a "Macro data warming" empty state.
+    Filters macro_panel by region. Global cross-asset indicators
+    (region='global') are always included — they affect every market.
+    Regime + geopolitics + sector_implications stay US-anchored for
+    now (Fed leads global rate cycle; regional regime classifiers
+    are a v2 effort).
     """
     try:
         from app.engines.macro_panel import INDICATORS
@@ -157,21 +168,27 @@ def macro_snapshot(
     with eng.connect() as conn:
         is_pg = conn.engine.dialect.name != "sqlite"
 
-        # Latest value per indicator + asof.
+        # Latest value per indicator + asof, filtered by region. Global
+        # cross-asset indicators (region='global') are always included
+        # because they drive every market.
+        region_filter_params = {"region": region}
         if is_pg:
             latest_rows = conn.execute(text("""
                 SELECT DISTINCT ON (indicator) indicator, asof_date, value, category
                 FROM macro_panel
+                WHERE region = :region OR region = 'global'
                 ORDER BY indicator, asof_date DESC
-            """)).fetchall()
+            """), region_filter_params).fetchall()
         else:
             latest_rows = conn.execute(text("""
                 SELECT mp1.indicator, mp1.asof_date, mp1.value, mp1.category
                 FROM macro_panel mp1
-                WHERE mp1.asof_date = (
-                  SELECT MAX(asof_date) FROM macro_panel mp2 WHERE mp2.indicator = mp1.indicator
-                )
-            """)).fetchall()
+                WHERE (mp1.region = :region OR mp1.region = 'global')
+                  AND mp1.asof_date = (
+                    SELECT MAX(asof_date) FROM macro_panel mp2
+                    WHERE mp2.indicator = mp1.indicator
+                  )
+            """), region_filter_params).fetchall()
 
         latest_by_indicator: dict[str, dict[str, Any]] = {}
         for r in latest_rows:

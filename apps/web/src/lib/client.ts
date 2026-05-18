@@ -757,9 +757,9 @@ export async function fetchCatalystsPlus(symbol: string, days = 180) {
 
 // ── Macro Research tab ─────────────────────────────────────────────
 
-export async function fetchMacroSnapshot() {
+export async function fetchMacroSnapshot(region: string = "US") {
   return fetchJson<import("./types").MacroSnapshot>(
-    "/engines/macro/snapshot",
+    `/engines/macro/snapshot?region=${encodeURIComponent(region)}`,
   );
 }
 

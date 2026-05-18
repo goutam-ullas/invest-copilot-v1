@@ -701,6 +701,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260517_0132",
         module="app.migrations.versions.v20260518_0133_macro_panel",
     ),
+    # Global macro · PR 3 — add region column to macro_panel.
+    Migration(
+        revision="20260519_0134",
+        down_revision="20260518_0133",
+        module="app.migrations.versions.v20260519_0134_macro_panel_region",
+    ),
 ]
 
 

@@ -62,7 +62,7 @@ def test_snapshot_returns_graceful_empty(db_engine, monkeypatch):
     monkeypatch.setattr(db_module, "get_engine", lambda: db_engine)
     monkeypatch.setattr(macro_module, "get_engine", lambda: db_engine)
     # Bypass the auth dep for unit test — call the function directly.
-    result = macro_snapshot(user_id="test-user")
+    result = macro_snapshot(region="US", user_id="test-user")
     assert "indicators" in result
     assert result["indicators"] == []
     assert result["regime"] is None
@@ -81,7 +81,7 @@ def test_snapshot_with_seeded_data(db_engine, monkeypatch):
     monkeypatch.setattr(macro_module, "get_engine", lambda: db_engine)
     _seed_panel(db_engine)
     refresh_macro_regime()  # populate macro_regime from the seeded panel
-    result = macro_snapshot(user_id="test-user")
+    result = macro_snapshot(region="US", user_id="test-user")
 
     assert len(result["indicators"]) >= 1
     dgs10 = next((i for i in result["indicators"] if i["indicator"] == "dgs10"), None)

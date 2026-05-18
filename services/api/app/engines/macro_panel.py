@@ -51,6 +51,7 @@ class MacroSeries:
     fred_id: str | None  # None → not from FRED
     category: str
     transform: str = "latest"  # "latest" | "yoy_pct" | "mom_diff"
+    region: str = "US"  # "US" | "EU" | "GB" | "JP" | "CN" | "global"
 
 
 INDICATORS: list[MacroSeries] = [
@@ -113,22 +114,30 @@ INDICATORS: list[MacroSeries] = [
     # for WACC since rates move slowly enough that monthly resolution
     # doesn't materially mis-discount a DCF. Daily upgrade via Polygon
     # is a v2 effort.
-    MacroSeries("de_10y_monthly", "IRLTLT01DEM156N", "rates"),  # Germany 10Y govt bond
-    MacroSeries("gb_10y_monthly", "IRLTLT01GBM156N", "rates"),  # UK 10Y govt bond (Gilt)
-    MacroSeries("jp_10y_monthly", "IRLTLT01JPM156N", "rates"),  # Japan 10Y govt bond (JGB)
-    MacroSeries("ecb_depo_rate",  "ECBDFR",          "rates"),  # ECB deposit facility rate
-    MacroSeries("boe_rate",       "INTGSBGBM193N",   "rates"),  # BOE bank rate (FRED via OECD)
-    MacroSeries("boj_rate",       "IRSTCI01JPM156N", "rates"),  # BOJ call rate
+    MacroSeries("de_10y_monthly", "IRLTLT01DEM156N", "rates", region="EU"),
+    MacroSeries("gb_10y_monthly", "IRLTLT01GBM156N", "rates", region="GB"),
+    MacroSeries("jp_10y_monthly", "IRLTLT01JPM156N", "rates", region="JP"),
+    MacroSeries("ecb_depo_rate",  "ECBDFR",          "rates", region="EU"),
+    MacroSeries("boe_rate",       "INTGSBGBM193N",   "rates", region="GB"),
+    MacroSeries("boj_rate",       "IRSTCI01JPM156N", "rates", region="JP"),
     # ── Regional credit (PR 1) ──────────────────────────────────
-    MacroSeries("eu_hy_oas",      "BAMLHE00EHYIOAS", "credit"), # EUR HY OAS
-    # ── Global cross-asset (PR 2 of global macro coverage) ──────
-    # Commodities + FX that drive every market regardless of where
-    # the security trades.
-    MacroSeries("dcoilbrenteu",  "DCOILBRENTEU",   "cross_asset"),  # Brent crude (daily)
-    MacroSeries("usd_jpy",       "DEXJPUS",        "cross_asset"),  # USD/JPY (daily)
-    MacroSeries("usd_cny",       "DEXCHUS",        "cross_asset"),  # USD/CNY (daily)
-    MacroSeries("copper_monthly","PCOPPUSDM",      "cross_asset"),  # LME copper (monthly)
-    MacroSeries("iron_ore_monthly","PIORECRUSDM",  "cross_asset"),  # Iron ore (monthly)
+    MacroSeries("eu_hy_oas",      "BAMLHE00EHYIOAS", "credit", region="EU"),
+    # ── Global cross-asset (PR 2) — commodities + FX that drive
+    #    every market regardless of where the security trades.
+    MacroSeries("dcoilbrenteu",   "DCOILBRENTEU",   "cross_asset", region="global"),
+    MacroSeries("usd_jpy",        "DEXJPUS",        "cross_asset", region="global"),
+    MacroSeries("usd_cny",        "DEXCHUS",        "cross_asset", region="global"),
+    MacroSeries("copper_monthly", "PCOPPUSDM",      "cross_asset", region="global"),
+    MacroSeries("iron_ore_monthly","PIORECRUSDM",   "cross_asset", region="global"),
+    # ── Regional inflation (PR 3 of global macro coverage) ──────
+    MacroSeries("eu_cpi_yoy", "CP0000EZ19M086NEST", "inflation", region="EU", transform="yoy_pct"),
+    MacroSeries("gb_cpi_yoy", "GBRCPIALLMINMEI",    "inflation", region="GB", transform="yoy_pct"),
+    MacroSeries("jp_cpi_yoy", "JPNCPIALLMINMEI",    "inflation", region="JP", transform="yoy_pct"),
+    MacroSeries("cn_cpi_yoy", "CHNCPIALLMINMEI",    "inflation", region="CN", transform="yoy_pct"),
+    # ── Regional labor (PR 3) ───────────────────────────────────
+    MacroSeries("eu_unrate",  "LRHUTTTTEZM156S", "labor", region="EU"),
+    MacroSeries("gb_unrate",  "LRHUTTTTGBM156S", "labor", region="GB"),
+    MacroSeries("jp_unrate",  "LRHUTTTTJPM156S", "labor", region="JP"),
 ]
 
 
@@ -213,7 +222,8 @@ def _value_from_transform(obs: list[dict[str, Any]], transform: str) -> tuple[st
 
 
 def _upsert_panel_row(
-    conn, asof_date: str, indicator: str, value: float, source: str, category: str
+    conn, asof_date: str, indicator: str, value: float, source: str, category: str,
+    region: str = "US",
 ) -> None:
     is_sqlite = conn.engine.dialect.name == "sqlite"
     params = {
@@ -222,20 +232,23 @@ def _upsert_panel_row(
         "val": float(value),
         "src": source,
         "cat": category,
+        "reg": region,
     }
     if is_sqlite:
         conn.execute(text("""
-            INSERT INTO macro_panel (asof_date, indicator, value, source, category)
-            VALUES (:asof, :ind, :val, :src, :cat)
+            INSERT INTO macro_panel (asof_date, indicator, value, source, category, region)
+            VALUES (:asof, :ind, :val, :src, :cat, :reg)
             ON CONFLICT(asof_date, indicator)
-            DO UPDATE SET value = excluded.value, source = excluded.source, category = excluded.category
+            DO UPDATE SET value = excluded.value, source = excluded.source,
+                          category = excluded.category, region = excluded.region
         """), params)
     else:
         conn.execute(text("""
-            INSERT INTO macro_panel (asof_date, indicator, value, source, category)
-            VALUES (:asof, :ind, :val, :src, :cat)
+            INSERT INTO macro_panel (asof_date, indicator, value, source, category, region)
+            VALUES (:asof, :ind, :val, :src, :cat, :reg)
             ON CONFLICT (asof_date, indicator)
-            DO UPDATE SET value = EXCLUDED.value, source = EXCLUDED.source, category = EXCLUDED.category
+            DO UPDATE SET value = EXCLUDED.value, source = EXCLUDED.source,
+                          category = EXCLUDED.category, region = EXCLUDED.region
         """), params)
 
 
@@ -269,7 +282,7 @@ def refresh_macro_panel() -> dict:
                     if reduced is None:
                         continue
                     asof, val = reduced
-                    _upsert_panel_row(conn, asof, s.indicator, val, "fred", s.category)
+                    _upsert_panel_row(conn, asof, s.indicator, val, "fred", s.category, region=s.region)
                     n_updates += 1
                     n_series += 1
                 except Exception as e:

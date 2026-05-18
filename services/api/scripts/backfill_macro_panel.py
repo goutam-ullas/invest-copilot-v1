@@ -60,7 +60,7 @@ def main() -> int:
                         try:
                             _upsert_panel_row(
                                 conn, str(ob["date"]), s.indicator, float(ob["value"]),
-                                "fred", s.category,
+                                "fred", s.category, region=s.region,
                             )
                             wrote += 1
                         except Exception:
@@ -75,7 +75,7 @@ def main() -> int:
                             continue
                         asof, val = reduced
                         try:
-                            _upsert_panel_row(conn, asof, s.indicator, float(val), "fred", s.category)
+                            _upsert_panel_row(conn, asof, s.indicator, float(val), "fred", s.category, region=s.region)
                             wrote += 1
                         except Exception:
                             continue
