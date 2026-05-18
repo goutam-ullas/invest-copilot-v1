@@ -300,6 +300,22 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("variant_perception_changed insight build failed: %s", exc)
 
+    # 2026-05-18 (Commit C) — Tier B portfolio-layer additions.
+    try:
+        insights.extend(_portfolio_milestone_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("portfolio_milestone insight build failed: %s", exc)
+
+    try:
+        insights.extend(_goal_milestone_hit_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("goal_milestone_hit insight build failed: %s", exc)
+
+    try:
+        insights.extend(_concentration_drift_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("concentration_drift insight build failed: %s", exc)
+
     # Apply per-user reaction-driven type weights (downweight types this
     # user has reacted "not_useful" on).
     try:
@@ -1785,6 +1801,418 @@ def _variant_perception_changed_insights(eng, user_id: str) -> list[dict]:
         })
         if len(out) >= 3:
             break
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Portfolio-layer additions (Commit C — 2026-05-18)
+# ---------------------------------------------------------------------------
+
+def _portfolio_value_series(eng, user_id: str, days: int = 90) -> list[tuple[str, float]]:
+    """Compute a rolling daily portfolio value series for the user.
+
+    Returns a list of (date_iso, total_value) tuples, oldest first. Uses
+    current portfolio_positions × market_price_daily close. Best-effort —
+    if pricing data is missing for a symbol on a given day, that symbol's
+    contribution is held flat from the prior close.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    date_filter = (
+        f"mpd.ts >= datetime('now', '-{days} days')"
+        if is_sqlite
+        else f"mpd.ts >= now() - interval '{days} days'"
+    )
+    with eng.connect() as conn:
+        pos_rows = conn.execute(
+            text(
+                "SELECT symbol, COALESCE(qty, 0) AS qty "
+                "FROM portfolio_positions WHERE user_id = :uid AND qty > 0"
+            ),
+            {"uid": user_id},
+        ).all()
+        symbols = [(str(r._mapping["symbol"]), float(r._mapping["qty"])) for r in pos_rows]
+        if not symbols:
+            return []
+        # Pull (symbol, date, close) rows for the watched symbols.
+        in_clause = ",".join(":s_" + str(i) for i in range(len(symbols)))
+        params: dict = {"uid": user_id}
+        for i, (sym, _) in enumerate(symbols):
+            params[f"s_{i}"] = sym
+        date_col = "DATE(mpd.ts)" if is_sqlite else "mpd.ts::date"
+        rows = conn.execute(
+            text(
+                f"SELECT mpd.symbol, {date_col} AS d, mpd.close "
+                f"FROM market_price_daily mpd "
+                f"WHERE mpd.symbol IN ({in_clause}) AND {date_filter} "
+                "ORDER BY d ASC"
+            ),
+            params,
+        ).all()
+
+    # Build per-symbol close series, then aggregate to portfolio value per day.
+    per_sym_close: dict[str, dict[str, float]] = {}
+    all_dates: set[str] = set()
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d["symbol"])
+        date = str(d["d"])
+        try:
+            close = float(d["close"])
+        except Exception:
+            continue
+        per_sym_close.setdefault(sym, {})[date] = close
+        all_dates.add(date)
+    if not all_dates:
+        return []
+    sorted_dates = sorted(all_dates)
+    series: list[tuple[str, float]] = []
+    last_close: dict[str, float] = {}
+    for date in sorted_dates:
+        total = 0.0
+        for sym, qty in symbols:
+            close = per_sym_close.get(sym, {}).get(date) or last_close.get(sym)
+            if close is None:
+                continue
+            last_close[sym] = close
+            total += qty * close
+        if total > 0:
+            series.append((date, total))
+    return series
+
+
+def _portfolio_milestone_insights(eng, user_id: str) -> list[dict]:
+    """Surface portfolio-level milestone events (one per day).
+
+    Three sub-cases ranked: new 90-day high (ATH proxy) > drawdown ≥5%
+    from 90-day high > weekly beat/lag vs SPY.
+    """
+    series = _portfolio_value_series(eng, user_id, days=90)
+    if len(series) < 5:
+        return []  # not enough history to evaluate
+    today_value = series[-1][1]
+    prior_values = [v for _, v in series[:-1]]
+    if not prior_values:
+        return []
+    prior_max = max(prior_values)
+    prior_min = min(prior_values)
+
+    # Case 1 — new ATH (today's value > 90-day prior max by ≥ 1%)
+    if today_value > prior_max * 1.01:
+        delta_pct = (today_value / prior_max - 1) * 100
+        return [{
+            "type": "portfolio_milestone",
+            "symbol": None,
+            "headline": f"Portfolio at a new high (${today_value:,.0f})",
+            "detail": (
+                f"Your portfolio just crossed ${today_value:,.0f}, "
+                f"{delta_pct:+.1f}% above its prior 90-day high. "
+                "Worth checking whether your top contributors are at "
+                "fair value or starting to look stretched."
+            ),
+            "action": "What's driving my portfolio at this level?",
+            "action_type": "navigate_chat",
+            "urgency": "normal",
+            "data_json": {
+                "action_type": "navigate_chat",
+                "milestone": "new_high",
+                "today_value": today_value,
+                "prior_max": prior_max,
+            },
+        }]
+
+    # Case 2 — drawdown ≥5% from 90-day high
+    dd_pct = (today_value / prior_max - 1) * 100  # negative if drawdown
+    if dd_pct <= -5.0:
+        return [{
+            "type": "portfolio_milestone",
+            "symbol": None,
+            "headline": f"Portfolio {abs(dd_pct):.1f}% off recent high",
+            "detail": (
+                f"Your portfolio is now ${today_value:,.0f}, {abs(dd_pct):.1f}% "
+                f"below its 90-day high of ${prior_max:,.0f}. Open the "
+                "stress-test panel to see which holdings are driving the "
+                "drawdown and how it compares to the S&P over the same window."
+            ),
+            "action": "Why is my portfolio down?",
+            "action_type": "navigate_chat",
+            "urgency": "high",
+            "data_json": {
+                "action_type": "navigate_chat",
+                "milestone": "drawdown",
+                "drawdown_pct": dd_pct,
+                "today_value": today_value,
+                "prior_max": prior_max,
+            },
+        }]
+
+    # Case 3 — weekly beat/lag vs SPY (7-day return)
+    # Need a SPY series; fall back to nothing if SPY pricing missing.
+    is_sqlite = eng.dialect.name == "sqlite"
+    spy_filter = (
+        "mpd.ts >= datetime('now', '-8 days')"
+        if is_sqlite
+        else "mpd.ts >= now() - interval '8 days'"
+    )
+    date_col = "DATE(mpd.ts)" if is_sqlite else "mpd.ts::date"
+    with eng.connect() as conn:
+        spy_rows = conn.execute(
+            text(
+                f"SELECT {date_col} AS d, close FROM market_price_daily mpd "
+                f"WHERE mpd.symbol = 'SPY' AND {spy_filter} ORDER BY d ASC"
+            )
+        ).all()
+    if len(spy_rows) < 2:
+        return []
+    spy_start = float(dict(spy_rows[0]._mapping)["close"])
+    spy_end = float(dict(spy_rows[-1]._mapping)["close"])
+    if spy_start <= 0:
+        return []
+    spy_ret = (spy_end / spy_start - 1) * 100
+    # Portfolio 7-day return
+    weekly_series = [v for _, v in series[-8:]]
+    if len(weekly_series) < 2 or weekly_series[0] <= 0:
+        return []
+    port_ret = (weekly_series[-1] / weekly_series[0] - 1) * 100
+    diff = port_ret - spy_ret
+    if abs(diff) < 1.5:
+        return []  # not material enough for a weekly milestone
+    verb = "outperformed" if diff > 0 else "lagged"
+    return [{
+        "type": "portfolio_milestone",
+        "symbol": None,
+        "headline": f"Your portfolio {verb} the S&P by {abs(diff):.1f}% this week",
+        "detail": (
+            f"Over the last week your portfolio returned {port_ret:+.1f}% "
+            f"vs SPY's {spy_ret:+.1f}%. That's a {diff:+.1f}% gap — "
+            "open the Performance section to see which holdings drove it."
+        ),
+        "action": "Which holdings drove this week's performance?",
+        "action_type": "navigate_chat",
+        "urgency": "normal",
+        "data_json": {
+            "action_type": "navigate_chat",
+            "milestone": "weekly_perf",
+            "portfolio_return": port_ret,
+            "spy_return": spy_ret,
+            "diff": diff,
+        },
+    }]
+
+
+def _goal_milestone_hit_insights(eng, user_id: str) -> list[dict]:
+    """Surface goal-progress threshold crossings (25%, 50%, 75%, 100%).
+
+    Reads compute_goal_progress and fires when the user has crossed a
+    threshold for the first time since the last persisted goal_milestone_hit
+    insight (data_json tracks the last threshold per goal).
+    """
+    try:
+        from .investment_goals import compute_goal_progress
+        progress = compute_goal_progress(user_id)
+    except Exception as exc:
+        log.debug("compute_goal_progress failed: %s", exc)
+        return []
+    if not progress:
+        return []
+
+    is_sqlite = eng.dialect.name == "sqlite"
+    # Look back 30 days for any prior milestone insights to avoid re-firing
+    # on the same threshold.
+    ts_filter = (
+        "created_at >= datetime('now', '-30 days')"
+        if is_sqlite
+        else "created_at >= now() - interval '30 days'"
+    )
+    with eng.connect() as conn:
+        prior_rows = conn.execute(
+            text(
+                f"SELECT data_json FROM user_advisor_insights "
+                f"WHERE user_id = :uid AND type = 'goal_milestone_hit' AND {ts_filter}"
+            ),
+            {"uid": user_id},
+        ).all()
+    prior_thresholds: dict[str, int] = {}
+    for r in prior_rows:
+        raw = dict(r._mapping).get("data_json")
+        if isinstance(raw, str):
+            try:
+                d = json.loads(raw)
+            except Exception:
+                continue
+        elif isinstance(raw, dict):
+            d = raw
+        else:
+            continue
+        gname = str(d.get("goal_name") or "")
+        thr = int(d.get("threshold") or 0)
+        if gname and thr > prior_thresholds.get(gname, 0):
+            prior_thresholds[gname] = thr
+
+    THRESHOLDS = [100, 75, 50, 25]
+    out: list[dict] = []
+    for g in progress:
+        name = str(g.get("name") or "").strip() or "your goal"
+        try:
+            pct = float(g.get("pct_progress") or 0)
+        except Exception:
+            continue
+        if pct <= 0:
+            continue
+        # Find the highest threshold the user has now crossed
+        crossed = None
+        for t in THRESHOLDS:
+            if pct >= t:
+                crossed = t
+                break
+        if crossed is None:
+            continue
+        # Only fire if user hasn't already received an insight at this
+        # threshold for this goal.
+        if prior_thresholds.get(name, 0) >= crossed:
+            continue
+        if crossed == 100:
+            headline = f"{name}: target reached 🎉"
+            detail = (
+                f"You've hit 100% of the {name} target. Now's a good moment "
+                "to revisit whether to stretch the goal or shift focus."
+            )
+        else:
+            headline = f"{name}: {crossed}% of target reached"
+            detail = (
+                f"You've crossed the {crossed}% mark on {name} (currently at "
+                f"{pct:.0f}%). Keep the contribution cadence steady to stay "
+                "on track."
+            )
+        out.append({
+            "type": "goal_milestone_hit",
+            "symbol": None,
+            "headline": headline,
+            "detail": detail,
+            "action": None,
+            "action_type": None,
+            "urgency": "normal",
+            "data_json": {
+                "goal_name": name,
+                "threshold": crossed,
+                "pct_progress": pct,
+            },
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _concentration_drift_insights(eng, user_id: str) -> list[dict]:
+    """Surface day-over-day concentration drift on held positions ≥2pp.
+
+    Reads portfolio_xray.compute_portfolio_xray (which caches) for today's
+    effective top holdings. Compares against yesterday's snapshot stored
+    in the same xray cache table. Fires when a held symbol's effective
+    weight moved ≥ 2 percentage points up or down due to price action
+    alone.
+
+    Implementation note: rather than building a new snapshot table, we
+    leverage market_price_daily to recompute "weight as of yesterday"
+    using the same qtys and yesterday's closes. Simpler and avoids state.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    with eng.connect() as conn:
+        pos_rows = conn.execute(
+            text(
+                "SELECT symbol, COALESCE(qty, 0) AS qty "
+                "FROM portfolio_positions WHERE user_id = :uid AND qty > 0"
+            ),
+            {"uid": user_id},
+        ).all()
+        positions = [(str(r._mapping["symbol"]), float(r._mapping["qty"])) for r in pos_rows]
+        if len(positions) < 2:
+            return []
+        symbols = [s for s, _ in positions]
+        in_clause = ",".join(":s_" + str(i) for i in range(len(symbols)))
+        params: dict = {}
+        for i, s in enumerate(symbols):
+            params[f"s_{i}"] = s
+        date_col = "DATE(mpd.ts)" if is_sqlite else "mpd.ts::date"
+        date_filter = (
+            "mpd.ts >= datetime('now', '-7 days')"
+            if is_sqlite
+            else "mpd.ts >= now() - interval '7 days'"
+        )
+        rows = conn.execute(
+            text(
+                f"SELECT mpd.symbol, {date_col} AS d, mpd.close "
+                f"FROM market_price_daily mpd "
+                f"WHERE mpd.symbol IN ({in_clause}) AND {date_filter} "
+                "ORDER BY d DESC"
+            ),
+            params,
+        ).all()
+
+    # Build {symbol: (today_close, prior_close)}
+    per_sym: dict[str, list[float]] = {}
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d["symbol"])
+        try:
+            close = float(d["close"])
+        except Exception:
+            continue
+        per_sym.setdefault(sym, []).append(close)
+
+    # Today + yesterday values
+    today_total = 0.0
+    yesterday_total = 0.0
+    today_vals: dict[str, float] = {}
+    yesterday_vals: dict[str, float] = {}
+    for sym, qty in positions:
+        closes = per_sym.get(sym, [])
+        if len(closes) < 2:
+            continue
+        today_vals[sym] = qty * closes[0]
+        yesterday_vals[sym] = qty * closes[1]
+        today_total += today_vals[sym]
+        yesterday_total += yesterday_vals[sym]
+
+    if today_total <= 0 or yesterday_total <= 0:
+        return []
+
+    out: list[dict] = []
+    drifts: list[tuple[str, float, float, float]] = []  # (sym, today_pct, yesterday_pct, delta_pp)
+    for sym in today_vals:
+        if sym not in yesterday_vals:
+            continue
+        today_pct = (today_vals[sym] / today_total) * 100
+        yest_pct = (yesterday_vals[sym] / yesterday_total) * 100
+        delta_pp = today_pct - yest_pct
+        if abs(delta_pp) >= 2.0:
+            drifts.append((sym, today_pct, yest_pct, delta_pp))
+
+    drifts.sort(key=lambda t: -abs(t[3]))
+    for sym, today_pct, yest_pct, delta_pp in drifts[:2]:
+        direction = "grew" if delta_pp > 0 else "shrank"
+        out.append({
+            "type": "concentration_drift",
+            "symbol": sym,
+            "headline": (
+                f"{sym} weight {direction} to {today_pct:.1f}% "
+                f"(was {yest_pct:.1f}%)"
+            ),
+            "detail": (
+                f"{sym}'s share of your portfolio moved {delta_pp:+.1f} "
+                "percentage points day-over-day via price action alone — "
+                "no trade required. Worth knowing if you're tracking a "
+                "concentration ceiling."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "normal",
+            "data_json": {
+                "action_type": "open_research",
+                "today_pct": today_pct,
+                "yesterday_pct": yest_pct,
+                "delta_pp": delta_pp,
+            },
+        })
     return out
 
 
