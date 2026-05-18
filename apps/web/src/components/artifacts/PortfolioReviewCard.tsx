@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { portfolioReview } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
+import { useAuth } from "@/providers/AuthProvider";
 import type {
   PortfolioReviewResponse,
   PortfolioReviewAttentionItem,
@@ -270,9 +271,15 @@ function StrategicInsightsSection({ insights }: { insights: Array<{ type: string
 
 function ActionCard({ action }: { action: PortfolioReviewAction }) {
   const [expanded, setExpanded] = useState(false);
+  const { planTier } = useAuth();
+  // Path C extension (2026-05-18) — action-verb badges (Buy/Sell/Hold/Review)
+  // are advice-tier framing. For non-Advisor users, swap to research-vocabulary
+  // labels and suppress the if-you-act / if-you-don't expandable; those read
+  // as advice quanta.
+  const isAdvisor = planTier === "advisor";
   const isContribution = action.action_category === "contribution";
   const isHold = action.action_category === "hold";
-  const hasDetails = action.if_act || action.if_ignore || action.assumptions;
+  const hasDetails = isAdvisor && (action.if_act || action.if_ignore || action.assumptions);
 
   const borderColor = isHold
     ? "rgba(148,163,184,0.15)"
@@ -282,13 +289,21 @@ function ActionCard({ action }: { action: PortfolioReviewAction }) {
   const bgColor = isContribution
     ? "rgba(34,197,94,0.04)"
     : "rgba(255,255,255,0.02)";
-  const badge = isHold
+  const advisorBadge = isHold
     ? { label: "Hold", color: "rgba(148,163,184,0.7)" }
     : isContribution
     ? { label: "Buy", color: "rgba(34,197,94,0.8)" }
     : action.action_category === "review"
       ? { label: "Review", color: "rgba(234,179,8,0.8)" }
       : { label: "Sell", color: "rgba(239,68,68,0.7)" };
+  const researchBadge = isHold
+    ? { label: "Fair value", color: "rgba(148,163,184,0.7)" }
+    : isContribution
+    ? { label: "Constructive view", color: "rgba(34,197,94,0.8)" }
+    : action.action_category === "review"
+      ? { label: "Worth reviewing", color: "rgba(234,179,8,0.8)" }
+      : { label: "Cautious view", color: "rgba(239,68,68,0.7)" };
+  const badge = isAdvisor ? advisorBadge : researchBadge;
 
   return (
     <div style={{
