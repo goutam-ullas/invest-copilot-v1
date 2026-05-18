@@ -279,6 +279,27 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("target_change insight build failed: %s", exc)
 
+    # 2026-05-18 (Commit B) — Tier A symbol-layer additions.
+    try:
+        insights.extend(_insider_transaction_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("insider_transaction insight build failed: %s", exc)
+
+    try:
+        insights.extend(_filing_dropped_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("filing_dropped insight build failed: %s", exc)
+
+    try:
+        insights.extend(_catalyst_window_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("catalyst_window insight build failed: %s", exc)
+
+    try:
+        insights.extend(_variant_perception_changed_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("variant_perception_changed insight build failed: %s", exc)
+
     # Apply per-user reaction-driven type weights (downweight types this
     # user has reacted "not_useful" on).
     try:
@@ -1447,6 +1468,324 @@ def _target_change_insights(eng, user_id: str) -> list[dict]:
     # Cap at 3, sort by |Δ| descending for prioritization within the type.
     out.sort(key=lambda x: -abs(float(x.get("data_json", {}).get("pct_change", 0))))
     return out[:3]
+
+
+# ---------------------------------------------------------------------------
+# Symbol-layer additions (Commit B — 2026-05-18)
+# ---------------------------------------------------------------------------
+
+def _insider_transaction_insights(eng, user_id: str) -> list[dict]:
+    """Surface material insider buying/selling on held positions (7d window)."""
+    is_sqlite = eng.dialect.name == "sqlite"
+    ts_filter = (
+        "i.run_ts >= datetime('now', '-7 days')"
+        if is_sqlite
+        else "i.run_ts >= now() - interval '7 days'"
+    )
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT i.symbol, i.net_buy_90d_usd, i.exec_buy_count,
+                       i.exec_sell_count, i.director_buy_count
+                FROM insider_signals i
+                JOIN portfolio_positions p ON p.symbol = i.symbol AND p.user_id = :uid
+                WHERE {ts_filter}
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY ABS(COALESCE(i.net_buy_90d_usd, 0)) DESC
+                LIMIT 5
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d.get("symbol", "") or "")
+        net_usd = float(d.get("net_buy_90d_usd") or 0)
+        # Floor: $500K net flow over 90d. Also surface when >=2 distinct
+        # execs/directors are on one side.
+        exec_buys = int(d.get("exec_buy_count") or 0)
+        exec_sells = int(d.get("exec_sell_count") or 0)
+        director_buys = int(d.get("director_buy_count") or 0)
+        # Decide direction
+        buy_side = exec_buys + director_buys
+        sell_side = exec_sells
+        triggered = (
+            abs(net_usd) >= 500_000
+            or buy_side >= 2
+            or sell_side >= 2
+        )
+        if not triggered:
+            continue
+        is_buying = net_usd > 0 or buy_side > sell_side
+        direction = "bought" if is_buying else "sold"
+        usd_disp = (
+            f"${abs(net_usd) / 1_000_000:.1f}M"
+            if abs(net_usd) >= 1_000_000
+            else f"${abs(net_usd) / 1_000:.0f}K"
+        )
+        actor_count = buy_side if is_buying else sell_side
+        urgency = "high" if (actor_count >= 3 or abs(net_usd) >= 2_000_000) else "normal"
+        out.append({
+            "type": "insider_transaction",
+            "symbol": sym,
+            "headline": f"{sym}: insiders net {direction} {usd_disp} in last 90 days",
+            "detail": (
+                f"Insider transactions on {sym} totaled a net {direction} of "
+                f"{usd_disp} over the trailing 90 days "
+                f"({exec_buys} exec buys, {exec_sells} exec sells, "
+                f"{director_buys} director buys). Insider activity is a forward "
+                "signal — open the research card to see the breakdown."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": urgency,
+            "data_json": {
+                "action_type": "open_research",
+                "net_usd": net_usd,
+                "exec_buys": exec_buys,
+                "exec_sells": exec_sells,
+                "director_buys": director_buys,
+            },
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _filing_dropped_insights(eng, user_id: str) -> list[dict]:
+    """Surface freshly-classified SEC filings on held positions (24h window)."""
+    is_sqlite = eng.dialect.name == "sqlite"
+    ts_filter = (
+        "fs.analyzed_at >= datetime('now', '-1 day')"
+        if is_sqlite
+        else "fs.analyzed_at >= now() - interval '1 day'"
+    )
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT fs.symbol, fs.doc_type, fs.management_tone,
+                       fs.guidance_direction, fs.sentiment_score
+                FROM filing_sentiment fs
+                JOIN portfolio_positions p ON p.symbol = fs.symbol AND p.user_id = :uid
+                WHERE {ts_filter}
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY fs.analyzed_at DESC
+                LIMIT 5
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d.get("symbol", "") or "")
+        if sym in seen:
+            continue
+        seen.add(sym)
+        doc_type = str(d.get("doc_type") or "filing").strip() or "filing"
+        tone = (str(d.get("management_tone") or "").strip() or "").lower()
+        guidance = (str(d.get("guidance_direction") or "").strip() or "").lower()
+        try:
+            sent_score = float(d.get("sentiment_score") or 0)
+        except Exception:
+            sent_score = 0.0
+        # Urgency: high when sentiment is markedly negative OR guidance lowered.
+        urgency = "high" if (sent_score < -0.3 or guidance == "lower") else "normal"
+        tone_bits: list[str] = []
+        if tone:
+            tone_bits.append(f"tone: {tone}")
+        if guidance and guidance != "neutral":
+            tone_bits.append(f"guidance: {guidance}")
+        tone_str = " · ".join(tone_bits) if tone_bits else "see research card for details"
+        out.append({
+            "type": "filing_dropped",
+            "symbol": sym,
+            "headline": f"{sym}: new {doc_type} filed",
+            "detail": (
+                f"A new {doc_type} for {sym} was processed by the filing-sentiment "
+                f"engine ({tone_str}). Open the research card to read the "
+                "filing-backed bull/bear extraction."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": urgency,
+            "data_json": {
+                "action_type": "open_research",
+                "doc_type": doc_type,
+                "sentiment_score": sent_score,
+                "guidance": guidance,
+            },
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _catalyst_window_insights(eng, user_id: str) -> list[dict]:
+    """Surface named catalysts in 0-7 day window from analyst_research.
+
+    Excludes earnings catalysts — those are covered by the dedicated
+    `earnings_upcoming` emitter which reads `earnings_calendar` directly.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    ts_filter = (
+        "ar.run_ts >= datetime('now', '-14 days')"
+        if is_sqlite
+        else "ar.run_ts >= now() - interval '14 days'"
+    )
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT ar.symbol, ar.checklist_json, ar.run_ts
+                FROM analyst_research ar
+                JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
+                WHERE ar.model_version = 'lead_analyst:v1'
+                  AND {ts_filter}
+                  AND COALESCE(p.qty, 0) <> 0
+                  AND ar.checklist_json IS NOT NULL
+                ORDER BY ar.symbol, ar.run_ts DESC
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d.get("symbol", "") or "")
+        if sym in seen:
+            continue
+        raw = d.get("checklist_json")
+        try:
+            ck = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        except Exception:
+            continue
+        if not isinstance(ck, dict):
+            continue
+        ttc_raw = ck.get("time_to_catalyst_days")
+        try:
+            ttc = int(ttc_raw) if ttc_raw is not None else None
+        except Exception:
+            ttc = None
+        title = str(ck.get("next_catalyst_title") or "").strip()
+        if ttc is None or ttc < 0 or ttc > 7 or not title:
+            continue
+        # Skip earnings catalysts (already covered).
+        if "earning" in title.lower():
+            continue
+        seen.add(sym)
+        urgency = "high" if ttc <= 2 else "normal"
+        day_word = "today" if ttc == 0 else (f"in {ttc} day" if ttc == 1 else f"in {ttc} days")
+        out.append({
+            "type": "catalyst_window",
+            "symbol": sym,
+            "headline": f"{sym}: {title} {day_word}",
+            "detail": (
+                f"Dawo's analysis on {sym} flags an upcoming catalyst: "
+                f"{title} ({day_word}). Watch for guidance updates or "
+                "filings tied to this event."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": urgency,
+            "data_json": {
+                "action_type": "open_research",
+                "catalyst_title": title,
+                "days_until": ttc,
+            },
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _variant_perception_changed_insights(eng, user_id: str) -> list[dict]:
+    """Surface meaningful changes in the LA's variant_perception narrative.
+
+    Compares the variant_perception text on the two most recent LA runs per
+    held symbol. Uses a simple character-overlap heuristic (Jaccard on
+    word-set) to decide when the text has changed meaningfully.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    ts_filter = (
+        "ar.run_ts >= datetime('now', '-30 days')"
+        if is_sqlite
+        else "ar.run_ts >= now() - interval '30 days'"
+    )
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT ar.symbol, ar.checklist_json, ar.run_ts
+                FROM analyst_research ar
+                JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
+                WHERE ar.model_version = 'lead_analyst:v1'
+                  AND {ts_filter}
+                  AND COALESCE(p.qty, 0) <> 0
+                  AND ar.checklist_json IS NOT NULL
+                ORDER BY ar.symbol, ar.run_ts DESC
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    # Group two most recent variants per symbol.
+    per_sym: dict[str, list[str]] = {}
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d.get("symbol", "") or "")
+        raw = d.get("checklist_json")
+        try:
+            ck = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        except Exception:
+            continue
+        vp = str(ck.get("variant_perception") or "").strip()
+        if not vp:
+            continue
+        per_sym.setdefault(sym, []).append(vp)
+
+    def _changed(a: str, b: str) -> bool:
+        """Word-Jaccard < 0.4 => meaningful change."""
+        wa = {w for w in a.lower().split() if len(w) > 3}
+        wb = {w for w in b.lower().split() if len(w) > 3}
+        if not wa or not wb:
+            return False
+        inter = len(wa & wb)
+        union = len(wa | wb)
+        return union > 0 and (inter / union) < 0.4
+
+    out: list[dict] = []
+    for sym, variants in per_sym.items():
+        if len(variants) < 2:
+            continue
+        cur, prior = variants[0], variants[1]
+        if not _changed(cur, prior):
+            continue
+        preview = cur[:200] + ("…" if len(cur) > 200 else "")
+        out.append({
+            "type": "variant_perception_changed",
+            "symbol": sym,
+            "headline": f"{sym}: Dawo's variant view changed",
+            "detail": (
+                f"The variant-perception narrative on {sym} shifted between "
+                f"LA runs. New framing: \"{preview}\""
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "normal",
+            "data_json": {"action_type": "open_research"},
+        })
+        if len(out) >= 3:
+            break
+    return out
 
 
 def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
