@@ -272,7 +272,16 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [accountName, setAccountName] = useState("");
   const [selectedAccount, setSelectedAccount] = useState("");
   const [screenshotFiles, setScreenshotFiles] = useState<File[]>([]);
-  const [extracting, setExtracting] = useState(false);
+  // Counter — not a boolean — because the user may drop N screenshots
+  // and we fire one extraction per file in parallel. A boolean would
+  // flip to `false` as soon as the FIRST one finishes, even though the
+  // others were still in flight; the user saw the "X holdings ready"
+  // counter tick up silently with no indication of when all images
+  // were done. The counter increments at the start of each
+  // extraction and decrements in `finally`. `extracting > 0` means at
+  // least one image is still being processed.
+  const [extracting, setExtracting] = useState(0);
+  const [extractingTotal, setExtractingTotal] = useState(0);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [selectedDemo, setSelectedDemo] = useState<{ name: string; csv: string } | null>(null);
   const [accountType, setAccountType] = useState("taxable");
@@ -403,14 +412,15 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   async function handleScreenshot(file: File) {
     setScreenshotFiles((prev) => [...prev, file]);
     setExtractError(null);
-    setExtracting(true);
+    setExtracting((c) => c + 1);
+    setExtractingTotal((t) => t + 1);
     try {
       const result = await portfolioExtractScreenshot(file);
       if (!result.ok || !result.rows || result.rows.length === 0) {
         setExtractError(result.error || "Could not extract portfolio data. Try a clearer screenshot.");
         // Remove the file we just added since extraction failed
         setScreenshotFiles((prev) => prev.filter((f) => f !== file));
-        setExtracting(false);
+        // counter decrement happens in finally
         return;
       }
       const extractedRows = result.rows!;
@@ -452,7 +462,13 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
     } catch (e: any) {
       setExtractError(e?.message || "Screenshot extraction failed");
     } finally {
-      setExtracting(false);
+      setExtracting((c) => {
+        const next = Math.max(0, c - 1);
+        // When the last in-flight extraction finishes, reset the
+        // "total kicked off" counter so the next drop starts fresh.
+        if (next === 0) setExtractingTotal(0);
+        return next;
+      });
     }
   }
 
@@ -561,11 +577,18 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
 
   const buttonLabel = isBusy
     ? (PROGRESS_LABELS[progressStep] || "Importing...")
-    : isTransactions
-      ? validCount > 0 ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}` : "Import transactions"
-      : validCount > 0
-        ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}${targetLabel}`
-        : "Import";
+    : extracting > 0
+      // While any screenshot is still being processed, the count of
+      // valid rows is climbing — clicking Import now would only import
+      // what's finished so far. Label tells the user to wait.
+      ? extractingTotal > 1
+        ? `Reading screenshots · ${extractingTotal - extracting}/${extractingTotal}…`
+        : "Reading screenshot…"
+      : isTransactions
+        ? validCount > 0 ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}` : "Import transactions"
+        : validCount > 0
+          ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}${targetLabel}`
+          : "Import";
 
   // Escape closes the modal — but never during submission, so a mid-
   // upload Escape doesn't dismiss the only window showing the user
@@ -744,7 +767,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 </div>
               </div>
             )}
-            {extracting && (
+            {extracting > 0 && (
               <div className="csvDropZone" style={{ cursor: "default", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: "28px 16px" }}>
                 <div
                   style={{
@@ -757,10 +780,12 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                   }}
                 />
                 <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>
-                  Reading {screenshotFiles.length > 1 ? `${screenshotFiles.length} screenshots` : "screenshot"}…
+                  {extractingTotal > 1
+                    ? `Reading screenshots · ${extractingTotal - extracting} of ${extractingTotal} done`
+                    : "Reading screenshot…"}
                 </div>
-                <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
-                  Usually ~10–30 seconds. We'll show you the rows to review before importing.
+                <div style={{ fontSize: "0.74rem", color: "var(--muted)", textAlign: "center" }}>
+                  Each takes ~10–30 seconds. {validCount > 0 ? `${validCount} ${isTransactions ? "transaction" : "holding"}${validCount === 1 ? "" : "s"} extracted so far — count will keep climbing until all images finish.` : "We'll show you the rows to review before importing."}
                 </div>
               </div>
             )}
@@ -1278,7 +1303,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           {mode === "demo" ? (
             <button
               className="btn btnPrimary"
-              disabled={isBusy || !!result || !selectedDemo}
+              disabled={isBusy || !!result || extracting > 0 || !selectedDemo}
               onClick={async () => {
                 if (!selectedDemo) return;
                 // Route demo imports through the same submit flow as
@@ -1316,7 +1341,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
             <button
               className="btn btnPrimary"
               onClick={handleSubmit}
-              disabled={isBusy || !!result || (mode === "file" && !selectedFile && screenshotFiles.length === 0) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && accountTarget === "new" && !accountName.trim()) || (!isTransactions && accountTarget === "existing" && !selectedAccount)}
+              disabled={isBusy || !!result || extracting > 0 || (mode === "file" && !selectedFile && screenshotFiles.length === 0) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && accountTarget === "new" && !accountName.trim()) || (!isTransactions && accountTarget === "existing" && !selectedAccount)}
             >
               {buttonLabel}
             </button>
