@@ -27,7 +27,6 @@ def main() -> int:
             _fetch_fred_observations,
             _value_from_transform,
             _upsert_panel_row,
-            _fetch_gpr_index,
         )
         from app.core.config import settings
         from app.db import get_engine
@@ -46,17 +45,6 @@ def main() -> int:
     with eng.connect() as conn:
         for s in INDICATORS:
             try:
-                if s.fred_id is None and s.indicator == "gpr_index":
-                    gpr = _fetch_gpr_index()
-                    if gpr is None:
-                        log.info("backfill: skipped %s (no GPR data)", s.indicator)
-                        continue
-                    asof, val = gpr
-                    _upsert_panel_row(conn, asof, s.indicator, val, "gpr", s.category)
-                    n_rows += 1
-                    n_series += 1
-                    log.info("backfill: %s ← 1 row (gpr)", s.indicator)
-                    continue
                 if not s.fred_id:
                     continue
                 obs = _fetch_fred_observations(s.fred_id, start_date=start_date, api_key=api_key)

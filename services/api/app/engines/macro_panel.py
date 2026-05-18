@@ -23,15 +23,12 @@ no duplicates. Returns `{ok, n_series, n_updates}` from
 """
 from __future__ import annotations
 
-import csv
-import io
 import logging
 import os
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Iterable
+from typing import Any
 
-import httpx
 from sqlalchemy import text
 
 from ..core.config import settings
@@ -73,7 +70,11 @@ INDICATORS: list[MacroSeries] = [
     MacroSeries("t5yifr", "T5YIFR", "inflation"),  # 5Y5Y forward break-even
     # Growth
     MacroSeries("gdpnow", "GDPNOW", "growth"),
-    MacroSeries("lei_yoy", "USSLIND", "growth", transform="yoy_pct"),
+    # 2026-05-18 — was USSLIND (Philadelphia Fed state coincident, not a
+    # leading composite). Switched to USPHCI (Coincident Economic
+    # Activity Index for the US) as the cycle-tracking proxy. True LEI
+    # (Conference Board) is paywalled and not on FRED.
+    MacroSeries("lei_yoy", "USPHCI", "growth", transform="yoy_pct"),
     # Labor
     MacroSeries("unrate", "UNRATE", "labor"),
     MacroSeries("payems_mom", "PAYEMS", "labor", transform="mom_diff"),
@@ -91,11 +92,20 @@ INDICATORS: list[MacroSeries] = [
     MacroSeries("vixcls", "VIXCLS", "cross_asset"),
     MacroSeries("dtwexbgs", "DTWEXBGS", "cross_asset"),  # DXY broad
     MacroSeries("dcoilwtico", "DCOILWTICO", "cross_asset"),
-    MacroSeries("gold", "GOLDPMGBD228NLBM", "cross_asset"),
+    # 2026-05-18 — was GOLDPMGBD228NLBM (London PM fix, returns 400 from
+    # FRED — discontinued). GOLDAMGBD228NLBM (London AM fix) is the
+    # current public-feed gold series.
+    MacroSeries("gold", "GOLDAMGBD228NLBM", "cross_asset"),
     # Cycle
     MacroSeries("recproba", "RECPROUSM156N", "cycle"),  # NY Fed recession prob
-    # Geopolitics (non-FRED; pulled separately)
-    MacroSeries("gpr_index", None, "geopolitics"),
+    # Geopolitics — was Caldara-Iacoviello GPR (matteoiacoviello.com).
+    # 2026-05-18 — the GPR site retired its CSV publishing path and now
+    # ships .xls (CDFV2 Excel) which would require an xlrd dep just for
+    # this one series. Switched to USEPUINDXD (US Economic Policy
+    # Uncertainty Daily, Baker-Bloom-Davis) — same conceptual signal,
+    # daily resolution, on FRED. Naming kept as `gpr_index` so
+    # downstream readers don't need to change.
+    MacroSeries("gpr_index", "USEPUINDXD", "geopolitics"),
 ]
 
 
@@ -171,43 +181,9 @@ def _value_from_transform(obs: list[dict[str, Any]], transform: str) -> tuple[st
     return None
 
 
-def _fetch_gpr_index() -> tuple[str, float] | None:
-    """Fetch the latest Caldara-Iacoviello Geopolitical Risk Index.
-
-    The authors publish a monthly CSV. Returns (asof_date, value) or
-    None when the fetch fails (which is fine — engine carries the
-    last-known value via the panel's prior row).
-    """
-    url = os.getenv(
-        "GPR_INDEX_URL",
-        "https://www.matteoiacoviello.com/gpr_files/gpr_daily.csv",
-    )
-    try:
-        resp = httpx.get(url, timeout=15.0)
-        resp.raise_for_status()
-    except Exception as e:
-        log.info("macro_panel: GPR fetch skipped: %s", e)
-        return None
-    try:
-        reader = csv.DictReader(io.StringIO(resp.text))
-        rows = list(reader)
-        if not rows:
-            return None
-        last = rows[-1]
-        # The daily file has columns 'DATE' / 'GPRD' (daily index).
-        date_str = last.get("DATE") or last.get("date") or last.get("Date")
-        value = (
-            last.get("GPRD")
-            or last.get("gprd")
-            or last.get("GPR")
-            or last.get("gpr")
-        )
-        if not date_str or value in (None, "", "."):
-            return None
-        return (str(date_str), float(value))
-    except Exception as e:
-        log.info("macro_panel: GPR parse failed: %s", e)
-        return None
+# GPR fetcher retired 2026-05-18 — switched to USEPUINDXD via the
+# standard FRED path. Removed `_fetch_gpr_index` and its non-FRED
+# branch in refresh_macro_panel().
 
 
 # ── Persistence ───────────────────────────────────────────────────────
@@ -259,15 +235,6 @@ def refresh_macro_panel() -> dict:
         with eng.connect() as conn:
             for s in INDICATORS:
                 try:
-                    if s.fred_id is None and s.indicator == "gpr_index":
-                        gpr = _fetch_gpr_index()
-                        if gpr is None:
-                            continue
-                        asof, val = gpr
-                        _upsert_panel_row(conn, asof, s.indicator, val, "gpr", s.category)
-                        n_updates += 1
-                        n_series += 1
-                        continue
                     if not s.fred_id:
                         continue
                     obs = _fetch_fred_observations(
