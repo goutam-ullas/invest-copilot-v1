@@ -316,6 +316,27 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("concentration_drift insight build failed: %s", exc)
 
+    # 2026-05-18 (Commit D) — Tier C macro + lightweight pack.
+    try:
+        insights.extend(_macro_regime_change_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("macro_regime_change insight build failed: %s", exc)
+
+    try:
+        insights.extend(_sector_move_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("sector_move insight build failed: %s", exc)
+
+    try:
+        insights.extend(_fifty_two_week_extreme_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("fifty_two_week_extreme insight build failed: %s", exc)
+
+    try:
+        insights.extend(_splits_corp_action_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("splits_corp_action insight build failed: %s", exc)
+
     # Apply per-user reaction-driven type weights (downweight types this
     # user has reacted "not_useful" on).
     try:
@@ -2211,6 +2232,330 @@ def _concentration_drift_insights(eng, user_id: str) -> list[dict]:
                 "today_pct": today_pct,
                 "yesterday_pct": yest_pct,
                 "delta_pp": delta_pp,
+            },
+        })
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Macro + lightweight pack (Commit D — 2026-05-18)
+# ---------------------------------------------------------------------------
+
+_SECTOR_ETF: dict[str, str] = {
+    "Technology": "XLK",
+    "Healthcare": "XLV",
+    "Financial Services": "XLF",
+    "Consumer Cyclical": "XLY",
+    "Consumer Defensive": "XLP",
+    "Industrials": "XLI",
+    "Energy": "XLE",
+    "Utilities": "XLU",
+    "Real Estate": "XLRE",
+    "Basic Materials": "XLB",
+    "Communication Services": "XLC",
+}
+
+
+def _macro_regime_change_insights(eng, user_id: str) -> list[dict]:
+    """Surface macro_regime classification flips (today vs prior persisted).
+
+    Compares the two most-recent rows in macro_regime. Fires only when the
+    user has any portfolio_positions (so non-holders don't get macro spam).
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    with eng.connect() as conn:
+        # Gate on user actually having a portfolio.
+        pos = conn.execute(
+            text(
+                "SELECT 1 FROM portfolio_positions WHERE user_id = :uid AND qty > 0 LIMIT 1"
+            ),
+            {"uid": user_id},
+        ).first()
+        if not pos:
+            return []
+        rows = conn.execute(
+            text(
+                "SELECT asof_date, regime FROM macro_regime "
+                "ORDER BY asof_date DESC LIMIT 2"
+            )
+        ).all()
+    if len(rows) < 2:
+        return []
+    cur = dict(rows[0]._mapping)
+    prev = dict(rows[1]._mapping)
+    cur_regime = str(cur.get("regime") or "").strip()
+    prev_regime = str(prev.get("regime") or "").strip()
+    if not cur_regime or not prev_regime or cur_regime == prev_regime:
+        return []
+    cur_date = str(cur.get("asof_date") or "")
+    return [{
+        "type": "macro_regime_change",
+        "symbol": None,
+        "headline": f"Macro regime shifted to {cur_regime}",
+        "detail": (
+            f"As of {cur_date} the macro classifier moved the regime from "
+            f"{prev_regime} → {cur_regime}. This affects which positions in "
+            "your portfolio are running with vs against the tide — open the "
+            "macro panel for the underlying indicators."
+        ),
+        "action": "Explain the new macro regime",
+        "action_type": "navigate_chat",
+        "urgency": "high",
+        "data_json": {
+            "action_type": "navigate_chat",
+            "regime_from": prev_regime,
+            "regime_to": cur_regime,
+        },
+    }]
+
+
+def _sector_move_insights(eng, user_id: str) -> list[dict]:
+    """Surface ≥2% moves on a sector ETF where the user is overweight (≥5pp).
+
+    Sector overweight is computed from current positions' sector tags
+    (joined to whatever sector metadata is available on portfolio_positions
+    or its enrichment view). Sector daily return uses XLK/XLF/etc. close
+    yesterday vs close two days ago in market_price_daily.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+    # Approximate S&P 500 sector weights (matches the AnalysisTerminal map).
+    SP500_SECTORS: dict[str, float] = {
+        "Technology": 32, "Healthcare": 12, "Financial Services": 13,
+        "Consumer Cyclical": 10, "Communication Services": 9, "Industrials": 8,
+        "Consumer Defensive": 6, "Energy": 4, "Utilities": 2,
+        "Real Estate": 2, "Basic Materials": 2,
+    }
+    # Pull user sector weights via portfolio_xray (cached). Skip if any error.
+    try:
+        from .portfolio_xray import compute_portfolio_xray
+        xray = compute_portfolio_xray(user_id, region="us")
+    except Exception as exc:
+        log.debug("sector_move: xray fetch failed: %s", exc)
+        return []
+    sector_weights = (xray or {}).get("sector_weights") or {}
+    if not sector_weights:
+        return []
+    # Identify overweighted sectors (≥ 5pp above S&P weight).
+    overweights: list[tuple[str, float]] = []
+    for sector, weight in sector_weights.items():
+        try:
+            w = float(weight)
+        except Exception:
+            continue
+        sp = float(SP500_SECTORS.get(sector, 0))
+        if w - sp >= 5.0:
+            overweights.append((sector, w - sp))
+    if not overweights:
+        return []
+    overweights.sort(key=lambda t: -t[1])
+
+    # For each overweight sector, look up the sector ETF's daily move.
+    is_sqlite = eng.dialect.name == "sqlite"
+    date_filter = (
+        "mpd.ts >= datetime('now', '-7 days')"
+        if is_sqlite
+        else "mpd.ts >= now() - interval '7 days'"
+    )
+    out: list[dict] = []
+    with eng.connect() as conn:
+        for sector, overweight_pp in overweights[:5]:
+            etf = _SECTOR_ETF.get(sector)
+            if not etf:
+                continue
+            rows = conn.execute(
+                text(
+                    f"SELECT close FROM market_price_daily mpd "
+                    f"WHERE mpd.symbol = :sym AND {date_filter} "
+                    "ORDER BY ts DESC LIMIT 2"
+                ),
+                {"sym": etf},
+            ).all()
+            if len(rows) < 2:
+                continue
+            try:
+                cur_close = float(dict(rows[0]._mapping)["close"])
+                prev_close = float(dict(rows[1]._mapping)["close"])
+            except Exception:
+                continue
+            if prev_close <= 0:
+                continue
+            pct = (cur_close - prev_close) / prev_close * 100.0
+            if abs(pct) < 2.0:
+                continue
+            urgency = "high" if abs(pct) >= 4.0 else "normal"
+            direction = "up" if pct > 0 else "down"
+            out.append({
+                "type": "sector_move",
+                "symbol": etf,
+                "headline": (
+                    f"{sector} sector {direction} {abs(pct):.1f}% today — "
+                    f"you're +{overweight_pp:.0f}pp overweight"
+                ),
+                "detail": (
+                    f"{etf} ({sector}) closed at ${cur_close:.2f} vs "
+                    f"${prev_close:.2f} the prior session ({pct:+.1f}%). "
+                    f"Your portfolio is {overweight_pp:.0f} percentage points "
+                    f"above the S&P weight in {sector}, so this move shows "
+                    "up amplified in your performance today."
+                ),
+                "action": etf,
+                "action_type": "open_research",
+                "urgency": urgency,
+                "data_json": {
+                    "action_type": "open_research",
+                    "sector": sector,
+                    "etf": etf,
+                    "pct_change": pct,
+                    "overweight_pp": overweight_pp,
+                },
+            })
+            if len(out) >= 2:
+                break
+    return out
+
+
+def _fifty_two_week_extreme_insights(eng, user_id: str) -> list[dict]:
+    """Surface held positions touching a new 52-week high/low (within 0.5%)."""
+    is_sqlite = eng.dialect.name == "sqlite"
+    with eng.connect() as conn:
+        sym_rows = conn.execute(
+            text(
+                "SELECT symbol FROM portfolio_positions "
+                "WHERE user_id = :uid AND qty > 0 "
+                "ORDER BY COALESCE(mkt_value, 0) DESC LIMIT 25"
+            ),
+            {"uid": user_id},
+        ).all()
+        symbols = [str(dict(r._mapping)["symbol"]) for r in sym_rows]
+        if not symbols:
+            return []
+
+        out: list[dict] = []
+        for sym in symbols:
+            # Fetch last 365 days of daily closes.
+            date_filter = (
+                "ts >= datetime('now', '-365 days')"
+                if is_sqlite
+                else "ts >= now() - interval '365 days'"
+            )
+            rows = conn.execute(
+                text(
+                    f"SELECT close FROM market_price_daily "
+                    f"WHERE symbol = :sym AND {date_filter} "
+                    "ORDER BY ts ASC"
+                ),
+                {"sym": sym},
+            ).all()
+            closes = []
+            for r in rows:
+                try:
+                    closes.append(float(dict(r._mapping)["close"]))
+                except Exception:
+                    pass
+            if len(closes) < 60:
+                continue  # not enough history
+            today_close = closes[-1]
+            hi = max(closes[:-1]) if len(closes) > 1 else None
+            lo = min(closes[:-1]) if len(closes) > 1 else None
+            if hi and today_close >= hi * 0.995 and today_close > hi:
+                out.append({
+                    "type": "fifty_two_week_extreme",
+                    "symbol": sym,
+                    "headline": f"{sym}: new 52-week high",
+                    "detail": (
+                        f"{sym} closed at ${today_close:.2f}, above its prior "
+                        f"52-week high of ${hi:.2f}. New-high prints often "
+                        "coincide with momentum + earnings revisions — worth "
+                        "checking whether the run is supported by fundamentals."
+                    ),
+                    "action": sym,
+                    "action_type": "open_research",
+                    "urgency": "normal",
+                    "data_json": {
+                        "action_type": "open_research",
+                        "extreme": "high",
+                        "close": today_close,
+                        "prior_extreme": hi,
+                    },
+                })
+            elif lo and today_close <= lo * 1.005 and today_close < lo:
+                out.append({
+                    "type": "fifty_two_week_extreme",
+                    "symbol": sym,
+                    "headline": f"{sym}: new 52-week low",
+                    "detail": (
+                        f"{sym} closed at ${today_close:.2f}, below its prior "
+                        f"52-week low of ${lo:.2f}. New-low prints warrant "
+                        "rechecking the thesis — open the research card to "
+                        "see what the LA's analysis flags."
+                    ),
+                    "action": sym,
+                    "action_type": "open_research",
+                    "urgency": "normal",
+                    "data_json": {
+                        "action_type": "open_research",
+                        "extreme": "low",
+                        "close": today_close,
+                        "prior_extreme": lo,
+                    },
+                })
+            if len(out) >= 3:
+                break
+        return out
+
+
+def _splits_corp_action_insights(eng, user_id: str) -> list[dict]:
+    """Surface upcoming or recent stock splits on held positions (+/- 7d)."""
+    is_sqlite = eng.dialect.name == "sqlite"
+    if is_sqlite:
+        date_filter = (
+            "s.ex_date BETWEEN date('now', '-1 day') AND date('now', '+7 days')"
+        )
+    else:
+        date_filter = (
+            "s.ex_date BETWEEN CURRENT_DATE - interval '1 day' "
+            "AND CURRENT_DATE + interval '7 days'"
+        )
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT s.symbol, s.ex_date, s.numerator, s.denominator
+                FROM stock_splits s
+                JOIN portfolio_positions p ON p.symbol = s.symbol AND p.user_id = :uid
+                WHERE {date_filter}
+                  AND COALESCE(p.qty, 0) <> 0
+                ORDER BY s.ex_date ASC
+                LIMIT 3
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    out: list[dict] = []
+    for r in rows:
+        d = dict(r._mapping)
+        sym = str(d.get("symbol", "") or "")
+        ex_date = str(d.get("ex_date") or "")
+        num = int(d.get("numerator") or 1)
+        den = int(d.get("denominator") or 1)
+        ratio = f"{num}-for-{den}"
+        out.append({
+            "type": "splits_corp_action",
+            "symbol": sym,
+            "headline": f"{sym}: {ratio} split effective {ex_date}",
+            "detail": (
+                f"A {ratio} stock split for {sym} is effective {ex_date}. "
+                "Position quantity and cost basis adjust automatically once "
+                "the split clears."
+            ),
+            "action": sym,
+            "action_type": "open_research",
+            "urgency": "normal",
+            "data_json": {
+                "action_type": "open_research",
+                "ratio": ratio,
+                "ex_date": ex_date,
             },
         })
     return out
