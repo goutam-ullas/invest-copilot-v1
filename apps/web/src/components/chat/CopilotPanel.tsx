@@ -50,6 +50,7 @@ type Props = {
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
+  updates: "Ask Dawo about what changed today...",
   portfolio: "Ask about your portfolio...",
   analysis: "Ask about what to do next...",
   research: "Ask about any stock or ETF...",
@@ -1056,7 +1057,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
 
       <div className="copilotChips">
         {contextualSuggestions({
-          screen,
+          // 2026-05-18 — the Updates screen reuses the portfolio chip
+          // set (diagnose-my-portfolio, top risks, stress test, etc.)
+          // because the natural follow-up to seeing an update is asking
+          // about the underlying portfolio context.
+          screen: screen === "updates" ? "portfolio" : screen,
           isDemoSession,
           holdings: portfolioSymbols,
           currentSymbol:

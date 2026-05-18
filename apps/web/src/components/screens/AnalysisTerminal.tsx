@@ -582,93 +582,13 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     return "var(--accent)";
   };
 
-  const handleDismissInsight = async (id: number) => {
-    try {
-      await dismissAdvisorInsight(id);
-      setInsights(prev => prev.filter(i => i.id !== id));
-    } catch { /* ignore */ }
-  };
-
-  const renderInsights = () => {
-    if (insights.length === 0) return null;
-
-    // Sort by urgency: act_now → high → normal
-    const urgencyOrder: Record<string, number> = { act_now: 0, high: 1, normal: 2 };
-    const sorted = [...insights].sort((a, b) =>
-      (urgencyOrder[a.urgency] ?? 2) - (urgencyOrder[b.urgency] ?? 2)
-    );
-
-    return (
-      <div className="anInsightsSection">
-        <div className="anInsightsHeader">
-          <h3 className="anInsightsTitle">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-            {/* Phase 7.43 — renamed "Today's Insights" → "Today's Updates".
-                The content is news-style alerts (earnings, rating
-                changes, price moves) with urgency levels + dismiss
-                buttons — closer to an "updates feed" than strategic
-                insights. The anInsights* CSS class names are left
-                alone (internal styling hooks, not user-visible). */}
-            Today&apos;s Updates
-          </h3>
-          <span className="anInsightsCount">{insightsTotalCount} update{insightsTotalCount !== 1 ? "s" : ""}</span>
-        </div>
-        <div className="anInsightsList">
-          {sorted.map((ins) => (
-            <div
-              key={ins.id}
-              className={`anInsightCard ${expandedInsight === ins.id ? "anInsightCardExpanded" : ""}`}
-              onClick={() => setExpandedInsight(expandedInsight === ins.id ? null : ins.id)}
-            >
-              <div className="anInsightMain">
-                <span className="anInsightIcon" style={{ color: urgencyColor(ins.urgency) }}>
-                  {insightIcon(ins.type)}
-                </span>
-                <div className="anInsightContent">
-                  <span className="anInsightHeadline">{ins.headline}</span>
-                  {ins.symbol && <span className="anInsightSymbol">{ins.symbol}</span>}
-                </div>
-                {ins.urgency === "act_now" && <span className="anInsightUrgencyBadge anInsightUrgencyActNow">Action needed</span>}
-                {ins.urgency === "high" && <span className="anInsightUrgencyBadge anInsightUrgencyHigh">Important</span>}
-                <button
-                  className="anInsightDismiss"
-                  onClick={(e) => { e.stopPropagation(); handleDismissInsight(ins.id); }}
-                  title="Dismiss"
-                >
-                  ×
-                </button>
-              </div>
-              {expandedInsight === ins.id && (ins.detail || (ins.action && ins.action_type)) && (
-                <div className="anInsightDetail">
-                  {ins.detail && <p className="anInsightDetailText">{ins.detail}</p>}
-                  {ins.action && ins.action_type && (
-                    <button className="anInsightAction" onClick={(e) => {
-                      e.stopPropagation();
-                      if (ins.action_type === "open_research") {
-                        onOpenResearch(ins.action);
-                      } else if (ins.action_type === "navigate_chat") {
-                        investigate(ins.action);
-                      }
-                    }}>
-                      {ins.action_type === "open_research"
-                        ? `Open ${ins.action} research →`
-                        : `${ins.action} →`}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-        {insightsGated && (
-          <div className="anInsightsGated">
-            <span>{insightsTotalCount - insights.length} more update{insightsTotalCount - insights.length !== 1 ? "s" : ""} available</span>
-            <a href="/pricing" className="anInsightsUpgrade">Upgrade to Pro →</a>
-          </div>
-        )}
-      </div>
-    );
-  };
+  // 2026-05-18 — renderInsights() retired here; the feed is now its own
+  // top-nav screen at #updates (see UpdatesScreen). Analysis stays focused
+  // on portfolio diagnostics. The `insights` state + fetch are left in
+  // place (harmless and other side-effects still consume them via
+  // handleAnalysisDataReady) but no rendering happens on this screen.
+  // handleDismissInsight retained in case future code paths need it but
+  // is no longer wired to any UI here.
 
   // ── Section: Snapshot ──────────────────────────────────────────
   const renderSnapshot = () => {
@@ -1856,8 +1776,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           <LoadingState message="Analyzing your portfolio..." variant="screen" showProgress />
         ) : (
           <div className="anReport">
-            {/* Advisor insights — surfaced from backend daily generation */}
-            {renderInsights()}
+            {/* 2026-05-18 — advisor-insights surface moved to the dedicated
+                Updates screen (#updates). This screen stays focused on
+                portfolio diagnostics. */}
             {/* These render functions return JSX for each section */}
             <div id="snapshot" ref={setSectionRef("snapshot")}>{renderSnapshot()}</div>
             <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>

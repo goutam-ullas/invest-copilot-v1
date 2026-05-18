@@ -16,7 +16,9 @@ export type SymbolSelection = {
   holdingData?: any | null;
   context?: ResearchContext | null;
   returnTo: {
-    screen: "portfolio" | "analysis" | "research";
+    // 2026-05-18 — added "updates" so symbols opened from the Updates
+    // feed can navigate back to it.
+    screen: "updates" | "portfolio" | "analysis" | "research";
     scrollY: number;
   };
 };
@@ -29,6 +31,7 @@ type Props = {
 };
 
 const SCREEN_LABEL: Record<SymbolSelection["returnTo"]["screen"], string> = {
+  updates: "Updates",
   portfolio: "Portfolio",
   analysis: "Analysis",
   research: "Research",

@@ -214,44 +214,52 @@ export function VizPanel({ onClose }: VizPanelProps) {
         <div className="vizEmpty">Loading...</div>
       )}
 
-      {/* Today's Updates */}
+      {/* Today's Updates — 2026-05-18: the inline insight list is gone;
+          this section is now a single navigate-pill into the dedicated
+          Updates screen at #updates. Counts come from the same data feed
+          to give a glanceable signal even before the user clicks. */}
       {!loading && (
         <div
           className="vizSection vizSectionClickable"
-          onClick={() => setArtifact({ type: "daily_brief" })}
+          onClick={() => { try { window.location.hash = "updates"; } catch { /* noop */ } }}
         >
           <div className="vizSectionHeader">
             <span className="vizSectionTitle">Today&apos;s Updates</span>
-            <span className="vizViewLink">View →</span>
+            <span className="vizViewLink">Open →</span>
           </div>
           {insightsGated.gated ? (
-            <div style={{ position: "relative" }}>
-              <div style={{ filter: "blur(4px)", pointerEvents: "none", userSelect: "none" }}>
-                {[1,2,3].map(i => (
-                  <div key={i} className="vizRow">
-                    <span className="vizDot dotMedium" />
-                    <span className="vizRowText">Portfolio alert placeholder</span>
-                  </div>
-                ))}
-              </div>
-              <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, background: "rgba(10,14,24,0.5)", borderRadius: 6 }}>
-                <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
-                  {insightsGated.count} alert{insightsGated.count !== 1 ? "s" : ""} today
-                </span>
-                <a href="/pricing" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--accent, #1A8FD4)", textDecoration: "none" }}>
-                  Upgrade to view →
-                </a>
-              </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: "0.82rem", color: "rgba(255,255,255,0.85)" }}>
+                {insightsGated.count} alert{insightsGated.count !== 1 ? "s" : ""} today
+              </span>
+              <a
+                href="/pricing"
+                onClick={(e) => e.stopPropagation()}
+                style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--accent, #1A8FD4)", textDecoration: "none" }}
+              >
+                Upgrade to view →
+              </a>
             </div>
           ) : insights.length === 0 ? (
             <div className="vizEmpty">All clear — nothing needs attention today</div>
           ) : (
-            insights.map((ins) => (
-              <div key={ins.id} className="vizRow">
-                <span className={`vizDot ${urgencyClass(ins.urgency)}`} />
-                <span className="vizRowText">{ins.headline}</span>
-              </div>
-            ))
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem" }}>
+              <span
+                aria-hidden
+                style={{
+                  display: "inline-block",
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  background: insights.some((i) => i.urgency === "high")
+                    ? "var(--tone-bad, #ef4444)"
+                    : "var(--tone-warn, #eab308)",
+                }}
+              />
+              <span style={{ color: "rgba(255,255,255,0.85)" }}>
+                {insights.length} update{insights.length !== 1 ? "s" : ""} waiting
+              </span>
+            </div>
           )}
         </div>
       )}

@@ -13,7 +13,7 @@
  * result into React state. Symbol tickers are uppercased for canonical form.
  */
 
-export type Screen = "portfolio" | "analysis" | "research";
+export type Screen = "updates" | "portfolio" | "analysis" | "research";
 
 /** Sub-tab inside the Research screen. `null` = default (Stocks). */
 export type ResearchTab = "stocks" | "macro";
@@ -74,7 +74,7 @@ export function parseHash(raw?: string): HashState {
     const sym = (symRaw || "").trim().toUpperCase();
     return { screen: null, symbol: sym || null };
   }
-  if (h === "portfolio" || h === "analysis" || h === "research") {
+  if (h === "updates" || h === "portfolio" || h === "analysis" || h === "research") {
     return { screen: h as Screen, symbol: null, researchTab: null };
   }
   // `research/macro` (or any future research/<tab>) routes to the Research

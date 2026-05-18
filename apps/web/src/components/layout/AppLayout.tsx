@@ -7,6 +7,7 @@ import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
+import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
@@ -44,6 +45,30 @@ export type SlideOverContent =
 
 export function AppLayout() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
+
+  // 2026-05-18 — landing rule: on first mount, if the user has unviewed
+  // insights AND no explicit hash is set, route to #updates instead of
+  // the portfolio default. Best-effort; failures fall back to the
+  // current default.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.hash) return;          // honor explicit hash
+    if (screen !== "portfolio") return;        // already non-default
+    let cancelled = false;
+    (async () => {
+      try {
+        const { getInsightsUnreadCount } = await import("@/lib/client");
+        const res = await getInsightsUnreadCount();
+        if (!cancelled && res && (res.count || 0) > 0) {
+          window.location.hash = "updates";
+        }
+      } catch { /* ignore — keep portfolio default */ }
+    })();
+    return () => { cancelled = true; };
+    // Empty dep array — runs once at mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   // Symbol detail — rendered as an overlay inside contentZone so chat (left)
   // and actions (right) panels stay visible. The underlying screen stays
@@ -584,6 +609,9 @@ export function AppLayout() {
               </div>
             );
           })()}
+          {screen === "updates" && (
+            <UpdatesScreen onOpenResearch={openResearch} />
+          )}
           {screen === "portfolio" && (
             <PortfolioScreen
               key={refreshKey}

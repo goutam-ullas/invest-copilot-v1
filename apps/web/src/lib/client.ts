@@ -2541,6 +2541,72 @@ export async function dismissAdvisorInsight(insightId: number) {
   );
 }
 
+// 2026-05-18 — Updates rebuild C2 helpers.
+
+export type InsightFeedItem = {
+  id: number;
+  insight_date: string;
+  type: string;
+  symbol: string | null;
+  headline: string;
+  detail: string | null;
+  action: string | null;
+  action_type?: string | null;
+  urgency: string;
+  data_json: Record<string, unknown> | null;
+  viewed_at: string | null;
+  acted_on: boolean | null;
+  reaction: string | null;
+  created_at: string;
+};
+
+export async function getInsightsFeed(opts?: { sinceDays?: number; limit?: number }) {
+  const sinceDays = opts?.sinceDays ?? 7;
+  const limit = opts?.limit ?? 50;
+  return fetchJson<{
+    ok: boolean;
+    items: InsightFeedItem[];
+    count: number;
+    gated?: boolean;
+    upgrade_feature?: string;
+  }>(`/advisor/insights/feed?since_days=${sinceDays}&limit=${limit}`, undefined, {
+    timeoutMs: 30_000,
+    directBackend: true,
+  });
+}
+
+export async function getInsightsUnreadCount() {
+  return fetchJson<{ ok: boolean; count: number }>(
+    "/advisor/insights/unread-count",
+    undefined,
+    { timeoutMs: 10_000, directBackend: true, soft404: true },
+  );
+}
+
+export async function viewInsight(insightId: number) {
+  return fetchJson<{ ok: boolean }>(
+    `/advisor/insights/${insightId}/view`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+    { directBackend: true },
+  );
+}
+
+export async function reactToInsight(insightId: number, reaction: "useful" | "not_useful") {
+  return fetchJson<{ ok: boolean; reaction: string }>(
+    `/advisor/insights/${insightId}/react`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reaction }) },
+    { directBackend: true },
+  );
+}
+
+export async function actOnInsight(insightId: number) {
+  return fetchJson<{ ok: boolean }>(
+    `/advisor/insights/${insightId}/act`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+    { directBackend: true },
+  );
+}
+
 // ── Action Items ───────────────────────────────────────────────────────���─────
 
 export async function syncActionItems() {
