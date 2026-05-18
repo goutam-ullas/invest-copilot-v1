@@ -117,8 +117,15 @@ app.add_middleware(
     allow_origins=_cors_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-User-Id"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-User-Id", "Idempotency-Key"],
 )
+
+# 2026-05-18 — Idempotency middleware so retried POSTs from the frontend
+# (after a transient TypeError / 5xx) dedupe server-side. Applies only
+# when the request carries an `Idempotency-Key` header; otherwise it's
+# a passthrough. See app/middleware/idempotency.py.
+from .middleware.idempotency import IdempotencyMiddleware
+app.add_middleware(IdempotencyMiddleware)
 
 setup_logging()
 

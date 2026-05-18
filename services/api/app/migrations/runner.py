@@ -725,6 +725,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260521_0136",
         module="app.migrations.versions.v20260522_0137_symbol_alias",
     ),
+    # Idempotency-key cache for retriable POSTs.
+    Migration(
+        revision="20260518_0138",
+        down_revision="20260522_0137",
+        module="app.migrations.versions.v20260518_0138_idempotency_cache",
+    ),
 ]
 
 
