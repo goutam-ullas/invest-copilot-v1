@@ -20,25 +20,34 @@ const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string;
     label: "Highest Upside",
     color: "#22c55e",
     bg: "rgba(34,197,94,0.12)",
-    explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
+    explanation: "Largest probability-weighted scenario-base upside in the universe \u2014 research output, not a buy call",
   },
+  // Path C (2026-05-18) \u2014 reframed from "Goal Aligned" to a
+  // methodology-anchored label. The data flag is unchanged
+  // (style/horizon/risk overlap with the user's selected strategy
+  // archetype); only the label + tooltip change so the surface reads
+  // as a research methodology, not a personalized investment-advice
+  // recommendation.
   goal_alignment: {
-    label: "Goal Aligned",
+    label: "Style Match",
     color: "#9333ea",
     bg: "rgba(147,51,234,0.12)",
-    explanation: "Matches your stated investment strategy, timeline, and risk tolerance",
+    explanation: "Names whose risk / horizon profile overlaps with the strategy archetype you selected \u2014 a research-methodology filter, not a recommendation that they fit your individual circumstances",
   },
+  // Path C (2026-05-18) \u2014 tooltip rephrased from "fills a gap in
+  // your allocation" (action-prescriptive) to "in a sector you don't
+  // currently hold" (diagnostic observation of portfolio state).
   portfolio_fit: {
-    label: "Portfolio Fit",
+    label: "Sector Gap",
     color: "#1A8FD4",
     bg: "rgba(26,143,212,0.12)",
-    explanation: "Fills a gap in your current allocation \u2014 sector diversification or concentration reduction",
+    explanation: "Companies in sectors you don't currently hold \u2014 surfaced for coverage diversification, not as a recommendation to add a position",
   },
   contrarian: {
     label: "Contrarian",
     color: "#eab308",
     bg: "rgba(234,179,8,0.12)",
-    explanation: "POSITIVE verdict despite bearish market signals \u2014 potential mispricing",
+    explanation: "POSITIVE verdict despite bearish market signals \u2014 potential mispricing, research output only",
   },
   // Legacy aliases \u2014 shown identically to their Phase 7.23g successors
   // so any in-flight responses using old channel names still render.

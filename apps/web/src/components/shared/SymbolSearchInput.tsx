@@ -143,9 +143,11 @@ export function SymbolSearchInput({
         aria-haspopup="listbox"
         style={{
           width: "100%",
-          padding: "10px 12px",
-          minHeight: 40,
-          fontSize: "0.9rem",
+          padding: "8px 12px",
+          height: 36,
+          lineHeight: "20px",
+          boxSizing: "border-box",
+          fontSize: "0.88rem",
           color: "var(--text)",
           background: "rgba(255,255,255,0.03)",
           border: "1px solid var(--border, rgba(255,255,255,0.10))",

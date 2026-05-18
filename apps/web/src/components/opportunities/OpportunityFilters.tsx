@@ -19,7 +19,9 @@ type Props = {
 const CHANNEL_OPTIONS: Array<{ value: OpportunityChannel | "all"; label: string }> = [
   { value: "all", label: "All" },
   { value: "high_conviction", label: "High Conviction" },
-  { value: "portfolio_fit", label: "Portfolio Fit" },
+  // Path C (2026-05-18) — channel label reframed to a portfolio-state
+  // observation rather than a personalized "fit" recommendation.
+  { value: "portfolio_fit", label: "Sector Gap" },
   { value: "contrarian", label: "Contrarian" },
   { value: "momentum", label: "Momentum" },
 ];
@@ -28,7 +30,7 @@ const SORT_OPTIONS: Array<{ value: SortField; label: string }> = [
   { value: "score", label: "Score" },
   { value: "upside", label: "Upside %" },
   { value: "conviction", label: "Conviction" },
-  { value: "fit", label: "Portfolio Fit" },
+  { value: "fit", label: "Sector Gap" },
 ];
 
 const pillStyle = (active: boolean): React.CSSProperties => ({
