@@ -447,7 +447,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setThinkingText("");
       lastUserMessageRef.current = text.trim();
       if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
-      thinkingTimerRef.current = setTimeout(() => setThinkingSlow(true), 8000);
+      // 8s was too long — if the first token doesn't arrive within
+      // ~3s the user starts wondering whether the request died. Flip
+      // to "Working on it..." earlier so they see we're alive.
+      thinkingTimerRef.current = setTimeout(() => setThinkingSlow(true), 3000);
       textAccumRef.current = "";
       let assistantMsgId: string | null = null;
 
@@ -652,11 +655,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setThinking(false);
     if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
     if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
+    // Mark the in-flight assistant message as interrupted so the
+    // user sees the reply was cut short (was silently flipping
+    // streaming → false, which looked indistinguishable from a
+    // normal completion).
     if (textAccumRef.current.trim()) {
       const { cleanText } = extractSuggestions(textAccumRef.current);
       setMessages((prev) => prev.map((m) =>
-        m.type === "assistant" && m.streaming ? { ...m, content: cleanText, streaming: false } : m
+        m.type === "assistant" && m.streaming
+          ? { ...m, content: cleanText + "\n\n_— stopped by user_", streaming: false }
+          : m
       ));
+    } else {
+      // No partial text yet — drop the empty assistant placeholder
+      // and add a system message so the chat shows the abort.
+      setMessages((prev) => {
+        const cleared = prev.filter((m) => !(m.type === "assistant" && m.streaming));
+        return [...cleared, { id: genId(), type: "assistant" as const, content: "_Stopped before any response was generated._", streaming: false, ts: Date.now() }];
+      });
     }
     textAccumRef.current = "";
   }, []);

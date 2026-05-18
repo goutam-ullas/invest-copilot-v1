@@ -140,9 +140,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const [mentionQuery, setMentionQuery] = useState("");
   const [mentionIndex, setMentionIndex] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
+  const [unreadBelow, setUnreadBelow] = useState(false);
   // 2026-05-16 — tracks which tool result cards have been auto-expanded
   // already. Without this, every re-render re-auto-expanded rich tool
   // results, defeating the user's Hide toggle.
@@ -319,9 +321,42 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     if (dt?.length) handleFiles(Array.from(dt));
   }, [handleFiles]);
 
+  // Smart auto-scroll: only follow the stream if the user is already
+  // near the bottom. If they scrolled up to re-read something, leave
+  // them alone and surface a "new content below" pill. Previously
+  // every token batch yanked them back to the latest line.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = messageListRef.current;
+    if (!el) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const isNearBottom = distanceFromBottom < 200;
+    if (isNearBottom) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      setUnreadBelow(false);
+    } else {
+      // User has scrolled up; respect their position and flag that
+      // new content arrived so they can jump down if they want.
+      setUnreadBelow(true);
+    }
   }, [messages]);
+
+  // Track scroll position so the "new content below" pill clears
+  // when the user manually scrolls back to the bottom.
+  useEffect(() => {
+    const el = messageListRef.current;
+    if (!el) return;
+    function onScroll() {
+      const node = messageListRef.current;
+      if (!node) return;
+      const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+      if (distance < 60) setUnreadBelow(false);
+    }
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
 
   // @ mention filtering
   const mentionFiltered = mentionOpen
@@ -483,7 +518,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       ) : (
       <>
       {/* ── Messages (flex: 1, scrollable) ──────────────────── */}
-      <div className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
+      <div ref={messageListRef} className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
         {dragging && (
           <div className="copilotDropOverlay">
             <div className="copilotDropOverlayInner">Drop a CSV or screenshot of your portfolio</div>
@@ -725,6 +760,33 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           </div>
         )}
         <div ref={bottomRef} />
+        {unreadBelow && (
+          <button
+            type="button"
+            onClick={() => {
+              bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+              setUnreadBelow(false);
+            }}
+            style={{
+              position: "sticky",
+              bottom: 12,
+              alignSelf: "center",
+              padding: "6px 12px",
+              fontSize: "0.74rem",
+              fontWeight: 600,
+              color: "var(--text)",
+              background: "var(--accent, #1A8FD4)",
+              border: "none",
+              borderRadius: 999,
+              cursor: "pointer",
+              boxShadow: "0 4px 12px rgba(0,0,0,0.30)",
+              fontFamily: "inherit",
+            }}
+            aria-label="Jump to latest message"
+          >
+            ↓ New content
+          </button>
+        )}
       </div>
 
       {/* OnboardingChecklist retired 2026-05-17 — the new WelcomeCard
@@ -832,6 +894,44 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       />
 
       {/* ── Input at BOTTOM ─────────────────────────────────── */}
+      {/* Inline quota warning: surfaces "last free message" before the
+          user wastes it. Previously the limit was only enforced AFTER
+          the send round-tripped to the backend — Starter users would
+          send their 3rd message, wait, then see "you've used all 3"
+          with no warning that #3 was their last. */}
+      {isStarter && chatUsage && chatUsage.remaining === 1 && !streaming && (
+        <div
+          style={{
+            margin: "0 12px 6px",
+            padding: "6px 10px",
+            background: "rgba(251,191,36,0.10)",
+            border: "1px solid rgba(251,191,36,0.35)",
+            borderRadius: 6,
+            fontSize: "0.74rem",
+            color: "#fbbf24",
+            lineHeight: 1.4,
+          }}
+        >
+          Last free message today — <a href="/pricing" style={{ color: "var(--accent, #1A8FD4)", textDecoration: "none" }}>upgrade to Pro</a> for unlimited.
+        </div>
+      )}
+      {isStarter && chatUsage && chatUsage.remaining === 0 && !streaming && (
+        <div
+          style={{
+            margin: "0 12px 6px",
+            padding: "6px 10px",
+            background: "rgba(248,113,113,0.10)",
+            border: "1px solid rgba(248,113,113,0.35)",
+            borderRadius: 6,
+            fontSize: "0.74rem",
+            color: "#f87171",
+            lineHeight: 1.4,
+          }}
+        >
+          Out of free messages — <a href="/pricing" style={{ color: "var(--accent, #1A8FD4)", textDecoration: "none" }}>upgrade to Pro</a> or come back tomorrow.
+        </div>
+      )}
+
       <div className="copilotInputArea copilotInputBottom" style={{ position: "relative" }}>
         {/* @ Mention dropdown */}
         {mentionOpen && mentionFiltered.length > 0 && (
@@ -861,18 +961,42 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         <textarea
           ref={inputRef}
           className="copilotInput"
-          placeholder={PLACEHOLDERS[screen]}
+          placeholder={
+            streaming
+              ? "Dawo is replying — click ◼ to stop, or wait to send a follow-up"
+              : PLACEHOLDERS[screen]
+          }
           value={input}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           rows={1}
+          // Lock input while a stream is in flight. Previously the
+          // textarea stayed editable: users would type a follow-up,
+          // not realize Send was a Stop button mid-stream, and either
+          // get confused or lose context.
+          readOnly={streaming}
+          aria-disabled={streaming}
+          style={streaming ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
         />
         <button
           className="copilotSendBtn copilotSendIcon"
           onClick={streaming ? stopStreaming : handleSend}
-          disabled={!streaming && !input.trim()}
+          // Disable when: no streaming AND (empty input OR quota exhausted).
+          // Stop button (during streaming) is always enabled so users can
+          // always abort.
+          disabled={
+            !streaming &&
+            (!input.trim() ||
+              (isStarter && !!chatUsage && chatUsage.remaining === 0))
+          }
           aria-label={streaming ? "Stop" : "Send"}
-          title={streaming ? "Stop generating" : "Send message"}
+          title={
+            streaming
+              ? "Stop generating"
+              : isStarter && chatUsage && chatUsage.remaining === 0
+                ? "Out of free messages — upgrade to Pro"
+                : "Send message"
+          }
         >
           {streaming ? (
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
