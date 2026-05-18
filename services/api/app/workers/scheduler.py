@@ -685,6 +685,38 @@ def job_macro_panel_refresh():
         log.exception("scheduler: macro_panel_refresh failed: %s", e)
 
 
+def job_policy_refresh():
+    """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
+    scoring.
+
+    Pulls the BIS Central Bankers' Speeches RSS feed (free), dedupes
+    against url_hash, then classifies pending rows with Haiku for
+    hawkish/dovish scoring. Cost ~$0.005/call × ~5-10 statements/week.
+    """
+    log.info("scheduler: starting policy_refresh")
+    try:
+        from ..engines.policy_ingestion import refresh_policy_statements, POLICY_INGEST_ENABLED
+        from ..engines.policy_extraction import classify_pending, POLICY_EXTRACT_ENABLED
+        if not POLICY_INGEST_ENABLED and not POLICY_EXTRACT_ENABLED:
+            log.info("scheduler: policy_refresh disabled, skipping")
+            return
+        if POLICY_INGEST_ENABLED:
+            ingest = refresh_policy_statements()
+            log.info(
+                "scheduler: policy ingest ok=%s n_fetched=%s n_inserted=%s",
+                ingest.get("ok"), ingest.get("n_fetched"), ingest.get("n_inserted"),
+            )
+        if POLICY_EXTRACT_ENABLED:
+            classify = classify_pending()
+            log.info(
+                "scheduler: policy classify ok=%s n_classified=%s n_failed=%s cost=$%.4f",
+                classify.get("ok"), classify.get("n_classified"),
+                classify.get("n_failed"), classify.get("total_cost_usd", 0.0),
+            )
+    except Exception as e:
+        log.exception("scheduler: policy_refresh failed: %s", e)
+
+
 def job_regional_flow_refresh():
     """Phase 2 of news/macro plan — daily regional ETF flow proxy.
 
@@ -2152,6 +2184,19 @@ def start_scheduler():
         job_regional_flow_refresh,
         CronTrigger(hour=22, minute=30),
         id="regional_flow_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # News/macro Phase 4 — policy statements (central-bank speeches).
+    # Every 6 hours (00:15, 06:15, 12:15, 18:15 UTC). Cheap to poll —
+    # BIS RSS is small and Haiku classification only fires on new
+    # entries. Throttled by dedupe via url_hash.
+    sched.add_job(
+        job_policy_refresh,
+        CronTrigger(hour="0,6,12,18", minute=15),
+        id="policy_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

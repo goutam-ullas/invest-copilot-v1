@@ -7848,6 +7848,124 @@ def _handle_get_regional_rotation(params: dict, **kwargs) -> dict:
     }
 
 
+# ===========================================================================
+# Tool: get_policy_stance
+# ===========================================================================
+# Surfaces the latest hawkish/dovish classification of central-bank
+# speeches for a region. Lets the LA reconcile its WACC and growth
+# assumptions against the actual policy backdrop — e.g. "we're using
+# a 4.5% RFR but Lagarde just shifted dovish three speeches in a row,
+# so the EU base case probably overstates cost of capital."
+
+def _handle_get_policy_stance(params: dict, **kwargs) -> dict:
+    """Return recent central-bank statements + aggregate stance."""
+    region = (params.get("region") or "").upper().strip() or None
+    if region and region not in ("US", "EU", "GB", "JP", "CN"):
+        region = None
+    lookback_days = int(params.get("lookback_days") or 30)
+    lookback_days = max(1, min(180, lookback_days))
+
+    try:
+        from .policy_extraction import get_policy_stance
+        rows = get_policy_stance(region=region, lookback_days=lookback_days, limit=10)
+    except Exception as e:
+        return {"ok": False, "error": f"policy_stance read failed: {e}"}
+
+    if not rows:
+        return {
+            "ok": True,
+            "result": {
+                "rows": [],
+                "guidance": (
+                    "No recent classified central-bank statements for "
+                    f"{region or 'any region'} in the last {lookback_days} "
+                    "days. Treat the policy backdrop as null context for "
+                    "this verdict."
+                ),
+            },
+        }
+
+    # Recency-weighted aggregate stance per region.
+    from collections import defaultdict
+    from datetime import datetime, timezone
+    agg: dict[str, dict] = defaultdict(lambda: {"score_sum": 0.0, "weight_sum": 0.0, "n": 0})
+    now = datetime.now(timezone.utc)
+    for r in rows:
+        try:
+            reg = (r.get("region") or "").upper()
+            score = r.get("hawkish_dovish_score")
+            if not reg or score is None:
+                continue
+            ts_str = r.get("statement_date") or r.get("classified_at")
+            ts = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00"))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            age_days = max(1.0, (now - ts).total_seconds() / 86400.0)
+            w = 1.0 / age_days
+            agg[reg]["score_sum"] += float(score) * w
+            agg[reg]["weight_sum"] += w
+            agg[reg]["n"] += 1
+        except Exception:
+            continue
+
+    aggregate = {
+        reg: {
+            "score": round(vals["score_sum"] / vals["weight_sum"], 3) if vals["weight_sum"] > 0 else None,
+            "n_statements": vals["n"],
+        }
+        for reg, vals in agg.items()
+    }
+
+    return {
+        "ok": True,
+        "result": {
+            "region": region,
+            "lookback_days": lookback_days,
+            "rows": rows[:5],  # surface top 5 most recent; full list in /policy-stance route
+            "aggregate_by_region": aggregate,
+            "guidance": (
+                "Hawkish/dovish scores from BIS-aggregated central-bank "
+                "speeches. Score in [-1, +1]: negative = dovish (rate "
+                "cuts, accommodation); positive = hawkish (rate hikes, "
+                "restrictive). LEADING signal — central-bank language "
+                "typically shifts 1-3 weeks before rate decisions price "
+                "in fully. Use to validate or challenge your WACC + "
+                "growth assumptions, not as a standalone view-setter."
+            ),
+        },
+    }
+
+
+_register(
+    name="get_policy_stance",
+    description=(
+        "Retrieve recent central-bank speeches with hawkish/dovish "
+        "scoring for a region (US Fed / EU ECB / GB BoE / JP BoJ / "
+        "CN PBoC). Use to validate WACC + growth assumptions against "
+        "the current policy backdrop. Leading signal: 1-3 weeks ahead "
+        "of rate-path repricing."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "region": {
+                "type": "string",
+                "enum": ["US", "EU", "GB", "JP", "CN"],
+                "description": "Optional. Filter to one region. Omit to receive all 5.",
+            },
+            "lookback_days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 180,
+                "description": "How far back to look. Default 30.",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_get_policy_stance,
+)
+
+
 _register(
     name="get_regional_rotation",
     description=(

@@ -1636,3 +1636,36 @@ export type RegionalFlowSnapshot = {
   asof: string | null;
   rows: RegionalFlowRow[];
 };
+
+// ── Policy stance ────────────────────────────────────────────────────
+
+export type PolicyStanceRow = {
+  statement_id: number;
+  region: "US" | "EU" | "GB" | "JP" | "CN" | "other";
+  hawkish_dovish_score: number | null;
+  tone_shift_vs_prior: "more_hawkish" | "unchanged" | "more_dovish" | "unknown";
+  language_tone: "optimistic" | "cautious" | "concerned" | "neutral";
+  confidence_band: "high" | "medium" | "low";
+  key_topics: string | null; // JSON-stringified array (server-side TEXT)
+  rationale: string | null;
+  classified_at: string;
+  title: string;
+  url: string;
+  source: string;
+  speaker: string | null;
+  role: string | null;
+  institution: string | null;
+  statement_date: string;
+};
+
+export type PolicyStanceAggregate = Record<
+  string,
+  { score: number | null; n_statements: number }
+>;
+
+export type PolicyStanceSnapshot = {
+  region: string | null;
+  lookback_days: number;
+  rows: PolicyStanceRow[];
+  aggregate_by_region: PolicyStanceAggregate;
+};

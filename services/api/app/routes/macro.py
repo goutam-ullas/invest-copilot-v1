@@ -427,6 +427,70 @@ def macro_indicator(
     }
 
 
+@router.get("/policy-stance")
+def policy_stance(
+    region: str | None = Query(None, pattern="^(US|EU|GB|JP|CN)$"),
+    lookback_days: int = Query(30, ge=1, le=365),
+    limit: int = Query(20, ge=1, le=100),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Recent classified central-bank statements + hawkish/dovish scores.
+
+    Reads the policy_statements + policy_statements_raw join. When
+    `region` is supplied, filters to that region only. Falls back to
+    all regions (US/EU/GB/JP/CN/other) ordered by statement date.
+    """
+    from app.engines.policy_extraction import get_policy_stance
+    try:
+        rows = get_policy_stance(region=region, lookback_days=lookback_days, limit=limit)
+    except Exception as e:
+        log.warning("policy_stance read failed: %s", e)
+        rows = []
+
+    # Compute a simple per-region aggregate hawkish-dovish score
+    # (average of recent statements, weighted by recency 1/age_days).
+    from collections import defaultdict
+    from datetime import datetime, timezone
+    aggregate: dict[str, dict[str, float]] = defaultdict(lambda: {"score_sum": 0.0, "weight_sum": 0.0, "n": 0})
+    now = datetime.now(timezone.utc)
+    for r in rows:
+        try:
+            reg = (r.get("region") or "").upper()
+            if not reg:
+                continue
+            score = r.get("hawkish_dovish_score")
+            if score is None:
+                continue
+            ts_str = r.get("statement_date") or r.get("classified_at")
+            if not ts_str:
+                continue
+            ts = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00"))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            age_days = max(1.0, (now - ts).total_seconds() / 86400.0)
+            weight = 1.0 / age_days
+            aggregate[reg]["score_sum"] += float(score) * weight
+            aggregate[reg]["weight_sum"] += weight
+            aggregate[reg]["n"] += 1
+        except Exception:
+            continue
+
+    aggregate_out = {
+        reg: {
+            "score": (vals["score_sum"] / vals["weight_sum"]) if vals["weight_sum"] > 0 else None,
+            "n_statements": vals["n"],
+        }
+        for reg, vals in aggregate.items()
+    }
+
+    return {
+        "region": region,
+        "lookback_days": lookback_days,
+        "rows": rows,
+        "aggregate_by_region": aggregate_out,
+    }
+
+
 @router.get("/regional-flow")
 def regional_flow(
     user_id: str = Depends(get_authenticated_user_id),

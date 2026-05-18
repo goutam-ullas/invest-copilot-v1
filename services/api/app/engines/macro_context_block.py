@@ -168,6 +168,15 @@ def build_macro_context_block(symbol: str, sector: str | None, conn=None) -> str
     except Exception as e:
         log.debug("macro_context_block events read failed: %s", e)
 
+    # Central-bank policy stance (Phase 4) — recency-weighted average
+    # hawkish/dovish score per region from BIS-classified speeches.
+    try:
+        stance_line = _render_policy_stance_line(lookback_days=30)
+        if stance_line:
+            lines.append(stance_line)
+    except Exception as e:
+        log.debug("macro_context_block policy_stance read failed: %s", e)
+
     if not lines:
         return ""
 
@@ -265,3 +274,59 @@ def _render_macro_events_block(
     if not surviving:
         return ""
     return "Recent macro events (time-decayed):\n" + "\n".join(surviving)
+
+
+def _render_policy_stance_line(lookback_days: int = 30) -> str:
+    """Recency-weighted average hawkish/dovish score per region.
+
+    Returns "Policy stance: Fed +0.32 (hawkish, 3 speeches); ECB -0.15
+    (dovish, 4 speeches); BoE 0.00 (neutral, 1 speech)" or empty string.
+    """
+    try:
+        from .policy_extraction import get_policy_stance
+        rows = get_policy_stance(region=None, lookback_days=lookback_days, limit=40)
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+
+    from collections import defaultdict
+    agg: dict[str, dict[str, float]] = defaultdict(lambda: {"sum": 0.0, "w": 0.0, "n": 0})
+    now = datetime.now(timezone.utc)
+    for r in rows:
+        try:
+            reg = (r.get("region") or "").upper()
+            if reg not in ("US", "EU", "GB", "JP", "CN"):
+                continue
+            score = r.get("hawkish_dovish_score")
+            if score is None:
+                continue
+            ts_str = r.get("statement_date") or r.get("classified_at")
+            ts = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00"))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            age_days = max(1.0, (now - ts).total_seconds() / 86400.0)
+            w = 1.0 / age_days
+            agg[reg]["sum"] += float(score) * w
+            agg[reg]["w"] += w
+            agg[reg]["n"] += 1
+        except Exception:
+            continue
+
+    region_labels = {"US": "Fed", "EU": "ECB", "GB": "BoE", "JP": "BoJ", "CN": "PBoC"}
+    bits: list[str] = []
+    for reg in ("US", "EU", "GB", "JP", "CN"):
+        a = agg.get(reg)
+        if not a or a["w"] <= 0 or a["n"] == 0:
+            continue
+        score = a["sum"] / a["w"]
+        tag = "neutral"
+        if score >= 0.25:
+            tag = "hawkish"
+        elif score <= -0.25:
+            tag = "dovish"
+        bits.append(f"{region_labels[reg]} {score:+.2f} ({tag}, {a['n']} speech{'es' if a['n'] != 1 else ''})")
+
+    if not bits:
+        return ""
+    return "Policy stance: " + "; ".join(bits)

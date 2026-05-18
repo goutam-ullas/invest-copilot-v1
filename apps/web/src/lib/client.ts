@@ -814,6 +814,22 @@ export async function fetchRegionalFlow() {
   );
 }
 
+// Policy stance — recent central-bank speeches with hawkish/dovish scores.
+export async function fetchPolicyStance(
+  region?: "US" | "EU" | "GB" | "JP" | "CN",
+  lookbackDays: number = 30,
+  limit: number = 20,
+) {
+  const params = new URLSearchParams({
+    lookback_days: String(lookbackDays),
+    limit: String(limit),
+  });
+  if (region) params.set("region", region);
+  return fetchJson<import("./types").PolicyStanceSnapshot>(
+    `/engines/macro/policy-stance?${params.toString()}`,
+  );
+}
+
 // Phase J2 — past earnings events for the price-chart event-dot overlay.
 // Hits the existing `/engines/earnings/{symbol}/history` route which
 // returns up to 20 rows from the `earnings_events` table with

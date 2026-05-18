@@ -1084,6 +1084,15 @@ export const GLOSSARY = {
       "Coincident signal: capital has already moved. Useful for confirming a regional thesis or flagging where the market has rotated; not a leading indicator of where it will go next.",
     domain: "macro",
   },
+  policy_stance: {
+    label: "Central-Bank Policy Stance",
+    short: "Policy stance",
+    definition:
+      "Dawo classifies each Fed/ECB/BoE/BoJ/PBoC speech with Haiku and assigns a hawkish-dovish score on [-1, +1]. Positive = hawkish (rate hikes, restrictive); negative = dovish (rate cuts, accommodation); near zero = neutral / data-dependent. The displayed value is a recency-weighted average over the last 30 days.",
+    why_it_matters:
+      "Leading signal: central-bank language typically shifts 1-3 weeks before rate decisions price in fully. Dovish drift at the ECB in late 2024 preceded the 2025 EU rally; hawkish drift at the Fed in early 2024 led the bond sell-off.",
+    domain: "macro",
+  },
 } as const satisfies Record<string, GlossaryEntry>;
 
 // Phase E1 (2026-05-15) — reconciled threshold note on diversification_ratio.

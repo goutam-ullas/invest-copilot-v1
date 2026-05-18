@@ -713,6 +713,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260519_0134",
         module="app.migrations.versions.v20260520_0135_regional_flow_proxy",
     ),
+    # News/macro Phase 4 — policy statements (central-bank speeches NLP).
+    Migration(
+        revision="20260521_0136",
+        down_revision="20260520_0135",
+        module="app.migrations.versions.v20260521_0136_policy_statements",
+    ),
 ]
 
 
