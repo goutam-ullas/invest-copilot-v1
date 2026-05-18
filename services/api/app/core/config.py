@@ -25,6 +25,11 @@ class Settings:
     FRED_API_KEY: str = os.getenv("FRED_API_KEY", "")
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
+    # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
+    MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}
+    MACRO_OVERLAY_ENABLED: bool = os.getenv("MACRO_OVERLAY_ENABLED", "true").lower() in {"1", "true", "yes"}
+    GEOPOLITICS_ENABLED: bool = os.getenv("GEOPOLITICS_ENABLED", "true").lower() in {"1", "true", "yes"}
+    GEOPOLITICS_MODEL: str = os.getenv("GEOPOLITICS_MODEL", "claude-haiku-4-5")
     # Top-down Phase 2 — industry outlook engine (Haiku-synthesized GICS industry views).
     INDUSTRY_OUTLOOK_ENABLED: bool = os.getenv("INDUSTRY_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     INDUSTRY_OUTLOOK_HAIKU_MODEL: str = os.getenv("INDUSTRY_OUTLOOK_HAIKU_MODEL", "claude-haiku-4-5-20251001")

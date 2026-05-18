@@ -695,6 +695,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260516_0131",
         module="app.migrations.versions.v20260517_0132_onboarding_done_backfill",
     ),
+    # Macro overlay — macro_panel + macro_regime + geopolitics_state tables.
+    Migration(
+        revision="20260518_0133",
+        down_revision="20260517_0132",
+        module="app.migrations.versions.v20260518_0133_macro_panel",
+    ),
 ]
 
 

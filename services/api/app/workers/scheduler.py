@@ -631,6 +631,37 @@ def job_citation_health():
         log.exception("scheduler: citation_health failed: %s", e)
 
 
+def job_macro_panel_refresh():
+    """Macro overlay — daily spot-panel refresh.
+
+    Pulls the ~25-indicator institutional macro panel (rates / credit /
+    inflation / growth / labor / consumer / debt / activity /
+    cross-asset / cycle / geopolitics) from FRED + GPR. Persists to
+    `macro_panel` via idempotent upsert on (asof_date, indicator).
+
+    Consumers: `_compute_wacc` (live RFR + ERP), `assumptions_researcher`
+    (scenario probability tilts), `lead_analyst.build_macro_context_block`
+    (LA prompt). No-op when MACRO_PANEL_REFRESH_ENABLED is off.
+    """
+    log.info("scheduler: starting macro_panel_refresh")
+    try:
+        from ..engines.macro_panel import (
+            refresh_macro_panel,
+            MACRO_PANEL_REFRESH_ENABLED,
+        )
+        if not MACRO_PANEL_REFRESH_ENABLED:
+            log.info("scheduler: macro_panel_refresh flag off, skipping")
+            return
+        result = refresh_macro_panel()
+        log.info(
+            "scheduler: macro_panel_refresh done: n_series=%s n_updates=%s",
+            result.get("n_series"),
+            result.get("n_updates"),
+        )
+    except Exception as e:
+        log.exception("scheduler: macro_panel_refresh failed: %s", e)
+
+
 def job_macro_outlook_monthly():
     """Top-down Phase 1 — monthly macro outlook refresh.
 
@@ -2048,6 +2079,19 @@ def start_scheduler():
         job_macro_outlook_monthly,
         CronTrigger(day=1, hour=4, minute=0),
         id="macro_outlook_monthly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro overlay — daily spot-panel refresh.
+    # Daily at 06:00 UTC (after FRED's typical 09:00 ET release). Pulls
+    # ~25 indicators into the `macro_panel` table for live WACC + scenario
+    # tilt overlays. No-op when MACRO_PANEL_REFRESH_ENABLED is off.
+    sched.add_job(
+        job_macro_panel_refresh,
+        CronTrigger(hour=6, minute=0),
+        id="macro_panel_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
