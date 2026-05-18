@@ -3863,6 +3863,10 @@ html { scroll-behavior: smooth; }
   overflow-y: auto;
   padding: 24px 32px;
   min-width: 0;
+  /* Exposed so descendants with position:sticky can compensate for the
+     padding-top band that's inside the scroll viewport. Match the
+     padding-top value across responsive overrides below. */
+  --content-pad-top: 24px;
 }
 /* Symbol mode: drop the top padding so the sticky back bar sits flush
    against the container top. Otherwise there's a 24px strip above the
@@ -5136,7 +5140,7 @@ html { scroll-behavior: smooth; }
      instead of hand-tuned 140px. The token derives from the same
      primitives the FAB + tab bar use, so they stay in sync if any
      single layer height changes. */
-  .contentZone { padding: 16px; padding-bottom: var(--mbs-content-pad-bottom); max-width: 100vw; overflow-x: hidden; }
+  .contentZone { padding: 16px; padding-bottom: var(--mbs-content-pad-bottom); max-width: 100vw; overflow-x: hidden; --content-pad-top: 16px; }
   /* 2026-05-17 — AnalysisTerminal owns its own scroll container
      (.anRoot { height: 100%; overflow: hidden } with internal
      overflow-y on .anContent). The universal contentZone padding-
@@ -5208,7 +5212,7 @@ html { scroll-behavior: smooth; }
 /* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */
 @media (max-width: 640px) {
   /* Path B1 — use shared MobileBottomStack content-pad token. */
-  .contentZone { padding: 12px; padding-bottom: var(--mbs-content-pad-bottom); }
+  .contentZone { padding: 12px; padding-bottom: var(--mbs-content-pad-bottom); --content-pad-top: 12px; }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -12px; padding: 10px 12px; }
   .anJumpBar { padding: 0 8px; }
@@ -5222,7 +5226,7 @@ html { scroll-behavior: smooth; }
 @media (max-width: 480px) {
   .quickActions { padding: 0 12px; }
   /* Path B1 — shared content-pad token. */
-  .contentZone { padding: 8px; padding-bottom: var(--mbs-content-pad-bottom); }
+  .contentZone { padding: 8px; padding-bottom: var(--mbs-content-pad-bottom); --content-pad-top: 8px; }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -8px; padding: 10px 8px; }
   /* Fix 5: CSV modal reduced padding */
@@ -5848,7 +5852,7 @@ html { scroll-behavior: smooth; }
 /* ── 375px breakpoint (small phones) ───────────────────────────── */
 @media (max-width: 375px) {
   /* Path B1 — shared content-pad token across all mobile tiers. */
-  .contentZone { padding: 4px; padding-bottom: var(--mbs-content-pad-bottom); }
+  .contentZone { padding: 4px; padding-bottom: var(--mbs-content-pad-bottom); --content-pad-top: 4px; }
   .contentZoneSymbol { padding-top: 0; }
   .symbolDetailBackBar { margin: 0 -4px; padding: 10px 4px; }
   .quickActions { padding: 0 8px; }

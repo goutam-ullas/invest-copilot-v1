@@ -29,13 +29,19 @@ export function ResearchTabs({ active, onChange }: Props) {
         display: "flex",
         gap: 4,
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
-        // Pad the sticky bar so the strip masks the flex-gap above and
-        // below it as content scrolls past — otherwise the 16px gap on
-        // .researchScreen lets the next sibling peek through.
-        padding: "8px 0 0",
+        // Sticky-mask hack (2026-05-18): `.contentZone` has `padding-top`
+        // *inside* its scroll viewport. Content scrolls into that padding
+        // band, so a naive `top: 0` sticky pin lets content peek above
+        // the tab strip. Pulling the ribbon up by `--content-pad-top`
+        // (exposed by `.contentZone` and matched across responsive
+        // overrides) and padding it back down keeps the visible tab
+        // text in place while the solid background mask now covers the
+        // padding-top zone too.
+        padding: "calc(var(--content-pad-top, 24px) + 8px) 0 0",
+        marginTop: "calc(var(--content-pad-top, 24px) * -1)",
         marginBottom: 0,
         position: "sticky",
-        top: 0,
+        top: "calc(var(--content-pad-top, 24px) * -1)",
         background: "var(--bg, #0a0b0d)",
         zIndex: 20,
       }}
