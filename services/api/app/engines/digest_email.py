@@ -1,0 +1,230 @@
+"""digest_email — daily Updates digest email (2026-05-18, C3).
+
+Picks the top 3 unviewed, non-dismissed insights for each opt-in user and
+sends a compact HTML digest via Resend. Skips users whose top picks have
+all been viewed (suppression rule: if you already saw it in-app, you don't
+get an email about it).
+
+Flow:
+1. `pick_top_insights_for_digest(user_id, limit=3)` reads
+   user_advisor_insights, applies the same urgency × type-priority ordering
+   the in-app feed uses, filters viewed_at IS NULL.
+2. `render_digest_html(insights)` builds a compact HTML body.
+3. `send_user_digest(user_id, email)` ties them together + calls
+   email_sender._send.
+4. `job_send_daily_digest` (in workers/scheduler.py) iterates active opt-in
+   users at 12:00 UTC.
+
+Env flags:
+- DIGEST_EMAIL_ENABLED — kill switch (default "0", flip to "1" to send live)
+- APP_BASE_URL — already used by email_sender; CTA deep-links to
+  {APP_BASE_URL}/#updates
+
+Reuses `email_sender._send` for delivery (List-Unsubscribe header,
+CAN-SPAM footer, opt-out check all already wired).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from datetime import datetime, timezone
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from . import email_sender
+from .email_sender import APP_BASE_URL, _send, _email_footer, is_email_opted_out
+
+log = logging.getLogger(__name__)
+
+DIGEST_EMAIL_ENABLED = os.getenv("DIGEST_EMAIL_ENABLED", "0").lower() in ("1", "true", "yes")
+DIGEST_LIMIT = int(os.getenv("DIGEST_EMAIL_LIMIT", "3"))
+DIGEST_SEND_PACING_MS = int(os.getenv("DIGEST_EMAIL_PACING_MS", "200"))
+
+# Same priority order as advisor_insights._build_insights so the digest
+# matches what the user would see in the Updates feed.
+_URGENCY_RANK = {"high": 0, "normal": 1, "low": 2}
+_TYPE_PRIORITY = {
+    "forensic_flag": 0, "big_price_move": 1, "earnings_beat_miss": 2,
+    "rating_change": 10, "estimate_revision": 11, "material_event": 12,
+    "thesis_updated": 13, "conviction_change": 14, "portfolio_pulse": 15,
+    "news_sentiment": 20, "earnings_upcoming": 21, "market_context": 22,
+    "goal_behind": 23, "goal_on_track": 24, "action_reminder": 25,
+    "portfolio_all_clear": 26,
+}
+
+
+def pick_top_insights_for_digest(user_id: str, limit: int = DIGEST_LIMIT) -> list[dict]:
+    """Return up to `limit` unviewed insights for the user, sorted by priority.
+
+    Source: today's `user_advisor_insights` rows where dismissed=false and
+    viewed_at IS NULL. Sorted by urgency then type priority.
+    """
+    eng = get_engine()
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    is_sqlite = eng.dialect.name == "sqlite"
+    dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
+    try:
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                f"""
+                SELECT id, type, symbol, headline, detail, urgency, data_json
+                FROM user_advisor_insights
+                WHERE user_id = :uid
+                  AND insight_date = :today
+                  AND {dismissed_expr}
+                  AND viewed_at IS NULL
+                """
+            ), {"uid": user_id, "today": today}).all()
+    except Exception as exc:
+        log.warning("digest_email: pick query failed for %s: %s", user_id, exc)
+        return []
+
+    items: list[dict] = []
+    for r in rows:
+        d = dict(r._mapping)
+        if isinstance(d.get("data_json"), str):
+            try:
+                d["data_json"] = json.loads(d["data_json"])
+            except Exception:
+                d["data_json"] = {}
+        items.append(d)
+
+    items.sort(key=lambda i: (
+        _URGENCY_RANK.get(str(i.get("urgency", "normal")), 1),
+        _TYPE_PRIORITY.get(str(i.get("type", "")), 99),
+    ))
+    return items[:limit]
+
+
+def render_digest_html(insights: list[dict], updates_url: str) -> str:
+    """Render the top-N insights as a compact HTML digest body.
+
+    Each insight: type pill + headline + 250-char detail. One CTA at the
+    bottom linking to the in-app Updates screen.
+    """
+    rows: list[str] = []
+    for ins in insights:
+        symbol = (ins.get("symbol") or "").strip()
+        sym_pill = (
+            f'<span style="display:inline-block;padding:2px 8px;margin-right:8px;'
+            f'background:rgba(26,143,212,0.12);border:1px solid rgba(26,143,212,0.3);'
+            f'color:#1A8FD4;border-radius:6px;font-size:0.78rem;font-weight:600;'
+            f'letter-spacing:0.04em;">{symbol}</span>'
+            if symbol else ""
+        )
+        urgency = str(ins.get("urgency", "normal"))
+        urgency_color = "#ef4444" if urgency == "high" else "#8899a6"
+        urgency_dot = (
+            f'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;'
+            f'background:{urgency_color};margin-right:8px;"></span>'
+        )
+        headline = (ins.get("headline") or "").strip()
+        detail = (ins.get("detail") or "").strip()
+        if len(detail) > 250:
+            detail = detail[:247] + "…"
+        rows.append(
+            f"""
+            <tr><td style="padding:14px 16px;border-bottom:1px solid rgba(255,255,255,0.06);">
+              <div style="margin-bottom:6px;">{urgency_dot}{sym_pill}
+                <span style="font-weight:600;color:#e8eaed;">{headline}</span>
+              </div>
+              <div style="font-size:0.86rem;color:#8899a6;line-height:1.5;">{detail}</div>
+            </td></tr>
+            """
+        )
+
+    body = f"""
+    <div style="background:#0a0b0d;color:#e8eaed;padding:24px 16px;font-family:-apple-system,'Segoe UI',sans-serif;">
+      <div style="max-width:560px;margin:0 auto;background:#12141a;border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;">
+        <div style="padding:20px 16px 8px;">
+          <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#1A8FD4;">Dawo · Today</div>
+          <h1 style="margin:6px 0 0;font-size:1.25rem;font-weight:700;color:#e8eaed;">
+            {len(insights)} update{'s' if len(insights) != 1 else ''} worth a look
+          </h1>
+        </div>
+        <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:8px;">
+          {''.join(rows)}
+        </table>
+        <div style="padding:20px 16px;text-align:center;">
+          <a href="{updates_url}" style="display:inline-block;background:#1A8FD4;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:0.86rem;">
+            See all updates →
+          </a>
+        </div>
+        <div style="padding:0 16px 16px;text-align:center;">
+          <div style="font-size:0.72rem;color:#8899a6;line-height:1.5;">
+            Research output · not personalized investment advice. Outputs depend on the data and assumptions visible to you.
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+    return body
+
+
+def send_user_digest(user_id: str, email: str) -> dict:
+    """Send a digest email to a single user. Returns {ok, sent, count}."""
+    if not DIGEST_EMAIL_ENABLED:
+        return {"ok": True, "sent": False, "reason": "feature_disabled"}
+    if not email:
+        return {"ok": True, "sent": False, "reason": "no_email"}
+    if is_email_opted_out(email):
+        return {"ok": True, "sent": False, "reason": "opted_out"}
+    insights = pick_top_insights_for_digest(user_id)
+    if not insights:
+        # Suppression rule: no fresh unviewed insights → no email.
+        return {"ok": True, "sent": False, "reason": "no_fresh_insights"}
+    updates_url = f"{APP_BASE_URL}/#updates"
+    subject = f"Dawo · {len(insights)} update{'s' if len(insights) != 1 else ''} worth looking at"
+    body = render_digest_html(insights, updates_url)
+    sent_ok = _send(email, subject, body)
+    return {"ok": True, "sent": sent_ok, "count": len(insights)}
+
+
+def run_daily_digest_batch() -> dict:
+    """Iterate opt-in active users and send the digest. Returns summary."""
+    if not DIGEST_EMAIL_ENABLED:
+        log.info("digest_email: DIGEST_EMAIL_ENABLED=0 — skipping batch")
+        return {"ok": True, "sent": 0, "skipped": True}
+    eng = get_engine()
+    sent = 0
+    skipped = 0
+    failed = 0
+    try:
+        with eng.connect() as conn:
+            # Join portfolio_positions to get active users, then look up
+            # their email from auth_users (assumed; falls back to skip
+            # if column absent). email_opt_in column on user_preferences
+            # is optional — if missing, default to opted-in (per the
+            # beta-stage decision in the plan).
+            rows = conn.execute(text("""
+                SELECT DISTINCT pp.user_id, au.email
+                FROM portfolio_positions pp
+                JOIN auth_users au ON au.id = pp.user_id
+                WHERE pp.qty > 0
+                  AND au.email IS NOT NULL
+                LIMIT 500
+            """)).fetchall()
+    except Exception as exc:
+        log.exception("digest_email: batch query failed: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+    for r in rows:
+        uid = str(r[0])
+        email = str(r[1] or "")
+        try:
+            result = send_user_digest(uid, email)
+            if result.get("sent"):
+                sent += 1
+            else:
+                skipped += 1
+            # Respect Resend rate limits with a small pacing pause
+            if DIGEST_SEND_PACING_MS > 0:
+                time.sleep(DIGEST_SEND_PACING_MS / 1000.0)
+        except Exception as exc:
+            log.warning("digest_email: send failed for %s: %s", uid, exc)
+            failed += 1
+    log.info("digest_email: batch done — sent=%d skipped=%d failed=%d", sent, skipped, failed)
+    return {"ok": True, "sent": sent, "skipped": skipped, "failed": failed}
