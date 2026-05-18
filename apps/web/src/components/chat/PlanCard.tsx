@@ -14,7 +14,7 @@
  * in sync without prop-drilling.
  */
 
-import React from "react";
+import React, { useState } from "react";
 import { usePlan, type PlanStepStatus } from "./PlanContext";
 import { useChat } from "@/providers/ChatProvider";
 
@@ -89,6 +89,13 @@ export function PlanCard({ data, messageId }: Props) {
   const doneCount = steps.filter((s) => s.status === "done" || s.status === "skipped").length;
   const total = steps.length;
   const allDone = doneCount === total;
+
+  // Once every step settles, collapse the card automatically so the
+  // synthesis + assistant prose below it become the canonical surface.
+  // User can click to re-expand. Stays expanded while streaming or
+  // when steps are still running. The user's manual toggle wins.
+  const [userCollapsed, setUserCollapsed] = useState<boolean | null>(null);
+  const isCollapsed = userCollapsed != null ? userCollapsed : allDone && !isActive;
 
   return (
     <div
@@ -171,14 +178,33 @@ export function PlanCard({ data, messageId }: Props) {
             </span>
           )}
         </div>
-        <div
-          style={{
-            fontSize: "0.66rem",
-            color: "var(--muted)",
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          {doneCount}/{total} done
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <span
+            style={{
+              fontSize: "0.66rem",
+              color: "var(--muted)",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {doneCount}/{total} done
+          </span>
+          <button
+            type="button"
+            aria-label={isCollapsed ? "Expand plan" : "Collapse plan"}
+            title={isCollapsed ? "Expand plan" : "Collapse plan"}
+            onClick={() => setUserCollapsed(!isCollapsed)}
+            style={{
+              background: "none",
+              border: "none",
+              color: "var(--muted)",
+              cursor: "pointer",
+              fontSize: "0.8rem",
+              padding: "0 4px",
+              fontFamily: "inherit",
+            }}
+          >
+            {isCollapsed ? "▾" : "▴"}
+          </button>
         </div>
       </div>
       <div
@@ -192,66 +218,68 @@ export function PlanCard({ data, messageId }: Props) {
         {title}
       </div>
 
-      {/* Steps list */}
-      <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
-        {steps.map((step, i) => (
-          <li
-            key={i}
-            style={{
-              display: "flex",
-              gap: 10,
-              alignItems: "flex-start",
-              fontSize: "0.82rem",
-              color: step.status === "pending" ? "var(--muted)" : "var(--text)",
-              lineHeight: 1.45,
-            }}
-          >
-            <span
-              aria-label={statusLabel(step.status)}
-              role="img"
+      {/* Steps list — hidden once all steps settle, click chevron to re-expand */}
+      {!isCollapsed ? (
+        <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
+          {steps.map((step, i) => (
+            <li
+              key={i}
               style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 18,
-                minWidth: 18,
-                height: 18,
-                borderRadius: 9,
-                background:
-                  step.status === "running"
-                    ? "rgba(26,143,212,0.16)"
-                    : step.status === "done"
-                    ? "rgba(74,222,128,0.14)"
-                    : step.status === "skipped"
-                    ? "rgba(251,191,36,0.14)"
-                    : "rgba(255,255,255,0.04)",
-                color: TONE[step.status],
-                fontSize: "0.74rem",
-                fontWeight: 700,
-                flexShrink: 0,
-                marginTop: 1,
+                display: "flex",
+                gap: 10,
+                alignItems: "flex-start",
+                fontSize: "0.82rem",
+                color: step.status === "pending" ? "var(--muted)" : "var(--text)",
+                lineHeight: 1.45,
               }}
             >
-              {statusGlyph(step.status)}
-            </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
               <span
+                aria-label={statusLabel(step.status)}
+                role="img"
                 style={{
-                  textDecoration: step.status === "skipped" ? "line-through" : "none",
-                  opacity: step.status === "skipped" ? 0.65 : 1,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 18,
+                  minWidth: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  background:
+                    step.status === "running"
+                      ? "rgba(26,143,212,0.16)"
+                      : step.status === "done"
+                      ? "rgba(74,222,128,0.14)"
+                      : step.status === "skipped"
+                      ? "rgba(251,191,36,0.14)"
+                      : "rgba(255,255,255,0.04)",
+                  color: TONE[step.status],
+                  fontSize: "0.74rem",
+                  fontWeight: 700,
+                  flexShrink: 0,
+                  marginTop: 1,
                 }}
               >
-                {step.text}
+                {statusGlyph(step.status)}
               </span>
-              {step.note && (
-                <span style={{ display: "block", fontSize: "0.74rem", color: "var(--muted)", marginTop: 2, lineHeight: 1.45 }}>
-                  {step.note}
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span
+                  style={{
+                    textDecoration: step.status === "skipped" ? "line-through" : "none",
+                    opacity: step.status === "skipped" ? 0.65 : 1,
+                  }}
+                >
+                  {step.text}
                 </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ol>
+                {step.note && (
+                  <span style={{ display: "block", fontSize: "0.74rem", color: "var(--muted)", marginTop: 2, lineHeight: 1.45 }}>
+                    {step.note}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
     </div>
   );
 }

@@ -4376,6 +4376,35 @@ html { scroll-behavior: smooth; }
   padding-left: 24px;
   padding-right: 24px;
 }
+
+/* 2026-05-18 — mobile density polish. On viewports ≤414px (iPhone
+   SE / Pro / standard portrait) the chat panel inherited desktop
+   padding everywhere — ~32-48px of dead horizontal space on a 375px
+   screen and ~22% vertical eaten by stacked card padding. The
+   below tightens padding on the message list, input row, chips,
+   meta row, and the in-card tool-event chrome without touching
+   desktop. Card components (PlanCard, SynthesisCard, etc.) keep
+   their own padding since they read fine. */
+@media (max-width: 414px) {
+  .copilotMessages {
+    padding: 10px 10px;
+  }
+  .copilotInputArea {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .copilotChips {
+    padding: 6px 10px;
+  }
+  .copilotInputMeta {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .chatToolEvent {
+    margin-left: 4px;
+    margin-right: 4px;
+  }
+}
 .copilotExpanded .copilotToolShortcuts {
   padding-left: 24px;
   padding-right: 24px;

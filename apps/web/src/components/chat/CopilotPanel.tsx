@@ -144,6 +144,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
+  // Tools the user has manually toggled (either direction) — once a
+  // user opens or closes a tool card, we respect their choice and
+  // never auto-collapse it later. Tools NOT in this set are still
+  // under "auto-collapse on stream end" management.
+  const userToggledToolsRef = useRef<Set<string>>(new Set());
   const [unreadBelow, setUnreadBelow] = useState(false);
   // 2026-05-16 — tracks which tool result cards have been auto-expanded
   // already. Without this, every re-render re-auto-expanded rich tool
@@ -357,6 +362,37 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
+
+  // Auto-collapse tool cards once streaming ends.
+  //
+  // The "1 finding, 3 surfaces" anti-pattern: tool-complete card
+  // (expanded) + rich result inline + assistant prose all restate the
+  // same finding. Auto-expansion while streaming lets the user see
+  // the result land in real time; collapsing after streaming ends
+  // shrinks the scrollback so the assistant prose becomes the
+  // canonical surface. User can re-expand any tool on demand.
+  //
+  // Tools the user manually toggled (`userToggledToolsRef`) are
+  // left alone — their explicit choice wins.
+  const prevStreamingRef = useRef(streaming);
+  useEffect(() => {
+    if (prevStreamingRef.current && !streaming) {
+      // Transition from streaming → idle. Collapse any tool card the
+      // user hasn't explicitly opened (or closed) themselves.
+      setExpandedTools((prev) => {
+        const next = new Set(prev);
+        let changed = false;
+        for (const id of prev) {
+          if (!userToggledToolsRef.current.has(id)) {
+            next.delete(id);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+    prevStreamingRef.current = streaming;
+  }, [streaming]);
 
   // @ mention filtering
   const mentionFiltered = mentionOpen
@@ -650,19 +686,32 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             }
             const isExpanded = expandedTools.has(toolId);
             const toolResult = (m as any).result;
-            const startTs = toolTimesRef.current.get(toolId);
-            const elapsed = startTs ? ((m.ts - startTs) / 1000).toFixed(1) : null;
+            // Timestamps + verbose "View ▾" / "Hide ▴" text retired
+            // 2026-05-18 — users rarely glance at elapsed time, and
+            // the button-text variant was ~40px wide vs ~16px for the
+            // chevron with the same affordance.
             return (
               <div key={m.id} className="chatToolEvent chatToolDone">
                 <div className="chatToolHeader">
                   <span className="chatToolIcon">✓</span>
                   <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).summary}</span>
-                  {elapsed && <span className="chatToolTiming">{elapsed}s</span>}
-                  <button className="chatToolViewBtn" onClick={() => setExpandedTools(prev => {
-                    const next = new Set(prev);
-                    if (next.has(toolId)) next.delete(toolId); else next.add(toolId);
-                    return next;
-                  })}>{isExpanded ? "Hide ▾" : "View ▸"}</button>
+                  <button
+                    className="chatToolViewBtn"
+                    aria-label={isExpanded ? "Collapse details" : "Expand details"}
+                    title={isExpanded ? "Collapse details" : "Expand details"}
+                    onClick={() => {
+                      // Record this as a user-initiated toggle so the
+                      // post-streaming auto-collapse doesn't undo it.
+                      userToggledToolsRef.current.add(toolId);
+                      setExpandedTools(prev => {
+                        const next = new Set(prev);
+                        if (next.has(toolId)) next.delete(toolId); else next.add(toolId);
+                        return next;
+                      });
+                    }}
+                  >
+                    {isExpanded ? "▴" : "▾"}
+                  </button>
                 </div>
                 {isExpanded && toolResult && (
                   toolName === "natural_language_screen" && Array.isArray(toolResult?.results) ? (
