@@ -144,6 +144,50 @@ async function _fetchOnce(
   }
 }
 
+/** Strip query string + host from a URL for Sentry breadcrumbs (no PII). */
+function _safePath(input: RequestInfo | URL): string {
+  try {
+    const url = typeof input === "string" ? input : (input as URL).toString();
+    const u = new URL(url, typeof window !== "undefined" ? window.location.origin : "http://x");
+    return u.pathname;
+  } catch {
+    return String(input).slice(0, 120);
+  }
+}
+
+/** Record a fetch outcome to Sentry breadcrumbs + dispatch a window event
+ *  the toast layer can subscribe to. */
+function _recordFetchOutcome(
+  method: string,
+  path: string,
+  outcome: "ok" | "retried_ok" | "retried_failed" | "client_error" | "server_error" | "abort" | "network_error",
+  detail: { status?: number; ms?: number; retries?: number; errorName?: string } = {},
+): void {
+  if (typeof window === "undefined") return;
+  // Lazy import — Sentry may not be initialized; calling addBreadcrumb on
+  // an uninitialized hub is a no-op so this is safe.
+  try {
+    // @ts-ignore — optional dep
+    const Sentry = (window as any).Sentry;
+    if (Sentry?.addBreadcrumb) {
+      Sentry.addBreadcrumb({
+        category: "fetch",
+        level: outcome === "ok" || outcome === "retried_ok" ? "info" : "warning",
+        message: `${method} ${path} → ${outcome}`,
+        data: { ...detail, path, method },
+      });
+    }
+  } catch { /* never break on telemetry */ }
+  // Toast / UI signal — only fire for failure outcomes the user should know about.
+  if (outcome === "retried_failed" || outcome === "network_error") {
+    try {
+      window.dispatchEvent(new CustomEvent("dawo:fetch-failed", {
+        detail: { method, path, ...detail },
+      }));
+    } catch { /* no-op */ }
+  }
+}
+
 async function fetchWithTimeout(
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -154,37 +198,92 @@ async function fetchWithTimeout(
   // surfaces as a native `TypeError: Failed to fetch` (TCP RST during
   // wake-up). Without a retry the user sees the error instantly with
   // no recovery. We retry once with a small backoff on TypeError or
-  // on a 5xx response. Mutation methods are NOT retried (POST/PUT/etc.
-  // are not idempotent — caller may have already produced a side
-  // effect). AbortError is also not retried (caller intent).
+  // on a 5xx response. AbortError is not retried (caller intent).
+  //
+  // Mutation methods (POST/PUT/PATCH/DELETE) are retried ONLY when the
+  // caller has sent an Idempotency-Key header — backend dedupes on the
+  // key within a short TTL (see T4 idempotency middleware). Without
+  // the header, a single transient fails fast as before so we don't
+  // duplicate side effects.
   const method = (init?.method || "GET").toUpperCase();
-  const retriable = method === "GET" || method === "HEAD" || method === "OPTIONS";
+  const path = _safePath(input);
+  const idempotent = method === "GET" || method === "HEAD" || method === "OPTIONS";
+  const hasIdemKey = !!_readHeader(init?.headers, "Idempotency-Key");
+  const retriable = idempotent || hasIdemKey;
+  const t0 = (typeof performance !== "undefined") ? performance.now() : 0;
+  const ms = () => Math.round(((typeof performance !== "undefined") ? performance.now() : 0) - t0);
 
   try {
     const res = await _fetchOnce(input, init, timeoutMs);
-    // 5xx → retry once for idempotent methods.
+    // 5xx → retry once when retriable.
     if (retriable && res.status >= 500 && res.status < 600) {
       await new Promise((r) => setTimeout(r, 600));
       try {
-        return await _fetchOnce(input, init, timeoutMs);
+        const res2 = await _fetchOnce(input, init, timeoutMs);
+        if (res2.ok) {
+          _recordFetchOutcome(method, path, "retried_ok", { status: res2.status, ms: ms(), retries: 1 });
+          return res2;
+        }
+        _recordFetchOutcome(method, path, "retried_failed", { status: res2.status, ms: ms(), retries: 1 });
+        return res2;
       } catch {
+        _recordFetchOutcome(method, path, "retried_failed", { status: res.status, ms: ms(), retries: 1 });
         return res; // return original 5xx if retry itself blows up
       }
+    }
+    if (res.status >= 500 && res.status < 600) {
+      _recordFetchOutcome(method, path, "server_error", { status: res.status, ms: ms() });
+    } else if (res.status >= 400) {
+      _recordFetchOutcome(method, path, "client_error", { status: res.status, ms: ms() });
+    } else {
+      _recordFetchOutcome(method, path, "ok", { status: res.status, ms: ms() });
     }
     return res;
   } catch (e: any) {
     if (e?.name === "AbortError") {
+      _recordFetchOutcome(method, path, "abort", { ms: ms(), errorName: "AbortError" });
       throw new Error(`Request timeout after ${Math.round(timeoutMs / 1000)}s`);
     }
-    // Network-level error ("TypeError: Failed to fetch"). Retry once for
-    // idempotent methods; otherwise rethrow so the caller sees the original
-    // failure unchanged.
+    // Network-level error ("TypeError: Failed to fetch"). Retry once when retriable.
     if (retriable && e?.name === "TypeError") {
       await new Promise((r) => setTimeout(r, 600));
-      return await _fetchOnce(input, init, timeoutMs);
+      try {
+        const res2 = await _fetchOnce(input, init, timeoutMs);
+        if (res2.ok) {
+          _recordFetchOutcome(method, path, "retried_ok", { status: res2.status, ms: ms(), retries: 1 });
+        } else {
+          _recordFetchOutcome(method, path, "retried_failed", { status: res2.status, ms: ms(), retries: 1 });
+        }
+        return res2;
+      } catch (e2: any) {
+        _recordFetchOutcome(method, path, "retried_failed", { ms: ms(), retries: 1, errorName: e2?.name || "Error" });
+        throw e2;
+      }
     }
+    _recordFetchOutcome(method, path, "network_error", { ms: ms(), errorName: e?.name || "Error" });
     throw e;
   }
+}
+
+/** Look up a header value across the various RequestInit headers shapes. */
+function _readHeader(headers: HeadersInit | undefined, name: string): string | null {
+  if (!headers) return null;
+  const target = name.toLowerCase();
+  try {
+    if (headers instanceof Headers) return headers.get(name);
+    if (Array.isArray(headers)) {
+      for (const [k, v] of headers) {
+        if (String(k).toLowerCase() === target) return String(v);
+      }
+      return null;
+    }
+    if (typeof headers === "object") {
+      for (const k of Object.keys(headers as Record<string, string>)) {
+        if (k.toLowerCase() === target) return (headers as Record<string, string>)[k];
+      }
+    }
+  } catch { /* ignore */ }
+  return null;
 }
 
 function tryExtractDetail(raw: string): string | null {
@@ -360,10 +459,24 @@ async function fetchJson<T>(
   return promise;
 }
 
+/** Generate a v4 UUID for use as an Idempotency-Key. Falls back to a
+ *  random-string hex when crypto.randomUUID is unavailable. */
+function _newIdempotencyKey(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof (crypto as any).randomUUID === "function") {
+      return (crypto as any).randomUUID();
+    }
+  } catch { /* ignore */ }
+  // Fallback: 32 hex chars from Math.random (NOT cryptographically secure,
+  // but adequate as a dedupe key — collisions across users have no security
+  // implication because the cache key is hashed with user_id + method + path).
+  return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+}
+
 async function _fetchJsonInner<T>(
   path: string,
   init?: RequestInit,
-  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean; soft404?: boolean }
+  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean; soft404?: boolean; noIdempotency?: boolean }
 ): Promise<T> {
   const requireAuth = opts?.requireAuth !== false;
   const timeoutMs = Number.isFinite(opts?.timeoutMs) ? Number(opts?.timeoutMs) : FETCH_TIMEOUT_MS;
@@ -376,6 +489,16 @@ async function _fetchJsonInner<T>(
   // Auto-set Content-Type for JSON string bodies
   if (init?.body && typeof init.body === "string" && !mergedHeaders["content-type"] && !mergedHeaders["Content-Type"]) {
     mergedHeaders["Content-Type"] = "application/json";
+  }
+  // 2026-05-18 — auto-attach Idempotency-Key on mutation methods so the
+  // backend IdempotencyMiddleware can dedupe retried requests. The
+  // fetchWithTimeout wrapper sees this header and enables retry-once on
+  // transient failures for POSTs. Caller can opt out via noIdempotency
+  // (e.g. legitimate non-retriable side effects).
+  const method = (init?.method || "GET").toUpperCase();
+  const isMutation = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+  if (isMutation && !opts?.noIdempotency && !mergedHeaders["Idempotency-Key"] && !mergedHeaders["idempotency-key"]) {
+    mergedHeaders["Idempotency-Key"] = _newIdempotencyKey();
   }
   let res = await fetchWithTimeout(`${base}${path}`, {
     ...init,
@@ -391,6 +514,15 @@ async function _fetchJsonInner<T>(
       ...normalizeHeaders(init?.headers),
       ...retryAuth,
     };
+    // Preserve the Idempotency-Key from the first attempt so the backend
+    // can dedupe if the first attempt actually executed before failing
+    // with 401 (rare but possible during token-refresh races).
+    if (mergedHeaders["Idempotency-Key"]) {
+      retryHeaders["Idempotency-Key"] = mergedHeaders["Idempotency-Key"];
+    }
+    if (mergedHeaders["Content-Type"] && !retryHeaders["Content-Type"]) {
+      retryHeaders["Content-Type"] = mergedHeaders["Content-Type"];
+    }
     res = await fetchWithTimeout(`${base}${path}`, {
       ...init,
       headers: retryHeaders,

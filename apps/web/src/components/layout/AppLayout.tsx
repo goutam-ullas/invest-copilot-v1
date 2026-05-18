@@ -21,6 +21,8 @@ import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
 import { TOUR_SCRIPTS, type TourPath } from "@/components/onboarding/tourScripts";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
+import { FetchErrorToast } from "@/components/shared/FetchErrorToast";
+import { HealthBeaconBanner } from "@/components/shared/HealthBeaconBanner";
 import { DemoFeedbackIntercept } from "@/components/feedback/DemoFeedbackIntercept";
 import { TrialBanner } from "@/components/billing/TrialBanner";
 import {
@@ -393,6 +395,14 @@ export function AppLayout() {
 
   return (
     <div className="appLayout">
+      {/* 2026-05-18 — beta reliability surfaces. HealthBeaconBanner pings
+          /health every 60s and shows a top banner when the API is
+          unreachable; FetchErrorToast shows a corner toast when
+          fetchWithTimeout retries have been exhausted. Both are
+          dispatched from lib/client.ts via Sentry breadcrumbs + custom
+          window events so they're observable everywhere we fetch. */}
+      <HealthBeaconBanner />
+      <FetchErrorToast />
       <TopNav
         screen={screen}
         onNavigate={navigate}
