@@ -4290,6 +4290,27 @@ def analyst_latest_bundle(
 @router.get("/ideas/today")
 def ideas_today(limit: int = 10, region: str | None = None, user_id: str = Depends(get_request_user_id)):
     result = get_ideas_today(limit=limit, region=region, user_id=user_id)
+
+    # Path C (2026-05-18) — strip portfolio_fit_score for non-Advisor users.
+    is_advisor = False
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from app.engines.billing import is_plan_at_least
+            is_advisor = is_plan_at_least(user_id, "advisor")
+        except Exception:
+            is_advisor = False
+
+    def _strip_fit(ideas: list) -> list:
+        if is_advisor or not isinstance(ideas, list):
+            return ideas
+        out = []
+        for i in ideas:
+            if not isinstance(i, dict):
+                out.append(i)
+                continue
+            out.append({k: v for k, v in i.items() if k != "portfolio_fit_score"})
+        return out
+
     # Starter users see first N ideas (STARTER_IDEAS_VISIBLE), rest gated
     if settings.PLAN_GATING_ENABLED:
         try:
@@ -4299,13 +4320,16 @@ def ideas_today(limit: int = 10, region: str | None = None, user_id: str = Depen
                 visible = settings.STARTER_IDEAS_VISIBLE
                 return {
                     "ok": True,
-                    "ideas": ideas[:visible],
+                    "ideas": _strip_fit(ideas[:visible]),
                     "count": len(ideas),
                     "gated": len(ideas) > visible,
                     "upgrade_feature": "top_ideas",
                 }
         except Exception:
             pass
+
+    if isinstance(result, dict) and "ideas" in result:
+        result["ideas"] = _strip_fit(result.get("ideas", []))
     return result
 
 
@@ -8918,7 +8942,12 @@ def opportunities(
     region: str | None = None,
     user_id: str = Depends(get_request_user_id),
 ):
-    """Unified opportunities: deep-analyzed + quant-scored, portfolio-aware."""
+    """Unified opportunities: deep-analyzed + quant-scored.
+
+    Path C (2026-05-18) — `portfolio_fit_score` is the personalization
+    carrier (per-user fit weighting). It's only emitted to Advisor-tier
+    users so the cards read as research output for everyone else.
+    """
     from ..engines.opportunities import get_unified_opportunities
 
     result = get_unified_opportunities(
@@ -8926,6 +8955,27 @@ def opportunities(
         region=region or "us",
         limit=limit,
     )
+
+    is_advisor = False
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from app.engines.billing import is_plan_at_least
+            is_advisor = is_plan_at_least(user_id, "advisor")
+        except Exception:
+            is_advisor = False
+
+    def _strip_fit(opps: list) -> list:
+        if is_advisor or not isinstance(opps, list):
+            return opps
+        out = []
+        for o in opps:
+            if not isinstance(o, dict):
+                out.append(o)
+                continue
+            clean = {k: v for k, v in o.items() if k != "portfolio_fit_score"}
+            out.append(clean)
+        return out
+
     # Starter gating: same pattern as ideas_today
     if settings.PLAN_GATING_ENABLED:
         try:
@@ -8935,7 +8985,7 @@ def opportunities(
                 visible = settings.STARTER_IDEAS_VISIBLE
                 return {
                     "ok": True,
-                    "opportunities": opps[:visible],
+                    "opportunities": _strip_fit(opps[:visible]),
                     "channels": result.get("channels", {}),
                     "meta": result.get("meta", {}),
                     "count": len(opps),
@@ -8945,4 +8995,7 @@ def opportunities(
                 }
         except Exception:
             pass
+
+    if isinstance(result, dict) and "opportunities" in result:
+        result["opportunities"] = _strip_fit(result.get("opportunities", []))
     return result

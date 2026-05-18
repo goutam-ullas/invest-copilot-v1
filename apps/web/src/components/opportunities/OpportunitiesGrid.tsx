@@ -160,6 +160,31 @@ export function OpportunitiesGrid({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Path C (2026-05-18) — research-publication chip. Cards on this
+          grid are research output, not personalized recommendations. */}
+      <div
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "4px 10px",
+          borderRadius: 6,
+          background: "rgba(26,143,212,0.08)",
+          border: "1px solid rgba(26,143,212,0.18)",
+          alignSelf: "flex-start",
+          fontSize: "0.7rem",
+          color: "var(--muted)",
+          letterSpacing: "0.02em",
+        }}
+        title="Opportunities are universal research output derived from the same Lead Analyst pipeline served to every user. They are not personalized investment advice."
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="16" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12.01" y2="8" />
+        </svg>
+        <span>Research output · not personalized investment advice</span>
+      </div>
       {/* Chip row + sort */}
       <div
         style={{
