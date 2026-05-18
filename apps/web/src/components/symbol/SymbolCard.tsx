@@ -253,6 +253,41 @@ export function SymbolCard({
         onClose={onClose}
       />
 
+      {/* Path C (2026-05-18) — research-publication disclaimer.
+          Sticky directly below the verdict header. Final copy pending
+          counsel review.
+          DRAFT, counsel review */}
+      {!isEtf && (view || hasAnyTarget) && (
+        <div
+          role="note"
+          style={{
+            marginTop: 10,
+            padding: "8px 12px",
+            background: "rgba(234,179,8,0.06)",
+            border: "1px solid rgba(234,179,8,0.22)",
+            borderRadius: 8,
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 8,
+            fontSize: "0.72rem",
+            lineHeight: 1.45,
+            color: "var(--muted)",
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0, marginTop: 1 }}>
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span>
+            <strong style={{ color: "var(--text)" }}>Research output · not personalized investment advice.</strong>{" "}
+            Verdict and scenario prices are model outputs derived from
+            assumptions you can review and change. Outcomes depend on
+            those assumptions.
+          </span>
+        </div>
+      )}
+
       {/* Opportunity context bar — only when arrived from an idea */}
       {showOppContext && (
         <div style={{

@@ -260,7 +260,7 @@ export function ViewRibbon(props: ViewRibbonProps) {
               }}
             >
               {upsidePct! >= 0 ? "+" : ""}
-              {upsidePct!.toFixed(1)}%
+              {upsidePct!.toFixed(1)}% vs current
             </span>
           )}
         </span>

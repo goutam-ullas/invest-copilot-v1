@@ -212,7 +212,7 @@ export function SymbolHeader({
               fontSize: "0.62rem", fontWeight: 700, color: "var(--muted)",
               textTransform: "uppercase" as const, letterSpacing: "0.06em",
             }}>
-              12-mo upside
+              Base scenario vs current
             </span>
             <span style={{
               fontSize: "0.88rem", fontWeight: 700,

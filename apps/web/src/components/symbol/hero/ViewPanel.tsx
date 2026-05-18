@@ -210,7 +210,7 @@ export function ViewPanel(props: ViewPanelProps) {
               }}
             >
               {upsidePct! >= 0 ? "+" : ""}
-              {upsidePct!.toFixed(1)}% {upsidePct! >= 0 ? "upside" : "downside"}
+              {upsidePct!.toFixed(1)}% vs current
             </span>
           )}
         </div>
