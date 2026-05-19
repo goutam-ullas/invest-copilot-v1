@@ -38,6 +38,10 @@ import { TabSectionDivider } from "@/components/symbol/tabs/TabSectionDivider";
 // (rich layout for high-severity, compact row for medium/info) drives
 // the merged section that replaces Attention + Next Steps.
 import { FindingCard, type Finding } from "@/components/analysis/FindingCard";
+// 2026-05-19 — Sector + Factor visuals (previously rendered only inside
+// renderSnapshot, which is skipped in `embedded` mode) need to live in
+// renderExposure too so the merged Portfolio surface keeps them visible.
+import { SectorDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -784,6 +788,22 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           {hasAssetClass && assetClassWeights.length > 1 && `${assetClassWeights[0].asset_class} dominant at ${assetClassWeights[0].weight.toFixed(0)}%. `}
           {hasMarketCap && `Market cap spread across ${marketCapDist.length} tiers.`}
         </p>
+
+        {/* 2026-05-19 — Sector Allocation + Factor Tilt visualizations
+            (previously lived only inside renderSnapshot, which the embedded
+            Portfolio mount skips). Placed at the top of Exposure so the
+            merged Portfolio surface keeps them above geography / asset
+            class / market cap / theme breakdowns. */}
+        {(sectorWeights.length > 0 || Object.keys(tilts).length > 0) && (
+          <div className="allocationGrid" style={{ marginTop: 8, marginBottom: 16 }}>
+            {sectorWeights.length > 0 && (
+              <SectorDonut data={sectorWeights} missingSectors={missingSectors} />
+            )}
+            {Object.keys(tilts).length > 0 && (
+              <FactorRadar tilts={tilts as any} loading={false} />
+            )}
+          </div>
+        )}
 
         <div className="rptSnapshotGrid">
           {/* Geography donut */}
