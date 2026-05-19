@@ -62,51 +62,84 @@ type SparklineProps = {
   secondary: React.ReactNode;
   children: React.ReactNode;
   tooltip?: string;
+  onClick?: () => void;
 };
 
-function Sparkline({ title, primary, secondary, children, tooltip }: SparklineProps) {
+function Sparkline({ title, primary, secondary, children, tooltip, onClick }: SparklineProps) {
+  // Hover styling matches the OpportunityCard / InsightCard family:
+  // border-color shifts to the brand accent + a small bg lift on hover.
+  // Pure CSS :hover (via a className) so the effect works for keyboard
+  // focus and synthetic events too. Click navigates to the full
+  // ConsensusTrendPanel on the Valuation tab.
   return (
-    <div
-      title={tooltip}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        background: "rgba(255,255,255,0.02)",
-        border: "1px solid var(--border, rgba(255,255,255,0.06))",
-        borderRadius: 6,
-        overflow: "hidden",
-      }}
-    >
-      <div style={{ padding: "6px 8px 0" }}>
-        <div
-          style={{
-            fontSize: "0.58rem",
-            color: "var(--muted)",
-            fontWeight: 700,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
-          }}
-        >
-          {title}
-        </div>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
-          <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>{primary}</span>
-          <span style={{ fontSize: "0.6rem", color: "var(--muted)" }}>{secondary}</span>
-        </div>
-      </div>
-      {/* preserveAspectRatio="none" + explicit height: SVG fills its container
-          exactly without aspect-ratio padding. Fixes the overflow bug from the
-          retired ConsensusSparklines where curves bled into adjacent rows. */}
-      <svg
-        viewBox={`0 0 100 ${CHART_H}`}
-        width="100%"
-        height={CHART_H}
-        preserveAspectRatio="none"
-        style={{ display: "block" }}
+    <>
+      <style>{`
+        .dawo-street-sparkline-tile {
+          display: flex;
+          flex-direction: column;
+          background: rgba(255,255,255,0.02);
+          border: 1px solid var(--border, rgba(255,255,255,0.06));
+          border-radius: 6px;
+          overflow: hidden;
+          transition: border-color 0.15s, background 0.15s;
+        }
+        .dawo-street-sparkline-tile.is-clickable {
+          cursor: pointer;
+        }
+        .dawo-street-sparkline-tile.is-clickable:hover,
+        .dawo-street-sparkline-tile.is-clickable:focus-visible {
+          border-color: rgba(26,143,212,0.4);
+          background: rgba(255,255,255,0.04);
+          outline: none;
+        }
+      `}</style>
+      <div
+        className={`dawo-street-sparkline-tile${onClick ? " is-clickable" : ""}`}
+        title={tooltip}
+        onClick={onClick}
+        role={onClick ? "button" : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        onKeyDown={
+          onClick
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onClick();
+                }
+              }
+            : undefined
+        }
       >
-        {children}
-      </svg>
-    </div>
+        <div style={{ padding: "6px 8px 0" }}>
+          <div
+            style={{
+              fontSize: "0.58rem",
+              color: "var(--muted)",
+              fontWeight: 700,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+            }}
+          >
+            {title}
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+            <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>{primary}</span>
+            <span style={{ fontSize: "0.6rem", color: "var(--muted)" }}>{secondary}</span>
+          </div>
+        </div>
+        {/* preserveAspectRatio="none" + explicit height: SVG fills its container
+            exactly without aspect-ratio padding. */}
+        <svg
+          viewBox={`0 0 100 ${CHART_H}`}
+          width="100%"
+          height={CHART_H}
+          preserveAspectRatio="none"
+          style={{ display: "block" }}
+        >
+          {children}
+        </svg>
+      </div>
+    </>
   );
 }
 
@@ -371,7 +404,10 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
           )}
         </div>
 
-        {/* Three sparklines in a 3-col grid */}
+        {/* Three sparklines in a 3-col grid. Each tile clicks through to
+            the full ConsensusTrendPanel on the Valuation tab; hover
+            styling mirrors OpportunityCard / InsightCard (border-color
+            shifts to accent + small bg lift). */}
         <div
           style={{
             display: "grid",
@@ -383,7 +419,10 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
             title="Target $"
             primary={hasAvgTarget ? fmtC(avgTargetVal!) : "—"}
             secondary={earliest.target_mean != null ? `from ${fmtC(earliest.target_mean)}` : ""}
-            tooltip={`12-month history of sell-side average price target. Latest ${hasAvgTarget ? fmtC(avgTargetVal!) : "—"}; 12mo ago ${earliest.target_mean != null ? fmtC(earliest.target_mean) : "—"}.`}
+            tooltip={`12-month history of sell-side average price target. Latest ${hasAvgTarget ? fmtC(avgTargetVal!) : "—"}; 12mo ago ${earliest.target_mean != null ? fmtC(earliest.target_mean) : "—"}. Click for full Street history.`}
+            onClick={() => {
+              window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
+            }}
           >
             {targetSvg}
           </Sparkline>
@@ -400,7 +439,10 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
                 ? `${latest.consensus_rating.toFixed(1)}/5`
                 : ""
             }
-            tooltip={`12-month history of consensus_rating (1-5 scale, higher = more bullish). Latest ${latest.consensus_rating?.toFixed(2) ?? "—"}.`}
+            tooltip={`12-month history of consensus_rating (1-5 scale, higher = more bullish). Latest ${latest.consensus_rating?.toFixed(2) ?? "—"}. Click for full Street history.`}
+            onClick={() => {
+              window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
+            }}
           >
             {ratingSvg}
           </Sparkline>
@@ -415,7 +457,10 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
             secondary={
               earliestBuyShare != null ? `from ${Math.round(earliestBuyShare * 100)}%` : ""
             }
-            tooltip={`12-month history of (Strong Buy + Buy) as share of all rated analysts. Latest ${latestBuyShare != null ? Math.round(latestBuyShare * 100) + "%" : "—"}.`}
+            tooltip={`12-month history of (Strong Buy + Buy) as share of all rated analysts. Latest ${latestBuyShare != null ? Math.round(latestBuyShare * 100) + "%" : "—"}. Click for full Street history.`}
+            onClick={() => {
+              window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
+            }}
           >
             {buyShareSvg}
           </Sparkline>
