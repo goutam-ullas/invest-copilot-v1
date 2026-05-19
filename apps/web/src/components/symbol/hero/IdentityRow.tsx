@@ -125,18 +125,16 @@ export function IdentityRow({
   const hasMeta = !!(name || sectorLine || businessModel);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      {/* ── Row 1: back arrow · ticker · price · range rail · mkt cap ── */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          flexWrap: "wrap",
-          gap: 14,
-          minWidth: 0,
-        }}
-      >
-        {onClose && (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        flexWrap: "wrap",
+        gap: 14,
+        minWidth: 0,
+      }}
+    >
+      {onClose && (
           <button
             type="button"
             onClick={onClose}
@@ -347,31 +345,33 @@ export function IdentityRow({
           </span>
         )}
 
-        {/* Optional drift microcopy (only when live price has diverged >5% from analysis-time price) */}
-        {showAnalysisDrift && typeof analysisPrice === "number" && (
-          <span
-            style={{
-              fontSize: "0.66rem",
-              color: "var(--muted)",
-              fontVariantNumeric: "tabular-nums",
-            }}
-            title="Price captured when the deep-dive analysis ran. Targets and upside shown on this page are computed against the current live price."
-          >
-            Analyzed at ${analysisPrice.toFixed(2)}
-            {analysisAgo ? ` · ${analysisAgo}` : ""}
-          </span>
-        )}
-      </div>
+      {/* Optional drift microcopy (only when live price has diverged >5% from analysis-time price) */}
+      {showAnalysisDrift && typeof analysisPrice === "number" && (
+        <span
+          style={{
+            fontSize: "0.66rem",
+            color: "var(--muted)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+          title="Price captured when the deep-dive analysis ran. Targets and upside shown on this page are computed against the current live price."
+        >
+          Analyzed at ${analysisPrice.toFixed(2)}
+          {analysisAgo ? ` · ${analysisAgo}` : ""}
+        </span>
+      )}
 
-      {/* ── Row 2 (sub-line): company name · sector · industry · model pill ── */}
+      {/* Meta cluster (right-aligned): name · sector · industry · model pill.
+          marginLeft: auto pushes the cluster to the far right; flex-wrap
+          lets it drop to its own line on narrow widths. */}
       {hasMeta && (
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
+            display: "inline-flex",
+            alignItems: "baseline",
             flexWrap: "wrap",
             gap: 8,
-            paddingLeft: onClose ? 34 : 0, // align under the ticker, past the arrow
+            marginLeft: "auto",
+            minWidth: 0,
           }}
         >
           {name && (

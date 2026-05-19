@@ -15,7 +15,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadingState } from "@/components/shared/LoadingState";
-import { Disclaimer } from "@/components/shared/Disclaimer";
 import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useSymbolData } from "./useSymbolData";
@@ -144,13 +143,6 @@ export function SymbolPage({
         reanalysis={reanalysis}
         triggerReanalysis={triggerReanalysis}
       />
-
-      {/* Pre-beta legal review B1 — disclaimer must accompany the verdict
-          + price targets the hero shows; a footer-only placement fails
-          SEC's "clear and conspicuous" standard. */}
-      <div style={{ padding: "0 16px 8px" }}>
-        <Disclaimer variant="full" />
-      </div>
 
       {/* For ETFs, the equity tabs (Thesis/Valuation/Risks/Catalysts/
           Financials) render mostly empty because the backing data —

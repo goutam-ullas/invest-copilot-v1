@@ -157,38 +157,6 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* Path C (2026-05-18) — research-publication disclaimer.
-          Scenarios are model outputs from run_scenario_stress with
-          assumptions visible to the user. DRAFT, counsel review. */}
-      <div
-        role="note"
-        style={{
-          padding: "8px 12px",
-          background: "rgba(234,179,8,0.06)",
-          border: "1px solid rgba(234,179,8,0.22)",
-          borderRadius: 8,
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 8,
-          fontSize: "0.72rem",
-          lineHeight: 1.45,
-          color: "var(--muted)",
-        }}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0, marginTop: 1 }}>
-          <circle cx="12" cy="12" r="10" />
-          <line x1="12" y1="16" x2="12" y2="12" />
-          <line x1="12" y1="8" x2="12.01" y2="8" />
-        </svg>
-        <span>
-          <strong style={{ color: "var(--text)" }}>Scenarios are model outputs.</strong>{" "}
-          Bear / base / bull prices come from a structured stress
-          analysis with assumptions you can review and change. They
-          are research output, not personalized investment advice or a
-          return forecast.
-        </span>
-      </div>
-
       {/* 1. Methodology summary — one-line framing context. Full
             breakdown lives on the Valuation & Quality tab. Hero
             ViewRibbon already carries the verdict (view / conviction
