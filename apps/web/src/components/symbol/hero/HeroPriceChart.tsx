@@ -1062,59 +1062,32 @@ function ChartMarkerOverlay({
               </div>
             )}
             {!lineOnly && (
-            <>
-            {/* 2-line chip: value on top, label below. Background +
-                tone-colored border keep the chip legible even when the
-                price line passes through. */}
-            <div
-              title={`${m.label} · $${m.value.toFixed(m.value < 100 ? 2 : 0)}`}
-              style={{
-                position: "absolute",
-                top: labelTop,
-                right: MARKER_LABEL_RIGHT_INSET,
-                width: MARKER_LABEL_WIDTH,
-                height: MARKER_LABEL_HEIGHT,
-                background: "rgba(10,11,13,0.88)",
-                border: `1px solid ${color}`,
-                borderRadius: 4,
-                boxSizing: "border-box",
-                padding: "2px 4px",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "center",
-                alignItems: "flex-start",
-                gap: 0,
-                lineHeight: 1.1,
-                pointerEvents: "auto",
-              }}
-            >
-              <span
+              // Quiet right-margin label: tone-colored value, muted
+              // label trailing. No border, no chip background — the
+              // chart's own bg shows through. Matches lineOnly's
+              // styling so the right-gutter labels read as a calm
+              // family rather than tagged stickers.
+              <div
+                title={`${m.label} · $${m.value.toFixed(m.value < 100 ? 2 : 0)}`}
                 style={{
-                  color,
-                  fontSize: 10,
-                  fontWeight: m.thick ? 700 : 600,
+                  position: "absolute",
+                  top: Math.max(2, anchorY - 7),
+                  right: 6,
+                  fontSize: 9.5,
                   fontFamily: "var(--mono, ui-monospace, monospace)",
-                  letterSpacing: "0.01em",
-                }}
-              >
-                ${m.value.toFixed(m.value < 100 ? 2 : 0)}
-              </span>
-              <span
-                style={{
-                  color: "rgba(255,255,255,0.7)",
-                  fontSize: 8.5,
-                  fontWeight: 500,
                   letterSpacing: "0.02em",
+                  lineHeight: 1,
                   whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  maxWidth: "100%",
+                  pointerEvents: "auto",
                 }}
               >
-                {m.label}
-              </span>
-            </div>
-            </>
+                <span style={{ color, fontWeight: m.thick ? 700 : 600, opacity: 0.95 }}>
+                  ${m.value.toFixed(m.value < 100 ? 2 : 0)}
+                </span>
+                <span style={{ color: "rgba(255,255,255,0.55)", fontWeight: 500, marginLeft: 4 }}>
+                  {m.label}
+                </span>
+              </div>
             )}
           </React.Fragment>
         );

@@ -130,7 +130,7 @@ export function IdentityRow({
         display: "flex",
         alignItems: "baseline",
         flexWrap: "wrap",
-        gap: 14,
+        gap: 10,
         minWidth: 0,
       }}
     >
@@ -377,10 +377,10 @@ export function IdentityRow({
           {name && (
             <span
               style={{
-                fontSize: "0.78rem",
+                fontSize: "0.68rem",
                 color: "var(--muted)",
                 fontWeight: 500,
-                maxWidth: 380,
+                maxWidth: 220,
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
@@ -393,10 +393,11 @@ export function IdentityRow({
           {sectorLine && (
             <span
               style={{
-                fontSize: "0.7rem",
+                fontSize: "0.6rem",
                 color: "var(--muted)",
                 textTransform: "uppercase",
                 letterSpacing: "0.06em",
+                whiteSpace: "nowrap",
               }}
             >
               {sectorLine}
@@ -410,15 +411,16 @@ export function IdentityRow({
                 "Modeling frame — how the Lead Analyst classified this business before building scenarios. Shapes the per-method weights shown in the Valuation tab."
               }
               style={{
-                fontSize: "0.62rem",
+                fontSize: "0.56rem",
                 fontWeight: 600,
                 color: "var(--muted)",
                 background: "rgba(255,255,255,0.04)",
                 border: "1px solid var(--border, rgba(255,255,255,0.08))",
                 borderRadius: 4,
-                padding: "2px 7px",
+                padding: "1px 6px",
                 letterSpacing: "0.02em",
                 cursor: "help",
+                whiteSpace: "nowrap",
               }}
             >
               {prettifyEnum(businessModel)}

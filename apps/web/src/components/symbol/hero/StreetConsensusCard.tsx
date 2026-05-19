@@ -262,23 +262,24 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
         </span>
       }
       accent="street"
-      footerLink={{ label: "Full Street history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+      headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
         {/* Summary line */}
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
           <span
             style={{
               display: "inline-flex",
-              padding: "3px 10px",
-              borderRadius: 5,
+              padding: "2px 8px",
+              borderRadius: 4,
               background: `${consensusColor(latest.consensus_rating)}18`,
               border: `1px solid ${consensusColor(latest.consensus_rating)}50`,
               color: consensusColor(latest.consensus_rating),
-              fontSize: "0.75rem",
+              fontSize: "0.7rem",
               fontWeight: 800,
               letterSpacing: "0.06em",
               textTransform: "uppercase",
+              whiteSpace: "nowrap",
             }}
             title={
               latest.consensus_rating != null
@@ -317,10 +318,10 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
             </span>
           )}
           {hasAvgTarget && (
-            <span style={{ display: "inline-flex", alignItems: "baseline", gap: 6 }}>
+            <span style={{ display: "inline-flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
               <span
                 style={{
-                  fontSize: "0.6rem",
+                  fontSize: "0.58rem",
                   fontWeight: 700,
                   color: "var(--muted)",
                   textTransform: "uppercase",
@@ -329,13 +330,13 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
               >
                 Avg target
               </span>
-              <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+              <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
                 {fmtC(avgTargetVal!)}
               </span>
               {avgTargetUpside !== null && (
-                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: avgTargetUpsideColor, fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ fontSize: "0.72rem", fontWeight: 700, color: avgTargetUpsideColor, fontVariantNumeric: "tabular-nums" }}>
                   {avgTargetUpside >= 0 ? "+" : ""}
-                  {avgTargetUpside.toFixed(1)}% vs current
+                  {avgTargetUpside.toFixed(1)}%
                 </span>
               )}
             </span>

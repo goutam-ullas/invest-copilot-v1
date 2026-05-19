@@ -572,11 +572,6 @@ export function SymbolHero({
           bearPrice={bearPrice}
           bullPrice={targetHigh}
           upsidePct={upsidePct}
-          targetIsProbWeighted={headlineIsProbWeighted}
-          triadSource={triadSource}
-          timeToCatalystDays={timeToCatalystDays}
-          nextCatalystTitle={nextCatalystTitle}
-          onCatalystClick={onCatalystClick}
         />
         {consensusTrend?.rating_history_full && consensusTrend.rating_history_full.length >= 3 && (
           <StreetConsensusCard
