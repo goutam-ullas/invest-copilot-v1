@@ -38,7 +38,9 @@ import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import { FramingNote } from "./FramingNote";
 import type { HoldingSnapshot } from "@/lib/signals";
+import { streetRatingLabel } from "@/lib/signals";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { getConsensusTrend, type ConsensusTrendResponse } from "@/lib/client";
 
 export type SymbolHeroProps = {
   symbol: string;
@@ -175,6 +177,49 @@ export function SymbolHero({
     [priceSeries, chartRange],
   );
   const windowLabel: string = chartRange.toUpperCase(); // "1Y", "3M", etc.
+
+  // 90-day rating-trend badge for the TargetStrip consensus marker.
+  // Fires one /engines/consensus-trend/{symbol} call per symbol page;
+  // backend cache is 5 min so the ConsensusTrendPanel on the Valuation
+  // tab reuses the same response.
+  const [consensusTrend, setConsensusTrend] = useState<ConsensusTrendResponse | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getConsensusTrend(symbol)
+      .then((res) => {
+        if (!cancelled && res?.ok) setConsensusTrend(res);
+      })
+      .catch(() => {
+        /* silent — badge just doesn't render */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
+
+  const ratingTrend90d = useMemo(() => {
+    const hist = consensusTrend?.rating_history || [];
+    if (hist.length < 3) return null;
+    const past = hist[0]; // 3 months ago
+    const current = hist[2]; // current
+    if (past.partial) return null;
+    const totalOf = (s: typeof past) =>
+      (s.strong_buy || 0) + (s.buy || 0) + (s.hold || 0) + (s.sell || 0) + (s.strong_sell || 0);
+    const pastTotal = totalOf(past);
+    const curTotal = totalOf(current);
+    if (pastTotal < 5 || curTotal < 5) return null;
+    const buyShare = (s: typeof past) => ((s.strong_buy || 0) + (s.buy || 0)) / totalOf(s);
+    const deltaPp = (buyShare(current) - buyShare(past)) * 100;
+    if (Math.abs(deltaPp) < 0.5) return null;
+    const labelBefore = streetRatingLabel(past.consensus_rating).toUpperCase();
+    const labelAfter = streetRatingLabel(current.consensus_rating).toUpperCase();
+    const changed = labelBefore !== labelAfter && labelBefore !== "—" && labelAfter !== "—";
+    return {
+      delta_pp: deltaPp,
+      label_before: changed ? labelBefore : null,
+      label_after: changed ? labelAfter : null,
+    };
+  }, [consensusTrend]);
 
   // Dawo call
   const serverView: string = research?.analyst_view || research?.view || "NEUTRAL";
@@ -539,6 +584,7 @@ export function SymbolHero({
             streetLowPrice={sellSidePtLow}
             streetHighPrice={sellSidePtHigh}
             consensusMeta={consensusMeta}
+            ratingTrend90d={ratingTrend90d}
             viewColor={viewColor}
           />
 
@@ -641,6 +687,7 @@ export function SymbolHero({
             streetLowPrice={sellSidePtLow}
             streetHighPrice={sellSidePtHigh}
             consensusMeta={consensusMeta}
+            ratingTrend90d={ratingTrend90d}
             viewColor={viewColor}
           />
         </>

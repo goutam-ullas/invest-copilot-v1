@@ -48,6 +48,21 @@ export type TargetStripProps = {
     hold_count?: number | null;
     sell_count?: number | null;
   } | null;
+  /**
+   * 90-day sell-side mix migration. When present + non-null, renders a
+   * compact arrow chip above the consensus marker showing how the buy-
+   * share has shifted over the last 3 months. Mirrors the signal that
+   * powers the `consensus_shifted` insight emitter. SymbolHero derives
+   * this from the cached /engines/consensus-trend response.
+   */
+  ratingTrend90d?: {
+    /** Signed percentage-point delta; >0 = more bullish over 90d. */
+    delta_pp: number;
+    /** Consensus label 90 days ago, e.g. "HOLD". Null when unchanged. */
+    label_before: string | null;
+    /** Current consensus label, e.g. "BUY". Null when unchanged. */
+    label_after: string | null;
+  } | null;
   /** View color — Target marker uses this tone. */
   viewColor?: string;
   /** Override width. Defaults to 100% of parent via SVG viewBox. */
@@ -112,6 +127,7 @@ export function TargetStrip(props: TargetStripProps) {
     streetLowPrice,
     streetHighPrice,
     consensusMeta,
+    ratingTrend90d,
     viewColor = "var(--tone-warn, #fbbf24)",
     width: widthProp,
     height = DEFAULT_H,
@@ -414,6 +430,73 @@ export function TargetStrip(props: TargetStripProps) {
           tooltip={m.tooltip}
         />
       ))}
+
+      {/* 90-day rating-trend badge, anchored to the consensus marker x.
+          Renders above the rail at y ≈ 8 so it sits clear of label tiers
+          0 and 1. Skipped entirely when ratingTrend90d is null OR the
+          delta rounds to zero (`<0.5pp` = noise; surfaces nothing rather
+          than a misleading "no change" chip). */}
+      {(() => {
+        if (!ratingTrend90d) return null;
+        const consensusIdx = markers.findIndex((m) => m.key === "consensus");
+        if (consensusIdx < 0) return null;
+        const cx = positions[consensusIdx];
+        const dp = ratingTrend90d.delta_pp;
+        if (Math.abs(dp) < 0.5) return null;
+        const arrow = dp > 0 ? "↑" : dp < 0 ? "↓" : "→";
+        const fg =
+          dp >= 5
+            ? "var(--tone-good, #4ade80)"
+            : dp <= -5
+            ? "var(--tone-bad, #f87171)"
+            : "var(--muted, #9ca3af)";
+        const bg =
+          dp >= 5
+            ? "rgba(74,222,128,0.12)"
+            : dp <= -5
+            ? "rgba(248,113,113,0.12)"
+            : "rgba(255,255,255,0.06)";
+        const label = `${arrow} ${dp >= 0 ? "+" : ""}${dp.toFixed(0)}pp`;
+        const labelChars = label.length;
+        const chipW = labelChars * 5.4 + 14;
+        const chipH = 14;
+        const chipX = cx - chipW / 2;
+        const chipY = 4; // sits at the very top of the viewBox
+        const direction = dp > 0 ? "bullish" : "bearish";
+        const tooltipBits = [
+          `Sell-side mix shifted ${dp >= 0 ? "+" : ""}${dp.toFixed(1)}pp ${direction} over 3 months`,
+        ];
+        if (ratingTrend90d.label_before && ratingTrend90d.label_after) {
+          tooltipBits.push(`${ratingTrend90d.label_before} → ${ratingTrend90d.label_after}`);
+        }
+        return (
+          <g>
+            <title>{tooltipBits.join(" · ")}</title>
+            <rect
+              x={chipX}
+              y={chipY}
+              width={chipW}
+              height={chipH}
+              rx={3}
+              fill={bg}
+              stroke={fg}
+              strokeOpacity={0.35}
+              strokeWidth={0.75}
+            />
+            <text
+              x={cx}
+              y={chipY + chipH - 4}
+              fontSize={9}
+              fontWeight={700}
+              fill={fg}
+              textAnchor="middle"
+              style={{ letterSpacing: "0.02em" }}
+            >
+              {label}
+            </text>
+          </g>
+        );
+      })()}
     </svg>
     </div>
   );
