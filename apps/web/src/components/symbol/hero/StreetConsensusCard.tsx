@@ -1,0 +1,397 @@
+"use client";
+
+/**
+ * StreetConsensusCard — what the sell-side is saying, in a self-contained card.
+ *
+ * Replaces the standalone ConsensusSparklines row + the Street markers
+ * on the retired TargetStrip. Mounts side-by-side with DawoCallCard on
+ * desktop, stacked below it on mobile.
+ *
+ * Contents (top → bottom):
+ *   1. Summary line: `BUY · 65 analysts · Avg target $300 (+34.2% vs current)`
+ *      + optional 90d trend chip (↑ +Xpp / ↓ -Xpp)
+ *   2. Three sparklines in a 3-column grid:
+ *        - Target $ (consensus target_mean over 12mo + high/low band)
+ *        - Rating (consensus_rating, 1-5 scale)
+ *        - Buy share ((strong_buy + buy) / total over 12mo)
+ *   3. Footer link → /valuation tab for the full ConsensusTrendPanel
+ *
+ * Self-hides entirely when fewer than 3 history rows are present (cold
+ * symbol / ETF / sparse coverage).
+ */
+
+import React from "react";
+import type { ConsensusTrendRatingFullRow } from "@/lib/client";
+import { streetRatingLabel } from "@/lib/signals";
+import { useFormat } from "@/lib/useFormat";
+import { HeroCard } from "./HeroCard";
+
+export type StreetConsensusCardProps = {
+  symbol: string;
+  history: ConsensusTrendRatingFullRow[];
+  currentPrice?: number | null;
+  /** 90-day rating-trend chip data. Computed in SymbolHero. */
+  ratingTrend90d?: {
+    delta_pp: number;
+    label_before: string | null;
+    label_after: string | null;
+  } | null;
+};
+
+const PANEL_H = 60;
+const CHART_H = 22;
+const CHART_PAD_X = 4;
+
+function consensusColor(rating: number | null | undefined): string {
+  if (rating == null) return "var(--muted)";
+  if (rating >= 3.5) return "var(--tone-good)";
+  if (rating >= 2.5) return "var(--muted)";
+  return "var(--tone-bad)";
+}
+
+function pathFromPoints(xs: number[], ys: number[]): string {
+  if (xs.length === 0) return "";
+  let d = `M ${xs[0]} ${ys[0]}`;
+  for (let i = 1; i < xs.length; i++) d += ` L ${xs[i]} ${ys[i]}`;
+  return d;
+}
+
+type SparklineProps = {
+  title: string;
+  primary: React.ReactNode;
+  secondary: React.ReactNode;
+  children: React.ReactNode;
+  tooltip?: string;
+};
+
+function Sparkline({ title, primary, secondary, children, tooltip }: SparklineProps) {
+  return (
+    <div
+      title={tooltip}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        background: "rgba(255,255,255,0.02)",
+        border: "1px solid var(--border, rgba(255,255,255,0.06))",
+        borderRadius: 6,
+        overflow: "hidden",
+      }}
+    >
+      <div style={{ padding: "6px 8px 0" }}>
+        <div
+          style={{
+            fontSize: "0.58rem",
+            color: "var(--muted)",
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+          }}
+        >
+          {title}
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+          <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>{primary}</span>
+          <span style={{ fontSize: "0.6rem", color: "var(--muted)" }}>{secondary}</span>
+        </div>
+      </div>
+      {/* preserveAspectRatio="none" + explicit height: SVG fills its container
+          exactly without aspect-ratio padding. Fixes the overflow bug from the
+          retired ConsensusSparklines where curves bled into adjacent rows. */}
+      <svg
+        viewBox={`0 0 100 ${CHART_H}`}
+        width="100%"
+        height={CHART_H}
+        preserveAspectRatio="none"
+        style={{ display: "block" }}
+      >
+        {children}
+      </svg>
+    </div>
+  );
+}
+
+export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend90d }: StreetConsensusCardProps) {
+  const { fmtC } = useFormat();
+  if (!history || history.length < 3) return null;
+
+  const latest = history[history.length - 1];
+  const earliest = history[0];
+
+  // Derived series (using a 0-100 x range; SVG scales to fill via
+  // preserveAspectRatio="none").
+  const n = history.length;
+  const xStep = n > 1 ? (100 - 2 * CHART_PAD_X) / (n - 1) : 0;
+  const xs = history.map((_, i) => CHART_PAD_X + i * xStep);
+
+  const tmSeries = history.map((r) => r.target_mean ?? NaN);
+  const tlSeries = history.map((r) => r.target_low ?? NaN);
+  const thSeries = history.map((r) => r.target_high ?? NaN);
+  const crSeries = history.map((r) => r.consensus_rating ?? NaN);
+  const buyShareSeries = history.map((r) => {
+    const total = r.strong_buy + r.buy + r.hold + r.sell + r.strong_sell;
+    return total > 0 ? (r.strong_buy + r.buy) / total : NaN;
+  });
+
+  const validNums = (arr: number[]) => arr.filter((v) => Number.isFinite(v));
+
+  function scaleY(values: number[], range: [number, number] | null = null): number[] {
+    const valid = validNums(values);
+    if (valid.length === 0) return values.map(() => NaN);
+    const yMin = range ? range[0] : Math.min(...valid);
+    const yMax = range ? range[1] : Math.max(...valid);
+    const span = yMax - yMin || 1;
+    return values.map((v) => (Number.isFinite(v) ? CHART_H - ((v - yMin) / span) * CHART_H : NaN));
+  }
+
+  // ── Target $ sparkline ──
+  let targetSvg: React.ReactNode = null;
+  if (validNums(tmSeries).length >= 2) {
+    const allVals = [...validNums(tmSeries), ...validNums(tlSeries), ...validNums(thSeries)];
+    const range: [number, number] = [Math.min(...allVals), Math.max(...allVals)];
+    const tmYs = scaleY(tmSeries, range);
+    const tlYs = scaleY(tlSeries, range);
+    const thYs = scaleY(thSeries, range);
+
+    let bandPath: string | null = null;
+    if (validNums(tlYs).length >= 2 && validNums(thYs).length >= 2) {
+      const topPts: [number, number][] = [];
+      const botPts: [number, number][] = [];
+      for (let i = 0; i < xs.length; i++) {
+        if (Number.isFinite(thYs[i])) topPts.push([xs[i], thYs[i]]);
+        if (Number.isFinite(tlYs[i])) botPts.push([xs[i], tlYs[i]]);
+      }
+      if (topPts.length >= 2 && botPts.length >= 2) {
+        botPts.reverse();
+        const pts = [...topPts, ...botPts];
+        bandPath = `M ${pts[0][0]} ${pts[0][1]}` + pts.slice(1).map((p) => ` L ${p[0]} ${p[1]}`).join("") + " Z";
+      }
+    }
+    const meanPath = pathFromPoints(
+      xs.filter((_, i) => Number.isFinite(tmYs[i])),
+      tmYs.filter((v) => Number.isFinite(v)),
+    );
+    targetSvg = (
+      <>
+        {bandPath && <path d={bandPath} fill="rgba(26,143,212,0.14)" stroke="none" />}
+        <path d={meanPath} fill="none" stroke="var(--accent, #1A8FD4)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      </>
+    );
+  }
+
+  // ── Rating sparkline (1-5 scale) ──
+  let ratingSvg: React.ReactNode = null;
+  if (validNums(crSeries).length >= 2) {
+    const ys = scaleY(crSeries, [1.0, 5.0]);
+    const path = pathFromPoints(
+      xs.filter((_, i) => Number.isFinite(ys[i])),
+      ys.filter((v) => Number.isFinite(v)),
+    );
+    ratingSvg = (
+      <path d={path} fill="none" stroke={consensusColor(latest.consensus_rating)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+    );
+  }
+
+  // ── Buy share sparkline (area, 0-100%) ──
+  let buyShareSvg: React.ReactNode = null;
+  if (validNums(buyShareSeries).length >= 2) {
+    const ys = scaleY(buyShareSeries, [0, 1]);
+    const validIdx = ys.map((y, i) => (Number.isFinite(y) ? i : -1)).filter((i) => i >= 0);
+    if (validIdx.length >= 2) {
+      const xsV = validIdx.map((i) => xs[i]);
+      const ysV = validIdx.map((i) => ys[i]);
+      const linePath = pathFromPoints(xsV, ysV);
+      const areaPath =
+        linePath + ` L ${xsV[xsV.length - 1]} ${CHART_H} L ${xsV[0]} ${CHART_H} Z`;
+      buyShareSvg = (
+        <>
+          <path d={areaPath} fill="rgba(34,197,94,0.15)" stroke="none" />
+          <path d={linePath} fill="none" stroke="var(--tone-good)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        </>
+      );
+    }
+  }
+
+  // ── Summary line values ──
+  const latestRatingLabel = streetRatingLabel(latest.consensus_rating).toUpperCase();
+  const latestTotal =
+    latest.strong_buy + latest.buy + latest.hold + latest.sell + latest.strong_sell;
+  const latestBuyShare =
+    latestTotal > 0 ? (latest.strong_buy + latest.buy) / latestTotal : null;
+  const earliestTotal =
+    earliest.strong_buy + earliest.buy + earliest.hold + earliest.sell + earliest.strong_sell;
+  const earliestBuyShare =
+    earliestTotal > 0 ? (earliest.strong_buy + earliest.buy) / earliestTotal : null;
+
+  const avgTargetVal = latest.target_mean ?? null;
+  const hasAvgTarget = typeof avgTargetVal === "number" && Number.isFinite(avgTargetVal);
+  const avgTargetUpside =
+    hasAvgTarget && typeof currentPrice === "number" && currentPrice > 0
+      ? ((avgTargetVal! - currentPrice) / currentPrice) * 100
+      : null;
+  const avgTargetUpsideColor =
+    avgTargetUpside === null
+      ? "var(--muted)"
+      : avgTargetUpside >= 0
+      ? "var(--tone-good)"
+      : "var(--tone-bad)";
+
+  // 90d trend chip (mirrors the badge that used to render on TargetStrip)
+  const showTrendChip =
+    ratingTrend90d && Math.abs(ratingTrend90d.delta_pp) >= 0.5;
+  const trendColor = !ratingTrend90d
+    ? "var(--muted)"
+    : ratingTrend90d.delta_pp >= 5
+    ? "var(--tone-good)"
+    : ratingTrend90d.delta_pp <= -5
+    ? "var(--tone-bad)"
+    : "var(--muted)";
+  const trendArrow = !ratingTrend90d
+    ? ""
+    : ratingTrend90d.delta_pp > 0
+    ? "↑"
+    : ratingTrend90d.delta_pp < 0
+    ? "↓"
+    : "→";
+
+  return (
+    <HeroCard
+      title="Street consensus"
+      subtitle={
+        <span>
+          {latestTotal > 0 ? `${latestTotal} analysts` : "limited coverage"}
+        </span>
+      }
+      accent="street"
+      footerLink={{ label: "Full Street history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {/* Summary line */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 10 }}>
+          <span
+            style={{
+              display: "inline-flex",
+              padding: "3px 10px",
+              borderRadius: 5,
+              background: `${consensusColor(latest.consensus_rating)}18`,
+              border: `1px solid ${consensusColor(latest.consensus_rating)}50`,
+              color: consensusColor(latest.consensus_rating),
+              fontSize: "0.75rem",
+              fontWeight: 800,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+            }}
+            title={
+              latest.consensus_rating != null
+                ? `Sell-side consensus rating: ${latest.consensus_rating.toFixed(2)} / 5.0`
+                : "no consensus rating"
+            }
+          >
+            {latestRatingLabel}
+          </span>
+          {showTrendChip && ratingTrend90d && (
+            <span
+              title={
+                ratingTrend90d.label_before && ratingTrend90d.label_after
+                  ? `Sell-side mix shifted ${ratingTrend90d.delta_pp >= 0 ? "+" : ""}${ratingTrend90d.delta_pp.toFixed(1)}pp over 3mo · ${ratingTrend90d.label_before} → ${ratingTrend90d.label_after}`
+                  : `Sell-side mix shifted ${ratingTrend90d.delta_pp >= 0 ? "+" : ""}${ratingTrend90d.delta_pp.toFixed(1)}pp over 3 months`
+              }
+              style={{
+                display: "inline-flex",
+                alignItems: "baseline",
+                gap: 4,
+                padding: "2px 8px",
+                fontSize: "0.66rem",
+                fontWeight: 700,
+                borderRadius: 4,
+                background: `${trendColor}10`,
+                border: `1px solid ${trendColor}30`,
+                color: trendColor,
+                letterSpacing: "0.04em",
+              }}
+            >
+              <span aria-hidden>{trendArrow}</span>
+              <span>
+                {ratingTrend90d.delta_pp >= 0 ? "+" : ""}
+                {ratingTrend90d.delta_pp.toFixed(0)}pp 90d
+              </span>
+            </span>
+          )}
+          {hasAvgTarget && (
+            <span style={{ display: "inline-flex", alignItems: "baseline", gap: 6 }}>
+              <span
+                style={{
+                  fontSize: "0.6rem",
+                  fontWeight: 700,
+                  color: "var(--muted)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.08em",
+                }}
+              >
+                Avg target
+              </span>
+              <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+                {fmtC(avgTargetVal!)}
+              </span>
+              {avgTargetUpside !== null && (
+                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: avgTargetUpsideColor, fontVariantNumeric: "tabular-nums" }}>
+                  {avgTargetUpside >= 0 ? "+" : ""}
+                  {avgTargetUpside.toFixed(1)}% vs current
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+
+        {/* Three sparklines in a 3-col grid */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: 6,
+          }}
+        >
+          <Sparkline
+            title="Target $"
+            primary={hasAvgTarget ? fmtC(avgTargetVal!) : "—"}
+            secondary={earliest.target_mean != null ? `from ${fmtC(earliest.target_mean)}` : ""}
+            tooltip={`12-month history of sell-side average price target. Latest ${hasAvgTarget ? fmtC(avgTargetVal!) : "—"}; 12mo ago ${earliest.target_mean != null ? fmtC(earliest.target_mean) : "—"}.`}
+          >
+            {targetSvg}
+          </Sparkline>
+
+          <Sparkline
+            title="Rating"
+            primary={
+              <span style={{ color: consensusColor(latest.consensus_rating) }}>
+                {latestRatingLabel}
+              </span>
+            }
+            secondary={
+              latest.consensus_rating != null
+                ? `${latest.consensus_rating.toFixed(1)}/5`
+                : ""
+            }
+            tooltip={`12-month history of consensus_rating (1-5 scale, higher = more bullish). Latest ${latest.consensus_rating?.toFixed(2) ?? "—"}.`}
+          >
+            {ratingSvg}
+          </Sparkline>
+
+          <Sparkline
+            title="Buy share"
+            primary={
+              <span style={{ color: "var(--tone-good)" }}>
+                {latestBuyShare != null ? `${Math.round(latestBuyShare * 100)}%` : "—"}
+              </span>
+            }
+            secondary={
+              earliestBuyShare != null ? `from ${Math.round(earliestBuyShare * 100)}%` : ""
+            }
+            tooltip={`12-month history of (Strong Buy + Buy) as share of all rated analysts. Latest ${latestBuyShare != null ? Math.round(latestBuyShare * 100) + "%" : "—"}.`}
+          >
+            {buyShareSvg}
+          </Sparkline>
+        </div>
+      </div>
+    </HeroCard>
+  );
+}

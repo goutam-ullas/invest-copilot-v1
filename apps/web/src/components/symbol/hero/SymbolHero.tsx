@@ -28,13 +28,8 @@ import { buildPriceEvents } from "./priceEventClassifier";
 import { IdentityRow } from "./IdentityRow";
 import { MarketStateRow } from "./MarketStateRow";
 import { PositionStrip } from "./PositionStrip";
-import { ViewPanel } from "./ViewPanel";
-import { ViewRibbon } from "./ViewRibbon";
-// Phase V1 — NextCatalystChip merged into ViewRibbon as inline chip.
-// Component file kept for the mobile path's ViewPanel which still
-// references it.
-import { TargetStrip } from "./TargetStrip";
-import { ConsensusSparklines } from "./ConsensusSparklines";
+import { DawoCallCard } from "./DawoCallCard";
+import { StreetConsensusCard } from "./StreetConsensusCard";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import { FramingNote } from "./FramingNote";
@@ -554,163 +549,58 @@ export function SymbolHero({
         Mobile (< 768px) keeps the proven 2-column grid (chart + old
         ViewPanel) — gated until we validate a small-screen redesign.
       */}
-      {isDesktop ? (
-        <>
-          {/* Row 3 (desktop) — chart full-width with discrete labeled
-              markers for 52w-low, bear, now, consensus, base, street-hi,
-              bull, 52w-high (Phase H1). targetLow/Base/High kept on the
-              call for backward-compat with any downstream marker
-              extension; the markers prop takes precedence. */}
-          <HeroPriceChart
-            priceSeries={priceSeries}
-            targetLow={targetLow}
-            targetBase={targetBase}
-            targetHigh={targetHigh}
-            view={view}
-            variant="primary"
-            markers={priceMarkers}
-            events={priceEvents}
-            error={priceSeriesError ?? null}
-            range={chartRange}
-            onRangeChange={setChartRange}
-          />
+      {/* Row 3 — price chart (full-width on desktop, full-width on mobile
+          after the two-card hierarchy redesign). */}
+      <HeroPriceChart
+        priceSeries={priceSeries}
+        targetLow={targetLow}
+        targetBase={targetBase}
+        targetHigh={targetHigh}
+        view={view}
+        variant={isDesktop ? "primary" : undefined}
+        markers={priceMarkers}
+        events={priceEvents}
+        error={priceSeriesError ?? null}
+        range={chartRange}
+        onRangeChange={setChartRange}
+      />
 
-          {/* Row 4 — target strip spine. Promoted to primary visual. */}
-          <TargetStrip
+      {/* Row 4 — Dawo's call vs Street consensus, side-by-side on desktop,
+          stacked on mobile. Replaces the prior TargetStrip / ViewRibbon /
+          ViewPanel / ConsensusSparklines mix (which tangled Dawo + Street
+          data on the same rails with no source labels). */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: isDesktop && !isPhone ? "1fr 1fr" : "1fr",
+          gap: isPhone ? 12 : 14,
+          alignItems: "stretch",
+        }}
+      >
+        <DawoCallCard
+          symbol={symbol}
+          view={view}
+          conviction={conviction}
+          currentPrice={price}
+          baseTargetPrice={headlineTarget}
+          bearPrice={bearPrice}
+          bullPrice={targetHigh}
+          upsidePct={upsidePct}
+          targetIsProbWeighted={headlineIsProbWeighted}
+          triadSource={triadSource}
+          timeToCatalystDays={timeToCatalystDays}
+          nextCatalystTitle={nextCatalystTitle}
+          onCatalystClick={onCatalystClick}
+        />
+        {consensusTrend?.rating_history_full && consensusTrend.rating_history_full.length >= 3 && (
+          <StreetConsensusCard
+            symbol={symbol}
+            history={consensusTrend.rating_history_full}
             currentPrice={price}
-            bearPrice={bearPrice}
-            targetPrice={headlineTarget}
-            bullPrice={targetHigh}
-            consensusPrice={sellSidePt}
-            streetLowPrice={sellSidePtLow}
-            streetHighPrice={sellSidePtHigh}
-            consensusMeta={consensusMeta}
             ratingTrend90d={ratingTrend90d}
-            viewColor={viewColor}
           />
-
-          {/* Row 4b — three compact sparklines surfacing the historical
-              sell-side migration data (target $, consensus rating, buy
-              share) above-the-fold. Self-hides when <3 history rows. */}
-          {consensusTrend?.rating_history_full && consensusTrend.rating_history_full.length >= 3 && (
-            <ConsensusSparklines
-              symbol={symbol}
-              history={consensusTrend.rating_history_full}
-            />
-          )}
-
-          {/* Row 5 — compact research-view ribbon (view + conviction +
-              target + upside + methodology, single row, click for
-              popover with the full ViewPanel methodology breakdown). */}
-          <ViewRibbon
-            view={view}
-            conviction={conviction}
-            baseTargetPrice={headlineTarget}
-            upsidePct={upsidePct}
-            targetIsProbWeighted={headlineIsProbWeighted}
-            triadSource={triadSource}
-            // Phase M2 — richer popover content (method weights bar +
-            // probability-weighted blend table). Graceful absence when
-            // any of these is null/empty.
-            methodWeights={ck?.modeling_frame?.valuation_method_weights}
-            methodLimits={ck?.modeling_frame?.method_limits}
-            scenarioBlendedPrices={
-              ck?.scenario_detail?.per_scenario_blended_prices ??
-              ck?.per_scenario_blended_prices ?? {
-                bear: bearPrice,
-                base: targetBase,
-                bull: targetHigh,
-              }
-            }
-            scenarioProbs={
-              ck?.scenario_probabilities ??
-              ck?.stress_summary?.probability_weights
-            }
-            expectedPrice={expectedPrice}
-            // Phase V1 — next catalyst chip merged into the ribbon
-            // (was a standalone NextCatalystChip row below).
-            timeToCatalystDays={timeToCatalystDays}
-            nextCatalystTitle={nextCatalystTitle}
-            onCatalystClick={onCatalystClick}
-          />
-        </>
-      ) : (
-        <>
-          {/* Row 3 (tablet/mobile) — chart + ViewPanel.
-              - Tablet (640-767px): 2-col grid (chart 1.6fr | ViewPanel 1fr)
-              - Phone (<640px): stacked single column. Pre-Phase-R1
-                the 260px minWidth on the right column forced
-                horizontal scroll on phones; now collapses cleanly. */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: isPhone
-                ? "1fr"
-                : "minmax(0, 1.6fr) minmax(260px, 1fr)",
-              gap: isPhone ? 14 : 16,
-              alignItems: "stretch",
-            }}
-          >
-            <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-              <HeroPriceChart
-                priceSeries={priceSeries}
-                targetLow={targetLow}
-                targetBase={targetBase}
-                targetHigh={targetHigh}
-                view={view}
-                markers={priceMarkers}
-                events={priceEvents}
-                error={priceSeriesError ?? null}
-                range={chartRange}
-                onRangeChange={setChartRange}
-              />
-            </div>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "flex-start",
-                alignSelf: "stretch",
-                minWidth: 0,
-              }}
-            >
-              <ViewPanel
-                view={view}
-                conviction={conviction}
-                baseTargetPrice={headlineTarget}
-                targetIsProbWeighted={headlineIsProbWeighted}
-                triadSource={triadSource}
-                upsidePct={upsidePct}
-                timeToCatalystDays={timeToCatalystDays}
-                nextCatalystTitle={nextCatalystTitle}
-                onCatalystClick={onCatalystClick}
-              />
-            </div>
-          </div>
-
-          {/* Row 4 — target strip (mobile keeps secondary spine position). */}
-          <TargetStrip
-            currentPrice={price}
-            bearPrice={bearPrice}
-            targetPrice={headlineTarget}
-            bullPrice={targetHigh}
-            consensusPrice={sellSidePt}
-            streetLowPrice={sellSidePtLow}
-            streetHighPrice={sellSidePtHigh}
-            consensusMeta={consensusMeta}
-            ratingTrend90d={ratingTrend90d}
-            viewColor={viewColor}
-          />
-
-          {/* Row 4b — Street consensus sparklines (mobile). */}
-          {consensusTrend?.rating_history_full && consensusTrend.rating_history_full.length >= 3 && (
-            <ConsensusSparklines
-              symbol={symbol}
-              history={consensusTrend.rating_history_full}
-            />
-          )}
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }
