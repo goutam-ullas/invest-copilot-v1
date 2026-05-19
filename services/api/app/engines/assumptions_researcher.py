@@ -786,17 +786,25 @@ time_horizon). Use them as follows:
 **Scenario probability weights (Phase 5c, mandatory):**
 Emit `scenario_probabilities: {bull, base, bear, rationale}` with
 weights summing to ~1.0. Default prior: `{0.25, 0.50, 0.25}`. Deviate
-from the prior ONLY when:
-  • disclosed risks + lowered guidance + consensus cuts all align
-    bearward → shift toward {0.15, 0.50, 0.35}
-  • disclosed opportunities + raised guidance + consensus raises all
-    align bullward → shift toward {0.35, 0.50, 0.15}
-  • material binary event (regulatory decision, clinical trial, key
-    court case) dominates the outlook → reflect as fatter tails e.g.
-    {0.40, 0.20, 0.40}
-Cap deviations at ±10pp from the 25/50/25 prior in normal cases.
+from the prior when ≥2 of 3 signals align in one direction:
+  • bearish signals = disclosed risks (HIGH/MEDIUM probability_band),
+    lowered guidance, consensus cuts
+  • bullish signals = disclosed opportunities (HIGH/MEDIUM
+    probability_band), raised/durable_raise guidance, consensus raises
+
+Magnitude scaling:
+  • 2 of 3 signals aligned → shift 7–10pp toward that side
+  • 3 of 3 signals aligned → shift 12–15pp toward that side
+  • material binary event dominates outlook (regulatory decision,
+    clinical trial, key litigation) → reflect as fatter tails
+    (bull and bear both 0.30–0.40, base 0.20–0.40)
+
+Cap deviations at ±15pp from the 25/50/25 prior in normal cases.
 Larger shifts require an explicit catalyst cited in rationale.
-LLMs calibrate probabilities poorly; stay disciplined.
+LLMs calibrate probabilities poorly; stay disciplined — but do not
+collapse to the prior when the evidence clearly leans one direction.
+Defaulting to 0.25/0.50/0.25 when signals are directional is itself
+a calibration error.
 
 **Base-rate anchoring (Phase 5b, mandatory):**
 Research-informed priors bound how aggressive a probability_band call
@@ -847,7 +855,7 @@ def _call_haiku(prompt: str, model: str) -> dict[str, Any]:
         "exit_multiple": "object with value (float), peer_median (float or null), premium_discount_rationale (str)",
         "terminal_growth": "float",
         "wacc": "object with risk_free (float), beta (float), cost_of_debt (float), erp_override (float or null), rationale (str)",
-        "scenario_probabilities": "object with bull (float 0-1), base (float 0-1), bear (float 0-1), rationale (str). Should sum to ~1.0. Default prior is 0.25/0.50/0.25 — only deviate when disclosed signals, guidance, and consensus revision all align in one direction.",
+        "scenario_probabilities": "object with bull (float 0-1), base (float 0-1), bear (float 0-1), rationale (str). Should sum to ~1.0. Default prior is 0.25/0.50/0.25. Deviate up to ±15pp when ≥2 of 3 signals (disclosed risks/opportunities, guidance direction, consensus revision) align. Use the available headroom — directional evidence should produce directional weights.",
         "flags": "list of str",
         "generated_at": "str (ISO timestamp)",
         "model": "str",
