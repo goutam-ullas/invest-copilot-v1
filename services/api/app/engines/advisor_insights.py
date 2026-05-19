@@ -102,7 +102,7 @@ def _fetch_from_db(eng, user_id: str) -> list[dict]:
                 WHERE user_id = :user_id
                   AND insight_date = :today
                   AND {dismissed_expr}
-                  AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear')
+                  AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear', 'target_change')
                 ORDER BY id ASC
                 LIMIT 50
                 """
@@ -266,18 +266,20 @@ def _build_insights(eng, user_id: str) -> list[dict]:
 
     # 2026-05-18 (Commit A) — Lead Analyst output deltas. view_change
     # surfaces when our own model flips POSITIVE↔NEUTRAL↔NEGATIVE on a
-    # held name; target_change surfaces when the LA's base-case price
-    # target moves ≥8% between runs. Both gate on data presence — no
-    # analyst_research rows for the symbol → no insight.
+    # held name. Gated on data presence.
+    #
+    # 2026-05-19 — `target_change` emitter retired: target moves alone
+    # weren't directional enough to consistently warrant a feed slot
+    # (they often correlate with view_change which already fires), and
+    # the dollar-target framing felt prescriptive next to the rest of
+    # the research-toned feed. The `_target_change_insights` function
+    # remains in the file as dead code so the read-side filter (in
+    # `_fetch_from_db` + `/insights/feed`) is the single source of
+    # truth on what surfaces.
     try:
         insights.extend(_view_change_insights(eng, user_id))
     except Exception as exc:
         log.warning("view_change insight build failed: %s", exc)
-
-    try:
-        insights.extend(_target_change_insights(eng, user_id))
-    except Exception as exc:
-        log.warning("target_change insight build failed: %s", exc)
 
     # 2026-05-18 (Commit B) — Tier A symbol-layer additions.
     try:
@@ -365,7 +367,7 @@ def _build_insights(eng, user_id: str) -> list[dict]:
         "macro_regime_change": 4,
         # Tier 2 — material updates (LA-output deltas first, then sell-side)
         "view_change": 8,
-        "target_change": 9,
+        # target_change retired 2026-05-19 — kept out of priority map.
         "rating_change": 10,
         "estimate_revision": 11,
         "material_event": 12,

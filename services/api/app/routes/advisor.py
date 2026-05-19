@@ -771,7 +771,7 @@ def get_insights_unread_count(user_id: str = Depends(get_authenticated_user_id))
                 "  SELECT DISTINCT insight_date, type, COALESCE(symbol, '') AS sym "
                 "  FROM user_advisor_insights "
                 f"  WHERE user_id = :uid AND {dismissed_expr} AND viewed_at IS NULL "
-                "    AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear')"
+                "    AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear', 'target_change')"
                 ") sub"
             ), {"uid": user_id}).first()
         return {"ok": True, "count": int(row[0]) if row else 0}
@@ -819,7 +819,7 @@ def get_insights_feed(
                        data_json, viewed_at, acted_on, reaction, created_at
                 FROM user_advisor_insights
                 WHERE user_id = :uid AND {dismissed_expr} AND {date_filter}
-                  AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear')
+                  AND type NOT IN ('portfolio_pulse', 'portfolio_all_clear', 'target_change')
                 ORDER BY insight_date DESC, id ASC
                 LIMIT :lim
                 """
