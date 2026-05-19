@@ -22,6 +22,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
+import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
 type Props = {
@@ -46,13 +47,12 @@ type Props = {
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
 type SortDir = "asc" | "desc";
 // 2026-05-19 — Portfolio + Analysis merged; the jump-bar covers the
-// full diagnostic flow. "performance" / "exposure" / "risk" / "findings"
-// resolve to divs rendered by <AnalysisTerminal embedded /> (by id, not
-// ref) so we don't need refs for them here.
+// full diagnostic flow. "exposure" / "risk" / "findings" resolve to
+// divs rendered by <AnalysisTerminal embedded /> (by id, not ref) so
+// we don't need refs for them here.
 type SectionId =
   | "overview"
   | "health"
-  | "performance"
   | "exposure"
   | "risk"
   | "findings"
@@ -73,7 +73,9 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "health", label: "Health" },
-  { id: "performance", label: "Performance" },
+  // 2026-05-19 — "Performance" jump-bar entry retired. The chart +
+  // metric tiles + heatmap now all live inside Overview as one
+  // continuous block (PerformanceChart + PerformanceSection).
   { id: "exposure", label: "Exposure" },
   { id: "risk", label: "Risk" },
   { id: "findings", label: "Findings" },
@@ -217,7 +219,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
       { id: "overview", el: overviewRef.current },
       { id: "health", el: healthRef.current },
-      { id: "performance", el: document.getElementById("performance") },
+      // Performance section retired — PerformanceSection renders inside Overview.
       { id: "exposure", el: document.getElementById("exposure") },
       { id: "risk", el: document.getElementById("risk") },
       { id: "findings", el: document.getElementById("findings") },
@@ -1270,6 +1272,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <section ref={overviewRef}>
         <PerformanceChart onUploadCSV={onUploadCSV} />
+        {/* 2026-05-19 — Performance metrics + monthly heatmap moved
+            inline here (was a separate "Performance" section). The
+            sparkline duplication is gone — PerformanceChart owns the
+            visualization, PerformanceSection owns the numbers. */}
+        <PerformanceSection perfData={perfData} />
       </section>
 
       {/* ══════════════════════════════════════════
@@ -1327,7 +1334,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           SECTION 3: PORTFOLIO HEALTH SCORECARD
           ══════════════════════════════════════════ */}
       <section className="strategySection" ref={healthRef}>
-        <h2 className="strategySectionTitle">Portfolio Health</h2>
+        <h2 className="strategySectionTitle">Health</h2>
         <div className="healthScorecard">
           <MetricTile
             label="Effective Concentration"
@@ -1473,7 +1480,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <section className="strategySection" ref={holdingsRef}>
         <div className="holdingsTableHeader">
-          <h2 className="strategySectionTitle">All Holdings</h2>
+          <h2 className="strategySectionTitle">Holdings</h2>
           <div className="holdingsHeaderRight">
             <div className="portfolioActionBtns">
               <button className="portfolioActionBtn" onClick={() => { setShowAddForm(p => !p); setBulkEditMode(false); }}>

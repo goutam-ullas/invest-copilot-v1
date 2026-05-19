@@ -38,10 +38,12 @@ import { TabSectionDivider } from "@/components/symbol/tabs/TabSectionDivider";
 // (rich layout for high-severity, compact row for medium/info) drives
 // the merged section that replaces Attention + Next Steps.
 import { FindingCard, type Finding } from "@/components/analysis/FindingCard";
-// 2026-05-19 — Sector + Factor visuals (previously rendered only inside
-// renderSnapshot, which is skipped in `embedded` mode) need to live in
-// renderExposure too so the merged Portfolio surface keeps them visible.
-import { SectorDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
+// 2026-05-19 — Factor radar surfaces inside the embedded Exposure
+// section. Sector allocation uses the inline donut + vs-S&P table
+// already defined locally; AllocationCharts.SectorDonut is no longer
+// imported because its appearance diverged from the rest of the
+// Exposure block.
+import { FactorRadar } from "@/components/portfolio/AllocationCharts";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -772,7 +774,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     if (!hasGeo && !hasAssetClass && !hasMarketCap && !hasThemes && !hasQuality) {
       return (
         <section className="rptSection">
-          <h2 className="rptSectionTitle">Exposure Breakdown</h2>
+          <h2 className="rptSectionTitle">Exposure</h2>
           <p className="rptNarrative rptMuted">Exposure analysis loading...</p>
         </section>
       );
@@ -780,7 +782,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
 
     return (
       <section className="rptSection">
-        <h2 className="rptSectionTitle">Exposure Breakdown</h2>
+        <h2 className="rptSectionTitle">Exposure</h2>
         <p className="rptNarrative">
           {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). Most advisors recommend 15-20% international allocation for diversification. `}
           {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% — below the commonly recommended 15-20% target. `}
@@ -789,19 +791,90 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           {hasMarketCap && `Market cap spread across ${marketCapDist.length} tiers.`}
         </p>
 
-        {/* 2026-05-19 — Sector Allocation + Factor Tilt visualizations
-            (previously lived only inside renderSnapshot, which the embedded
-            Portfolio mount skips). Placed at the top of Exposure so the
-            merged Portfolio surface keeps them above geography / asset
-            class / market cap / theme breakdowns. */}
-        {(sectorWeights.length > 0 || Object.keys(tilts).length > 0) && (
-          <div className="allocationGrid" style={{ marginTop: 8, marginBottom: 16 }}>
-            {sectorWeights.length > 0 && (
-              <SectorDonut data={sectorWeights} missingSectors={missingSectors} />
-            )}
-            {Object.keys(tilts).length > 0 && (
+        {/* 2026-05-19 — Sector Allocation (inline donut + vs S&P 500 table,
+            lifted from renderSnapshot for visual consistency with the
+            other Exposure donuts) + Factor Tilt. Both originally lived
+            only inside renderSnapshot, which the embedded Portfolio
+            mount skips. */}
+        {sectorWeights.length > 0 && (
+          <div className="rptSnapshotGrid">
+            <div>
+              <div className="rptChartLabel">Sector allocation</div>
+              <div
+                ref={donutRef}
+                style={{ position: "relative" }}
+                onMouseLeave={() => setHoveredSector(null)}
+              >
+                <svg viewBox="0 0 200 200" className="rptDonut">
+                  {(() => {
+                    let cumAngle = 0;
+                    return sectorWeights.map((s: any, i: number) => {
+                      const pct = s.weight / 100;
+                      const startAngle = cumAngle; cumAngle += pct * 360;
+                      const r = 80, cx = 100, cy = 100;
+                      const startRad = (startAngle - 90) * Math.PI / 180;
+                      const endRad = (cumAngle - 90) * Math.PI / 180;
+                      const largeArc = pct > 0.5 ? 1 : 0;
+                      const x1 = cx + r * Math.cos(startRad), y1 = cy + r * Math.sin(startRad);
+                      const x2 = cx + r * Math.cos(endRad), y2 = cy + r * Math.sin(endRad);
+                      const handleHover = (e: React.MouseEvent<SVGPathElement>) => {
+                        if (!donutRef.current) return;
+                        const rect = donutRef.current.getBoundingClientRect();
+                        setHoveredSector({ name: s.sector, weight: s.weight, x: e.clientX - rect.left, y: e.clientY - rect.top });
+                      };
+                      return (
+                        <path key={i} d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`}
+                          fill={COLORS[i % COLORS.length]} opacity={hoveredSector?.name === s.sector ? 1 : 0.85}
+                          style={{ cursor: "pointer", transition: "opacity 0.15s" }}
+                          onMouseEnter={handleHover}
+                          onMouseMove={handleHover}
+                        />
+                      );
+                    });
+                  })()}
+                  <circle cx="100" cy="100" r="45" fill="var(--bg)" />
+                  <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="16" fontWeight="700">{sectorWeights.length}</text>
+                  <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="9">sectors</text>
+                </svg>
+                {hoveredSector && (
+                  <div className="rptDonutTooltip" style={{ left: hoveredSector.x, top: hoveredSector.y - 10 }}>
+                    {hoveredSector.name}: {hoveredSector.weight.toFixed(1)}%
+                  </div>
+                )}
+              </div>
+            </div>
+            <div>
+              <div className="rptChartLabel">vs S&amp;P 500</div>
+              <table className="anTable anTableCompact">
+                <thead><tr><th className="anTh">Sector</th><th className="anTh anThRight">You</th><th className="anTh anThRight">S&amp;P</th><th className="anTh" style={{ width: 100 }}>Delta</th></tr></thead>
+                <tbody>
+                  {sectorWeights.map((s: any, i: number) => {
+                    const spWeight = SP500_SECTORS[s.sector] || 0;
+                    const diff = s.weight - spWeight;
+                    return (
+                      <tr key={s.sector} className="anTr">
+                        <td className="anTd"><span style={{ color: COLORS[i % COLORS.length], marginRight: 6 }}>●</span>{s.sector}</td>
+                        <td className="anTd anTdRight">{s.weight.toFixed(0)}%</td>
+                        <td className="anTd anTdRight" style={{ color: "var(--muted)" }}>{spWeight}%</td>
+                        <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "#1A8FD4" : "#ef4444", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "#1A8FD4" : "#ef4444" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {missingSectors.length > 0 && (
+                <div style={{ marginTop: 8, fontSize: "0.75rem", color: "var(--muted)" }}>No exposure: {missingSectors.join(", ")}</div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {Object.keys(tilts).length > 0 && (
+          <div className="rptSnapshotGrid" style={{ marginTop: 12 }}>
+            <div>
+              <div className="rptChartLabel">Factor tilt</div>
               <FactorRadar tilts={tilts as any} loading={false} />
-            )}
+            </div>
           </div>
         )}
 
@@ -1357,7 +1430,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   const riskDataAvailable = !!(var95 || risk?.portfolio_cvar_95);
   const renderRiskSection = () => (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">Risk Profile</h2>
+      <h2 className="rptSectionTitle">Risk</h2>
 
       {/* ─── Scenario stress ───────────────────────────────────
           Phase W1 — macro grouping mirrors the per-symbol tab pattern.
@@ -1688,9 +1761,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   // ═══════════════════════════════════════════════════════════════════
   if (embedded) {
     if (dataLoading) return null;
+    // 2026-05-19 — Performance section retired here. Its metrics +
+    // monthly heatmap moved into PortfolioScreen Overview (rendered
+    // by <PerformanceSection />) so PerformanceChart and the metric
+    // tiles sit together as one continuous "Overview" surface.
     return (
       <>
-        <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
         <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
         <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
         <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
