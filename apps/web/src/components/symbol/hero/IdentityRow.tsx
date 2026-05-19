@@ -44,28 +44,7 @@ export type IdentityRowProps = {
   high52?: number | null;
   low52?: number | null;
   marketCap?: number | null;
-  /** When the LA-time price drifted >5% from live, surface "Analyzed at $X · Nh ago". */
-  analysisPrice?: number | null;
-  analysisTs?: string | null;
 };
-
-function humanAgo(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  try {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return null;
-    const secs = (Date.now() - d.getTime()) / 1000;
-    if (secs < 60) return "just now";
-    const mins = Math.round(secs / 60);
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.round(mins / 60);
-    if (hrs < 48) return `${hrs}h ago`;
-    const days = Math.round(hrs / 24);
-    return `${days}d ago`;
-  } catch {
-    return null;
-  }
-}
 
 export function IdentityRow({
   symbol,
@@ -82,8 +61,6 @@ export function IdentityRow({
   high52,
   low52,
   marketCap,
-  analysisPrice,
-  analysisTs,
 }: IdentityRowProps) {
   const { fmtCC } = useFormat();
   const isMobile = useIsMobile();
@@ -104,14 +81,6 @@ export function IdentityRow({
   const changeTooltip = useWindowReturn
     ? `Total return over the last ${windowLabel}. Updates when you change the chart range below.`
     : `Change in stock price since yesterday's close.`;
-
-  const showAnalysisDrift =
-    typeof price === "number" &&
-    price > 0 &&
-    typeof analysisPrice === "number" &&
-    analysisPrice > 0 &&
-    Math.abs((price - analysisPrice) / analysisPrice) > 0.05;
-  const analysisAgo = showAnalysisDrift ? humanAgo(analysisTs) : null;
 
   const in52wRange =
     typeof price === "number" &&
@@ -344,21 +313,6 @@ export function IdentityRow({
             </span>
           </span>
         )}
-
-      {/* Optional drift microcopy (only when live price has diverged >5% from analysis-time price) */}
-      {showAnalysisDrift && typeof analysisPrice === "number" && (
-        <span
-          style={{
-            fontSize: "0.66rem",
-            color: "var(--muted)",
-            fontVariantNumeric: "tabular-nums",
-          }}
-          title="Price captured when the deep-dive analysis ran. Targets and upside shown on this page are computed against the current live price."
-        >
-          Analyzed at ${analysisPrice.toFixed(2)}
-          {analysisAgo ? ` · ${analysisAgo}` : ""}
-        </span>
-      )}
 
       {/* Meta cluster (right-aligned): name · sector · industry · model pill.
           marginLeft: auto pushes the cluster to the far right; flex-wrap

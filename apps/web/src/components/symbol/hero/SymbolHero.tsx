@@ -494,8 +494,6 @@ export function SymbolHero({
         high52={high52}
         low52={low52}
         marketCap={marketCap}
-        analysisPrice={analysisPrice}
-        analysisTs={analysisTs}
       />
 
       {/* Phase 7.30 — rebase caption (middle tier). Only renders when the
