@@ -1089,3 +1089,411 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
     except Exception as e:
         log.warning("fetch_consensus_signals(%s) failed: %s", sym, e)
         return None
+
+
+# ---------------------------------------------------------------------------
+# Phase: ConsensusTrend — WSJ-style time-series panel data assembly
+# ---------------------------------------------------------------------------
+
+# Per-process cache (5 min TTL). Tab mounts hammer this for a hot symbol;
+# the underlying tables refresh daily, so 5 min is conservative.
+_CT_CACHE: dict[str, tuple[float, dict]] = {}
+_CT_CACHE_TTL_SEC = 300
+
+# How far off-target a snapshot can be before we mark the slot "partial".
+_CT_SLOT_TOLERANCE_DAYS = 14
+
+
+def _ct_quarter_label(period_end: str) -> str:
+    """'2026-06-30' → 'Q2 2026'. Tolerates malformed input."""
+    try:
+        y, m, _ = period_end.split("-")
+        q = (int(m) - 1) // 3 + 1
+        return f"Q{q} {y}"
+    except Exception:
+        return str(period_end)
+
+
+def _ct_nearest_rating_row(conn, sym: str, region: str, target: datetime) -> dict | None:
+    """Pull the `sell_side_ratings` row whose run_ts is closest to `target`.
+
+    Returns None when no rows exist for the symbol. Includes the absolute
+    day-offset so the caller can decide whether to flag `partial: true`.
+    """
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    if is_sqlite:
+        # SQLite: julianday() returns a float day-count; ABS-of-diff works.
+        sql = """
+            SELECT buy_count, hold_count, sell_count, strong_buy_count,
+                   strong_sell_count, consensus_rating, run_ts,
+                   ABS(julianday(run_ts) - julianday(:target)) AS day_offset
+            FROM sell_side_ratings
+            WHERE UPPER(symbol) = UPPER(:sym)
+              AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+              AND run_ts IS NOT NULL
+            ORDER BY day_offset ASC
+            LIMIT 1
+        """
+        target_param = target.strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        sql = """
+            SELECT buy_count, hold_count, sell_count, strong_buy_count,
+                   strong_sell_count, consensus_rating, run_ts,
+                   ABS(EXTRACT(EPOCH FROM (run_ts - :target)) / 86400.0) AS day_offset
+            FROM sell_side_ratings
+            WHERE UPPER(symbol) = UPPER(:sym)
+              AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+              AND run_ts IS NOT NULL
+            ORDER BY day_offset ASC
+            LIMIT 1
+        """
+        target_param = target
+    row = conn.execute(text(sql), {"sym": sym, "reg": region, "target": target_param}).mappings().first()
+    if not row:
+        return None
+    return dict(row)
+
+
+def _ct_consensus_row_at(conn, sym: str, region: str, period_end: str, target: datetime) -> dict | None:
+    """Latest `consensus_estimates` row for (sym, period_end) whose
+    fetched_at is closest to `target`. Time-travel friendly: future
+    targets pick up the most recent fetch; past targets pick up the
+    snapshot active at the time."""
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    if is_sqlite:
+        sql = """
+            SELECT eps_est_mean, eps_est_high, eps_est_low, num_analysts, fetched_at,
+                   ABS(julianday(fetched_at) - julianday(:target)) AS day_offset
+            FROM consensus_estimates
+            WHERE UPPER(symbol) = UPPER(:sym)
+              AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+              AND period_end = :pe
+              AND fetched_at IS NOT NULL
+            ORDER BY day_offset ASC
+            LIMIT 1
+        """
+        target_param = target.strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        sql = """
+            SELECT eps_est_mean, eps_est_high, eps_est_low, num_analysts, fetched_at,
+                   ABS(EXTRACT(EPOCH FROM (fetched_at - :target)) / 86400.0) AS day_offset
+            FROM consensus_estimates
+            WHERE UPPER(symbol) = UPPER(:sym)
+              AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+              AND period_end = :pe
+              AND fetched_at IS NOT NULL
+            ORDER BY day_offset ASC
+            LIMIT 1
+        """
+        target_param = target
+    row = conn.execute(text(sql), {"sym": sym, "reg": region, "pe": period_end, "target": target_param}).mappings().first()
+    return dict(row) if row else None
+
+
+def _ct_rating_history(conn, sym: str, region: str, now: datetime) -> list[dict]:
+    """Three time slices: 3mo / 1mo / today. Each entry exposes the raw
+    5-bucket counts plus the consensus_rating scalar."""
+    out: list[dict] = []
+    targets = [
+        ("3mo", now - timedelta(days=90)),
+        ("1mo", now - timedelta(days=30)),
+        ("now", now),
+    ]
+    for _, t in targets:
+        row = _ct_nearest_rating_row(conn, sym, region, t)
+        if not row:
+            out.append({
+                "as_of": t.strftime("%Y-%m-%d"),
+                "strong_buy": 0, "buy": 0, "hold": 0, "sell": 0, "strong_sell": 0,
+                "consensus_rating": None,
+                "partial": True,
+            })
+            continue
+        run_ts = row.get("run_ts")
+        as_of = (run_ts.strftime("%Y-%m-%d") if hasattr(run_ts, "strftime")
+                 else str(run_ts).split(" ")[0] if run_ts else t.strftime("%Y-%m-%d"))
+        partial = (row.get("day_offset") or 0) > _CT_SLOT_TOLERANCE_DAYS
+        out.append({
+            "as_of": as_of,
+            "strong_buy": int(row.get("strong_buy_count") or 0),
+            "buy": int(row.get("buy_count") or 0),
+            "hold": int(row.get("hold_count") or 0),
+            "sell": int(row.get("sell_count") or 0),
+            "strong_sell": int(row.get("strong_sell_count") or 0),
+            "consensus_rating": float(row["consensus_rating"]) if row.get("consensus_rating") is not None else None,
+            "partial": partial,
+        })
+    return out
+
+
+def _ct_estimate_trends(conn, sym: str, region: str, now: datetime) -> list[dict]:
+    """Next 2 upcoming quarters. For each: current / 1mo / 3mo consensus
+    EPS + raising/cutting/stable classifier."""
+    today_str = now.strftime("%Y-%m-%d")
+    period_rows = conn.execute(text("""
+        SELECT DISTINCT period_end
+        FROM consensus_estimates
+        WHERE UPPER(symbol) = UPPER(:sym)
+          AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+          AND period_end > :today
+        ORDER BY period_end ASC
+        LIMIT 2
+    """), {"sym": sym, "reg": region, "today": today_str}).fetchall()
+    out: list[dict] = []
+    for r in period_rows:
+        pe = r[0]
+        current = _ct_consensus_row_at(conn, sym, region, pe, now)
+        one_mo = _ct_consensus_row_at(conn, sym, region, pe, now - timedelta(days=30))
+        three_mo = _ct_consensus_row_at(conn, sym, region, pe, now - timedelta(days=90))
+        cur_eps = (current or {}).get("eps_est_mean")
+        one_eps = (one_mo or {}).get("eps_est_mean")
+        three_eps = (three_mo or {}).get("eps_est_mean")
+        # Classify trend via 3mo→current drift (±2% threshold; same as
+        # _surprise_dir's beat/miss bucket so the visual language matches).
+        trend = "stable"
+        drift_pct = _revision_pct(three_eps, cur_eps)
+        if drift_pct is not None:
+            if drift_pct > 2.0:
+                trend = "raising"
+            elif drift_pct < -2.0:
+                trend = "cutting"
+        out.append({
+            "period_end": pe,
+            "label": _ct_quarter_label(pe),
+            "current": cur_eps,
+            "one_month_ago": one_eps,
+            "three_months_ago": three_eps,
+            "trend": trend,
+        })
+    return out
+
+
+def _ct_quarterly_history(conn, sym: str, region: str) -> list[dict]:
+    """Last 6 quarters of actuals + the consensus snapshot that existed
+    at the time of reporting (not today's revised numbers)."""
+    rows = conn.execute(text("""
+        SELECT period_end, actual_eps, estimated_eps, surprise_pct, reported_at
+        FROM earnings_actuals
+        WHERE UPPER(symbol) = UPPER(:sym)
+          AND actual_eps IS NOT NULL
+        ORDER BY period_end DESC
+        LIMIT 6
+    """), {"sym": sym}).fetchall()
+    out: list[dict] = []
+    for r in rows:
+        pe = r[0]
+        actual = r[1]
+        reported_at = r[4]
+        # Consensus range as of report date.
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        # Coerce reported_at to a datetime when present so we can pass it
+        # to the same nearest-row helper; if unavailable, fall back to the
+        # estimated_eps field on the actuals row (still meaningful, just
+        # without a range).
+        target_dt = None
+        if reported_at:
+            if hasattr(reported_at, "isoformat"):
+                target_dt = reported_at
+            else:
+                try:
+                    target_dt = datetime.fromisoformat(str(reported_at).replace("Z", "+00:00"))
+                except Exception:
+                    target_dt = None
+        consensus = None
+        range_low = None
+        range_high = None
+        if target_dt is not None:
+            try:
+                # We want the consensus that existed AT report time, so
+                # we constrain fetched_at <= reported_at and take the most
+                # recent qualifying snapshot.
+                if is_sqlite:
+                    crow = conn.execute(text("""
+                        SELECT eps_est_mean, eps_est_high, eps_est_low
+                        FROM consensus_estimates
+                        WHERE UPPER(symbol) = UPPER(:sym)
+                          AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+                          AND period_end = :pe
+                          AND fetched_at <= :rep
+                        ORDER BY fetched_at DESC
+                        LIMIT 1
+                    """), {"sym": sym, "reg": region, "pe": pe,
+                            "rep": target_dt.strftime("%Y-%m-%d %H:%M:%S")}).mappings().first()
+                else:
+                    crow = conn.execute(text("""
+                        SELECT eps_est_mean, eps_est_high, eps_est_low
+                        FROM consensus_estimates
+                        WHERE UPPER(symbol) = UPPER(:sym)
+                          AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+                          AND period_end = :pe
+                          AND fetched_at <= :rep
+                        ORDER BY fetched_at DESC
+                        LIMIT 1
+                    """), {"sym": sym, "reg": region, "pe": pe, "rep": target_dt}).mappings().first()
+                if crow:
+                    consensus = crow.get("eps_est_mean")
+                    range_low = crow.get("eps_est_low")
+                    range_high = crow.get("eps_est_high")
+            except Exception:
+                pass
+        # Final fallback: estimated_eps from the actuals row itself.
+        if consensus is None:
+            consensus = r[2]
+        out.append({
+            "period_end": pe,
+            "label": _ct_quarter_label(pe),
+            "actual": actual,
+            "consensus": consensus,
+            "range_low": range_low,
+            "range_high": range_high,
+            "surprise_pct": r[3],
+        })
+    # Chronological for the chart (oldest → newest).
+    out.reverse()
+    return out
+
+
+def _ct_future_quarters(conn, sym: str, region: str, now: datetime) -> list[dict]:
+    """Next 2 upcoming `period_end` with latest consensus_estimates row.
+    Drives the right-hand side of the EPS range chart (range bar + midline,
+    no actual dot)."""
+    today_str = now.strftime("%Y-%m-%d")
+    rows = conn.execute(text("""
+        SELECT period_end,
+               (SELECT eps_est_mean FROM consensus_estimates ce2
+                WHERE UPPER(ce2.symbol) = UPPER(:sym)
+                  AND COALESCE(ce2.region, 'us') = COALESCE(:reg, 'us')
+                  AND ce2.period_end = ce.period_end
+                ORDER BY ce2.fetched_at DESC LIMIT 1) AS eps_est_mean,
+               (SELECT eps_est_low FROM consensus_estimates ce2
+                WHERE UPPER(ce2.symbol) = UPPER(:sym)
+                  AND COALESCE(ce2.region, 'us') = COALESCE(:reg, 'us')
+                  AND ce2.period_end = ce.period_end
+                ORDER BY ce2.fetched_at DESC LIMIT 1) AS eps_est_low,
+               (SELECT eps_est_high FROM consensus_estimates ce2
+                WHERE UPPER(ce2.symbol) = UPPER(:sym)
+                  AND COALESCE(ce2.region, 'us') = COALESCE(:reg, 'us')
+                  AND ce2.period_end = ce.period_end
+                ORDER BY ce2.fetched_at DESC LIMIT 1) AS eps_est_high
+        FROM (
+            SELECT DISTINCT period_end
+            FROM consensus_estimates
+            WHERE UPPER(symbol) = UPPER(:sym)
+              AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+              AND period_end > :today
+            ORDER BY period_end ASC
+            LIMIT 2
+        ) ce
+    """), {"sym": sym, "reg": region, "today": today_str}).fetchall()
+    return [
+        {
+            "period_end": r[0],
+            "label": _ct_quarter_label(r[0]),
+            "consensus": r[1],
+            "range_low": r[2],
+            "range_high": r[3],
+        }
+        for r in rows
+    ]
+
+
+def _ct_price_target(conn, sym: str, region: str) -> dict | None:
+    """Latest sell-side price target + current price anchor."""
+    row = conn.execute(text("""
+        SELECT target_mean, target_high, target_low, run_ts
+        FROM sell_side_ratings
+        WHERE UPPER(symbol) = UPPER(:sym)
+          AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+          AND target_mean IS NOT NULL
+        ORDER BY run_ts DESC NULLS LAST
+        LIMIT 1
+    """), {"sym": sym, "reg": region}).mappings().first()
+    if not row:
+        return None
+    # Anchor price — try a live-ish snapshot first, fall back to the
+    # most recent daily close.
+    current_price = None
+    as_of = None
+    try:
+        from ..data import market_data as _md
+        snap = _md.fetch_price_snapshot(sym, region=region, max_stored_age_hours=2)
+        if snap and getattr(snap, "price", None):
+            current_price = float(snap.price)
+            as_of = getattr(snap, "asof_ts", None)
+    except Exception:
+        pass
+    if current_price is None:
+        try:
+            mpd = conn.execute(text("""
+                SELECT close, ts FROM market_price_daily
+                WHERE UPPER(symbol) = UPPER(:sym)
+                  AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+                  AND close IS NOT NULL
+                ORDER BY ts DESC
+                LIMIT 1
+            """), {"sym": sym, "reg": region}).first()
+            if mpd:
+                current_price = float(mpd[0])
+                ts = mpd[1]
+                as_of = ts.isoformat() if hasattr(ts, "isoformat") else str(ts)
+        except Exception:
+            pass
+    mean = float(row["target_mean"]) if row.get("target_mean") is not None else None
+    return {
+        "high": float(row["target_high"]) if row.get("target_high") is not None else None,
+        # `median` is approximated by `mean` until per-analyst raw targets
+        # land. Documented in the API contract; frontend treats them as
+        # interchangeable for v1.
+        "median": mean,
+        "low": float(row["target_low"]) if row.get("target_low") is not None else None,
+        "average": mean,
+        "current_price": current_price,
+        "as_of": as_of,
+    }
+
+
+def _ct_next_report_date(conn, sym: str, region: str, now: datetime) -> str | None:
+    today_str = now.strftime("%Y-%m-%d")
+    row = conn.execute(text("""
+        SELECT report_date FROM earnings_calendar
+        WHERE UPPER(symbol) = UPPER(:sym)
+          AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+          AND report_date > :today
+        ORDER BY report_date ASC
+        LIMIT 1
+    """), {"sym": sym, "reg": region, "today": today_str}).first()
+    return row[0] if row else None
+
+
+def get_consensus_trend(symbol: str, region: str | None = None) -> dict:
+    """WSJ-style consensus trend payload. Returns `{"ok": bool, ...}` —
+    never raises. Empty sections return as empty lists / null fields;
+    the frontend hides subsections that have no data."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "error": "missing symbol"}
+    reg = (region or get_region_for_symbol(sym) or "us").lower()
+    cache_key = f"{sym}:{reg}"
+    cached = _CT_CACHE.get(cache_key)
+    now_unix = datetime.now(tz=timezone.utc).timestamp()
+    if cached and (now_unix - cached[0]) < _CT_CACHE_TTL_SEC:
+        return cached[1]
+    try:
+        now = datetime.now(tz=timezone.utc)
+        eng = get_engine()
+        with eng.connect() as conn:
+            payload = {
+                "ok": True,
+                "symbol": sym,
+                "rating_history": _ct_rating_history(conn, sym, reg, now),
+                "estimate_trends": _ct_estimate_trends(conn, sym, reg, now),
+                "quarterly_history": _ct_quarterly_history(conn, sym, reg),
+                "future_quarters": _ct_future_quarters(conn, sym, reg, now),
+                "price_target": _ct_price_target(conn, sym, reg),
+                "next_report_date": _ct_next_report_date(conn, sym, reg, now),
+            }
+        _CT_CACHE[cache_key] = (now_unix, payload)
+        return payload
+    except Exception as e:
+        log.warning("get_consensus_trend(%s) failed: %s", sym, e)
+        return {"ok": False, "error": str(e), "symbol": sym}

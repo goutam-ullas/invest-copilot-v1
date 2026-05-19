@@ -8999,3 +8999,16 @@ def opportunities(
     if isinstance(result, dict) and "opportunities" in result:
         result["opportunities"] = _strip_fit(result.get("opportunities", []))
     return result
+
+
+@router.get("/engines/consensus-trend/{symbol}")
+def get_consensus_trend_endpoint(
+    symbol: str,
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """WSJ-style consensus trend: ratings migration, estimate drift,
+    quarterly beat/miss vs analyst range, and price-target dispersion.
+    Available to all logged-in users (Starter + Pro)."""
+    from app.engines.consensus_engine import get_consensus_trend
+    return get_consensus_trend(symbol.upper(), region=region)
