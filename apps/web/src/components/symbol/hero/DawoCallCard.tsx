@@ -37,10 +37,10 @@ function viewTone(view?: string | null): { color: string; label: string } {
 }
 
 function convictionTone(pct: number): { color: string; label: string } {
-  if (pct >= 75) return { color: "var(--tone-good, #4ade80)", label: "Very high conv" };
-  if (pct >= 60) return { color: "var(--tone-good, #4ade80)", label: "High conv" };
-  if (pct >= 40) return { color: "var(--tone-warn, #fbbf24)", label: "Moderate conv" };
-  return { color: "var(--tone-bad, #f87171)", label: "Low conv" };
+  if (pct >= 75) return { color: "var(--tone-good, #4ade80)", label: "Very high conviction" };
+  if (pct >= 60) return { color: "var(--tone-good, #4ade80)", label: "High conviction" };
+  if (pct >= 40) return { color: "var(--tone-warn, #fbbf24)", label: "Moderate conviction" };
+  return { color: "var(--tone-bad, #f87171)", label: "Low conviction" };
 }
 
 // Compact rail with inline labels under each marker.
@@ -205,7 +205,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
           >
             <span style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(conviction)}</span>
             <span style={{ textTransform: "uppercase", fontSize: "0.54rem", opacity: 0.9 }}>
-              {t.label.replace(" conv", "").toUpperCase()}
+              {t.label.toUpperCase()}
             </span>
           </span>
         );
