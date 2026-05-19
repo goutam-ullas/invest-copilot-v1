@@ -36,6 +36,10 @@ export type StreetConsensusCardProps = {
     label_before: string | null;
     label_after: string | null;
   } | null;
+  /** Fetch lifecycle for the underlying /engines/consensus-trend call.
+   *  Drives the empty-state branching so we don't show "not available"
+   *  while the fetch is still in flight or temporarily errored. */
+  status?: "loading" | "ready" | "error";
 };
 
 const PANEL_H = 60;
@@ -143,13 +147,107 @@ function Sparkline({ title, primary, secondary, children, tooltip, onClick }: Sp
   );
 }
 
-export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend90d }: StreetConsensusCardProps) {
+export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend90d, status }: StreetConsensusCardProps) {
   const { fmtC } = useFormat();
 
-  // Always keep the slot reserved in the hero grid: rendering a small
-  // empty-state when the rating history is unavailable (loading, cold
-  // symbol, sparse coverage) is less jarring than the card winking out
-  // entirely and the Dawo card snapping wide.
+  // Always keep the slot reserved in the hero grid. The state surfaced
+  // depends on `status`:
+  //   loading → muted "Loading sell-side history…" skeleton
+  //   error   → friendly retry-cue with a refresh affordance
+  //   ready   → either the full card (≥3 rows) or the "not available"
+  //             placeholder (confirmed empty)
+  // Previously all three fell through to the same "not available" copy,
+  // which made transient fetch failures look identical to a genuinely
+  // cold symbol.
+  if (status === "loading") {
+    return (
+      <HeroCard
+        title="Street consensus"
+        accent="street"
+        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            minHeight: 96,
+            padding: "8px 0",
+          }}
+        >
+          <div style={{ height: 14, background: "rgba(255,255,255,0.04)", borderRadius: 4, width: "70%" }} />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, 1fr)",
+              gap: 6,
+              marginTop: 4,
+            }}
+          >
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                style={{
+                  height: 56,
+                  background: "rgba(255,255,255,0.02)",
+                  border: "1px solid var(--border, rgba(255,255,255,0.06))",
+                  borderRadius: 6,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      </HeroCard>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <HeroCard
+        title="Street consensus"
+        accent="street"
+        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: 96,
+            fontSize: "0.78rem",
+            color: "var(--muted)",
+            textAlign: "center",
+            padding: "0 12px",
+            gap: 6,
+          }}
+        >
+          <span>Couldn&apos;t load Street consensus.</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== "undefined") window.location.reload();
+            }}
+            style={{
+              background: "none",
+              border: "1px solid var(--border, rgba(255,255,255,0.12))",
+              borderRadius: 4,
+              padding: "4px 10px",
+              fontSize: "0.72rem",
+              color: "var(--accent, #1A8FD4)",
+              cursor: "pointer",
+            }}
+          >
+            Refresh page
+          </button>
+        </div>
+      </HeroCard>
+    );
+  }
+
+  // status === "ready" (or undefined for legacy callers).
+  // Confirmed empty: ETFs, micro-caps, anything where backfill returned
+  // <3 rows.
   if (!history || history.length < 3) {
     return (
       <HeroCard

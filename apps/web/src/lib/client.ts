@@ -1957,7 +1957,16 @@ export type ConsensusTrendResponse = {
   next_report_date?: string | null;
 };
 export async function getConsensusTrend(symbol: string) {
-  return fetchJson<ConsensusTrendResponse>(`/engines/consensus-trend/${symbol.toUpperCase()}`);
+  // directBackend: the Vercel proxy was observed to hang on
+  // `/engines/consensus-trend/*` paths (Cold-start / route-rewrite quirk;
+  // other engine routes work through the proxy). Direct-to-Fly fetch
+  // bypasses the proxy and matches the working pattern used by
+  // screener / portfolio helpers above.
+  return fetchJson<ConsensusTrendResponse>(
+    `/engines/consensus-trend/${symbol.toUpperCase()}`,
+    undefined,
+    { directBackend: true, timeoutMs: 15_000 },
+  );
 }
 export async function stockInsider(symbol: string, region = "us") {
   return fetchJson<InsiderSignalsResponse>(`/engines/insider/${symbol.toUpperCase()}?region=${region}`);

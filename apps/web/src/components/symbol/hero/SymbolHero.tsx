@@ -219,17 +219,39 @@ export function SymbolHero({
   // 90-day rating-trend badge for the TargetStrip consensus marker.
   // Fires one /engines/consensus-trend/{symbol} call per symbol page;
   // backend cache is 5 min so the ConsensusTrendPanel on the Valuation
-  // tab reuses the same response.
+  // tab reuses the same response. Tracks loading + error explicitly so
+  // StreetConsensusCard can distinguish "still fetching" / "transient
+  // failure" / "confirmed empty" — previously all three states fell
+  // through to the same "12-month history not available" placeholder.
   const [consensusTrend, setConsensusTrend] = useState<ConsensusTrendResponse | null>(null);
+  const [consensusTrendStatus, setConsensusTrendStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   useEffect(() => {
     let cancelled = false;
-    getConsensusTrend(symbol)
-      .then((res) => {
-        if (!cancelled && res?.ok) setConsensusTrend(res);
-      })
-      .catch(() => {
-        /* silent — badge just doesn't render */
-      });
+    setConsensusTrendStatus("loading");
+    setConsensusTrend(null);
+    // Retry once on transient failure (network blip, cold backend
+    // machine waking up). 800ms backoff is enough for fly-proxy to
+    // route to a warm machine on second attempt.
+    const fetchWithRetry = async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await getConsensusTrend(symbol);
+          if (cancelled) return;
+          if (res?.ok) {
+            setConsensusTrend(res);
+            setConsensusTrendStatus("ready");
+            return;
+          }
+        } catch {
+          /* fall through to retry */
+        }
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 800));
+      }
+      if (!cancelled) setConsensusTrendStatus("error");
+    };
+    void fetchWithRetry();
     return () => {
       cancelled = true;
     };
@@ -630,6 +652,7 @@ export function SymbolHero({
           history={consensusTrend?.rating_history_full || []}
           currentPrice={price}
           ratingTrend90d={ratingTrend90d}
+          status={consensusTrendStatus}
         />
         </div>
       </div>
