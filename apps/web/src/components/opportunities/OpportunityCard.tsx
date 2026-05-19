@@ -4,6 +4,7 @@ import type { UnifiedOpportunity } from "@/lib/types";
 import { ChannelBadge } from "./ChannelBadge";
 import { ScenarioBar } from "./ScenarioBar";
 import { convictionColor, convictionLabel } from "@/lib/signals";
+import { fmtCurrency } from "@/lib/format";
 
 export type ResearchContext = {
   source: "opportunity" | "holding" | "search" | "copilot";
@@ -215,8 +216,38 @@ function CompactCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">)
 
 // ── Standard variant ─────────────────────────────────────────────────────────
 
+function viewChipStyles(view: string | null | undefined): {
+  bg: string;
+  fg: string;
+  arrow: string;
+} | null {
+  if (!view) return null;
+  const v = view.toUpperCase();
+  if (v === "POSITIVE") return { bg: "rgba(34,197,94,0.10)", fg: "var(--tone-good)", arrow: "\u2191" };
+  if (v === "NEGATIVE") return { bg: "rgba(248,113,113,0.10)", fg: "var(--tone-bad)", arrow: "\u2193" };
+  if (v === "NEUTRAL") return { bg: "rgba(255,255,255,0.05)", fg: "var(--muted)", arrow: "\u2192" };
+  return null;
+}
+
 function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">) {
+  // Minimal feed-style card. Surfaces the four numbers users glance for:
+  // symbol, view direction, upside %, and the price\u2192target anchor. The
+  // conviction bar and ScenarioBar are deliberately dropped \u2014 conviction
+  // reduces to a one-word tag, and scenario probabilities (which cluster
+  // near the 0.25/0.50/0.25 prior in most rows) move to the research
+  // detail page where they have room to be useful.
   const conv = o.conviction ?? null;
+  const currentPrice = o.live_price ?? o.price_snapshot?.price ?? null;
+  const targetBase = o.target_range?.target_base ?? null;
+  const view = o.view ?? null;
+  const vChip = viewChipStyles(view);
+  const upsideTooltip =
+    o.upside_pct != null &&
+    o.upside_pct_at_analysis != null &&
+    Math.abs((o.upside_pct_at_analysis ?? 0) - (o.upside_pct ?? 0)) >= 0.03
+      ? `Upside at analysis: ${fmtUpside(o.upside_pct_at_analysis)}. Today's live: ${fmtUpside(o.upside_pct)}.`
+      : undefined;
+
   return (
     <div
       onClick={() => onOpenResearch(o.symbol, buildContext(o))}
@@ -224,74 +255,121 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
         background: "var(--card, #12121e)",
         border: "1px solid var(--border)",
         borderRadius: 12,
-        padding: "16px 18px",
+        padding: "14px 16px",
         cursor: "pointer",
         transition: "border-color 0.15s",
       }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(26,143,212,0.4)")}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
     >
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-        <div>
-          <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
-          {o.sector && <span style={{ fontSize: "0.72rem", color: "var(--muted)", marginLeft: 8 }}>{o.sector}</span>}
+      {/* Row 1 \u2014 symbol + sector | view chip + upside % */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
+          {o.data_depth === "deep" && (
+            <span
+              aria-hidden
+              title="Deep analysis"
+              style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--tone-good)", flexShrink: 0 }}
+            />
+          )}
+          {o.sector && (
+            <span style={{ fontSize: "0.7rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {o.sector}
+            </span>
+          )}
         </div>
-        <TopRightMetric
-          upsidePct={o.upside_pct}
-          upsidePctAtAnalysis={o.upside_pct_at_analysis}
-          conviction={conv}
-          opportunityScore={o.opportunity_score}
-          size="md"
-        />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          {vChip && (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 3,
+                fontSize: "0.62rem",
+                fontWeight: 700,
+                letterSpacing: "0.04em",
+                padding: "2px 6px",
+                borderRadius: 4,
+                background: vChip.bg,
+                color: vChip.fg,
+                textTransform: "uppercase" as const,
+              }}
+              title={`Dawo view: ${view}`}
+            >
+              <span aria-hidden>{vChip.arrow}</span>
+              {view}
+            </span>
+          )}
+          {o.upside_pct != null && (
+            <span
+              style={{ fontSize: "1.0rem", fontWeight: 800, color: upsideColor(o.upside_pct), lineHeight: 1 }}
+              title={upsideTooltip}
+            >
+              {fmtUpside(o.upside_pct)}
+            </span>
+          )}
+        </div>
       </div>
 
-      <ChannelBadge channel={o.channel} />
+      {/* Row 2 \u2014 price anchor + conviction tag */}
+      {(currentPrice != null || conv != null) && (
+        <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 8, fontSize: "0.76rem", color: "var(--muted)" }}>
+          {currentPrice != null && (
+            <span>
+              {fmtCurrency(currentPrice, "USD", "en-US", { maximumFractionDigits: currentPrice >= 100 ? 0 : 2 })}
+              {targetBase != null && (
+                <>
+                  {" \u2192 "}
+                  <span style={{ color: "var(--text)", fontWeight: 600 }}>
+                    {fmtCurrency(targetBase, "USD", "en-US", { maximumFractionDigits: targetBase >= 100 ? 0 : 2 })}
+                  </span>
+                  <span style={{ marginLeft: 4, opacity: 0.7 }}>base</span>
+                </>
+              )}
+            </span>
+          )}
+          {conv != null && (
+            <>
+              {currentPrice != null && <span style={{ opacity: 0.5 }}>{"\u00B7"}</span>}
+              <span style={{ color: convictionColor(conv), fontWeight: 600 }}>
+                {convictionLabel(conv)} conv
+              </span>
+            </>
+          )}
+        </div>
+      )}
 
-      {/* Channel reason / Summary */}
-      <p style={{ fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.5, margin: "10px 0 6px", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const }}>
-        {o.channel_reason || o.summary || ""}
-      </p>
+      {/* Row 3 \u2014 channel chip + one-line reason */}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 6, flexWrap: "wrap" }}>
+        <ChannelBadge channel={o.channel} showTooltip={false} compact />
+        {(o.channel_reason || o.summary) && (
+          <p
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: "0.78rem",
+              color: "var(--text)",
+              lineHeight: 1.45,
+              margin: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical" as const,
+            }}
+          >
+            {o.channel_reason || o.summary}
+          </p>
+        )}
+      </div>
 
-      {/* Three-scenario probability + dollar target bar */}
-      <ScenarioBar
-        probabilities={o.scenario_probabilities}
-        prices={o.per_scenario_blended_prices}
-      />
-
-      {/* Primary risk callout */}
+      {/* Row 4 \u2014 primary risk callout */}
       {o.primary_risk && (
-        <p style={{ fontSize: "0.72rem", color: "rgba(248,113,113,0.85)", margin: "6px 0 4px", lineHeight: 1.4 }}>
+        <p style={{ fontSize: "0.7rem", color: "rgba(248,113,113,0.85)", margin: "8px 0 0", lineHeight: 1.4 }}>
           {"\u26A0"} {o.primary_risk}
         </p>
       )}
-
-      {/* Conviction bar */}
-      {conv != null && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}>
-          <span style={{ fontSize: "0.6rem", color: "var(--muted)", letterSpacing: "0.04em", textTransform: "uppercase" as const, fontWeight: 700 }}>
-            Conv
-          </span>
-          <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 3, height: 5, overflow: "hidden" }}>
-            <div style={{ width: `${conv}%`, background: convictionColor(conv), height: "100%", borderRadius: 3 }} />
-          </div>
-          <span style={{ fontSize: "0.7rem", fontWeight: 700, color: convictionColor(conv), minWidth: 28 }}>{conv}%</span>
-        </div>
-      )}
-
-      {/* Tags */}
-      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 8 }}>
-        {o.portfolio_tags?.map((tag) => (
-          <span key={tag} style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", background: "rgba(26,143,212,0.08)", borderRadius: 4, padding: "2px 6px" }}>
-            {tag}
-          </span>
-        ))}
-        {o.data_depth === "deep" && (
-          <span style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--tone-good)", background: "rgba(34,197,94,0.08)", borderRadius: 4, padding: "2px 6px" }} title="Full analyst pipeline">
-            Deep
-          </span>
-        )}
-      </div>
     </div>
   );
 }

@@ -1,18 +1,17 @@
 "use client";
 
 /**
- * OpportunitiesGrid — Phase AA shared shell for the Opportunities surface.
+ * OpportunitiesGrid — shared shell for the Opportunities surface.
  *
- * Replaces the old per-channel grouped layout (4 channel sub-sections,
- * each with a header + grid) with a single unified pattern:
+ * Layout:
  *
  *   1. Channel chip row (filter)  — All · Goal aligned · Portfolio fit · …
  *   2. Sort dropdown               — Score · Conviction · Upside · Symbol
- *   3. Optional Spotlight          — top-ranked pick as ExpandedCard
- *   4. Unified card grid           — all (or filtered) cards, one variant
+ *   3. Unified card grid           — all (or filtered) cards, one variant
  *
  * Mounted by both `PortfolioScreen` (variant="compact") and
- * `AnalysisTerminal` (variant="standard" + showSpotlight=true).
+ * `AnalysisTerminal` (variant="standard"). All cards get the same
+ * treatment — the previous "Spotlight · top idea" lift has been removed.
  *
  * Backend data unchanged — we just stop grouping by `channel` for layout
  * and let the user filter via chips. The channel badge still renders
@@ -67,9 +66,7 @@ type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   /** "compact" for Portfolio (scan), "standard" for Analysis (deeper). */
   variant: "compact" | "standard";
-  /** Lift the top-ranked pick into an ExpandedCard above the deck. */
-  showSpotlight?: boolean;
-  /** Cap visible cards (deck only — Spotlight always renders if enabled). */
+  /** Cap visible cards. */
   limit?: number;
   /** Empty-state copy variants. */
   emptyState: {
@@ -86,7 +83,6 @@ export function OpportunitiesGrid({
   opportunities,
   onOpenResearch,
   variant,
-  showSpotlight = false,
   limit,
   emptyState,
   upgradeCTA,
@@ -105,25 +101,14 @@ export function OpportunitiesGrid({
     return counts;
   }, [opportunities]);
 
-  // Filter → sort → optional spotlight slice → optional limit.
-  const { spotlight, deck } = useMemo(() => {
+  const deck = useMemo(() => {
     const filtered =
       activeChannel === "all"
         ? opportunities
         : opportunities.filter((o) => o.channel === activeChannel);
     const sorted = sortOpps(filtered, sortKey);
-    if (showSpotlight && sorted.length > 0) {
-      const [top, ...rest] = sorted;
-      return {
-        spotlight: top,
-        deck: limit ? rest.slice(0, limit) : rest,
-      };
-    }
-    return {
-      spotlight: null as UnifiedOpportunity | null,
-      deck: limit ? sorted.slice(0, limit) : sorted,
-    };
-  }, [opportunities, activeChannel, sortKey, showSpotlight, limit]);
+    return limit ? sorted.slice(0, limit) : sorted;
+  }, [opportunities, activeChannel, sortKey, limit]);
 
   // ── Empty states ────────────────────────────────────────────────────────
   if (opportunities.length === 0) {
@@ -251,43 +236,6 @@ export function OpportunitiesGrid({
           </select>
         </label>
       </div>
-
-      {/* Spotlight (Analysis page only) */}
-      {spotlight && (
-        <div
-          style={{
-            borderRadius: 14,
-            padding: "1px",
-            background:
-              "linear-gradient(135deg, rgba(34,197,94,0.18), rgba(26,143,212,0.18))",
-          }}
-        >
-          <div
-            style={{
-              borderRadius: 13,
-              background: "var(--card, #12121e)",
-            }}
-          >
-            <div
-              style={{
-                padding: "8px 16px 0",
-                fontSize: "0.6rem",
-                fontWeight: 700,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                color: "var(--accent, #1A8FD4)",
-              }}
-            >
-              {"✨"} Spotlight · top idea
-            </div>
-            <OpportunityCard
-              opportunity={spotlight}
-              variant="expanded"
-              onOpenResearch={onOpenResearch}
-            />
-          </div>
-        </div>
-      )}
 
       {/* Deck */}
       {deck.length > 0 ? (

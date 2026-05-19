@@ -1288,7 +1288,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           opportunities={newIdeas}
           onOpenResearch={onOpenResearch}
           variant="standard"
-          showSpotlight
           emptyState={{
             deepAnalyzedCount: oppsMeta.deep_analyzed_count,
             droppedBelowFloor: oppsMeta.dropped_below_floor,
