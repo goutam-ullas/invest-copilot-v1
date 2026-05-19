@@ -3882,46 +3882,9 @@ html { scroll-behavior: smooth; }
   flex-direction: column;
   min-height: 100%;
 }
-.symbolDetailBackBar {
-  position: sticky;
-  top: 0;
-  z-index: 6; /* above SymbolHeader's z-index: 5 */
-  display: flex;
-  align-items: center;
-  /* Bleed edge-to-edge horizontally into contentZone's 32px side padding,
-     then re-apply 32px inline so inner content aligns with the screen
-     below. Minimal vertical footprint — 6px padding total + 26px button
-     ≈ 32px tall (was ~47px with bordered button + label + border). */
-  margin: 0 -32px;
-  padding: 3px 32px;
-  background: var(--bg);
-}
-/* Back arrow — icon-only, ghost button. The "Back to X" label was
-   redundant chrome since the surrounding screen already establishes
-   context; the arrow + Esc shortcut (tooltip) preserves the
-   affordance with ~17px less vertical bleed. */
-.symbolDetailBackBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 6px;
-  background: none;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.symbolDetailBackBtn:hover { background: rgba(255,255,255,0.06); color: var(--accent); }
-.symbolDetailBackTicker {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
+/* Back arrow moved inline next to the symbol ticker in IdentityRow.
+   The sticky back-bar is retired; Esc keystroke still exits via the
+   keyDown handler in SymbolDetailScreen. */
 .copilotZone {
   width: 400px; /* default, overridden by inline style */
   flex-shrink: 0;
@@ -5151,7 +5114,6 @@ html { scroll-behavior: smooth; }
   .contentZone:has(.anRoot) { padding-bottom: 0; }
   .anRoot { padding-bottom: calc(var(--mbs-tab-bar-h) + var(--mbs-safe-bottom)); }
   .contentZoneSymbol { padding-top: 0; }
-  .symbolDetailBackBar { margin: 0 -16px; padding: 3px 16px; }
   .actionsCollapsed { display: none; }
   .mobileChatFab { display: flex; width: 56px; height: 56px; font-size: 1.4rem; }
   .mobileChatOverlay { display: block; } /* Fix 1: show chat drawer overlay on mobile */
@@ -5213,7 +5175,6 @@ html { scroll-behavior: smooth; }
   /* Path B1 — use shared MobileBottomStack content-pad token. */
   .contentZone { padding: 12px; padding-bottom: var(--mbs-content-pad-bottom); --content-pad-top: 12px; }
   .contentZoneSymbol { padding-top: 0; }
-  .symbolDetailBackBar { margin: 0 -12px; padding: 3px 12px; }
   .anJumpBar { padding: 0 8px; }
   .portfolioStickyHeader { padding: 0; }
   /* Fix 5: CSV modal table scrollable */
@@ -5227,7 +5188,6 @@ html { scroll-behavior: smooth; }
   /* Path B1 — shared content-pad token. */
   .contentZone { padding: 8px; padding-bottom: var(--mbs-content-pad-bottom); --content-pad-top: 8px; }
   .contentZoneSymbol { padding-top: 0; }
-  .symbolDetailBackBar { margin: 0 -8px; padding: 3px 8px; }
   /* Fix 5: CSV modal reduced padding */
   .modalCard { padding: 16px; }
   .csvDropZone { padding: 20px 16px; }
@@ -5853,7 +5813,6 @@ html { scroll-behavior: smooth; }
   /* Path B1 — shared content-pad token across all mobile tiers. */
   .contentZone { padding: 4px; padding-bottom: var(--mbs-content-pad-bottom); --content-pad-top: 4px; }
   .contentZoneSymbol { padding-top: 0; }
-  .symbolDetailBackBar { margin: 0 -4px; padding: 3px 4px; }
   .quickActions { padding: 0 8px; }
   .quickActions button,
   .quickActionBtn { font-size: 0.68rem; padding: 6px 8px; }

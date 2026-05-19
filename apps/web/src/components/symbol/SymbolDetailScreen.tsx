@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { SymbolCard } from "./SymbolCard";
 import { SymbolPage } from "./SymbolPage";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
@@ -28,13 +28,6 @@ type Props = {
   onBack: () => void;
   onRefresh?: () => void;
   onAskDawo?: (prompt: string) => void;
-};
-
-const SCREEN_LABEL: Record<SymbolSelection["returnTo"]["screen"], string> = {
-  updates: "Updates",
-  portfolio: "Portfolio",
-  analysis: "Analysis",
-  research: "Research",
 };
 
 /** Phase 7 PR1 escape hatch: ?legacy=1 renders the pre-redesign SymbolCard. */
@@ -66,33 +59,8 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: 
     return () => document.removeEventListener("keydown", onKey);
   }, [onBack]);
 
-  const backLabel = SCREEN_LABEL[selection.returnTo.screen];
-
   return (
     <div className="symbolDetailScreen">
-      <div className="symbolDetailBackBar">
-        <button
-          className="symbolDetailBackBtn"
-          onClick={onBack}
-          aria-label={`Back to ${backLabel}`}
-          title={`Back to ${backLabel} (Esc)`}
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="19" y1="12" x2="5" y2="12" />
-            <polyline points="12 19 5 12 12 5" />
-          </svg>
-        </button>
-      </div>
-
       {/* Phase 7 PR1: default to the new SymbolPage (hero + tabs).
           `?legacy=1` query param falls back to the legacy single-scroll
           SymbolCard for one release cycle so regressions can be side-
