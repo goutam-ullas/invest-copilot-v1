@@ -497,28 +497,7 @@ export function SymbolHero({
   const isPhone = useIsMobile();
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-        padding: "16px 0 20px",
-        borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
-      }}
-    >
-      {staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && (
-        <StaleVerdictBanner
-          symbol={symbol}
-          livePrice={price}
-          analysisPrice={analysisPrice}
-          analysisTs={analysisTs}
-          reasonHint={staleReasonHint}
-          reasonText={staleReasonText}
-          reanalysis={reanalysis}
-          triggerReanalysis={triggerReanalysis}
-        />
-      )}
-
+    <>
       {/* Row 1 — identity: sticky at the top of the scroll container so
           the back arrow + symbol + price stay visible from any tab,
           eliminating the need for a duplicate back affordance in the
@@ -546,18 +525,43 @@ export function SymbolHero({
         />
       </StickyIdentityWrapper>
 
-      {/* Phase 7.30 — rebase caption (middle tier). Only renders when the
-          research row is marked _rebased (5-40% drift). Full-scrub tier
-          uses StaleVerdictBanner above instead; sub-5% drift stays silent. */}
-      {rebased && !staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && rebaseDrift !== null && (
-        <RebasedHeroCaption
-          symbol={symbol}
-          livePrice={price}
-          analysisPrice={analysisPrice}
-          analysisTs={analysisTs}
-          driftFrac={rebaseDrift}
-        />
-      )}
+      {/* Inner column — everything below the sticky identity bar.
+          Separate <div> so SymbolHero's outer is a Fragment, making
+          StickyIdentityWrapper's parent SymbolPage's root (full scroll
+          height) rather than a 650px-tall flex container — which would
+          otherwise bound the sticky range. */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 14,
+          padding: "8px 0 20px",
+          borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
+        }}
+      >
+        {staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && (
+          <StaleVerdictBanner
+            symbol={symbol}
+            livePrice={price}
+            analysisPrice={analysisPrice}
+            analysisTs={analysisTs}
+            reasonHint={staleReasonHint}
+            reasonText={staleReasonText}
+            reanalysis={reanalysis}
+            triggerReanalysis={triggerReanalysis}
+          />
+        )}
+
+        {/* Phase 7.30 — rebase caption. Only renders when _rebased=true. */}
+        {rebased && !staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && rebaseDrift !== null && (
+          <RebasedHeroCaption
+            symbol={symbol}
+            livePrice={price}
+            analysisPrice={analysisPrice}
+            analysisTs={analysisTs}
+            driftFrac={rebaseDrift}
+          />
+        )}
 
       {/* Row 2b — held position (conditional) */}
       {holding && holding.qty != null && <PositionStrip holding={holding} />}
@@ -627,7 +631,8 @@ export function SymbolHero({
           currentPrice={price}
           ratingTrend90d={ratingTrend90d}
         />
+        </div>
       </div>
-    </div>
+    </>
   );
 }
