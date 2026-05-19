@@ -26,7 +26,6 @@ import {
 } from "./HeroPriceChart";
 import { buildPriceEvents } from "./priceEventClassifier";
 import { IdentityRow } from "./IdentityRow";
-import { MarketStateRow } from "./MarketStateRow";
 import { PositionStrip } from "./PositionStrip";
 import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
@@ -476,7 +475,9 @@ export function SymbolHero({
         />
       )}
 
-      {/* Row 1 — identity */}
+      {/* Row 1 — identity: back arrow · ticker · price · 52w rail · mkt cap
+          on the same row; name / sector / industry / business-model pill on
+          a smaller muted sub-line below. Folds in the prior MarketStateRow. */}
       <IdentityRow
         symbol={symbol}
         name={name}
@@ -484,19 +485,10 @@ export function SymbolHero({
         industry={industry}
         isEtf={isEtf}
         businessModel={businessModel}
-        holding={holding}
-        onRefresh={onRefresh}
         onClose={onClose}
-      />
-
-      {/* Row 2 — market state */}
-      <MarketStateRow
         price={price}
         dayChangePct={dayChangePct}
-        // 2026-05-15 — pass the chart range's return + label so the
-        // percentage next to the price tracks the chart range (1M/3M/
-        // 6M/1Y/5Y). Falls back to dayChangePct + "TODAY" when the
-        // series doesn't have enough history for the window.
+        // Window-based return matches the chart range chips (1M/3M/6M/1Y/5Y).
         windowChangePct={windowChangePct}
         windowLabel={windowLabel}
         high52={high52}
