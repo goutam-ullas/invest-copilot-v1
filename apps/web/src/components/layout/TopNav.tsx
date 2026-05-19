@@ -25,8 +25,11 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   // 2026-05-18 — "Updates" is the new front door for the daily insights feed
   // (was buried inside Analysis). Placed first so it's the leftmost tab.
   { key: "updates", label: "Updates" },
+  // 2026-05-19 — Portfolio + Analysis merged into a single unified
+  // diagnostic surface. Analysis content (Performance / Exposure /
+  // Risk / Findings) now lives inside Portfolio. `#analysis` aliases
+  // to `#portfolio` in hashRoute for legacy URLs.
   { key: "portfolio", label: "Portfolio" },
-  { key: "analysis", label: "Analysis" },
   // 2026-05-19 — Opportunities promoted from buried sub-sections in
   // Portfolio + Analysis to a first-class top-level tab. Sits before
   // Research because the natural reading flow is curated-feed first

@@ -5,7 +5,6 @@ import { useChat } from "@/providers/ChatProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
-import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
@@ -646,13 +645,12 @@ export function AppLayout() {
               onUploadCSV={() => setShowCsvModal(true)}
               onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
               onConnectBroker={handleConnectBroker}
-            />
-          )}
-          {screen === "analysis" && (
-            <AnalysisTerminal
-              key={refreshKey}
-              onOpenResearch={openResearch}
-              onDataReady={handleAnalysisDataReady}
+              // 2026-05-19 — Portfolio + Analysis merged. Portfolio now
+              // mounts AnalysisTerminal embedded internally and threads
+              // this callback through to it, so ActionsPanel's data feed
+              // (positions / totalValue / attentionItems / missingSectors)
+              // still flows through the same contract.
+              onAnalysisDataReady={handleAnalysisDataReady}
             />
           )}
           {screen === "research" && (
@@ -948,7 +946,7 @@ export function AppLayout() {
             </span>
           )}
         </button>
-        {(["portfolio", "analysis", "opportunities", "research"] as Screen[]).map((s) => (
+        {(["portfolio", "opportunities", "research"] as Screen[]).map((s) => (
           <button
             key={s}
             className={`mobileTab ${screen === s && !chatDrawerOpen ? "mobileTabActive" : ""}`}

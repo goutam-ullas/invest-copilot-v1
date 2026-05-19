@@ -21,6 +21,7 @@ import AccountCards, { type AccountSummary } from "@/components/portfolio/Accoun
 import { useAuth } from "@/providers/AuthProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
+import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
 type Props = {
@@ -34,11 +35,28 @@ type Props = {
   // hash-navigate as a fallback.
   onSetGoal?: () => void;
   onConnectBroker?: () => void;
+  // 2026-05-19 — Portfolio is now the unified diagnostic surface. The
+  // ActionsPanel data feed that AnalysisTerminal used to populate
+  // (positions / totalValue / attentionItems / missingSectors) now
+  // flows through Portfolio. We thread the callback to the embedded
+  // <AnalysisTerminal embedded /> so the contract stays the same.
+  onAnalysisDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
 type SortDir = "asc" | "desc";
-type SectionId = "overview" | "health" | "allocation" | "holdings";
+// 2026-05-19 — Portfolio + Analysis merged; the jump-bar covers the
+// full diagnostic flow. "performance" / "exposure" / "risk" / "findings"
+// resolve to divs rendered by <AnalysisTerminal embedded /> (by id, not
+// ref) so we don't need refs for them here.
+type SectionId =
+  | "overview"
+  | "health"
+  | "performance"
+  | "exposure"
+  | "risk"
+  | "findings"
+  | "holdings";
 type HoldingsView = "all" | "day";
 
 // 2026-05-17 — detect the auto-loaded sample portfolio by content. The
@@ -55,11 +73,14 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "health", label: "Health" },
-  { id: "allocation", label: "Allocation" },
+  { id: "performance", label: "Performance" },
+  { id: "exposure", label: "Exposure" },
+  { id: "risk", label: "Risk" },
+  { id: "findings", label: "Findings" },
   { id: "holdings", label: "Holdings" },
 ];
 
-export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker }: Props) {
+export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady }: Props) {
   const { planTier, isDemoSession } = useAuth();
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
@@ -133,10 +154,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [taxSplitBySymbol, setTaxSplitBySymbol] = useState<Record<string, { st: number; lt: number }>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Section refs for scroll-to and IntersectionObserver
+  // Section refs for scroll-to and IntersectionObserver. After the
+  // 2026-05-19 Portfolio+Analysis merge, the embedded AnalysisTerminal
+  // owns the divs for performance/exposure/risk/findings — we look
+  // those up by `document.getElementById(id)` since AnalysisTerminal
+  // attaches its own internal refs.
   const overviewRef = useRef<HTMLElement>(null);
   const healthRef = useRef<HTMLElement>(null);
-  const allocationRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
@@ -147,11 +171,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       if (scrollParent) scrollParent.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    const refMap: Record<SectionId, React.RefObject<HTMLElement | null>> = {
-      overview: overviewRef, health: healthRef,
-      allocation: allocationRef, holdings: holdingsRef,
+    const ownedRefs: Partial<Record<SectionId, React.RefObject<HTMLElement | null>>> = {
+      health: healthRef,
+      holdings: holdingsRef,
     };
-    const el = refMap[id].current;
+    const refEl = ownedRefs[id]?.current ?? null;
+    // For embedded-AnalysisTerminal sections (performance / exposure /
+    // risk / findings), no local ref exists — fall back to id lookup.
+    const el: HTMLElement | null = refEl ?? (typeof document !== "undefined" ? document.getElementById(id) : null);
     if (!el) return;
     const scrollParent = el.closest(".contentZone") as HTMLElement | null;
     if (scrollParent) {
@@ -181,20 +208,30 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => { cancelled = true; };
   }, []);
 
-  // IntersectionObserver to track active section
+  // IntersectionObserver-style scroll tracking. Mixed source: Portfolio
+  // owns refs for overview/health/holdings; embedded AnalysisTerminal
+  // contributes performance/exposure/risk/findings via id lookups.
   useEffect(() => {
-    const refs = [overviewRef, healthRef, allocationRef, holdingsRef];
-    const ids: SectionId[] = ["overview", "health", "allocation", "holdings"];
     const root = overviewRef.current?.closest(".contentZone") as Element | null;
     if (!root) return;
+    const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
+      { id: "overview", el: overviewRef.current },
+      { id: "health", el: healthRef.current },
+      { id: "performance", el: document.getElementById("performance") },
+      { id: "exposure", el: document.getElementById("exposure") },
+      { id: "risk", el: document.getElementById("risk") },
+      { id: "findings", el: document.getElementById("findings") },
+      { id: "holdings", el: holdingsRef.current },
+    ];
     const handleScroll = () => {
       const scrollTop = root.scrollTop;
       const offset = 160; // account for sticky header + tabs
+      const entries = sectionEls();
       let active: SectionId = "overview";
-      for (let i = refs.length - 1; i >= 0; i--) {
-        const el = refs[i].current;
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const el = entries[i].el;
         if (el && el.offsetTop - offset <= scrollTop) {
-          active = ids[i];
+          active = entries[i].id;
           break;
         }
       }
@@ -1407,16 +1444,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       </section>
 
       {/* ══════════════════════════════════════════
-          SECTION 4: ALLOCATION CHARTS
+          DIAGNOSTIC BLOCK (Performance / Exposure / Risk / Findings)
+          ─────────────────────────────────────────────────────────
+          2026-05-19 — Portfolio + Analysis merged. AnalysisTerminal
+          renders in `embedded` mode here, contributing the four
+          diagnostic sections without its own jump-bar or snapshot.
+          Each div carries an id ("performance", "exposure", "risk",
+          "findings") so this screen's IntersectionObserver can pick
+          them up and the jump-bar can scroll to them.
+          The old Portfolio Allocation section is gone — its donuts
+          live inside AnalysisTerminal's Exposure section, which is
+          materially the same view.
           ══════════════════════════════════════════ */}
-      <section className="strategySection allocationSection" ref={allocationRef}>
-        <div className="allocationGrid">
-          <AssetClassDonut data={xray?.asset_class_weights || []} />
-          <SectorDonut data={sectorEntries} missingSectors={xray?.missing_sectors} />
-          <GeographyDonut data={geoWeights} />
-          <FactorRadar tilts={factorTilts} loading={loading} />
-        </div>
-      </section>
+      <AnalysisTerminal
+        embedded
+        onOpenResearch={onOpenResearch}
+        onDataReady={onAnalysisDataReady}
+      />
 
       {/* Opportunities section retired 2026-05-19 — promoted to its own
           top-level "Opportunities" tab. */}

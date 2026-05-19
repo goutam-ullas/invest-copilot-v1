@@ -42,6 +42,15 @@ import { FindingCard, type Finding } from "@/components/analysis/FindingCard";
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
+  /**
+   * 2026-05-19 — when true, renders only the diagnostic sections
+   * (Performance / Exposure / Risk / Findings) without the jump-bar,
+   * snapshot section, loading state, or outer scroll container. Used
+   * by PortfolioScreen to embed the Analysis content as part of its
+   * unified surface. Standalone usage (the legacy `#analysis` route,
+   * now retired) renders the full report when this is omitted/false.
+   */
+  embedded?: boolean;
 };
 
 type Section = "snapshot" | "performance" | "exposure" | "risk" | "findings";
@@ -57,7 +66,7 @@ const SECTION_LABELS: Record<Section, string> = {
 };
 
 
-export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
+export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false }: Props) {
   const { streaming, sendMessage, clearSuggestions } = useChat();
   const { fmtDS } = useFormat();
   const { ready: authReady } = useAuth();
@@ -1649,7 +1658,26 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
   // ═══════════════════════════════════════════════════════════════════
   // RENDER — Single scrollable Intelligence Report
+  //
+  // When `embedded` is true (PortfolioScreen is mounting us as the
+  // middle sections of its unified surface), skip the jump-bar,
+  // snapshot section, loading state, and outer scroll wrapper —
+  // PortfolioScreen owns all of that. We return just the four
+  // diagnostic sections so Portfolio's IntersectionObserver can pick
+  // them up by id and the jump-bar can scroll to them.
   // ═══════════════════════════════════════════════════════════════════
+  if (embedded) {
+    if (dataLoading) return null;
+    return (
+      <>
+        <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
+        <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
+        <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
+        <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
+      </>
+    );
+  }
+
   return (
     <div className="anRoot">
       {/* ── Section Jump Bar ──────────────────────────── */}

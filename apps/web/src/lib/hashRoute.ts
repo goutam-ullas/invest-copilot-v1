@@ -74,8 +74,15 @@ export function parseHash(raw?: string): HashState {
     const sym = (symRaw || "").trim().toUpperCase();
     return { screen: null, symbol: sym || null };
   }
-  if (h === "updates" || h === "portfolio" || h === "analysis" || h === "research" || h === "opportunities") {
+  if (h === "updates" || h === "portfolio" || h === "research" || h === "opportunities") {
     return { screen: h as Screen, symbol: null, researchTab: null };
+  }
+  // 2026-05-19 — Portfolio + Analysis merged. `#analysis` is now a
+  // legacy alias for `#portfolio` (Analysis content lives inside the
+  // unified Portfolio surface). Resolve to portfolio without losing
+  // backward compat for any link that points at the old hash.
+  if (h === "analysis") {
+    return { screen: "portfolio", symbol: null, researchTab: null };
   }
   // `research/macro` (or any future research/<tab>) routes to the Research
   // screen with a sub-tab selected. Unknown sub-tabs fall through to null
