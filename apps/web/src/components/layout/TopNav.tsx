@@ -27,13 +27,13 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "updates", label: "Updates" },
   { key: "portfolio", label: "Portfolio" },
   { key: "analysis", label: "Analysis" },
-  { key: "research", label: "Research" },
   // 2026-05-19 — Opportunities promoted from buried sub-sections in
-  // Portfolio + Analysis to a first-class top-level tab. Curated feed
-  // of investment ideas is a distinct primitive from symbol-first
-  // Research, and the product pitch ("AI surfaces opportunities you'd
-  // miss") demands a discoverable home.
+  // Portfolio + Analysis to a first-class top-level tab. Sits before
+  // Research because the natural reading flow is curated-feed first
+  // ("what should I look at"), freeform exploration second ("tell me
+  // more about NVDA").
   { key: "opportunities", label: "Opportunities" },
+  { key: "research", label: "Research" },
 ];
 
 export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {

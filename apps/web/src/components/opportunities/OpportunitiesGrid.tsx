@@ -26,12 +26,41 @@ import {
 } from "./OpportunityCard";
 import { getChannelConfig } from "./ChannelBadge";
 
+// 2026-05-19 — chip order now leads with Highest Upside, the dominant
+// user intent ("show me the names with the biggest potential"). Chips
+// are non-exclusive lenses (see `matchesLens` below), so a single name
+// can appear under multiple chips — clicking "Highest Upside" returns
+// the top-upside names regardless of whether they also fill sector
+// gaps or match the user's strategy archetype.
 const CHANNEL_ORDER = [
-  "goal_alignment",
-  "portfolio_fit",
-  "contrarian",
   "highest_upside",
+  "contrarian",
+  "portfolio_fit",
+  "goal_alignment",
 ] as const;
+
+/**
+ * Non-exclusive lens predicate. Backend still routes each opportunity to
+ * a single `channel`, but priority-based exclusive routing buries names
+ * (e.g. a +98% stock that fills a sector gap gets stamped `portfolio_fit`
+ * and never reaches `highest_upside`). The frontend reinterprets each
+ * chip as a lens over the full deck, consulting `portfolio_tags` and
+ * `goal_alignment` so a name surfaces under every chip it qualifies for.
+ */
+function matchesLens(o: UnifiedOpportunity, lens: string): boolean {
+  if (lens === "all") return true;
+  if (lens === "highest_upside") {
+    return typeof o.upside_pct === "number" && o.upside_pct > 0;
+  }
+  if (lens === "contrarian") return o.channel === "contrarian";
+  if (lens === "portfolio_fit") {
+    return (o.portfolio_tags || []).some((t) => /gap|underweight/i.test(t));
+  }
+  if (lens === "goal_alignment") {
+    return o.channel === "goal_alignment" || !!o.goal_alignment?.aligned;
+  }
+  return o.channel === lens;
+}
 
 type SortKey = "score" | "conviction" | "upside" | "symbol";
 
@@ -88,24 +117,25 @@ export function OpportunitiesGrid({
   upgradeCTA,
 }: Props) {
   const [activeChannel, setActiveChannel] = useState<string>("all");
-  const [sortKey, setSortKey] = useState<SortKey>("score");
+  // 2026-05-19 — default sort = upside. Users intuitively expect the
+  // Opportunities feed to be ordered by potential return; the composite
+  // `opportunity_score` is an internal ranking, not a user mental model.
+  const [sortKey, setSortKey] = useState<SortKey>("upside");
 
-  // Channel counts — full taxonomy even when 0 so disabled chips render.
+  // Channel counts via the non-exclusive lens predicate. Counts will
+  // naturally overlap across chips (sum may exceed `opportunities.length`),
+  // which is correct — a +98% sector-gap name contributes to both
+  // Highest Upside AND Sector Gap.
   const channelCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const ch of CHANNEL_ORDER) counts[ch] = 0;
-    for (const o of opportunities) {
-      const ch = (o.channel as string) || "highest_upside";
-      counts[ch] = (counts[ch] ?? 0) + 1;
+    for (const ch of CHANNEL_ORDER) {
+      counts[ch] = opportunities.filter((o) => matchesLens(o, ch)).length;
     }
     return counts;
   }, [opportunities]);
 
   const deck = useMemo(() => {
-    const filtered =
-      activeChannel === "all"
-        ? opportunities
-        : opportunities.filter((o) => o.channel === activeChannel);
+    const filtered = opportunities.filter((o) => matchesLens(o, activeChannel));
     const sorted = sortOpps(filtered, sortKey);
     return limit ? sorted.slice(0, limit) : sorted;
   }, [opportunities, activeChannel, sortKey, limit]);

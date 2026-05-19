@@ -5,10 +5,10 @@ import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
-  clearApiCache, getTaxUnrealized,
+  clearApiCache, opportunities, getTaxUnrealized,
   fetchGoals, brokerConnections,
 } from "@/lib/client";
-import type { EnrichedHolding } from "@/lib/types";
+import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
@@ -19,7 +19,7 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
-import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
@@ -120,6 +120,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [dataWarming, setDataWarming] = useState(false);
   const [addingSaving, setAddingSaving] = useState(false);
+  // 2026-05-19 — slim teaser strip ("Ideas worth a look") at the bottom of
+  // the Overview section. Click-through goes to the canonical #opportunities
+  // tab. Capped at 10 to keep the call cheap; we render top 3 below.
+  const [teaserIdeas, setTeaserIdeas] = useState<UnifiedOpportunity[]>([]);
   // Bulk edit state
   const [bulkEditMode, setBulkEditMode] = useState(false);
   const [bulkEdits, setBulkEdits] = useState<Record<string, { qty: string; avgCost: string }>>({});
@@ -239,8 +243,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           );
         }
 
-        // 2026-05-19 — Opportunities promoted to top-nav tab; no longer
-        // a sub-section in Portfolio. Fetch removed.
+        // Non-blocking: thin teaser strip on Portfolio Overview. Full
+        // surface lives at #opportunities; this is just the click-through.
+        opportunities(10).then(d => {
+          if (cancelled) return;
+          if (d?.opportunities) setTeaserIdeas(d.opportunities as UnifiedOpportunity[]);
+        }).catch(() => {});
 
         // Non-blocking: load tax lot split for ST/LT display (Pro only)
         if (isPro) {
@@ -1226,6 +1234,54 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       <section ref={overviewRef}>
         <PerformanceChart onUploadCSV={onUploadCSV} />
       </section>
+
+      {/* ══════════════════════════════════════════
+          IDEAS TEASER — bottom of Overview, top 3 by opportunity_score.
+          The full Opportunities surface lives at #opportunities; this
+          strip is a cross-discovery touchpoint for users who live in
+          Portfolio. Hides cleanly when no qualifying ideas exist.
+          ══════════════════════════════════════════ */}
+      {(() => {
+        const picks = teaserIdeas
+          .filter((i) => !i.held && (i.view || "").toUpperCase() === "POSITIVE")
+          .sort((a, b) => (b.opportunity_score ?? 0) - (a.opportunity_score ?? 0))
+          .slice(0, 3);
+        if (picks.length === 0) return null;
+        return (
+          <section className="strategySection">
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12, gap: 12, flexWrap: "wrap" }}>
+              <h2 className="strategySectionTitle" style={{ margin: 0 }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, verticalAlign: "-2px" }}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                Ideas worth a look
+              </h2>
+              <button
+                onClick={() => { window.location.hash = "opportunities"; }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--accent, #1A8FD4)",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                See all opportunities →
+              </button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
+              {picks.map((o) => (
+                <OpportunityCard
+                  key={o.symbol}
+                  opportunity={o}
+                  variant="compact"
+                  onOpenResearch={onOpenResearch}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* ══════════════════════════════════════════
           SECTION 3: PORTFOLIO HEALTH SCORECARD

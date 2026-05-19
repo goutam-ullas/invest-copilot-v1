@@ -948,7 +948,7 @@ export function AppLayout() {
             </span>
           )}
         </button>
-        {(["portfolio", "analysis", "research", "opportunities"] as Screen[]).map((s) => (
+        {(["portfolio", "analysis", "opportunities", "research"] as Screen[]).map((s) => (
           <button
             key={s}
             className={`mobileTab ${screen === s && !chatDrawerOpen ? "mobileTabActive" : ""}`}

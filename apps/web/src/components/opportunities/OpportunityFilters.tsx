@@ -127,6 +127,26 @@ export function OpportunityFilters({
   );
 }
 
+/**
+ * Non-exclusive lens predicate — mirrors `matchesLens` in OpportunitiesGrid.
+ * A name can satisfy multiple lenses (e.g. +98% upside AND fills a sector
+ * gap), so chips become views over the deck rather than exclusive buckets.
+ */
+function matchesLens(o: UnifiedOpportunity, lens: string): boolean {
+  if (lens === "all") return true;
+  if (lens === "highest_upside") {
+    return typeof o.upside_pct === "number" && o.upside_pct > 0;
+  }
+  if (lens === "contrarian") return o.channel === "contrarian";
+  if (lens === "portfolio_fit") {
+    return (o.portfolio_tags || []).some((t) => /gap|underweight/i.test(t));
+  }
+  if (lens === "goal_alignment") {
+    return o.channel === "goal_alignment" || !!o.goal_alignment?.aligned;
+  }
+  return o.channel === lens;
+}
+
 /** Apply filters and sorting to an opportunities array. */
 export function filterAndSortOpportunities(
   opps: UnifiedOpportunity[],
@@ -138,7 +158,7 @@ export function filterAndSortOpportunities(
   let filtered = [...opps];
 
   if (channel !== "all") {
-    filtered = filtered.filter((o) => o.channel === channel);
+    filtered = filtered.filter((o) => matchesLens(o, channel));
   }
   if (sector !== "all") {
     filtered = filtered.filter((o) => o.sector === sector);
