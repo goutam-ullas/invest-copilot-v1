@@ -282,10 +282,12 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   // 2026-05-17 — right-margin gutter sizing:
   //   - Default (line-only mode): 10px — no chip column needed since
   //     marker chips are hidden; the dashed line stretches to the edge.
-  //   - Expanded (toggle on): 60/80px to host the chip column.
+  //   - Expanded (toggle on): 90/130px to host the label column.
+  //     Wider gutter (was 60/80) lets the borderless labels read cleanly
+  //     without overlapping the price line itself.
   // Single value per state keeps the x-axis from re-flowing on toggle.
   const RIGHT_MARGIN =
-    useMarkers && showExtraMarkers ? (isMobile ? 60 : 80) : 10;
+    useMarkers && showExtraMarkers ? (isMobile ? 90 : 130) : 10;
 
   // 2026-05-17 — enrich rows with SMA50/SMA200 + a rebased SPY series so
   // the chart can overlay them without recomputing on every render. SMA
@@ -861,10 +863,10 @@ const USE_MARKERS_RIGHT_MARGIN = 110;
 // 2026-05-17 — 2-line chip (value on top, label below). Both visible, no
 // truncation. Chip carries a tone-colored border + solid bg so the
 // label reads even when the price line passes through.
-const MARKER_LABEL_WIDTH = 72;
-const MARKER_LABEL_HEIGHT = 28;
+const MARKER_LABEL_WIDTH = 110;
+const MARKER_LABEL_HEIGHT = 14;
 const MARKER_LABEL_RIGHT_INSET = 2;
-const MARKER_MIN_LABEL_GAP_PX = 32;
+const MARKER_MIN_LABEL_GAP_PX = 16;
 
 function plotBottomPx(chartHeight: number): number {
   return chartHeight - CHART_X_AXIS_HEIGHT - CHART_BOTTOM_MARGIN;
@@ -1062,29 +1064,32 @@ function ChartMarkerOverlay({
               </div>
             )}
             {!lineOnly && (
-              // Quiet right-margin label: tone-colored value, muted
-              // label trailing. No border, no chip background — the
-              // chart's own bg shows through. Matches lineOnly's
-              // styling so the right-gutter labels read as a calm
-              // family rather than tagged stickers.
+              // Quiet right-margin label, borderless. Uses the
+              // collision-resolved labelTop (not the raw anchorY) so
+              // the forward/backward stacking pass spreads adjacent
+              // markers vertically. Subtle text shadow keeps the
+              // label readable when the chart line passes underneath
+              // (no opaque chip bg required).
               <div
                 title={`${m.label} · $${m.value.toFixed(m.value < 100 ? 2 : 0)}`}
                 style={{
                   position: "absolute",
-                  top: Math.max(2, anchorY - 7),
+                  top: labelTop + MARKER_LABEL_HEIGHT / 2 - 7,
                   right: 6,
-                  fontSize: 9.5,
+                  fontSize: 10,
                   fontFamily: "var(--mono, ui-monospace, monospace)",
                   letterSpacing: "0.02em",
                   lineHeight: 1,
                   whiteSpace: "nowrap",
                   pointerEvents: "auto",
+                  textShadow:
+                    "0 0 4px rgba(10,11,13,0.95), 0 0 4px rgba(10,11,13,0.95), 0 0 6px rgba(10,11,13,0.85)",
                 }}
               >
                 <span style={{ color, fontWeight: m.thick ? 700 : 600, opacity: 0.95 }}>
                   ${m.value.toFixed(m.value < 100 ? 2 : 0)}
                 </span>
-                <span style={{ color: "rgba(255,255,255,0.55)", fontWeight: 500, marginLeft: 4 }}>
+                <span style={{ color: "rgba(255,255,255,0.6)", fontWeight: 500, marginLeft: 4 }}>
                   {m.label}
                 </span>
               </div>
