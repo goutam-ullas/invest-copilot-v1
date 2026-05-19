@@ -515,23 +515,10 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
       <div
         style={{
           display: "flex",
-          justifyContent: "space-between",
+          justifyContent: "flex-end",
           alignItems: "center",
         }}
       >
-        <span
-          style={{
-            fontSize: "0.68rem",
-            fontWeight: 700,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
-            color: "var(--muted)",
-          }}
-        >
-          {/* Phase J1 — V3 import: title reflects the active range and
-              cites both target + scenario markers as the chart's role. */}
-          {`Price · ${range.toUpperCase()} · with target & scenario markers`}
-        </span>
         <div style={{ display: "flex", gap: isMobile ? 1 : 2, alignItems: "center" }}>
           {RANGES.map((r) => (
             <button
