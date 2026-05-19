@@ -873,7 +873,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           <div className="rptSnapshotGrid" style={{ marginTop: 12 }}>
             <div>
               <div className="rptChartLabel">Factor tilt</div>
-              <FactorRadar tilts={tilts as any} loading={false} />
+              <FactorRadar tilts={tilts as any} loading={false} bare />
             </div>
           </div>
         )}

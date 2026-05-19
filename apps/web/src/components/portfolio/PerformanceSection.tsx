@@ -16,9 +16,29 @@
 
 import React from "react";
 import { useFormat } from "@/lib/useFormat";
+import { Jargon } from "@/components/shared/Jargon";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 type Props = {
   perfData: any;
+  /**
+   * Portfolio-level weighted dividend yield from `xray.income.div_yield`
+   * (already on percentage scale — 1.35 = 1.35%). Surfaces as a tile
+   * alongside the perf metrics; was on Analysis Snapshot's Key Metrics
+   * row pre-merge and lost in the consolidation.
+   */
+  divYield?: number | null;
+};
+
+// Glossary keys for the `?` hover tooltips on each metric tile.
+const TERM_FOR: Record<string, GlossaryTerm> = {
+  "Sharpe": "sharpe",
+  "Sortino": "sortino",
+  "Beta": "beta",
+  "Alpha": "alpha",
+  "Max Drawdown": "max_drawdown_perf",
+  "Volatility": "volatility",
+  "Div Yield": "div_yield",
 };
 
 const MONTH_NAMES = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
@@ -28,34 +48,22 @@ function fmtPctDelta(v: number): string {
   return v >= 0 ? `+${p}%` : `${p}%`;
 }
 
-export function PerformanceSection({ perfData }: Props) {
+export function PerformanceSection({ perfData, divYield }: Props) {
   const { fmtDS: _fmtDS } = useFormat();
   void _fmtDS; // available for future formatting; unused for now
 
   if (!perfData?.metrics) return null;
 
   const m = perfData.metrics;
-  const totalReturn = m.total_return;
-  const sharpe = m.sharpe_ratio;
-  const annualized = m.annualized_return;
-  const maxDD = m.max_drawdown;
-  const perfBeta = m.beta;
-  const spReturnArr = perfData?.benchmarks?.SPY;
-  const spReturn = spReturnArr && spReturnArr.length > 0 ? spReturnArr[spReturnArr.length - 1] || 0 : null;
-  const spReturnPct = spReturn != null ? (spReturn * 100) : null;
-  const totalReturnPct = totalReturn != null ? (totalReturn * 100) : null;
 
-  // Monthly returns heatmap data
-  const monthlyReturns: Record<number, Record<number, number>> = {};
+  // Track which years carry data so the heatmap can render per-year rows.
   const heatmapYears: number[] = [];
   if (perfData?.dates && perfData?.portfolio_return_series) {
+    const seen = new Set<number>();
     for (let i = 0; i < perfData.dates.length; i++) {
       const d = new Date(perfData.dates[i]);
       const year = d.getUTCFullYear();
-      const month = d.getUTCMonth();
-      if (!monthlyReturns[year]) { monthlyReturns[year] = {}; heatmapYears.push(year); }
-      // Use last data point of each (year, month) as the cumulative return at that point.
-      monthlyReturns[year][month] = perfData.portfolio_return_series[i] || 0;
+      if (!seen.has(year)) { seen.add(year); heatmapYears.push(year); }
     }
   }
   // Derive month-over-month deltas so the heatmap shows per-month returns rather than cumulative.
@@ -79,38 +87,28 @@ export function PerformanceSection({ perfData }: Props) {
     }
   }
 
-  const metricInterp: Record<string, string> = {
-    "Total Return": totalReturnPct != null && spReturnPct != null ? `S&P 500: ${spReturnPct.toFixed(1)}%` : "",
-    "Annualized": annualized != null ? (annualized > 0.1 ? "Strong annual pace" : annualized < 0 ? "Losing value over time" : "Modest growth") : "",
-    "Sharpe": sharpe != null ? (sharpe < 0 ? "Risk not rewarded" : sharpe < 0.5 ? "Below average" : sharpe < 1 ? "Acceptable" : "Strong risk-adjusted") : "",
-    "Sortino": (() => { const s = m.sortino_ratio; if (s == null) return ""; return s > 1.5 ? "Excellent downside-adjusted returns" : s > 1 ? "Good risk-reward on the downside" : s > 0 ? "Moderate — returns barely compensate downside risk" : "Negative — downside losses dominate returns"; })(),
-    "Beta": perfBeta != null ? (perfBeta > 1.2 ? "Amplifies market moves" : perfBeta < 0.8 ? "Defensive" : "Tracks the market") : "",
-    "Alpha": (() => { const a = m.alpha; if (a == null) return ""; return a > 0 ? "Excess return over benchmark" : "Underperforming benchmark"; })(),
-    "Max Drawdown": maxDD != null ? "Worst peak-to-trough" : "",
-    "Volatility": (() => { const v = m.volatility; if (v == null) return ""; return v > 0.25 ? "High — large daily swings" : v > 0.15 ? "Elevated fluctuations" : "Low — steady returns"; })(),
-  };
+  // Per-metric interpretive copy was retired 2026-05-19: the narrative
+  // paragraph above the tiles + the inline interp blurbs duplicated
+  // what the chart already shows, and every tile now has a `?` Jargon
+  // tooltip that explains the metric on hover. The interp text is
+  // gone; the Jargon explainer is the single source of "what is this".
 
   return (
     <div style={{ marginTop: 20 }}>
-      {totalReturn != null && (
-        <p className="rptNarrative" style={{ marginBottom: 12 }}>
-          Your portfolio {totalReturn >= 0 ? "returned" : "declined"} <strong>{Math.abs(totalReturn * 100).toFixed(1)}%</strong>
-          {spReturnPct != null ? <>{totalReturnPct != null && totalReturnPct > spReturnPct ? ", outperforming" : ", underperforming"} the S&P 500's {spReturnPct.toFixed(1)}%</> : ""}.
-          {sharpe != null && sharpe < 0 ? " The negative Sharpe ratio means you're not being compensated for the risk you're taking — consider whether your holdings match your risk tolerance." :
-          sharpe != null && sharpe > 1 ? " A Sharpe above 1.0 means strong risk-adjusted returns — good compensation for volatility." : ""}
-          {maxDD != null && maxDD < -0.15 ? ` Your worst drawdown of ${(maxDD * 100).toFixed(1)}% shows meaningful downside exposure.` : ""}
-        </p>
-      )}
       <div className="anPerfMetrics">
         {([
-          ["Total Return", m.total_return, "pct"],
-          ["Annualized", m.annualized_return, "pct"],
+          // Total Return + Annualized dropped 2026-05-19 — redundant
+          // with the percentage axis on the chart immediately above.
           ["Sharpe", m.sharpe_ratio, "negative_bad"],
           ["Sortino", m.sortino_ratio, "negative_bad"],
           ["Beta", m.beta, "neutral"],
           ["Alpha", m.alpha, "pct"],
           ["Max Drawdown", m.max_drawdown, "pct"],
           ["Volatility", m.volatility, "pct_abs"],
+          // Div Yield restored after Snapshot retirement. Backend
+          // already on percentage scale (1.35 = 1.35%), so we use the
+          // pct_unscaled formatter — value rendered as `${v.toFixed(2)}%`.
+          ["Div Yield", divYield ?? null, "pct_unscaled"],
         ] as [string, number | null, string][]).map(([label, val, colorType]) => {
           let colorClass = "";
           if (val != null) {
@@ -119,20 +117,32 @@ export function PerformanceSection({ perfData }: Props) {
           }
           const isPct = colorType === "pct";
           const isPctAbs = colorType === "pct_abs";
+          const isPctUnscaled = colorType === "pct_unscaled";
+          const term = TERM_FOR[label];
           return (
             <div key={label} className="anPerfMetric">
-              <div className="anPerfMetricLabel">{label}</div>
-              <div className={`anPerfMetricValue ${colorClass}`}>
-                {val != null ? (isPct ? fmtPctDelta(val) : isPctAbs ? `${(val * 100).toFixed(1)}%` : val.toFixed(2)) : "—"}
+              <div className="anPerfMetricLabel" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <span>{label}</span>
+                {term && <Jargon term={term} iconOnly />}
               </div>
-              {metricInterp[label] && <div className="anPerfMetricInterp">{metricInterp[label]}</div>}
+              <div className={`anPerfMetricValue ${colorClass}`}>
+                {val != null
+                  ? (isPct
+                      ? fmtPctDelta(val)
+                      : isPctAbs
+                        ? `${(val * 100).toFixed(1)}%`
+                        : isPctUnscaled
+                          ? `${val.toFixed(2)}%`
+                          : val.toFixed(2))
+                  : "—"}
+              </div>
             </div>
           );
         })}
       </div>
       {heatmapYears.length > 0 && (
         <div style={{ marginTop: 20 }}>
-          <div className="rptChartLabel">Monthly returns</div>
+          <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>Monthly returns</div>
           <div className="anHeatmap">
             <div className="anHeatRow anHeatHeader">
               <div className="anHeatCell anHeatYearCell" />

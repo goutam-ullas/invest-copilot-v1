@@ -316,7 +316,16 @@ type FactorTilts = Record<string, any>;
 
 const FACTOR_KEYS = ["momentum", "value", "quality", "growth", "risk"] as const;
 
-export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: boolean }) {
+export function FactorRadar({
+  tilts,
+  loading,
+  // 2026-05-19 — `bare` skips the `.allocationChart` tile wrapper and
+  // the `Factor profile` title so callers (Portfolio Exposure section)
+  // can render the radar inline alongside other bare donuts. Default
+  // is the legacy tile rendering for back-compat with PortfolioSummary
+  // and other callers.
+  bare = false,
+}: { tilts: FactorTilts; loading?: boolean; bare?: boolean }) {
   // Normalize tilts to 0-100 scale (50 = neutral)
   const data = (tilts && Object.keys(tilts).length) ? FACTOR_KEYS.map((f) => {
     const raw = tilts[f];
@@ -332,12 +341,16 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
   const hasData = data.length > 0 && data.some((d) => d.raw !== 0);
 
   if (!hasData) {
+    const emptyContent = (
+      <p className="factorSummary" style={{ color: "var(--muted)" }}>
+        {loading ? "Loading factor data..." : "Factor data not yet available for your holdings."}
+      </p>
+    );
+    if (bare) return emptyContent;
     return (
       <div className="allocationChart">
         <h3 className="allocationChartTitle">Factor profile</h3>
-        <p className="factorSummary" style={{ color: "var(--muted)" }}>
-          {loading ? "Loading factor data..." : "Factor data not yet available for your holdings."}
-        </p>
+        {emptyContent}
       </div>
     );
   }
@@ -361,12 +374,8 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
     explanation = `Below benchmark on ${negative.map((d) => d.factor.toLowerCase()).join(" and ")}.`;
   }
 
-  return (
-    <div className="allocationChart">
-      <h3 className="allocationChartTitle" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span>Factor profile</span>
-        <Jargon term="factor_tilt" iconOnly />
-      </h3>
+  const body = (
+    <>
       <div className="radarWithLegend">
         <div className="radarChartWrap">
           {/* Container height stays at 140 (preserves tile size). Radar
@@ -406,6 +415,16 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
         </div>
       </div>
       {explanation && <p className="allocationExplanation">{explanation}</p>}
+    </>
+  );
+  if (bare) return body;
+  return (
+    <div className="allocationChart">
+      <h3 className="allocationChartTitle" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Factor profile</span>
+        <Jargon term="factor_tilt" iconOnly />
+      </h3>
+      {body}
     </div>
   );
 }

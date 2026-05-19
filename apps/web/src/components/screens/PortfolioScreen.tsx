@@ -1275,8 +1275,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         {/* 2026-05-19 — Performance metrics + monthly heatmap moved
             inline here (was a separate "Performance" section). The
             sparkline duplication is gone — PerformanceChart owns the
-            visualization, PerformanceSection owns the numbers. */}
-        <PerformanceSection perfData={perfData} />
+            visualization, PerformanceSection owns the numbers.
+            divYield comes from xray.income (was on Snapshot's Key
+            Metrics row pre-merge). */}
+        <PerformanceSection
+          perfData={perfData}
+          divYield={xray?.income?.div_yield ?? null}
+        />
       </section>
 
       {/* ══════════════════════════════════════════

@@ -202,9 +202,11 @@ export function PerformanceChart({ onUploadCSV }: Props) {
 
   return (
     <section className="perfChartSection">
-      {/* Header: title + toggles + window pills */}
+      {/* Header: toggles + window pills (the title "Performance" was
+          dropped 2026-05-19 — chart is now the first thing in the
+          Overview section, so the uppercase label shouted at the same
+          level as the jump-bar tab and added no information). */}
       <div className="perfChartHeader">
-        <h3 className="perfChartTitle">Performance</h3>
         <div className="perfChartControls">
           <div className="chartModeToggle">
             <button
