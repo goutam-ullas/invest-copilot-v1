@@ -15,52 +15,46 @@ type Channel =
   | "momentum"
   | string;
 
+// All channels share a neutral background + thin border; only the
+// 6px leading dot is colored. Subtle palette so the four pills don't
+// compete with the rest of the card. The Style Match channel no
+// longer uses saturated purple \u2014 replaced with a calmer slate dot.
 const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string; explanation: string }> = {
   highest_upside: {
     label: "Highest Upside",
-    color: "#22c55e",
-    bg: "rgba(34,197,94,0.12)",
+    color: "var(--tone-good, #4ade80)",
+    bg: "rgba(255,255,255,0.04)",
     explanation: "Largest probability-weighted scenario-base upside in the universe \u2014 research output, not a buy call",
   },
-  // Path C (2026-05-18) \u2014 reframed from "Goal Aligned" to a
-  // methodology-anchored label. The data flag is unchanged
-  // (style/horizon/risk overlap with the user's selected strategy
-  // archetype); only the label + tooltip change so the surface reads
-  // as a research methodology, not a personalized investment-advice
-  // recommendation.
   goal_alignment: {
     label: "Style Match",
-    color: "#9333ea",
-    bg: "rgba(147,51,234,0.12)",
+    color: "#7c8aa6",
+    bg: "rgba(255,255,255,0.04)",
     explanation: "Names whose risk / horizon profile overlaps with the strategy archetype you selected \u2014 a research-methodology filter, not a recommendation that they fit your individual circumstances",
   },
-  // Path C (2026-05-18) \u2014 tooltip rephrased from "fills a gap in
-  // your allocation" (action-prescriptive) to "in a sector you don't
-  // currently hold" (diagnostic observation of portfolio state).
   portfolio_fit: {
     label: "Sector Gap",
-    color: "#1A8FD4",
-    bg: "rgba(26,143,212,0.12)",
+    color: "var(--accent, #1A8FD4)",
+    bg: "rgba(255,255,255,0.04)",
     explanation: "Companies in sectors you don't currently hold \u2014 surfaced for coverage diversification, not as a recommendation to add a position",
   },
   contrarian: {
     label: "Contrarian",
-    color: "#eab308",
-    bg: "rgba(234,179,8,0.12)",
+    color: "var(--tone-warn, #fbbf24)",
+    bg: "rgba(255,255,255,0.04)",
     explanation: "POSITIVE verdict despite bearish market signals \u2014 potential mispricing, research output only",
   },
-  // Legacy aliases \u2014 shown identically to their Phase 7.23g successors
-  // so any in-flight responses using old channel names still render.
+  // Legacy aliases \u2014 same visuals as their Phase 7.23g successors.
   high_conviction: {
     label: "Highest Upside",
-    color: "#22c55e",
-    bg: "rgba(34,197,94,0.12)",
+    color: "var(--tone-good, #4ade80)",
+    bg: "rgba(255,255,255,0.04)",
     explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
   },
   momentum: {
     label: "Highest Upside",
-    color: "#22c55e",
-    bg: "rgba(34,197,94,0.12)",
+    color: "var(--tone-good, #4ade80)",
+    bg: "rgba(255,255,255,0.04)",
     explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
   },
 };
@@ -68,7 +62,7 @@ const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string;
 const DEFAULT_CHANNEL = {
   label: "Opportunity",
   color: "var(--muted)",
-  bg: "rgba(255,255,255,0.06)",
+  bg: "rgba(255,255,255,0.04)",
   explanation: "Investment opportunity identified by our analysis pipeline",
 };
 
@@ -94,21 +88,35 @@ export function ChannelBadge({ channel, showTooltip = true, compact = false }: P
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: 4,
-          padding: compact ? "2px 6px" : "3px 10px",
+          gap: 5,
+          padding: compact ? "2px 7px" : "3px 9px",
           borderRadius: 10,
           background: config.bg,
-          border: `1px solid ${config.color}30`,
-          color: config.color,
+          border: "1px solid var(--border, rgba(255,255,255,0.08))",
+          color: "var(--muted)",
           fontSize: compact ? "0.6rem" : "0.66rem",
-          fontWeight: 700,
+          fontWeight: 600,
           letterSpacing: "0.03em",
           whiteSpace: "nowrap",
         }}
       >
+        {/* Channel-keyed dot — the only colored element on the pill.
+            The four pills now read as a calm family with their
+            categorization carried by the dot rather than a saturated
+            background. */}
+        <span
+          aria-hidden
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: "50%",
+            background: config.color,
+            flexShrink: 0,
+          }}
+        />
         {config.label}
         {showTooltip && !compact && (
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.5 }}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.45 }}>
             <circle cx="12" cy="12" r="10" />
             <path d="M12 16v-4" />
             <path d="M12 8h.01" />

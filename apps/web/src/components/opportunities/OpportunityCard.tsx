@@ -3,7 +3,7 @@
 import type { UnifiedOpportunity } from "@/lib/types";
 import { ChannelBadge } from "./ChannelBadge";
 import { ScenarioBar } from "./ScenarioBar";
-import { convictionColor, convictionLabel } from "@/lib/signals";
+import { convictionColor, convictionLabel, streetRatingLabel } from "@/lib/signals";
 import { fmtCurrency } from "@/lib/format";
 
 export type ResearchContext = {
@@ -229,24 +229,88 @@ function viewChipStyles(view: string | null | undefined): {
   return null;
 }
 
+// \u2500\u2500 Helpers for the Street consensus row \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+type StreetSummary = {
+  rating: string;
+  ratingColor: string;
+  buyPct: number | null;
+  total: number;
+  targetMean: number | null;
+  targetUpsidePct: number | null;
+};
+
+function streetSummary(o: UnifiedOpportunity, currentPrice: number | null): StreetSummary | null {
+  const sc = o.sell_side_consensus;
+  if (!sc) return null;
+
+  // Counts can be on `sc` directly (lib/types AnalystIdea.sell_side_consensus
+  // exposes them) or absent for cold names. Cast through `any` because the
+  // type spec doesn't enumerate them all.
+  const c = sc as any;
+  const sb = Number(c.strong_buy_count ?? c.strongBuyCount ?? 0) || 0;
+  const b = Number(c.buy_count ?? c.buyCount ?? 0) || 0;
+  const h = Number(c.hold_count ?? c.holdCount ?? 0) || 0;
+  const s = Number(c.sell_count ?? c.sellCount ?? 0) || 0;
+  const ss = Number(c.strong_sell_count ?? c.strongSellCount ?? 0) || 0;
+  const total = sb + b + h + s + ss;
+  const buyPct = total > 0 ? Math.round(((sb + b) / total) * 100) : null;
+
+  // Rating: prefer the explicit string field; fall back to the
+  // numeric `consensus_rating` (1-5 scale) via streetRatingLabel.
+  let rating: string;
+  if (typeof sc.rating === "string" && sc.rating.trim()) {
+    rating = sc.rating.toUpperCase();
+  } else if (typeof (c.consensus_rating ?? c.consensusRating) === "number") {
+    rating = streetRatingLabel(c.consensus_rating ?? c.consensusRating).toUpperCase();
+  } else if (buyPct != null) {
+    // Final fallback: infer from buy_pct so we never render an empty Street row when we have counts.
+    rating = buyPct >= 70 ? "BUY" : buyPct >= 30 ? "HOLD" : "SELL";
+  } else {
+    return null;
+  }
+
+  // Color the rating word by tone.
+  const r = rating.toUpperCase();
+  const ratingColor =
+    r === "STRONG BUY" || r === "BUY"
+      ? "var(--tone-good, #4ade80)"
+      : r === "SELL" || r === "STRONG SELL"
+      ? "var(--tone-bad, #f87171)"
+      : "var(--muted)";
+
+  const targetMean =
+    typeof sc.target_mean === "number"
+      ? sc.target_mean
+      : typeof (c.targetMean ?? c.target_consensus ?? c.targetConsensus) === "number"
+      ? (c.targetMean ?? c.target_consensus ?? c.targetConsensus)
+      : null;
+
+  const targetUpsidePct =
+    targetMean != null && currentPrice != null && currentPrice > 0
+      ? ((targetMean - currentPrice) / currentPrice) * 100
+      : null;
+
+  return { rating, ratingColor, buyPct, total, targetMean, targetUpsidePct };
+}
+
 function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">) {
-  // Minimal feed-style card. Surfaces the four numbers users glance for:
-  // symbol, view direction, upside %, and the price\u2192target anchor. The
-  // conviction bar and ScenarioBar are deliberately dropped \u2014 conviction
-  // reduces to a one-word tag, and scenario probabilities (which cluster
-  // near the 0.25/0.50/0.25 prior in most rows) move to the research
-  // detail page where they have room to be useful.
+  // Two parallel rows \u2014 Dawo's view + Street consensus \u2014 let the user
+  // see at a glance both what we think AND what the market thinks. The
+  // arrow next to each upside number anchors what the percentage means
+  // (target upside, not YTD return).
   const conv = o.conviction ?? null;
   const currentPrice = o.live_price ?? o.price_snapshot?.price ?? null;
   const targetBase = o.target_range?.target_base ?? null;
   const view = o.view ?? null;
   const vChip = viewChipStyles(view);
-  const upsideTooltip =
+  const street = streetSummary(o, currentPrice);
+
+  const dawoUpsideTooltip =
     o.upside_pct != null &&
     o.upside_pct_at_analysis != null &&
     Math.abs((o.upside_pct_at_analysis ?? 0) - (o.upside_pct ?? 0)) >= 0.03
       ? `Upside at analysis: ${fmtUpside(o.upside_pct_at_analysis)}. Today's live: ${fmtUpside(o.upside_pct)}.`
-      : undefined;
+      : `Implied upside to Dawo's 12-month target ($${typeof targetBase === "number" ? targetBase.toFixed(0) : "\u2014"}) vs current price ($${typeof currentPrice === "number" ? currentPrice.toFixed(0) : "\u2014"}).`;
 
   return (
     <div
@@ -255,100 +319,146 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
         background: "var(--card, #12121e)",
         border: "1px solid var(--border)",
         borderRadius: 12,
-        padding: "14px 16px",
+        padding: "12px 14px",
         cursor: "pointer",
         transition: "border-color 0.15s",
       }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(26,143,212,0.4)")}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
     >
-      {/* Row 1 \u2014 symbol + sector | view chip + upside % */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
-          {o.data_depth === "deep" && (
-            <span
-              aria-hidden
-              title="Deep analysis"
-              style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--tone-good)", flexShrink: 0 }}
-            />
-          )}
-          {o.sector && (
-            <span style={{ fontSize: "0.7rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {o.sector}
-            </span>
-          )}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-          {vChip && (
+      {/* Row 1 \u2014 identity */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, minWidth: 0 }}>
+        <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
+        {o.data_depth === "deep" && (
+          <span
+            aria-hidden
+            title="Deep analysis"
+            style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--tone-good)", flexShrink: 0 }}
+          />
+        )}
+        {o.sector && (
+          <span style={{ fontSize: "0.7rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {o.sector}
+          </span>
+        )}
+      </div>
+
+      {/* Row 2 \u2014 Dawo's view */}
+      <ComparisonRow
+        label="Dawo"
+        verdictChip={
+          vChip && view ? (
             <span
               style={{
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 3,
                 fontSize: "0.62rem",
-                fontWeight: 700,
-                letterSpacing: "0.04em",
-                padding: "2px 6px",
+                fontWeight: 800,
+                letterSpacing: "0.06em",
+                padding: "2px 7px",
                 borderRadius: 4,
                 background: vChip.bg,
                 color: vChip.fg,
                 textTransform: "uppercase" as const,
+                whiteSpace: "nowrap",
               }}
               title={`Dawo view: ${view}`}
             >
-              <span aria-hidden>{vChip.arrow}</span>
-              {view}
+              {(() => {
+                const v = String(view).toUpperCase();
+                if (v === "POSITIVE") return "UNDERVALUED";
+                if (v === "NEGATIVE") return "OVERVALUED";
+                return "FAIR VALUE";
+              })()}
             </span>
-          )}
-          {o.upside_pct != null && (
+          ) : null
+        }
+        rightExtra={
+          conv != null ? (
             <span
-              style={{ fontSize: "1.0rem", fontWeight: 800, color: upsideColor(o.upside_pct), lineHeight: 1 }}
-              title={upsideTooltip}
+              title={`Conviction ${Math.round(conv)} / 100`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                fontSize: "0.6rem",
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 4,
+                background: `${convictionColor(conv)}14`,
+                border: `1px solid ${convictionColor(conv)}40`,
+                color: convictionColor(conv),
+                fontVariantNumeric: "tabular-nums",
+              }}
             >
-              {fmtUpside(o.upside_pct)}
+              {Math.round(conv)}
             </span>
-          )}
-        </div>
-      </div>
+          ) : null
+        }
+        upsidePct={o.upside_pct ?? null}
+        upsideCaption="12-mo target"
+        upsideTooltip={dawoUpsideTooltip}
+      />
 
-      {/* Row 2 \u2014 price anchor + conviction tag */}
-      {(currentPrice != null || conv != null) && (
-        <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 8, fontSize: "0.76rem", color: "var(--muted)" }}>
-          {currentPrice != null && (
-            <span>
-              {fmtCurrency(currentPrice, "USD", "en-US", { maximumFractionDigits: currentPrice >= 100 ? 0 : 2 })}
-              {targetBase != null && (
-                <>
-                  {" \u2192 "}
-                  <span style={{ color: "var(--text)", fontWeight: 600 }}>
-                    {fmtCurrency(targetBase, "USD", "en-US", { maximumFractionDigits: targetBase >= 100 ? 0 : 2 })}
+      {/* Row 3 \u2014 Street consensus (only when sell-side data is present) */}
+      {street && (
+        <div style={{ marginTop: 4 }}>
+          <ComparisonRow
+            label="Street"
+            verdictChip={
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "baseline",
+                  gap: 6,
+                  fontSize: "0.74rem",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ color: street.ratingColor, fontWeight: 800, letterSpacing: "0.04em" }}>
+                  {street.rating}
+                </span>
+                {street.buyPct != null && street.total > 0 && (
+                  <span style={{ color: "var(--muted)", fontSize: "0.66rem", fontWeight: 500 }}>
+                    \u00B7 {street.buyPct}% buy of {street.total}
                   </span>
-                  <span style={{ marginLeft: 4, opacity: 0.7 }}>base</span>
-                </>
-              )}
-            </span>
-          )}
-          {conv != null && (
-            <>
-              {currentPrice != null && <span style={{ opacity: 0.5 }}>{"\u00B7"}</span>}
-              <span style={{ color: convictionColor(conv), fontWeight: 600 }}>
-                {convictionLabel(conv)} conv
+                )}
               </span>
-            </>
-          )}
+            }
+            upsidePct={
+              street.targetUpsidePct != null ? street.targetUpsidePct / 100 : null
+            }
+            upsideCaption="avg PT"
+            upsideTooltip={
+              street.targetMean != null
+                ? `Average sell-side price target: $${street.targetMean.toFixed(0)}.`
+                : undefined
+            }
+          />
         </div>
       )}
 
-      {/* Row 3 \u2014 channel chip + one-line reason */}
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 6, flexWrap: "wrap" }}>
+      {/* Row 4 \u2014 price anchor */}
+      {currentPrice != null && targetBase != null && (
+        <div style={{ marginTop: 6, fontSize: "0.7rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+          {fmtCurrency(currentPrice, "USD", "en-US", { maximumFractionDigits: currentPrice >= 100 ? 0 : 2 })}
+          {" \u2192 "}
+          <span style={{ color: "var(--text)", fontWeight: 600 }}>
+            {fmtCurrency(targetBase, "USD", "en-US", { maximumFractionDigits: targetBase >= 100 ? 0 : 2 })}
+          </span>
+          <span style={{ marginLeft: 4, opacity: 0.7 }}>Dawo base</span>
+        </div>
+      )}
+
+      {/* Row 5 \u2014 channel + reason */}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
         <ChannelBadge channel={o.channel} showTooltip={false} compact />
         {(o.channel_reason || o.summary) && (
           <p
             style={{
               flex: 1,
               minWidth: 0,
-              fontSize: "0.78rem",
+              fontSize: "0.76rem",
               color: "var(--text)",
               lineHeight: 1.45,
               margin: 0,
@@ -364,12 +474,88 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
         )}
       </div>
 
-      {/* Row 4 \u2014 primary risk callout */}
+      {/* Row 6 \u2014 risk */}
       {o.primary_risk && (
         <p style={{ fontSize: "0.7rem", color: "rgba(248,113,113,0.85)", margin: "8px 0 0", lineHeight: 1.4 }}>
           {"\u26A0"} {o.primary_risk}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * ComparisonRow \u2014 shared horizontal layout for the Dawo and Street rows.
+ *
+ *   [LABEL]  [verdict chip]   ... [arrow + upside %]  [caption]   [extra]
+ *
+ * Identical structure across both rows so the eye scans them as a
+ * paired comparison.
+ */
+function ComparisonRow({
+  label,
+  verdictChip,
+  upsidePct,
+  upsideCaption,
+  upsideTooltip,
+  rightExtra,
+}: {
+  label: string;
+  verdictChip: React.ReactNode;
+  upsidePct: number | null;
+  upsideCaption: string;
+  upsideTooltip?: string;
+  rightExtra?: React.ReactNode;
+}) {
+  const hasUpside = typeof upsidePct === "number" && Number.isFinite(upsidePct);
+  const arrow = !hasUpside ? "" : upsidePct! > 0 ? "\u2191" : upsidePct! < 0 ? "\u2193" : "\u2192";
+  const color = !hasUpside
+    ? "var(--muted)"
+    : upsidePct! > 0
+    ? "var(--tone-good, #4ade80)"
+    : upsidePct! < 0
+    ? "var(--tone-bad, #f87171)"
+    : "var(--muted)";
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+      <span
+        style={{
+          fontSize: "0.56rem",
+          fontWeight: 700,
+          letterSpacing: "0.1em",
+          textTransform: "uppercase" as const,
+          color: "var(--muted)",
+          minWidth: 38,
+          flexShrink: 0,
+        }}
+      >
+        {label}
+      </span>
+      <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
+        {verdictChip}
+      </span>
+      {hasUpside && (
+        <span
+          title={upsideTooltip}
+          style={{
+            display: "inline-flex",
+            alignItems: "baseline",
+            gap: 4,
+            flexShrink: 0,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          <span style={{ color, fontWeight: 700, fontSize: "0.86rem" }}>
+            <span aria-hidden style={{ marginRight: 2 }}>{arrow}</span>
+            {upsidePct! >= 0 ? "+" : ""}
+            {fmtUpside(upsidePct!).replace(/^[+-]/, "")}
+          </span>
+          <span style={{ color: "var(--muted)", fontSize: "0.58rem", letterSpacing: "0.04em", textTransform: "uppercase" as const }}>
+            {upsideCaption}
+          </span>
+        </span>
+      )}
+      {rightExtra && <span style={{ flexShrink: 0, marginLeft: 4 }}>{rightExtra}</span>}
     </div>
   );
 }

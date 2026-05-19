@@ -632,6 +632,75 @@ def _load_wide_pool(region: str) -> list[dict[str, Any]]:
 
 # ── Enrichment for quant-only symbols ────────────────────────────────────────
 
+def _enrich_sell_side(candidates: dict[str, dict], eng: Any) -> None:
+    """Attach `sell_side_consensus` to every candidate (deep + quant) from
+    sell_side_ratings. The opportunity card's Dawo↔Street comparison row
+    needs the rating + counts + target_mean to render; without this the
+    Street row hides on all cards.
+
+    Picks the latest row per symbol (by fetched_at desc) and exposes both
+    bucket counts and the average price target so the frontend can compute
+    buy-share + target-upside locally."""
+    syms = list(candidates.keys())
+    if not syms:
+        return
+    try:
+        with eng.connect() as conn:
+            is_pg = conn.engine.dialect.name != "sqlite"
+            if is_pg:
+                rows = conn.execute(text("""
+                    SELECT DISTINCT ON (symbol) symbol,
+                           strong_buy_count, buy_count, hold_count, sell_count, strong_sell_count,
+                           consensus_rating, target_mean, target_low, target_high
+                    FROM sell_side_ratings
+                    WHERE symbol = ANY(:syms)
+                    ORDER BY symbol, fetched_at DESC
+                """), {"syms": syms}).fetchall()
+            else:
+                ph = ", ".join(f":s{i}" for i in range(len(syms)))
+                params = {f"s{i}": s for i, s in enumerate(syms)}
+                rows = conn.execute(text(f"""
+                    SELECT symbol,
+                           strong_buy_count, buy_count, hold_count, sell_count, strong_sell_count,
+                           consensus_rating, target_mean, target_low, target_high
+                    FROM sell_side_ratings
+                    WHERE symbol IN ({ph})
+                """), params).fetchall()
+        for r in rows:
+            sym = r[0]
+            if sym not in candidates:
+                continue
+            rating_val = float(r[6]) if r[6] is not None else None
+            # Map 1-5 scale → label. Higher = more bullish (Finnhub convention).
+            rating_label: str | None
+            if rating_val is None:
+                rating_label = None
+            elif rating_val >= 4.5:
+                rating_label = "Strong Buy"
+            elif rating_val >= 3.5:
+                rating_label = "Buy"
+            elif rating_val >= 2.5:
+                rating_label = "Hold"
+            elif rating_val >= 1.5:
+                rating_label = "Sell"
+            else:
+                rating_label = "Strong Sell"
+            candidates[sym]["sell_side_consensus"] = {
+                "rating": rating_label,
+                "consensus_rating": rating_val,
+                "strong_buy_count": int(r[1] or 0),
+                "buy_count": int(r[2] or 0),
+                "hold_count": int(r[3] or 0),
+                "sell_count": int(r[4] or 0),
+                "strong_sell_count": int(r[5] or 0),
+                "target_mean": float(r[7]) if r[7] is not None else None,
+                "target_low": float(r[8]) if r[8] is not None else None,
+                "target_high": float(r[9]) if r[9] is not None else None,
+            }
+    except Exception as e:
+        log.warning("opportunities: sell-side enrichment failed: %s", e)
+
+
 def _enrich_quant_candidates(candidates: dict[str, dict], eng: Any) -> None:
     """Add sell-side, forensic, insider data to quant-only candidates in-place."""
     quant_syms = [sym for sym, c in candidates.items() if c.get("data_depth") == "quant"]
@@ -990,6 +1059,16 @@ def get_unified_opportunities(
     # displays once price moves materially. Mutates candidates in-place;
     # original snapshot preserved as `upside_pct_at_analysis`.
     refreshed = _refresh_live_prices_and_upside(candidates, region=region)
+
+    # 2d. Attach sell-side consensus to every candidate so the
+    # opportunity card's Dawo↔Street comparison row can render. The
+    # prior `_enrich_quant_candidates` helper only ran on quant rows
+    # (and wasn't even wired into the flow), leaving deep LA rows
+    # without sell-side metadata.
+    try:
+        _enrich_sell_side(candidates, get_engine())
+    except Exception as _ss_e:
+        log.debug("opportunities: sell-side enrichment skipped: %s", _ss_e)
     if refreshed:
         log.info("opportunities: refreshed live upside for %d/%d candidates",
                  refreshed, len(candidates))
