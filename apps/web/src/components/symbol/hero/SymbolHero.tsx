@@ -93,6 +93,50 @@ function useIsDesktop(): boolean {
   return isDesktop;
 }
 
+/**
+ * StickyIdentityWrapper — sticky shell for IdentityRow that publishes its
+ * own rendered height as `--sticky-identity-h` on document.documentElement
+ * via ResizeObserver. TabBar reads that variable so its sticky `top`
+ * always sits flush below the identity strip, regardless of whether
+ * IdentityRow renders on one line or wraps.
+ */
+function StickyIdentityWrapper({ children }: { children: React.ReactNode }) {
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const publish = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (typeof document !== "undefined") {
+        document.documentElement.style.setProperty("--sticky-identity-h", `${h}px`);
+      }
+    };
+    publish();
+    const obs = new ResizeObserver(publish);
+    obs.observe(el);
+    return () => {
+      obs.disconnect();
+      if (typeof document !== "undefined") {
+        document.documentElement.style.removeProperty("--sticky-identity-h");
+      }
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      style={{
+        position: "sticky",
+        top: 0,
+        zIndex: 5,
+        background: "var(--bg, #0a0b0d)",
+        padding: "4px 0 6px",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function toneForView(view?: string | null): string {
   const v = String(view || "").toUpperCase();
   if (v === "POSITIVE" || v === "BUY") return "var(--tone-good, #4ade80)";
@@ -475,26 +519,32 @@ export function SymbolHero({
         />
       )}
 
-      {/* Row 1 — identity: back arrow · ticker · price · 52w rail · mkt cap
-          on the same row; name / sector / industry / business-model pill on
-          a smaller muted sub-line below. Folds in the prior MarketStateRow. */}
-      <IdentityRow
-        symbol={symbol}
-        name={name}
-        sector={sector}
-        industry={industry}
-        isEtf={isEtf}
-        businessModel={businessModel}
-        onClose={onClose}
-        price={price}
-        dayChangePct={dayChangePct}
-        // Window-based return matches the chart range chips (1M/3M/6M/1Y/5Y).
-        windowChangePct={windowChangePct}
-        windowLabel={windowLabel}
-        high52={high52}
-        low52={low52}
-        marketCap={marketCap}
-      />
+      {/* Row 1 — identity: sticky at the top of the scroll container so
+          the back arrow + symbol + price stay visible from any tab,
+          eliminating the need for a duplicate back affordance in the
+          TabBar below. ResizeObserver tracks the actual rendered height
+          and publishes it as `--sticky-identity-h` so TabBar's sticky
+          top: var(--sticky-identity-h) sits flush below — regardless of
+          whether IdentityRow renders on one line or wraps to two at
+          narrow widths. */}
+      <StickyIdentityWrapper>
+        <IdentityRow
+          symbol={symbol}
+          name={name}
+          sector={sector}
+          industry={industry}
+          isEtf={isEtf}
+          businessModel={businessModel}
+          onClose={onClose}
+          price={price}
+          dayChangePct={dayChangePct}
+          windowChangePct={windowChangePct}
+          windowLabel={windowLabel}
+          high52={high52}
+          low52={low52}
+          marketCap={marketCap}
+        />
+      </StickyIdentityWrapper>
 
       {/* Phase 7.30 — rebase caption (middle tier). Only renders when the
           research row is marked _rebased (5-40% drift). Full-scrub tier
