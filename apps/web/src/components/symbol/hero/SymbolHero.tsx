@@ -34,6 +34,7 @@ import { ViewRibbon } from "./ViewRibbon";
 // Component file kept for the mobile path's ViewPanel which still
 // references it.
 import { TargetStrip } from "./TargetStrip";
+import { ConsensusSparklines } from "./ConsensusSparklines";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import { FramingNote } from "./FramingNote";
@@ -588,6 +589,16 @@ export function SymbolHero({
             viewColor={viewColor}
           />
 
+          {/* Row 4b — three compact sparklines surfacing the historical
+              sell-side migration data (target $, consensus rating, buy
+              share) above-the-fold. Self-hides when <3 history rows. */}
+          {consensusTrend?.rating_history_full && consensusTrend.rating_history_full.length >= 3 && (
+            <ConsensusSparklines
+              symbol={symbol}
+              history={consensusTrend.rating_history_full}
+            />
+          )}
+
           {/* Row 5 — compact research-view ribbon (view + conviction +
               target + upside + methodology, single row, click for
               popover with the full ViewPanel methodology breakdown). */}
@@ -690,6 +701,14 @@ export function SymbolHero({
             ratingTrend90d={ratingTrend90d}
             viewColor={viewColor}
           />
+
+          {/* Row 4b — Street consensus sparklines (mobile). */}
+          {consensusTrend?.rating_history_full && consensusTrend.rating_history_full.length >= 3 && (
+            <ConsensusSparklines
+              symbol={symbol}
+              history={consensusTrend.rating_history_full}
+            />
+          )}
         </>
       )}
     </div>

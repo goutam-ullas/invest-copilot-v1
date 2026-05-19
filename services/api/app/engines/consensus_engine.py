@@ -1452,6 +1452,57 @@ def _ct_price_target(conn, sym: str, region: str) -> dict | None:
     }
 
 
+def _ct_rating_history_full(
+    conn, sym: str, region: str, now: datetime, months: int = 12
+) -> list[dict]:
+    """All sell_side_ratings rows in the last `months` months for the symbol,
+    ordered chronologically. Drives the Hero ConsensusSparklines (target $,
+    consensus rating, and buy-share time-series). Distinct from
+    `_ct_rating_history` which returns only the 3 time slices the ratings
+    grid needs."""
+    cutoff = now - timedelta(days=months * 31)
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    cutoff_param = cutoff.strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else cutoff
+    rows = conn.execute(
+        text(
+            """
+            SELECT run_ts, buy_count, hold_count, sell_count,
+                   strong_buy_count, strong_sell_count, consensus_rating,
+                   target_mean, target_high, target_low
+            FROM sell_side_ratings
+            WHERE UPPER(symbol) = UPPER(:sym)
+              AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+              AND run_ts IS NOT NULL
+              AND run_ts >= :cutoff
+            ORDER BY run_ts ASC
+            """
+        ),
+        {"sym": sym, "reg": region, "cutoff": cutoff_param},
+    ).fetchall()
+    out: list[dict] = []
+    for r in rows:
+        run_ts = r[0]
+        as_of = (
+            run_ts.strftime("%Y-%m-%d") if hasattr(run_ts, "strftime")
+            else str(run_ts).split(" ")[0] if run_ts else None
+        )
+        out.append(
+            {
+                "as_of": as_of,
+                "strong_buy": int(r[4] or 0),
+                "buy": int(r[1] or 0),
+                "hold": int(r[2] or 0),
+                "sell": int(r[3] or 0),
+                "strong_sell": int(r[5] or 0),
+                "consensus_rating": float(r[6]) if r[6] is not None else None,
+                "target_mean": float(r[7]) if r[7] is not None else None,
+                "target_high": float(r[8]) if r[8] is not None else None,
+                "target_low": float(r[9]) if r[9] is not None else None,
+            }
+        )
+    return out
+
+
 def _ct_next_report_date(conn, sym: str, region: str, now: datetime) -> str | None:
     today_str = now.strftime("%Y-%m-%d")
     row = conn.execute(text("""
@@ -1486,6 +1537,7 @@ def get_consensus_trend(symbol: str, region: str | None = None) -> dict:
                 "ok": True,
                 "symbol": sym,
                 "rating_history": _ct_rating_history(conn, sym, reg, now),
+                "rating_history_full": _ct_rating_history_full(conn, sym, reg, now, months=12),
                 "estimate_trends": _ct_estimate_trends(conn, sym, reg, now),
                 "quarterly_history": _ct_quarterly_history(conn, sym, reg),
                 "future_quarters": _ct_future_quarters(conn, sym, reg, now),

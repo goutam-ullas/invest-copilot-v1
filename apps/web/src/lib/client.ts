@@ -1929,11 +1929,27 @@ export type ConsensusTrendPriceTarget = {
   current_price: number | null;
   as_of: string | null;
 };
+export type ConsensusTrendRatingFullRow = {
+  as_of: string;
+  strong_buy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strong_sell: number;
+  consensus_rating: number | null;
+  target_mean: number | null;
+  target_high: number | null;
+  target_low: number | null;
+};
 export type ConsensusTrendResponse = {
   ok: boolean;
   symbol?: string;
   error?: string;
   rating_history?: ConsensusTrendRatingSlot[];
+  /** All sell_side_ratings rows in the last 12 months (chronological).
+   *  Drives the Hero ConsensusSparklines. Distinct from `rating_history`
+   *  which carries only 3 time slices for the Valuation grid. */
+  rating_history_full?: ConsensusTrendRatingFullRow[];
   estimate_trends?: ConsensusTrendEstimateTrend[];
   quarterly_history?: ConsensusTrendQuarterHistory[];
   future_quarters?: ConsensusTrendFutureQuarter[];
