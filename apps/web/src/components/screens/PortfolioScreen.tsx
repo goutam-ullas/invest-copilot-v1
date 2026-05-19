@@ -5,10 +5,10 @@ import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
-  clearApiCache, ideasToday, opportunities, getTaxUnrealized,
+  clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections,
 } from "@/lib/client";
-import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
+import type { EnrichedHolding } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
@@ -20,7 +20,6 @@ import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
 import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
-import { OpportunitiesGrid } from "@/components/opportunities/OpportunitiesGrid";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
@@ -39,7 +38,7 @@ type Props = {
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
 type SortDir = "asc" | "desc";
-type SectionId = "overview" | "health" | "allocation" | "opportunities" | "holdings";
+type SectionId = "overview" | "health" | "allocation" | "holdings";
 type HoldingsView = "all" | "day";
 
 // 2026-05-17 — detect the auto-loaded sample portfolio by content. The
@@ -57,7 +56,6 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "health", label: "Health" },
   { id: "allocation", label: "Allocation" },
-  { id: "opportunities", label: "Opportunities" },
   { id: "holdings", label: "Holdings" },
 ];
 
@@ -121,8 +119,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [editCost, setEditCost] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [dataWarming, setDataWarming] = useState(false);
-  const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
-  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number; dropped_below_floor?: number }>({});
   const [addingSaving, setAddingSaving] = useState(false);
   // Bulk edit state
   const [bulkEditMode, setBulkEditMode] = useState(false);
@@ -137,7 +133,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const overviewRef = useRef<HTMLElement>(null);
   const healthRef = useRef<HTMLElement>(null);
   const allocationRef = useRef<HTMLElement>(null);
-  const opportunitiesRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
@@ -150,7 +145,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     }
     const refMap: Record<SectionId, React.RefObject<HTMLElement | null>> = {
       overview: overviewRef, health: healthRef,
-      allocation: allocationRef, opportunities: opportunitiesRef, holdings: holdingsRef,
+      allocation: allocationRef, holdings: holdingsRef,
     };
     const el = refMap[id].current;
     if (!el) return;
@@ -184,8 +179,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   // IntersectionObserver to track active section
   useEffect(() => {
-    const refs = [overviewRef, healthRef, allocationRef, opportunitiesRef, holdingsRef];
-    const ids: SectionId[] = ["overview", "health", "allocation", "opportunities", "holdings"];
+    const refs = [overviewRef, healthRef, allocationRef, holdingsRef];
+    const ids: SectionId[] = ["overview", "health", "allocation", "holdings"];
     const root = overviewRef.current?.closest(".contentZone") as Element | null;
     if (!root) return;
     const handleScroll = () => {
@@ -244,16 +239,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           );
         }
 
-        // Non-blocking: load opportunities for the full Opportunities tab.
-        // Phase 7.46-followup — bumped 12 → 25 so when a single channel
-        // dominates the global score ranking (e.g. goal_alignment for
-        // methodology users), the others still have visible picks after
-        // frontend per-channel slicing.
-        opportunities(25).then(d => {
-          if (cancelled) return;
-          if (d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]);
-          if (d?.meta) setOppsMeta(d.meta);
-        }).catch(() => {});
+        // 2026-05-19 — Opportunities promoted to top-nav tab; no longer
+        // a sub-section in Portfolio. Fetch removed.
 
         // Non-blocking: load tax lot split for ST/LT display (Pro only)
         if (isPro) {
@@ -1375,49 +1362,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════
-          SECTION 5: OPPORTUNITIES (channel-grouped)
-          ══════════════════════════════════════════ */}
-      <section className="strategySection" ref={opportunitiesRef}>
-        {(() => {
-          const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
-          // Phase AA1 — single chip-row + sort + unified grid replaces
-          // the prior 4-channel sub-section layout. Channel badges still
-          // render inside each card; the chip row is the new way to
-          // filter without fragmenting the visual layout.
-          return (
-            <>
-              <h2 className="strategySectionTitle" style={{ marginBottom: 12 }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, verticalAlign: "-2px" }}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                Opportunities
-              </h2>
-              <OpportunitiesGrid
-                opportunities={opps}
-                onOpenResearch={onOpenResearch}
-                variant="compact"
-                limit={12}
-                emptyState={{
-                  deepAnalyzedCount: oppsMeta.deep_analyzed_count,
-                  droppedBelowFloor: oppsMeta.dropped_below_floor,
-                  isLoaded: !loading,
-                }}
-              />
-              {opps.length > 0 && (
-                <button
-                  className="oppTeaserMore"
-                  onClick={() => {
-                    sessionStorage.setItem("analysis_scroll_to", "opportunities");
-                    window.location.hash = "analysis";
-                  }}
-                  style={{ marginTop: 12 }}
-                >
-                  See all in Analysis →
-                </button>
-              )}
-            </>
-          );
-        })()}
-      </section>
+      {/* Opportunities section retired 2026-05-19 — promoted to its own
+          top-level "Opportunities" tab. */}
 
       {/* ══════════════════════════════════════════
           SECTION 6: HOLDINGS TABLE

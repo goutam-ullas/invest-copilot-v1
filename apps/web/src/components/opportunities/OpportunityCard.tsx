@@ -3,7 +3,7 @@
 import type { UnifiedOpportunity } from "@/lib/types";
 import { ChannelBadge } from "./ChannelBadge";
 import { ScenarioBar } from "./ScenarioBar";
-import { convictionColor, convictionLabel, streetRatingLabel } from "@/lib/signals";
+import { convictionColor, convictionLabel, convictionTier, streetRatingLabel } from "@/lib/signals";
 import { fmtCurrency } from "@/lib/format";
 
 export type ResearchContext = {
@@ -375,23 +375,24 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
           ) : null
         }
         rightExtra={
-          conv != null ? (
+          conv != null && convictionTier(conv) ? (
             <span
               title={`Conviction ${Math.round(conv)} / 100`}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                fontSize: "0.6rem",
+                fontSize: "0.58rem",
                 fontWeight: 700,
-                padding: "1px 6px",
+                letterSpacing: "0.06em",
+                padding: "2px 7px",
                 borderRadius: 4,
                 background: `${convictionColor(conv)}14`,
                 border: `1px solid ${convictionColor(conv)}40`,
                 color: convictionColor(conv),
-                fontVariantNumeric: "tabular-nums",
+                whiteSpace: "nowrap",
               }}
             >
-              {Math.round(conv)}
+              {convictionTier(conv)} CONVICTION
             </span>
           ) : null
         }

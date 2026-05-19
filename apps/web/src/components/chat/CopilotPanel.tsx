@@ -54,6 +54,7 @@ const PLACEHOLDERS: Record<Screen, string> = {
   portfolio: "Ask about your portfolio...",
   analysis: "Ask about what to do next...",
   research: "Ask about any stock or ETF...",
+  opportunities: "Ask about an opportunity or filter the feed...",
 };
 
 // 2026-05-15 (Phase 8.1 Day 4) — QUICK_ACTIONS + DEMO_QUICK_ACTIONS
@@ -1061,7 +1062,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           // set (diagnose-my-portfolio, top risks, stress test, etc.)
           // because the natural follow-up to seeing an update is asking
           // about the underlying portfolio context.
-          screen: screen === "updates" ? "portfolio" : screen,
+          // 2026-05-19 — Opportunities reuses the research chip set
+          // (deep-dive a name, explore peers, etc.) since both surfaces
+          // are idea-driven rather than portfolio-state diagnostics.
+          screen:
+            screen === "updates"
+              ? "portfolio"
+              : screen === "opportunities"
+              ? "research"
+              : screen,
           isDemoSession,
           holdings: portfolioSymbols,
           currentSymbol:

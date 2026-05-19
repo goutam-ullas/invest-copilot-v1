@@ -8,11 +8,9 @@ import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
   portfolioPerformance, portfolioPositions, portfolioStressTestAll, portfolioEnrichedHoldings,
   portfolioReview, screenerLatest, earningsCalendar, portfolioEtfStrategy, portfolioRebalancing,
-  getAdvisorInsights, dismissAdvisorInsight, ideasToday, opportunities,
+  getAdvisorInsights, dismissAdvisorInsight,
 } from "@/lib/client";
-import type { UnifiedOpportunity } from "@/lib/types";
 import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
-import { OpportunitiesGrid } from "@/components/opportunities/OpportunitiesGrid";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
@@ -46,18 +44,16 @@ type Props = {
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
-type Section = "snapshot" | "performance" | "exposure" | "risk" | "findings" | "opportunities";
+type Section = "snapshot" | "performance" | "exposure" | "risk" | "findings";
 
-// Diagnose-first, prescribe-second flow:
-// Overview -> Performance -> Exposure -> Risk -> Findings -> Opportunities.
-// Drives both the jump-to tabs and the page render order via Object.keys ordering.
+// Diagnose-first flow: Overview -> Performance -> Exposure -> Risk -> Findings.
+// (Opportunities promoted to its own top-level tab 2026-05-19.)
 const SECTION_LABELS: Record<Section, string> = {
   snapshot: "Overview",
   performance: "Performance",
   exposure: "Exposure",
   risk: "Risk",
   findings: "Findings",
-  opportunities: "Opportunities",
 };
 
 
@@ -91,10 +87,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [insightsGated, setInsightsGated] = useState(false);
   const [insightsTotalCount, setInsightsTotalCount] = useState(0);
   const [expandedInsight, setExpandedInsight] = useState<number | null>(null);
-  const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
-  const [ideasLoaded, setIdeasLoaded] = useState(false);
-  const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
-  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number; dropped_below_floor?: number }>({});
   const donutRef = useRef<HTMLDivElement>(null);
   const geoDonutRef = useRef<HTMLDivElement>(null);
   const [hoveredGeo, setHoveredGeo] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
@@ -221,60 +213,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       // ETF strategy + rebalancing (new enrichment endpoints)
       portfolioEtfStrategy().then((d) => mounted && d?.ok && setEtfStrategy(d.etf_details || [])).catch(() => {});
       portfolioRebalancing().then((d) => mounted && d?.ok && setRebalancing(d.rebalancing)).catch(() => {});
-      // Phase 7.46-followup — fetch 25 not 10. The backend sorts globally
-      // by opportunity_score, so a single dominant channel (e.g.
-      // goal_alignment for users with a defined methodology) can squeeze
-      // smaller-channel picks below the limit. The frontend then groups
-      // by channel and slices each at 5, so 25 ensures all four channels
-      // have a chance to surface their top picks even when one channel
-      // dominates the global ranking.
-      //
-      // Phase 7.54c — retry on suspicious-empty. The Phase 7.47-followup-2
-      // sticky guard correctly refuses to commit `{opportunities:[], meta:null}`
-      // (rolling deploy / cold-cache artifact), but without a retry the
-      // section is permanently stuck on the settled-empty state until the
-      // user hard-refreshes. Up to 3 retries × 2s; honest-empty and success
-      // settle immediately; errors retry too.
-      const SUSPICIOUS_EMPTY_RETRIES = 3;
-      const SUSPICIOUS_EMPTY_BACKOFF_MS = 2000;
-      const fetchOpps = async (attempt: number): Promise<void> => {
-        if (!mounted) return;
-        const retryOrSettle = () => {
-          if (!mounted) return;
-          if (attempt < SUSPICIOUS_EMPTY_RETRIES) {
-            setTimeout(() => { void fetchOpps(attempt + 1); }, SUSPICIOUS_EMPTY_BACKOFF_MS);
-            return;
-          }
-          setIdeasLoaded(true);
-        };
-        try {
-          const d = await opportunities(25);
-          if (!mounted) return;
-          // Phase 7.54e — null response (plan-limit sentinel, soft-404, etc.)
-          // is treated as suspicious-empty so the retry/settle path runs.
-          // Previously a null bypassed both branches, leaving ideasLoaded
-          // permanently false → "Scanning for opportunities..." forever.
-          if (!d) {
-            retryOrSettle();
-            return;
-          }
-          const newOpps = (d.opportunities || []) as UnifiedOpportunity[];
-          const newMeta = d.meta || {};
-          const isHonestEmpty = newOpps.length === 0 && (newMeta as any).deep_analyzed_count > 0;
-          const hasContent = newOpps.length > 0;
-          if (hasContent || isHonestEmpty) {
-            setIdeas(newOpps);
-            setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
-            setOppsMeta(newMeta);
-            setIdeasLoaded(true);
-            return;
-          }
-          retryOrSettle();
-        } catch {
-          retryOrSettle();
-        }
-      };
-      void fetchOpps(0);
+      // 2026-05-19 — Opportunities promoted to top-nav tab; fetch retired.
       getAdvisorInsights().then((d) => {
         if (!mounted || !d) return;
         setInsights(d.insights || []);
@@ -320,7 +259,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // IntersectionObserver for active section tracking
   useEffect(() => {
     const visibleSections = new Set<string>();
-    const sectionOrder = ["snapshot", "performance", "exposure", "risk", "findings", "opportunities"];
+    const sectionOrder = ["snapshot", "performance", "exposure", "risk", "findings"];
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) visibleSections.add(entry.target.id);
@@ -339,19 +278,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     sectionRefs.current[id]?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  // Deep-link: check sessionStorage for cross-screen scroll target (e.g., from Portfolio "See all")
-  // Wait for ideas to load (not just dataLoading) since opportunities render from secondary fetch
+  // Deep-link: check sessionStorage for cross-screen scroll target.
   useEffect(() => {
     const target = sessionStorage.getItem("analysis_scroll_to");
     if (!target) return;
-    // For opportunities section, wait until ideas fetch completes (success or error);
-    // for other sections, wait for core data only
-    if (target === "opportunities" && !ideasLoaded) return;
     if (dataLoading) return;
     sessionStorage.removeItem("analysis_scroll_to");
     // Allow DOM to render the section before scrolling
     setTimeout(() => scrollToSection(target as Section), 400);
-  }, [dataLoading, ideasLoaded]);
+  }, [dataLoading]);
 
   // ── Actions ──────────────────────────────────────────────────────
   const investigate = useCallback(async (question: string) => {
@@ -1264,41 +1199,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   };
 
   // (Exposure section merged into Snapshot)
-
-  // ── Section: Opportunities ──────────────────────────────────────────
-
-  const renderOpportunities = () => {
-    // Opportunities from unified engine — already excludes held symbols
-    const newIdeas = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
-
-    // Phase AA1+AA2 — replace per-channel sub-grouping with the unified
-    // shell: chip row + sort + (Spotlight on Analysis) + deck. Channel
-    // taxonomy still surfaces inside cards via ChannelBadge.
-    const upgradeCTA =
-      ideasGated.gated && ideasGated.count > ideas.length ? (
-        <a href="/pricing" className="anOppUpgrade">
-          +{ideasGated.count - ideas.length} more opportunities — Upgrade to Pro →
-        </a>
-      ) : null;
-
-    return (
-      <section className="rptSection">
-        <h2 className="rptSectionTitle">Portfolio ideas</h2>
-        <OpportunitiesGrid
-          opportunities={newIdeas}
-          onOpenResearch={onOpenResearch}
-          variant="standard"
-          emptyState={{
-            deepAnalyzedCount: oppsMeta.deep_analyzed_count,
-            droppedBelowFloor: oppsMeta.dropped_below_floor,
-            isWarming: dataWarming,
-            isLoaded: ideasLoaded,
-          }}
-          upgradeCTA={upgradeCTA}
-        />
-      </section>
-    );
-  };
+  // (Opportunities section retired 2026-05-19 — promoted to its own
+  // top-level "Opportunities" tab.)
 
   // ── Section: Performance (from Performance tab — full with heatmap) ──
   const renderPerformanceSection = () => {
@@ -1784,7 +1686,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
             <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
             <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
-            <div id="opportunities" ref={setSectionRef("opportunities")}>{renderOpportunities()}</div>
           </div>
         )}
       </div>

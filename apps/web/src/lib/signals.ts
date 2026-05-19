@@ -115,6 +115,18 @@ export function convictionLabel(pct: number): string {
   return "Low";
 }
 
+/**
+ * Three-tier conviction label used by card surfaces where we show the
+ * tier name only (no numeric score, which is meaningless to users
+ * without a known scale). 70+ HIGH / 40+ MEDIUM / else LOW.
+ */
+export function convictionTier(pct: number | null | undefined): "HIGH" | "MEDIUM" | "LOW" | null {
+  if (pct == null || !Number.isFinite(pct)) return null;
+  if (pct >= 70) return "HIGH";
+  if (pct >= 40) return "MEDIUM";
+  return "LOW";
+}
+
 /** Conviction color from percentage. */
 export function convictionColor(pct: number): string {
   if (pct >= 60) return "var(--tone-good)";

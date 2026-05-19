@@ -18,7 +18,8 @@ export type SymbolSelection = {
   returnTo: {
     // 2026-05-18 — added "updates" so symbols opened from the Updates
     // feed can navigate back to it.
-    screen: "updates" | "portfolio" | "analysis" | "research";
+    // 2026-05-19 — added "opportunities" for the new top-level tab.
+    screen: "updates" | "portfolio" | "analysis" | "research" | "opportunities";
     scrollY: number;
   };
 };

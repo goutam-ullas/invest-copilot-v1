@@ -8,6 +8,7 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
+import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
@@ -657,6 +658,9 @@ export function AppLayout() {
           {screen === "research" && (
             <ResearchScreen key={refreshKey} onOpenResearch={openResearch} />
           )}
+          {screen === "opportunities" && (
+            <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
+          )}
             </>
           )}
         </main>
@@ -944,7 +948,7 @@ export function AppLayout() {
             </span>
           )}
         </button>
-        {(["portfolio", "analysis", "research"] as Screen[]).map((s) => (
+        {(["portfolio", "analysis", "research", "opportunities"] as Screen[]).map((s) => (
           <button
             key={s}
             className={`mobileTab ${screen === s && !chatDrawerOpen ? "mobileTabActive" : ""}`}
@@ -965,6 +969,9 @@ export function AppLayout() {
             )}
             {s === "research" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            )}
+            {s === "opportunities" && (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             )}
             <span>{s === "analysis" ? "Analysis" : s.charAt(0).toUpperCase() + s.slice(1)}</span>
           </button>

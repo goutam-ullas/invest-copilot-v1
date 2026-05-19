@@ -37,9 +37,8 @@ function viewTone(view?: string | null): { color: string; label: string } {
 }
 
 function convictionTone(pct: number): { color: string; label: string } {
-  if (pct >= 75) return { color: "var(--tone-good, #4ade80)", label: "Very high conviction" };
-  if (pct >= 60) return { color: "var(--tone-good, #4ade80)", label: "High conviction" };
-  if (pct >= 40) return { color: "var(--tone-warn, #fbbf24)", label: "Moderate conviction" };
+  if (pct >= 70) return { color: "var(--tone-good, #4ade80)", label: "High conviction" };
+  if (pct >= 40) return { color: "var(--tone-warn, #fbbf24)", label: "Medium conviction" };
   return { color: "var(--tone-bad, #f87171)", label: "Low conviction" };
 }
 
@@ -178,35 +177,32 @@ export function DawoCallCard(props: DawoCallCardProps) {
     ? "var(--tone-good, #4ade80)"
     : "var(--tone-bad, #f87171)";
 
-  // Conviction lives in the card header as a side-note chip (was a
-  // body-row bar that ate the verdict line). Stays compact, still
-  // reads as "78 high conv" at a glance.
+  // Conviction lives in the card header as a side-note chip — label
+  // only (no numeric score, which is meaningless to users without a
+  // known scale). Tooltip preserves the raw number for power users.
   const convictionChip =
     typeof conviction === "number" && conviction > 0 ? (
       (() => {
         const t = convictionTone(conviction);
         return (
           <span
-            title={`Conviction ${Math.round(conviction)} / 100 · ${t.label}`}
+            title={`Conviction ${Math.round(conviction)} / 100`}
             style={{
               display: "inline-flex",
-              alignItems: "baseline",
-              gap: 4,
+              alignItems: "center",
               fontSize: "0.6rem",
               fontWeight: 700,
               color: t.color,
-              padding: "1px 6px",
+              padding: "2px 7px",
               borderRadius: 4,
               background: `${t.color}10`,
               border: `1px solid ${t.color}30`,
-              letterSpacing: "0.04em",
+              letterSpacing: "0.06em",
               whiteSpace: "nowrap",
+              textTransform: "uppercase",
             }}
           >
-            <span style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(conviction)}</span>
-            <span style={{ textTransform: "uppercase", fontSize: "0.54rem", opacity: 0.9 }}>
-              {t.label.toUpperCase()}
-            </span>
+            {t.label}
           </span>
         );
       })()
