@@ -32,6 +32,7 @@ import { NarrativeSensitivityChart } from "../valuation/NarrativeSensitivityChar
 import { SotpWaterfall } from "../valuation/SotpWaterfall";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
+import { ConsensusTrendPanel } from "../valuation/ConsensusTrendPanel";
 // 2026-05-15 IA redesign: FinancialsTab folded into Valuation & Quality
 // so the methodology (headline + sensitivity + comps) sits next to the
 // proof-of-quality (forensic flags + capital allocation + segments).
@@ -45,6 +46,7 @@ import type { LazySection } from "../useSymbolData";
 export type ValuationTabProps = {
   data: any;
   lazyLoad?: (section: LazySection) => void;
+  symbol?: string | null;
 };
 
 // 2026-05-16 — slimmed back to pure valuation work after promoting a
@@ -55,6 +57,7 @@ export type ValuationTabProps = {
 export function ValuationTab({
   data,
   lazyLoad,
+  symbol,
 }: ValuationTabProps) {
   const isMobile = useIsMobile();
   const research = data?.research || {};
@@ -264,6 +267,8 @@ export function ValuationTab({
           and management execution moved to the dedicated Quality tab
           (#quality). Valuation now ends with reference metrics; click
           over to Quality for the business-quality picture. */}
+
+      {symbol && <ConsensusTrendPanel symbol={symbol} />}
 
       <CoverageFooter data={data} tab="valuation" />
     </div>

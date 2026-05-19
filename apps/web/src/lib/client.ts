@@ -1885,6 +1885,64 @@ export async function stockDemo(symbol: string) {
 export async function stockForensic(symbol: string) {
   return fetchJson<ForensicSignalsResponse>(`/engines/forensic/${symbol.toUpperCase()}`);
 }
+
+// ConsensusTrend (WSJ-style time-series consensus panel)
+export type ConsensusTrendRatingSlot = {
+  as_of: string;
+  strong_buy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strong_sell: number;
+  consensus_rating: number | null;
+  partial: boolean;
+};
+export type ConsensusTrendEstimateTrend = {
+  period_end: string;
+  label: string;
+  current: number | null;
+  one_month_ago: number | null;
+  three_months_ago: number | null;
+  trend: "raising" | "cutting" | "stable";
+};
+export type ConsensusTrendQuarterHistory = {
+  period_end: string;
+  label: string;
+  actual: number | null;
+  consensus: number | null;
+  range_low: number | null;
+  range_high: number | null;
+  surprise_pct: number | null;
+};
+export type ConsensusTrendFutureQuarter = {
+  period_end: string;
+  label: string;
+  consensus: number | null;
+  range_low: number | null;
+  range_high: number | null;
+};
+export type ConsensusTrendPriceTarget = {
+  high: number | null;
+  median: number | null;
+  low: number | null;
+  average: number | null;
+  current_price: number | null;
+  as_of: string | null;
+};
+export type ConsensusTrendResponse = {
+  ok: boolean;
+  symbol?: string;
+  error?: string;
+  rating_history?: ConsensusTrendRatingSlot[];
+  estimate_trends?: ConsensusTrendEstimateTrend[];
+  quarterly_history?: ConsensusTrendQuarterHistory[];
+  future_quarters?: ConsensusTrendFutureQuarter[];
+  price_target?: ConsensusTrendPriceTarget | null;
+  next_report_date?: string | null;
+};
+export async function getConsensusTrend(symbol: string) {
+  return fetchJson<ConsensusTrendResponse>(`/engines/consensus-trend/${symbol.toUpperCase()}`);
+}
 export async function stockInsider(symbol: string, region = "us") {
   return fetchJson<InsiderSignalsResponse>(`/engines/insider/${symbol.toUpperCase()}?region=${region}`);
 }
