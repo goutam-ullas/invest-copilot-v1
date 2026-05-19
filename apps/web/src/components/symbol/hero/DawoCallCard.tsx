@@ -1,20 +1,19 @@
 "use client";
 
 /**
- * DawoCallCard — Dawo's view on a stock, compact.
+ * DawoCallCard — Dawo's view on a stock.
  *
- *   1. Header: "DAWO'S CALL" · "View thesis ▸"
- *   2. Body:   [UNDERVALUED] [conv bar]
- *              12-mo $281.55  +26.6% vs current
- *              Bear $159  Base $282  Bull $381  ●Now $222  (mini rail)
+ *   Header: "DAWO'S VIEW"  · conviction side-note  · "View thesis ▸"
+ *   Body row 1: [UNDERVALUED]    12-mo target  $281.55  +26.6%
+ *   Body row 2: Bear / Base / Bull / Now mini-rail with prices
  *
- * Methodology + "Tests in Nd" chips removed (low signal, surfaced in
- * the deeper Valuation / Catalysts tabs). View thesis link moved into
- * the card header to reclaim the footer row.
+ * Row 1 mirrors StreetConsensusCard's row 1 structure
+ * ([verdict] + target + upside) so the two cards' target rows
+ * align horizontally. Conviction moved into the header as a small
+ * tone-colored chip instead of taking the full verdict row.
  */
 
 import React from "react";
-import { ViewGauge } from "./ViewGauge";
 import { HeroCard } from "./HeroCard";
 
 export type DawoCallCardProps = {
@@ -37,11 +36,14 @@ function viewTone(view?: string | null): { color: string; label: string } {
   return { color: "var(--tone-warn, #fbbf24)", label: "FAIR VALUE" };
 }
 
-// ── Compact scenario rail — Bear / Base / Bull / Now ──
-// Single-line layout: price labels SIT ON the rail (no separate text
-// labels), with a small tone-colored dot at each marker. Now is a
-// vertical pin + circle so it visually anchors. Avoids the BEAR/BULL
-// label overlap that plagued the prior 2-row layout.
+function convictionTone(pct: number): { color: string; label: string } {
+  if (pct >= 75) return { color: "var(--tone-good, #4ade80)", label: "Very high conv" };
+  if (pct >= 60) return { color: "var(--tone-good, #4ade80)", label: "High conv" };
+  if (pct >= 40) return { color: "var(--tone-warn, #fbbf24)", label: "Moderate conv" };
+  return { color: "var(--tone-bad, #f87171)", label: "Low conv" };
+}
+
+// Compact rail with inline labels under each marker.
 function DawoScenarioRail({
   bearPrice,
   basePrice,
@@ -56,9 +58,9 @@ function DawoScenarioRail({
   viewColor: string;
 }) {
   const W = 360;
-  const H = 36;
+  const H = 24;
   const padX = 20;
-  const railY = 18;
+  const railY = 12;
   const points = [bearPrice, basePrice, bullPrice, currentPrice].filter(
     (v): v is number => typeof v === "number" && Number.isFinite(v),
   );
@@ -80,14 +82,10 @@ function DawoScenarioRail({
     { key: "now", price: currentPrice, label: "Now", color: "var(--text)" },
   ];
 
-  // Sort by x so adjacent labels can be detected for above/below stagger.
   const placed = markers
     .filter((m): m is M & { price: number } => typeof m.price === "number")
     .map((m) => ({ ...m, cx: x(m.price) }))
     .sort((a, b) => a.cx - b.cx);
-  // Alternate label vertical position to minimize collisions: even idx
-  // above, odd idx below.
-  const placedWithSide = placed.map((m, i) => ({ ...m, above: i % 2 === 0 }));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
@@ -98,7 +96,6 @@ function DawoScenarioRail({
         preserveAspectRatio="none"
         style={{ display: "block" }}
       >
-        {/* Rail */}
         <line
           x1={padX}
           y1={railY}
@@ -108,11 +105,11 @@ function DawoScenarioRail({
           strokeWidth={1}
           strokeLinecap="round"
         />
-        {placedWithSide.map((m) => {
+        {placed.map((m) => {
           if (m.key === "now") {
             return (
               <g key={m.key}>
-                <line x1={m.cx} y1={railY - 6} x2={m.cx} y2={railY + 6} stroke={m.color} strokeWidth={2} />
+                <line x1={m.cx} y1={railY - 5} x2={m.cx} y2={railY + 5} stroke={m.color} strokeWidth={2} />
                 <circle cx={m.cx} cy={railY} r={3.5} fill={m.color} stroke="var(--bg, #0a0b0d)" strokeWidth={1} />
               </g>
             );
@@ -122,8 +119,6 @@ function DawoScenarioRail({
           );
         })}
       </svg>
-      {/* Labels row: tone-colored mini cluster per marker, name + price
-          inline. Wraps via flex when narrow. */}
       <div
         style={{
           display: "flex",
@@ -141,7 +136,7 @@ function DawoScenarioRail({
               display: "inline-flex",
               alignItems: "baseline",
               gap: 4,
-              fontSize: "0.66rem",
+              fontSize: "0.64rem",
               fontVariantNumeric: "tabular-nums",
               whiteSpace: "nowrap",
             }}
@@ -152,7 +147,7 @@ function DawoScenarioRail({
                 fontWeight: 700,
                 letterSpacing: "0.04em",
                 textTransform: "uppercase",
-                fontSize: "0.58rem",
+                fontSize: "0.56rem",
               }}
             >
               {m.label}
@@ -183,15 +178,50 @@ export function DawoCallCard(props: DawoCallCardProps) {
     ? "var(--tone-good, #4ade80)"
     : "var(--tone-bad, #f87171)";
 
+  // Conviction lives in the card header as a side-note chip (was a
+  // body-row bar that ate the verdict line). Stays compact, still
+  // reads as "78 high conv" at a glance.
+  const convictionChip =
+    typeof conviction === "number" && conviction > 0 ? (
+      (() => {
+        const t = convictionTone(conviction);
+        return (
+          <span
+            title={`Conviction ${Math.round(conviction)} / 100 · ${t.label}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "baseline",
+              gap: 4,
+              fontSize: "0.6rem",
+              fontWeight: 700,
+              color: t.color,
+              padding: "1px 6px",
+              borderRadius: 4,
+              background: `${t.color}10`,
+              border: `1px solid ${t.color}30`,
+              letterSpacing: "0.04em",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(conviction)}</span>
+            <span style={{ textTransform: "uppercase", fontSize: "0.54rem", opacity: 0.9 }}>
+              {t.label.replace(" conv", "").toUpperCase()}
+            </span>
+          </span>
+        );
+      })()
+    ) : null;
+
   return (
     <HeroCard
-      title="Dawo's call"
+      title="Dawo's view"
       accent="dawo"
+      subtitle={convictionChip}
       headerLink={{ label: "View thesis", href: `#symbol/${symbol.toUpperCase()}/thesis` }}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-        {/* Row 1 — verdict + conviction */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        {/* Row 1 — verdict + target + upside (matches Street card row 1) */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
           <span
             style={{
               display: "inline-flex",
@@ -209,43 +239,38 @@ export function DawoCallCard(props: DawoCallCardProps) {
           >
             {tone.label}
           </span>
-          {typeof conviction === "number" && conviction > 0 && (
-            <ViewGauge view={view} conviction={conviction} variant="bar" size={100} />
-          )}
-        </div>
-
-        {/* Row 2 — 12-mo target line */}
-        <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
-          <span
-            style={{
-              fontSize: "0.58rem",
-              fontWeight: 700,
-              color: "var(--muted)",
-              textTransform: "uppercase",
-              letterSpacing: "0.08em",
-            }}
-          >
-            12-mo target
-          </span>
-          <span
-            style={{
-              fontSize: "1.05rem",
-              fontWeight: 700,
-              color: "var(--text)",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {typeof baseTargetPrice === "number" ? `$${baseTargetPrice.toFixed(2)}` : "—"}
-          </span>
-          {hasUpside && (
-            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: upsideColor, fontVariantNumeric: "tabular-nums" }}>
-              {upsidePct! >= 0 ? "+" : ""}
-              {upsidePct!.toFixed(1)}%
+          <span style={{ display: "inline-flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
+            <span
+              style={{
+                fontSize: "0.58rem",
+                fontWeight: 700,
+                color: "var(--muted)",
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+              }}
+            >
+              12-mo target
             </span>
-          )}
+            <span
+              style={{
+                fontSize: "0.9rem",
+                fontWeight: 700,
+                color: "var(--text)",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {typeof baseTargetPrice === "number" ? `$${baseTargetPrice.toFixed(2)}` : "—"}
+            </span>
+            {hasUpside && (
+              <span style={{ fontSize: "0.72rem", fontWeight: 700, color: upsideColor, fontVariantNumeric: "tabular-nums" }}>
+                {upsidePct! >= 0 ? "+" : ""}
+                {upsidePct!.toFixed(1)}%
+              </span>
+            )}
+          </span>
         </div>
 
-        {/* Row 3 — scenario rail */}
+        {/* Row 2 — scenario rail */}
         <DawoScenarioRail
           bearPrice={bearPrice}
           basePrice={baseTargetPrice}

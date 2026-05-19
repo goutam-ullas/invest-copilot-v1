@@ -57,17 +57,56 @@ const LEGACY_HASH_REDIRECTS: Record<string, SymbolTab> = {
 export type TabBarProps = {
   active: SymbolTab;
   onChange: (tab: SymbolTab) => void;
+  /** Optional back handler — renders a `←` button before the first tab.
+   *  Lets users exit the symbol view from the sticky tab bar without
+   *  scrolling back to the IdentityRow's back arrow. */
+  onBack?: () => void;
 };
 
-export function TabBar({ active, onChange }: TabBarProps) {
+function BackArrowButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Back"
+      title="Back (Esc)"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 30,
+        height: 30,
+        padding: 0,
+        borderRadius: 6,
+        background: "none",
+        border: "none",
+        color: "var(--muted)",
+        cursor: "pointer",
+        transition: "background 0.15s, color 0.15s",
+        alignSelf: "center",
+        flexShrink: 0,
+        marginRight: 4,
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+        e.currentTarget.style.color = "var(--accent, #1A8FD4)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = "none";
+        e.currentTarget.style.color = "var(--muted)";
+      }}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <line x1="19" y1="12" x2="5" y2="12" />
+        <polyline points="12 19 5 12 12 5" />
+      </svg>
+    </button>
+  );
+}
+
+export function TabBar({ active, onChange, onBack }: TabBarProps) {
   const isMobile = useIsMobile();
-  // Path B3 (2026-05-17, revised) — on mobile, render all 4 tabs as an
-  // equal-width segmented control with short labels. The prior native
-  // `<select>` only showed the active tab + a ▾ chevron, and users
-  // didn't notice the chevron — discovery was as bad as the horizontal
-  // scroll strip we'd replaced. The segmented control makes every tab
-  // visible and tappable in one row at 375px width.
-  if (isMobile) return <MobileTabSegmented active={active} onChange={onChange} />;
+  if (isMobile) return <MobileTabSegmented active={active} onChange={onChange} onBack={onBack} />;
   return (
     <div
       role="tablist"
@@ -79,12 +118,15 @@ export function TabBar({ active, onChange }: TabBarProps) {
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
         background: "var(--bg, #0a0b0d)",
         position: "sticky",
-        top: 44, // aligns with symbolDetailBackBar height
+        // Stick to the top of the scroll container — the retired
+        // .symbolDetailBackBar used to occupy 0-44px above this.
+        top: 0,
         zIndex: 4,
         overflowX: "auto",
         scrollbarWidth: "none",
       }}
     >
+      {onBack && <BackArrowButton onClick={onBack} />}
       {TABS.map((t) => (
         <TabButton key={t.key} tab={t} active={active === t.key} onClick={() => onChange(t.key)} isMobile={isMobile} />
       ))}
@@ -108,14 +150,14 @@ export function TabBar({ active, onChange }: TabBarProps) {
  * Labels use the optional `mobileLabel` (short form) so all 4 fit
  * comfortably. Active tab gets bold weight + accent underline.
  */
-function MobileTabSegmented({ active, onChange }: TabBarProps) {
+function MobileTabSegmented({ active, onChange, onBack }: TabBarProps) {
   return (
     <div
       role="tablist"
       aria-label="Symbol detail sections"
       style={{
         position: "sticky",
-        top: 44,
+        top: 0,
         zIndex: 4,
         background: "var(--bg, #0a0b0d)",
         borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
@@ -124,6 +166,7 @@ function MobileTabSegmented({ active, onChange }: TabBarProps) {
         padding: "4px 0",
       }}
     >
+      {onBack && <BackArrowButton onClick={onBack} />}
       {TABS.map((t) => {
         const isActive = active === t.key;
         const label = t.mobileLabel ?? t.label;

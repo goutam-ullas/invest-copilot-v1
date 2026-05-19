@@ -155,7 +155,7 @@ export function SymbolPage({
       ) : (
         <>
           {/* ───────────────── Tab bar (sticky) ───────────────── */}
-          <TabBar active={tab} onChange={handleTabChange} />
+          <TabBar active={tab} onChange={handleTabChange} onBack={onClose} />
 
           {/* ───────────────── Tab content ───────────────── */}
           {/* Phase X — scrollMarginTop offsets the scrollIntoView() target
