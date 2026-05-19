@@ -253,6 +253,22 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
               </button>
             ))}
           </div>
+          {/* 2026-05-19 — Benchmark pills moved up here from their own
+              row below the chart header. One single controls row now
+              flows left→right: $/%/TWR/MWR · window pills · benchmark
+              pills. The old `perfChartMetricsRow` wrapper is retired. */}
+          <div className="benchmarkPills">
+            {AVAILABLE_BENCHMARKS.map((b) => (
+              <button
+                key={b.sym}
+                className={`benchmarkPill ${activeBenchmarks.has(b.sym) ? "benchmarkPillActive" : ""}`}
+                onClick={() => toggleBenchmark(b.sym)}
+                title={b.label}
+              >
+                {b.sym}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -265,25 +281,6 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
           A large gap means the timing of deposits or withdrawals significantly affected your returns.
         </div>
       )}
-
-      {/* Benchmark pills row.
-          2026-05-19 — All inline metric chips (Return + Sharpe + Max DD
-          + Volatility) moved into the metric-tile grid below the chart.
-          The chart header now hosts only the benchmark toggles. */}
-      <div className="perfChartMetricsRow" style={{ minHeight: 38, visibility: initialLoading ? "hidden" : "visible", justifyContent: "flex-end" }}>
-        <div className="benchmarkPills">
-          {AVAILABLE_BENCHMARKS.map((b) => (
-            <button
-              key={b.sym}
-              className={`benchmarkPill ${activeBenchmarks.has(b.sym) ? "benchmarkPillActive" : ""}`}
-              onClick={() => toggleBenchmark(b.sym)}
-              title={b.label}
-            >
-              {b.sym}
-            </button>
-          ))}
-        </div>
-      </div>
 
       {/* Limited data note */}
       {data?.data_limited && data?.data_start && !initialLoading && (

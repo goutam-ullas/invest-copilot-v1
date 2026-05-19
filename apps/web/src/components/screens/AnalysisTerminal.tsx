@@ -870,14 +870,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           </div>
         )}
 
-        {Object.keys(tilts).length > 0 && (
-          <div className="rptSnapshotGrid" style={{ marginTop: 12 }}>
-            <div>
-              <div className="rptChartLabel rptChartLabel--title">Factor tilt</div>
-              <FactorRadar tilts={tilts as any} loading={false} bare />
-            </div>
-          </div>
-        )}
+        {/* 2026-05-19 — Factor tilt moved AFTER Geography / Asset class /
+            Market cap / Themes. Its horizontal layout (radar left,
+            legend right) is wider than the donut grid above, so
+            putting it last avoids breaking the donut alignment. */}
 
         <div className="rptSnapshotGrid">
           {/* Geography donut */}
@@ -1011,6 +1007,16 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                 match the donut/radar visual language around it. */}
           </div>
         </div>
+
+        {/* Factor tilt — placed last in Exposure (after the donut grid)
+            because its horizontal radar+legend block is wider than
+            the surrounding 2-column donuts. */}
+        {Object.keys(tilts).length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <div className="rptChartLabel rptChartLabel--title">Factor tilt</div>
+            <FactorRadar tilts={tilts as any} loading={false} bare />
+          </div>
+        )}
 
       </section>
     );
@@ -1720,7 +1726,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       </div>
       {showMcPanel && (
         <div style={{ marginBottom: 16 }}>
-          <MonteCarloPanel onAskDawo={(q) => investigate(q)} />
+          <MonteCarloPanel
+            onAskDawo={(q) => investigate(q)}
+            onClose={() => setShowMcPanel(false)}
+          />
         </div>
       )}
       {showReplayPanel && (

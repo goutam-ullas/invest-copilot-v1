@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { portfolioMonteCarlo } from "@/lib/client";
 import { MonteCarloResult } from "./MonteCarloResult";
 import { RebalanceOverlayControls, REBALANCE_OVERLAY_DEFAULTS } from "./RebalanceOverlayControls";
@@ -9,6 +9,12 @@ type DriftMode = "blended" | "historical";
 
 type Props = {
   onAskDawo?: (question: string) => void;
+  /**
+   * 2026-05-19 — Lets the parent (AnalysisTerminal) close the panel.
+   * When provided, a Close button renders on the right of the
+   * controls row so the user can dismiss the panel after a sim.
+   */
+  onClose?: () => void;
 };
 
 const HORIZON_OPTIONS: { label: string; days: number }[] = [
@@ -24,40 +30,43 @@ const SIM_OPTIONS: { label: string; n: number }[] = [
   { label: "Standard (5k)", n: 5000 },
 ];
 
-export function MonteCarloPanel({ onAskDawo }: Props) {
+export function MonteCarloPanel({ onAskDawo, onClose }: Props) {
   const [horizonDays, setHorizonDays] = useState(126);
   const [simulations, setSimulations] = useState(1000);
   const [driftMode, setDriftMode] = useState<DriftMode>("blended");
   const [overlay, setOverlay] = useState(REBALANCE_OVERLAY_DEFAULTS);
   const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  // 2026-05-19 — `loading` starts at false. The user must click
+  // `Run simulation` to trigger the fetch. Previously this panel
+  // ran a simulation on mount + on every control change, which
+  // surprised users opening the panel "to see the controls".
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // AbortController-equivalent: a guard flag on the in-flight request
+  // so a later run cancels the previous one in case the user spams.
+  const runIdRef = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
+  const runSimulation = useCallback(() => {
+    const runId = ++runIdRef.current;
     setLoading(true);
     setError(null);
-
     const overlayPayload = overlay.enabled && overlay.symbol && overlay.pct > 0
       ? { swap_pct: overlay.pct / 100, target_symbol: overlay.symbol.toUpperCase() }
       : undefined;
     portfolioMonteCarlo("us", horizonDays, simulations, driftMode, overlayPayload)
       .then((res: any) => {
-        if (cancelled) return;
-        if (!res?.ok && res?.error) {
-          setError(res.error);
-        } else {
-          setData(res);
-        }
+        if (runId !== runIdRef.current) return;
+        if (!res?.ok && res?.error) setError(res.error);
+        else setData(res);
       })
       .catch((e: any) => {
-        if (!cancelled) setError(e?.message || "Simulation failed");
+        if (runId !== runIdRef.current) return;
+        setError(e?.message || "Simulation failed");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (runId !== runIdRef.current) return;
+        setLoading(false);
       });
-
-    return () => { cancelled = true; };
   }, [horizonDays, simulations, driftMode, overlay.enabled, overlay.pct, overlay.symbol]);
 
   return (
@@ -144,6 +153,48 @@ export function MonteCarloPanel({ onAskDawo }: Props) {
             Historical only
           </button>
         </div>
+
+        {/* 2026-05-19 — explicit Run + Close buttons. Run replaces the
+            old auto-run on mount. Close hands control back to the
+            parent so the user can dismiss the panel. */}
+        <button
+          type="button"
+          onClick={runSimulation}
+          disabled={loading}
+          style={{
+            marginLeft: "auto",
+            background: "var(--accent)",
+            color: "#fff",
+            border: "none",
+            borderRadius: 6,
+            padding: "6px 14px",
+            fontSize: "0.85rem",
+            fontWeight: 600,
+            cursor: loading ? "not-allowed" : "pointer",
+            opacity: loading ? 0.6 : 1,
+          }}
+        >
+          {loading ? "Running…" : data ? "Re-run" : "Run simulation"}
+        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close Monte Carlo panel"
+            style={{
+              background: "transparent",
+              color: "var(--muted)",
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              padding: "6px 12px",
+              fontSize: "0.85rem",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            Close
+          </button>
+        )}
       </div>
 
       <RebalanceOverlayControls
@@ -167,6 +218,13 @@ export function MonteCarloPanel({ onAskDawo }: Props) {
 
       {!loading && !error && data && (
         <MonteCarloResult data={data} onAskDawo={onAskDawo} />
+      )}
+
+      {!loading && !error && !data && (
+        <div style={{ padding: "24px 0", textAlign: "center", color: "var(--muted)", fontSize: "0.85rem" }}>
+          Pick your horizon, simulation count, and drift mode, then{" "}
+          <strong style={{ color: "var(--text)" }}>Run simulation</strong>.
+        </div>
       )}
     </div>
   );

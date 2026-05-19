@@ -391,35 +391,38 @@ export function FactorRadar({
   };
 
   const body = bare ? (
-    // Vertical layout: radar on top (matches sector / geography
-    // donuts' top-down flow), legend stacked beneath.
+    // Horizontal layout: radar left, legend right (chart 50% width,
+    // legend 50%). Matches the sizing of the surrounding donut grid
+    // but flows in one full-width row.
     <>
-      <div style={{ height: radarHeight }}>
-        <ResponsiveContainer width="100%" height={radarHeight}>
-          <RadarChart data={data} cx="50%" cy="50%" outerRadius="72%">
-            <PolarGrid stroke="rgba(255,255,255,0.1)" />
-            <PolarAngleAxis
-              dataKey="factor"
-              tick={{ fontSize: 13, fill: "#cbd5e1", fontWeight: 600 }}
-            />
-            <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
-            <Radar dataKey="value" stroke="#1A8FD4" fill="#1A8FD4" fillOpacity={0.25} strokeWidth={2} />
-          </RadarChart>
-        </ResponsiveContainer>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 24, alignItems: "center" }}>
+        <div style={{ height: radarHeight }}>
+          <ResponsiveContainer width="100%" height={radarHeight}>
+            <RadarChart data={data} cx="50%" cy="50%" outerRadius="72%">
+              <PolarGrid stroke="rgba(255,255,255,0.1)" />
+              <PolarAngleAxis
+                dataKey="factor"
+                tick={{ fontSize: 13, fill: "#cbd5e1", fontWeight: 600 }}
+              />
+              <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+              <Radar dataKey="value" stroke="#1A8FD4" fill="#1A8FD4" fillOpacity={0.25} strokeWidth={2} />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "0.85rem" }}>
+          {data.map((d) => (
+            <div key={d.factor} style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+              <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} />
+              <span style={{ color: "var(--text)", fontWeight: 600, minWidth: 80 }}>{d.factor}</span>
+              <span className={d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""} style={{ fontVariantNumeric: "tabular-nums", minWidth: 52 }}>
+                {d.raw >= 0 ? "+" : ""}{d.raw.toFixed(2)}
+              </span>
+              <span style={{ color: "var(--muted)", fontSize: "0.78rem" }}>{FACTOR_EXPLAINERS[d.factor] || ""}</span>
+            </div>
+          ))}
+        </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 10, fontSize: "0.8rem" }}>
-        {data.map((d) => (
-          <div key={d.factor} style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-            <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} />
-            <span style={{ color: "var(--text)", fontWeight: 600, minWidth: 70 }}>{d.factor}</span>
-            <span className={d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""} style={{ fontVariantNumeric: "tabular-nums", minWidth: 48 }}>
-              {d.raw >= 0 ? "+" : ""}{d.raw.toFixed(2)}
-            </span>
-            <span style={{ color: "var(--muted)", fontSize: "0.74rem" }}>{FACTOR_EXPLAINERS[d.factor] || ""}</span>
-          </div>
-        ))}
-      </div>
-      {explanation && <p className="allocationExplanation" style={{ marginTop: 8 }}>{explanation}</p>}
+      {explanation && <p className="allocationExplanation" style={{ marginTop: 12 }}>{explanation}</p>}
     </>
   ) : (
     <>
