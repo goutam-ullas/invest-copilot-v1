@@ -112,7 +112,35 @@ function Sparkline({ title, primary, secondary, children, tooltip }: SparklinePr
 
 export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend90d }: StreetConsensusCardProps) {
   const { fmtC } = useFormat();
-  if (!history || history.length < 3) return null;
+
+  // Always keep the slot reserved in the hero grid: rendering a small
+  // empty-state when the rating history is unavailable (loading, cold
+  // symbol, sparse coverage) is less jarring than the card winking out
+  // entirely and the Dawo card snapping wide.
+  if (!history || history.length < 3) {
+    return (
+      <HeroCard
+        title="Street consensus"
+        accent="street"
+        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: 96,
+            fontSize: "0.78rem",
+            color: "var(--muted)",
+            textAlign: "center",
+            padding: "0 12px",
+          }}
+        >
+          12-month sell-side history not yet available for this symbol.
+        </div>
+      </HeroCard>
+    );
+  }
 
   const latest = history[history.length - 1];
   const earliest = history[0];

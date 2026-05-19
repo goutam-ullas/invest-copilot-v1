@@ -186,7 +186,7 @@ export function IdentityRow({
         {/* Ticker */}
         <span
           style={{
-            fontSize: "1.55rem",
+            fontSize: "1.15rem",
             fontWeight: 800,
             color: "var(--text, #e8eaed)",
             letterSpacing: "-0.02em",
@@ -217,7 +217,7 @@ export function IdentityRow({
           <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8 }}>
             <span
               style={{
-                fontSize: "1.4rem",
+                fontSize: "1.05rem",
                 fontWeight: 700,
                 color: "var(--text)",
                 letterSpacing: "-0.01em",
@@ -233,7 +233,7 @@ export function IdentityRow({
               >
                 <span
                   style={{
-                    fontSize: "0.85rem",
+                    fontSize: "0.75rem",
                     fontWeight: 700,
                     color: changeColor,
                     fontVariantNumeric: "tabular-nums",
@@ -266,10 +266,10 @@ export function IdentityRow({
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 6,
-              minWidth: 150,
-              maxWidth: 260,
-              flex: "0 1 200px",
+              gap: 5,
+              minWidth: 110,
+              maxWidth: 200,
+              flex: "0 1 150px",
             }}
             title={`52-week range: $${low52.toFixed(2)} – $${high52.toFixed(2)}`}
           >
@@ -334,7 +334,7 @@ export function IdentityRow({
             </span>
             <span
               style={{
-                fontSize: "0.85rem",
+                fontSize: "0.78rem",
                 fontWeight: 600,
                 color: "var(--text)",
                 fontVariantNumeric: "tabular-nums",

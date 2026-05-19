@@ -573,14 +573,12 @@ export function SymbolHero({
           bullPrice={targetHigh}
           upsidePct={upsidePct}
         />
-        {consensusTrend?.rating_history_full && consensusTrend.rating_history_full.length >= 3 && (
-          <StreetConsensusCard
-            symbol={symbol}
-            history={consensusTrend.rating_history_full}
-            currentPrice={price}
-            ratingTrend90d={ratingTrend90d}
-          />
-        )}
+        <StreetConsensusCard
+          symbol={symbol}
+          history={consensusTrend?.rating_history_full || []}
+          currentPrice={price}
+          ratingTrend90d={ratingTrend90d}
+        />
       </div>
     </div>
   );
