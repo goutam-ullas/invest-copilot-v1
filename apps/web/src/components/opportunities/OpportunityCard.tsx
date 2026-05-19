@@ -420,7 +420,7 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
                 </span>
                 {street.buyPct != null && street.total > 0 && (
                   <span style={{ color: "var(--muted)", fontSize: "0.66rem", fontWeight: 500 }}>
-                    \u00B7 {street.buyPct}% buy of {street.total}
+                    {"\u00B7"} {street.buyPct}% buy of {street.total}
                   </span>
                 )}
               </span>
@@ -517,7 +517,7 @@ function ComparisonRow({
     ? "var(--tone-bad, #f87171)"
     : "var(--muted)";
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }}>
       <span
         style={{
           fontSize: "0.56rem",
@@ -525,13 +525,12 @@ function ComparisonRow({
           letterSpacing: "0.1em",
           textTransform: "uppercase" as const,
           color: "var(--muted)",
-          minWidth: 38,
           flexShrink: 0,
         }}
       >
         {label}
       </span>
-      <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
         {verdictChip}
       </span>
       {hasUpside && (
@@ -540,22 +539,20 @@ function ComparisonRow({
           style={{
             display: "inline-flex",
             alignItems: "baseline",
-            gap: 4,
+            gap: 3,
+            marginLeft: "auto",
             flexShrink: 0,
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          <span style={{ color, fontWeight: 700, fontSize: "0.86rem" }}>
-            <span aria-hidden style={{ marginRight: 2 }}>{arrow}</span>
+          <span style={{ color, fontWeight: 700, fontSize: "0.82rem" }}>
+            <span aria-hidden style={{ marginRight: 1 }}>{arrow}</span>
             {upsidePct! >= 0 ? "+" : ""}
             {fmtUpside(upsidePct!).replace(/^[+-]/, "")}
           </span>
-          <span style={{ color: "var(--muted)", fontSize: "0.58rem", letterSpacing: "0.04em", textTransform: "uppercase" as const }}>
-            {upsideCaption}
-          </span>
         </span>
       )}
-      {rightExtra && <span style={{ flexShrink: 0, marginLeft: 4 }}>{rightExtra}</span>}
+      {rightExtra && <span style={{ flexShrink: 0 }}>{rightExtra}</span>}
     </div>
   );
 }
