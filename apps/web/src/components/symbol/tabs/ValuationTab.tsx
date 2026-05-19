@@ -214,6 +214,14 @@ export function ValuationTab({
           on the Thesis tab's walkthrough; cross-link suppressed since
           Methodology + headline distribution already orient the user. */}
 
+      {/* ─── Group 2: Street consensus (WSJ-style trends) ──────── */}
+      {/* What the analyst community has been doing on this name —
+          ratings migration, estimate drift, beat/miss history, and
+          target dispersion. Sits between Dawo's headline scenarios
+          and Dawo's own sensitivities so users have Street context
+          before they dive into the methodology sub-analyses. */}
+      {symbol && <ConsensusTrendPanel symbol={symbol} />}
+
       {/* ─── Group 3: Sensitivities ───────────────────────────── */}
       {/* Named drivers first (digestible business language), abstract
           ±10% shocks second. Together: "what would change my view." */}
@@ -267,8 +275,6 @@ export function ValuationTab({
           and management execution moved to the dedicated Quality tab
           (#quality). Valuation now ends with reference metrics; click
           over to Quality for the business-quality picture. */}
-
-      {symbol && <ConsensusTrendPanel symbol={symbol} />}
 
       <CoverageFooter data={data} tab="valuation" />
     </div>

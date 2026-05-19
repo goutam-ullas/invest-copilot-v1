@@ -123,6 +123,21 @@ export function convictionColor(pct: number): string {
 }
 
 /**
+ * Map `sell_side_ratings.consensus_rating` (1.0–5.0 scale, Finnhub
+ * convention where higher = more bullish) to the human-readable
+ * bucket label used across surfaces:
+ *   5.0 unanimous strong buy ←→ 1.0 unanimous strong sell.
+ */
+export function streetRatingLabel(rating: number | null | undefined): string {
+  if (rating == null) return "—";
+  if (rating >= 4.5) return "Strong Buy";
+  if (rating >= 3.5) return "Buy";
+  if (rating >= 2.5) return "Hold";
+  if (rating >= 1.5) return "Sell";
+  return "Strong Sell";
+}
+
+/**
  * View label mapping (research vocabulary, Path C 2026-05-18):
  *   POSITIVE → UNDERVALUED
  *   NEGATIVE → OVERVALUED

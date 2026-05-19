@@ -26,6 +26,7 @@ import {
   type ConsensusTrendFutureQuarter,
 } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
+import { streetRatingLabel } from "@/lib/signals";
 import { TabSectionDivider } from "../tabs/TabSectionDivider";
 
 type Props = { symbol: string };
@@ -39,18 +40,6 @@ const BUCKETS: { key: keyof ConsensusTrendRatingSlot; label: string }[] = [
 ];
 
 const COL_LABELS = ["3 months ago", "1 month ago", "Current"] as const;
-
-// 5-bucket → consensus label mapping. Our `consensus_rating` is on a
-// 1.0–5.0 scale where higher means more bullish (5 = unanimous strong
-// buy). Matches Finnhub convention.
-function consensusLabel(rating: number | null): string {
-  if (rating == null) return "—";
-  if (rating >= 4.5) return "Strong Buy";
-  if (rating >= 3.5) return "Buy";
-  if (rating >= 2.5) return "Hold";
-  if (rating >= 1.5) return "Sell";
-  return "Strong Sell";
-}
 
 function consensusColor(rating: number | null): string {
   if (rating == null) return "var(--muted)";
@@ -145,7 +134,7 @@ function RatingsSection({ history }: { history: ConsensusTrendRatingSlot[] }) {
               }}
               title={slot.consensus_rating != null ? `Rating: ${slot.consensus_rating.toFixed(2)} / 5.0` : "no rating available"}
             >
-              {consensusLabel(slot.consensus_rating)}
+              {streetRatingLabel(slot.consensus_rating)}
             </span>
           </div>
         ))}
@@ -449,7 +438,7 @@ export function ConsensusTrendPanel({ symbol }: Props) {
   if (loading) {
     return (
       <>
-        <TabSectionDivider label="Analyst consensus trends" />
+        <TabSectionDivider label="Street consensus" />
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {[0, 1, 2].map((i) => (
             <div key={i} style={{ height: 60, background: "rgba(255,255,255,0.03)", borderRadius: 8 }} />
@@ -476,7 +465,7 @@ export function ConsensusTrendPanel({ symbol }: Props) {
 
   return (
     <>
-      <TabSectionDivider label="Analyst consensus trends" />
+      <TabSectionDivider label="Street consensus" />
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {ratings.length > 0 && <RatingsSection history={ratings} />}
         {trends.length > 0 && <EstimateTrendsSection trends={trends} />}
