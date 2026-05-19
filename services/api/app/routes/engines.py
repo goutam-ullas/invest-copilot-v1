@@ -9001,7 +9001,7 @@ def opportunities(
     return result
 
 
-@router.get("/engines/consensus-trend/{symbol}")
+@router.get("/consensus-trend/{symbol}")
 def get_consensus_trend_endpoint(
     symbol: str,
     region: str | None = None,
