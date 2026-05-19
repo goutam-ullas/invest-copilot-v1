@@ -374,7 +374,36 @@ export function FactorRadar({
     explanation = `Below benchmark on ${negative.map((d) => d.factor.toLowerCase()).join(" and ")}.`;
   }
 
-  const body = (
+  // 2026-05-19 — `bare` callers (Portfolio Exposure) want the radar
+  // sized to match the surrounding inline donuts (~200px tall). The
+  // legacy tile-wrapped callers keep the compact 140px form.
+  const radarHeight = bare ? 200 : 140;
+
+  const body = bare ? (
+    // Vertical layout: radar on top (matches sector / geography
+    // donuts' top-down flow), legend stacked beneath.
+    <>
+      <div style={{ height: radarHeight }}>
+        <ResponsiveContainer width="100%" height={radarHeight}>
+          <RadarChart data={data} cx="50%" cy="50%" outerRadius="78%">
+            <PolarGrid stroke="rgba(255,255,255,0.1)" />
+            <PolarAngleAxis dataKey="factor" tick={{ fontSize: 10, fill: "#9ca3af" }} />
+            <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+            <Radar dataKey="value" stroke="#1A8FD4" fill="#1A8FD4" fillOpacity={0.25} strokeWidth={2} />
+          </RadarChart>
+        </ResponsiveContainer>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "5px 14px", marginTop: 8, fontSize: "0.8rem" }}>
+        {data.map((d) => (
+          <span key={d.factor} style={{ color: "var(--text)", opacity: 0.85 }}>
+            <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} style={{ marginRight: 4 }} />
+            {d.factor} <span className={d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""}>{d.raw >= 0 ? "+" : ""}{d.raw.toFixed(2)}</span>
+          </span>
+        ))}
+      </div>
+      {explanation && <p className="allocationExplanation" style={{ marginTop: 6 }}>{explanation}</p>}
+    </>
+  ) : (
     <>
       <div className="radarWithLegend">
         <div className="radarChartWrap">
@@ -384,7 +413,7 @@ export function FactorRadar({
               labels ("Value", "Growth", "Momentum", etc.) to render
               fully outside the outline without getting clipped by the
               chart viewbox. */}
-          <ResponsiveContainer width="100%" height={140}>
+          <ResponsiveContainer width="100%" height={radarHeight}>
             <RadarChart data={data} cx="50%" cy="50%" outerRadius="78%">
               <PolarGrid stroke="rgba(255,255,255,0.1)" />
               <PolarAngleAxis

@@ -33,7 +33,8 @@ import { HistoricalReplayPanel } from "@/components/analysis/HistoricalReplayPan
 // Phase W1 — same divider component used on per-symbol tabs (P3, R2,
 // S1, T) for macro-grouping. Cross-folder import is fine since the
 // component is a tiny pure UI primitive.
-import { TabSectionDivider } from "@/components/symbol/tabs/TabSectionDivider";
+// TabSectionDivider import retired 2026-05-19 — Risk section macro
+// groupings dropped in favor of a single continuous flow.
 // 2026-05-18 — Findings consolidation: single hybrid card component
 // (rich layout for high-severity, compact row for medium/info) drives
 // the merged section that replaces Attention + Next Steps.
@@ -799,7 +800,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         {sectorWeights.length > 0 && (
           <div className="rptSnapshotGrid">
             <div>
-              <div className="rptChartLabel">Sector allocation</div>
+              <div className="rptChartLabel rptChartLabel--title">Sector allocation</div>
               <div
                 ref={donutRef}
                 style={{ position: "relative" }}
@@ -844,7 +845,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
               </div>
             </div>
             <div>
-              <div className="rptChartLabel">vs S&amp;P 500</div>
+              <div className="rptChartLabel rptChartLabel--title">vs S&amp;P 500</div>
               <table className="anTable anTableCompact">
                 <thead><tr><th className="anTh">Sector</th><th className="anTh anThRight">You</th><th className="anTh anThRight">S&amp;P</th><th className="anTh" style={{ width: 100 }}>Delta</th></tr></thead>
                 <tbody>
@@ -872,7 +873,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         {Object.keys(tilts).length > 0 && (
           <div className="rptSnapshotGrid" style={{ marginTop: 12 }}>
             <div>
-              <div className="rptChartLabel">Factor tilt</div>
+              <div className="rptChartLabel rptChartLabel--title">Factor tilt</div>
               <FactorRadar tilts={tilts as any} loading={false} bare />
             </div>
           </div>
@@ -882,7 +883,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           {/* Geography donut */}
           {hasGeo && (
             <div>
-              <div className="rptChartLabel">Geography</div>
+              <div className="rptChartLabel rptChartLabel--title">Geography</div>
               <div ref={geoDonutRef} style={{ position: "relative" }}>
                 <svg viewBox="0 0 200 200" className="rptDonut">
                   {(() => {
@@ -950,7 +951,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             {/* Asset class breakdown */}
             {hasAssetClass && (
               <div>
-                <div className="rptChartLabel">Asset Class</div>
+                <div className="rptChartLabel rptChartLabel--title">Asset class</div>
                 <div style={{ display: "flex", gap: 2, height: 24, borderRadius: 4, overflow: "hidden" }}>
                   {assetClassWeights.map((a, i) => (
                     <div key={a.asset_class} title={`${a.asset_class}: ${a.weight.toFixed(1)}%`}
@@ -970,7 +971,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             {/* Market cap distribution */}
             {hasMarketCap && (
               <div>
-                <div className="rptChartLabel">Market Cap</div>
+                <div className="rptChartLabel rptChartLabel--title">Market cap</div>
                 <div style={{ display: "flex", gap: 2, height: 24, borderRadius: 4, overflow: "hidden" }}>
                   {marketCapDist.map((m) => (
                     <div key={m.cap} title={`${m.cap}: ${m.weight.toFixed(1)}%`}
@@ -990,7 +991,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             {/* Theme tags */}
             {hasThemes && (
               <div>
-                <div className="rptChartLabel">Themes</div>
+                <div className="rptChartLabel rptChartLabel--title">Themes</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                   {themeWeights.slice(0, 8).map((t) => (
                     <span key={t.theme} style={{
@@ -1004,22 +1005,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
               </div>
             )}
 
-            {/* Quality vs benchmark */}
-            {hasQuality && (
-              <div>
-                <div className="rptChartLabel">Quality</div>
-                <div style={{ display: "flex", gap: 16, fontSize: "0.78rem" }}>
-                  <span>ROE: <strong>{typeof qualityROE === "number" ? `${qualityROE.toFixed(1)}%` : qualityROE}</strong>
-                    {benchmarkROE != null && <span style={{ color: "var(--muted)" }}> vs S&P {benchmarkROE}%</span>}
-                  </span>
-                  {xray?.quality?.debt_to_equity != null && (
-                    <span>D/E: <strong>{xray.quality.debt_to_equity.toFixed(1)}</strong>
-                      {xray?.benchmarks?.sp500?.debt_to_equity != null && <span style={{ color: "var(--muted)" }}> vs S&P {xray.benchmarks.sp500.debt_to_equity}</span>}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
+            {/* 2026-05-19 — Quality ROE/D/E block dropped from Exposure.
+                Health section already surfaces Quality via its own
+                MetricTile, and this stranded two-row strip didn't
+                match the donut/radar visual language around it. */}
           </div>
         </div>
 
@@ -1432,11 +1421,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     <section className="rptSection">
       <h2 className="rptSectionTitle">Risk</h2>
 
-      {/* ─── Scenario stress ───────────────────────────────────
-          Phase W1 — macro grouping mirrors the per-symbol tab pattern.
-          Three groups: scenario stress (what-if drops), statistical
-          risk (VaR/CVaR/Beta/HHI/drawdown), correlation + deep dives. */}
-      <TabSectionDivider label="Scenario stress" />
+      {/* 2026-05-19 — TabSectionDivider macro groupings retired here.
+          The two competing uppercase systems (TabSectionDivider for
+          macro groups + rptChartLabel for chart titles) fragmented
+          the section. Risk now reads as one continuous flow; chart
+          titles use the .rptChartLabel--title modifier. */}
 
       {/* Phase 7.55-F: 3-lens synthesis (stress + Monte Carlo + replay)
           lazy-mounted behind a button. Auto-fetching on every Analysis
@@ -1480,7 +1469,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           source — no extra fetch. */}
       {stressChartData.length > 0 && (
         <div className="anChartWrap" style={{ marginBottom: 16 }}>
-          <div className="rptChartLabel">Stress Test Scenarios — at a glance</div>
+          <div className="rptChartLabel rptChartLabel--title">Stress scenarios</div>
           <p className="rptNarrative rptMuted" style={{ marginBottom: 8 }}>
             Portfolio loss vs S&P 500 across all scenarios. Larger bars = more vulnerability.
           </p>
@@ -1522,8 +1511,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         </div>
       )}
 
-      {/* ─── Statistical risk ─────────────────────────────────── */}
-      <TabSectionDivider label="Statistical risk" />
 
       {/* Risk Metric Cards — 2x2 grid.
           Phase E2 (2026-05-15) — the verbose 2-3-sentence
@@ -1616,7 +1603,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           actual drawdown path. */}
       {drawdownData.length > 0 && (
         <div style={{ marginTop: 24 }}>
-          <div className="rptChartLabel" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <div className="rptChartLabel rptChartLabel--title" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <span>Drawdown</span>
             <Jargon term="max_drawdown_perf" iconOnly />
           </div>
@@ -1636,14 +1623,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           </div>
         </div>
       )}
-      {/* ─── Correlation + deep dives ──────────────────────── */}
-      <TabSectionDivider label="Correlation + deep dives" />
 
       {/* Correlation — Most Correlated Pair + Heatmap */}
       {risk?.max_correlated_pair && (
         <div style={{ marginTop: 24 }}>
-          <div className="rptChartLabel" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <span>Correlation</span>
+          <div className="rptChartLabel rptChartLabel--title" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span>Most correlated pair</span>
             <Jargon term="correlation" iconOnly />
           </div>
           <div className="anCorrelationHighlight">
@@ -1667,7 +1652,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           <p className="rptNarrative rptMuted" style={{ marginBottom: 8, marginTop: risk?.max_correlated_pair ? 12 : 24 }}>
             Shows how your holdings move together. <span style={{ color: "rgba(34,197,94,0.9)" }}>Green</span> = low correlation (good diversification). <span style={{ color: "rgba(239,68,68,0.9)" }}>Red</span> = high correlation (move together, amplifying risk).
           </p>
-          {!risk?.max_correlated_pair && <div className="rptChartLabel">Correlation Matrix</div>}
+          {!risk?.max_correlated_pair && <div className="rptChartLabel rptChartLabel--title">Correlation matrix</div>}
           <div className="anCorrGrid" style={{ gridTemplateColumns: `60px repeat(${corrSymbols.length}, 1fr)` }}>
             <div className="anCorrCell" />
             {corrSymbols.map((s: string) => <div key={`h-${s}`} className="anCorrCell anCorrHeader">{s}</div>)}

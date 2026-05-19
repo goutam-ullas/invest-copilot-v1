@@ -90,6 +90,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [factors, setFactors] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [perfData, setPerfData] = useState<any>(null);
+  // 2026-05-19 — Window-shared perfData. PerformanceChart fires
+  // onPerfDataLoaded after each fetch (initial + window change). We
+  // prefer this over `perfData` (which only fetches at window="year")
+  // so the metric tiles in PerformanceSection reflect whatever window
+  // the user picked. Falls back to `perfData` on first paint before
+  // the chart's first load resolves.
+  const [livePerfData, setLivePerfData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [metricsReady, setMetricsReady] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
@@ -1271,7 +1278,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           SECTION 2: PERFORMANCE CHART (Overview)
           ══════════════════════════════════════════ */}
       <section ref={overviewRef}>
-        <PerformanceChart onUploadCSV={onUploadCSV} />
+        <PerformanceChart
+          onUploadCSV={onUploadCSV}
+          // 2026-05-19 — keep PerformanceSection's tiles in sync with
+          // the chart's window. PerformanceChart fires this each time
+          // its `load()` resolves; PortfolioScreen stores the payload
+          // in `livePerfData` and threads it to PerformanceSection.
+          onPerfDataLoaded={setLivePerfData}
+        />
         {/* 2026-05-19 — Performance metrics + monthly heatmap moved
             inline here (was a separate "Performance" section). The
             sparkline duplication is gone — PerformanceChart owns the
@@ -1279,7 +1293,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             divYield comes from xray.income (was on Snapshot's Key
             Metrics row pre-merge). */}
         <PerformanceSection
-          perfData={perfData}
+          perfData={livePerfData ?? perfData}
           divYield={xray?.income?.div_yield ?? null}
         />
       </section>

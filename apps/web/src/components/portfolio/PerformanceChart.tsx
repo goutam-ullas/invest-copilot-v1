@@ -85,9 +85,16 @@ function maxDrawdownTooltip(dd: number): string {
 
 interface Props {
   onUploadCSV?: () => void;
+  /**
+   * 2026-05-19 — Fires after each successful load. PortfolioScreen
+   * subscribes so PerformanceSection's metric tiles + monthly heatmap
+   * stay in sync with the window the user picked here. Optional;
+   * other call sites (e.g. PortfolioSummaryCard) ignore it.
+   */
+  onPerfDataLoaded?: (perfData: any) => void;
 }
 
-export function PerformanceChart({ onUploadCSV }: Props) {
+export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
   const { fmtC, fmtCC, fmtD, fmtDS } = useFormat();
   const { isDemoSession } = useAuth();
   const [window, setWindow] = useState<WindowKey>("ytd");
@@ -105,6 +112,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
     try {
       const resp = await portfolioPerformance(w, null, null, benchmarks);
       setData(resp);
+      if (onPerfDataLoaded) onPerfDataLoaded(resp);
     } catch {
       // On error during refresh, keep old data; on initial load, leave null
       if (isInitial) setData(null);
@@ -113,7 +121,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
       setRefreshing(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [onPerfDataLoaded]);
 
   // Re-fetch when window or active benchmarks change
   const benchArray = useMemo(() => Array.from(activeBenchmarks), [activeBenchmarks]);
@@ -270,42 +278,10 @@ export function PerformanceChart({ onUploadCSV }: Props) {
                 </span>
               </div>
             )}
-            {metrics.sharpe_ratio != null && (
-              <div className="perfChartMetric">
-                <span className="perfChartMetricLabel">Sharpe <Jargon term="sharpe" iconOnly /></span>
-                <span
-                  className="perfChartMetricValue"
-                  style={{ color: toneSharpe(Number(metrics.sharpe_ratio)) }}
-                  title={sharpeTooltip(Number(metrics.sharpe_ratio))}
-                >
-                  {Number(metrics.sharpe_ratio).toFixed(2)}
-                </span>
-              </div>
-            )}
-            {metrics.max_drawdown != null && (
-              <div className="perfChartMetric">
-                <span className="perfChartMetricLabel">Max DD <Jargon term="max_drawdown_perf" iconOnly /></span>
-                <span
-                  className="perfChartMetricValue"
-                  style={{ color: toneMaxDrawdown(metrics.max_drawdown) }}
-                  title={maxDrawdownTooltip(metrics.max_drawdown)}
-                >
-                  {(metrics.max_drawdown * 100).toFixed(1)}%
-                </span>
-              </div>
-            )}
-            {metrics.volatility != null && (
-              <div className="perfChartMetric">
-                <span className="perfChartMetricLabel">Volatility <Jargon term="volatility" iconOnly /></span>
-                <span
-                  className="perfChartMetricValue"
-                  style={{ color: toneVolatility(metrics.volatility) }}
-                  title={volatilityTooltip(metrics.volatility)}
-                >
-                  {(metrics.volatility * 100).toFixed(1)}%
-                </span>
-              </div>
-            )}
+            {/* 2026-05-19 — Sharpe / Max DD / Volatility chips dropped
+                here. They duplicated the full tiles below the chart.
+                Return chip stays because it's tied to the TWR/MWR
+                toggle in the chart's header. */}
           </div>
         )}
         <div className="benchmarkPills">

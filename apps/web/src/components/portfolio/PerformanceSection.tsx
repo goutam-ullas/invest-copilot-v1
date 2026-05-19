@@ -87,11 +87,31 @@ export function PerformanceSection({ perfData, divYield }: Props) {
     }
   }
 
-  // Per-metric interpretive copy was retired 2026-05-19: the narrative
-  // paragraph above the tiles + the inline interp blurbs duplicated
-  // what the chart already shows, and every tile now has a `?` Jargon
-  // tooltip that explains the metric on hover. The interp text is
-  // gone; the Jargon explainer is the single source of "what is this".
+  // 2026-05-19 (round 2) — short user-data-specific interp inside each
+  // tile. Mirrors Health card style but condensed to a single line.
+  // The Jargon `?` tooltip still explains the concept; this line tells
+  // the user what THEIR number means.
+  function interpFor(label: string, val: number | null | undefined): string {
+    if (val == null || !Number.isFinite(val)) return "";
+    switch (label) {
+      case "Sharpe":
+        return val < 0 ? "Risk not rewarded" : val < 0.5 ? "Below average" : val < 1 ? "Acceptable" : "Strong";
+      case "Sortino":
+        return val < 0 ? "Downside dominates" : val < 1 ? "Moderate downside-adj" : val < 1.5 ? "Good downside-adj" : "Excellent downside-adj";
+      case "Beta":
+        return val > 1.2 ? "Amplifies market" : val < 0.8 ? "Defensive" : "Tracks market";
+      case "Alpha":
+        return val > 0 ? "Beating benchmark" : "Underperforming";
+      case "Max Drawdown":
+        return val < -0.25 ? "Severe drop" : val < -0.10 ? "Meaningful drawdown" : "Mild";
+      case "Volatility":
+        return val > 0.25 ? "Elevated swings" : val > 0.15 ? "Moderate" : "Low — steady";
+      case "Div Yield":
+        return val < 1.5 ? "Growth-tilted" : val < 3 ? "Modest income" : "Income-focused";
+      default:
+        return "";
+    }
+  }
 
   return (
     <div style={{ marginTop: 20 }}>
@@ -119,6 +139,7 @@ export function PerformanceSection({ perfData, divYield }: Props) {
           const isPctAbs = colorType === "pct_abs";
           const isPctUnscaled = colorType === "pct_unscaled";
           const term = TERM_FOR[label];
+          const interp = interpFor(label, val);
           return (
             <div key={label} className="anPerfMetric">
               <div className="anPerfMetricLabel" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -136,13 +157,14 @@ export function PerformanceSection({ perfData, divYield }: Props) {
                           : val.toFixed(2))
                   : "—"}
               </div>
+              {interp && <div className="anPerfMetricInterp">{interp}</div>}
             </div>
           );
         })}
       </div>
       {heatmapYears.length > 0 && (
         <div style={{ marginTop: 20 }}>
-          <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>Monthly returns</div>
+          <div className="rptChartLabel rptChartLabel--title" style={{ marginBottom: 8 }}>Monthly returns</div>
           <div className="anHeatmap">
             <div className="anHeatRow anHeatHeader">
               <div className="anHeatCell anHeatYearCell" />
