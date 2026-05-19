@@ -16,7 +16,7 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -250,6 +250,11 @@ def _build_insights(eng, user_id: str) -> list[dict]:
         log.warning("rating_change insight build failed: %s", exc)
 
     try:
+        insights.extend(_consensus_shifted_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("consensus_shifted insight build failed: %s", exc)
+
+    try:
         insights.extend(_estimate_revision_insights(eng, user_id))
     except Exception as exc:
         log.warning("estimate_revision insight build failed: %s", exc)
@@ -367,6 +372,9 @@ def _build_insights(eng, user_id: str) -> list[dict]:
         "macro_regime_change": 4,
         # Tier 2 — material updates (LA-output deltas first, then sell-side)
         "view_change": 8,
+        # consensus_shifted = 3-month sell-side migration (higher-signal
+        # than rating_change's 2-day window).
+        "consensus_shifted": 9,
         # target_change retired 2026-05-19 — kept out of priority map.
         "rating_change": 10,
         "estimate_revision": 11,
@@ -1040,6 +1048,160 @@ def _rating_change_insights(eng, user_id: str) -> list[dict]:
         })
         if len(out) >= 3:
             break
+    return out
+
+
+def _consensus_shifted_insights(eng, user_id: str) -> list[dict]:
+    """3-month sell-side migration on held positions.
+
+    Distinct from `_rating_change` (which fires on a 2-day window): this
+    one watches the slower-moving secular shift. Triggers when buy-side
+    share (strong_buy + buy) / total has moved ≥ 15 percentage points in
+    either direction over the last 90 days. Urgency=high when the
+    consensus_rating bucket label changed (crossed 1.5/2.5/3.5/4.5
+    threshold); normal otherwise.
+    """
+    is_sqlite = eng.dialect.name == "sqlite"
+
+    def _bucket_label(rating: float | None) -> str:
+        if rating is None:
+            return ""
+        if rating >= 4.5:
+            return "Strong Buy"
+        if rating >= 3.5:
+            return "Buy"
+        if rating >= 2.5:
+            return "Hold"
+        if rating >= 1.5:
+            return "Sell"
+        return "Strong Sell"
+
+    out: list[dict] = []
+    with eng.connect() as conn:
+        # Get held symbols.
+        held = conn.execute(
+            text(
+                "SELECT DISTINCT symbol FROM portfolio_positions "
+                "WHERE user_id = :uid AND COALESCE(qty, 0) <> 0"
+            ),
+            {"uid": user_id},
+        ).fetchall()
+        held_syms = [r[0] for r in held if r and r[0]]
+        if not held_syms:
+            return out
+
+        # For each held symbol, pull nearest-to-(now) and
+        # nearest-to-(now - 90d) sell_side_ratings rows.
+        for sym in held_syms:
+            try:
+                if is_sqlite:
+                    sql = """
+                        SELECT buy_count, hold_count, sell_count,
+                               strong_buy_count, strong_sell_count,
+                               consensus_rating, run_ts,
+                               ABS(julianday(run_ts) - julianday(:target)) AS day_offset
+                        FROM sell_side_ratings
+                        WHERE UPPER(symbol) = UPPER(:sym)
+                          AND run_ts IS NOT NULL
+                        ORDER BY day_offset ASC LIMIT 1
+                    """
+                    now_t = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                    past_t = (datetime.now(tz=timezone.utc) - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S")
+                else:
+                    sql = """
+                        SELECT buy_count, hold_count, sell_count,
+                               strong_buy_count, strong_sell_count,
+                               consensus_rating, run_ts,
+                               ABS(EXTRACT(EPOCH FROM (run_ts - :target)) / 86400.0) AS day_offset
+                        FROM sell_side_ratings
+                        WHERE UPPER(symbol) = UPPER(:sym)
+                          AND run_ts IS NOT NULL
+                        ORDER BY day_offset ASC LIMIT 1
+                    """
+                    now_t = datetime.now(tz=timezone.utc)
+                    past_t = datetime.now(tz=timezone.utc) - timedelta(days=90)
+
+                cur = conn.execute(text(sql), {"sym": sym, "target": now_t}).mappings().first()
+                past = conn.execute(text(sql), {"sym": sym, "target": past_t}).mappings().first()
+                if not cur or not past:
+                    continue
+
+                # Skip if the "past" row is actually the same recent row
+                # (sparse history — nothing 90 days ago).
+                cur_offset = float(cur.get("day_offset") or 0)
+                past_offset = float(past.get("day_offset") or 0)
+                # The past snapshot must be at least 60 days old to count
+                # as a 3-month signal; otherwise we have no real prior.
+                if past_offset > 30:
+                    # past slot couldn't find a row within 30 days of the
+                    # 90d target → likely sparse history; skip.
+                    continue
+
+                def _total(row) -> int:
+                    return (
+                        int(row.get("strong_buy_count") or 0)
+                        + int(row.get("buy_count") or 0)
+                        + int(row.get("hold_count") or 0)
+                        + int(row.get("sell_count") or 0)
+                        + int(row.get("strong_sell_count") or 0)
+                    )
+
+                def _buy_share(row) -> float | None:
+                    total = _total(row)
+                    if total < 5:
+                        return None
+                    buy = int(row.get("strong_buy_count") or 0) + int(row.get("buy_count") or 0)
+                    return buy / total
+
+                cur_share = _buy_share(cur)
+                past_share = _buy_share(past)
+                if cur_share is None or past_share is None:
+                    continue
+
+                delta_pp = (cur_share - past_share) * 100.0  # percentage points
+                if abs(delta_pp) < 15.0:
+                    continue
+
+                cur_label = _bucket_label(float(cur.get("consensus_rating")) if cur.get("consensus_rating") is not None else None)
+                past_label = _bucket_label(float(past.get("consensus_rating")) if past.get("consensus_rating") is not None else None)
+                label_changed = bool(cur_label and past_label and cur_label != past_label)
+                urgency = "high" if label_changed else "normal"
+                direction = "bullish" if delta_pp > 0 else "bearish"
+
+                # Count migration for the detail line.
+                buy_count_cur = int(cur.get("strong_buy_count") or 0) + int(cur.get("buy_count") or 0)
+                buy_count_past = int(past.get("strong_buy_count") or 0) + int(past.get("buy_count") or 0)
+                total_cur = _total(cur)
+
+                headline = f"{sym}: sell-side mix shifted {direction} over 3 months"
+                detail_bits = [
+                    f"Buy/Strong Buy: {buy_count_past} → {buy_count_cur} of {total_cur} analysts ({delta_pp:+.0f}pp).",
+                ]
+                if label_changed:
+                    detail_bits.append(f"Consensus moved from {past_label.upper()} to {cur_label.upper()}.")
+                detail_bits.append("Open the research card to see what the street is debating.")
+                detail = " ".join(detail_bits)
+
+                out.append({
+                    "type": "consensus_shifted",
+                    "symbol": sym,
+                    "headline": headline[:160],
+                    "detail": detail,
+                    "action": sym,
+                    "action_type": "open_research",
+                    "urgency": urgency,
+                    "data_json": {
+                        "action_type": "open_research",
+                        "delta_pp": delta_pp,
+                        "buy_share_current": cur_share,
+                        "buy_share_3mo_ago": past_share,
+                        "consensus_label_current": cur_label,
+                        "consensus_label_3mo_ago": past_label,
+                    },
+                })
+            except Exception as e:
+                log.debug("_consensus_shifted_insights(%s): %s", sym, e)
+                continue
     return out
 
 
