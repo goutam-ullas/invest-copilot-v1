@@ -75,10 +75,11 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: 
           className="symbolDetailBackBtn"
           onClick={onBack}
           aria-label={`Back to ${backLabel}`}
+          title={`Back to ${backLabel} (Esc)`}
         >
           <svg
-            width="12"
-            height="12"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -89,12 +90,7 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: 
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
           </svg>
-          Back to {backLabel}
         </button>
-        {/* Phase 7.7f — the symbol ticker is already shown prominently in
-            IdentityRow directly below this bar; rendering it here too is
-            pure duplication. Remove from the back bar so the back
-            affordance reads alone. */}
       </div>
 
       {/* Phase 7 PR1: default to the new SymbolPage (hero + tabs).
