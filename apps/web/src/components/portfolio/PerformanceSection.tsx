@@ -41,6 +41,11 @@ const TERM_FOR: Record<string, GlossaryTerm> = {
   "Div Yield": "div_yield",
 };
 
+function fmtPp(deltaPct: number): string {
+  const v = Math.abs(deltaPct);
+  return v < 0.1 ? "0.1" : v.toFixed(1);
+}
+
 const MONTH_NAMES = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
 
 function fmtPctDelta(v: number): string {
@@ -87,27 +92,55 @@ export function PerformanceSection({ perfData, divYield }: Props) {
     }
   }
 
-  // 2026-05-19 (round 2) — short user-data-specific interp inside each
-  // tile. Mirrors Health card style but condensed to a single line.
-  // The Jargon `?` tooltip still explains the concept; this line tells
-  // the user what THEIR number means.
+  // SPY benchmark last value — used to interp Return as "outperforming
+  // / lagging benchmark by Xpp" when present.
+  const spyArr = perfData?.benchmarks?.SPY;
+  const spReturn = Array.isArray(spyArr) && spyArr.length > 0 ? spyArr[spyArr.length - 1] : null;
+
+  // 2026-05-19 (round 3) — slightly more explanatory interp text per
+  // tile. Crisp 4-7 word phrases that say what the user's number
+  // means without becoming a sentence.
   function interpFor(label: string, val: number | null | undefined): string {
     if (val == null || !Number.isFinite(val)) return "";
     switch (label) {
+      case "Return": {
+        if (spReturn == null) {
+          return val >= 0 ? "Positive period return" : "Negative period return";
+        }
+        const deltaPct = (val - spReturn) * 100;
+        if (Math.abs(deltaPct) < 0.5) return "Roughly tracking the benchmark";
+        return deltaPct > 0
+          ? `Outperforming benchmark by ${fmtPp(deltaPct)}pp`
+          : `Trailing benchmark by ${fmtPp(deltaPct)}pp`;
+      }
       case "Sharpe":
-        return val < 0 ? "Risk not rewarded" : val < 0.5 ? "Below average" : val < 1 ? "Acceptable" : "Strong";
+        return val < 0 ? "Risk isn't paying off"
+          : val < 0.5 ? "Modest reward for the risk"
+          : val < 1 ? "Decent return per unit of risk"
+          : "Strong return per unit of risk";
       case "Sortino":
-        return val < 0 ? "Downside dominates" : val < 1 ? "Moderate downside-adj" : val < 1.5 ? "Good downside-adj" : "Excellent downside-adj";
+        return val < 0 ? "Downside losses dominate returns"
+          : val < 1 ? "Modestly compensating downside risk"
+          : val < 1.5 ? "Solid downside-adjusted return"
+          : "Excellent downside-adjusted return";
       case "Beta":
-        return val > 1.2 ? "Amplifies market" : val < 0.8 ? "Defensive" : "Tracks market";
+        return val > 1.2 ? "Bigger swings than the market"
+          : val < 0.8 ? "Steadier than the market"
+          : "Moves with the market";
       case "Alpha":
-        return val > 0 ? "Beating benchmark" : "Underperforming";
+        return val > 0 ? "Beating the benchmark" : "Lagging the benchmark";
       case "Max Drawdown":
-        return val < -0.25 ? "Severe drop" : val < -0.10 ? "Meaningful drawdown" : "Mild";
+        return val < -0.25 ? "Severe peak-to-trough drop"
+          : val < -0.10 ? "Notable downside exposure"
+          : "Mild — limited downside";
       case "Volatility":
-        return val > 0.25 ? "Elevated swings" : val > 0.15 ? "Moderate" : "Low — steady";
+        return val > 0.25 ? "Sharp daily swings"
+          : val > 0.15 ? "Moderate day-to-day movement"
+          : "Steady — small daily moves";
       case "Div Yield":
-        return val < 1.5 ? "Growth-tilted" : val < 3 ? "Modest income" : "Income-focused";
+        return val < 1.5 ? "Growth-tilted — little income"
+          : val < 3 ? "Modest dividend income"
+          : "Income-focused holdings";
       default:
         return "";
     }
@@ -117,8 +150,10 @@ export function PerformanceSection({ perfData, divYield }: Props) {
     <div style={{ marginTop: 20 }}>
       <div className="anPerfMetrics">
         {([
-          // Total Return + Annualized dropped 2026-05-19 — redundant
-          // with the percentage axis on the chart immediately above.
+          // 2026-05-19 (round 3) — Return moved here from the chart
+          // header chip. Lands as the first tile so the 8-tile grid
+          // sits 4-per-row on desktop.
+          ["Return", m.total_return, "pct"],
           ["Sharpe", m.sharpe_ratio, "negative_bad"],
           ["Sortino", m.sortino_ratio, "negative_bad"],
           ["Beta", m.beta, "neutral"],

@@ -266,24 +266,11 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
         </div>
       )}
 
-      {/* Metrics (left) + benchmark pills (right) — single row */}
-      <div className="perfChartMetricsRow" style={{ minHeight: 38, visibility: initialLoading ? "hidden" : "visible" }}>
-        {!showMwrEmpty && (
-          <div className="perfChartMetrics">
-            {displayReturn != null && (
-              <div className="perfChartMetric">
-                <span className="perfChartMetricLabel">{returnMode === "twr" ? "Return (TWR)" : "Return (MWR)"}</span>
-                <span className={`perfChartMetricValue ${displayReturn >= 0 ? "positive" : "negative"}`}>
-                  {displayReturn >= 0 ? "+" : ""}{(displayReturn * 100).toFixed(1)}%
-                </span>
-              </div>
-            )}
-            {/* 2026-05-19 — Sharpe / Max DD / Volatility chips dropped
-                here. They duplicated the full tiles below the chart.
-                Return chip stays because it's tied to the TWR/MWR
-                toggle in the chart's header. */}
-          </div>
-        )}
+      {/* Benchmark pills row.
+          2026-05-19 — All inline metric chips (Return + Sharpe + Max DD
+          + Volatility) moved into the metric-tile grid below the chart.
+          The chart header now hosts only the benchmark toggles. */}
+      <div className="perfChartMetricsRow" style={{ minHeight: 38, visibility: initialLoading ? "hidden" : "visible", justifyContent: "flex-end" }}>
         <div className="benchmarkPills">
           {AVAILABLE_BENCHMARKS.map((b) => (
             <button

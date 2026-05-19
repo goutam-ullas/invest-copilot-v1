@@ -7586,7 +7586,9 @@ html { scroll-behavior: smooth; }
   padding: 20px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--card); margin-bottom: 16px;
 }
-.analysisResultTitle { font-size: 1.1rem; font-weight: 700; margin: 0 0 6px; }
+/* 2026-05-19 — lowered from 1.1rem/700 to match other chart subtitles
+ * (rptChartLabel--title). Same hierarchy across Risk + Exposure. */
+.analysisResultTitle { font-size: 0.85rem; font-weight: 600; color: var(--text); margin: 0 0 6px; }
 .analysisResultDesc { font-size: 0.82rem; color: var(--muted); margin: 0 0 16px; line-height: 1.5; }
 .analysisResultActions { display: flex; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .analysisActionBtn {
@@ -7782,7 +7784,8 @@ html { scroll-behavior: smooth; }
   cursor: pointer; padding: 0; margin-bottom: 8px; font-weight: 500;
 }
 .analysisBackBtn:hover { color: var(--accent); }
-.analysisResultTitle { font-size: 1.15rem; font-weight: 700; margin: 0 0 4px; }
+/* 2026-05-19 — duplicate rule kept in sync with the earlier one. */
+.analysisResultTitle { font-size: 0.85rem; font-weight: 600; color: var(--text); margin: 0 0 4px; }
 .analysisResultSub { font-size: 0.82rem; color: var(--muted); margin: 0 0 16px; }
 .analysisSection { margin-top: 16px; }
 .analysisSectionTitle {

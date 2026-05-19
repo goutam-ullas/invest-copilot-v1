@@ -41,7 +41,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
 
   return (
     <div className="analysisResultPanel">
-      <h3 className="analysisResultTitle">Portfolio Stress Test</h3>
+      <h3 className="analysisResultTitle rptChartLabel rptChartLabel--title">Stress test</h3>
       <p className="analysisResultDesc">
         How your ${Math.round(totalValue).toLocaleString("en-US")} portfolio reacts under different scenarios.
       </p>
