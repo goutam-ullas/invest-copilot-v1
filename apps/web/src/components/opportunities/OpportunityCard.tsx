@@ -401,8 +401,12 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
         upsideTooltip={dawoUpsideTooltip}
       />
 
-      {/* Row 3 \u2014 Street consensus (only when sell-side data is present) */}
-      {street && (
+      {/* Row 3 \u2014 Street consensus. When `streetSummary()` returns null,
+          render a muted placeholder so the row structure stays intact
+          and the user understands the absence (rather than the row
+          silently disappearing). Common cause: symbol outside FMP /
+          Finnhub coverage \u2014 micro-cap, recent IPO, non-US listing. */}
+      {street ? (
         <div style={{ marginTop: 4 }}>
           <ComparisonRow
             label="Street"
@@ -436,6 +440,39 @@ function StandardCard({ opportunity: o, onOpenResearch }: Omit<Props, "variant">
                 : undefined
             }
           />
+        </div>
+      ) : (
+        <div
+          style={{
+            marginTop: 4,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            minWidth: 0,
+          }}
+          title="No sell-side analyst coverage from our data sources (FMP / Finnhub) for this symbol."
+        >
+          <span
+            style={{
+              fontSize: "0.56rem",
+              fontWeight: 700,
+              letterSpacing: "0.1em",
+              textTransform: "uppercase" as const,
+              color: "var(--muted)",
+              flexShrink: 0,
+            }}
+          >
+            Street
+          </span>
+          <span
+            style={{
+              fontSize: "0.7rem",
+              color: "var(--muted)",
+              fontStyle: "italic",
+            }}
+          >
+            No analyst coverage
+          </span>
         </div>
       )}
 
