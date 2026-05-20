@@ -297,6 +297,44 @@ _OPP_CATEGORY_LABEL = {
 }
 
 
+def _compute_freshness_score(as_of_iso: Any) -> tuple[float | None, str]:
+    """D6 V1 (2026-05-21) — compute a 0-1 freshness score for a filing
+    based on days since its as_of (filing) date.
+
+    score = 1.0 - min(1.0, days_since / 365)
+
+    Buckets:
+      score >= 0.7 (<= ~110 days old)   → "fresh"
+      0.7 > score >= 0.4 (<= ~220 days) → "recent"
+      0.4 > score > 0.0 (<= 365 days)   → "stale; cross-check vs recent earnings"
+      score == 0.0 (> 365 days)         → "VERY STALE; likely superseded"
+
+    Returns (score, label) or (None, "unknown") when as_of is missing
+    or unparseable.
+    """
+    if not as_of_iso:
+        return None, "unknown"
+    from datetime import datetime as _dt, timezone as _tz
+    try:
+        s = str(as_of_iso)
+        d = _dt.fromisoformat(s.replace("Z", "+00:00")) if "T" in s else _dt.fromisoformat(s[:10])
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=_tz.utc)
+        days = max(0, (_dt.now(_tz.utc) - d).days)
+    except Exception:
+        return None, "unknown"
+    score = max(0.0, 1.0 - min(1.0, days / 365.0))
+    if score >= 0.7:
+        label = "fresh"
+    elif score >= 0.4:
+        label = "recent"
+    elif score > 0.0:
+        label = "stale; cross-check vs recent earnings + news"
+    else:
+        label = "VERY STALE; likely superseded — downweight or skip"
+    return score, label
+
+
 def _items_from_risks(
     risks: dict | None,
     symbol: str | None,
@@ -323,6 +361,10 @@ def _items_from_risks(
     source_line = f"10-K Item 1A" + (f" · Accession {accession}" if accession else "") + filing_date_suffix
     source_url = _sec_search_url(accession, symbol)
 
+    # D6 V1 — compute per-row freshness once; attached to every item
+    # below so downstream consumers can machine-filter on freshness.
+    freshness_score, freshness_label = _compute_freshness_score(as_of_iso)
+
     def _sev_rank(item: dict) -> int:
         return {"HIGH": 0, "MEDIUM": 1, "LOW": 2}.get(
             str(item.get("severity") or "").upper(), 3,
@@ -344,6 +386,8 @@ def _items_from_risks(
                 "source_line": f"{source_line} · {label}",
                 "source_url": source_url,
                 "peer_analog": item.get("peer_analog") or None,
+                "freshness_score": freshness_score,
+                "freshness_label": freshness_label,
                 "_severity": _sev_rank(item),
             })
     ranked.sort(key=lambda it: it["_severity"])
@@ -374,6 +418,8 @@ def _items_from_opportunities(
             filing_date_suffix = ""
     source_line = f"10-K Item 7 (MD&A)" + (f" · Accession {accession}" if accession else "") + filing_date_suffix
     source_url = _sec_search_url(accession, symbol)
+    # D6 V1 — freshness score for each opportunity item.
+    freshness_score, freshness_label = _compute_freshness_score(as_of_iso)
 
     def _sev_rank(item: dict) -> int:
         return {"HIGH": 0, "MEDIUM": 1, "LOW": 2}.get(
@@ -396,6 +442,8 @@ def _items_from_opportunities(
                 "source_line": f"{source_line} · {label}",
                 "source_url": source_url,
                 "peer_analog": item.get("peer_analog") or None,
+                "freshness_score": freshness_score,
+                "freshness_label": freshness_label,
                 "_severity": _sev_rank(item),
             })
     ranked.sort(key=lambda it: it["_severity"])
