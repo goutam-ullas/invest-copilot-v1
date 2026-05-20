@@ -754,6 +754,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260520_0140",
         module="app.migrations.versions.v20260520_0141_user_notifications",
     ),
+    # D7 (2026-05-20) — capture Polygon's publisher.name, insights[],
+    # keywords[] in a new polygon_metadata column. Unblocks publisher-
+    # tier scoring + the news_summarizer feeding the LA briefing.
+    Migration(
+        revision="20260520_0142",
+        down_revision="20260520_0141",
+        module="app.migrations.versions.v20260520_0142_news_polygon_metadata",
+    ),
 ]
 
 

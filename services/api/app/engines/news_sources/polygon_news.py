@@ -121,12 +121,56 @@ def _row_from_article(art: dict[str, Any]) -> dict[str, Any] | None:
         clean = [t for t in clean if t]
         if clean:
             hint = ",".join(clean)
+
+    # D7.a (2026-05-20) — Capture Polygon's rich metadata:
+    # - publisher.name lifted into `source` so downstream sees the
+    #   actual outlet (Reuters / Benzinga / Motley Fool / etc.) instead
+    #   of the indistinguishable "polygon" tag the old version used.
+    # - insights[] (per-ticker sentiment + reasoning), keywords[], and
+    #   publisher.homepage_url go into `polygon_metadata` JSON blob —
+    #   surfaced by the news_summarizer for the LA briefing.
+    pub_obj = art.get("publisher") if isinstance(art.get("publisher"), dict) else {}
+    pub_name = (pub_obj.get("name") or "").strip() if pub_obj else ""
+    # `source_prefix = "polygon:"` is preserved so downstream callers
+    # can still filter for Polygon-originated rows even when the source
+    # is the publisher name; the SQL pattern `source LIKE 'polygon:%'`
+    # picks them all up cleanly.
+    source_val = f"polygon:{pub_name}" if pub_name else "polygon"
+
+    polygon_metadata: dict[str, Any] = {}
+    if pub_obj.get("homepage_url"):
+        polygon_metadata["publisher_homepage"] = pub_obj.get("homepage_url")
+    if pub_obj.get("favicon_url"):
+        polygon_metadata["publisher_favicon"] = pub_obj.get("favicon_url")
+    if art.get("id"):
+        polygon_metadata["polygon_id"] = art.get("id")
+    keywords = art.get("keywords")
+    if isinstance(keywords, list) and keywords:
+        polygon_metadata["keywords"] = [str(k) for k in keywords if k]
+    insights = art.get("insights")
+    if isinstance(insights, list) and insights:
+        # Trim each insight to the fields we need; the raw payload can
+        # be large and we only care about ticker/sentiment/reasoning
+        # downstream.
+        trimmed: list[dict[str, Any]] = []
+        for ins in insights:
+            if not isinstance(ins, dict):
+                continue
+            trimmed.append({
+                "ticker": str(ins.get("ticker") or "").upper() or None,
+                "sentiment": ins.get("sentiment"),  # positive | negative | neutral
+                "sentiment_reasoning": (ins.get("sentiment_reasoning") or "")[:600],
+            })
+        if trimmed:
+            polygon_metadata["insights"] = trimmed
+
     return {
         "url": str(url).strip(),
-        "source": "polygon",
+        "source": source_val,
         "headline": str(title).strip(),
         "body_excerpt": excerpt,
         "published_at": str(art.get("published_utc") or "").strip()
         or datetime.now(tz=timezone.utc).isoformat(),
         "related_symbols_hint": hint,
+        "polygon_metadata": polygon_metadata or None,
     }

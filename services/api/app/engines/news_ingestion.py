@@ -11,6 +11,7 @@ No LLM cost. No symbol-fanout (that's Phase B). No retention cleanup
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -131,6 +132,17 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
             continue
         canonical = _canonicalize_url(url)
         url_hash = _url_hash(canonical)
+        # D7.a (2026-05-20) — Pass polygon_metadata through as JSON. The
+        # value is a dict from Polygon's ingester carrying publisher
+        # homepage, insights[] (sentiment + reasoning), keywords[], and
+        # the polygon article id. Persist as JSON string for portable
+        # storage; the DB column is JSONB on PG / TEXT on SQLite.
+        poly_md = row.get("polygon_metadata")
+        if poly_md is not None and not isinstance(poly_md, str):
+            try:
+                poly_md = json.dumps(poly_md, ensure_ascii=False)
+            except Exception:
+                poly_md = None
         params = {
             "url_hash": url_hash,
             "url": url,
@@ -139,6 +151,7 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
             "body_excerpt": (row.get("body_excerpt") or None),
             "published_at": (row.get("published_at") or _utc_iso()),
             "related_symbols_hint": (row.get("related_symbols_hint") or None),
+            "polygon_metadata": poly_md,
         }
         if not params["headline"]:
             errors += 1
@@ -149,18 +162,19 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
                 stmt = text("""
                     INSERT INTO news_articles_raw
                         (url_hash, url, source, headline, body_excerpt,
-                         published_at, related_symbols_hint)
+                         published_at, related_symbols_hint, polygon_metadata)
                     VALUES (:url_hash, :url, :source, :headline, :body_excerpt,
-                            :published_at, :related_symbols_hint)
+                            :published_at, :related_symbols_hint, :polygon_metadata)
                     ON CONFLICT(url_hash) DO NOTHING
                 """)
             else:
                 stmt = text("""
                     INSERT INTO news_articles_raw
                         (url_hash, url, source, headline, body_excerpt,
-                         published_at, related_symbols_hint)
+                         published_at, related_symbols_hint, polygon_metadata)
                     VALUES (:url_hash, :url, :source, :headline, :body_excerpt,
-                            :published_at, :related_symbols_hint)
+                            :published_at, :related_symbols_hint,
+                            :polygon_metadata::jsonb)
                     ON CONFLICT (url_hash) DO NOTHING
                 """)
             result = conn.execute(stmt, params)
@@ -203,6 +217,130 @@ def _default_yahoo_symbols(conn) -> list[str]:
         s = (r[0] or "").strip().upper()
         if s:
             out.append(s)
+    return out
+
+
+# D7.e (2026-05-20) — Sliding-window staleness gate. The ~1500-symbol
+# universe takes ~10 min to fully sweep at our raised 150 calls/min
+# Polygon cap. Instead of refreshing every symbol on every tick, scope
+# each tick to symbols whose news has already aged past a tier-specific
+# threshold. This trades freshness for steady-state API budget:
+#
+#   active_coverage tier  → refresh if news_age >= 30 min
+#   watching tier         → refresh if news_age >= 6 hours
+#   anything else         → refresh if news_age >= 24 hours
+#
+# A symbol with NO news on file is always processed (first-time
+# coverage). The gate is best-effort — a DB error reverts to the full
+# symbol list so the ingestion job never stops working entirely.
+
+
+def _stale_symbols(
+    conn,
+    candidates: list[str],
+    *,
+    source_filter: str = "polygon",
+) -> list[str]:
+    """Return the subset of `candidates` whose latest news from
+    `source_filter` is older than the tier-specific threshold.
+
+    Tier thresholds:
+        active_coverage  → 30 minutes
+        watching         → 6 hours
+        other / unknown  → 24 hours
+
+    First-time coverage (no news on file) always returns the symbol.
+    """
+    if not candidates:
+        return []
+    candidates = [(s or "").strip().upper() for s in candidates if s]
+    candidates = [s for s in candidates if s]
+    if not candidates:
+        return []
+
+    # Tier assignments — graceful degradation if coverage_manager isn't
+    # available (e.g. SQLite tests).
+    active_set: set[str] = set()
+    watching_set: set[str] = set()
+    try:
+        active_set = set(conn.execute(text(
+            "SELECT symbol FROM coverage_universe "
+            "WHERE tier = 'active_coverage' AND (removed_at IS NULL)"
+        )).scalars().all())
+        watching_set = set(conn.execute(text(
+            "SELECT symbol FROM coverage_universe "
+            "WHERE tier = 'watching' AND (removed_at IS NULL)"
+        )).scalars().all())
+    except Exception:
+        # Best-effort: if coverage table is missing, all symbols treated
+        # as "other" (24h threshold).
+        pass
+
+    # Pull latest fetched_at per symbol from news_articles_raw. The
+    # `source_filter` arg limits to polygon rows so Yahoo/GDELT/PR
+    # cadences don't influence Polygon's refresh decision.
+    try:
+        rows = conn.execute(
+            text(
+                """
+                SELECT related_symbols_hint, MAX(fetched_at) AS latest
+                FROM news_articles_raw
+                WHERE source LIKE :pat
+                GROUP BY related_symbols_hint
+                """
+            ),
+            {"pat": f"{source_filter}%"},
+        ).fetchall()
+    except Exception as e:
+        log.debug("news_ingestion._stale_symbols read failed: %s — returning full list", e)
+        return candidates
+
+    # Build a per-symbol latest map. related_symbols_hint may carry
+    # comma-joined tickers per article; explode to symbol-level.
+    latest_by_sym: dict[str, datetime] = {}
+    for hint, latest in rows:
+        if not hint or latest is None:
+            continue
+        try:
+            latest_dt = (
+                latest if hasattr(latest, "tzinfo") and latest.tzinfo
+                else (
+                    latest.replace(tzinfo=timezone.utc)
+                    if hasattr(latest, "tzinfo")
+                    else datetime.fromisoformat(str(latest).replace("Z", "+00:00")).replace(
+                        tzinfo=timezone.utc
+                    )
+                )
+            )
+        except Exception:
+            continue
+        for tk in str(hint).split(","):
+            tk_u = tk.strip().upper()
+            if not tk_u:
+                continue
+            existing = latest_by_sym.get(tk_u)
+            if existing is None or latest_dt > existing:
+                latest_by_sym[tk_u] = latest_dt
+
+    now = datetime.now(timezone.utc)
+    out: list[str] = []
+    for sym in candidates:
+        latest = latest_by_sym.get(sym)
+        if latest is None:
+            # No news on file yet — always include for first-time
+            # coverage.
+            out.append(sym)
+            continue
+        age = now - latest
+        if sym in active_set:
+            if age >= timedelta(minutes=30):
+                out.append(sym)
+        elif sym in watching_set:
+            if age >= timedelta(hours=6):
+                out.append(sym)
+        else:
+            if age >= timedelta(hours=24):
+                out.append(sym)
     return out
 
 
@@ -308,6 +446,14 @@ def _fetch_all_with_conn(
             from .news_sources import polygon_news
 
             poly_symbols = symbols if symbols is not None else _default_yahoo_symbols(conn)
+            # D7.e (2026-05-20) — apply staleness gate so each tick
+            # processes only symbols whose Polygon news has aged past
+            # their tier-specific threshold (30m active / 6h watching
+            # / 24h other). This keeps the 150 calls/min budget within
+            # reach across the ~1500-symbol universe.
+            poly_symbols = _stale_symbols(
+                conn, poly_symbols or [], source_filter="polygon"
+            )
             res = polygon_news.fetch_polygon_news(since=since, symbols=poly_symbols or None)
             per_source["polygon"] = _record_source_run("polygon", res, conn, totals)
         except Exception as e:

@@ -318,6 +318,28 @@ class QuantBriefing:
             if qb.get("upside_pct") is not None:
                 lines.append(f"  Quant upside: {qb['upside_pct']:.1%}")
 
+        # D7.d (2026-05-20) — Recent news block. Closes the news-blindness
+        # gap that drove the AAPL/tariff failure (10-K-extracted risks
+        # treated as live while news flow had already resolved them).
+        # Renders only when the symbol has news on file. PR-wire sources
+        # are excluded by default; remaining articles are sorted by
+        # credibility tier × recency. Polygon `insights` (per-ticker
+        # sentiment + reasoning) included where present.
+        try:
+            from .news_summarizer import render_news_block
+            news_block = render_news_block(self.symbol)
+            if news_block:
+                lines.append("")
+                lines.append(news_block)
+        except Exception as e:
+            # Pure context augmentation — failure must never break the
+            # briefing. Log and continue.
+            import logging as _lg
+            _lg.getLogger(__name__).debug(
+                "quant_briefing news_block render failed for %s: %s",
+                self.symbol, e,
+            )
+
         return "\n".join(lines)
 
 
