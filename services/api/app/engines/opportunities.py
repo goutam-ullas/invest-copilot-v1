@@ -1232,11 +1232,17 @@ def get_compact_opportunities_for_context(
     Strips heavy fields (bull/bear cases, probability distributions, evidence)
     and keeps only what the LLM needs to reference opportunities in conversation.
     """
+    # D8 (2026-05-21) — added `run_ts` + `verdict_age_days` so the chat
+    # advisor can surface staleness to the user and trigger refresh on
+    # "revise/latest/update" keywords. Without this, the chat returned
+    # the same numbers across turns even when the user explicitly asked
+    # for fresh data (LCID +144% → -22% case).
     _KEEP = {
         "symbol", "sector", "asset_type", "held",
         "opportunity_score", "channel", "channel_reason",
         "conviction", "upside_pct", "summary", "why_now",
         "portfolio_fit_score", "portfolio_tags",
+        "run_ts",
     }
     try:
         result = get_unified_opportunities(
@@ -1244,10 +1250,41 @@ def get_compact_opportunities_for_context(
         )
         if not result.get("ok") or not result.get("opportunities"):
             return []
-        return [
-            {k: v for k, v in opp.items() if k in _KEEP and v is not None}
-            for opp in result["opportunities"][:limit]
-        ]
+
+        from datetime import datetime as _dt, timezone as _tz
+        now = _dt.now(_tz.utc)
+
+        def _age_days(run_ts: Any) -> int | None:
+            if not run_ts:
+                return None
+            try:
+                if hasattr(run_ts, "tzinfo"):
+                    dt = run_ts if run_ts.tzinfo else run_ts.replace(tzinfo=_tz.utc)
+                else:
+                    dt = _dt.fromisoformat(str(run_ts).replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=_tz.utc)
+                return max(0, (now - dt).days)
+            except Exception:
+                return None
+
+        out: list[dict[str, Any]] = []
+        for opp in result["opportunities"][:limit]:
+            item = {k: v for k, v in opp.items() if k in _KEEP and v is not None}
+            # _build_idea_payload exposes the LA run timestamp as
+            # `last_updated` (not `run_ts`); read both for safety.
+            age = _age_days(opp.get("run_ts") or opp.get("last_updated"))
+            if age is not None:
+                item["verdict_age_days"] = age
+                # Compact staleness label for the chat to surface inline
+                if age <= 7:
+                    item["verdict_freshness"] = "fresh"
+                elif age <= 30:
+                    item["verdict_freshness"] = "recent"
+                else:
+                    item["verdict_freshness"] = "stale"
+            out.append(item)
+        return out
     except Exception as exc:
         log.warning("get_compact_opportunities_for_context failed: %s", exc)
         return []

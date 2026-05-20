@@ -2506,21 +2506,77 @@ _register(
 # ---------------------------------------------------------------------------
 
 def _get_opportunities_tool(params: dict, user_id: str | None = None) -> dict:
-    """Return curated, portfolio-aware investment opportunities."""
+    """Return curated, portfolio-aware investment opportunities.
+
+    D8 (2026-05-21) — when `refresh_stale=True` is passed, triggers a
+    fresh Lead Analyst run via ensure_analysis_for_click for every
+    listed symbol whose verdict_age_days > 30, then re-reads the
+    refreshed verdicts. Used by the advisor when the user query
+    contains "revise / latest / fresh / update / today".
+    """
     from .opportunities import get_compact_opportunities_for_context
 
     limit = min(max(int(params.get("limit", 5)), 1), 10)
+    refresh_stale = bool(params.get("refresh_stale", False))
+
     opps = get_compact_opportunities_for_context(
         user_id=user_id, region="us", limit=limit,
     )
+
+    # D8 — refresh-on-revise. Triggers an LA re-run for each stale
+    # symbol (verdict_age_days > 30) so the next read reflects the
+    # latest data instead of returning the same stale list across turns.
+    # The trigger is async (queue.submit) — actual data update lands
+    # within minutes; the chat surfaces "refresh kicked off" status so
+    # the user knows what's happening.
+    refreshed_syms: list[str] = []
+    if refresh_stale and opps and user_id:
+        try:
+            from .analysis_eligibility import ensure_analysis_for_click
+            for opp in opps:
+                age = opp.get("verdict_age_days")
+                sym = opp.get("symbol")
+                if not sym or age is None or age <= 30:
+                    continue
+                try:
+                    r = ensure_analysis_for_click(
+                        user_id=user_id, symbol=sym, region="us",
+                    )
+                    if r.get("status") == "pending":
+                        refreshed_syms.append(sym)
+                except Exception as e:
+                    log.debug("get_opportunities refresh %s failed: %s", sym, e)
+        except Exception as e:
+            log.warning("get_opportunities refresh batch failed: %s", e)
+
+    # Tally freshness summary so the chat can lead with it
+    stale_count = sum(1 for o in opps if (o.get("verdict_age_days") or 0) > 30)
+
+    note = (
+        "These are portfolio-aware curated opportunities — scored by conviction, "
+        "upside potential, and portfolio fit. Not raw screener output."
+    )
+    if refresh_stale and refreshed_syms:
+        note += (
+            f" Refresh-on-revise: kicked off fresh Lead Analyst runs for "
+            f"{len(refreshed_syms)} stale symbol(s): {', '.join(refreshed_syms[:8])}"
+            f"{'…' if len(refreshed_syms) > 8 else ''}. Updated targets land within "
+            "a few minutes — surface this to the user."
+        )
+    if stale_count:
+        note += (
+            f" NOTE: {stale_count} of {len(opps)} items are >30 days stale "
+            "(verdict_age_days field) — surface the staleness caveat alongside "
+            "their numbers."
+        )
+
     return {
         "type": "opportunities",
         "opportunities": opps,
         "count": len(opps),
-        "note": (
-            "These are portfolio-aware curated opportunities — scored by conviction, "
-            "upside potential, and portfolio fit. Not raw screener output."
-        ),
+        "stale_count": stale_count,
+        "refreshed_symbols": refreshed_syms,
+        "note": note,
     }
 
 
@@ -2530,7 +2586,11 @@ _register(
         "Get curated investment opportunities scored for portfolio fit, conviction, "
         "and upside. Use when user asks about ideas, what to buy, investment "
         "opportunities, or when a portfolio review reveals sector gaps. Returns "
-        "portfolio-aware picks — not raw screener output."
+        "portfolio-aware picks — not raw screener output. Each item carries "
+        "`verdict_age_days` + `verdict_freshness` (fresh/recent/stale); surface "
+        "the staleness when items are >30 days old. Pass `refresh_stale=true` "
+        "when the user asks for a revised / updated / latest list — triggers "
+        "fresh LA runs for stale items so the next call returns updated targets."
     ),
     parameters={
         "type": "object",
@@ -2538,6 +2598,17 @@ _register(
             "limit": {
                 "type": "integer",
                 "description": "Max opportunities to return (default 5, max 10)",
+            },
+            "refresh_stale": {
+                "type": "boolean",
+                "description": (
+                    "When true, triggers a fresh Lead Analyst run for every "
+                    "item in the list whose verdict is >30 days old. Use ONLY "
+                    "when the user explicitly asks for revised/latest/updated "
+                    "results — re-runs are not free (they consume the user's "
+                    "research quota). The list returned is still the current "
+                    "DB state; refreshed targets land within a few minutes."
+                ),
             },
         },
         "required": [],

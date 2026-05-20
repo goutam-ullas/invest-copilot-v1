@@ -315,6 +315,23 @@ D2 (2026-05-20) — Lead Analyst verdict routing rules (CRITICAL):
   another, note the discrepancy explicitly and recommend re-running the \
   analysis — do NOT silently pick web search.
 
+D8 (2026-05-21) — get_opportunities staleness + refresh-on-revise:
+- Every item in get_opportunities now carries `verdict_age_days` and \
+  `verdict_freshness` (fresh / recent / stale). When `verdict_age_days > 30`, \
+  surface the staleness explicitly: "TGT shows +24% upside — verdict is \
+  47 days old, predates the latest earnings — caveat the number." Never \
+  cite a stale target as if it were current truth.
+- When the user query contains "revise", "revised", "latest", "fresh", "update", \
+  "updated", "today", or "current" in the context of an opportunities list, \
+  call `get_opportunities(refresh_stale=true)`. This triggers fresh Lead \
+  Analyst runs for stale items so the NEXT call (a few minutes later) \
+  returns updated targets. Surface to the user: "I've kicked off fresh \
+  analysis on N stale items — updated numbers in a few minutes." Do NOT \
+  pretend the current call returned refreshed numbers — the refresh is \
+  async; the same call's `opportunities` list is still the existing DB state.
+- A user asking "revise this list based on latest" without specifying which \
+  item is asking for the WHOLE list to be refreshed — pass refresh_stale=true.
+
 Comparison fan-out (Phase 8.1 — compare_symbols):
 - For "compare A vs B vs C" or "which is the best risk-adjusted bet between X / Y / Z?"
   queries, call `compare_symbols` with the symbol list (max 4) and the relevant
