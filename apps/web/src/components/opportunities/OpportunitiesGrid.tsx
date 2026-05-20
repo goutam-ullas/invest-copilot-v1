@@ -93,8 +93,10 @@ function sortOpps(opps: UnifiedOpportunity[], key: SortKey): UnifiedOpportunity[
 type Props = {
   opportunities: UnifiedOpportunity[];
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
-  /** "compact" for Portfolio (scan), "standard" for Analysis (deeper). */
-  variant: "compact" | "standard";
+  /** 2026-05-20 — Legacy variant; no longer alters render. The
+   *  OpportunityCard is now a single unified design used everywhere.
+   *  Kept on the prop signature so existing callers don't break. */
+  variant?: "compact" | "standard";
   /** Cap visible cards. */
   limit?: number;
   /** Empty-state copy variants. */
@@ -279,11 +281,13 @@ export function OpportunitiesGrid({
             gap: variant === "compact" ? 8 : 12,
           }}
         >
+          {/* 2026-05-20 — unified card; variant prop retired. The
+              grid still accepts the legacy variant prop to keep
+              callers stable, but it no longer changes the render. */}
           {deck.map((idea) => (
             <OpportunityCard
               key={idea.symbol}
               opportunity={idea}
-              variant={variant === "compact" ? "compact" : "standard"}
               onOpenResearch={onOpenResearch}
             />
           ))}

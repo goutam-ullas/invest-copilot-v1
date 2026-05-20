@@ -93,7 +93,6 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
       <OpportunitiesGrid
         opportunities={opps}
         onOpenResearch={onOpenResearch}
-        variant="standard"
         emptyState={{
           deepAnalyzedCount: meta?.deep_analyzed_count,
           isLoaded: !loading,

@@ -1332,15 +1332,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 See all opportunities →
               </button>
             </div>
-            {/* 2026-05-19 — standard variant (parallel Dawo + Street rows)
-                matches the canonical Opportunities surface; compact was
-                visually too sparse for a discovery touchpoint. */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 14 }}>
+            {/* 2026-05-20 — unified card (single canonical design across
+                Opportunities / Research / Portfolio teaser). Grid min
+                bumped 320 → 360 to accommodate the taller card. */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))", gap: 14 }}>
               {picks.map((o) => (
                 <OpportunityCard
                   key={o.symbol}
                   opportunity={o}
-                  variant="standard"
                   onOpenResearch={onOpenResearch}
                 />
               ))}

@@ -476,7 +476,6 @@ export function ResearchScreen({ onOpenResearch }: Props) {
               <OpportunityCard
                 key={o.symbol}
                 opportunity={o}
-                variant="expanded"
                 onOpenResearch={onOpenResearch}
                 compareSelected={compareSet.has(o.symbol)}
                 onToggleCompare={toggleCompare}
