@@ -156,32 +156,62 @@ def probe_news(conn) -> None:
 
     # Identify symbol + date + source columns dynamically
     col_set = {c[0] for c in cols}
-    sym_col = next((c for c in ("symbol", "tickers", "ticker") if c in col_set), None)
+    sym_col = next((c for c in ("symbol", "tickers", "ticker", "related_symbols_hint") if c in col_set), None)
     date_col = next((c for c in ("published_at", "publish_date", "date", "published_ts") if c in col_set), None)
     source_col = next((c for c in ("source", "publisher", "site", "domain") if c in col_set), None)
 
     # Universe coverage
     if sym_col:
-        if sym_col == "tickers":
-            sym_query = f"SELECT COUNT(DISTINCT UNNEST(tickers)) FROM news_articles_raw"
-        else:
-            sym_query = f"SELECT COUNT(DISTINCT {sym_col}) FROM news_articles_raw"
         try:
+            if sym_col == "tickers":
+                sym_query = "SELECT COUNT(DISTINCT UNNEST(tickers)) FROM news_articles_raw"
+            elif sym_col == "related_symbols_hint":
+                # array column in postgres or comma-separated TEXT — try array path first
+                ck = conn.execute(text("""
+                    SELECT data_type FROM information_schema.columns
+                    WHERE table_name='news_articles_raw' AND column_name='related_symbols_hint'
+                """)).fetchone()
+                if ck and ck[0] == 'ARRAY':
+                    sym_query = "SELECT COUNT(DISTINCT s) FROM news_articles_raw, UNNEST(related_symbols_hint) AS s"
+                else:
+                    sym_query = "SELECT COUNT(DISTINCT related_symbols_hint) FROM news_articles_raw"
+            else:
+                sym_query = f"SELECT COUNT(DISTINCT {sym_col}) FROM news_articles_raw"
             unique_syms = conn.execute(text(sym_query)).scalar()
             print(f"  Unique symbols with news     : {unique_syms}")
         except Exception as e:
             print(f"  Symbol count failed: {e}")
 
+    # Detect column type (some deploys store published_at as TEXT not timestamp)
+    date_col_type = None
+    if date_col:
+        try:
+            tr = conn.execute(text(f"""
+                SELECT data_type FROM information_schema.columns
+                WHERE table_name = 'news_articles_raw' AND column_name = '{date_col}'
+            """)).fetchone()
+            date_col_type = tr[0] if tr else None
+            print(f"  date column '{date_col}' type: {date_col_type}")
+        except Exception:
+            pass
+
+    # Cast as TIMESTAMP when stored as TEXT.
+    def _cast(col: str) -> str:
+        if date_col_type in ("text", "character varying"):
+            return f"({col})::timestamptz"
+        return col
+
     # Freshness
     if date_col:
         try:
+            d = _cast(date_col)
             fresh = conn.execute(text(f"""
                 SELECT
-                  COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - {date_col})) / 86400 <= 7) AS last_7d,
-                  COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - {date_col})) / 86400 <= 30) AS last_30d,
-                  COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - {date_col})) / 86400 <= 90) AS last_90d,
-                  MIN({date_col}) AS earliest,
-                  MAX({date_col}) AS latest
+                  COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - {d})) / 86400 <= 7) AS last_7d,
+                  COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - {d})) / 86400 <= 30) AS last_30d,
+                  COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - {d})) / 86400 <= 90) AS last_90d,
+                  MIN({d}) AS earliest,
+                  MAX({d}) AS latest
                 FROM news_articles_raw
             """)).fetchone()
             print(f"  Articles in last 7 days     : {fresh[0]}")
@@ -216,18 +246,38 @@ def probe_news(conn) -> None:
     sample_syms = ["AAPL", "MSFT", "NVDA", "JPM", "UBER", "TSLA", "LULU", "EBAY", "PYPL", "CMCSA"]
     if sym_col and date_col:
         try:
+            d = _cast(date_col)
             if sym_col == "tickers":
-                # array column — UNNEST and filter
                 rows = conn.execute(text(f"""
-                    SELECT tk, MAX({date_col}) AS latest, COUNT(*) AS n
+                    SELECT tk, MAX({d}) AS latest, COUNT(*) AS n
                     FROM news_articles_raw, UNNEST(tickers) AS tk
                     WHERE tk = ANY(:syms)
                     GROUP BY tk
                     ORDER BY latest DESC NULLS LAST
                 """), {"syms": sample_syms}).fetchall()
+            elif sym_col == "related_symbols_hint":
+                # Try ARRAY first, then fall back to comma-text
+                try:
+                    rows = conn.execute(text(f"""
+                        SELECT s, MAX({d}) AS latest, COUNT(*) AS n
+                        FROM news_articles_raw, UNNEST(related_symbols_hint) AS s
+                        WHERE s = ANY(:syms)
+                        GROUP BY s
+                        ORDER BY latest DESC NULLS LAST
+                    """), {"syms": sample_syms}).fetchall()
+                except Exception:
+                    rows = []
+                    for sy in sample_syms:
+                        # Substring match on stringified column
+                        r = conn.execute(text(f"""
+                            SELECT :sym, MAX({d}), COUNT(*)
+                            FROM news_articles_raw
+                            WHERE related_symbols_hint LIKE :pat
+                        """), {"sym": sy, "pat": f"%{sy}%"}).fetchone()
+                        rows.append((sy, r[1], r[2] or 0))
             else:
                 rows = conn.execute(text(f"""
-                    SELECT {sym_col}, MAX({date_col}) AS latest, COUNT(*) AS n
+                    SELECT {sym_col}, MAX({d}) AS latest, COUNT(*) AS n
                     FROM news_articles_raw
                     WHERE {sym_col} = ANY(:syms)
                     GROUP BY {sym_col}
