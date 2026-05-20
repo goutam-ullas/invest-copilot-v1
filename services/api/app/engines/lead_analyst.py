@@ -1314,6 +1314,27 @@ def run_lead_analyst(
             except Exception:
                 pass
 
+        # 2026-05-20 Phase C.1 — emit an in-app notification so users
+        # who navigated away see "Your SYMBOL analysis is ready" in the
+        # TopNav bell when they return. user_id is read from the
+        # thread-local set by durable_jobs._target.
+        try:
+            from .notifications import (
+                get_current_user_id as _get_uid,
+                notify_analyst_run_complete as _notify_complete,
+            )
+            _uid = _get_uid()
+            if _uid:
+                _notify_complete(
+                    user_id=_uid,
+                    symbol=symbol,
+                    run_id=_la_run_id,
+                    view=verdict.get("view"),
+                    conviction_score=verdict.get("conviction_score"),
+                )
+        except Exception:
+            pass
+
         return verdict
 
     except LLMError as e:
@@ -1324,6 +1345,16 @@ def run_lead_analyst(
                 _mark_failed(_la_run_id, f"LLM error: {e}")
             except Exception:
                 pass
+        try:
+            from .notifications import (
+                get_current_user_id as _get_uid,
+                notify_analyst_run_failed as _notify_failed,
+            )
+            _uid = _get_uid()
+            if _uid:
+                _notify_failed(user_id=_uid, symbol=symbol, run_id=_la_run_id, reason=str(e))
+        except Exception:
+            pass
         return _error_verdict(f"LLM error: {e}")
     except Exception as e:
         log.exception("run_lead_analyst(%s): unexpected error: %s", symbol, e)
@@ -1333,6 +1364,16 @@ def run_lead_analyst(
                 _mark_failed(_la_run_id, f"Unexpected error: {e}")
             except Exception:
                 pass
+        try:
+            from .notifications import (
+                get_current_user_id as _get_uid,
+                notify_analyst_run_failed as _notify_failed,
+            )
+            _uid = _get_uid()
+            if _uid:
+                _notify_failed(user_id=_uid, symbol=symbol, run_id=_la_run_id, reason=str(e))
+        except Exception:
+            pass
         return _error_verdict(f"Unexpected error: {e}")
 
 

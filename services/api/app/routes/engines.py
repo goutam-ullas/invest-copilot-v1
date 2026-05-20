@@ -3591,6 +3591,50 @@ def analyst_refresh_symbol(
     return ensure_analysis_for_click(user_id=user_id, symbol=sym, region=region or "us")
 
 
+@router.get("/analyst/runs/active")
+def analyst_runs_active(user_id: str = Depends(get_authenticated_user_id)):
+    """Phase C.1 (2026-05-20) — list in-flight LA runs for the
+    authenticated user. Powers the TopNav "N analyses running" badge.
+    Reads from analyst_run_progress (Phase B table) filtered to
+    queued|running rows started in the last 30 minutes."""
+    from ..engines.notifications import list_active_runs
+    return {"ok": True, "runs": list_active_runs(user_id)}
+
+
+@router.get("/notifications")
+def notifications_list(
+    limit: int = 50,
+    only_unread: bool = False,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Phase C.1 (2026-05-20) — paginated list of user notifications,
+    newest first. `only_unread=true` filters out already-opened rows
+    for the TopNav bell dropdown."""
+    from ..engines.notifications import list_for_user, unread_count
+    items = list_for_user(user_id, limit=limit, only_unread=only_unread)
+    return {"ok": True, "items": items, "unread_count": unread_count(user_id)}
+
+
+@router.post("/notifications/{notif_id}/read")
+def notifications_mark_read(
+    notif_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Flip `opened_at`. Decrements the unread badge."""
+    from ..engines.notifications import mark_opened
+    return mark_opened(notif_id, user_id)
+
+
+@router.post("/notifications/{notif_id}/dismiss")
+def notifications_mark_dismissed(
+    notif_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Flip `dismissed_at`. Removes the row from list responses."""
+    from ..engines.notifications import mark_dismissed
+    return mark_dismissed(notif_id, user_id)
+
+
 @router.get("/analyst/progress/stages")
 def analyst_progress_stages():
     """Phase B (2026-05-20) — canonical stage catalogue for the

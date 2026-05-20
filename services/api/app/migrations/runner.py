@@ -746,6 +746,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260518_0139",
         module="app.migrations.versions.v20260520_0140_analyst_run_progress",
     ),
+    # Deep-research UX Phase C.1 (2026-05-20) — in-app notification
+    # stream. Lets the user navigate away during a long LA run and
+    # see "Your AAPL analysis is ready" when they come back.
+    Migration(
+        revision="20260520_0141",
+        down_revision="20260520_0140",
+        module="app.migrations.versions.v20260520_0141_user_notifications",
+    ),
 ]
 
 

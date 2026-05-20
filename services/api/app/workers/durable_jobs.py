@@ -806,6 +806,23 @@ class DurableJobQueue:
                         _set_run_id(state.run_id)
                     except Exception:
                         pass
+                # 2026-05-20 Phase C.1 — also set thread-local user_id
+                # so the Lead Analyst completion hook can emit an
+                # in-app notification without threading user_id through
+                # every intermediate signature. Reads user_id from the
+                # job payload (analysis_eligibility writes it there).
+                try:
+                    from ..engines.notifications import set_current_user_id as _set_uid
+                except Exception:
+                    _set_uid = None  # type: ignore[assignment]
+                _payload_uid: str | None = None
+                if payload and isinstance(payload, dict):
+                    _payload_uid = payload.get("user_id") or None
+                if _set_uid is not None and _payload_uid:
+                    try:
+                        _set_uid(_payload_uid)
+                    except Exception:
+                        pass
                 try:
                     out = fn()
                     stop_heartbeat.set()
@@ -823,6 +840,11 @@ class DurableJobQueue:
                         hb_thread.join(timeout=0.2)
                     except Exception:
                         pass
+                    if _set_uid is not None:
+                        try:
+                            _set_uid(None)
+                        except Exception:
+                            pass
                     if _set_run_id is not None:
                         try:
                             _set_run_id(None)

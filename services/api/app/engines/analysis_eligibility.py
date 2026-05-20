@@ -172,6 +172,7 @@ def ensure_analysis_for_click(
         state = _queue.submit(
             job_name=f"analyst.click.{sym}",
             fn=_run,
+            payload={"user_id": user_id, "symbol": sym},
             max_attempts=2,
         )
 

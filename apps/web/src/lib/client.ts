@@ -919,6 +919,92 @@ export type AnalystProgressStage = {
   label: string;
 };
 
+// 2026-05-20 Phase C.1 — running-analyses + notifications types
+export type ActiveRun = {
+  run_id: string;
+  symbol: string;
+  status: "queued" | "running";
+  current_stage_index: number | null;
+  current_stage_name: string | null;
+  completed_stage_indices: number[];
+  started_at: string | null;
+  updated_at: string | null;
+};
+
+export async function analystRunsActive(): Promise<ActiveRun[]> {
+  try {
+    const resp = await fetchJson<{ ok: boolean; runs: ActiveRun[] }>(
+      "/engines/analyst/runs/active",
+      undefined,
+      { directBackend: true, timeoutMs: 10_000 },
+    );
+    return resp?.runs ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export type UserNotification = {
+  id: number;
+  user_id: string;
+  kind: string;
+  payload: Record<string, any>;
+  created_at: string | null;
+  delivered_in_app_at: string | null;
+  opened_at: string | null;
+  dismissed_at: string | null;
+};
+
+export async function listNotifications(opts?: {
+  limit?: number;
+  onlyUnread?: boolean;
+}): Promise<{ items: UserNotification[]; unread_count: number }> {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.onlyUnread) params.set("only_unread", "true");
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  try {
+    const resp = await fetchJson<{
+      ok: boolean;
+      items: UserNotification[];
+      unread_count: number;
+    }>(`/engines/notifications${qs}`, undefined, {
+      directBackend: true,
+      timeoutMs: 10_000,
+    });
+    return {
+      items: resp?.items ?? [],
+      unread_count: resp?.unread_count ?? 0,
+    };
+  } catch {
+    return { items: [], unread_count: 0 };
+  }
+}
+
+export async function markNotificationRead(notifId: number): Promise<void> {
+  try {
+    await fetchJson(
+      `/engines/notifications/${notifId}/read`,
+      { method: "POST" },
+      { directBackend: true, timeoutMs: 10_000 },
+    );
+  } catch {
+    // Best-effort; failure just means the badge stays for one more poll
+  }
+}
+
+export async function dismissNotification(notifId: number): Promise<void> {
+  try {
+    await fetchJson(
+      `/engines/notifications/${notifId}/dismiss`,
+      { method: "POST" },
+      { directBackend: true, timeoutMs: 10_000 },
+    );
+  } catch {
+    // Best-effort
+  }
+}
+
 let _stagesCache: AnalystProgressStage[] | null = null;
 export async function analystProgressStages(): Promise<AnalystProgressStage[]> {
   if (_stagesCache) return _stagesCache;

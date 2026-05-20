@@ -4,6 +4,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { useState, useEffect, useRef } from "react";
 import type { Screen } from "./AppLayout";
+import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalysesBadge";
 
 type Props = {
   screen: Screen;
@@ -123,6 +124,10 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
                 Tour
               </button>
             )}
+            {/* 2026-05-20 Phase C.1 — also surface running analyses
+                in the demo session so the same UX works during the
+                tour. */}
+            <RunningAnalysesBadge />
             <a href="/login" onClick={() => endDemoSession()} className="topNavSignupBtn">Sign up free</a>
             <button className="topNavExitDemoBtn" onClick={handleExitDemo}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -133,6 +138,10 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
           </>
         ) : (
           <>
+            {/* 2026-05-20 Phase C.1 — surfaces in-flight LA runs so
+                the user sees their click is being worked on even
+                after navigating away. Hidden when 0 runs are active. */}
+            <RunningAnalysesBadge />
             {onSetGoal && (
               <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

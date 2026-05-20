@@ -25,6 +25,8 @@ import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { FetchErrorToast } from "@/components/shared/FetchErrorToast";
 import { HealthBeaconBanner } from "@/components/shared/HealthBeaconBanner";
+import { AnalysisRunsProvider } from "@/providers/AnalysisRunsProvider";
+import { AnalysisCompletionToast } from "@/components/notifications/AnalysisCompletionToast";
 import { DemoFeedbackIntercept } from "@/components/feedback/DemoFeedbackIntercept";
 import { TrialBanner } from "@/components/billing/TrialBanner";
 import {
@@ -402,7 +404,15 @@ export function AppLayout() {
   }, [isDemoSession]);
 
   return (
+    <AnalysisRunsProvider>
     <div className="appLayout">
+      {/* 2026-05-20 — Phase C.1 background-mode UX. The
+          AnalysisCompletionToast renders once when a backgrounded LA
+          run finishes (driven by AnalysisRunsProvider). The
+          RunningAnalysesBadge inside TopNav surfaces in-flight runs
+          so users see at a glance that their click is being worked
+          on even after they navigate away. */}
+      <AnalysisCompletionToast />
       {/* 2026-05-18 — beta reliability surfaces. HealthBeaconBanner pings
           /health every 60s and shows a top banner when the API is
           unreachable; FetchErrorToast shows a corner toast when
@@ -934,5 +944,6 @@ export function AppLayout() {
         )}
       </nav>
     </div>
+    </AnalysisRunsProvider>
   );
 }
