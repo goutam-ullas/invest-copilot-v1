@@ -2363,6 +2363,8 @@ def _filing_evidence(params: dict, user_id: str | None = None) -> dict:
 
     bull_items: list[dict] = []
     bear_items: list[dict] = []
+    risks_as_of: str | None = None
+    opps_as_of: str | None = None
 
     try:
         from .risk_factors_engine import get_latest_risks
@@ -2372,9 +2374,11 @@ def _filing_evidence(params: dict, user_id: str | None = None) -> dict:
         risks = get_latest_risks(sym)
         if risks:
             bear_items = _items_from_risks(risks, sym) or []
+            risks_as_of = risks.get("as_of")
         opps = get_latest_opportunities(sym)
         if opps:
             bull_items = _items_from_opportunities(opps, sym) or []
+            opps_as_of = opps.get("as_of")
     except Exception as e:
         log.warning("filing_evidence(%s) lookup failed: %s", sym, e)
         return {
@@ -2386,18 +2390,61 @@ def _filing_evidence(params: dict, user_id: str | None = None) -> dict:
             "bear_items": [],
         }
 
+    # D1 (2026-05-20) — surface filing freshness so the chat agent can
+    # reason about staleness. Without this the LA / chat treated 18-month-
+    # old 10-K risk factors as if they described the present (the
+    # AAPL/tariff case). Computed against UTC "today" — same anchor the
+    # LA system prompt uses.
+    from datetime import datetime as _dt, timezone as _tz
+    today_dt = _dt.now(_tz.utc)
+    today_str = today_dt.strftime("%Y-%m-%d")
+
+    def _age_days(iso_str: str | None) -> int | None:
+        if not iso_str:
+            return None
+        try:
+            d = _dt.fromisoformat(iso_str.replace("Z", "+00:00"))
+            if d.tzinfo is None:
+                d = d.replace(tzinfo=_tz.utc)
+            return max(0, (today_dt - d).days)
+        except Exception:
+            return None
+
+    risks_age = _age_days(risks_as_of)
+    opps_age = _age_days(opps_as_of)
+
+    def _freshness_label(age: int | None) -> str:
+        if age is None:
+            return "unknown age"
+        if age < 90:
+            return f"{age}d ago — fresh"
+        if age < 270:
+            return f"{age}d ago — recent"
+        if age < 540:
+            return f"{age}d ago — stale; cross-check vs guidance + news"
+        return f"{age}d ago — VERY STALE; likely superseded, validate every claim"
+
     note = (
-        "Cite items by their source_line and include the source_url as a "
-        "Markdown link. If both bull_items and bear_items are empty, tell "
-        "the user no SEC extractions are on file for this symbol yet — "
-        "DO NOT fabricate accession numbers or page references."
+        f"Today: {today_str}. "
+        "Each item's source_line ends with the accession's filing date — use it. "
+        "Cite items by source_line and render source_url as a Markdown link. "
+        "If both bull_items and bear_items are empty, say no SEC extractions "
+        "are on file yet — DO NOT fabricate accession numbers or URLs. "
+        "When freshness is 'stale' or 'VERY STALE', explicitly caveat that "
+        "the risk/opportunity may have already resolved or evolved; cross-check "
+        "against recent earnings and news before letting it drive your view."
     )
     return {
         "type": "filing_evidence",
         "ok": True,
         "symbol": sym,
+        "today": today_str,
         "bull_items": bull_items,
         "bear_items": bear_items,
+        "bull_filing_as_of": opps_as_of,
+        "bull_freshness": _freshness_label(opps_age),
+        "bear_filing_as_of": risks_as_of,
+        "bear_freshness": _freshness_label(risks_age),
         "citation_guidance": note,
     }
 

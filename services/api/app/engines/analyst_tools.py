@@ -309,7 +309,18 @@ def _items_from_risks(
     if not isinstance(risks, dict):
         return []
     accession = risks.get("accession_no")
-    source_line = f"10-K Item 1A" + (f" · Accession {accession}" if accession else "")
+    # D1 (2026-05-20) — surface the filing date in source_line so the LA
+    # and chat can see how stale the risk extraction is. Without this, an
+    # 18-month-old 10-K risk factor read like a current-state assertion
+    # (the AAPL/tariff case). The filing's `as_of` is stored on the row.
+    filing_date_suffix = ""
+    as_of_iso = risks.get("as_of") if isinstance(risks, dict) else None
+    if as_of_iso:
+        try:
+            filing_date_suffix = f" · filed {str(as_of_iso)[:10]}"
+        except Exception:
+            filing_date_suffix = ""
+    source_line = f"10-K Item 1A" + (f" · Accession {accession}" if accession else "") + filing_date_suffix
     source_url = _sec_search_url(accession, symbol)
 
     def _sev_rank(item: dict) -> int:
@@ -352,7 +363,16 @@ def _items_from_opportunities(
     if not isinstance(opps, dict):
         return []
     accession = opps.get("accession_no")
-    source_line = f"10-K Item 7 (MD&A)" + (f" · Accession {accession}" if accession else "")
+    # D1 (2026-05-20) — surface the filing date so the LA / chat see how
+    # stale the extraction is. Mirrors the Item 1A change in _items_from_risks.
+    filing_date_suffix = ""
+    as_of_iso = opps.get("as_of") if isinstance(opps, dict) else None
+    if as_of_iso:
+        try:
+            filing_date_suffix = f" · filed {str(as_of_iso)[:10]}"
+        except Exception:
+            filing_date_suffix = ""
+    source_line = f"10-K Item 7 (MD&A)" + (f" · Accession {accession}" if accession else "") + filing_date_suffix
     source_url = _sec_search_url(accession, symbol)
 
     def _sev_rank(item: dict) -> int:

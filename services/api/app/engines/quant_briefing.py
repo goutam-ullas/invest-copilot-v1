@@ -67,8 +67,17 @@ class QuantBriefing:
 
     def to_llm_context(self) -> str:
         """Compact structured text (~2500 tokens) optimized for LLM consumption."""
+        # D1 (2026-05-20) — stamp the briefing with today's date so the
+        # agent has a temporal anchor when reading dated artifacts later
+        # in this text (filed_at, as_of, run_ts, etc.). Without this the
+        # LA had no way to evaluate "is this 18-month-old risk factor
+        # still operative?" — the AAPL/tariff failure case.
+        from datetime import datetime as _dt, timezone as _tz
+        today_str = _dt.now(_tz.utc).strftime("%Y-%m-%d")
+
         lines: list[str] = []
         lines.append(f"## QUANT BRIEFING: {self.symbol}")
+        lines.append(f"Briefing assembled: {today_str} (UTC)")
         if self.name:
             lines.append(f"Company: {self.name} | Sector: {self.sector or 'Unknown'}")
         if self.current_price:

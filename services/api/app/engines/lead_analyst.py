@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -176,9 +177,17 @@ override to correct a verifiable miscalibration.
 
 ## Company Information
 
+Today: {today}
 Sector: {sector}
 Current Price: ${price}
 Market Cap: ${market_cap}
+
+**Use `Today` as your temporal anchor.** Every dated artifact in the briefing
+and tool results is stamped with an "as of YYYY-MM-DD" — compute days-since
+against `Today` and treat anything ≥9 months old as historical context, not
+live state. A risk factor extracted from a 10-K filed 18 months before `Today`
+may already be resolved, materialized, or superseded; cross-check against
+guidance and recent news before letting it drive your scenario sizing.
 
 ## Assessment Decision Rules — view is derived, not chosen
 
@@ -858,7 +867,16 @@ def _build_system_prompt(
         framework_section=fw_section,
     )
 
+    # D1 (2026-05-20) — anchor "today" so the agent can reason about
+    # staleness of filing-extracted risks, consensus targets, and other
+    # dated artifacts. Without this, the LA treated 12-18 month old
+    # 10-K risk factors as if they described the present state (the
+    # AAPL/tariff case). Computed at prompt-build time, not at module
+    # import, so each run picks up the actual current date.
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
     return _SYSTEM_PROMPT_TEMPLATE.format(
+        today=today_str,
         sector=sector or "Unknown",
         price=f"{price:,.2f}" if price else "N/A",
         market_cap=f"{market_cap / 1e9:,.1f}B" if market_cap else "N/A",
