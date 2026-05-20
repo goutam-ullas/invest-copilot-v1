@@ -318,6 +318,25 @@ class QuantBriefing:
             if qb.get("upside_pct") is not None:
                 lines.append(f"  Quant upside: {qb['upside_pct']:.1%}")
 
+        # D5 (2026-05-21) — Recent-quarter actuals anchor. Forces the LA
+        # to reconcile its starting-year DCF growth against the most
+        # recent reported quarter's actual EPS. Closes the gap where
+        # the LA was free to model 4% growth_cagr while the company
+        # just printed +17% YoY (the AAPL Q2 FY26 case). The block is
+        # data-only — no opinion — so the LA has the numbers to
+        # cross-check its own assumptions.
+        try:
+            anchor = _build_recent_quarter_anchor(self.symbol)
+            if anchor:
+                lines.append("")
+                lines.append(anchor)
+        except Exception as _e:
+            import logging as _lg
+            _lg.getLogger(__name__).debug(
+                "quant_briefing recent_quarter_anchor failed for %s: %s",
+                self.symbol, _e,
+            )
+
         # D7.d (2026-05-20) — Recent news block. Closes the news-blindness
         # gap that drove the AAPL/tariff failure (10-K-extracted risks
         # treated as live while news flow had already resolved them).
@@ -341,6 +360,110 @@ class QuantBriefing:
             )
 
         return "\n".join(lines)
+
+
+def _build_recent_quarter_anchor(symbol: str) -> str | None:
+    """D5 (2026-05-21) — Pull the latest quarter's reported EPS + surprise
+    from earnings_actuals and compute YoY growth (when prior-year same
+    quarter is on file). Returns a formatted briefing block or None.
+
+    Schema: earnings_actuals(symbol, period_end, actual_eps, estimated_eps,
+                              surprise_pct, surprise_dir, reported_at)
+
+    The LA prompt rule: "Your Year-1 EPS / revenue growth must be within
+    ±300 bps of `recent_quarter_anchor.yoy_growth_pct` unless you name a
+    specific quantified reason next year diverges." Without this anchor,
+    the LA could model arbitrary FY+1 growth while the most recent
+    actuals contradicted it.
+    """
+    from datetime import datetime as _dt, timezone as _tz
+    from sqlalchemy import text as _text
+    from ..db import get_engine as _get_engine
+
+    try:
+        eng = _get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(_text(
+                "SELECT period_end, actual_eps, estimated_eps, surprise_pct, "
+                "surprise_dir, reported_at "
+                "FROM earnings_actuals "
+                "WHERE symbol = :s AND actual_eps IS NOT NULL "
+                "ORDER BY period_end DESC LIMIT 6"
+            ), {"s": symbol}).fetchall()
+    except Exception:
+        return None
+    if not rows:
+        return None
+
+    latest = rows[0]
+    period_end = str(latest[0])[:10] if latest[0] else None
+    actual_eps = latest[1]
+    estimated_eps = latest[2]
+    surprise_pct = latest[3]
+    surprise_dir = latest[4]
+    reported_at = str(latest[5])[:10] if latest[5] else None
+
+    # YoY = compare against same-quarter prior year. Match on period_end
+    # being ~365 days before the latest (within a 30-day window).
+    yoy_growth_pct: float | None = None
+    yoy_period: str | None = None
+    if period_end and actual_eps and len(rows) > 1:
+        try:
+            latest_dt = _dt.fromisoformat(period_end)
+            target_dt = latest_dt.replace(year=latest_dt.year - 1)
+            for r in rows[1:]:
+                rd = str(r[0])[:10] if r[0] else None
+                if not rd:
+                    continue
+                try:
+                    rd_dt = _dt.fromisoformat(rd)
+                except Exception:
+                    continue
+                # Within 35 days of the year-prior period_end
+                if abs((rd_dt - target_dt).days) <= 35 and r[1]:
+                    prior_eps = float(r[1])
+                    cur_eps = float(actual_eps)
+                    if prior_eps != 0:
+                        yoy_growth_pct = (cur_eps - prior_eps) / abs(prior_eps) * 100
+                        yoy_period = rd
+                    break
+        except Exception:
+            yoy_growth_pct = None
+
+    today = _dt.now(_tz.utc).strftime("%Y-%m-%d")
+    lines: list[str] = []
+    lines.append(
+        f"### RECENT QUARTER ANCHOR  (today {today})"
+    )
+    lines.append(
+        f"  Period ending {period_end} (reported {reported_at or 'n/a'})"
+    )
+    lines.append(
+        f"  Actual EPS: ${actual_eps:.2f}" if actual_eps is not None else "  Actual EPS: n/a"
+    )
+    if estimated_eps is not None:
+        lines.append(
+            f"  Consensus EPS estimate at print: ${estimated_eps:.2f}  "
+            f"(surprise: {surprise_pct:+.1f}% {surprise_dir or ''})"
+            if surprise_pct is not None else
+            f"  Consensus EPS estimate at print: ${estimated_eps:.2f}"
+        )
+    if yoy_growth_pct is not None:
+        lines.append(
+            f"  YoY EPS growth: {yoy_growth_pct:+.1f}% "
+            f"(vs same quarter prior year, period {yoy_period})"
+        )
+    lines.append("")
+    lines.append(
+        "Reconciliation rule: your Year-1 EPS / revenue growth in the DCF "
+        "MUST be within ±300 bps of this YoY anchor unless you name a "
+        "specific quantified reason next year diverges (e.g. comp-base "
+        "effect, one-time charge, segment divestiture). If your model "
+        "implies a starting-year growth materially different from the "
+        "most recent reported quarter, the model is wrong — recalibrate "
+        "the growth assumption before producing scenarios."
+    )
+    return "\n".join(lines)
 
 
 def _safe_float(v: Any) -> float | None:

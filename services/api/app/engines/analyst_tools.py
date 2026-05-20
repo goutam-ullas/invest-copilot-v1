@@ -1478,6 +1478,30 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                 )
                 wacc_curve_bps = None
 
+        # D5 (2026-05-21) — Transient-shock margin curve. Symmetric pattern
+        # to wacc_risk_premium_curve. Each entry is a basis-points
+        # adjustment on top of the baseline margin trajectory for year t.
+        # Use this for time-varying margin shocks the agent expects to
+        # decay (e.g. tariff regime resolution: year-1 -200bps,
+        # year-2 -100bps, year-3 0, year-4 0, year-5 0) rather than
+        # baking a flat compression through all 5 years + terminal
+        # value. Length < 5 is auto-padded with 0 (decays back to
+        # baseline).
+        margin_curve_bps_param = params.get("margin_curve_bps")
+        margin_curve_bps: list[int] | None = None
+        if margin_curve_bps_param:
+            try:
+                margin_curve_bps = [int(round(float(x))) for x in margin_curve_bps_param]
+                if any(abs(b) > 0 for b in margin_curve_bps):
+                    provenance["margin_curve_bps"] = margin_curve_bps
+                    provenance["margins"] = "transient_curve_applied"
+            except (TypeError, ValueError):
+                log.debug(
+                    "run_custom_dcf: invalid margin_curve_bps=%r",
+                    margin_curve_bps_param,
+                )
+                margin_curve_bps = None
+
         # Run base scenario with overrides
         # Pass consensus_anchor when agent hasn't provided explicit growth overrides
         effective_anchor = None if growth_overrides else consensus_anchor
@@ -1488,6 +1512,7 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
             wacc=wacc,
             assumptions=dcf_assumptions if dcf_assumptions else None,
             wacc_curve_bps=wacc_curve_bps,
+            margin_curve_bps=margin_curve_bps,
         )
 
         # Add WACC info to result

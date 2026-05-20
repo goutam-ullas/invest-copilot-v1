@@ -674,6 +674,7 @@ def _project_scenario(
     assumptions: dict | None = None,
     wacc_curve_bps: list[int] | None = None,
     risk_free: float | None = None,
+    margin_curve_bps: list[int] | None = None,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
@@ -877,6 +878,25 @@ def _project_scenario(
     revenue_t = rev0
     margin_t = margin_start
 
+    # D5 (2026-05-21) — Transient-shock margin curve. Optional per-year
+    # margin override in basis points. When set, year-t margin is the
+    # baseline trajectory PLUS curve[t-1] bps. Length < n_years is
+    # padded with 0 (NOT the final value, since the curve represents a
+    # *transient* shock by default — values implicitly decay back to
+    # the baseline trajectory once the curve runs out). Each entry is
+    # clamped to ±1000 bps for safety.
+    def _margin_curve_bps(t_year: int) -> float:
+        if not margin_curve_bps:
+            return 0.0
+        idx = t_year - 1
+        if idx >= len(margin_curve_bps):
+            return 0.0  # past the curve, no adjustment
+        try:
+            bps = float(margin_curve_bps[idx])
+        except Exception:
+            return 0.0
+        return max(-1000.0, min(1000.0, bps))
+
     for t in range(1, n_years + 1):
         # For high-growth companies in years 6-10, fade growth linearly
         # toward terminal growth rate — models the natural deceleration
@@ -888,6 +908,8 @@ def _project_scenario(
             growth_t = rev_cagr
         revenue_t = revenue_t * (1.0 + growth_t)
         margin_t = margin_t + margin_delta_per_yr
+        # Apply transient-shock curve on top of the baseline trajectory.
+        margin_t = margin_t + _margin_curve_bps(t) / 10000.0
         margin_t = _clamp(margin_t, bear_margin_floor, 0.60)
         ebitda_t = revenue_t * margin_t
         capex_t = revenue_t * capex_pct
