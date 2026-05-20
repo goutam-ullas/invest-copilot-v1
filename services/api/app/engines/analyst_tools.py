@@ -6968,6 +6968,120 @@ _CONSENSUS_CITATION_RE = re.compile(
 )
 
 
+def _consensus_delta_gate(
+    params: dict, symbol: str | None = None,
+) -> list[str]:
+    """D4 (2026-05-21) — Reject finalize_report submissions where the
+    agent's target_base diverges materially from consensus mean without
+    a calibrated, quantified justification in variant_perception.
+
+    Gates:
+      |delta| > 25%: require >=3 quantified disagreement points
+        (numeric anchors: %, $, bps, basis points) in variant_perception
+      |delta| > 15% AND conviction_score < 75: require >=2 quantified
+        disagreement points
+      |delta| <= 15%: no gate (the call is within normal analyst range)
+
+    Returns a list of error strings (empty when passing). When stored
+    consensus is missing or invalid, the gate is skipped (best-effort —
+    can't gate against data we don't have).
+
+    Flag-gated by LA_CONSENSUS_DELTA_GATE so universe-wide rollout can
+    happen behind a feature flag after smoke testing.
+    """
+    if os.getenv("LA_CONSENSUS_DELTA_GATE", "0").lower() not in {"1", "true", "yes"}:
+        return []
+
+    target_base = params.get("target_base")
+    if target_base is None or not symbol:
+        return []
+    try:
+        target_base_f = float(target_base)
+        if target_base_f <= 0:
+            return []
+    except (TypeError, ValueError):
+        return []
+
+    # Fetch stored consensus mean
+    consensus_mean: float | None = None
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        sig = fetch_consensus_signals(symbol) or {}
+        pt = sig.get("sell_side_pt_mean")
+        if pt is not None:
+            consensus_mean = float(pt)
+    except Exception as e:
+        log.debug("_consensus_delta_gate fetch_consensus_signals(%s): %s", symbol, e)
+        return []
+
+    if consensus_mean is None or consensus_mean <= 0:
+        return []
+
+    delta = target_base_f - consensus_mean
+    delta_pct = abs(delta) / consensus_mean
+    if delta_pct <= 0.15:
+        return []  # within ±15%, no gate
+
+    # Count quantified disagreement points in variant_perception
+    # (numeric anchors: integers/decimals followed by %, $, bps, or
+    # "basis points"; OR dollar figures like "$1.5B")
+    vp = params.get("variant_perception") or ""
+    if not isinstance(vp, str):
+        vp = str(vp or "")
+    # Patterns:
+    #   "12%" / "+12%" / "-3.5%"
+    #   "$45" / "$1.5B" / "$200M"
+    #   "200bps" / "200 bps" / "200 basis points"
+    quant_re = re.compile(
+        r"(?:[+-]?\d+(?:\.\d+)?\s*%)"
+        r"|(?:\$\s?\d+(?:\.\d+)?\s?[BMK]?)"
+        r"|(?:\d+(?:\.\d+)?\s*(?:bps|basis\s+points))",
+        re.IGNORECASE,
+    )
+    quant_count = len(quant_re.findall(vp))
+
+    # Determine required count
+    conviction = params.get("conviction_score") or params.get("conviction") or 0
+    try:
+        conviction = int(conviction)
+    except (TypeError, ValueError):
+        conviction = 0
+
+    if delta_pct > 0.25:
+        required_count = 3
+        tier_label = ">25% off consensus"
+    elif delta_pct > 0.15 and conviction < 75:
+        required_count = 2
+        tier_label = ">15% off consensus AND conviction <75"
+    else:
+        # delta_pct > 0.15 but conviction >= 75 → conviction signals
+        # confidence; let it through with just the existing variant_perception
+        # requirement (Phase 5.5).
+        return []
+
+    if quant_count < required_count:
+        sign = "above" if delta > 0 else "below"
+        delta_pct_signed = (delta / consensus_mean) * 100
+        return [
+            (
+                f"D4 consensus-delta gate FAILED: your target_base "
+                f"${target_base_f:.2f} is {delta_pct_signed:+.1f}% {sign} "
+                f"consensus mean ${consensus_mean:.2f} ({tier_label}); "
+                f"variant_perception contains only {quant_count} quantified "
+                f"disagreement point(s) but {required_count} are required. "
+                f"You MUST name specific consensus assumptions you differ "
+                f"from with NUMBERS (percentages, $-figures, or bps) in "
+                f"variant_perception. Example: 'Street is modeling 12% "
+                f"FY27 EPS growth; our base case implies 4% reflecting "
+                f"$200M tariff drag + 150bps margin compression.' "
+                f"Alternatively, recalibrate target_base closer to consensus "
+                f"OR raise conviction_score above 75 (only if the analytical "
+                f"evidence genuinely supports a high-conviction divergence)."
+            )
+        ]
+    return []
+
+
 def _validate_consensus_citations(
     params: dict, symbol: str | None = None,
 ) -> list[str]:
@@ -7222,8 +7336,21 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     if symbol:
         citation_errors = _validate_consensus_citations(params, symbol)
 
-    if (not result["ok"]) or pipeline_errors or citation_errors:
-        combined = list(result["errors"]) + list(pipeline_errors) + list(citation_errors)
+    # D4 (2026-05-21) — consensus-delta gate. Rejects target_base
+    # submissions that diverge >15% from consensus without quantified
+    # disagreement points in variant_perception. Flag-gated by
+    # LA_CONSENSUS_DELTA_GATE so universe rollout can be staged.
+    delta_gate_errors: list[str] = []
+    if symbol:
+        delta_gate_errors = _consensus_delta_gate(params, symbol)
+
+    if (not result["ok"]) or pipeline_errors or citation_errors or delta_gate_errors:
+        combined = (
+            list(result["errors"])
+            + list(pipeline_errors)
+            + list(citation_errors)
+            + list(delta_gate_errors)
+        )
         return {
             "ok": False,
             "finalized": False,
