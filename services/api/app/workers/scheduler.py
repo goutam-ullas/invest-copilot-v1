@@ -1018,9 +1018,29 @@ def job_consensus_refresh():
         from ..engines.symbol_priority import get_hot_symbols, get_warm_symbols
         # Hot symbols = user holdings + active coverage (highest priority)
         symbols = get_hot_symbols(region="us")
-        # Add warm symbols if budget allows
+        # Add warm symbols (watching tier + recent analyst_rankings)
         warm = get_warm_symbols(region="us")
-        symbols = list(dict.fromkeys(symbols + warm))[:500]  # dedupe, raised cap for large portfolios
+        # 2026-05-20 — Also include any symbol that landed in
+        # `analyst_research` (Lead Analyst v1) in the last 7 days. The
+        # Opportunities feed reads from this table, so its symbols must
+        # have Street consensus to render their Street row. Without
+        # this, only hot/warm-tier names get consensus and most
+        # opportunity cards hide their Street row.
+        opp_universe: list[str] = []
+        try:
+            from ..db import get_engine as _get_engine
+            from sqlalchemy import text as _text
+            with _get_engine().connect() as _conn:
+                opp_rows = _conn.execute(_text("""
+                    SELECT DISTINCT symbol FROM analyst_research
+                    WHERE model_version = 'lead_analyst:v1'
+                      AND run_ts >= now() - interval '7 days'
+                      AND symbol IS NOT NULL
+                """)).fetchall()
+                opp_universe = [str(r[0]) for r in opp_rows if r[0]]
+        except Exception as _opp_e:
+            log.warning("scheduler: consensus_refresh opp-universe fetch failed: %s", _opp_e)
+        symbols = list(dict.fromkeys(symbols + warm + opp_universe))[:500]  # dedupe, capped for large universes
         if not symbols:
             # Fallback: top screener symbols if no user data yet
             try:

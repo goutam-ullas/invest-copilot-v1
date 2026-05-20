@@ -16,7 +16,13 @@ from ..integrations import fmp as fmp_client
 log = logging.getLogger(__name__)
 
 CONSENSUS_ENABLED = os.getenv("CONSENSUS_ENABLED", "1").lower() in ("1", "true", "yes")
-CONSENSUS_TOP_N = int(os.getenv("CONSENSUS_TOP_N", "100"))
+# 2026-05-20 — Raised default from 100 to 500 to match the scheduler's
+# `get_hot_symbols + get_warm_symbols`-driven universe (already capped
+# at 500). With the old default of 100, the scheduler handed in up to
+# 500 symbols but `run_consensus_refresh` then truncated to 100,
+# starving the Opportunities feed of Street consensus for symbols in
+# the watching tier + recent analyst_research.
+CONSENSUS_TOP_N = int(os.getenv("CONSENSUS_TOP_N", "500"))
 CONSENSUS_SOURCE = os.getenv("CONSENSUS_SOURCE", "fmp").lower()  # "fmp" or "finnhub"
 CONSENSUS_DEPTH_ENABLED = os.getenv("CONSENSUS_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
 
