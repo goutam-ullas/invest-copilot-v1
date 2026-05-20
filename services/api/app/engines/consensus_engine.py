@@ -858,24 +858,50 @@ def run_consensus_refresh(symbols: list[str], region: str = "us") -> dict[str, A
                 # consensus refresh for the rest of the batch AND for
                 # any later read calls reusing this connection — root
                 # cause of the empty `consensus_eps_at_la_run` column.
+                #
+                # 2026-05-20 — Split into THREE savepoints (one per
+                # write step) instead of a single outer savepoint
+                # wrapping all three. The single-savepoint version had
+                # a silent-rollback bug: a failure in `_snapshot_ratings`
+                # (the last step) rolled back the entire savepoint,
+                # which undid the already-successful sell_side_ratings
+                # INSERT from `_persist_sell_side_ratings`. The
+                # orchestrator's `count += 1` had already fired (before
+                # the exception), so the symbol counted as success
+                # while its sell_side row vanished. Net effect: many
+                # opportunity cards rendered with "No analyst coverage"
+                # even though FMP+Finnhub returned valid data and the
+                # write had executed cleanly. Per-step savepoints
+                # isolate each writer.
+                ok = False
                 try:
                     with conn.begin_nested():
                         ok = _fetch_and_store(sym, conn)
-                        if ok:
-                            _persist_sell_side_ratings(sym, conn)
-                            _snapshot_ratings(sym, conn)
-                            count += 1
-                        else:
-                            errors += 1
-                except Exception as _sav_e:
-                    # Savepoint rolled back. Connection stays clean for
-                    # the next symbol. Don't suppress the symbol-level
-                    # log; downstream readers know via the errors count.
+                except Exception as _e1:
                     log.warning(
-                        "run_consensus_refresh: savepoint rollback for %s: %s",
-                        sym, _sav_e,
+                        "run_consensus_refresh: _fetch_and_store savepoint rollback for %s: %s",
+                        sym, _e1,
                     )
+                if not ok:
                     errors += 1
+                    continue
+                count += 1
+                try:
+                    with conn.begin_nested():
+                        _persist_sell_side_ratings(sym, conn)
+                except Exception as _e2:
+                    log.warning(
+                        "run_consensus_refresh: _persist_sell_side_ratings savepoint rollback for %s: %s",
+                        sym, _e2,
+                    )
+                try:
+                    with conn.begin_nested():
+                        _snapshot_ratings(sym, conn)
+                except Exception as _e3:
+                    log.warning(
+                        "run_consensus_refresh: _snapshot_ratings savepoint rollback for %s: %s",
+                        sym, _e3,
+                    )
             conn.commit()
         return {"ok": True, "count": count, "errors": errors}
     except Exception as e:
