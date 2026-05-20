@@ -74,14 +74,15 @@ export function parseHash(raw?: string): HashState {
     const sym = (symRaw || "").trim().toUpperCase();
     return { screen: null, symbol: sym || null };
   }
-  if (h === "updates" || h === "portfolio" || h === "research" || h === "opportunities") {
+  if (h === "portfolio" || h === "research" || h === "opportunities") {
     return { screen: h as Screen, symbol: null, researchTab: null };
   }
-  // 2026-05-19 — Portfolio + Analysis merged. `#analysis` is now a
-  // legacy alias for `#portfolio` (Analysis content lives inside the
-  // unified Portfolio surface). Resolve to portfolio without losing
-  // backward compat for any link that points at the old hash.
-  if (h === "analysis") {
+  // 2026-05-19 — Portfolio + Analysis merged. `#analysis` is a legacy
+  // alias for `#portfolio`.
+  // 2026-05-20 — `#updates` also aliases to `#portfolio` while the
+  // Updates surface is hidden. Restore the direct route when the
+  // redesigned Updates ships.
+  if (h === "analysis" || h === "updates") {
     return { screen: "portfolio", symbol: null, researchTab: null };
   }
   // `research/macro` (or any future research/<tab>) routes to the Research

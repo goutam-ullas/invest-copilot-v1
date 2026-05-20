@@ -3,7 +3,6 @@
 import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { useState, useEffect, useRef } from "react";
-import { getInsightsUnreadCount } from "@/lib/client";
 import type { Screen } from "./AppLayout";
 
 type Props = {
@@ -22,9 +21,9 @@ type Props = {
 };
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
-  // 2026-05-18 — "Updates" is the new front door for the daily insights feed
-  // (was buried inside Analysis). Placed first so it's the leftmost tab.
-  { key: "updates", label: "Updates" },
+  // 2026-05-20 — Updates tab hidden from nav pending redesign. The
+  // UpdatesScreen component + #updates hash still resolve (legacy
+  // links / mobile shortcuts), but no nav entry surfaces it.
   // 2026-05-19 — Portfolio + Analysis merged into a single unified
   // diagnostic surface. Analysis content (Performance / Exposure /
   // Risk / Findings) now lives inside Portfolio. `#analysis` aliases
@@ -47,29 +46,8 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
     ? email.slice(0, 2).toUpperCase()
     : "?";
 
-  // 2026-05-18 — unread badge on the Updates tab. Polls /unread-count
-  // every 60s. Also subscribes to the `dawo:insight-viewed` window
-  // event dispatched by UpdatesScreen on view, so the badge decrements
-  // optimistically without waiting for the next poll.
-  const [unreadCount, setUnreadCount] = useState<number>(0);
-  useEffect(() => {
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const r = await getInsightsUnreadCount();
-        if (!cancelled && r) setUnreadCount(r.count || 0);
-      } catch { /* best-effort */ }
-    };
-    tick();
-    const t = setInterval(tick, 60_000);
-    const onViewed = () => setUnreadCount((c) => Math.max(0, c - 1));
-    window.addEventListener("dawo:insight-viewed", onViewed);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-      window.removeEventListener("dawo:insight-viewed", onViewed);
-    };
-  }, []);
+  // 2026-05-20 — Updates unread-count polling retired alongside the
+  // hidden Updates tab. Restore both when the Updates surface returns.
 
   // Close menu on outside click/touch — replaces the desktop-only onMouseLeave pattern
   // so the menu is reachable + dismissable on touch devices.
@@ -109,41 +87,15 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
       </div>
 
       <nav className="topNavLinks">
-        {NAV_ITEMS.map((item) => {
-          const showBadge = item.key === "updates" && unreadCount > 0;
-          return (
-            <button
-              key={item.key}
-              className={`topNavLink ${screen === item.key ? "topNavLinkActive" : ""}`}
-              onClick={() => onNavigate(item.key)}
-              style={{ position: "relative" }}
-            >
-              {item.label}
-              {showBadge && (
-                <span
-                  aria-label={`${unreadCount} unread updates`}
-                  style={{
-                    marginLeft: 6,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    minWidth: 18,
-                    height: 18,
-                    padding: "0 5px",
-                    fontSize: "0.65rem",
-                    fontWeight: 700,
-                    color: "#fff",
-                    background: "rgba(239,68,68,0.95)",
-                    borderRadius: 9,
-                    lineHeight: 1,
-                  }}
-                >
-                  {unreadCount > 99 ? "99+" : unreadCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.key}
+            className={`topNavLink ${screen === item.key ? "topNavLinkActive" : ""}`}
+            onClick={() => onNavigate(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
       </nav>
 
       <div className="topNavRight">

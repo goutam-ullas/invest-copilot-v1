@@ -6,7 +6,8 @@ import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
-import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
+// 2026-05-20 — UpdatesScreen import retired. The screen lives in the
+// repo but is no longer mounted from AppLayout while we redesign it.
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
@@ -46,28 +47,8 @@ export type SlideOverContent =
 export function AppLayout() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
 
-  // 2026-05-18 — landing rule: on first mount, if the user has unviewed
-  // insights AND no explicit hash is set, route to #updates instead of
-  // the portfolio default. Best-effort; failures fall back to the
-  // current default.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (window.location.hash) return;          // honor explicit hash
-    if (screen !== "portfolio") return;        // already non-default
-    let cancelled = false;
-    (async () => {
-      try {
-        const { getInsightsUnreadCount } = await import("@/lib/client");
-        const res = await getInsightsUnreadCount();
-        if (!cancelled && res && (res.count || 0) > 0) {
-          window.location.hash = "updates";
-        }
-      } catch { /* ignore — keep portfolio default */ }
-    })();
-    return () => { cancelled = true; };
-    // Empty dep array — runs once at mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // 2026-05-20 — Auto-route-to-#updates effect retired while the
+  // Updates surface is hidden. Portfolio is the default landing.
 
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   // Symbol detail — rendered as an overlay inside contentZone so chat (left)
@@ -118,31 +99,8 @@ export function AppLayout() {
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
-  // 2026-05-18 — Updates unread badge for the mobile bottom-bar tab.
-  // Polls /advisor/insights/unread-count every 60s; also listens for
-  // the `dawo:insight-viewed` event so the badge decrements optimistically
-  // when the user scrolls a card into view.
-  const [mobileUnreadCount, setMobileUnreadCount] = useState<number>(0);
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const { getInsightsUnreadCount } = await import("@/lib/client");
-        const r = await getInsightsUnreadCount();
-        if (!cancelled && r) setMobileUnreadCount(r.count || 0);
-      } catch { /* best-effort */ }
-    };
-    tick();
-    const t = setInterval(tick, 60_000);
-    const onViewed = () => setMobileUnreadCount((c) => Math.max(0, c - 1));
-    window.addEventListener("dawo:insight-viewed", onViewed);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-      window.removeEventListener("dawo:insight-viewed", onViewed);
-    };
-  }, []);
+  // 2026-05-20 — Mobile Updates unread badge + polling retired with
+  // the Updates tab. Restore alongside the redesigned Updates surface.
   const [analysisData, setAnalysisData] = useState<{ positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }>({
     positions: [], totalValue: 0, attentionItems: [], missingSectors: [],
   });
@@ -634,9 +592,9 @@ export function AppLayout() {
               </div>
             );
           })()}
-          {screen === "updates" && (
-            <UpdatesScreen onOpenResearch={openResearch} />
-          )}
+          {/* 2026-05-20 — Updates render branch retired pending redesign.
+              hashRoute aliases #updates -> portfolio so legacy links
+              still land somewhere useful. */}
           {screen === "portfolio" && (
             <PortfolioScreen
               key={refreshKey}
@@ -901,51 +859,8 @@ export function AppLayout() {
 
       {/* Mobile: Bottom Tab Bar */}
       <nav className="mobileBottomBar">
-        {/* 2026-05-18 — Updates as the first mobile tab, matching the
-            desktop top-nav order. Unread badge mirrors the desktop one. */}
-        <button
-          className={`mobileTab ${screen === "updates" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
-          onClick={() => {
-            navigate("updates");
-            if (chatDrawerOpen) toggleChatDrawer();
-            setMobileActionsOpen(false);
-            setMobileMoreOpen(false);
-          }}
-          style={{ position: "relative" }}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-            <line x1="16" y1="13" x2="8" y2="13" />
-            <line x1="16" y1="17" x2="8" y2="17" />
-          </svg>
-          <span>Updates</span>
-          {mobileUnreadCount > 0 && (
-            <span
-              aria-label={`${mobileUnreadCount} unread updates`}
-              style={{
-                position: "absolute",
-                top: 4,
-                right: "50%",
-                marginRight: -22,
-                minWidth: 16,
-                height: 16,
-                padding: "0 4px",
-                fontSize: "0.6rem",
-                fontWeight: 700,
-                color: "#fff",
-                background: "rgba(239,68,68,0.95)",
-                borderRadius: 8,
-                lineHeight: 1.45,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              {mobileUnreadCount > 99 ? "99+" : mobileUnreadCount}
-            </span>
-          )}
-        </button>
+        {/* 2026-05-20 — Updates mobile tab retired with the desktop
+            entry while the Updates surface is being redesigned. */}
         {(["portfolio", "opportunities", "research"] as Screen[]).map((s) => (
           <button
             key={s}
