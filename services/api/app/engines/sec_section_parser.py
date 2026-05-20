@@ -732,3 +732,90 @@ def extract_item_4_business_20f(html_or_text: str) -> Optional[str]:
         min_chars=_MIN_ITEM_1_CHARS,
         max_chars=_MAX_ITEM_1_CHARS,
     )
+
+
+# ── 10-Q quarterly MD&A (A9 — 2026-05-20) ────────────────────────────
+#
+# 10-Q filings contain a Part I, Item 2 "Management's Discussion and
+# Analysis of Financial Condition and Results of Operations" — the
+# quarterly analog of 10-K Item 7. The body text format is identical
+# (forward-looking MD&A: recent-quarter performance, segment commentary,
+# guidance updates, outlook). The difference is just the item number
+# (Item 2 in 10-Q vs Item 7 in 10-K) and section structure (Part I in
+# 10-Q vs single body in 10-K).
+#
+# Until now docloader's section-extraction block was gated to 10-K +
+# 20-F only, leaving 10-Q MD&A in the raw FILING blob unparsed. This
+# extractor lets us pull Item 2 from 10-Qs so opportunities_engine
+# can refresh its bull-side signals on a quarterly cadence instead of
+# 6-12 months between annual reports.
+
+# 10-Q Part I Item 2 — Management's Discussion and Analysis.
+# AAPL 10-Q sample heading: "Item 2. Management's Discussion and
+# Analysis of Financial Condition and Results of Operations"
+# Same whitespace-tolerance + separator-class as Item 7 in 10-K.
+_ITEM_2_HEADER_10Q = re.compile(
+    r"(?im)^\s*I\s?T\s?E\s?M\s*[\s ]*2\.?\s*(?:[\-–—:|\s ]+)?\s*"
+    r"M\s?A\s?N\s?A\s?G\s?E\s?M\s?E\s?N\s?T",
+)
+
+# Fallback for 10-Qs that use a bare "MANAGEMENT'S DISCUSSION AND
+# ANALYSIS" heading without the "Item 2." prefix.
+_ITEM_2_HEADER_10Q_BARE = re.compile(
+    r"(?im)^\s*MANAGEMENT.S\s+DISCUSSION\s+AND\s+ANALYSIS\b",
+)
+
+# Next-section markers for 10-Q Item 2 — bounded by Item 3 (Quantitative
+# and Qualitative Disclosures), Item 4 (Controls and Procedures), or
+# Part II.
+_NEXT_SECTION_AFTER_2_10Q = re.compile(
+    r"(?im)^\s*(?:I\s?T\s?E\s?M\s*[\s ]*(?:3|4)\b|PART\s+II\b|"
+    r"QUANTITATIVE\s+AND\s+QUALITATIVE\s+DISCLOSURES\b|"
+    r"CONTROLS\s+AND\s+PROCEDURES\b)",
+)
+
+# Char budget — same range as Item 7 since the content is the same
+# type of MD&A prose. Mature filers sometimes run shorter on 10-Qs
+# (quarterly delta vs full-year retrospective) — relax the min.
+_MIN_ITEM_2_10Q_CHARS = 2_000
+_MAX_ITEM_2_10Q_CHARS = 120_000
+
+
+def extract_item_2_mda_10q(html_or_text: str) -> Optional[str]:
+    """Extract 10-Q Part I, Item 2 — Management's Discussion and
+    Analysis of Financial Condition and Results of Operations.
+
+    The quarterly equivalent of 10-K Item 7. Contains:
+    - Recent-quarter performance vs prior-year quarter
+    - Segment-level revenue + margin commentary
+    - Forward-looking outlook (often more specific than the annual)
+    - Guidance updates (when management chooses to comment)
+
+    A9 (2026-05-20) — unblocks `opportunities_engine` to refresh
+    bull-side signals on a quarterly cadence, closing the 6-12 month
+    structural staleness window between annual 10-Ks.
+
+    Args:
+        html_or_text: Raw 10-Q filing HTML or pre-extracted plain text.
+
+    Returns:
+        The Item 2 MD&A text (2k-120k chars), or None when extraction
+        could not be performed with confidence.
+    """
+    result = _extract_section(
+        html_or_text,
+        header_re=_ITEM_2_HEADER_10Q,
+        next_section_re=_NEXT_SECTION_AFTER_2_10Q,
+        min_chars=_MIN_ITEM_2_10Q_CHARS,
+        max_chars=_MAX_ITEM_2_10Q_CHARS,
+    )
+    if result is not None:
+        return result
+    # Fallback: bare "Management's Discussion and Analysis" heading.
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_2_HEADER_10Q_BARE,
+        next_section_re=_NEXT_SECTION_AFTER_2_10Q,
+        min_chars=_MIN_ITEM_2_10Q_CHARS,
+        max_chars=_MAX_ITEM_2_10Q_CHARS,
+    )

@@ -207,24 +207,43 @@ _SCHEMA_HINT = {
 def _get_latest_item_7_plus_item_1(conn, symbol: str) -> tuple[str | None, str | None, datetime | None]:
     """Return (combined_text, accession_no, filing_date) or (None, None, None).
 
-    Concatenates Item 7 MD&A + Item 1 Business for the latest 10-K if
-    both are available; Item 7 alone if only that; None if neither is
-    stored. Item 7 is the primary signal; Item 1 is secondary context."""
+    A9 (2026-05-20) — now reads BOTH 10-K Item 7 MD&A AND 10-Q Item 2
+    MD&A from company_docs, picking whichever is more recent. This
+    closes the structural staleness gap where opportunities_engine was
+    bound to annual cadence even when the company had filed 1-3 10-Qs
+    since the last 10-K.
+
+    Selection logic:
+    - Pull the most recent row from `section IN ('ITEM_7_MDA', 'ITEM_2_MDA_10Q')`
+    - When the latest is a 10-Q Item 2, concatenate the most recent
+      Item 1 Business (which only exists on 10-Ks) for stable business
+      context that doesn't change quarter-to-quarter.
+
+    Returns Item 7+1 OR Item 2 (+ optional Item 1); None when neither
+    is stored. The downstream Haiku prompt + as_of stamping work
+    identically for both forms — the only behavioral difference is
+    that `accession_no` may now reference a 10-Q filing."""
     sym = symbol.strip().upper()
 
-    # Item 7 (primary)
-    row_7 = conn.execute(text("""
-        SELECT content, metadata_json, published_at
+    # Latest MD&A — 10-K Item 7 OR 10-Q Item 2, whichever is more recent
+    row_mda = conn.execute(text("""
+        SELECT content, metadata_json, published_at, section
         FROM company_docs
         WHERE symbol = :sym
-          AND section = 'ITEM_7_MDA'
+          AND section IN ('ITEM_7_MDA', 'ITEM_2_MDA_10Q')
           AND content IS NOT NULL
-          AND LENGTH(content) > 3000
+          AND LENGTH(content) > 2000
         ORDER BY published_at DESC NULLS LAST, ingested_at DESC NULLS LAST
         LIMIT 1
     """), {"sym": sym}).fetchone()
+    # Keep variable name `row_7` for back-compat with downstream code
+    # below that references it.
+    row_7 = row_mda
+    mda_form_section = row_mda[3] if row_mda else None  # 'ITEM_7_MDA' or 'ITEM_2_MDA_10Q'
 
-    # Item 1 (secondary, concatenate for richer context)
+    # Item 1 (secondary, concatenate for richer context) — 10-K only,
+    # but useful even when the primary MD&A is a 10-Q since Item 1
+    # describes the business model which is stable quarter-to-quarter.
     row_1 = conn.execute(text("""
         SELECT content
         FROM company_docs
@@ -241,7 +260,19 @@ def _get_latest_item_7_plus_item_1(conn, symbol: str) -> tuple[str | None, str |
 
     pieces: list[str] = []
     if row_7:
-        pieces.append("## ITEM 7 — MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n" + str(row_7[0]))
+        # A9: render the correct header for 10-Q vs 10-K so the Haiku
+        # extractor sees the right context. Both contain the same kind
+        # of MD&A prose; the label disambiguates filing form.
+        if mda_form_section == "ITEM_2_MDA_10Q":
+            pieces.append(
+                "## ITEM 2 (10-Q) — MANAGEMENT'S DISCUSSION AND ANALYSIS "
+                "(QUARTERLY)\n\n" + str(row_7[0])
+            )
+        else:
+            pieces.append(
+                "## ITEM 7 — MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n"
+                + str(row_7[0])
+            )
     if row_1:
         pieces.append("## ITEM 1 — BUSINESS\n\n" + str(row_1[0]))
     combined = "\n\n".join(pieces)

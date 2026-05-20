@@ -4624,6 +4624,11 @@ def run_doc_loader_latest(
                     item_7_text: str | None = None
                     item_1_text: str | None = None
                     item_8_segment_text: str | None = None
+                    # A9 (2026-05-20) — 10-Q Part I Item 2 MD&A. Quarterly
+                    # equivalent of 10-K Item 7. Until now docloader was
+                    # 10-K + 20-F only, leaving 10-Q MD&A unparsed and
+                    # opportunities_engine bound to annual cadence.
+                    item_2_10q_text: str | None = None
                     if f.form in ("10-K", "20-F") and html:
                         try:
                             if f.form == "20-F":
@@ -4698,6 +4703,31 @@ def run_doc_loader_latest(
                                     )
                         except ImportError as e:
                             log.warning("sec_section_parser import failed: %s", e)
+
+                    # A9 (2026-05-20) — 10-Q Part I Item 2 MD&A. Same
+                    # extractor path style as the 10-K block above but
+                    # gated on form='10-Q'. The structured section row
+                    # persisted below (section='ITEM_2_MDA_10Q') is the
+                    # quarterly analog of 'ITEM_7_MDA' — opportunities_
+                    # engine reads both, preferring the most recent.
+                    if f.form == "10-Q" and html and ITEM_7_EXTRACTION_ENABLED:
+                        try:
+                            from app.engines.sec_section_parser import (
+                                extract_item_2_mda_10q as _x_mda_10q,
+                            )
+                            try:
+                                item_2_10q_text = _x_mda_10q(html)
+                                if item_2_10q_text:
+                                    stage_counts["item_2_10q_extracted"] = (
+                                        stage_counts.get("item_2_10q_extracted", 0) + 1
+                                    )
+                            except Exception as e:
+                                log.warning(
+                                    "10-Q Item 2 MD&A extraction failed symbol=%s accession=%s err=%s",
+                                    sym, f.accession_no, e,
+                                )
+                        except ImportError as e:
+                            log.warning("sec_section_parser (10-Q) import failed: %s", e)
 
                     html = None  # release asap
 
@@ -4847,6 +4877,48 @@ def run_doc_loader_latest(
                                 sym, f.accession_no, e,
                             )
                         item_1_text = None  # release
+
+                    # A9 (2026-05-20) — 10-Q Item 2 MD&A row. Quarterly
+                    # bull/bear MD&A. Persisted with section='ITEM_2_MDA_10Q'
+                    # so opportunities_engine can pick the most recent
+                    # MD&A regardless of form (10-K Item 7 vs 10-Q Item 2).
+                    # Same char budget as Item 7. doc_type stays '10-Q' so
+                    # provenance is unambiguous downstream.
+                    if item_2_10q_text:
+                        try:
+                            item_2_md = {
+                                "accession_no": f.accession_no,
+                                "primary_document": f.primary_document,
+                                "used_url": used_url,
+                                "ingest_version": DOCLOADER_INGEST_VERSION,
+                                "item_2_10q_source_chars": len(item_2_10q_text),
+                            }
+                            item_2_persist = item_2_10q_text[:ITEM_7_DB_CONTENT_MAX_CHARS]
+                            if len(item_2_10q_text) > ITEM_7_DB_CONTENT_MAX_CHARS:
+                                item_2_md["db_content_trimmed"] = True
+                            insert_company_doc_zero_embedding(
+                                symbol=sym,
+                                doc_type=f.form,
+                                title=f"{sym} {f.form} {f.accession_no} Item 2 MD&A",
+                                source_url=used_url,
+                                published_at=f.filed_at,
+                                content=item_2_persist,
+                                target_run_ts=target,
+                                section="ITEM_2_MDA_10Q",
+                                source="SEC",
+                                metadata_json=item_2_md,
+                                content_hash_text=item_2_persist,
+                                max_chars=ITEM_7_DB_CONTENT_MAX_CHARS,
+                            )
+                            stage_counts["item_2_10q_inserted"] = (
+                                stage_counts.get("item_2_10q_inserted", 0) + 1
+                            )
+                        except Exception as e:
+                            log.warning(
+                                "Item 2 10-Q insert failed symbol=%s accession=%s err=%s",
+                                sym, f.accession_no, e,
+                            )
+                        item_2_10q_text = None  # release
 
                     # Fifth row: Item 8 Segment Information note (10-K only).
                     # Phase F — feeds segment_earnings_extractor with the

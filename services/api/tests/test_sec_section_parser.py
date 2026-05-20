@@ -598,3 +598,109 @@ def test_extract_item_5_20f_falls_back_to_bare_mda_header():
     result = extract_item_5_mda_20f(html)
     assert result is not None
     assert len(result) > 3000
+
+
+# ── A9 (2026-05-20) — 10-Q Part I Item 2 MD&A ───────────────────────
+
+
+def test_extract_item_2_mda_10q_from_modern_html():
+    """AAPL/MSFT-style 10-Q: Part I Item 2 MD&A bounded by Item 3
+    (Quantitative & Qualitative Disclosures)."""
+    from app.engines.sec_section_parser import extract_item_2_mda_10q
+
+    html = f"""
+    <html><body>
+      <p><b>PART I — FINANCIAL INFORMATION</b></p>
+      <p><b>Item 1. Financial Statements</b></p>
+      <p>Condensed consolidated balance sheets...</p>
+      <p><b>Item 2. Management's Discussion and Analysis of Financial Condition and Results of Operations</b></p>
+      <p>{_mda_body(5000)}</p>
+      <p><b>Item 3. Quantitative and Qualitative Disclosures About Market Risk</b></p>
+      <p>There have been no material changes.</p>
+      <p><b>Item 4. Controls and Procedures</b></p>
+      <p>Evaluation of disclosure controls...</p>
+    </body></html>
+    """
+    result = extract_item_2_mda_10q(html)
+    assert result is not None
+    assert len(result) > 3000
+    # Stops at Item 3 boundary
+    assert "There have been no material changes" not in result
+    assert "Evaluation of disclosure controls" not in result
+
+
+def test_extract_item_2_10q_falls_back_to_bare_mda_header():
+    """10-Q variants that drop the 'Item 2.' prefix and use a
+    standalone 'MANAGEMENT'S DISCUSSION AND ANALYSIS' heading."""
+    from app.engines.sec_section_parser import extract_item_2_mda_10q
+
+    html = f"""
+    <html><body>
+      <p>Part I Item 1 Financial Statements</p>
+      <p>Tables...</p>
+      <p>MANAGEMENT'S DISCUSSION AND ANALYSIS</p>
+      <p>{_mda_body(4000)}</p>
+      <p>Item 3. Quantitative and Qualitative Disclosures</p>
+      <p>None.</p>
+    </body></html>
+    """
+    result = extract_item_2_mda_10q(html)
+    assert result is not None
+    assert len(result) > 2000
+
+
+def test_extract_item_2_10q_stops_at_part_ii_boundary():
+    """When Item 3 and Item 4 are absent (e.g. when the 10-Q jumps
+    straight to Part II), extraction must stop at Part II."""
+    from app.engines.sec_section_parser import extract_item_2_mda_10q
+
+    html = f"""
+    <html><body>
+      <p>Item 2. Management's Discussion and Analysis</p>
+      <p>{_mda_body(4000)}</p>
+      <p>PART II — OTHER INFORMATION</p>
+      <p>Item 1. Legal Proceedings</p>
+      <p>We are party to various legal proceedings.</p>
+    </body></html>
+    """
+    result = extract_item_2_mda_10q(html)
+    assert result is not None
+    assert "various legal proceedings" not in result
+    assert "Legal Proceedings" not in result
+
+
+def test_extract_item_2_10q_missing_returns_none():
+    """10-Q without an MD&A section (rare) should return None."""
+    from app.engines.sec_section_parser import extract_item_2_mda_10q
+
+    html = """
+    <html><body>
+      <p>Item 1. Financial Statements</p>
+      <p>Tables...</p>
+      <p>Item 3. Quantitative and Qualitative Disclosures</p>
+      <p>None.</p>
+    </body></html>
+    """
+    assert extract_item_2_mda_10q(html) is None
+
+
+def test_extract_item_2_10q_tiny_section_returns_none():
+    """Section shorter than the 2k char floor (e.g. TOC stub) should
+    be skipped as a false positive."""
+    from app.engines.sec_section_parser import extract_item_2_mda_10q
+
+    html = """
+    <html><body>
+      <p>Item 2. Management's Discussion and Analysis</p>
+      <p>Brief note here.</p>
+      <p>Item 3. Quantitative and Qualitative Disclosures</p>
+      <p>None.</p>
+    </body></html>
+    """
+    assert extract_item_2_mda_10q(html) is None
+
+
+def test_extract_item_2_10q_empty_input():
+    from app.engines.sec_section_parser import extract_item_2_mda_10q
+    assert extract_item_2_mda_10q("") is None
+    assert extract_item_2_mda_10q("short") is None
