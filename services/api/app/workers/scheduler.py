@@ -1021,26 +1021,33 @@ def job_consensus_refresh():
         # Add warm symbols (watching tier + recent analyst_rankings)
         warm = get_warm_symbols(region="us")
         # 2026-05-20 — Also include any symbol that landed in
-        # `analyst_research` (Lead Analyst v1) in the last 7 days. The
-        # Opportunities feed reads from this table, so its symbols must
-        # have Street consensus to render their Street row. Without
-        # this, only hot/warm-tier names get consensus and most
-        # opportunity cards hide their Street row.
+        # `analyst_research` (Lead Analyst v1) within the opportunities
+        # engine's lookback window. The Opportunities feed reads from
+        # this table, so its symbols must have Street consensus to
+        # render their Street row. Window matches
+        # `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS` (default 30) so we
+        # cover the same universe the engine surfaces, not a narrower
+        # 7-day slice.
+        from ..core.config import settings as _settings
+        _opp_lookback = getattr(_settings, "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", 30)
         opp_universe: list[str] = []
         try:
             from ..db import get_engine as _get_engine
             from sqlalchemy import text as _text
             with _get_engine().connect() as _conn:
-                opp_rows = _conn.execute(_text("""
+                opp_rows = _conn.execute(_text(f"""
                     SELECT DISTINCT symbol FROM analyst_research
                     WHERE model_version = 'lead_analyst:v1'
-                      AND run_ts >= now() - interval '7 days'
+                      AND run_ts >= now() - interval '{int(_opp_lookback)} days'
                       AND symbol IS NOT NULL
                 """)).fetchall()
                 opp_universe = [str(r[0]) for r in opp_rows if r[0]]
         except Exception as _opp_e:
             log.warning("scheduler: consensus_refresh opp-universe fetch failed: %s", _opp_e)
-        symbols = list(dict.fromkeys(symbols + warm + opp_universe))[:500]  # dedupe, capped for large universes
+        # 2026-05-20 — raised cap 500 → 1000. The 30-day opportunity
+        # universe alone can be 300-500 symbols; combined with hot +
+        # warm we sometimes overflowed the old 500 cap.
+        symbols = list(dict.fromkeys(symbols + warm + opp_universe))[:1000]
         if not symbols:
             # Fallback: top screener symbols if no user data yet
             try:

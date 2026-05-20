@@ -40,23 +40,29 @@ def main() -> int:
     warm = get_warm_symbols(region="us")
     log.info("hot=%d warm=%d", len(hot), len(warm))
 
+    # 2026-05-20 — Use the same 30-day window as
+    # LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS so we cover every symbol
+    # the opportunities engine surfaces, not just the last 7 days'
+    # worth.
+    from app.core.config import settings
+    opp_lookback_days = int(getattr(settings, "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", 30))
     opp_universe: list[str] = []
     try:
         with get_engine().connect() as conn:
             rows = conn.execute(text(
-                """
+                f"""
                 SELECT DISTINCT symbol FROM analyst_research
                 WHERE model_version = 'lead_analyst:v1'
-                  AND run_ts >= now() - interval '7 days'
+                  AND run_ts >= now() - interval '{opp_lookback_days} days'
                   AND symbol IS NOT NULL
                 """
             )).fetchall()
             opp_universe = [str(r[0]) for r in rows if r[0]]
     except Exception as e:
         log.warning("opp-universe fetch failed: %s", e)
-    log.info("opp_universe=%d", len(opp_universe))
+    log.info("opp_universe=%d (window=%dd)", len(opp_universe), opp_lookback_days)
 
-    symbols = list(dict.fromkeys(hot + warm + opp_universe))[:500]
+    symbols = list(dict.fromkeys(hot + warm + opp_universe))[:1000]
     log.info("dedup capped=%d", len(symbols))
 
     if not symbols:
