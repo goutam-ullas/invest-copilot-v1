@@ -922,6 +922,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       } catch {}
       setSampleActive(true);
       clearApiCache();
+      // 2026-05-20 — await the refresh before clearing loadingSample so
+      // the button stays in its loading state until holdings actually
+      // populate. Previously we dispatched portfolio-imported and exited
+      // immediately, which (a) flashed the empty state back if the
+      // refresh fetch returned 0 briefly, and (b) handed off to an
+      // AppLayout remount that discarded local state mid-flow.
+      await refreshHoldings().catch(() => {});
       window.dispatchEvent(new Event("portfolio-imported"));
     } catch (e: any) {
       setSampleError(e?.message || "Couldn't load sample portfolio");

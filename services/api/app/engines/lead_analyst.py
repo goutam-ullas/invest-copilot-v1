@@ -1116,11 +1116,39 @@ def run_lead_analyst(
     if seed_candidates:
         run_overrides["_narrative_seed_candidates"] = seed_candidates
 
+    # 2026-05-20 Phase B — read the per-thread run_id (set by
+    # durable_jobs._target before invoking the queued fn). When the
+    # LA runs outside a queue (tests, direct API), run_id is None and
+    # all progress writes safely no-op.
+    try:
+        from .analyst_progress import (
+            get_current_run_id as _get_run_id,
+            emit_stage as _emit_stage,
+            stage_index_for_tool as _stage_index_for_tool,
+        )
+        _la_run_id: str | None = _get_run_id()
+    except Exception:
+        _la_run_id = None
+        _emit_stage = None  # type: ignore[assignment]
+        _stage_index_for_tool = None  # type: ignore[assignment]
+
     # Build tool executor that passes symbol context + the run-scoped state.
     # `current_price` is threaded through so `_handle_finalize_report` can
     # run the Phase 7.2 reconciliation (view derivation + expected_price check)
     # without needing its own DB lookup.
     def tool_executor(tool_name: str, tool_input: dict) -> dict:
+        # 2026-05-20 Phase B — emit a stage event before dispatching the
+        # tool so the frontend's /analyst/progress checklist advances in
+        # real time. Unknown / helper tools return None from
+        # stage_index_for_tool and skip the emit, preserving stage
+        # ordering when the agent calls auxiliary tools.
+        if _la_run_id and _emit_stage is not None and _stage_index_for_tool is not None:
+            try:
+                _idx = _stage_index_for_tool(tool_name)
+                if _idx is not None:
+                    _emit_stage(_la_run_id, _idx, tool_name)
+            except Exception:
+                pass  # progress emit is best-effort; never block the tool
         return run_analyst_tool(
             tool_name, tool_input,
             symbol=symbol,
@@ -1275,13 +1303,36 @@ def run_lead_analyst(
         except Exception as _cal_e:
             log.warning("run_lead_analyst(%s): calibration record failed: %s", symbol, _cal_e)
 
+        # 2026-05-20 Phase B — terminal-success transition. Flips the
+        # progress row to status='complete' so the frontend swaps to
+        # the full research card on its next poll. No-op when run_id
+        # is None (direct/test invocation outside a queue).
+        if _la_run_id:
+            try:
+                from .analyst_progress import mark_complete as _mark_complete
+                _mark_complete(_la_run_id)
+            except Exception:
+                pass
+
         return verdict
 
     except LLMError as e:
         log.error("run_lead_analyst(%s): LLM error: %s", symbol, e)
+        if _la_run_id:
+            try:
+                from .analyst_progress import mark_failed as _mark_failed
+                _mark_failed(_la_run_id, f"LLM error: {e}")
+            except Exception:
+                pass
         return _error_verdict(f"LLM error: {e}")
     except Exception as e:
         log.exception("run_lead_analyst(%s): unexpected error: %s", symbol, e)
+        if _la_run_id:
+            try:
+                from .analyst_progress import mark_failed as _mark_failed
+                _mark_failed(_la_run_id, f"Unexpected error: {e}")
+            except Exception:
+                pass
         return _error_verdict(f"Unexpected error: {e}")
 
 

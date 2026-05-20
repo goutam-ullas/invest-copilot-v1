@@ -175,6 +175,23 @@ def ensure_analysis_for_click(
             max_attempts=2,
         )
 
+        # 2026-05-20 Phase B — seed the analyst_run_progress row so the
+        # frontend's /analyst/progress/{run_id} poll returns a 'queued'
+        # state immediately, even before the worker thread starts. The
+        # Lead Analyst loop will flip it to 'running' on its first
+        # emit_stage call. Failure here is non-fatal — the LA can still
+        # populate the row on first emit_stage thanks to defensive
+        # upserts in analyst_progress.emit_stage.
+        try:
+            from .analyst_progress import start_run as _start_progress
+            _start_progress(
+                run_id=getattr(state, "run_id", None),
+                symbol=sym,
+                user_id=user_id,
+            )
+        except Exception as _pe:
+            log.debug("ensure_analysis_for_click: start_run progress write failed: %s", _pe)
+
         # Phase 7.16f: on successful enqueue, add the symbol to the Pro
         # user's `recently_researched` tier so the 15-min refresh orchestrator
         # keeps it warm for 7 days. Starter clicks are intentionally NOT

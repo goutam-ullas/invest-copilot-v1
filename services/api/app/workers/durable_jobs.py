@@ -791,6 +791,21 @@ class DurableJobQueue:
 
                 hb_thread = threading.Thread(target=_heartbeat, daemon=True)
                 hb_thread.start()
+                # 2026-05-20 Phase B — set thread-local run_id so the
+                # Lead Analyst loop (and any downstream engine) can emit
+                # stage progress without needing the run_id threaded
+                # through every intermediate function call. Safe-import
+                # so jobs that don't use the progress system still work
+                # if analyst_progress isn't on the path.
+                try:
+                    from ..engines.analyst_progress import set_current_run_id as _set_run_id
+                except Exception:
+                    _set_run_id = None  # type: ignore[assignment]
+                if _set_run_id is not None:
+                    try:
+                        _set_run_id(state.run_id)
+                    except Exception:
+                        pass
                 try:
                     out = fn()
                     stop_heartbeat.set()
@@ -808,6 +823,11 @@ class DurableJobQueue:
                         hb_thread.join(timeout=0.2)
                     except Exception:
                         pass
+                    if _set_run_id is not None:
+                        try:
+                            _set_run_id(None)
+                        except Exception:
+                            pass
 
         threading.Thread(target=_target, daemon=True).start()
         return self.get(state.run_id) or state

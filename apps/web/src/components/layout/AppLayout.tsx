@@ -597,7 +597,6 @@ export function AppLayout() {
               still land somewhere useful. */}
           {screen === "portfolio" && (
             <PortfolioScreen
-              key={refreshKey}
               onOpenResearch={openResearch}
               onOpenHoldingDetail={openHoldingDetail}
               onUploadCSV={() => setShowCsvModal(true)}

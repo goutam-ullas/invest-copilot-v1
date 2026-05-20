@@ -3591,6 +3591,48 @@ def analyst_refresh_symbol(
     return ensure_analysis_for_click(user_id=user_id, symbol=sym, region=region or "us")
 
 
+@router.get("/analyst/progress/stages")
+def analyst_progress_stages():
+    """Phase B (2026-05-20) — canonical stage catalogue for the
+    AnalysisProgressChecklist. Read-only; safe to call unauthenticated
+    since the labels are public reference data, not user-scoped. The
+    frontend caches the response for the session."""
+    from ..engines.analyst_progress import stages_reference
+    return {"ok": True, "stages": stages_reference()}
+
+
+@router.get("/analyst/progress/{run_id}")
+def analyst_progress_get(
+    run_id: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Phase B (2026-05-20) — per-run progress snapshot for the
+    AnalysisProgressChecklist. Returns the current stage index + name,
+    completed indices, status, elapsed time, and error reason (when
+    failed). Auth-gated: only the user who triggered the run can read
+    its progress.
+
+    Returns 404 when no progress row exists for the run_id (e.g. the
+    run pre-dates the Phase B instrumentation). Callers should fall
+    back to the Phase A spinner UX on 404.
+    """
+    from ..engines.analyst_progress import get_progress
+    rid = (run_id or "").strip()
+    if not rid:
+        raise HTTPException(status_code=400, detail="run_id required")
+    progress = get_progress(rid)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="No progress row for run_id")
+    # Auth-gate: own-run-only. user_id may be None on the progress row
+    # for older instrumentation or non-user-scoped runs — those are
+    # permissive to avoid breaking system jobs surfaced via the same
+    # endpoint.
+    row_user = progress.get("user_id")
+    if row_user and row_user != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized for this run")
+    return {"ok": True, **progress}
+
+
 @router.post("/analyst/deep-dive/run")
 def analyst_deep_dive_run(
     req: AnalystDeepDiveReq,
@@ -6148,6 +6190,8 @@ def analyst_research(
 
         # Pending (enqueued) or any other soft-blocked reason — return a
         # placeholder payload the UI can render as a loading state.
+        # 2026-05-20 Phase B — include run_id so the frontend can poll
+        # /analyst/progress/{run_id} for the stage-by-stage checklist.
         return {
             "research": None,
             "facts": None,
@@ -6156,6 +6200,7 @@ def analyst_research(
             "deep_dive": serialize_row(deep) if deep else None,
             "disclosure": DISCLOSURE_TEXT,
             "status": "pending" if trigger.get("status") == "pending" else "unavailable",
+            "run_id": trigger.get("run_id") if trigger.get("status") == "pending" else None,
             "message": (
                 "Deep analysis running — typically ~2 minutes. "
                 "Refresh this page shortly."

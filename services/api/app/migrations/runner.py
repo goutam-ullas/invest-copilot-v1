@@ -738,6 +738,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260518_0138",
         module="app.migrations.versions.v20260518_0139_insight_tracking",
     ),
+    # Deep-research UX Phase B (2026-05-20) — per-run stage tracker for
+    # the Lead Analyst loop. Powers the stage-by-stage checklist in the
+    # AnalysisProgressPanel.
+    Migration(
+        revision="20260520_0140",
+        down_revision="20260518_0139",
+        module="app.migrations.versions.v20260520_0140_analyst_run_progress",
+    ),
 ]
 
 

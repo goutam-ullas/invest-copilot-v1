@@ -19,6 +19,7 @@ import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useSymbolData } from "./useSymbolData";
 import { SymbolHero } from "./hero/SymbolHero";
+import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
 import { TabBar, useHashTab } from "./tabs/TabBar";
 // 2026-05-15 IA redesign: 5 tabs collapsed to 3. ScenariosTab replaces
 // ThesisTab (and absorbs the LA-authored downside from RisksTab);
@@ -71,6 +72,7 @@ export function SymbolPage({
     financialsHistory,
     reanalysis,
     triggerReanalysis,
+    progress,
     isEtf,
     etfData,
   } = useSymbolData(symbol, held);
@@ -119,11 +121,20 @@ export function SymbolPage({
   if (loading) {
     return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;
   }
+  // Phase A (2026-05-20) — replaced static "Refresh shortly" LoadingState
+  // with the polling-aware AnalysisProgressPanel. useSymbolData seeds the
+  // reanalysis state machine to "polling" when the initial response is
+  // status:"pending", which both shows the live elapsed-time UI here and
+  // makes the page auto-refresh when the verdict lands (no manual reload).
   if ((data as any)?.status === "pending") {
-    const msg =
-      (data as any)?.message ||
-      `Running deep analysis for ${symbol} — typically ~2 minutes. Refresh shortly.`;
-    return <LoadingState message={msg} variant="card" showProgress />;
+    return (
+      <AnalysisProgressPanel
+        symbol={symbol}
+        reanalysis={reanalysis}
+        triggerReanalysis={triggerReanalysis}
+        progress={progress}
+      />
+    );
   }
 
   return (

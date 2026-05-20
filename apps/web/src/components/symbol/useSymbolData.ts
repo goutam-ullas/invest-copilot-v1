@@ -11,7 +11,9 @@ import {
   fetchEarningsHistory,
   fetchRecentSplit,
   triggerSymbolReanalysis,
+  analystProgress,
   isAuthExpiredError,
+  type AnalystProgressResponse,
 } from "@/lib/client";
 import type {
   ForensicSignalsResponse, CatalystItem, FilingSentimentResponse,
@@ -95,6 +97,13 @@ export type SymbolData = {
   };
   /** Imperatively trigger a reanalyse + start polling for the result. */
   triggerReanalysis: () => Promise<void>;
+  /** 2026-05-20 Phase B — per-run progress snapshot. Populated while
+   *  reanalysis.status ∈ {queued, polling} and the backend has a row
+   *  in analyst_run_progress (i.e. the run was instrumented). null for
+   *  pre-Phase-B runs or when the row hasn't materialised yet — in
+   *  which case the AnalysisProgressPanel falls back to the simple
+   *  spinner. */
+  progress: AnalystProgressResponse | null;
 };
 
 const REANALYSE_POLL_INTERVAL_MS = 20_000;
@@ -143,6 +152,11 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   // loop can detect "freshness" by comparing against this baseline. A
   // ref (not state) so updates inside setInterval don't restart it.
   const reanalysisBaselineRunTs = useRef<string | null>(null);
+
+  // 2026-05-20 Phase B — per-run progress snapshot for the stage
+  // checklist. Polled in parallel with the research-freshness poll
+  // while reanalysis.status is queued/polling.
+  const [progress, setProgress] = useState<AnalystProgressResponse | null>(null);
 
   // Track which lazy fetches have been triggered (symbol-scoped)
   const fetched = useRef<Set<string>>(new Set());
@@ -472,6 +486,28 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
       setData(shaped);
       setLoading(false);
 
+      // Phase A (2026-05-20) — when the backend returns
+      // `{status: "pending", run_id}` the LA pipeline is running for
+      // this symbol but no row exists yet. Seed the reanalysis state
+      // machine so the existing polling effect picks it up and the
+      // page transitions from "Analyzing…" to the fresh research card
+      // automatically (no manual refresh). The polling loop's
+      // "fresh" check already handles the cold-start case where the
+      // baseline run_ts is null.
+      if (
+        shaped &&
+        typeof shaped === "object" &&
+        (shaped as any).status === "pending"
+      ) {
+        reanalysisBaselineRunTs.current = null;
+        setReanalysis({
+          status: "polling",
+          startedAt: Date.now(),
+          runId: (shaped as any).run_id ?? null,
+          error: null,
+        });
+      }
+
       // Auto-fetch ETF analysis when this is an ETF
       if (etfDetected && !fetched.current.has("etf_overview")) {
         fetched.current.add("etf_overview");
@@ -547,6 +583,7 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   useEffect(() => {
     setReanalysis({ status: "idle", startedAt: null, runId: null, error: null });
     reanalysisBaselineRunTs.current = null;
+    setProgress(null);
   }, [symbol]);
 
   // Poll for fresh analysis after a reanalyse enqueue. Fires every 20s
@@ -568,8 +605,20 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
         return;
       }
       try {
-        const fresh: any = await analystResearch(symbol);
+        // 2026-05-20 Phase B — parallel-fetch research + progress so the
+        // stage checklist updates on every poll without an extra
+        // round-trip. analystProgress returns null on 404, so a run
+        // pre-dating the Phase B instrumentation gracefully falls back
+        // to the simple spinner without breaking the poll loop.
+        const progressPromise = reanalysis.runId
+          ? analystProgress(reanalysis.runId).catch(() => null)
+          : Promise.resolve<AnalystProgressResponse | null>(null);
+        const [fresh, prog] = await Promise.all([
+          analystResearch(symbol),
+          progressPromise,
+        ]) as [any, AnalystProgressResponse | null];
         if (cancelled) return;
+        if (prog) setProgress(prog);
         const newTs: string | null = fresh?.research?.run_ts ?? null;
         const baseline = reanalysisBaselineRunTs.current;
         // A fresh row arrived if either:
@@ -679,5 +728,6 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     financialsHistory,
     loading, lazyLoad,
     reanalysis, triggerReanalysis,
+    progress,
   };
 }

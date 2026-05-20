@@ -881,6 +881,73 @@ export async function analystResearch(symbol: string, region?: string | null) {
   );
 }
 
+// 2026-05-20 Phase B — per-run progress snapshot for the
+// AnalysisProgressChecklist. Returns null on 404 (e.g. when the run
+// pre-dates the Phase B instrumentation) so callers gracefully fall
+// back to the Phase A spinner UX.
+export type AnalystProgressResponse = {
+  ok: boolean;
+  run_id: string;
+  symbol: string;
+  user_id: string | null;
+  status: "queued" | "running" | "complete" | "failed";
+  current_stage_index: number | null;
+  current_stage_name: string | null;
+  completed_stage_indices: number[];
+  error_reason: string | null;
+  started_at: string | null;
+  updated_at: string | null;
+  finished_at: string | null;
+  elapsed_sec: number | null;
+  total_stages: number;
+};
+
+export async function analystProgress(runId: string): Promise<AnalystProgressResponse | null> {
+  return fetchJson<AnalystProgressResponse>(
+    `/engines/analyst/progress/${encodeURIComponent(runId)}`,
+    undefined,
+    { directBackend: true, soft404: true, timeoutMs: 10_000 },
+  );
+}
+
+// 2026-05-20 Phase B — canonical stage catalogue. Cached for the
+// session (the stage list never changes between deploys; if it does,
+// the user can refresh). Read-only, unauthenticated.
+export type AnalystProgressStage = {
+  index: number;
+  name: string;
+  label: string;
+};
+
+let _stagesCache: AnalystProgressStage[] | null = null;
+export async function analystProgressStages(): Promise<AnalystProgressStage[]> {
+  if (_stagesCache) return _stagesCache;
+  try {
+    const resp = await fetchJson<{ ok: boolean; stages: AnalystProgressStage[] }>(
+      "/engines/analyst/progress/stages",
+      undefined,
+      { directBackend: true, requireAuth: false, timeoutMs: 10_000 },
+    );
+    if (resp?.stages && Array.isArray(resp.stages)) {
+      _stagesCache = resp.stages;
+      return resp.stages;
+    }
+  } catch {
+    // Fall through to a hardcoded fallback so the checklist still
+    // renders if the reference endpoint is briefly unreachable.
+  }
+  _stagesCache = [
+    { index: 0, name: "understand_symbol", label: "Reading the business" },
+    { index: 1, name: "propose_scenarios", label: "Drafting bull / base / bear cases" },
+    { index: 2, name: "run_scenario_valuation", label: "Running DCF + Forward P/E + peer multiples" },
+    { index: 3, name: "run_scenario_stress", label: "Stress-testing assumptions" },
+    { index: 4, name: "reconcile_scenario_methods", label: "Reconciling methods" },
+    { index: 5, name: "submit_valuation_scorecard", label: "Bear vs bull pressure test" },
+    { index: 6, name: "finalize_report", label: "Writing the thesis" },
+  ];
+  return _stagesCache;
+}
+
 // ---------------------------------------------------------------------------
 // Phase 7 PR3 — per-symbol lazy endpoints (symbol_extras router)
 // ---------------------------------------------------------------------------
