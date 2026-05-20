@@ -2290,6 +2290,218 @@ _register(
 
 
 # ---------------------------------------------------------------------------
+# Tool: get_la_verdict
+# ---------------------------------------------------------------------------
+# D2 (2026-05-20) — cheap, structured read of the most recent Lead Analyst
+# verdict for a symbol. Powers the routing rule: "when the user asks about
+# your view / your target / your assessment for a specific symbol, your
+# FIRST action is `get_la_verdict(symbol)` — web_search is for context
+# BEYOND what the verdict contains, NEVER to replace it."
+#
+# The AAPL/PYPL/RBLX conversation diagnostic showed the chat defaulting to
+# web_search for "what's our target for X?" and synthesizing inconsistent
+# numbers across turns. This tool returns the canonical, persisted LA
+# verdict so the chat has a stable ground truth.
+
+def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
+    """Cheap structured read of the most recent Lead Analyst verdict.
+
+    Returns the canonical fields the chat should cite when stating
+    "our view / target / assessment" for a symbol:
+
+      {symbol, view, conviction_score, target_low, target_base, target_high,
+       expected_price, scenarios{bear/base/bull + probabilities},
+       variant_perception, thesis_one_liner, risk_reward_ratio,
+       time_to_catalyst_days, run_ts, verdict_age_days,
+       source: "lead_analyst:v1"}
+
+    Always-available (no Pro gate, no quota). When no recent verdict
+    exists, returns {ok: False, reason: "no_recent_verdict"} so the
+    chat can surface a clear "we haven't analyzed this yet" instead of
+    fabricating a target.
+    """
+    symbol = (params or {}).get("symbol", "")
+    if not isinstance(symbol, str) or not symbol.strip():
+        return {"type": "get_la_verdict", "ok": False, "error": "symbol required"}
+    sym = symbol.strip().upper()
+
+    from ..db import get_engine
+    from sqlalchemy import text
+    import json
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT view, conviction, target_range, checklist_json, "
+                    "thesis_json, run_ts, model_version "
+                    "FROM analyst_research "
+                    "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ),
+                {"s": sym},
+            ).fetchone()
+    except Exception as e:
+        log.warning("get_la_verdict(%s) read failed: %s", sym, e)
+        return {
+            "type": "get_la_verdict", "ok": False, "symbol": sym,
+            "error": f"DB read failed: {e}",
+        }
+
+    if not row:
+        return {
+            "type": "get_la_verdict", "ok": False, "symbol": sym,
+            "reason": "no_recent_verdict",
+            "guidance": (
+                f"No Lead Analyst verdict on file for {sym}. Tell the user "
+                "we haven't analyzed this symbol yet and suggest opening "
+                "the symbol detail page (which triggers a fresh analysis). "
+                "DO NOT fabricate a target or view."
+            ),
+        }
+
+    def _load_json(v: Any) -> dict:
+        if not v:
+            return {}
+        if isinstance(v, dict):
+            return v
+        try:
+            return json.loads(v) if isinstance(v, str) else {}
+        except Exception:
+            return {}
+
+    view = (row[0] or "").upper() or None
+    conviction = row[1]
+    tr = _load_json(row[2])
+    cl = _load_json(row[3])
+    th = _load_json(row[4])
+    run_ts = row[5]
+
+    # Verdict age in days vs today — drives the staleness caveat.
+    from datetime import datetime as _dt, timezone as _tz
+    today_dt = _dt.now(_tz.utc)
+    today_str = today_dt.strftime("%Y-%m-%d")
+    verdict_age_days: int | None = None
+    run_ts_str: str | None = None
+    if run_ts is not None:
+        try:
+            if hasattr(run_ts, "tzinfo"):
+                rt = run_ts if run_ts.tzinfo else run_ts.replace(tzinfo=_tz.utc)
+            else:
+                rt = _dt.fromisoformat(str(run_ts).replace("Z", "+00:00"))
+                if rt.tzinfo is None:
+                    rt = rt.replace(tzinfo=_tz.utc)
+            verdict_age_days = max(0, (today_dt - rt).days)
+            run_ts_str = rt.strftime("%Y-%m-%d")
+        except Exception:
+            run_ts_str = str(run_ts)[:10] if run_ts else None
+
+    # Pull scenarios from per_scenario_blended_prices if present (Phase 7.5),
+    # else from scenario_probabilities + target_range. The chat consumes a
+    # single addressable bear/base/bull triple with probabilities.
+    scenarios: dict[str, Any] = {}
+    blended = cl.get("per_scenario_blended_prices")
+    probs = cl.get("scenario_probabilities") or {}
+    if isinstance(blended, dict):
+        for k in ("bear", "base", "bull"):
+            v = blended.get(k)
+            if v is not None:
+                p = (probs.get(k) if isinstance(probs, dict) else None)
+                scenarios[k] = {"price": v, "probability": p}
+    if not scenarios:
+        for k, v in (("bear", tr.get("target_low")),
+                     ("base", tr.get("target_base")),
+                     ("bull", tr.get("target_high"))):
+            if v is not None:
+                p = (probs.get(k) if isinstance(probs, dict) else None)
+                scenarios[k] = {"price": v, "probability": p}
+
+    # Thesis one-liner — prefer the explanation_short, fall back to first
+    # sentence of thesis.
+    thesis_one_liner = (
+        th.get("explanation_short")
+        or (th.get("thesis", "").split(". ")[0] if th.get("thesis") else None)
+    )
+
+    # Freshness label for the chat's caveat copy.
+    if verdict_age_days is None:
+        freshness = "unknown age"
+    elif verdict_age_days <= 7:
+        freshness = "fresh (within 7 days)"
+    elif verdict_age_days <= 30:
+        freshness = f"{verdict_age_days}d old — recent"
+    elif verdict_age_days <= 90:
+        freshness = f"{verdict_age_days}d old — STALE; cross-check vs latest earnings + news"
+    else:
+        freshness = (
+            f"{verdict_age_days}d old — VERY STALE; the company has likely "
+            "reported earnings since; caveat heavily or request a fresh analysis"
+        )
+
+    guidance = (
+        f"Today: {today_str}. This is the canonical Lead Analyst verdict for "
+        f"{sym} (model_version=lead_analyst:v1, run {run_ts_str}). When "
+        f"stating our view/target/assessment for {sym}, cite these numbers "
+        "directly with the source tag '[LA verdict · run YYYY-MM-DD]'. Use "
+        "the bear/base/bull scenarios with probabilities — not a single "
+        "point estimate. If the user asks why we differ from consensus, "
+        "lead with the variant_perception text. NEVER fabricate alternate "
+        "numbers from web search; web_search is for events BEYOND what this "
+        "verdict already contains."
+    )
+
+    return {
+        "type": "get_la_verdict",
+        "ok": True,
+        "symbol": sym,
+        "view": view,
+        "conviction_score": conviction,
+        "target_low": tr.get("target_low"),
+        "target_base": tr.get("target_base"),
+        "target_high": tr.get("target_high"),
+        "expected_price": cl.get("expected_price"),
+        "upside_pct": tr.get("upside_pct"),
+        "scenarios": scenarios,
+        "variant_perception": cl.get("variant_perception"),
+        "thesis_one_liner": thesis_one_liner,
+        "risk_reward_ratio": cl.get("risk_reward_ratio"),
+        "time_to_catalyst_days": cl.get("time_to_catalyst_days"),
+        "run_ts": run_ts_str,
+        "verdict_age_days": verdict_age_days,
+        "freshness": freshness,
+        "today": today_str,
+        "source": "lead_analyst:v1",
+        "guidance": guidance,
+    }
+
+
+_register(
+    name="get_la_verdict",
+    description=(
+        "Read the canonical Lead Analyst verdict for a single stock — view "
+        "(POSITIVE/NEUTRAL/NEGATIVE), conviction score, bear/base/bull "
+        "scenarios with probabilities, expected price, variant_perception "
+        "(why we differ from consensus), risk/reward, and time-to-catalyst. "
+        "ALWAYS call this FIRST when the user asks about your view, your "
+        "target, your assessment, your verdict, or your scenarios for a "
+        "specific symbol. Cheap (single DB read). When the verdict is >30d "
+        "old, the response includes a staleness caveat — surface it to the "
+        "user. NEVER use web_search to override or replace this verdict; "
+        "web_search is for events BEYOND what the verdict already contains."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Stock ticker (e.g. AAPL, NVDA)"},
+        },
+        "required": ["symbol"],
+    },
+    handler=_get_la_verdict,
+)
+
+
+# ---------------------------------------------------------------------------
 # Tool: get_opportunities
 # ---------------------------------------------------------------------------
 
