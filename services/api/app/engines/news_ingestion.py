@@ -168,13 +168,18 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
                     ON CONFLICT(url_hash) DO NOTHING
                 """)
             else:
+                # CAST() rather than ::jsonb postfix — SQLAlchemy's text()
+                # parses `::` after `:name` as a continuation of the bind
+                # parameter syntax and falls over on the keyword (`jsonb`
+                # gets read as a parameter name). CAST(... AS jsonb) is
+                # the portable form. NULL stays NULL through the cast.
                 stmt = text("""
                     INSERT INTO news_articles_raw
                         (url_hash, url, source, headline, body_excerpt,
                          published_at, related_symbols_hint, polygon_metadata)
                     VALUES (:url_hash, :url, :source, :headline, :body_excerpt,
                             :published_at, :related_symbols_hint,
-                            :polygon_metadata::jsonb)
+                            CAST(:polygon_metadata AS jsonb))
                     ON CONFLICT (url_hash) DO NOTHING
                 """)
             result = conn.execute(stmt, params)
