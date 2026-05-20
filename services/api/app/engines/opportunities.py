@@ -967,20 +967,18 @@ def _assign_channel(
             parts.append("negative momentum")
         return ("contrarian", f"POSITIVE despite {', '.join(parts)}")
 
-    # 4. HIGHEST_UPSIDE — POSITIVE LA rows that don't match the three
-    #    sharper buckets, gated by BOTH the conviction and return floors.
-    #    Phase 7.46: the unused _HIGHEST_UPSIDE_CONV_FLOOR and _RETURN_FLOOR
-    #    constants are now enforced. Candidates that fail either floor are
-    #    dropped from the opportunity set (return None) rather than silently
-    #    surfaced as "best upside" with insufficient confidence behind them.
-    upside_pct_abs = abs(upside_pct)
-    if conviction >= _HIGHEST_UPSIDE_CONV_FLOOR and upside_pct_abs >= _HIGHEST_UPSIDE_RETURN_FLOOR:
-        upside_str = f"{upside_pct*100:+.0f}%" if upside_pct else "positive"
-        return ("highest_upside",
-                f"Expected {upside_str} upside, conviction {conviction:.0f}")
-
-    # Below the floors on all four channels — don't surface.
-    return None
+    # 4. HIGHEST_UPSIDE — catch-all. Any POSITIVE-view candidate that
+    #    didn't match a more specific channel lands here as
+    #    informational. The downstream `_is_surface_qualified` gate
+    #    (positive live-refresh upside + POSITIVE view) decides what
+    #    actually surfaces; channels are now just informational tags.
+    #
+    #    Phase 7.46's conviction (>=55) + return-floor (>=10%) gating
+    #    is retired 2026-05-20. Surfacing is no longer a function of
+    #    channel matching; it's purely positive-upside + UNDERVALUED.
+    upside_str = f"{upside_pct*100:+.0f}%" if upside_pct else "positive"
+    return ("highest_upside",
+            f"Expected {upside_str} upside, conviction {conviction:.0f}")
 
 
 # ── Portfolio tags ───────────────────────────────────────────────────────────
@@ -1163,22 +1161,48 @@ def get_unified_opportunities(
         c["channel"] = channel
         c["channel_reason"] = reason
 
-    # 9. Sort by opportunity_score DESC, exclude held + dropped, take top N
+    # 9. Surface gate — 2026-05-20.
+    #    The Lead Analyst stamps `view='POSITIVE'` at run-time. Live price
+    #    moves between LA runs can flip the live-refreshed `upside_pct`
+    #    negative even though `view` remains POSITIVE in the row. Cards
+    #    with a NEGATIVE upside + UNDERVALUED chip read as a bug to
+    #    users (and arguably are a regulatory-risk surface), so we drop
+    #    them here — after the live-price refresh + channel routing —
+    #    and never expose them.
+    def _is_surface_qualified(c: dict) -> bool:
+        upside = c.get("upside_pct")
+        view = (c.get("view") or "").upper()
+        return (
+            isinstance(upside, (int, float))
+            and upside > 0
+            and view == "POSITIVE"
+        )
+
+    eligible = [
+        c for c in candidates.values()
+        if not c.get("held") and not c.get("_dropped")
+    ]
+    qualified = [c for c in eligible if _is_surface_qualified(c)]
+    dropped_negative_or_neutral = len(eligible) - len(qualified)
+
+    # 10. Sort qualified set by live `upside_pct` DESC and slice to limit.
+    #     2026-05-20: default-sort key flipped from `opportunity_score`
+    #     to `upside_pct` to match the user's mental model ("show me the
+    #     names with the biggest potential first"). The composite score
+    #     stays on each candidate for the frontend's optional sort modes.
     ranked = sorted(
-        [c for c in candidates.values()
-         if not c.get("held") and not c.get("_dropped")],
-        key=lambda x: x.get("opportunity_score", 0),
+        qualified,
+        key=lambda x: float(x.get("upside_pct") or 0),
         reverse=True,
     )[:limit]
 
-    # 10. Build channel index. Phase 7.23g default is highest_upside, not
-    # the deprecated `momentum` bucket.
+    # 11. Build channel index.
     channels: dict[str, list[str]] = {}
     for c in ranked:
         ch = c.get("channel", "highest_upside")
         channels.setdefault(ch, []).append(c.get("symbol", ""))
 
-    # 9. Clean internal fields before returning
+    # 12. Clean internal fields before returning
     for c in ranked:
         for k in ("_source", "_data_depth", "_short_interest_pct"):
             c.pop(k, None)
@@ -1189,7 +1213,8 @@ def get_unified_opportunities(
         "channels": channels,
         "meta": {
             "deep_analyzed_count": len(candidates),
-            "dropped_below_floor": dropped_below_floor,  # Phase 7.46
+            "dropped_below_floor": dropped_below_floor,  # Phase 7.46 (now ~always 0 after channel relaxation)
+            "dropped_negative_or_neutral": dropped_negative_or_neutral,  # 2026-05-20
             "user_methodology": methodology,
             "has_portfolio": portfolio.get("has_portfolio", False),
         },

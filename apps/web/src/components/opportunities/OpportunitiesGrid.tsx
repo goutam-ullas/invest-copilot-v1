@@ -40,18 +40,32 @@ const CHANNEL_ORDER = [
 ] as const;
 
 /**
- * Non-exclusive lens predicate. Backend still routes each opportunity to
- * a single `channel`, but priority-based exclusive routing buries names
- * (e.g. a +98% stock that fills a sector gap gets stamped `portfolio_fit`
- * and never reaches `highest_upside`). The frontend reinterprets each
- * chip as a lens over the full deck, consulting `portfolio_tags` and
- * `goal_alignment` so a name surfaces under every chip it qualifies for.
+ * Defensive surface gate — 2026-05-20.
+ * Backend now enforces `upside_pct > 0 AND view === "POSITIVE"` in
+ * `get_unified_opportunities()`. This frontend guard catches any
+ * stale payload that slips through (cache, older API version) so a
+ * "UNDERVALUED" card with a negative upside can never render.
+ */
+function isQualified(o: UnifiedOpportunity): boolean {
+  const upside = o.upside_pct;
+  const view = (o.view || "").toUpperCase();
+  return typeof upside === "number" && upside > 0 && view === "POSITIVE";
+}
+
+/**
+ * Non-exclusive lens predicate. Channels are informational tags now;
+ * the universe was already gated by the backend on positive upside +
+ * POSITIVE view. Chips just refine the qualified set:
+ *   - "Highest Upside" = backend-tagged catch-all (didn't fit a more
+ *     specific channel)
+ *   - "Sector Gap" = anything with a gap/underweight portfolio tag
+ *   - "Style Match" = backend-tagged goal_alignment or aligned flag
+ *   - "Contrarian" = backend-tagged contrarian
  */
 function matchesLens(o: UnifiedOpportunity, lens: string): boolean {
+  if (!isQualified(o)) return false;
   if (lens === "all") return true;
-  if (lens === "highest_upside") {
-    return typeof o.upside_pct === "number" && o.upside_pct > 0;
-  }
+  if (lens === "highest_upside") return o.channel === "highest_upside";
   if (lens === "contrarian") return o.channel === "contrarian";
   if (lens === "portfolio_fit") {
     return (o.portfolio_tags || []).some((t) => /gap|underweight/i.test(t));
