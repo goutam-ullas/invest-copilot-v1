@@ -46,10 +46,13 @@ def main() -> int:
     # worth.
     from app.core.config import settings
     opp_lookback_days = int(getattr(settings, "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", 30))
+    # Two sources: analyst_research (deep pool, LA v1) +
+    # universe_scores (wide pool, POSITIVE-view screener). Both feed
+    # the opportunities engine.
     opp_universe: list[str] = []
     try:
         with get_engine().connect() as conn:
-            rows = conn.execute(text(
+            deep_rows = conn.execute(text(
                 f"""
                 SELECT DISTINCT symbol FROM analyst_research
                 WHERE model_version = 'lead_analyst:v1'
@@ -57,10 +60,22 @@ def main() -> int:
                   AND symbol IS NOT NULL
                 """
             )).fetchall()
-            opp_universe = [str(r[0]) for r in rows if r[0]]
+            opp_universe.extend(str(r[0]) for r in deep_rows if r[0])
+            try:
+                wide_rows = conn.execute(text(
+                    """
+                    SELECT DISTINCT symbol FROM universe_scores
+                    WHERE view = 'POSITIVE' AND region = 'us'
+                      AND run_ts = (SELECT MAX(run_ts) FROM universe_scores WHERE region = 'us')
+                      AND symbol IS NOT NULL
+                    """
+                )).fetchall()
+                opp_universe.extend(str(r[0]) for r in wide_rows if r[0])
+            except Exception as we:
+                log.warning("wide-pool fetch failed: %s", we)
     except Exception as e:
         log.warning("opp-universe fetch failed: %s", e)
-    log.info("opp_universe=%d (window=%dd)", len(opp_universe), opp_lookback_days)
+    log.info("opp_universe=%d (deep window=%dd + wide POSITIVE)", len(opp_universe), opp_lookback_days)
 
     symbols = list(dict.fromkeys(hot + warm + opp_universe))[:1000]
     log.info("dedup capped=%d", len(symbols))

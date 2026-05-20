@@ -1035,18 +1035,35 @@ def job_consensus_refresh():
             from ..db import get_engine as _get_engine
             from sqlalchemy import text as _text
             with _get_engine().connect() as _conn:
+                # Path 1: analyst_research deep-pool symbols (Lead Analyst v1).
                 opp_rows = _conn.execute(_text(f"""
                     SELECT DISTINCT symbol FROM analyst_research
                     WHERE model_version = 'lead_analyst:v1'
                       AND run_ts >= now() - interval '{int(_opp_lookback)} days'
                       AND symbol IS NOT NULL
                 """)).fetchall()
-                opp_universe = [str(r[0]) for r in opp_rows if r[0]]
+                opp_universe.extend(str(r[0]) for r in opp_rows if r[0])
+                # 2026-05-20 — Path 2: universe_scores POSITIVE-view
+                # symbols. The opportunities engine pulls from both
+                # analyst_research (deep pool) AND universe_scores
+                # (wide pool). Without this, every wide-pool name
+                # (large/mid caps with positive screener score but
+                # no recent LA run) surfaced as an opportunity with
+                # no Street consensus.
+                try:
+                    wide_rows = _conn.execute(_text("""
+                        SELECT DISTINCT symbol FROM universe_scores
+                        WHERE view = 'POSITIVE' AND region = 'us'
+                          AND run_ts = (SELECT MAX(run_ts) FROM universe_scores WHERE region = 'us')
+                          AND symbol IS NOT NULL
+                    """)).fetchall()
+                    opp_universe.extend(str(r[0]) for r in wide_rows if r[0])
+                except Exception as _wide_e:
+                    log.warning("scheduler: universe_scores wide-pool fetch failed: %s", _wide_e)
         except Exception as _opp_e:
             log.warning("scheduler: consensus_refresh opp-universe fetch failed: %s", _opp_e)
-        # 2026-05-20 — raised cap 500 → 1000. The 30-day opportunity
-        # universe alone can be 300-500 symbols; combined with hot +
-        # warm we sometimes overflowed the old 500 cap.
+        # 2026-05-20 — raised cap 500 → 1000. Deep + wide pools combined
+        # routinely exceed the prior 500 cap.
         symbols = list(dict.fromkeys(symbols + warm + opp_universe))[:1000]
         if not symbols:
             # Fallback: top screener symbols if no user data yet
