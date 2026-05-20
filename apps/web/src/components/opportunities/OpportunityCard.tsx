@@ -578,20 +578,17 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         </div>
       )}
 
-      {/* 9. Tags row + Deep badge */}
-      {((o.portfolio_tags && o.portfolio_tags.length > 0) ||
-        o.data_depth === "deep") && (
+      {/* 9. Tags row.
+          2026-05-20 — `Deep` badge retired here. The data-depth dot
+          next to the symbol in the header still conveys the same
+          info without duplicating it as a tag. */}
+      {o.portfolio_tags && o.portfolio_tags.length > 0 && (
         <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 10 }}>
-          {o.portfolio_tags?.map((tag) => (
+          {o.portfolio_tags.map((tag) => (
             <span key={tag} style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", background: "rgba(26,143,212,0.08)", borderRadius: 4, padding: "2px 6px" }}>
               {tag}
             </span>
           ))}
-          {o.data_depth === "deep" && (
-            <span style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--tone-good)", background: "rgba(34,197,94,0.08)", borderRadius: 4, padding: "2px 6px" }} title="Full analyst pipeline">
-              Deep
-            </span>
-          )}
         </div>
       )}
 
