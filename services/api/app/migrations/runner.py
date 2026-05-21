@@ -762,6 +762,15 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260520_0141",
         module="app.migrations.versions.v20260520_0142_news_polygon_metadata",
     ),
+    # D4 + gate-rollout (2026-05-21) — telemetry table capturing every
+    # LA finalize_report consensus-delta gate fire (and future gates).
+    # Lets us measure fire rate, recovery rate, and tune thresholds
+    # from real LA behavior before flipping the gate universe-wide.
+    Migration(
+        revision="20260521_0143",
+        down_revision="20260520_0142",
+        module="app.migrations.versions.v20260521_0143_analyst_gate_telemetry",
+    ),
 ]
 
 

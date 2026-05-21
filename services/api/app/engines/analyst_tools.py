@@ -7016,6 +7016,88 @@ _CONSENSUS_CITATION_RE = re.compile(
 )
 
 
+def _gate_mode() -> str:
+    """Resolve the consensus-delta gate operating mode from env.
+
+    LA_CONSENSUS_DELTA_GATE values:
+      "0" / unset → off (gate is a no-op, no telemetry)
+      "1" / "true" / "yes" → enforced (gate rejects + writes telemetry)
+      "2" / "dry_run" → dry-run (gate evaluates + writes telemetry but
+                       does NOT reject — used for empirical fire-rate
+                       measurement before universe flip)
+
+    Also respects LA_CONSENSUS_DELTA_GATE_SYMBOLS — when set to a
+    comma-separated symbol list, the gate fires ONLY for those symbols
+    (smoke / phased rollout). Empty / unset means universe-scope.
+    """
+    raw = os.getenv("LA_CONSENSUS_DELTA_GATE", "0").strip().lower()
+    if raw in {"2", "dry_run", "dryrun"}:
+        return "dry_run"
+    if raw in {"1", "true", "yes", "on"}:
+        return "enforced"
+    return "off"
+
+
+def _gate_in_scope(symbol: str | None) -> bool:
+    """Symbol-scope check. When LA_CONSENSUS_DELTA_GATE_SYMBOLS is set
+    (comma-separated), gate fires only for matching symbols. Empty /
+    unset means universe-scope."""
+    raw = (os.getenv("LA_CONSENSUS_DELTA_GATE_SYMBOLS") or "").strip()
+    if not raw:
+        return True
+    if not symbol:
+        return False
+    allowed = {s.strip().upper() for s in raw.split(",") if s.strip()}
+    return symbol.strip().upper() in allowed
+
+
+def _write_gate_telemetry(
+    *,
+    symbol: str,
+    gate_name: str,
+    delta_pct: float | None,
+    consensus_mean: float | None,
+    target_base: float | None,
+    conviction: int | None,
+    quant_anchor_count: int | None,
+    required_anchor_count: int | None,
+    mode: str,
+    retry_attempt: int = 0,
+    run_id: str | None = None,
+) -> None:
+    """Persist a row to analyst_gate_telemetry. Best-effort — failure
+    must NEVER block the gate's primary path. The retry_attempt and
+    resolution fields are populated on first fire; downstream finalize
+    flow updates them on retry success/failure (out of scope for this
+    write-only call).
+    """
+    try:
+        from sqlalchemy import text as _text
+        from ..db import get_engine as _ge
+        eng = _ge()
+        with eng.connect() as conn:
+            conn.execute(_text("""
+                INSERT INTO analyst_gate_telemetry
+                  (symbol, run_id, gate_name, delta_pct, consensus_mean,
+                   target_base, conviction, quant_anchor_count,
+                   required_anchor_count, retry_attempt, mode)
+                VALUES
+                  (:symbol, :run_id, :gate_name, :delta_pct, :consensus_mean,
+                   :target_base, :conviction, :quant_anchor_count,
+                   :required_anchor_count, :retry_attempt, :mode)
+            """), {
+                "symbol": symbol, "run_id": run_id, "gate_name": gate_name,
+                "delta_pct": delta_pct, "consensus_mean": consensus_mean,
+                "target_base": target_base, "conviction": conviction,
+                "quant_anchor_count": quant_anchor_count,
+                "required_anchor_count": required_anchor_count,
+                "retry_attempt": retry_attempt, "mode": mode,
+            })
+            conn.commit()
+    except Exception as e:
+        log.debug("gate telemetry write failed: %s", e)
+
+
 def _consensus_delta_gate(
     params: dict, symbol: str | None = None,
 ) -> list[str]:
@@ -7034,10 +7116,19 @@ def _consensus_delta_gate(
     consensus is missing or invalid, the gate is skipped (best-effort —
     can't gate against data we don't have).
 
-    Flag-gated by LA_CONSENSUS_DELTA_GATE so universe-wide rollout can
-    happen behind a feature flag after smoke testing.
+    Modes (LA_CONSENSUS_DELTA_GATE env):
+      "0" / unset    → off
+      "1" / "true"   → enforced (return errors)
+      "2" / "dry_run"→ evaluate + write telemetry, do NOT return errors
+
+    Symbol scoping (LA_CONSENSUS_DELTA_GATE_SYMBOLS env):
+      Comma-separated list → fires only for those symbols
+      Empty / unset        → universe-scope
     """
-    if os.getenv("LA_CONSENSUS_DELTA_GATE", "0").lower() not in {"1", "true", "yes"}:
+    mode = _gate_mode()
+    if mode == "off":
+        return []
+    if not _gate_in_scope(symbol):
         return []
 
     target_base = params.get("target_base")
@@ -7095,6 +7186,8 @@ def _consensus_delta_gate(
     except (TypeError, ValueError):
         conviction = 0
 
+    delta_pct_signed_value = (delta / consensus_mean) * 100
+
     if delta_pct > 0.25:
         required_count = 3
         tier_label = ">25% off consensus"
@@ -7104,29 +7197,69 @@ def _consensus_delta_gate(
     else:
         # delta_pct > 0.15 but conviction >= 75 → conviction signals
         # confidence; let it through with just the existing variant_perception
-        # requirement (Phase 5.5).
+        # requirement (Phase 5.5). Still record telemetry — high-conviction
+        # divergences are exactly what we want to track empirically.
+        _write_gate_telemetry(
+            symbol=symbol,
+            gate_name="consensus_delta_gate",
+            delta_pct=delta_pct_signed_value,
+            consensus_mean=consensus_mean,
+            target_base=target_base_f,
+            conviction=conviction,
+            quant_anchor_count=quant_count,
+            required_anchor_count=0,  # high-conviction escape — no anchors required
+            mode=mode,
+        )
         return []
+
+    # Gate fires (whether passing or failing). Record telemetry before
+    # branching on the outcome so we capture every evaluation.
+    _write_gate_telemetry(
+        symbol=symbol,
+        gate_name="consensus_delta_gate",
+        delta_pct=delta_pct_signed_value,
+        consensus_mean=consensus_mean,
+        target_base=target_base_f,
+        conviction=conviction,
+        quant_anchor_count=quant_count,
+        required_anchor_count=required_count,
+        mode=mode,
+    )
 
     if quant_count < required_count:
         sign = "above" if delta > 0 else "below"
-        delta_pct_signed = (delta / consensus_mean) * 100
-        return [
-            (
-                f"D4 consensus-delta gate FAILED: your target_base "
-                f"${target_base_f:.2f} is {delta_pct_signed:+.1f}% {sign} "
-                f"consensus mean ${consensus_mean:.2f} ({tier_label}); "
-                f"variant_perception contains only {quant_count} quantified "
-                f"disagreement point(s) but {required_count} are required. "
-                f"You MUST name specific consensus assumptions you differ "
-                f"from with NUMBERS (percentages, $-figures, or bps) in "
-                f"variant_perception. Example: 'Street is modeling 12% "
-                f"FY27 EPS growth; our base case implies 4% reflecting "
-                f"$200M tariff drag + 150bps margin compression.' "
-                f"Alternatively, recalibrate target_base closer to consensus "
-                f"OR raise conviction_score above 75 (only if the analytical "
-                f"evidence genuinely supports a high-conviction divergence)."
+        error_msg = (
+            f"D4 consensus-delta gate FAILED: your target_base "
+            f"${target_base_f:.2f} is {delta_pct_signed_value:+.1f}% {sign} "
+            f"consensus mean ${consensus_mean:.2f} ({tier_label}); "
+            f"variant_perception contains only {quant_count} quantified "
+            f"disagreement point(s) but {required_count} are required. "
+            f"You MUST name specific consensus assumptions you differ "
+            f"from with NUMBERS (percentages, $-figures, or bps) in "
+            f"variant_perception. Example: 'Street is modeling 12% "
+            f"FY27 EPS growth; our base case implies 4% reflecting "
+            f"$200M tariff drag + 150bps margin compression.' "
+            f"Alternatively, recalibrate target_base closer to consensus "
+            f"OR raise conviction_score above 75 (only if the analytical "
+            f"evidence genuinely supports a high-conviction divergence)."
+        )
+        # In dry_run mode, we capture telemetry but never reject — lets us
+        # measure empirical fire rate before universe flip.
+        if mode == "dry_run":
+            log.info(
+                "consensus_delta_gate DRY_RUN fire: %s target=$%.2f cons=$%.2f "
+                "delta=%+.1f%% conv=%d anchors=%d req=%d (would_reject)",
+                symbol, target_base_f, consensus_mean, delta_pct_signed_value,
+                conviction, quant_count, required_count,
             )
-        ]
+            return []
+        log.info(
+            "consensus_delta_gate ENFORCED fire: %s target=$%.2f cons=$%.2f "
+            "delta=%+.1f%% conv=%d anchors=%d req=%d → REJECT",
+            symbol, target_base_f, consensus_mean, delta_pct_signed_value,
+            conviction, quant_count, required_count,
+        )
+        return [error_msg]
     return []
 
 

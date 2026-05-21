@@ -176,3 +176,145 @@ def test_no_symbol_skips_gate():
         symbol=None,
     )
     assert errors == []
+
+
+# ---------------------------------------------------------------------------
+# Gate-rollout (2026-05-21): dry-run mode + symbol-scoping
+# ---------------------------------------------------------------------------
+
+def test_dry_run_mode_evaluates_but_returns_empty(monkeypatch):
+    """LA_CONSENSUS_DELTA_GATE=2 (dry_run) → gate would have rejected but
+    returns [] so the agent's submission passes through unblocked. Used
+    for empirical fire-rate measurement before universe flip."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "2")
+    # Same input that fails under enforced mode
+    errors = _consensus_delta_gate(
+        {"target_base": 240.0, "conviction_score": 60, "variant_perception": "Too bullish."},
+        symbol="AAPL",
+    )
+    assert errors == []  # dry_run never rejects
+
+
+def test_dry_run_mode_writes_telemetry(monkeypatch):
+    """Dry-run still captures telemetry — that's the whole point."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "2")
+    writes: list[dict] = []
+
+    def _capture(**kwargs):
+        writes.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.engines.analyst_tools._write_gate_telemetry", _capture
+    )
+    errors = _consensus_delta_gate(
+        {"target_base": 240.0, "conviction_score": 60, "variant_perception": ""},
+        symbol="AAPL",
+    )
+    assert errors == []  # dry_run never rejects
+    assert len(writes) == 1
+    assert writes[0]["mode"] == "dry_run"
+    assert writes[0]["symbol"] == "AAPL"
+    assert writes[0]["quant_anchor_count"] == 0
+    assert writes[0]["required_anchor_count"] == 2  # 20% off + conv<75
+
+
+def test_enforced_mode_writes_telemetry_on_fail(monkeypatch):
+    """Enforced mode writes telemetry AND returns the error."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "1")
+    writes: list[dict] = []
+    monkeypatch.setattr(
+        "app.engines.analyst_tools._write_gate_telemetry",
+        lambda **kw: writes.append(kw),
+    )
+    errors = _consensus_delta_gate(
+        {"target_base": 260.0, "conviction_score": 60, "variant_perception": ""},
+        symbol="AAPL",
+    )
+    assert len(errors) == 1
+    assert len(writes) == 1
+    assert writes[0]["mode"] == "enforced"
+
+
+def test_enforced_mode_writes_telemetry_on_pass(monkeypatch):
+    """Telemetry is written when the gate engages (delta >15%), whether
+    the agent's variant_perception passes or fails the anchor check."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "1")
+    writes: list[dict] = []
+    monkeypatch.setattr(
+        "app.engines.analyst_tools._write_gate_telemetry",
+        lambda **kw: writes.append(kw),
+    )
+    # 30% above + 3 anchors → passes
+    vp = "Street models 12% growth; our 4% base case reflects 200bps margin compression."
+    errors = _consensus_delta_gate(
+        {"target_base": 260.0, "conviction_score": 60, "variant_perception": vp},
+        symbol="AAPL",
+    )
+    assert errors == []
+    assert len(writes) == 1
+    assert writes[0]["quant_anchor_count"] >= 3
+
+
+def test_high_conviction_escape_still_writes_telemetry(monkeypatch):
+    """conviction>=75 + delta>15% → no error, but we still want to know
+    the gate engaged. required_anchor_count=0 marks the escape path."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "1")
+    writes: list[dict] = []
+    monkeypatch.setattr(
+        "app.engines.analyst_tools._write_gate_telemetry",
+        lambda **kw: writes.append(kw),
+    )
+    errors = _consensus_delta_gate(
+        {"target_base": 240.0, "conviction_score": 80, "variant_perception": ""},
+        symbol="AAPL",
+    )
+    assert errors == []
+    assert len(writes) == 1
+    assert writes[0]["required_anchor_count"] == 0
+
+
+def test_symbol_scoping_excludes_off_list_symbols(monkeypatch):
+    """LA_CONSENSUS_DELTA_GATE_SYMBOLS=MSFT,NVDA → AAPL is out of scope
+    and the gate becomes a no-op for it."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "1")
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE_SYMBOLS", "MSFT,NVDA")
+    errors = _consensus_delta_gate(
+        {"target_base": 260.0, "conviction_score": 60, "variant_perception": ""},
+        symbol="AAPL",
+    )
+    assert errors == []  # AAPL skipped — out of smoke list
+
+
+def test_symbol_scoping_includes_listed_symbols(monkeypatch):
+    """Symbols ON the smoke list still get gated."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "1")
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE_SYMBOLS", "AAPL,MSFT")
+    errors = _consensus_delta_gate(
+        {"target_base": 260.0, "conviction_score": 60, "variant_perception": ""},
+        symbol="AAPL",
+    )
+    assert len(errors) == 1  # AAPL is in scope
+
+
+def test_symbol_scoping_empty_means_universe(monkeypatch):
+    """Empty LA_CONSENSUS_DELTA_GATE_SYMBOLS → universe scope (legacy)."""
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", "1")
+    monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE_SYMBOLS", "")
+    errors = _consensus_delta_gate(
+        {"target_base": 260.0, "conviction_score": 60, "variant_perception": ""},
+        symbol="AAPL",
+    )
+    assert len(errors) == 1  # universe-scope
+
+
+def test_gate_mode_resolution(monkeypatch):
+    """_gate_mode resolves env var to one of three states."""
+    from app.engines.analyst_tools import _gate_mode
+
+    for val, expected in [
+        ("0", "off"), ("", "off"), ("false", "off"),
+        ("1", "enforced"), ("true", "enforced"), ("yes", "enforced"), ("on", "enforced"),
+        ("2", "dry_run"), ("dry_run", "dry_run"), ("DRYRUN", "dry_run"),
+    ]:
+        monkeypatch.setenv("LA_CONSENSUS_DELTA_GATE", val)
+        assert _gate_mode() == expected, f"value {val!r} → expected {expected}"
