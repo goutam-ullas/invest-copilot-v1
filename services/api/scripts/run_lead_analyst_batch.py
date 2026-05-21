@@ -16,6 +16,61 @@ from app.engines.lead_analyst import run_lead_analyst, persist_verdict
 from sqlalchemy import text
 
 
+def _load_screener_top_n(
+    eng,
+    *,
+    methodology: str = "balanced",
+    n: int = 30,
+    region: str = "us",
+) -> list[str]:
+    """Return the top N symbols from the latest screener run for the
+    given methodology, by user_score (descending).
+
+    Used by --screener-top=N for manually-triggered batches that select
+    candidates quantitatively rather than from the hand-curated
+    coverage_universe. The screener runs nightly at 02:00 UTC across
+    ~2,500 symbols; this helper picks the freshest run.
+    """
+    with eng.connect() as conn:
+        # Per-methodology latest run (different methodologies may have
+        # different run_ts because each user-pref'd screener is computed
+        # independently).
+        latest = conn.execute(text("""
+            SELECT MAX(run_ts) FROM user_screener_rankings
+            WHERE region = :region AND methodology = :meth
+        """), {"region": region, "meth": methodology}).scalar()
+        if not latest:
+            print(f"WARN: no screener runs for methodology={methodology!r}")
+            return []
+        rows = conn.execute(text("""
+            SELECT DISTINCT symbol
+            FROM user_screener_rankings
+            WHERE region = :region AND methodology = :meth
+              AND run_ts = :ts
+              AND user_score IS NOT NULL
+            ORDER BY symbol
+            -- de-dupe across per-user rows by picking distinct symbols
+        """), {"region": region, "meth": methodology, "ts": latest}).fetchall()
+        all_syms = [r[0] for r in rows]
+        if not all_syms:
+            return []
+        # Score against the same run_ts (global_rank tie-broken by
+        # user_score). Use the lowest global_rank (= best) per symbol.
+        ranked = conn.execute(text("""
+            SELECT symbol, MIN(global_rank) AS best_rank,
+                   MAX(user_score) AS best_score
+            FROM user_screener_rankings
+            WHERE region = :region AND methodology = :meth
+              AND run_ts = :ts
+              AND user_score IS NOT NULL
+            GROUP BY symbol
+            ORDER BY best_rank ASC NULLS LAST, best_score DESC NULLS LAST
+            LIMIT :n
+        """), {"region": region, "meth": methodology, "ts": latest,
+               "n": int(n)}).fetchall()
+        return [r[0] for r in ranked]
+
+
 def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn) -> str:
     """Build a rich quant briefing from all available data tables."""
     lines = [
@@ -216,20 +271,58 @@ def main():
     # Parse CLI flags
     custom_symbols = None
     force_all = False  # --force: skip freshness check
+    screener_top_n: int | None = None  # --screener-top=N
+    screener_methodology = "balanced"   # --screener-methodology=balanced|momentum|...
+    include_demo_portfolio = False      # --include-demo: prepend the public-demo set
     for arg in sys.argv[1:]:
         if arg.startswith("--symbols="):
             custom_symbols = arg.split("=", 1)[1].split(",")
         elif arg == "--force":
             force_all = True
+        elif arg.startswith("--screener-top="):
+            try:
+                screener_top_n = int(arg.split("=", 1)[1])
+            except ValueError:
+                print(f"WARN: bad --screener-top value: {arg}")
+        elif arg.startswith("--screener-methodology="):
+            screener_methodology = arg.split("=", 1)[1].strip()
+        elif arg == "--include-demo":
+            include_demo_portfolio = True
         elif arg.startswith("--tier=") or arg == "--watching" or arg == "--all":
             print(f"DEPRECATED: {arg} — batch runner now uses analysis_eligibility. Use --symbols= for overrides.")
 
+    # Source A — explicit symbol list (manual override)
     if custom_symbols:
-        # Manual override: run specific symbols (skip freshness check)
-        target_symbols = [s.strip().upper() for s in custom_symbols]
+        target_symbols = [s.strip().upper() for s in custom_symbols if s.strip()]
         print(f"Manual override: {len(target_symbols)} symbols")
+    # Source B — top N from the quant screener (new in 2026-05-21)
+    elif screener_top_n is not None:
+        demo = ["GOOGL", "META", "TSLA", "AAPL", "JPM", "AMZN", "MSFT"]
+        if include_demo_portfolio:
+            # Demo symbols always included; screener fills the remainder
+            # so the final batch is exactly screener_top_n symbols.
+            screener_budget = max(0, screener_top_n - len(demo))
+            screener_syms = _load_screener_top_n(
+                eng, methodology=screener_methodology, n=screener_budget * 2,
+            )  # pull 2x to allow demo de-dup without short-batches
+            existing = set(demo)
+            screener_filtered = [s for s in screener_syms if s not in existing][:screener_budget]
+            target_symbols = demo + screener_filtered
+            print(
+                f"Screener top-{screener_top_n} + demo: {len(demo)} demo "
+                f"+ {len(screener_filtered)} screener "
+                f"(methodology={screener_methodology}) = {len(target_symbols)} symbols"
+            )
+        else:
+            target_symbols = _load_screener_top_n(
+                eng, methodology=screener_methodology, n=screener_top_n,
+            )
+            print(
+                f"Screener top-{screener_top_n} (methodology={screener_methodology}): "
+                f"{len(target_symbols)} symbols"
+            )
+    # Source C — analysis_eligibility default (legacy coverage_universe path)
     else:
-        # Default: eligible symbols that need analysis (stale or never-analyzed)
         from app.engines.analysis_eligibility import (
             get_analysis_eligible_symbols,
             get_symbols_needing_analysis,
