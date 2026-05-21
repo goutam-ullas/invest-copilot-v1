@@ -189,6 +189,18 @@ live state. A risk factor extracted from a 10-K filed 18 months before `Today`
 may already be resolved, materialized, or superseded; cross-check against
 guidance and recent news before letting it drive your scenario sizing.
 
+**Validity overlay (D6 V2) — items tagged [SUPERSEDED] or [PARTIALLY
+RESOLVED] in the disclosed-forward-risks / opportunities block carry a
+news-confirmed validity verdict that supersedes the raw filing text.
+Their `effective_weight = freshness_score × validity_weight` is what you
+multiply against subjective magnitude when sizing scenarios — not the
+raw filing wording. A risk filed 4 months ago (freshness 0.9) but tagged
+SUPERSEDED (validity_weight 0.1) has effective_weight ≈ 0.09 and should
+NOT be used as a primary bear driver. Conversely, an item tagged
+STILL_OPERATIVE (or untagged — default weight 1.0) is unaffected; the
+overlay layers ON TOP of the V1 age signal, it never strengthens stale
+items beyond their freshness_score.
+
 ## Assessment Decision Rules — view is derived, not chosen
 
 The view is NOT an agent parameter. finalize_report derives it server-side from

@@ -614,6 +614,63 @@ def job_risk_factors_refresh():
         log.exception("scheduler: risk_factors_refresh failed: %s", e)
 
 
+def job_risk_validity_active():
+    """D6 V2 (2026-05-21) — active_coverage tier overlay refresh. Runs
+    4×/day (every 6h). Validates news-confirmed supersession of each
+    active-coverage symbol's filing risks + opportunities. ~20 symbols
+    × ~5 items each → ~100 Haiku calls per cycle (~$0.10/day).
+    """
+    log.info("scheduler: starting risk_validity_active")
+    try:
+        from ..engines.risk_validity_engine import (
+            run_validity_refresh_batch,
+            RISK_VALIDITY_ENABLED,
+        )
+        if not RISK_VALIDITY_ENABLED:
+            log.info("scheduler: risk_validity_active flag off, skipping")
+            return
+        result = run_validity_refresh_batch(tier="active_coverage", limit=50)
+        log.info("scheduler: risk_validity_active done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: risk_validity_active failed: %s", e)
+
+
+def job_risk_validity_watching():
+    """D6 V2 — watching tier weekly refresh. Mon 02:00 UTC.
+    ~500 symbols × ~5 items → ~2500 Haiku calls/week (~$10/mo)."""
+    log.info("scheduler: starting risk_validity_watching")
+    try:
+        from ..engines.risk_validity_engine import (
+            run_validity_refresh_batch,
+            RISK_VALIDITY_ENABLED,
+        )
+        if not RISK_VALIDITY_ENABLED:
+            log.info("scheduler: risk_validity_watching flag off, skipping")
+            return
+        result = run_validity_refresh_batch(tier="watching", limit=600)
+        log.info("scheduler: risk_validity_watching done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: risk_validity_watching failed: %s", e)
+
+
+def job_risk_validity_cold():
+    """D6 V2 — cold tier monthly refresh. 1st of month, 03:00 UTC.
+    ~900 symbols × ~5 items → ~4500 Haiku calls/month (~$5/mo)."""
+    log.info("scheduler: starting risk_validity_cold")
+    try:
+        from ..engines.risk_validity_engine import (
+            run_validity_refresh_batch,
+            RISK_VALIDITY_ENABLED,
+        )
+        if not RISK_VALIDITY_ENABLED:
+            log.info("scheduler: risk_validity_cold flag off, skipping")
+            return
+        result = run_validity_refresh_batch(tier="cold", limit=1500)
+        log.info("scheduler: risk_validity_cold done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: risk_validity_cold failed: %s", e)
+
+
 def job_citation_health():
     """Phase 7.26/F1 — nightly citation URL health check.
 
@@ -2409,6 +2466,37 @@ def start_scheduler():
         job_opportunities_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=40),
         id="opportunities_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # D6 V2 (2026-05-21) — risk-validity overlay refresh, three tiers:
+    #   active_coverage → every 6h (4×/day)
+    #   watching        → Mon 02:00 UTC weekly
+    #   cold            → 1st of month 03:00 UTC
+    # Each tier checks `next_due` per row before recomputing, so re-running
+    # the job is idempotent and only burns Haiku calls on truly due rows.
+    sched.add_job(
+        job_risk_validity_active,
+        CronTrigger(hour="*/6"),
+        id="risk_validity_active",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    sched.add_job(
+        job_risk_validity_watching,
+        CronTrigger(day_of_week="mon", hour=2, minute=0),
+        id="risk_validity_watching",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    sched.add_job(
+        job_risk_validity_cold,
+        CronTrigger(day=1, hour=3, minute=0),
+        id="risk_validity_cold",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

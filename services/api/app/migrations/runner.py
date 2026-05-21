@@ -771,6 +771,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260520_0142",
         module="app.migrations.versions.v20260521_0143_analyst_gate_telemetry",
     ),
+    # D6 V2 (2026-05-21) — overlay table tracking news-confirmed
+    # supersession of filing risks. effective_weight in the LA briefing
+    # becomes freshness_score (V1, age-based) × overlay_weight (V2,
+    # news-based). One row per (symbol, item_kind, category, title,
+    # filing_as_of); upserted by risk_validity_engine.refresh_symbol.
+    Migration(
+        revision="20260521_0144",
+        down_revision="20260521_0143",
+        module="app.migrations.versions.v20260521_0144_risk_validity_overlay",
+    ),
 ]
 
 

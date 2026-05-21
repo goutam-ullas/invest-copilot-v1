@@ -335,6 +335,42 @@ def _compute_freshness_score(as_of_iso: Any) -> tuple[float | None, str]:
     return score, label
 
 
+def _safe_overlay_lookup(symbol: str | None) -> dict:
+    """D6 V2 (2026-05-21) — fetch news-confirmed validity overlay for symbol.
+    Returns dict keyed by (item_kind, category, title); empty when feature
+    flag is off, no rows exist, or read fails (engine never raises)."""
+    if not symbol:
+        return {}
+    try:
+        if os.getenv("RISK_VALIDITY_ENABLED", "0") != "1":
+            return {}
+        from .risk_validity_engine import get_overlay
+        return get_overlay(symbol) or {}
+    except Exception as e:
+        log.debug("overlay lookup failed for %s: %s", symbol, e)
+        return {}
+
+
+def _attach_overlay(item: dict, overlay_map: dict, item_kind: str) -> None:
+    """Look up the per-item overlay verdict and attach validity_status,
+    validity_weight, supersession_reason + compute effective_weight =
+    freshness_score × validity_weight (default 1.0 when missing).
+    Mutates item in place."""
+    key = (item_kind, item.get("category") or "", item.get("title") or "")
+    ov = overlay_map.get(key) if isinstance(overlay_map, dict) else None
+    if isinstance(ov, dict):
+        item["validity_status"] = ov.get("status") or "unknown"
+        item["validity_weight"] = float(ov.get("overlay_weight") or 1.0)
+        item["supersession_reason"] = ov.get("supersession_reason") or None
+    else:
+        item["validity_status"] = "unknown"
+        item["validity_weight"] = 1.0
+        item["supersession_reason"] = None
+    fresh = item.get("freshness_score")
+    fresh_f = float(fresh) if isinstance(fresh, (int, float)) else 1.0
+    item["effective_weight"] = round(fresh_f * float(item["validity_weight"]), 4)
+
+
 def _items_from_risks(
     risks: dict | None,
     symbol: str | None,
@@ -370,6 +406,8 @@ def _items_from_risks(
             str(item.get("severity") or "").upper(), 3,
         )
 
+    overlay_map = _safe_overlay_lookup(symbol)
+
     ranked: list[dict] = []
     for cat, label in _RISK_CATEGORY_LABEL.items():
         for item in risks.get(cat) or []:
@@ -379,7 +417,7 @@ def _items_from_risks(
             body = item.get("description") or item.get("detail") or ""
             if not title or not body:
                 continue
-            ranked.append({
+            built = {
                 "title": str(title).strip(),
                 "body": str(body).strip(),
                 "category": cat,
@@ -389,7 +427,9 @@ def _items_from_risks(
                 "freshness_score": freshness_score,
                 "freshness_label": freshness_label,
                 "_severity": _sev_rank(item),
-            })
+            }
+            _attach_overlay(built, overlay_map, item_kind="risk")
+            ranked.append(built)
     ranked.sort(key=lambda it: it["_severity"])
     for it in ranked:
         it.pop("_severity", None)
@@ -426,6 +466,8 @@ def _items_from_opportunities(
             str(item.get("severity") or "").upper(), 3,
         )
 
+    overlay_map = _safe_overlay_lookup(symbol)
+
     ranked: list[dict] = []
     for cat, label in _OPP_CATEGORY_LABEL.items():
         for item in opps.get(cat) or []:
@@ -435,7 +477,7 @@ def _items_from_opportunities(
             body = item.get("description") or item.get("detail") or ""
             if not title or not body:
                 continue
-            ranked.append({
+            built = {
                 "title": str(title).strip(),
                 "body": str(body).strip(),
                 "category": cat,
@@ -445,7 +487,9 @@ def _items_from_opportunities(
                 "freshness_score": freshness_score,
                 "freshness_label": freshness_label,
                 "_severity": _sev_rank(item),
-            })
+            }
+            _attach_overlay(built, overlay_map, item_kind="opportunity")
+            ranked.append(built)
     ranked.sort(key=lambda it: it["_severity"])
     for it in ranked:
         it.pop("_severity", None)
@@ -3564,6 +3608,10 @@ def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
             if RISK_FACTORS_ENABLED:
                 risks = get_latest_risks(symbol)
                 if risks:
+                    # D6 V2 — fetch overlay so we can annotate each HIGH-severity
+                    # risk with news-confirmed status. Superseded risks should
+                    # NOT drive bear scenarios.
+                    overlay_map = _safe_overlay_lookup(symbol)
                     high_lines: list[str] = []
                     for cat in (
                         "technology_risk", "regulatory_risk", "competitive_risk",
@@ -3571,15 +3619,39 @@ def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
                     ):
                         for item in (risks.get(cat) or []):
                             if (item.get("severity") or "").upper() == "HIGH":
+                                title = item.get("title") or ""
+                                desc = item.get("description") or ""
+                                # Annotate with overlay verdict when present.
+                                ov_key = ("risk", cat, title.strip())
+                                ov = overlay_map.get(ov_key) if isinstance(overlay_map, dict) else None
+                                status_tag = ""
+                                if isinstance(ov, dict):
+                                    st = (ov.get("status") or "unknown").lower()
+                                    if st == "superseded":
+                                        reason = (ov.get("supersession_reason") or "").strip()[:160]
+                                        status_tag = (
+                                            f" [SUPERSEDED — weight 0.1× — {reason}]"
+                                            if reason else " [SUPERSEDED — weight 0.1×]"
+                                        )
+                                    elif st == "partially_resolved":
+                                        reason = (ov.get("supersession_reason") or "").strip()[:160]
+                                        status_tag = (
+                                            f" [PARTIALLY RESOLVED — weight 0.3× — {reason}]"
+                                            if reason else " [PARTIALLY RESOLVED — weight 0.3×]"
+                                        )
                                 high_lines.append(
                                     f"- [{cat.replace('_risk','').upper()}] "
-                                    f"{item.get('title')}: {item.get('description')}"
+                                    f"{title}: {desc}{status_tag}"
                                 )
                     if high_lines or risks.get("summary"):
                         forward_risks_block = (
                             "\n\n## DISCLOSED FORWARD RISKS (from 10-K Item 1A)\n"
                             + (f"Summary: {risks.get('summary')}\n\n" if risks.get("summary") else "")
                             + "\n".join(high_lines[:10])
+                            + "\n\nNOTE: items tagged [SUPERSEDED] or [PARTIALLY RESOLVED]\n"
+                              "carry a news-confirmed validity overlay — weight them at\n"
+                              "0.1× / 0.3× of their raw filing-disclosed magnitude when\n"
+                              "sizing scenarios; do NOT use them as primary bear drivers."
                         )
                         if risks.get("disruption_flag"):
                             forward_risks_block += (
@@ -3890,6 +3962,7 @@ def _handle_bull_champion(params: dict, **kwargs) -> dict:
         if OPPORTUNITIES_ENABLED and symbol:
             opps = get_latest_opportunities(symbol)
             if opps:
+                overlay_map = _safe_overlay_lookup(symbol)
                 high_lines: list[str] = []
                 for cat in (
                     "technology_opportunity", "regulatory_tailwind",
@@ -3897,15 +3970,36 @@ def _handle_bull_champion(params: dict, **kwargs) -> dict:
                 ):
                     for item in (opps.get(cat) or []):
                         if (item.get("severity") or "").upper() == "HIGH":
+                            title = item.get("title") or ""
+                            desc = item.get("description") or ""
+                            ov_key = ("opportunity", cat, title.strip())
+                            ov = overlay_map.get(ov_key) if isinstance(overlay_map, dict) else None
+                            status_tag = ""
+                            if isinstance(ov, dict):
+                                st = (ov.get("status") or "unknown").lower()
+                                if st == "superseded":
+                                    reason = (ov.get("supersession_reason") or "").strip()[:160]
+                                    status_tag = (
+                                        f" [SUPERSEDED — weight 0.1× — {reason}]"
+                                        if reason else " [SUPERSEDED — weight 0.1×]"
+                                    )
+                                elif st == "partially_resolved":
+                                    reason = (ov.get("supersession_reason") or "").strip()[:160]
+                                    status_tag = (
+                                        f" [PARTIALLY RESOLVED — weight 0.3× — {reason}]"
+                                        if reason else " [PARTIALLY RESOLVED — weight 0.3×]"
+                                    )
                             high_lines.append(
                                 f"- [{cat.replace('_','').upper()}] "
-                                f"{item.get('title')}: {item.get('description')}"
+                                f"{title}: {desc}{status_tag}"
                             )
                 if high_lines or opps.get("summary"):
                     forward_opportunities_block = (
                         "\n\n## DISCLOSED FORWARD OPPORTUNITIES (from 10-K Item 7 MD&A)\n"
                         + (f"Summary: {opps.get('summary')}\n\n" if opps.get("summary") else "")
                         + "\n".join(high_lines[:10])
+                        + "\n\nNOTE: items tagged [SUPERSEDED] or [PARTIALLY RESOLVED]\n"
+                          "carry a news-confirmed validity overlay — weight at 0.1× / 0.3×."
                     )
                     if opps.get("disruption_winner"):
                         forward_opportunities_block += (
