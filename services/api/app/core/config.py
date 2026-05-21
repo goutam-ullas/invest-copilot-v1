@@ -356,6 +356,20 @@ class Settings:
         "LA_FINALIZE_REPAIR_MODEL", "claude-sonnet-4-20250514"
     )
 
+    # Phase B cost-optimization (2026-05-21) — pre-compute the
+    # adversarial_challenge + bull_champion Haiku briefs ONCE before the
+    # LA loop kicks off and splice them into the initial briefing. The
+    # LA can then satisfy the reconciler's symmetric-coverage gate by
+    # echoing >=2 bear_cases + >=2 bull_cases inline on finalize_report
+    # (already an accepted reconciler path) instead of round-tripping
+    # the Haiku calls mid-loop. Eliminates 2 Opus iterations per symbol
+    # whose only job was to invoke the bear/bull tools and shuffle their
+    # 1.5K-token responses through the conversation tail.
+    # Default OFF until smoke-validated; set to '1' to enable.
+    LA_PRECOMPUTE_BEAR_BULL: bool = os.getenv(
+        "LA_PRECOMPUTE_BEAR_BULL", "0"
+    ).lower() in ("1", "true", "yes")
+
     # Live-price overlay for the symbol-detail read path (Phase Q6,
     # 2026-05-13). The Opportunities surface already overlays live
     # close on top of analysis-time prices via

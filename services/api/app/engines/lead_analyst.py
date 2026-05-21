@@ -898,6 +898,202 @@ def _build_system_prompt(
 
 
 # ---------------------------------------------------------------------------
+# Phase B (2026-05-21) — pre-compute adversarial + bull-champion briefs
+# ---------------------------------------------------------------------------
+#
+# Background: today the LA loop must call `adversarial_challenge` +
+# `bull_champion` mid-flight. Each is a Haiku sub-call (~$0.01) whose
+# ~1,500-token output flows back as a tool_result that Opus re-reads on
+# subsequent turns at $15/MTOK uncached. Two such iterations per symbol
+# cost ~$0.60-0.80 in Opus output + conversation overhead.
+#
+# Phase B replaces those mid-loop calls with a single pre-loop pass that
+# runs both Haiku endpoints on a seed thesis built from the deterministic
+# quant briefing. The results are spliced into the initial briefing as
+# named sections. The LA reads them once (part of the cached prefix) and
+# satisfies the reconciler's symmetric-coverage gate by echoing >=2
+# `bear_cases` + >=2 `bull_cases` inline on finalize_report — already an
+# accepted reconciler path (analyst_tools.py:6932-6955 "OR submit >=2
+# bear_cases/bull_cases entries"). No reconciler change required.
+#
+# Activation: LA_PRECOMPUTE_BEAR_BULL=1 (default off until smoke-validated).
+
+
+def _build_seed_thesis(symbol: str, sector: str | None, price: float | None,
+                       briefing_text: str) -> str:
+    """Build a thin seed thesis for the pre-computed bear/bull Haiku calls.
+
+    We don't have the LA's actual thesis yet at this point — it hasn't
+    reasoned. What we DO have is the deterministic briefing (forensic,
+    valuation signals, consensus, technical), which is enough context
+    for Haiku to enumerate the most material bear/bull arguments
+    grounded in real filing + market data.
+    """
+    sector_str = sector or "Unknown sector"
+    price_str = f"${price:,.2f}" if price else "current price"
+    # Just the first ~1500 chars of the quant briefing — covers
+    # valuation summary, forensic flags, and consensus PT range.
+    briefing_excerpt = (briefing_text or "")[:1500]
+    return (
+        f"{symbol} ({sector_str}) trading at {price_str}.\n\n"
+        f"Briefing extract:\n{briefing_excerpt}\n\n"
+        "(Pre-computed bear/bull pass — seed thesis is briefing-derived; "
+        "the LA's full thesis will be authored in the agentic loop.)"
+    )
+
+
+def _precompute_adversarial_briefs(
+    symbol: str,
+    sector: str | None,
+    price: float | None,
+    briefing_text: str,
+    conn=None,
+    db_engine=None,
+) -> tuple[str, str] | None:
+    """Run the adversarial_challenge + bull_champion Haiku endpoints
+    once, BEFORE the LA loop kicks off. Returns formatted (bear_section,
+    bull_section) text for splicing into the initial briefing, or None
+    on any failure (caller treats None as "fall back to mid-loop call").
+
+    Both handlers internally fetch filing_risk_factors / filing_
+    opportunities / transcript_extraction for the symbol — those data
+    surfaces work without a real thesis. Haiku is given a seed thesis
+    built from the briefing so the rebuttals are grounded.
+
+    Cost: ~$0.02 per symbol (2 Haiku calls). Saves ~$0.60-0.80 by
+    eliminating 2 Opus iterations that previously round-tripped the
+    Haiku outputs through the conversation tail.
+    """
+    if not symbol:
+        return None
+    try:
+        from .analyst_tools import _handle_adversarial_challenge, _handle_bull_champion
+    except Exception as e:
+        log.debug("precompute_adversarial: import failed: %s", e)
+        return None
+
+    seed_thesis = _build_seed_thesis(symbol, sector, price, briefing_text)
+    params = {
+        "current_thesis": seed_thesis,
+        "key_assumptions": {},
+    }
+
+    try:
+        bear_result = _handle_adversarial_challenge(
+            params, symbol=symbol, conn=conn, db_engine=db_engine,
+        )
+    except Exception as e:
+        log.debug("precompute adversarial_challenge failed for %s: %s", symbol, e)
+        bear_result = None
+
+    try:
+        bull_result = _handle_bull_champion(
+            params, symbol=symbol, conn=conn, db_engine=db_engine,
+        )
+    except Exception as e:
+        log.debug("precompute bull_champion failed for %s: %s", symbol, e)
+        bull_result = None
+
+    if not bear_result and not bull_result:
+        return None
+
+    def _format_items(items: list, label: str) -> str:
+        out_lines = [f"  ### Pre-computed {label} candidates"]
+        for i, it in enumerate(items[:5], start=1):
+            if not isinstance(it, dict):
+                continue
+            title = (it.get("title") or "").strip()
+            body = (it.get("body") or it.get("description") or "").strip()
+            if title and body:
+                out_lines.append(f"  {i}. **{title}** — {body[:280]}")
+        return "\n".join(out_lines) if len(out_lines) > 1 else ""
+
+    # Bear section
+    bear_section = ""
+    if isinstance(bear_result, dict):
+        rebuttals = bear_result.get("rebuttals") or []
+        shifts = bear_result.get("secular_shifts") or []
+        items = bear_result.get("items") or []
+        bear_lines = ["## PRE-COMPUTED BEAR CHALLENGE (Haiku, advisory)"]
+        if bear_result.get("thesis_challenge"):
+            bear_lines.append(f"  Strongest bear case: {bear_result.get('strongest_bear_case','')[:400]}")
+        if rebuttals:
+            bear_lines.append("  Rebuttals against the seed thesis:")
+            for i, r in enumerate(rebuttals[:5], 1):
+                if isinstance(r, dict):
+                    txt = r.get("description") or r.get("rebuttal") or r.get("body") or ""
+                else:
+                    txt = str(r)
+                if txt:
+                    bear_lines.append(f"    {i}. {str(txt)[:280]}")
+        if shifts:
+            bear_lines.append("  Secular shifts to watch:")
+            for s in shifts[:3]:
+                if isinstance(s, dict):
+                    txt = s.get("description") or s.get("shift") or ""
+                else:
+                    txt = str(s)
+                if txt:
+                    bear_lines.append(f"    - {str(txt)[:200]}")
+        if items:
+            block = _format_items(items, "bear_cases")
+            if block:
+                bear_lines.append(block)
+        bear_lines.append(
+            "\n  USE THIS: Copy >=2 entries into `bear_cases` on finalize_report "
+            "(each as {title, body}). Refine wording for your own thesis but keep "
+            "the underlying risk grounded in the rebuttals/items above. You do NOT "
+            "need to call `adversarial_challenge` mid-loop unless you want to "
+            "challenge a different thesis than the briefing-seed one."
+        )
+        bear_section = "\n".join(bear_lines) + "\n"
+
+    # Bull section
+    bull_section = ""
+    if isinstance(bull_result, dict):
+        reinforcements = bull_result.get("reinforcements") or bull_result.get("rebuttals") or []
+        tailwinds = bull_result.get("secular_tailwinds") or bull_result.get("secular_shifts") or []
+        items = bull_result.get("items") or []
+        bull_lines = ["## PRE-COMPUTED BULL CASE (Haiku, advisory)"]
+        if bull_result.get("strongest_bull_case"):
+            bull_lines.append(f"  Strongest bull case: {bull_result.get('strongest_bull_case','')[:400]}")
+        if reinforcements:
+            bull_lines.append("  Reinforcements for the seed thesis:")
+            for i, r in enumerate(reinforcements[:5], 1):
+                if isinstance(r, dict):
+                    txt = r.get("description") or r.get("reinforcement") or r.get("body") or ""
+                else:
+                    txt = str(r)
+                if txt:
+                    bull_lines.append(f"    {i}. {str(txt)[:280]}")
+        if tailwinds:
+            bull_lines.append("  Secular tailwinds:")
+            for s in tailwinds[:3]:
+                if isinstance(s, dict):
+                    txt = s.get("description") or s.get("tailwind") or ""
+                else:
+                    txt = str(s)
+                if txt:
+                    bull_lines.append(f"    - {str(txt)[:200]}")
+        if items:
+            block = _format_items(items, "bull_cases")
+            if block:
+                bull_lines.append(block)
+        bull_lines.append(
+            "\n  USE THIS: Copy >=2 entries into `bull_cases` on finalize_report "
+            "(each as {title, body}). You do NOT need to call `bull_champion` "
+            "mid-loop unless your final thesis materially diverges from the "
+            "briefing-seed one."
+        )
+        bull_section = "\n".join(bull_lines) + "\n"
+
+    if not bear_section and not bull_section:
+        return None
+
+    return bear_section, bull_section
+
+
+# ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
 
@@ -1110,6 +1306,51 @@ def run_lead_analyst(
         log.debug("lead_analyst candidate seed failed: %s", _e)
         seed_candidates = []
 
+    # Phase B (2026-05-21) — pre-compute the adversarial + bull-champion
+    # Haiku briefs once before the loop and splice them into the
+    # briefing. The LA satisfies the reconciler's symmetric-coverage
+    # gate by echoing >=2 bear_cases + >=2 bull_cases inline on
+    # finalize_report (an accepted reconciler path). Saves ~$0.60/symbol
+    # in Opus output + conversation-tail overhead.
+    bear_bull_section = ""
+    precompute_active = False
+    try:
+        from ..core.config import settings as _settings
+        if getattr(_settings, "LA_PRECOMPUTE_BEAR_BULL", False):
+            res = _precompute_adversarial_briefs(
+                symbol, sector, price, quant_briefing_text,
+                conn=conn, db_engine=db_engine,
+            )
+            if res:
+                bear_section, bull_section = res
+                bear_bull_section = "\n" + bear_section + "\n" + bull_section + "\n"
+                precompute_active = True
+                log.info(
+                    "lead_analyst(%s): pre-computed bear/bull briefs spliced "
+                    "(%d + %d chars) — LA can echo inline on finalize_report",
+                    symbol, len(bear_section), len(bull_section),
+                )
+    except Exception as _pbe:
+        log.debug("lead_analyst(%s): pre-compute path skipped: %s", symbol, _pbe)
+        bear_bull_section = ""
+        precompute_active = False
+
+    # Phase B nudge — when pre-compute fired, tell the LA explicitly to
+    # SKIP the mid-loop adversarial_challenge / bull_champion calls and
+    # echo the pre-computed brief entries inline on finalize_report
+    # instead. Without this nudge the LA follows habit and re-calls the
+    # tools anyway (negating the saving).
+    precompute_nudge = (
+        "\n**Pre-computed bear/bull briefs are provided in the sections above** "
+        "— you do NOT need to call `adversarial_challenge` or `bull_champion` "
+        "mid-loop. Copy >=2 entries from each brief into `bear_cases` and "
+        "`bull_cases` on `finalize_report` (each as {title, body}); refine "
+        "wording for your specific thesis. Mid-loop calls to those tools "
+        "are still allowed if your final thesis materially diverges from the "
+        "briefing-seed used to generate the pre-computed briefs.\n"
+        if precompute_active else ""
+    )
+
     # Build initial message
     initial_message = (
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
@@ -1120,7 +1361,9 @@ def run_lead_analyst(
         f"{catalysts_section}"
         f"{track_section}"
         f"{quality_trajectory_section}"
-        f"{candidates_section}\n"
+        f"{candidates_section}"
+        f"{bear_bull_section}"
+        f"{precompute_nudge}\n"
         f"Analyze {symbol} and produce your investment assessment. "
         f"Start by selecting the right valuation framework."
     )
@@ -1145,6 +1388,17 @@ def run_lead_analyst(
     # list is fine; the retry handler treats it as "no candidates available".
     if seed_candidates:
         run_overrides["_narrative_seed_candidates"] = seed_candidates
+
+    # Phase B (2026-05-21) — when the bear/bull pre-compute succeeded,
+    # mark the existing reconciler flags so the LA's finalize_report
+    # doesn't get rejected for "you didn't call adversarial_challenge".
+    # The LA still must supply >=2 bear_cases + >=2 bull_cases — the
+    # symmetric-coverage gate's OR path. The pre-computed briefs in the
+    # initial message tell the LA exactly what to put in those lists.
+    if precompute_active:
+        run_overrides["_adversarial_called"] = True
+        run_overrides["_bull_champion_called"] = True
+        run_overrides["_bear_bull_precomputed"] = True
 
     # 2026-05-20 Phase B — read the per-thread run_id (set by
     # durable_jobs._target before invoking the queued fn). When the
