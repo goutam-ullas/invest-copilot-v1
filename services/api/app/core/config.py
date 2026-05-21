@@ -370,6 +370,27 @@ class Settings:
         "LA_PRECOMPUTE_BEAR_BULL", "0"
     ).lower() in ("1", "true", "yes")
 
+    # Phase C cost-optimization (2026-05-21) — conversation tail
+    # compression. By LA turn 8-10 the `messages` array carries ~10K
+    # tokens of past tool_results being re-sent uncached every turn at
+    # $15/MTOK input ($1.50 per symbol just on re-reading). This setting
+    # truncates older tool_result JSON to keep the conversation
+    # manageable while preserving the most-recent `keep_recent` results
+    # verbatim. Set to N > 0 to enable (e.g., 3 means "keep the last 3
+    # turns' tool_results intact; truncate older ones"). Default 0 = off.
+    LA_COMPRESS_TAIL_AFTER_N: int = int(
+        os.getenv("LA_COMPRESS_TAIL_AFTER_N", "0")
+    )
+    # Per-tool-result truncation budget (chars) when compression is
+    # active. 800 chars typically retains the top-level result fields
+    # (blended_target, scenarios, summary stats) which the LA needs
+    # for downstream reasoning, while dropping the verbose narrative
+    # tail. The full result remains accessible to downstream consumers
+    # via the `all_tool_results` in-memory dict.
+    LA_COMPRESS_TAIL_KEEP_CHARS: int = int(
+        os.getenv("LA_COMPRESS_TAIL_KEEP_CHARS", "800")
+    )
+
     # Live-price overlay for the symbol-detail read path (Phase Q6,
     # 2026-05-13). The Opportunities surface already overlays live
     # close on top of analysis-time prices via

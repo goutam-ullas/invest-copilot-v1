@@ -289,6 +289,23 @@ def call_claude_agentic(
         _agentic_log.info("agentic loop iteration %d/%d", iteration + 1, max_iterations)
         cumulative_usage["iterations"] = iteration + 1
 
+        # Phase C — tail compression. Before sending the next request,
+        # truncate older tool_results so we stop paying $15/MTOK input
+        # to re-read 10K+ tokens of verbose JSON. The most-recent
+        # `keep_recent` results stay verbatim so the LA can still reason
+        # from current state. Disabled when LA_COMPRESS_TAIL_AFTER_N=0.
+        keep_recent = getattr(settings, "LA_COMPRESS_TAIL_AFTER_N", 0) or 0
+        if keep_recent > 0:
+            keep_chars = getattr(settings, "LA_COMPRESS_TAIL_KEEP_CHARS", 800) or 800
+            saved_chars = _compress_old_tool_results(
+                messages, keep_recent=keep_recent, keep_chars=keep_chars,
+            )
+            if saved_chars > 0:
+                cumulative_usage["compress_chars_saved"] = (
+                    int(cumulative_usage.get("compress_chars_saved", 0) or 0)
+                    + saved_chars
+                )
+
         response = client.messages.create(
             model=model,
             max_tokens=4096,
@@ -560,9 +577,16 @@ def _log_and_attach_usage(verdict: dict[str, Any], usage: dict[str, int], model:
     repair_cost = float(usage.get("repair_cost_usd", 0.0) or 0.0)
     repair_calls = int(usage.get("repair_calls", 0) or 0)
     total_cost = cost + repair_cost
+    # Phase C tail-compression telemetry — total chars truncated from
+    # older tool_results across the whole symbol run. Roughly tokens =
+    # chars/4 so 4000 chars saved ≈ 1000 input tokens × $15/MTOK = $0.015
+    # of avoided cost per turn (multiplied by the number of remaining
+    # iterations that would have re-read those bytes).
+    compress_saved = int(usage.get("compress_chars_saved", 0) or 0)
     _agentic_log.info(
         "llm usage | model=%s in=%d out=%d cache_read=%d cache_create=%d "
-        "hit_rate=%.1f%% est_cost=$%s repair_calls=%d repair_cost=$%s total=$%s",
+        "hit_rate=%.1f%% est_cost=$%s repair_calls=%d repair_cost=$%s "
+        "total=$%s compress_chars_saved=%d",
         model,
         usage.get("input_tokens", 0),
         usage.get("output_tokens", 0),
@@ -573,6 +597,7 @@ def _log_and_attach_usage(verdict: dict[str, Any], usage: dict[str, int], model:
         repair_calls,
         round(repair_cost, 4),
         round(total_cost, 4),
+        compress_saved,
     )
     verdict["_llm_usage"] = {
         **usage,
@@ -581,7 +606,100 @@ def _log_and_attach_usage(verdict: dict[str, Any], usage: dict[str, int], model:
         "estimated_repair_cost_usd": round(repair_cost, 4),
         "estimated_total_cost_usd": round(total_cost, 4),
         "cache_hit_rate": cache_hit_rate,
+        "compress_chars_saved": compress_saved,
     }
+
+
+# Phase C (2026-05-21) — Conversation tail compression.
+#
+# By LA turn 8-10 the `messages` array contains ~10K tokens of past
+# tool_results being re-sent uncached every turn at $15/MTOK input —
+# accounting for ~33% of total per-symbol cost. Most tools produce a
+# verbose JSON result (1.5-3K chars) whose KEY fields (blended_target,
+# scenarios, summary stats) sit in the first ~800 chars; the tail is
+# verbose narrative + per-scenario breakdowns that the LA can recall
+# from its own assistant turns. Truncating older tool_results preserves
+# the LA's ability to reason from key conclusions while dropping the
+# bulk of uncached input cost.
+#
+# Activation: LA_COMPRESS_TAIL_AFTER_N=3 keeps the last 3 turns' results
+# verbatim and truncates everything older. Default 0 = disabled.
+
+def _compress_old_tool_results(
+    messages: list[dict],
+    *,
+    keep_recent: int,
+    keep_chars: int,
+) -> int:
+    """Walk `messages` and truncate tool_result content for entries
+    older than the most-recent `keep_recent` tool_use/tool_result pairs.
+    Mutates `messages` in place.
+
+    Returns the cumulative number of characters removed (for telemetry).
+
+    The compression is deterministic: it keeps the first `keep_chars`
+    of each old tool_result's JSON and appends a marker indicating
+    truncation. The LA can still see the key numeric fields (which
+    appear early in the JSON dump) but stops paying for the verbose
+    narrative tail. Already-truncated entries (containing the marker)
+    are skipped so repeated passes are idempotent.
+
+    `keep_recent` < 1 disables compression. `keep_chars` < 200 is
+    clamped to 200 to avoid degenerate behavior.
+    """
+    if keep_recent < 1:
+        return 0
+    keep_chars = max(200, int(keep_chars))
+    marker = "[...truncated for context economy]"
+
+    # Locate user messages that contain tool_result blocks. Count them
+    # from the END; the last `keep_recent` are preserved verbatim.
+    tool_msg_indexes: list[int] = []
+    for i, msg in enumerate(messages):
+        if msg.get("role") != "user":
+            continue
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        if any(
+            isinstance(c, dict) and c.get("type") == "tool_result"
+            for c in content
+        ):
+            tool_msg_indexes.append(i)
+
+    if len(tool_msg_indexes) <= keep_recent:
+        return 0
+
+    # Indexes to compress = everything except the last `keep_recent`.
+    to_compress = tool_msg_indexes[:-keep_recent]
+    chars_removed = 0
+    for idx in to_compress:
+        content = messages[idx].get("content") or []
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") != "tool_result":
+                continue
+            raw = block.get("content")
+            # The content can be a JSON string or a list of content blocks
+            # (anthropic SDK accepts both). Normalize to string form first.
+            if isinstance(raw, list):
+                # Walk inner blocks for text payloads
+                for inner in raw:
+                    if isinstance(inner, dict) and inner.get("type") == "text":
+                        text = inner.get("text") or ""
+                        if marker in text or len(text) <= keep_chars:
+                            continue
+                        new_text = text[:keep_chars] + " " + marker
+                        chars_removed += len(text) - len(new_text)
+                        inner["text"] = new_text
+            elif isinstance(raw, str):
+                if marker in raw or len(raw) <= keep_chars:
+                    continue
+                new_raw = raw[:keep_chars] + " " + marker
+                chars_removed += len(raw) - len(new_raw)
+                block["content"] = new_raw
+    return chars_removed
 
 
 # Phase A (2026-05-21) — Sonnet repair path for reconciler rejections.
