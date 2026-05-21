@@ -16,6 +16,40 @@ from app.engines.lead_analyst import run_lead_analyst, persist_verdict
 from sqlalchemy import text
 
 
+def _load_pro_portfolio_symbols(eng) -> list[str]:
+    """Return distinct symbols held by *real Pro users with an email
+    on file* (active subscription, mkt_value > 0).
+
+    Schema:
+      app_users(id UUID, email TEXT, ...)             ← user identity
+      user_subscriptions(user_id TEXT, plan_tier, status, ...)
+      portfolio_positions(user_id TEXT, symbol, mkt_value, ...)
+
+    The id-column cast (`au.id::text`) bridges the UUID→TEXT mismatch
+    between app_users and the other two tables.
+
+    These holdings rank ahead of screener picks in the batch budget
+    because they're real money users will see on their own dashboards.
+    Ordered by holder count DESC then total mkt_value DESC.
+    """
+    with eng.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT pp.symbol
+            FROM portfolio_positions pp
+            JOIN app_users au         ON pp.user_id = au.id::text
+            JOIN user_subscriptions us ON us.user_id = au.id::text
+            WHERE us.plan_tier IN ('pro', 'advisor')
+              AND us.status = 'active'
+              AND au.email IS NOT NULL AND au.email != ''
+              AND COALESCE(au.is_demo, FALSE) = FALSE
+              AND pp.mkt_value > 0
+            GROUP BY pp.symbol
+            ORDER BY COUNT(DISTINCT pp.user_id) DESC,
+                     SUM(pp.mkt_value) DESC
+        """)).fetchall()
+        return [r[0] for r in rows]
+
+
 def _load_screener_top_n(
     eng,
     *,
@@ -274,6 +308,7 @@ def main():
     screener_top_n: int | None = None  # --screener-top=N
     screener_methodology = "balanced"   # --screener-methodology=balanced|momentum|...
     include_demo_portfolio = False      # --include-demo: prepend the public-demo set
+    include_pro_portfolios = False      # --include-pro: prepend Pro user holdings
     for arg in sys.argv[1:]:
         if arg.startswith("--symbols="):
             custom_symbols = arg.split("=", 1)[1].split(",")
@@ -288,6 +323,8 @@ def main():
             screener_methodology = arg.split("=", 1)[1].strip()
         elif arg == "--include-demo":
             include_demo_portfolio = True
+        elif arg == "--include-pro" or arg == "--include-pro-portfolios":
+            include_pro_portfolios = True
         elif arg.startswith("--tier=") or arg == "--watching" or arg == "--all":
             print(f"DEPRECATED: {arg} — batch runner now uses analysis_eligibility. Use --symbols= for overrides.")
 
@@ -297,29 +334,53 @@ def main():
         print(f"Manual override: {len(target_symbols)} symbols")
     # Source B — top N from the quant screener (new in 2026-05-21)
     elif screener_top_n is not None:
+        # Two priority layers ALWAYS come first when the flags are set,
+        # because they represent real obligations:
+        #   --include-pro   → symbols actually held by paying users
+        #   --include-demo  → symbols shown to logged-out users in the
+        #                     marketing/demo experience
+        # Screener picks fill whatever's left of the N-symbol budget.
         demo = ["GOOGL", "META", "TSLA", "AAPL", "JPM", "AMZN", "MSFT"]
+        priority: list[str] = []
+        seen: set[str] = set()
+
+        if include_pro_portfolios:
+            pro_syms = _load_pro_portfolio_symbols(eng)
+            for s in pro_syms:
+                if s not in seen:
+                    priority.append(s)
+                    seen.add(s)
+            print(f"  --include-pro: {len(pro_syms)} symbols held by active Pro users with email")
+
         if include_demo_portfolio:
-            # Demo symbols always included; screener fills the remainder
-            # so the final batch is exactly screener_top_n symbols.
-            screener_budget = max(0, screener_top_n - len(demo))
+            for s in demo:
+                if s not in seen:
+                    priority.append(s)
+                    seen.add(s)
+            print(f"  --include-demo: 7 demo-portfolio symbols (after de-dupe: +{len([s for s in demo if s in priority and s not in {x for x in priority[:-7] if x}])})")
+
+        screener_budget = max(0, screener_top_n - len(priority))
+        if screener_budget > 0:
+            # Pull 2× the budget so we can drop any that overlap with
+            # priority symbols without short-batching.
             screener_syms = _load_screener_top_n(
                 eng, methodology=screener_methodology, n=screener_budget * 2,
-            )  # pull 2x to allow demo de-dup without short-batches
-            existing = set(demo)
-            screener_filtered = [s for s in screener_syms if s not in existing][:screener_budget]
-            target_symbols = demo + screener_filtered
-            print(
-                f"Screener top-{screener_top_n} + demo: {len(demo)} demo "
-                f"+ {len(screener_filtered)} screener "
-                f"(methodology={screener_methodology}) = {len(target_symbols)} symbols"
             )
+            screener_filtered = [s for s in screener_syms if s not in seen][:screener_budget]
         else:
-            target_symbols = _load_screener_top_n(
-                eng, methodology=screener_methodology, n=screener_top_n,
-            )
+            screener_filtered = []
+
+        target_symbols = priority + screener_filtered
+        if not include_pro_portfolios and not include_demo_portfolio:
             print(
                 f"Screener top-{screener_top_n} (methodology={screener_methodology}): "
                 f"{len(target_symbols)} symbols"
+            )
+        else:
+            print(
+                f"  Total batch ({screener_top_n} requested): "
+                f"{len(priority)} priority + {len(screener_filtered)} screener "
+                f"(methodology={screener_methodology}) = {len(target_symbols)} symbols"
             )
     # Source C — analysis_eligibility default (legacy coverage_universe path)
     else:
