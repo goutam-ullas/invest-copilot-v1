@@ -114,3 +114,89 @@ def test_classify_article_polygon_prefixed_source():
     out = classify_article(art)
     assert out["credibility_tier"] == 2
     assert out["credibility_label"] == "semi-pro financial"
+
+
+# ---------------------------------------------------------------------------
+# T1 news upgrade (2026-05-21) — DOMAIN_TIER_MAP + classify resolution order
+# ---------------------------------------------------------------------------
+
+from app.engines.publisher_credibility import (
+    tier_for_domain,
+    weight_for_domain,
+    DOMAIN_TIER_MAP,
+)
+
+
+@pytest.mark.parametrize(
+    "domain,expected_tier",
+    [
+        ("reuters.com",             1),
+        ("REUTERS.COM",             1),
+        ("www.reuters.com",         1),
+        ("uk.reuters.com",          1),   # subdomain → suffix-match → 1
+        ("bloomberg.com",           1),
+        ("apnews.com",              1),
+        ("wsj.com",                 1),
+        ("ft.com",                  1),
+        ("nytimes.com",             1),
+        ("cnbc.com",                1),
+        ("benzinga.com",            2),
+        ("forbes.com",              2),
+        ("yahoo.com",               2),
+        ("finance.yahoo.com",       2),
+        ("fool.com",                3),
+        ("investing.com",           3),
+        ("prnewswire.com",          4),
+        ("globenewswire.com",       4),
+        # Unknown
+        ("randomblog.example.com",  0),
+        ("",                        0),
+        (None,                      0),
+    ],
+)
+def test_tier_for_domain(domain, expected_tier):
+    assert tier_for_domain(domain) == expected_tier
+
+
+def test_weight_for_domain_matches_tier_weights():
+    assert weight_for_domain("reuters.com") == TIER_WEIGHTS[1]
+    assert weight_for_domain("benzinga.com") == TIER_WEIGHTS[2]
+    assert weight_for_domain("unknown.example") == TIER_WEIGHTS[0]
+
+
+def test_classify_article_prefers_publisher_domain_over_source():
+    """When publisher_domain is set, it wins over source='gdelt'."""
+    art = {"source": "gdelt", "publisher_domain": "reuters.com"}
+    out = classify_article(art)
+    assert out["credibility_tier"] == 1
+
+
+def test_classify_article_falls_back_to_polygon_metadata():
+    """When no domain, polygon_metadata.publisher.name should classify."""
+    art = {
+        "source": "polygon",
+        "polygon_metadata": {"publisher": {"name": "Benzinga"}},
+    }
+    out = classify_article(art)
+    assert out["credibility_tier"] == 2
+
+
+def test_classify_article_falls_back_to_source_when_nothing_else():
+    """Legacy path — `source` is the only signal available."""
+    art = {"source": "polygon:Reuters"}
+    out = classify_article(art)
+    assert out["credibility_tier"] == 1
+
+
+def test_classify_article_subdomain_resolves():
+    """uk.reuters.com → reuters.com via suffix match."""
+    art = {"source": "gdelt", "publisher_domain": "uk.reuters.com"}
+    out = classify_article(art)
+    assert out["credibility_tier"] == 1
+
+
+def test_classify_article_unknown_domain_falls_through():
+    """Unknown domain + no polygon metadata + no usable source → Tier 0."""
+    art = {"source": "gdelt", "publisher_domain": "noname.example.com"}
+    out = classify_article(art)
+    assert out["credibility_tier"] == 0

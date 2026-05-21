@@ -5,14 +5,29 @@ Free public endpoint:
 
 Returns JSON when `format=json` is set. We query for English-language
 US-relevant business + geopolitical articles in a recent window.
-GDELT does not return symbol metadata, so `related_symbols_hint` is
-left blank — Phase B's classifier will do the per-symbol fanout.
+
+Key fields used:
+    title, url, seendate, excerpt, domain
+
+The `domain` field is the canonical T1-credibility signal — GDELT
+indexes reuters.com, bloomberg.com, apnews.com, wsj.com, ft.com,
+cnbc.com, etc. directly. We carry it through into `publisher_domain`
+so `publisher_credibility.classify_article` can route the article into
+Tier 1 rather than the catch-all Tier 0 it was getting before
+2026-05-21.
+
+Two entry points:
+  fetch_gdelt() — general business news ingest (legacy default)
+  fetch_gdelt_for_symbol() — per-symbol fanout against the T1 domain
+    whitelist; used by the news_summarizer / D6 V2 supersession path
+    to backfill investment-grade coverage when needed.
 """
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -27,6 +42,22 @@ _DEFAULT_QUERY = (
 )
 _BODY_EXCERPT_CHARS = 2000
 _MAX_RECORDS = 250
+
+# Investment-grade domain whitelist for per-symbol fanout. Mirrors
+# publisher_credibility.TIER_1 (kept inline so this module stays
+# self-contained — change both lists together).
+T1_DOMAINS: tuple[str, ...] = (
+    "reuters.com",
+    "bloomberg.com",
+    "apnews.com",
+    "wsj.com",
+    "ft.com",
+    "nytimes.com",
+    "cnbc.com",
+    "marketwatch.com",
+    "economist.com",
+    "nasdaq.com",
+)
 
 
 def fetch_gdelt(
@@ -92,6 +123,54 @@ def fetch_gdelt(
     return {"ok": True, "rows": rows, "fetched": len(rows)}
 
 
+def fetch_gdelt_for_symbol(
+    symbol: str,
+    *,
+    company_name: str | None = None,
+    aliases: list[str] | None = None,
+    since: datetime | None = None,
+    domains: tuple[str, ...] = T1_DOMAINS,
+    max_records: int = _MAX_RECORDS,
+    requests_module: Any | None = None,
+) -> dict[str, Any]:
+    """Per-symbol GDELT fanout against the T1 domain whitelist.
+
+    Builds a GDELT query like:
+        ("Apple Inc" OR "AAPL") (domain:reuters.com OR domain:bloomberg.com OR ...)
+
+    The result carries `related_symbols_hint=SYMBOL` so the downstream
+    classifier maps each article to the symbol without a fanout pass.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "reason": "no_symbol", "rows": []}
+
+    name_terms = [sym]
+    if company_name:
+        name_terms.append(f'"{company_name.strip()}"')
+    for alias in aliases or []:
+        if alias and alias.strip():
+            name_terms.append(f'"{alias.strip()}"')
+    name_clause = "(" + " OR ".join(name_terms) + ")"
+
+    domain_clause = "(" + " OR ".join(f"domain:{d}" for d in domains) + ")"
+    query = f"{name_clause} {domain_clause} sourcelang:eng"
+
+    # Use a longer default window for per-symbol queries — supersession
+    # classification needs ~90 days of context, but GDELT returns max 250
+    # per call so we may need pagination for very active symbols. Default
+    # to 90d since most calls won't saturate.
+    since = since or (datetime.now(tz=timezone.utc) - timedelta(days=90))
+    result = fetch_gdelt(
+        since=since, query=query,
+        max_records=max_records, requests_module=requests_module,
+    )
+    if result.get("ok"):
+        for row in result.get("rows") or []:
+            row["related_symbols_hint"] = sym
+    return result
+
+
 def _build_timespan(cutoff: datetime) -> str:
     """GDELT accepts timespan like `24h`, `7d`. Convert seconds-since-cutoff."""
     delta = datetime.now(tz=timezone.utc) - cutoff
@@ -109,14 +188,28 @@ def _row_from_article(art: dict[str, Any]) -> dict[str, Any] | None:
     if not url or not title:
         return None
     seendate = art.get("seendate") or art.get("dateadded")
+    domain = _domain_for(art, url)
     return {
         "url": str(url).strip(),
         "source": "gdelt",
+        "publisher_domain": domain,
         "headline": str(title).strip(),
         "body_excerpt": (str(art.get("excerpt") or "")[:_BODY_EXCERPT_CHARS]) or None,
         "published_at": _gdelt_date_iso(seendate),
         "related_symbols_hint": None,
     }
+
+
+def _domain_for(art: dict[str, Any], url: str) -> str | None:
+    """Prefer GDELT's `domain` field; fall back to urlparse(url).netloc."""
+    raw = art.get("domain") or art.get("Domain")
+    if raw:
+        return str(raw).strip().lower().lstrip("www.")
+    try:
+        host = urlparse(url).netloc.lower()
+        return host[4:] if host.startswith("www.") else host or None
+    except Exception:
+        return None
 
 
 def _gdelt_date_iso(raw: Any) -> str:

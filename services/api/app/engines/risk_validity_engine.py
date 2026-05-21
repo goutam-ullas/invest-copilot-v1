@@ -132,6 +132,78 @@ def _stable_item_id(item_kind: str, category: str, title: str) -> str:
     return f"{item_kind}/{category}/{title}"[:400]
 
 
+def _ensure_t1_coverage(symbol: str, lookback_days: int) -> int:
+    """T1-news-coverage upgrade (2026-05-21) — if the symbol has <3 T1
+    (reuters/bloomberg/ap/wsj/ft/cnbc/nyt) articles in the lookback
+    window, run a GDELT per-symbol fanout against the T1 domain whitelist
+    to backfill. GDELT is free and indexes T1 publishers globally.
+
+    Returns the count of newly-written articles (0 when threshold met)."""
+    if os.getenv("RISK_VALIDITY_T1_FANOUT", "1") != "1":
+        return 0
+    try:
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        from sqlalchemy import text as _text
+        from ..db import get_engine as _ge
+
+        eng = _ge()
+        with eng.connect() as conn:
+            since_iso = (_dt.now(_tz.utc) - _td(days=lookback_days)).isoformat()
+            t1_count = conn.execute(_text("""
+                SELECT count(*) FROM news_articles_raw
+                WHERE published_at >= :since
+                  AND related_symbols_hint LIKE :pat
+                  AND publisher_domain IN
+                    ('reuters.com','bloomberg.com','apnews.com',
+                     'wsj.com','ft.com','nytimes.com','cnbc.com',
+                     'marketwatch.com','economist.com')
+            """), {"since": since_iso, "pat": f"%{symbol}%"}).scalar() or 0
+        if t1_count >= 3:
+            return 0
+        log.info(
+            "risk_validity: %s has only %d T1 articles in last %dd — running GDELT T1 fanout",
+            symbol, t1_count, lookback_days,
+        )
+        from .news_sources import gdelt_client, google_news_rss
+        from .news_ingestion import _persist_with_conn as _persist
+
+        total_written = 0
+
+        # Source 1: GDELT per-symbol fanout (bulk crawl, all T1 domains)
+        try:
+            res = gdelt_client.fetch_gdelt_for_symbol(symbol, max_records=100)
+            rows = res.get("rows") if isinstance(res, dict) else None
+            if rows:
+                eng = _ge()
+                with eng.connect() as conn:
+                    r = _persist(rows, conn)
+                total_written += int((r or {}).get("written") or 0)
+        except Exception as e:
+            log.debug("_ensure_t1_coverage GDELT phase failed for %s: %s", symbol, e)
+
+        # Source 2: Google News RSS per (symbol × domain) — complementary
+        # surface because search-engine ranking finds different articles
+        # than GDELT's crawl. Per-domain max_per_domain=30 keeps the
+        # request count modest.
+        try:
+            res = google_news_rss.fetch_google_news_for_symbol(
+                symbol, max_per_domain=30
+            )
+            rows = res.get("rows") if isinstance(res, dict) else None
+            if rows:
+                eng = _ge()
+                with eng.connect() as conn:
+                    r = _persist(rows, conn)
+                total_written += int((r or {}).get("written") or 0)
+        except Exception as e:
+            log.debug("_ensure_t1_coverage Google News phase failed for %s: %s", symbol, e)
+
+        return total_written
+    except Exception as e:
+        log.debug("_ensure_t1_coverage(%s) skipped: %s", symbol, e)
+        return 0
+
+
 def _gather_news(
     conn,
     symbol: str,
@@ -139,7 +211,16 @@ def _gather_news(
     min_tier: int = 3,
 ) -> list[dict[str, Any]]:
     """Pull recent news for symbol (T1–T3 by default — skip Tier-4 PR wires
-    + retail opinion which carry high noise / low supersession signal)."""
+    + retail opinion which carry high noise / low supersession signal).
+
+    Before reading, opportunistically backfill T1 coverage via GDELT
+    per-symbol fanout when the symbol's T1 article count is below the
+    threshold — closes the gap that left the AAPL Feb-2026 tariff
+    resolution invisible to the supersession classifier.
+    """
+    backfilled = _ensure_t1_coverage(symbol, lookback_days)
+    if backfilled:
+        log.info("risk_validity: T1 backfill added %d rows for %s", backfilled, symbol)
     try:
         from .news_summarizer import get_recent_news
     except Exception as e:

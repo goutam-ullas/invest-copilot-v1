@@ -81,7 +81,8 @@ def get_recent_news(
                 text(
                     """
                     SELECT id, url, source, headline, body_excerpt,
-                           published_at, related_symbols_hint, polygon_metadata
+                           published_at, related_symbols_hint, polygon_metadata,
+                           publisher_domain
                     FROM news_articles_raw
                     WHERE published_at >= :since
                       AND related_symbols_hint LIKE :pat
@@ -125,6 +126,7 @@ def get_recent_news(
             "published_at": r[5],
             "related_symbols_hint": r[6],
             "polygon_metadata": polygon_md,
+            "publisher_domain": r[8] if len(r) > 8 else None,
         }
         art = classify_article(art)
         if not include_pr_wires and art["credibility_tier"] == 4:

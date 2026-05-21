@@ -128,6 +128,63 @@ TIER_4: set[str] = {
     "newmediawire",
 }
 
+# ── Publisher domain → tier map ───────────────────────────────────────
+# The GDELT + Google News pipelines carry the underlying publisher
+# domain (reuters.com, bloomberg.com, etc.) rather than a human-readable
+# publisher name. This map is consulted FIRST in `classify_article()`
+# when an article has `publisher_domain` set, so a Reuters article
+# arriving via GDELT (source='gdelt', publisher_domain='reuters.com')
+# correctly resolves to Tier 1 instead of falling through as Tier 0.
+#
+# Subdomains match by suffix: "uk.reuters.com" → reuters.com → 1.
+DOMAIN_TIER_MAP: dict[str, int] = {
+    # Tier 1
+    "reuters.com":       1,
+    "bloomberg.com":     1,
+    "apnews.com":        1,
+    "ap.org":            1,
+    "wsj.com":           1,
+    "ft.com":            1,
+    "nytimes.com":       1,
+    "cnbc.com":          1,
+    "marketwatch.com":   1,
+    "economist.com":     1,
+    "nasdaq.com":        1,
+    "dowjones.com":      1,
+    # Tier 2
+    "benzinga.com":      2,
+    "barrons.com":       2,
+    "businessinsider.com": 2,
+    "forbes.com":        2,
+    "morningstar.com":   2,
+    "investopedia.com":  2,
+    "thestreet.com":     2,
+    "kiplinger.com":     2,
+    "investorplace.com": 2,
+    "yahoo.com":         2,
+    "finance.yahoo.com": 2,
+    "seekingalpha.com":  2,
+    # Tier 3
+    "fool.com":          3,
+    "investing.com":     3,
+    "zacks.com":         3,
+    "simplywall.st":     3,
+    "gurufocus.com":     3,
+    "stocktwits.com":    3,
+    "tipranks.com":      3,
+    "247wallst.com":     3,
+    "publictr.com":      3,
+    "trefis.com":        3,
+    "validea.com":       3,
+    "ainvest.com":       3,
+    # Tier 4
+    "prnewswire.com":    4,
+    "globenewswire.com": 4,
+    "businesswire.com":  4,
+    "newsfilecorp.com":  4,
+    "accesswire.com":    4,
+}
+
 # Weights default — callers can override via env vars later if needed.
 TIER_WEIGHTS: dict[int, float] = {
     1: 1.0,
@@ -185,6 +242,55 @@ def weight_for_publisher(name: str | None) -> float:
     return TIER_WEIGHTS.get(tier_for_publisher(name), TIER_WEIGHTS[0])
 
 
+def _normalize_domain(raw: str | None) -> str:
+    """Normalize a publisher domain to its registrable suffix form.
+    Strips leading www., lower-cases, and drops protocol/path remnants
+    if any leaked through. Returns '' when input is empty."""
+    if not raw:
+        return ""
+    d = str(raw).strip().lower()
+    if "://" in d:
+        d = d.split("://", 1)[1]
+    if "/" in d:
+        d = d.split("/", 1)[0]
+    if d.startswith("www."):
+        d = d[4:]
+    return d
+
+
+def tier_for_domain(domain: str | None) -> int:
+    """Return the credibility tier (1-4) for a publisher domain.
+
+    Matches by suffix so subdomains route correctly:
+        'uk.reuters.com'      → reuters.com    → 1
+        'finance.yahoo.com'   → finance.yahoo.com (explicit) or
+                                yahoo.com via suffix              → 2
+
+    Returns 0 when nothing matches.
+    """
+    d = _normalize_domain(domain)
+    if not d:
+        return 0
+    # Exact-match first (handles entries like 'finance.yahoo.com' which
+    # we want to score independently of plain yahoo.com).
+    if d in DOMAIN_TIER_MAP:
+        return DOMAIN_TIER_MAP[d]
+    # Suffix-match: walk up the domain ladder. 'uk.reuters.com' →
+    # 'reuters.com'.
+    parts = d.split(".")
+    while len(parts) > 1:
+        parts = parts[1:]
+        suffix = ".".join(parts)
+        if suffix in DOMAIN_TIER_MAP:
+            return DOMAIN_TIER_MAP[suffix]
+    return 0
+
+
+def weight_for_domain(domain: str | None) -> float:
+    """Return the default weight (0-1) for a publisher domain."""
+    return TIER_WEIGHTS.get(tier_for_domain(domain), TIER_WEIGHTS[0])
+
+
 def label_for_tier(tier: int) -> str:
     """Human-readable label rendered inline in the LA briefing."""
     return {
@@ -199,15 +305,43 @@ def label_for_tier(tier: int) -> str:
 def classify_article(article: dict[str, Any]) -> dict[str, Any]:
     """Annotate one news_articles_raw row with credibility metadata.
 
-    Input: dict with at minimum a `source` field. Returns the same
-    dict augmented with:
+    Resolution order (first match wins):
+      1. `publisher_domain` — the canonical T1 signal carried by GDELT
+         and Google News articles (e.g. 'reuters.com', 'bloomberg.com').
+      2. Polygon's `publisher.name` from `polygon_metadata` (e.g.
+         'Reuters', 'Benzinga'). Set by polygon_news._row_from_article.
+      3. The legacy `source` field (e.g. 'polygon:Reuters', 'gdelt',
+         'yahoo:rss'). Kept for back-compat with rows ingested before
+         publisher_domain was added.
+
+    Returns the input dict augmented with:
       - `credibility_tier` (int 0-4)
       - `credibility_label` (str)
       - `credibility_weight` (float)
     """
     out = dict(article)
-    src = article.get("source")
-    tier = tier_for_publisher(src)
+    tier = 0
+
+    # 1. Domain lookup (canonical T1 signal)
+    domain = article.get("publisher_domain")
+    if domain:
+        tier = tier_for_domain(domain)
+
+    # 2. Polygon publisher.name (in polygon_metadata)
+    if tier == 0:
+        md = article.get("polygon_metadata") or {}
+        pub_name = None
+        if isinstance(md, dict):
+            pub = md.get("publisher") or {}
+            if isinstance(pub, dict):
+                pub_name = pub.get("name")
+        if pub_name:
+            tier = tier_for_publisher(pub_name)
+
+    # 3. Legacy source field
+    if tier == 0:
+        tier = tier_for_publisher(article.get("source"))
+
     out["credibility_tier"] = tier
     out["credibility_label"] = label_for_tier(tier)
     out["credibility_weight"] = TIER_WEIGHTS.get(tier, TIER_WEIGHTS[0])

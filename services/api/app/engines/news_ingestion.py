@@ -143,6 +143,19 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
                 poly_md = json.dumps(poly_md, ensure_ascii=False)
             except Exception:
                 poly_md = None
+        # T1-news upgrade (2026-05-21) — preserve the publisher domain
+        # (reuters.com, bloomberg.com, ...) emitted by GDELT and Google
+        # News so credibility classification picks up Tier 1 directly.
+        # Falls back to a urlparse on the article URL when upstream
+        # didn't supply one.
+        pub_domain = row.get("publisher_domain")
+        if not pub_domain and url:
+            try:
+                from urllib.parse import urlparse as _urlparse
+                host = (_urlparse(url).netloc or "").lower()
+                pub_domain = host[4:] if host.startswith("www.") else (host or None)
+            except Exception:
+                pub_domain = None
         params = {
             "url_hash": url_hash,
             "url": url,
@@ -152,6 +165,7 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
             "published_at": (row.get("published_at") or _utc_iso()),
             "related_symbols_hint": (row.get("related_symbols_hint") or None),
             "polygon_metadata": poly_md,
+            "publisher_domain": (pub_domain or None),
         }
         if not params["headline"]:
             errors += 1
@@ -162,9 +176,11 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
                 stmt = text("""
                     INSERT INTO news_articles_raw
                         (url_hash, url, source, headline, body_excerpt,
-                         published_at, related_symbols_hint, polygon_metadata)
+                         published_at, related_symbols_hint, polygon_metadata,
+                         publisher_domain)
                     VALUES (:url_hash, :url, :source, :headline, :body_excerpt,
-                            :published_at, :related_symbols_hint, :polygon_metadata)
+                            :published_at, :related_symbols_hint, :polygon_metadata,
+                            :publisher_domain)
                     ON CONFLICT(url_hash) DO NOTHING
                 """)
             else:
@@ -176,10 +192,12 @@ def _persist_with_conn(rows: list[dict[str, Any]], conn) -> dict[str, Any]:
                 stmt = text("""
                     INSERT INTO news_articles_raw
                         (url_hash, url, source, headline, body_excerpt,
-                         published_at, related_symbols_hint, polygon_metadata)
+                         published_at, related_symbols_hint, polygon_metadata,
+                         publisher_domain)
                     VALUES (:url_hash, :url, :source, :headline, :body_excerpt,
                             :published_at, :related_symbols_hint,
-                            CAST(:polygon_metadata AS jsonb))
+                            CAST(:polygon_metadata AS jsonb),
+                            :publisher_domain)
                     ON CONFLICT (url_hash) DO NOTHING
                 """)
             result = conn.execute(stmt, params)

@@ -781,6 +781,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260521_0143",
         module="app.migrations.versions.v20260521_0144_risk_validity_overlay",
     ),
+    # T1 news coverage upgrade (2026-05-21) — add publisher_domain so
+    # GDELT + Google News article rows can carry their underlying source
+    # (reuters.com / bloomberg.com / apnews.com / wsj.com / ft.com) and
+    # the credibility classifier can promote them to Tier 1 instead of
+    # bucketing them under the aggregator name as Tier 0 unknown.
+    Migration(
+        revision="20260521_0145",
+        down_revision="20260521_0144",
+        module="app.migrations.versions.v20260521_0145_news_publisher_domain",
+    ),
 ]
 
 
