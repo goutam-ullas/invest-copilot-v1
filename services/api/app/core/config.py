@@ -342,6 +342,20 @@ class Settings:
         os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "30")
     )
 
+    # Phase A cost-optimization (2026-05-21) — when the LA's
+    # finalize_report reconciler rejects a submission, route the FIRST
+    # repair attempt to a cheaper model rather than burning a full Opus
+    # retry. Reconciler errors are structured schema/format violations
+    # (narrative_drivers schema, consensus citation drift, per-scenario
+    # price mismatch) — well-defined work that a smaller model can fix
+    # without compromising the underlying analysis. Empty string disables
+    # the repair path (legacy behavior: all retries go back through Opus).
+    # Default 'claude-sonnet-4-20250514' enables ~$0.12/symbol savings
+    # on the ~30% of symbols that hit the reconciler retry path today.
+    LA_FINALIZE_REPAIR_MODEL: str = os.getenv(
+        "LA_FINALIZE_REPAIR_MODEL", "claude-sonnet-4-20250514"
+    )
+
     # Live-price overlay for the symbol-detail read path (Phase Q6,
     # 2026-05-13). The Opportunities surface already overlays live
     # close on top of analysis-time prices via

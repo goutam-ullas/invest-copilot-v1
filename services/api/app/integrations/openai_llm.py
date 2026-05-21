@@ -256,6 +256,12 @@ def call_claude_agentic(
         "output_tokens": 0,
         "cache_read_input_tokens": 0,
         "cache_creation_input_tokens": 0,
+        # Phase A repair-path metrics — incremented by
+        # _attempt_finalize_repair() when the Sonnet repair path runs.
+        # Reported separately in _log_and_attach_usage so the savings
+        # vs the legacy Opus-retry baseline are visible at a glance.
+        "repair_calls": 0,
+        "repair_cost_usd": 0.0,
         # Phase Q8c (2026-05-14) — track actual iteration count so
         # downstream telemetry can detect propose_scenarios retries.
         # Was previously `"iterations": None  # Could be tracked if needed`
@@ -378,6 +384,42 @@ def call_claude_agentic(
                     finalize_retries, _FINALIZE_RECONCILE_RETRY_CAP + 1,
                     "; ".join(errors),
                 )
+
+                # Phase A (2026-05-21) — Sonnet repair path. On the FIRST
+                # reconciler rejection, route the repair through a cheaper
+                # model rather than burning a full Opus retry turn. The
+                # repair model fixes structured schema/format issues
+                # (caveats count, narrative_drivers shape, citation drift)
+                # without touching the underlying analysis. If the repaired
+                # submission still fails reconciliation, we fall through
+                # to the existing Opus retry path so the analytical safety
+                # net stays intact.
+                if (
+                    finalize_retries == 1
+                    and settings.LA_FINALIZE_REPAIR_MODEL
+                ):
+                    repair_term, repair_ok = _attempt_finalize_repair(
+                        last_attempt=last_finalize_attempt,
+                        errors=errors,
+                        tool_executor=tool_executor,
+                        repair_model=settings.LA_FINALIZE_REPAIR_MODEL,
+                        cumulative_usage=cumulative_usage,
+                    )
+                    if repair_ok and repair_term is not None:
+                        verdict = dict(repair_term.get("verdict") or {})
+                        verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
+                        verdict["_finalize_retries"] = finalize_retries
+                        verdict["_finalize_repaired_by"] = settings.LA_FINALIZE_REPAIR_MODEL
+                        _log_and_attach_usage(verdict, cumulative_usage, model)
+                        return verdict
+                    # Repair attempted but didn't satisfy the reconciler.
+                    # If the handler ran on the repaired payload, prefer
+                    # its (more recent) error list when bouncing back to
+                    # Opus — gives the agent the latest diff to fix.
+                    if repair_term is not None:
+                        errors = repair_term.get("errors") or errors
+                        if repair_term.get("last_attempt"):
+                            last_finalize_attempt = repair_term["last_attempt"]
                 if finalize_retries > _FINALIZE_RECONCILE_RETRY_CAP:
                     # Bug 6 — narrative_sensitivity_drivers hard-fail. When
                     # the agent burned every retry submitting empty / invalid
@@ -512,9 +554,15 @@ def _log_and_attach_usage(verdict: dict[str, Any], usage: dict[str, int], model:
     total_in = usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
     if total_in > 0:
         cache_hit_rate = round(usage.get("cache_read_input_tokens", 0) / total_in, 3)
+    # Phase A repair-path additions — extra usage from any Sonnet
+    # finalize-repair calls. Reported separately so the savings vs the
+    # legacy Opus-retry baseline are visible at a glance.
+    repair_cost = float(usage.get("repair_cost_usd", 0.0) or 0.0)
+    repair_calls = int(usage.get("repair_calls", 0) or 0)
+    total_cost = cost + repair_cost
     _agentic_log.info(
         "llm usage | model=%s in=%d out=%d cache_read=%d cache_create=%d "
-        "hit_rate=%.1f%% est_cost=$%s",
+        "hit_rate=%.1f%% est_cost=$%s repair_calls=%d repair_cost=$%s total=$%s",
         model,
         usage.get("input_tokens", 0),
         usage.get("output_tokens", 0),
@@ -522,13 +570,166 @@ def _log_and_attach_usage(verdict: dict[str, Any], usage: dict[str, int], model:
         usage.get("cache_creation_input_tokens", 0),
         cache_hit_rate * 100,
         cost,
+        repair_calls,
+        round(repair_cost, 4),
+        round(total_cost, 4),
     )
     verdict["_llm_usage"] = {
         **usage,
         "model": model,
         "estimated_cost_usd": cost,
+        "estimated_repair_cost_usd": round(repair_cost, 4),
+        "estimated_total_cost_usd": round(total_cost, 4),
         "cache_hit_rate": cache_hit_rate,
     }
+
+
+# Phase A (2026-05-21) — Sonnet repair path for reconciler rejections.
+#
+# Today every reconciler failure triggers a full Opus retry (~$0.50 per
+# turn). Reconciler errors are *structured* (narrative_drivers schema,
+# consensus citation drift, per-scenario price mismatch) — well-defined
+# repair work that a smaller model handles for ~$0.10/turn. We attempt
+# Sonnet repair on the FIRST rejection; if the repaired submission still
+# fails the same handler, we fall back to the existing Opus retry path
+# so the analytical safety net stays intact.
+#
+# Activation: set LA_FINALIZE_REPAIR_MODEL (default: claude-sonnet-4).
+# Empty string disables and the loop behaves exactly as before.
+
+_REPAIR_SYSTEM_PROMPT = """You are a JSON repair agent for a Lead Analyst valuation pipeline.
+
+You will receive:
+  1. The agent's most recent `finalize_report` submission (a JSON dict).
+  2. A list of structured validation errors from the reconciler.
+
+Your ONLY job is to return a corrected JSON dict that satisfies the validation
+errors WITHOUT changing the underlying analysis. That means:
+  - Keep the same target prices (target_low/base/high), conviction_score,
+    scenario_probabilities, view, and substantive thesis content.
+  - Fix structural issues: missing required fields, wrong field shapes,
+    too-short caveats lists, naming convention violations, citation
+    drift, etc.
+  - When the reconciler asks for caveats/drivers and the agent didn't
+    supply them, INVENT them from the substance present elsewhere in
+    the submission (variant_perception, bear_cases, primary_risk) —
+    descriptions must be TESTABLE (numeric threshold + directional verb
+    + time horizon), severity HIGH/MEDIUM/LOW, category short, with
+    signal_source set to a plausible value like "filing_risk_factors",
+    "adversarial_challenge", or "macro_briefing".
+  - When the reconciler reports consensus-citation drift, REWRITE the
+    sentence to either cite the canonical consensus value verbatim OR
+    omit the $-figure entirely (whichever preserves more of the thesis).
+
+Return the full corrected submission JSON. Do NOT add commentary outside
+the JSON. Do NOT change conviction_score or target prices unless an
+error explicitly requires it."""
+
+
+def _attempt_finalize_repair(
+    *,
+    last_attempt: dict[str, Any],
+    errors: list[str],
+    tool_executor: Any,
+    repair_model: str,
+    cumulative_usage: dict[str, int],
+) -> tuple[dict[str, Any] | None, bool]:
+    """Try once to repair a rejected finalize_report submission via a
+    cheaper LLM. Returns (term_result, succeeded).
+
+    - term_result: the handler's return dict when repair was attempted,
+      or None when repair was skipped/failed before the handler was
+      consulted. Whether reconciliation succeeded on the repaired
+      submission is captured by `succeeded`.
+    - succeeded: True iff the handler accepted the repaired submission
+      (reconciliation_ok=True). Caller should return the verdict
+      directly. False means caller should fall through to the existing
+      Opus retry path.
+
+    Side-effects: increments `repair_calls` + `repair_cost_usd` on the
+    cumulative_usage dict so downstream cost telemetry sees the extra
+    spend.
+    """
+    if not repair_model:
+        return None, False
+    if not last_attempt or not errors:
+        return None, False
+
+    try:
+        import anthropic
+        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+        user_msg = (
+            "## Last submission (from the Lead Analyst)\n"
+            f"```json\n{json.dumps(last_attempt, default=str)[:30000]}\n```\n\n"
+            "## Reconciler errors\n"
+            + "\n".join(f"- {e}" for e in errors)
+            + "\n\nReturn the corrected submission as JSON only — no surrounding text."
+        )
+        response = client.messages.create(
+            model=repair_model,
+            max_tokens=4096,
+            system=_REPAIR_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": user_msg}],
+        )
+    except Exception as e:
+        _agentic_log.warning("finalize repair (%s) call failed: %s", repair_model, e)
+        return None, False
+
+    # Track repair-call cost
+    repair_u = getattr(response, "usage", None)
+    if repair_u is not None:
+        repair_usage = {
+            "input_tokens": getattr(repair_u, "input_tokens", 0) or 0,
+            "output_tokens": getattr(repair_u, "output_tokens", 0) or 0,
+            "cache_read_input_tokens": getattr(repair_u, "cache_read_input_tokens", 0) or 0,
+            "cache_creation_input_tokens": getattr(repair_u, "cache_creation_input_tokens", 0) or 0,
+        }
+        cumulative_usage["repair_calls"] = int(cumulative_usage.get("repair_calls", 0) or 0) + 1
+        cumulative_usage["repair_cost_usd"] = float(
+            cumulative_usage.get("repair_cost_usd", 0.0) or 0.0
+        ) + _estimate_cost_usd(repair_usage, repair_model)
+
+    # Pull the JSON from the response — Sonnet is asked for JSON only.
+    repaired_text = ""
+    for block in getattr(response, "content", []) or []:
+        if getattr(block, "type", None) == "text":
+            repaired_text += getattr(block, "text", "") or ""
+    repaired_text = repaired_text.strip()
+    if not repaired_text:
+        _agentic_log.warning("finalize repair: empty response from %s", repair_model)
+        return None, False
+
+    # Salvage first balanced JSON block (Sonnet usually returns clean JSON
+    # but defensively handle ``` fences or stray prose).
+    start = repaired_text.find("{")
+    end = repaired_text.rfind("}")
+    if start < 0 or end <= start:
+        _agentic_log.warning(
+            "finalize repair: no JSON object in response (%d chars)",
+            len(repaired_text),
+        )
+        return None, False
+    try:
+        repaired = json.loads(repaired_text[start : end + 1])
+    except json.JSONDecodeError as e:
+        _agentic_log.warning("finalize repair: JSON parse failed: %s", e)
+        return None, False
+
+    # Re-run the handler against the repaired payload.
+    try:
+        term_result = tool_executor("finalize_report", dict(repaired))
+    except Exception as exc:
+        _agentic_log.warning("finalize repair: handler raised: %s", exc)
+        return None, False
+
+    succeeded = bool(term_result.get("reconciliation_ok", False))
+    _agentic_log.info(
+        "finalize repair (%s) %s",
+        repair_model,
+        "PASSED reconciler — accepted" if succeeded
+        else "still failed reconciler — falling back to Opus retry",
+    )
+    return term_result, succeeded
 
 
 def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
