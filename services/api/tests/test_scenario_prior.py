@@ -388,6 +388,187 @@ def test_compute_attaches_rationale():
     assert "bull=" in result["rationale"]
 
 
+# ---------------------------------------------------------------------------
+# Phase 2 — IV surface integration into center/uncertainty composers
+# ---------------------------------------------------------------------------
+
+def test_center_includes_risk_reversal_bullish():
+    """Positive 25Δ risk reversal → adds bull contribution."""
+    center, contribs, notes = _compose_center_score(
+        score_momentum=None, score_growth=None, score_quality=None,
+        revision_momentum_pct=None, guidance_pattern=None,
+        options_flow_label=None,
+        risk_reversal_25d=+0.04,  # at saturation
+    )
+    assert "rr_skew" in contribs
+    assert contribs["rr_skew"] > 0
+    assert center > 0
+
+
+def test_center_includes_risk_reversal_bearish():
+    """Negative RR (put more expensive than call) → bear contribution."""
+    center, contribs, _ = _compose_center_score(
+        score_momentum=None, score_growth=None, score_quality=None,
+        revision_momentum_pct=None, guidance_pattern=None,
+        options_flow_label=None,
+        risk_reversal_25d=-0.04,
+    )
+    assert contribs["rr_skew"] < 0
+    assert center < 0
+
+
+def test_center_risk_reversal_none_omitted():
+    """None RR → no rr_skew contribution; other features still work."""
+    center, contribs, _ = _compose_center_score(
+        score_momentum=1.0, score_growth=None, score_quality=None,
+        revision_momentum_pct=None, guidance_pattern=None,
+        options_flow_label=None, risk_reversal_25d=None,
+    )
+    assert "rr_skew" not in contribs
+    assert "momentum" in contribs
+
+
+def test_uncertainty_prefers_iv_over_vol_1y():
+    """When iv_30d is supplied, it REPLACES vol_1y in the uncertainty axis."""
+    unc, contribs, _ = _compose_uncertainty_score(
+        sell_side_dispersion=None,
+        realized_vol=0.60,    # would have produced a vol entry
+        beta=None,
+        eps_dispersion=None,
+        iv_30d=0.40,          # forward-looking, takes precedence
+    )
+    assert "iv" in contribs
+    assert "vol" not in contribs
+
+
+def test_uncertainty_falls_back_to_iv_90d_when_30d_missing():
+    unc, contribs, notes = _compose_uncertainty_score(
+        sell_side_dispersion=None,
+        realized_vol=None,
+        beta=None,
+        eps_dispersion=None,
+        iv_30d=None,
+        iv_90d=0.45,
+    )
+    assert "iv" in contribs
+    assert any("iv_90d" in n for n in notes)
+
+
+def test_uncertainty_falls_back_to_vol_1y_when_no_iv():
+    """No IV available → fall back to realized vol_1y."""
+    unc, contribs, _ = _compose_uncertainty_score(
+        sell_side_dispersion=None,
+        realized_vol=0.50,
+        beta=None,
+        eps_dispersion=None,
+        iv_30d=None,
+        iv_90d=None,
+    )
+    assert "vol" in contribs
+    assert "iv" not in contribs
+
+
+def test_compute_per_symbol_with_iv_surface_active(monkeypatch):
+    """End-to-end: when IV surface returns data, the prior uses it."""
+    monkeypatch.setenv("LA_USE_IV_SURFACE", "1")
+
+    patches = _patch_fetchers(
+        scores={"score_momentum": 1.5, "score_growth": 1.0, "score_quality": 0.5,
+                "vol_1y": 0.50},
+        consensus={"sell_side_dispersion": 0.20, "revision_momentum_90d": 3.0},
+        enrichment={"beta": 1.5, "price": 200.0},
+        guidance="durable_raise",
+        flow="bullish_flow",
+    )
+    iv_patch = patch(
+        "app.engines.scenario_prior._fetch_iv_signal_safe",
+        return_value={
+            "atm_iv_30d": 0.30,   # lower than vol_1y → tighter uncertainty
+            "atm_iv_90d": 0.32,
+            "risk_reversal_25d": +0.05,  # bullish skew
+            "skew_label": "bullish",
+        },
+    )
+    for p in patches:
+        p.start()
+    iv_patch.start()
+    try:
+        result = compute_per_symbol_prior("NVDA")
+    finally:
+        for p in patches:
+            p.stop()
+        iv_patch.stop()
+    assert result is not None
+    # rr_skew + flow + momentum should all push bull-side
+    assert result["bull"] > result["bear"]
+    # IV-derived uncertainty should appear in the rationale rather than vol_1y
+    assert "iv_30d" in result["rationale"] or "iv_90d" in result["rationale"]
+    assert "vol_1y" not in result["rationale"]
+
+
+def test_compute_per_symbol_falls_back_to_vol_when_iv_signal_empty(monkeypatch):
+    """When IV fetch returns empty, vol_1y stays the uncertainty driver."""
+    monkeypatch.setenv("LA_USE_IV_SURFACE", "1")
+
+    patches = _patch_fetchers(
+        scores={"score_momentum": 0.5, "score_growth": 0.0, "score_quality": 0.0,
+                "vol_1y": 0.50},
+        consensus={"sell_side_dispersion": 0.15, "revision_momentum_90d": 1.0},
+        enrichment={"beta": 1.2, "price": 100.0},
+        guidance="mixed",
+        flow=None,
+    )
+    iv_patch = patch(
+        "app.engines.scenario_prior._fetch_iv_signal_safe",
+        return_value={},  # empty signal
+    )
+    for p in patches:
+        p.start()
+    iv_patch.start()
+    try:
+        result = compute_per_symbol_prior("X")
+    finally:
+        for p in patches:
+            p.stop()
+        iv_patch.stop()
+    assert result is not None
+    assert "vol_1y" in result["rationale"]
+
+
+def test_compute_per_symbol_with_iv_disabled_skips_iv_fetch(monkeypatch):
+    """LA_USE_IV_SURFACE=0 → IV is never consulted; behaves like Phase 1."""
+    monkeypatch.setenv("LA_USE_IV_SURFACE", "0")
+
+    iv_called = {"count": 0}
+
+    def _patched_iv(*a, **kw):
+        iv_called["count"] += 1
+        return {"atm_iv_30d": 0.30, "risk_reversal_25d": 0.05}
+
+    patches = _patch_fetchers(
+        scores={"score_momentum": 1.0, "vol_1y": 0.30},
+        consensus={"sell_side_dispersion": 0.15, "revision_momentum_90d": 0.0},
+        enrichment={"beta": 1.0, "price": 100.0},
+        guidance=None,
+        flow=None,
+    )
+    # NOTE: _fetch_iv_signal_safe ITSELF short-circuits when env flag is
+    # off, so this asserts the underlying iv_surface.fetch_iv_signal is
+    # never called.
+    iv_patch = patch("app.engines.iv_surface.fetch_iv_signal", side_effect=_patched_iv)
+    for p in patches:
+        p.start()
+    iv_patch.start()
+    try:
+        result = compute_per_symbol_prior("X")
+    finally:
+        for p in patches:
+            p.stop()
+        iv_patch.stop()
+    assert result is not None
+    assert iv_called["count"] == 0  # never reached underlying fetch
+
+
 def test_compute_probabilities_always_sum_to_one():
     """Any non-degenerate input → bull + base + bear ≈ 1.0."""
     patches = _patch_fetchers(

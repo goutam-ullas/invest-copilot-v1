@@ -403,6 +403,21 @@ class Settings:
         "LA_PER_SYMBOL_PRIOR_ENABLED", "1"
     ).lower() in ("1", "true", "yes")
 
+    # Phase 2 scenario probability calibration (2026-05-22) — when on,
+    # the per-symbol baseline pulls the IV surface from Polygon's
+    # options snapshot endpoint (same call as fetch_options_flow_signal
+    # — no new data dep) to feed two forward-looking features:
+    #   - ATM IV (30d preferred, 90d fallback) REPLACES backward-looking
+    #     vol_1y in the uncertainty axis when available
+    #   - 25Δ risk-reversal skew adds a +/- vote to the center axis
+    #     (bullish RR = calls more expensive than puts → upside
+    #     priced more dearly by professionals → bull tilt)
+    # Default OFF until 5-symbol smoke confirms IV percentile and skew
+    # behave as expected on real prod data. Flip to '1' after smoke.
+    LA_USE_IV_SURFACE: bool = os.getenv(
+        "LA_USE_IV_SURFACE", "0"
+    ).lower() in ("1", "true", "yes")
+
     # Live-price overlay for the symbol-detail read path (Phase Q6,
     # 2026-05-13). The Opportunities surface already overlays live
     # close on top of analysis-time prices via

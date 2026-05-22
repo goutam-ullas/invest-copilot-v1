@@ -50,12 +50,26 @@ _W_QUALITY    = float(os.getenv("SCENARIO_PRIOR_W_QUALITY",    "0.15"))
 _W_REVISION   = float(os.getenv("SCENARIO_PRIOR_W_REVISION",   "0.15"))
 _W_GUIDANCE   = float(os.getenv("SCENARIO_PRIOR_W_GUIDANCE",   "0.10"))
 _W_FLOW       = float(os.getenv("SCENARIO_PRIOR_W_FLOW",       "0.10"))
+# Phase 2 — risk-reversal (25Δ call IV minus 25Δ put IV) signed by IV
+# points. +4 IV points → +1.0 contribution; −4 IV points → −1.0.
+_W_RR_SKEW    = float(os.getenv("SCENARIO_PRIOR_W_RR_SKEW",    "0.10"))
 
 # Uncertainty weights (positive, summed → clipped to [0, 1])
 _W_DISPERSION = float(os.getenv("SCENARIO_PRIOR_W_DISPERSION", "0.35"))
 _W_VOL        = float(os.getenv("SCENARIO_PRIOR_W_VOL",        "0.30"))
 _W_BETA       = float(os.getenv("SCENARIO_PRIOR_W_BETA",       "0.20"))
 _W_EPS_DISP   = float(os.getenv("SCENARIO_PRIOR_W_EPS_DISP",   "0.15"))
+
+# Phase 2 — IV-surface anchors. When LA_USE_IV_SURFACE=1 we PREFER
+# forward-looking ATM IV over backward-looking realized vol_1y for the
+# uncertainty axis. Below-lo / above-hi clamped to [0, 1] just like
+# the other normalised features.
+_IV_ANCHOR_LOW    = float(os.getenv("SCENARIO_PRIOR_IV_LOW",  "0.20"))
+_IV_ANCHOR_HIGH   = float(os.getenv("SCENARIO_PRIOR_IV_HIGH", "0.80"))
+
+# Risk-reversal IV-point threshold for the ±1.0 saturation of the
+# signed-bull/bear feature.
+_RR_SATURATE_AT   = float(os.getenv("SCENARIO_PRIOR_RR_SATURATE", "0.04"))
 
 # Max headroom on the two latent axes when mapping back to (bull, base, bear)
 # A symbol with center=+1 + uncertainty=0 yields p_bull = 0.25 + 0.15 = 0.40.
@@ -205,6 +219,26 @@ def _fetch_options_flow_safe(symbol: str) -> str | None:
         return None
 
 
+def _iv_surface_enabled() -> bool:
+    """Phase 2 — LA_USE_IV_SURFACE gates whether IV-surface signals are
+    used. Default off until smoke-validated."""
+    return os.getenv("LA_USE_IV_SURFACE", "0").lower() in ("1", "true", "yes")
+
+
+def _fetch_iv_signal_safe(symbol: str, current_price: float | None = None) -> dict[str, Any]:
+    """Pull the IV surface signal (ATM IV per tenor + 25Δ risk reversal).
+    Wrapped in graceful degradation. Returns {} on any failure."""
+    if not _iv_surface_enabled():
+        return {}
+    try:
+        from .iv_surface import fetch_iv_signal
+        sig = fetch_iv_signal(symbol, current_price=current_price)
+        return sig or {}
+    except Exception as e:
+        log.debug("scenario_prior IV signal fetch failed for %s: %s", symbol, e)
+        return {}
+
+
 # ---------------------------------------------------------------------------
 # Composers
 # ---------------------------------------------------------------------------
@@ -217,6 +251,7 @@ def _compose_center_score(
     revision_momentum_pct: float | None,
     guidance_pattern: str | None,
     options_flow_label: str | None,
+    risk_reversal_25d: float | None = None,
 ) -> tuple[float, dict[str, float], list[str]]:
     """Build the signed center score [-1, +1] from inputs.
 
@@ -267,6 +302,19 @@ def _compose_center_score(
         contributions["flow"] = c
         notes.append(f"flow={options_flow_label} → {c:+.3f}")
 
+    # Phase 2 — 25Δ risk-reversal skew. Positive RR (calls more
+    # expensive than puts) = market is pricing upside more dearly →
+    # bullish skew → positive contribution. Saturates at ±_RR_SATURATE_AT.
+    if risk_reversal_25d is not None:
+        try:
+            rr = float(risk_reversal_25d)
+            rr_unit = max(-1.0, min(1.0, rr / _RR_SATURATE_AT))
+            c = _W_RR_SKEW * rr_unit
+            contributions["rr_skew"] = c
+            notes.append(f"25Δ RR={rr:+.3f} → {c:+.3f}")
+        except (TypeError, ValueError):
+            pass
+
     raw = sum(contributions.values())
     # tanh bound — keeps the worst-case extremes from saturating linearly.
     center = math.tanh(raw)
@@ -279,8 +327,15 @@ def _compose_uncertainty_score(
     realized_vol: float | None,
     beta: float | None,
     eps_dispersion: float | None,
+    iv_30d: float | None = None,
+    iv_90d: float | None = None,
 ) -> tuple[float, dict[str, float], list[str]]:
     """Build the unsigned uncertainty score [0, 1].
+
+    Phase 2 — when forward-looking ATM IV is supplied, it REPLACES the
+    backward-looking realized_vol contribution (same weight, sharper
+    signal). When IV is missing, we fall back to realized_vol so
+    coverage of names without options markets isn't lost.
 
     Returns (uncertainty, contributions_by_feature, feature_notes).
     """
@@ -293,11 +348,26 @@ def _compose_uncertainty_score(
         contributions["dispersion"] = c
         notes.append(f"PT_dispersion={sell_side_dispersion:.3f} → {c:+.3f}")
 
-    vol = _normalize_to_unit(realized_vol, _VOL_ANCHOR_LOW, _VOL_ANCHOR_HIGH)
-    if vol is not None:
-        c = _W_VOL * vol
-        contributions["vol"] = c
-        notes.append(f"vol_1y={realized_vol:.3f} → {c:+.3f}")
+    # Prefer 30d IV; fall back to 90d IV; fall back to realized vol.
+    iv_for_score: float | None = None
+    iv_label: str = ""
+    if iv_30d is not None:
+        iv_for_score, iv_label = iv_30d, "iv_30d"
+    elif iv_90d is not None:
+        iv_for_score, iv_label = iv_90d, "iv_90d"
+
+    if iv_for_score is not None:
+        iv_unit = _normalize_to_unit(iv_for_score, _IV_ANCHOR_LOW, _IV_ANCHOR_HIGH)
+        if iv_unit is not None:
+            c = _W_VOL * iv_unit
+            contributions["iv"] = c
+            notes.append(f"{iv_label}={iv_for_score:.3f} → {c:+.3f}")
+    else:
+        vol = _normalize_to_unit(realized_vol, _VOL_ANCHOR_LOW, _VOL_ANCHOR_HIGH)
+        if vol is not None:
+            c = _W_VOL * vol
+            contributions["vol"] = c
+            notes.append(f"vol_1y={realized_vol:.3f} → {c:+.3f}")
 
     bta = _normalize_to_unit(beta, _BETA_ANCHOR_LOW, _BETA_ANCHOR_HIGH)
     if bta is not None:
@@ -394,6 +464,9 @@ def compute_per_symbol_prior(
     enrichment = _fetch_enrichment_safe(sym)
     guidance_pattern = _fetch_guidance_pattern_safe(sym)
     flow_label = _fetch_options_flow_safe(sym)
+    # Phase 2 — IV-surface signal (no-op when LA_USE_IV_SURFACE is off
+    # or when the symbol has no listed options chain).
+    iv_signal = _fetch_iv_signal_safe(sym, current_price=enrichment.get("price"))
 
     # 2. Compose center
     center, center_contribs, center_notes = _compose_center_score(
@@ -403,6 +476,7 @@ def compute_per_symbol_prior(
         revision_momentum_pct=consensus.get("revision_momentum_90d"),
         guidance_pattern=guidance_pattern,
         options_flow_label=flow_label,
+        risk_reversal_25d=iv_signal.get("risk_reversal_25d"),
     )
 
     # 3. Compose uncertainty
@@ -415,6 +489,8 @@ def compute_per_symbol_prior(
         realized_vol=scores.get("vol_1y"),
         beta=enrichment.get("beta"),
         eps_dispersion=None,
+        iv_30d=iv_signal.get("atm_iv_30d"),
+        iv_90d=iv_signal.get("atm_iv_90d"),
     )
 
     features_fired = len(center_contribs) + len(unc_contribs)
