@@ -88,10 +88,14 @@ def _load_screener_top_n(
         all_syms = [r[0] for r in rows]
         if not all_syms:
             return []
-        # Score against the same run_ts (global_rank tie-broken by
-        # user_score). Use the lowest global_rank (= best) per symbol.
+        # Rank by the METHODOLOGY-WEIGHTED ordering (user_rank / user_score),
+        # NOT global_rank. global_rank is the methodology-agnostic balanced
+        # ordering — using it here silently ignored --screener-methodology,
+        # so e.g. `--screener-methodology=momentum` returned the balanced
+        # top-N. Use the best (lowest) user_rank per symbol, tie-broken by
+        # the methodology-weighted user_score.
         ranked = conn.execute(text("""
-            SELECT symbol, MIN(global_rank) AS best_rank,
+            SELECT symbol, MIN(user_rank) AS best_rank,
                    MAX(user_score) AS best_score
             FROM user_screener_rankings
             WHERE region = :region AND methodology = :meth
