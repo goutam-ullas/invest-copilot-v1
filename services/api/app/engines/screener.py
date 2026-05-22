@@ -445,6 +445,73 @@ def _ensure_screen_scores_table() -> None:
         conn.execute(text("CREATE INDEX IF NOT EXISTS idx_screen_scores_symbol_run ON screen_scores(symbol, run_ts DESC)"))
 
 
+# A3 emergency-fallback universe (2026-05-22) — last-resort seed list
+# of US mega-caps used when `screen_universe` is empty (upstream
+# discovery failed / table truncated). Without this fallback the
+# screener silently produced zero rows, which then drained every
+# downstream surface — Opportunities UI, scenario_prior, LA candidate
+# pool — with no alert beyond the "screen_universe empty" log line.
+# We pick names that are universally tradable so the screener always
+# produces SOMETHING; the discovery step's next successful run will
+# replace this with its full ~2,500-symbol universe.
+_EMERGENCY_FALLBACK_US_SEED: tuple[str, ...] = (
+    "AAPL", "MSFT", "GOOGL", "GOOG", "AMZN", "NVDA", "META", "TSLA",
+    "BRK-B", "AVGO", "JPM", "LLY", "UNH", "V", "XOM", "WMT", "MA",
+    "JNJ", "PG", "HD", "ORCL", "COST", "ABBV", "BAC", "MRK", "CRM",
+    "CVX", "NFLX", "KO", "ADBE", "PEP", "AMD", "TMO", "MCD", "CSCO",
+    "ABT", "ACN", "WFC", "LIN", "DIS", "INTC", "VZ", "QCOM", "TXN",
+    "IBM", "NEE", "BMY", "PM", "AMGN", "RTX",
+)
+
+
+def _emergency_fallback_universe(region: str) -> "pd.DataFrame":
+    """Return a static seed of US mega-caps when screen_universe is
+    empty. Returns empty DataFrame for non-US regions (we don't
+    maintain a static India fallback). Caller still has to do the
+    OHLC enrichment + factor scoring; this just provides a non-empty
+    starting point so the screener doesn't silently produce zero rows."""
+    if normalize_region(region) != "us":
+        return pd.DataFrame()
+    return pd.DataFrame([
+        {"symbol": s, "country": "United States", "currency": "USD"}
+        for s in _EMERGENCY_FALLBACK_US_SEED
+    ])
+
+
+# B2 (2026-05-22) — sector-neutral z-score with global-cohort fallback
+# for symbols whose sector is "Unknown" or whose sector cohort is too
+# small to compute a stable z. Pre-fix, `.groupby("Unknown").transform(_safe_zscore)`
+# treated each Unknown-sector symbol as a 1-element group → std=NaN →
+# z=NaN → fillna(0). That silently de-weighted micro-caps, ADRs, and
+# recent IPOs that FMP couldn't classify.
+# `safe_zscore` returns all-zeros for cohorts smaller than this size
+# (see screener_modules/math_utils.py). We mirror that threshold here
+# so the fallback kicks in BEFORE safe_zscore silently collapses a
+# small-cohort symbol's z to 0.
+_MIN_SECTOR_COHORT_FOR_Z = 5
+
+
+def _sector_z_with_global_fallback(
+    series: "pd.Series", sectors: "pd.Series",
+) -> "pd.Series":
+    """Compute sector-neutral z-score; fall back to global z-score for
+    rows where the sector cohort is degenerate.
+
+    Two failure modes trigger the global fallback:
+      - sector_z is NaN (the cohort's std was NaN — all-missing inputs)
+      - sector cohort has fewer than 5 members (safe_zscore returns 0
+        for small samples, which would silently zero out the row's
+        signal and look like "at the mean" when it's actually "no data")
+
+    Pure-function; safe to call multiple times on the same inputs.
+    """
+    sector_z = series.groupby(sectors).transform(_safe_zscore)
+    global_z = _safe_zscore(series)
+    sector_sizes = sectors.groupby(sectors).transform("size")
+    use_global = sector_z.isna() | (sector_sizes < _MIN_SECTOR_COHORT_FOR_Z)
+    return sector_z.where(~use_global, global_z)
+
+
 def _load_universe_from_table(table: str, symbol_col: str) -> list[dict[str, Any]]:
     cols = _table_columns(table)
     selectable = [f"{symbol_col} AS symbol"]
@@ -1293,7 +1360,20 @@ def run_hybrid_screener_configurable(
             )
 
         if df.empty:
-            log.warning("Hybrid run aborted: no eligible symbols in screen_universe.")
+            # A3 (2026-05-22) — screen_universe empty (discovery failed
+            # or table truncated). Instead of bailing with zero rows,
+            # fall back to a static seed of mega-caps so the screener
+            # produces SOMETHING rather than draining every downstream
+            # surface (Opportunities UI, scenario_prior, LA pool).
+            log.warning(
+                "screen_universe empty — falling back to static mega-cap seed "
+                "(region=%s, %d symbols)",
+                region, len(_EMERGENCY_FALLBACK_US_SEED),
+            )
+            df = _emergency_fallback_universe(region)
+
+        if df.empty:
+            log.warning("Hybrid run aborted: no eligible symbols and no fallback for region=%s.", region)
             # record failure in meta table (best-effort)
             try:
                 _insert_screener_run_start(
@@ -1311,7 +1391,7 @@ def run_hybrid_screener_configurable(
                     w_risk=w_risk,
                     rationale=rationale,
                 )
-                _update_screener_run_failed(run_ts, scope_user_id, "screen_universe empty")
+                _update_screener_run_failed(run_ts, scope_user_id, "screen_universe empty and no fallback")
             except Exception:
                 pass
             return pd.DataFrame()
@@ -1705,17 +1785,26 @@ def run_hybrid_screener_configurable(
             res[col] = _winsorize(res[col])
 
         # Sector-neutral Value and Quality (always sector-relative)
-        res["score_sector_neutral_value"] = res.groupby("sector")["earnings_yield"].transform(_safe_zscore).fillna(0.0)
+        # B2 (2026-05-22) — _sector_z_with_global_fallback handles the
+        # Unknown-sector case (single-element groups) by falling back
+        # to a global z-score so micro-caps/ADRs/recent IPOs that FMP
+        # can't classify still get a meaningful value/quality signal
+        # instead of being silently zeroed.
+        res["score_sector_neutral_value"] = _sector_z_with_global_fallback(
+            res["earnings_yield"], res["sector"]
+        ).fillna(0.0)
         # Blend in sales_yield and ev yield by averaging their sector-z where present
-        z_sales = res.groupby("sector")["sales_yield"].transform(_safe_zscore)
-        z_ev = res.groupby("sector")["ev_ebitda_yield"].transform(_safe_zscore)
+        z_sales = _sector_z_with_global_fallback(res["sales_yield"], res["sector"])
+        z_ev = _sector_z_with_global_fallback(res["ev_ebitda_yield"], res["sector"])
         res["score_sector_neutral_value"] = (
             0.5 * res["score_sector_neutral_value"]
             + 0.25 * z_sales.fillna(0.0)
             + 0.25 * z_ev.fillna(0.0)
         )
 
-        res["score_quality"] = res.groupby("sector")["quality_raw"].transform(_safe_zscore).fillna(0.0)
+        res["score_quality"] = _sector_z_with_global_fallback(
+            res["quality_raw"], res["sector"]
+        ).fillna(0.0)
 
         # Forensic quality adjustment: Beneish M-score and Piotroski F-score
         try:
@@ -1741,9 +1830,16 @@ def run_hybrid_screener_configurable(
             log.warning("forensic quality adjustment skipped: %s", _fe)
 
         # Growth and Momentum: sector-relative for category_winners; global otherwise
+        # B2 (2026-05-22) — same Unknown-sector global fallback as
+        # value/quality above, so the CATEGORY_WINNERS mode doesn't
+        # silently zero out micro-cap growth/momentum signals.
         if active_mode == MODE_CATEGORY_WINNERS:
-            res["score_growth"] = res.groupby("sector")["growth_raw"].transform(_safe_zscore).fillna(0.0)
-            res["score_sector_neutral_mom"] = res.groupby("sector")["momentum_raw"].transform(_safe_zscore).fillna(0.0)
+            res["score_growth"] = _sector_z_with_global_fallback(
+                res["growth_raw"], res["sector"]
+            ).fillna(0.0)
+            res["score_sector_neutral_mom"] = _sector_z_with_global_fallback(
+                res["momentum_raw"], res["sector"]
+            ).fillna(0.0)
             res["score_momentum"] = res["score_sector_neutral_mom"].fillna(0.0)
             res["style_growth"] = res["score_growth"]
             res["style_momentum"] = res["score_momentum"]
@@ -1751,7 +1847,9 @@ def run_hybrid_screener_configurable(
             res["score_growth"] = _safe_zscore(res["growth_raw"]).fillna(0.0)
             res["score_momentum"] = _safe_zscore(res["momentum_raw"]).fillna(0.0)
             # still store sector-neutral mom for debugging/analysis
-            res["score_sector_neutral_mom"] = res.groupby("sector")["momentum_raw"].transform(_safe_zscore).fillna(0.0)
+            res["score_sector_neutral_mom"] = _sector_z_with_global_fallback(
+                res["momentum_raw"], res["sector"]
+            ).fillna(0.0)
             res["style_growth"] = res["score_growth"]
             res["style_momentum"] = res["score_momentum"]
 
@@ -1799,7 +1897,17 @@ def run_hybrid_screener_configurable(
                 log.warning("short mode: no symbols pass market_cap > %.0f filter", _short_min_cap)
 
         # Rank and sort
-        res = res.sort_values("score_total", ascending=False).reset_index(drop=True)
+        # B6 (2026-05-22) — deterministic tie-breaking. score_total alone
+        # leaves ties resolved by DataFrame insertion order (non-stable
+        # across runs). Adding market_cap DESC as the secondary key
+        # makes ranking idempotent: same factor scores → same rank,
+        # always. Tertiary sort on symbol ASC handles the rare case
+        # where market_cap also ties (zero-mcap rows or missing data).
+        res = res.sort_values(
+            ["score_total", "market_cap", "symbol"],
+            ascending=[False, False, True],
+            na_position="last",
+        ).reset_index(drop=True)
         res["rank"] = np.arange(1, len(res) + 1)
 
         # Notes: include small debug summary
