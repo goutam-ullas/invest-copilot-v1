@@ -18,7 +18,7 @@
  *   2. Channel badge
  *   3. Why Now callout (when present)
  *   4. Channel reason (1-2 lines)
- *   5. Scenario bar (Bull / Base / Bear with $ targets)
+ *   5. Scenario bar (Bear / Base / Bull with $ targets)
  *   6. Dawo + Street comparison rows
  *   7. Conviction bar
  *   8. Watch out for (Risk + Test / Falsifier)
@@ -404,7 +404,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         </p>
       )}
 
-      {/* 5. Scenario bar — Bull / Base / Bear with $ targets */}
+      {/* 5. Scenario bar — Bear / Base / Bull with $ targets */}
       <ScenarioBar
         probabilities={o.scenario_probabilities}
         prices={o.per_scenario_blended_prices}

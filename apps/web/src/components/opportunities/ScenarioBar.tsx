@@ -13,6 +13,9 @@
  *    should suppress the whole section rather than render a fake bar).
  *  - Segments are sized proportional to probability, showing percent
  *    label + dollar target beneath each.
+ *  - Order is Bear → Base → Bull (left to right) so the dollar targets
+ *    beneath read as an ascending price axis (low on the left, high on
+ *    the right) — the natural number-line convention for a price range.
  *  - Bull is always green, Base amber, Bear red.
  */
 
@@ -64,7 +67,7 @@ export function ScenarioBar({
 
   return (
     <div style={{ margin: compact ? "4px 0" : "8px 0", fontSize: labelFont }}>
-      {/* Probability row */}
+      {/* Probability row — Bear → Base → Bull (ascending price axis) */}
       <div
         style={{
           display: "flex",
@@ -74,12 +77,12 @@ export function ScenarioBar({
           letterSpacing: "0.01em",
         }}
       >
-        <span style={{ color: "#4ade80" }}>Bull {bullPct}%</span>
-        <span style={{ color: "#fbbf24" }}>Base {basePct}%</span>
         <span style={{ color: "#f87171" }}>Bear {bearPct}%</span>
+        <span style={{ color: "#fbbf24" }}>Base {basePct}%</span>
+        <span style={{ color: "#4ade80" }}>Bull {bullPct}%</span>
       </div>
 
-      {/* Stacked segmented bar */}
+      {/* Stacked segmented bar — Bear → Base → Bull (low → high) */}
       <div
         style={{
           display: "flex",
@@ -91,8 +94,8 @@ export function ScenarioBar({
       >
         <div
           style={{
-            width: `${bullPct}%`,
-            background: "#4ade80",
+            width: `${bearPct}%`,
+            background: "#f87171",
             borderRight: basePct > 0 ? "1px solid rgba(0,0,0,0.25)" : undefined,
           }}
         />
@@ -100,13 +103,14 @@ export function ScenarioBar({
           style={{
             width: `${basePct}%`,
             background: "#fbbf24",
-            borderRight: bearPct > 0 ? "1px solid rgba(0,0,0,0.25)" : undefined,
+            borderRight: bullPct > 0 ? "1px solid rgba(0,0,0,0.25)" : undefined,
           }}
         />
-        <div style={{ width: `${bearPct}%`, background: "#f87171" }} />
+        <div style={{ width: `${bullPct}%`, background: "#4ade80" }} />
       </div>
 
-      {/* Dollar-target row (suppressed in compact mode) */}
+      {/* Dollar-target row (suppressed in compact mode) — bear/base/bull
+          ascending so prices read low → high left to right. */}
       {!compact && (
         <div
           style={{
@@ -117,9 +121,9 @@ export function ScenarioBar({
             fontSize: priceFont,
           }}
         >
-          <span>{formatPrice(bullPrice)}</span>
-          <span>{formatPrice(basePrice)}</span>
           <span>{formatPrice(bearPrice)}</span>
+          <span>{formatPrice(basePrice)}</span>
+          <span>{formatPrice(bullPrice)}</span>
         </div>
       )}
     </div>
