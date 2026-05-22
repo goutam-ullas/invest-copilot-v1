@@ -67,6 +67,16 @@ SCREENER_SKIP_SEC_FACTS = os.getenv("SCREENER_SKIP_SEC_FACTS", "1").lower() in {
 # SCREENER_RETENTION_DAYS = ~75K rows steady-state at the default 30d.
 # Set to 0 to disable pruning (testing / staging).
 SCREENER_RETENTION_DAYS = int(os.getenv("SCREENER_RETENTION_DAYS", "30"))
+
+# A-i / A-iii data-quality clamps (2026-05-22). ROE/margin clamps stop
+# thin-equity accounting artifacts (e.g. distressed airlines) from blowing
+# out the quality factor; the momentum clamp stops unadjusted-split / bad
+# base-price symbols (e.g. a reported 5,000% 1y return) from contaminating
+# the universe-wide z-score. All are tunable; defaults cover any
+# legitimate value.
+SCREENER_ROE_CLAMP = float(os.getenv("SCREENER_ROE_CLAMP", "1.0"))       # ±100% ROE
+SCREENER_MARGIN_CLAMP = float(os.getenv("SCREENER_MARGIN_CLAMP", "1.0")) # ±100% margin
+SCREENER_MOM_CLAMP_HI = float(os.getenv("SCREENER_MOM_CLAMP_HI", "5.0")) # +500% 1y return ceiling
 SCREENER_DB_INSERT_CHUNK_SIZE = max(50, min(int(os.getenv("SCREENER_DB_INSERT_CHUNK_SIZE", "200") or "200"), 1000))
 SCREENER_FINNHUB_ENRICH = os.getenv("SCREENER_FINNHUB_ENRICH", "1").lower() in {"1", "true", "yes"}
 SCREENER_FINNHUB_ENRICH_MAX = int(os.getenv("SCREENER_FINNHUB_ENRICH_MAX", "500") or "500")
@@ -1722,6 +1732,28 @@ def run_hybrid_screener_configurable(
             return pd.DataFrame()
 
         # ----------------------------
+        # A-ii (2026-05-22) — re-apply the market-cap floor AFTER the
+        # per-symbol enrichment loop. The top-of-loop filter (line ~1203)
+        # only sees market_cap from row_meta/existing_meta; symbols with a
+        # NULL value there pass through, then get a market_cap computed
+        # from shares×price later in the loop (line ~1616). That late fill
+        # was never re-checked, so sub-floor micro-caps (e.g. BMNR at
+        # $4.6M) leaked into the ranked output. Drop confirmed-below-floor
+        # rows here; KEEP NULL-market_cap rows (a data gap isn't proof the
+        # name is too small — those degrade gracefully to score=0 on
+        # mcap-derived factors).
+        if "market_cap" in res.columns:
+            _mc = pd.to_numeric(res["market_cap"], errors="coerce")
+            _before = len(res)
+            res = res[(_mc.isna()) | (_mc >= MIN_MARKET_CAP)].reset_index(drop=True)
+            _dropped = _before - len(res)
+            if _dropped > 0:
+                log.info(
+                    "screener: dropped %d sub-$%.0fM rows after late market_cap fill",
+                    _dropped, MIN_MARKET_CAP / 1e6,
+                )
+
+        # ----------------------------
         # Factor construction
         # ----------------------------
 
@@ -1746,10 +1778,25 @@ def run_hybrid_screener_configurable(
         # QUALITY: ROE + EBITDA margin (both higher better), mild penalty for high net debt/ebitda.
         # Clip leverage ratio to [-2, 4] so utilities (5-8x) aren't crushed and
         # net-cash companies don't get an outsized bonus.
+        # A-i (2026-05-22) — clamp ROE + margin to [-1, 1] BEFORE the blend.
+        # ROE = net_income / equity explodes to absurd values for companies
+        # with near-zero or negative book equity (distressed airlines like
+        # AAL post-COVID). Pre-fix this artifact ranked AAL #3 with
+        # score_quality=+8.8σ. A >100% ROE is virtually always an accounting
+        # artifact, not real quality; clamping the INPUTS (not just the
+        # post-blend winsorize) keeps a single distorted ROE from blowing
+        # out the sector-relative z-score. The post-blend winsorize below
+        # remains as a second line of defense.
+        _roe = pd.to_numeric(res["roe"], errors="coerce").clip(
+            lower=-SCREENER_ROE_CLAMP, upper=SCREENER_ROE_CLAMP,
+        )
+        _margin = pd.to_numeric(res["ebitda_margin"], errors="coerce").clip(
+            lower=-SCREENER_MARGIN_CLAMP, upper=SCREENER_MARGIN_CLAMP,
+        )
         _nd_penalty = pd.to_numeric(res["net_debt_ebitda"], errors="coerce").clip(lower=-2.0, upper=4.0)
         res["quality_raw"] = (
-            0.6 * pd.to_numeric(res["roe"], errors="coerce")
-            + 0.4 * pd.to_numeric(res["ebitda_margin"], errors="coerce")
+            0.6 * _roe
+            + 0.4 * _margin
             - 0.2 * _nd_penalty
         )
 
@@ -1764,8 +1811,18 @@ def run_hybrid_screener_configurable(
         # the screener path (see line ~1118) and IS populated; the
         # fillna(0) keeps that primary signal flowing when the optional
         # trend_pct enrich is off.
+        # A-iii (2026-05-22) — clamp mom_12m to [-0.95, SCREENER_MOM_CLAMP_HI]
+        # before blending. Raw mom_12m = (price_now / price_252d_ago) - 1;
+        # values like AXTI's 51.06 (a 5,106% return) are almost always
+        # unadjusted splits or bad historical base prices. 23 symbols had
+        # >300% reported 1y returns. Even after winsorize these contaminate
+        # the universe-wide z-score; clamping the raw input first caps the
+        # damage. -95%..+500% covers any legitimate 1y move.
+        _mom = pd.to_numeric(res["mom_12m"], errors="coerce").clip(
+            lower=-0.95, upper=SCREENER_MOM_CLAMP_HI,
+        )
         res["momentum_raw"] = (
-            0.85 * pd.to_numeric(res["mom_12m"], errors="coerce")
+            0.85 * _mom
             + 0.15 * pd.to_numeric(res["trend_pct"], errors="coerce").fillna(0.0)
         )
 
