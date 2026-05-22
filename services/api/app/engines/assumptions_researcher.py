@@ -837,6 +837,21 @@ identically to bear and bull signals. If you skip a bull item because
 "the peer analog is speculative", you must apply the same skepticism
 to the bear item with a speculative analog — not one standard for
 bears and a higher standard for bulls.
+
+## OUTPUT DISCIPLINE (critical — read before answering)
+
+You are filling a tool call, not writing a memo. COMPLETENESS beats depth.
+
+1. **Return EVERY block in one call**: growth, margin, exit_multiple, wacc,
+   terminal_growth, scenario_probabilities, flags. A packet missing any block
+   is REJECTED and the entire call is wasted. Do not spend your output budget
+   elaborating one field — a partial packet is worth zero.
+2. **Each rationale ≤ 240 characters** — one or two tight sentences. State the
+   single most important anchor and the net bps effect; do NOT restate the
+   framework or enumerate every signal. The math lives in the numbers, not the prose.
+3. **growth.citations: at most 3 short items**, one line each.
+4. Fill numbers first, then add the terse rationale. If you are running long,
+   shorten the prose — never drop a block.
 """
 
 
@@ -850,11 +865,11 @@ def _call_haiku(prompt: str, model: str) -> dict[str, Any]:
 
     schema_hint = {
         "symbol": "str",
-        "growth": "object with base (float), bull (float), bear (float), rationale (str), citations (list of str)",
-        "margin": "object with start (float), y5 (float), rationale (str)",
-        "exit_multiple": "object with value (float), peer_median (float or null), premium_discount_rationale (str)",
+        "growth": "object with base (float), bull (float), bear (float), rationale (str, ≤240 chars terse), citations (list of ≤3 short str)",
+        "margin": "object with start (float), y5 (float), rationale (str, ≤240 chars terse)",
+        "exit_multiple": "object with value (float), peer_median (float or null), premium_discount_rationale (str, ≤240 chars terse)",
         "terminal_growth": "float",
-        "wacc": "object with risk_free (float), beta (float), cost_of_debt (float), erp_override (float or null), rationale (str)",
+        "wacc": "object with risk_free (float), beta (float), cost_of_debt (float), erp_override (float or null), rationale (str, ≤240 chars terse)",
         "scenario_probabilities": "object with bull (float 0-1), base (float 0-1), bear (float 0-1), rationale (str). Should sum to ~1.0. Default prior is 0.25/0.50/0.25. Deviate up to ±15pp when ≥2 of 3 signals (disclosed risks/opportunities, guidance direction, consensus revision) align. Use the available headroom — directional evidence should produce directional weights.",
         "flags": "list of str",
         "generated_at": "str (ISO timestamp)",
@@ -1045,6 +1060,36 @@ def _coerce_numeric_fields(raw: dict) -> None:
             block[f] = _try_float(block.get(f))
 
 
+# Pydantic max_length per rationale field (must match _build_packet_validator).
+_RATIONALE_CAPS = {
+    ("growth", "rationale"): 1200,
+    ("margin", "rationale"): 1200,
+    ("exit_multiple", "premium_discount_rationale"): 600,
+    ("wacc", "rationale"): 600,
+    ("scenario_probabilities", "rationale"): 600,
+}
+_MAX_CITATIONS = int(os.getenv("ASSUMPTIONS_RESEARCHER_MAX_CITATIONS", "3"))
+
+
+def _truncate_rationales(raw: dict) -> None:
+    """Defensive: clamp over-long rationales + citation lists in place so a
+    verbose-but-otherwise-valid packet never hard-fails Pydantic on
+    `max_length`. R1 (2026-05-22): Haiku-4-5 tends to over-write the first
+    rationale (1255 chars > 1200 cap) and starve later fields; the prompt now
+    caps verbosity, this is the safety net for the residual overflow."""
+    for (block_name, field), cap in _RATIONALE_CAPS.items():
+        block = raw.get(block_name)
+        if isinstance(block, dict):
+            val = block.get(field)
+            if isinstance(val, str) and len(val) > cap:
+                block[field] = val[: cap - 1].rstrip() + "…"
+    # Trim growth.citations to a sane count (each also length-capped).
+    g = raw.get("growth")
+    if isinstance(g, dict) and isinstance(g.get("citations"), list):
+        cites = [str(c)[:300] for c in g["citations"] if c][:_MAX_CITATIONS]
+        g["citations"] = cites
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -1119,6 +1164,8 @@ def research_assumptions(
         # "0.035" instead of 0.035) for top-level float fields. Coerce them
         # before Pydantic strict validation rejects them.
         _coerce_numeric_fields(raw)
+        # R1: clamp over-long rationales/citations so verbosity never hard-fails.
+        _truncate_rationales(raw)
 
         # Validate
         PacketModel, ValidationError = _build_packet_validator()

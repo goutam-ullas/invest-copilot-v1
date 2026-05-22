@@ -619,6 +619,15 @@ def test_lead_analyst_flag_off_no_researcher_no_preload(db_engine, monkeypatch):
 
     monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", False)
     monkeypatch.setattr(la, "LEAD_ANALYST_ENABLED", True)
+    # Isolate the researcher path from the (separate, by-design) Phase 1c
+    # per-symbol scenario prior, which computes directly regardless of the
+    # researcher flag. Force it to no-op so this test asserts only researcher
+    # behavior, deterministically (otherwise it depends on whether
+    # screen_scores data exists for the symbol in the test DB).
+    monkeypatch.setattr(
+        "app.engines.scenario_prior.compute_per_symbol_prior",
+        lambda *a, **k: None,
+    )
 
     called = {"researcher": 0}
 
@@ -827,11 +836,27 @@ def test_researcher_prompt_no_mechanical_severity_bps_rules():
 
 
 @pytest.mark.unit
-def test_packet_to_run_overrides_emits_scenario_probabilities():
+def _patch_overlays_identity(monkeypatch):
+    """Neutralize the macro + event overlays so probability-propagation tests
+    are deterministic (the overlays read live macro_indicators and otherwise
+    nudge base→bear by a couple pp in the test env)."""
+    import app.engines.assumptions_researcher as _ar
+    monkeypatch.setattr(_ar, "_apply_macro_tilt",
+                        lambda b, ba, be, sec: (b, ba, be, []))
+    monkeypatch.setattr(_ar, "_apply_event_overlay",
+                        lambda b, ba, be, *, symbol=None, sector=None: (b, ba, be, []))
+
+
+def test_packet_to_run_overrides_emits_scenario_probabilities(monkeypatch):
     """Phase 5c: when the packet carries scenario_probabilities, the
     flattener must propagate them into run_overrides (where the
-    run_scenario_stress handler reads them to compute an expected price)."""
+    run_scenario_stress handler reads them to compute an expected price).
+
+    Anchor+tilt (2026-05-22): with no symbol the baseline is None → anchor is
+    flat 25/50/25, and the researcher's 0.35/0.50/0.15 applies as a bounded
+    tilt (Δbull +0.10, Δbear −0.10), reproducing 0.35/0.50/0.15."""
     from app.engines.assumptions_researcher import packet_to_run_overrides
+    _patch_overlays_identity(monkeypatch)
 
     packet = {
         "growth": {"base": 0.10, "bull": 0.20, "bear": 0.02, "rationale": "x"},
@@ -853,9 +878,10 @@ def test_packet_to_run_overrides_emits_scenario_probabilities():
 
 
 @pytest.mark.unit
-def test_packet_to_run_overrides_normalizes_scenario_probabilities():
+def test_packet_to_run_overrides_normalizes_scenario_probabilities(monkeypatch):
     """Probabilities that don't sum to 1 get normalized (defensive)."""
     from app.engines.assumptions_researcher import packet_to_run_overrides
+    _patch_overlays_identity(monkeypatch)
 
     packet = {
         "growth": {"base": 0.10, "bull": 0.20, "bear": 0.02, "rationale": "x"},
