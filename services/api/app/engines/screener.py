@@ -58,6 +58,15 @@ TOP_K_RESULTS = int(os.getenv("SCREENER_TOP_K_RESULTS", str(MAX_UNIVERSE_ROWS)) 
 TOP_K_SCORE_ROWS = MAX_UNIVERSE_ROWS
 SCREENER_SKIP_HISTORY_ENRICH = os.getenv("SCREENER_SKIP_HISTORY_ENRICH", "1").lower() in {"1", "true", "yes"}
 SCREENER_SKIP_SEC_FACTS = os.getenv("SCREENER_SKIP_SEC_FACTS", "1").lower() in {"1", "true", "yes"}
+
+# A2 retention (2026-05-22) — screen_scores accumulates ~2,500 rows per
+# daily run with no built-in cleanup. At default settings that's ~900K
+# rows/year; user_screener_rankings is self-pruning (DELETE + INSERT
+# per user) so it doesn't accumulate. The retention window covers
+# our entire audit/debug needs and keeps row count bounded at ~2.5K *
+# SCREENER_RETENTION_DAYS = ~75K rows steady-state at the default 30d.
+# Set to 0 to disable pruning (testing / staging).
+SCREENER_RETENTION_DAYS = int(os.getenv("SCREENER_RETENTION_DAYS", "30"))
 SCREENER_DB_INSERT_CHUNK_SIZE = max(50, min(int(os.getenv("SCREENER_DB_INSERT_CHUNK_SIZE", "200") or "200"), 1000))
 SCREENER_FINNHUB_ENRICH = os.getenv("SCREENER_FINNHUB_ENRICH", "1").lower() in {"1", "true", "yes"}
 SCREENER_FINNHUB_ENRICH_MAX = int(os.getenv("SCREENER_FINNHUB_ENRICH_MAX", "500") or "500")
@@ -1892,6 +1901,32 @@ def run_hybrid_screener_configurable(
             with engine.begin() as conn:
                 for chunk in _chunked_rows(score_payload, SCREENER_DB_INSERT_CHUNK_SIZE):
                     conn.execute(text(score_sql), chunk)
+
+            # A2 retention (2026-05-22) — prune old screen_scores rows
+            # AFTER the new run lands successfully, so we never delete
+            # data without a replacement. Bounded at SCREENER_RETENTION_DAYS;
+            # 0 disables the sweep (staging/testing).
+            if SCREENER_RETENTION_DAYS > 0:
+                try:
+                    with engine.begin() as conn:
+                        result = conn.execute(
+                            text(
+                                "DELETE FROM screen_scores "
+                                "WHERE run_ts < now() - (:days || ' days')::interval "
+                                "  AND region = :region"
+                            ),
+                            {"days": str(SCREENER_RETENTION_DAYS), "region": region},
+                        )
+                        deleted = int(getattr(result, "rowcount", 0) or 0)
+                        if deleted > 0:
+                            log.info(
+                                "screener retention: pruned %d screen_scores rows "
+                                "older than %d days (region=%s)",
+                                deleted, SCREENER_RETENTION_DAYS, region,
+                            )
+                except Exception as _prune_err:
+                    # Pruning failure must never block the screener — log + continue
+                    log.warning("screener retention sweep failed: %s", _prune_err)
 
         # ----------------------------
         # Write top 300 to screen_results (long mode only — short mode skips to avoid overwrite)
