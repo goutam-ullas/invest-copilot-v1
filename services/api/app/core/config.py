@@ -391,6 +391,18 @@ class Settings:
         os.getenv("LA_COMPRESS_TAIL_KEEP_CHARS", "800")
     )
 
+    # Phase 1 scenario probability calibration (2026-05-22) — replace the
+    # universal flat {0.25, 0.50, 0.25} fallback with a per-symbol
+    # deterministic baseline computed from screen_scores (momentum,
+    # growth, quality), sell-side dispersion, realized vol, beta,
+    # revision_momentum_90d, guidance trajectory, and options-flow signal.
+    # The researcher's narrative tilt + macro overlay + event overlay
+    # continue to layer on TOP of this baseline. Default ON; flip to '0'
+    # to fall back to the legacy flat-prior behavior.
+    LA_PER_SYMBOL_PRIOR_ENABLED: bool = os.getenv(
+        "LA_PER_SYMBOL_PRIOR_ENABLED", "1"
+    ).lower() in ("1", "true", "yes")
+
     # Live-price overlay for the symbol-detail read path (Phase Q6,
     # 2026-05-13). The Opportunities surface already overlays live
     # close on top of analysis-time prices via

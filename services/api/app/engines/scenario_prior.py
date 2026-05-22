@@ -1,0 +1,454 @@
+"""Per-symbol scenario probability baseline (Phase 1, 2026-05-22).
+
+Replaces the universal `{bull: 0.25, base: 0.50, bear: 0.25}` prior — which
+collapsed every symbol to nearly the same scenario distribution regardless
+of factor exposure, volatility, or revision momentum — with a deterministic
+*per-symbol* baseline computed from signals already in our DB:
+
+    center_score      ∈ [-1, +1]   directional bias: bull-leaning vs bear
+        ← screen_scores (momentum, growth, quality)
+        ← consensus.revision_momentum_90d
+        ← transcripts.guidance_trajectory pattern (durable_raise / cut)
+        ← market_data.options_flow_signal label
+
+    uncertainty_score ∈ [0, 1]     distribution width: thin vs fat tails
+        ← consensus.sell_side_dispersion = (high-low)/mean
+        ← screen_scores.vol_1y (realized vol)
+        ← symbol_enrichment.beta
+        ← consensus.eps_estimate_dispersion (when available)
+
+Then map (center, uncertainty) → {bull, base, bear} preserving sum=1.
+
+The existing researcher narrative tilt + macro overlay + event overlay
+continue to layer on TOP of this baseline (still bounded ±15pp each).
+
+Engine pattern: returns `dict | None`; never raises. Falls back to the
+caller's flat prior when minimum factor data is unavailable (new IPOs,
+ETFs, OTC names).
+"""
+from __future__ import annotations
+
+import logging
+import math
+import os
+from typing import Any
+
+from sqlalchemy import text
+
+log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Tunables — env-overridable for ops experimentation; defaults are picked
+# so that signal saturation hits the documented ±30pp center / ±20pp tail
+# bounds described in the plan.
+# ---------------------------------------------------------------------------
+
+# Center weights (signed contribution to [-1, +1])
+_W_MOMENTUM   = float(os.getenv("SCENARIO_PRIOR_W_MOMENTUM",   "0.30"))
+_W_GROWTH     = float(os.getenv("SCENARIO_PRIOR_W_GROWTH",     "0.20"))
+_W_QUALITY    = float(os.getenv("SCENARIO_PRIOR_W_QUALITY",    "0.15"))
+_W_REVISION   = float(os.getenv("SCENARIO_PRIOR_W_REVISION",   "0.15"))
+_W_GUIDANCE   = float(os.getenv("SCENARIO_PRIOR_W_GUIDANCE",   "0.10"))
+_W_FLOW       = float(os.getenv("SCENARIO_PRIOR_W_FLOW",       "0.10"))
+
+# Uncertainty weights (positive, summed → clipped to [0, 1])
+_W_DISPERSION = float(os.getenv("SCENARIO_PRIOR_W_DISPERSION", "0.35"))
+_W_VOL        = float(os.getenv("SCENARIO_PRIOR_W_VOL",        "0.30"))
+_W_BETA       = float(os.getenv("SCENARIO_PRIOR_W_BETA",       "0.20"))
+_W_EPS_DISP   = float(os.getenv("SCENARIO_PRIOR_W_EPS_DISP",   "0.15"))
+
+# Max headroom on the two latent axes when mapping back to (bull, base, bear)
+# A symbol with center=+1 + uncertainty=0 yields p_bull = 0.25 + 0.15 = 0.40.
+# A symbol with center=0 + uncertainty=+1 yields tails 0.25 + 0.10 = 0.35 each.
+_MAX_CENTER_SHIFT_PP = float(os.getenv("SCENARIO_PRIOR_MAX_CENTER_PP", "0.30"))
+_MAX_TAIL_WIDEN_PP   = float(os.getenv("SCENARIO_PRIOR_MAX_TAIL_PP",   "0.20"))
+
+# Normalization anchors — used to map raw values (z-scores, dispersion %)
+# into [-1,+1] or [0,1]. Beta gets explicit anchors because it lives in
+# (~0.4, 2.5) absolute range, not normalised.
+_BETA_ANCHOR_LOW  = float(os.getenv("SCENARIO_PRIOR_BETA_ANCHOR_LOW",  "0.8"))
+_BETA_ANCHOR_HIGH = float(os.getenv("SCENARIO_PRIOR_BETA_ANCHOR_HIGH", "2.0"))
+
+# Dispersion thresholds (fraction). 0.10 = 10% range/mean is normal; 0.40 is wide.
+_DISP_ANCHOR_LOW  = float(os.getenv("SCENARIO_PRIOR_DISP_ANCHOR_LOW",  "0.10"))
+_DISP_ANCHOR_HIGH = float(os.getenv("SCENARIO_PRIOR_DISP_ANCHOR_HIGH", "0.40"))
+
+# Realized vol thresholds (annualized fraction; 0.20 = 20% vol).
+_VOL_ANCHOR_LOW   = float(os.getenv("SCENARIO_PRIOR_VOL_ANCHOR_LOW",   "0.20"))
+_VOL_ANCHOR_HIGH  = float(os.getenv("SCENARIO_PRIOR_VOL_ANCHOR_HIGH",  "0.60"))
+
+# Revision momentum is already a normalized percent; we clip to ±2σ to
+# avoid extreme single-event domination.
+_REVISION_CLIP_PCT = float(os.getenv("SCENARIO_PRIOR_REVISION_CLIP_PCT", "10.0"))
+
+
+def _normalize_z(value: float | None, mean: float = 0.0, std: float = 1.0) -> float | None:
+    """Standard z-score normalize. Returns None on missing/non-finite."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v) or std <= 0:
+        return None
+    z = (v - mean) / std
+    return max(-3.0, min(3.0, z)) / 3.0  # bound to [-1, +1] at ±3σ
+
+
+def _normalize_to_unit(value: float | None, lo: float, hi: float) -> float | None:
+    """Linear-clip into [0, 1]. lo→0, hi→1, beyond clipped."""
+    if value is None or hi <= lo:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v):
+        return None
+    u = (v - lo) / (hi - lo)
+    return max(0.0, min(1.0, u))
+
+
+def _guidance_pattern_to_score(pattern: str | None) -> float | None:
+    """durable_raise → +1, durable_cut → -1, mixed/insufficient/None → None."""
+    if not pattern:
+        return None
+    p = str(pattern).lower().strip()
+    if p == "durable_raise":
+        return 1.0
+    if p == "durable_cut":
+        return -1.0
+    return 0.0  # mixed → neutral (still a signal that we have data)
+
+
+def _flow_label_to_score(label: str | None) -> float | None:
+    """bullish_flow → +1, bearish_flow → -1, neutral/None → None."""
+    if not label:
+        return None
+    p = str(label).lower().strip()
+    if "bull" in p:
+        return 1.0
+    if "bear" in p:
+        return -1.0
+    if "neutral" in p:
+        return 0.0
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Data fetchers — each returns the freshest row's value or None.
+# Best-effort: any DB hiccup short-circuits to None and the symbol falls
+# back to the flat prior. Never raises.
+# ---------------------------------------------------------------------------
+
+def _fetch_screen_scores(conn, symbol: str) -> dict[str, float | None]:
+    """Pull factor scores + realized vol from latest screen_scores row."""
+    try:
+        row = conn.execute(text("""
+            SELECT score_momentum, score_growth, score_quality, score_value,
+                   score_risk, vol_1y, mom_12m
+            FROM screen_scores
+            WHERE symbol = :s AND region = 'us'
+            ORDER BY run_ts DESC NULLS LAST
+            LIMIT 1
+        """), {"s": symbol}).fetchone()
+    except Exception as e:
+        log.debug("scenario_prior screen_scores read failed for %s: %s", symbol, e)
+        return {}
+    if not row:
+        return {}
+    cols = ["score_momentum", "score_growth", "score_quality", "score_value",
+            "score_risk", "vol_1y", "mom_12m"]
+    return {c: row[i] for i, c in enumerate(cols)}
+
+
+def _fetch_consensus_signals_safe(symbol: str) -> dict[str, Any]:
+    """Wrap fetch_consensus_signals in graceful degradation."""
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        sig = fetch_consensus_signals(symbol)
+        return sig or {}
+    except Exception as e:
+        log.debug("scenario_prior consensus fetch failed for %s: %s", symbol, e)
+        return {}
+
+
+def _fetch_enrichment_safe(symbol: str) -> dict[str, Any]:
+    """Pull beta + sector from symbol_enrichment cache."""
+    try:
+        from .symbol_enrichment import get_enriched_symbols
+        enr = get_enriched_symbols([symbol]) or {}
+        return enr.get(symbol) or {}
+    except Exception as e:
+        log.debug("scenario_prior enrichment fetch failed for %s: %s", symbol, e)
+        return {}
+
+
+def _fetch_guidance_pattern_safe(symbol: str) -> str | None:
+    try:
+        from .transcript_extraction import get_guidance_trajectory
+        traj = get_guidance_trajectory(symbol) or {}
+        return traj.get("pattern")
+    except Exception as e:
+        log.debug("scenario_prior guidance fetch failed for %s: %s", symbol, e)
+        return None
+
+
+def _fetch_options_flow_safe(symbol: str) -> str | None:
+    try:
+        from ..data.market_data import fetch_options_flow_signal
+        flow = fetch_options_flow_signal(symbol) or {}
+        return flow.get("label") or flow.get("signal")
+    except Exception as e:
+        log.debug("scenario_prior options flow fetch failed for %s: %s", symbol, e)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Composers
+# ---------------------------------------------------------------------------
+
+def _compose_center_score(
+    *,
+    score_momentum: float | None,
+    score_growth: float | None,
+    score_quality: float | None,
+    revision_momentum_pct: float | None,
+    guidance_pattern: str | None,
+    options_flow_label: str | None,
+) -> tuple[float, dict[str, float], list[str]]:
+    """Build the signed center score [-1, +1] from inputs.
+
+    Returns (center, contributions_by_feature, feature_notes). Features
+    with None inputs contribute 0 but are noted in the rationale.
+    """
+    contributions: dict[str, float] = {}
+    notes: list[str] = []
+
+    # score_momentum etc. from screener are already z-scaled within sector
+    # (per screener.py docstring); treat as ~N(0, 1) and bound to [-1, +1].
+    mom = _normalize_z(score_momentum)
+    if mom is not None:
+        c = _W_MOMENTUM * mom
+        contributions["momentum"] = c
+        notes.append(f"momentum z={score_momentum:+.2f} → {c:+.3f}")
+
+    gro = _normalize_z(score_growth)
+    if gro is not None:
+        c = _W_GROWTH * gro
+        contributions["growth"] = c
+        notes.append(f"growth z={score_growth:+.2f} → {c:+.3f}")
+
+    qua = _normalize_z(score_quality)
+    if qua is not None:
+        c = _W_QUALITY * qua
+        contributions["quality"] = c
+        notes.append(f"quality z={score_quality:+.2f} → {c:+.3f}")
+
+    # revision_momentum is a percent (e.g. +5.0 means estimates rose 5%);
+    # clip to ±_REVISION_CLIP_PCT then map to [-1, +1].
+    if revision_momentum_pct is not None:
+        rv = max(-_REVISION_CLIP_PCT, min(_REVISION_CLIP_PCT, float(revision_momentum_pct)))
+        rv_unit = rv / _REVISION_CLIP_PCT
+        c = _W_REVISION * rv_unit
+        contributions["revision"] = c
+        notes.append(f"revision_90d={revision_momentum_pct:+.1f}% → {c:+.3f}")
+
+    gs = _guidance_pattern_to_score(guidance_pattern)
+    if gs is not None:
+        c = _W_GUIDANCE * gs
+        contributions["guidance"] = c
+        notes.append(f"guidance={guidance_pattern} → {c:+.3f}")
+
+    fs = _flow_label_to_score(options_flow_label)
+    if fs is not None:
+        c = _W_FLOW * fs
+        contributions["flow"] = c
+        notes.append(f"flow={options_flow_label} → {c:+.3f}")
+
+    raw = sum(contributions.values())
+    # tanh bound — keeps the worst-case extremes from saturating linearly.
+    center = math.tanh(raw)
+    return center, contributions, notes
+
+
+def _compose_uncertainty_score(
+    *,
+    sell_side_dispersion: float | None,
+    realized_vol: float | None,
+    beta: float | None,
+    eps_dispersion: float | None,
+) -> tuple[float, dict[str, float], list[str]]:
+    """Build the unsigned uncertainty score [0, 1].
+
+    Returns (uncertainty, contributions_by_feature, feature_notes).
+    """
+    contributions: dict[str, float] = {}
+    notes: list[str] = []
+
+    disp = _normalize_to_unit(sell_side_dispersion, _DISP_ANCHOR_LOW, _DISP_ANCHOR_HIGH)
+    if disp is not None:
+        c = _W_DISPERSION * disp
+        contributions["dispersion"] = c
+        notes.append(f"PT_dispersion={sell_side_dispersion:.3f} → {c:+.3f}")
+
+    vol = _normalize_to_unit(realized_vol, _VOL_ANCHOR_LOW, _VOL_ANCHOR_HIGH)
+    if vol is not None:
+        c = _W_VOL * vol
+        contributions["vol"] = c
+        notes.append(f"vol_1y={realized_vol:.3f} → {c:+.3f}")
+
+    bta = _normalize_to_unit(beta, _BETA_ANCHOR_LOW, _BETA_ANCHOR_HIGH)
+    if bta is not None:
+        c = _W_BETA * bta
+        contributions["beta"] = c
+        notes.append(f"beta={beta:.2f} → {c:+.3f}")
+
+    ed = _normalize_to_unit(eps_dispersion, _DISP_ANCHOR_LOW, _DISP_ANCHOR_HIGH)
+    if ed is not None:
+        c = _W_EPS_DISP * ed
+        contributions["eps_dispersion"] = c
+        notes.append(f"eps_dispersion={eps_dispersion:.3f} → {c:+.3f}")
+
+    raw = sum(contributions.values())
+    uncertainty = max(0.0, min(1.0, raw))
+    return uncertainty, contributions, notes
+
+
+def _map_to_probabilities(center: float, uncertainty: float) -> tuple[float, float, float]:
+    """Map (center, uncertainty) → (bull, base, bear) with sum=1.
+
+    center ∈ [-1, +1]: + shifts mass to bull, - to bear (split evenly).
+    uncertainty ∈ [0, 1]: shifts mass from base to TAILS (both bull AND
+        bear gain equally).
+
+    bear is clamped to ≥0.01 to avoid degenerate zero-tail distributions.
+    """
+    mass_shift = center * _MAX_CENTER_SHIFT_PP        # max ±0.30
+    mass_tails = uncertainty * _MAX_TAIL_WIDEN_PP     # max +0.20
+
+    p_bull = 0.25 + (mass_shift / 2.0) + (mass_tails / 2.0)
+    p_bear = 0.25 - (mass_shift / 2.0) + (mass_tails / 2.0)
+    # Clamp to safe range
+    p_bull = max(0.01, min(0.85, p_bull))
+    p_bear = max(0.01, min(0.85, p_bear))
+    p_base = 1.0 - p_bull - p_bear
+    if p_base < 0.05:
+        # squeeze tails proportionally to keep base ≥ 5%
+        spare = 0.05 - p_base
+        ratio_bull = p_bull / (p_bull + p_bear) if (p_bull + p_bear) > 0 else 0.5
+        p_bull -= spare * ratio_bull
+        p_bear -= spare * (1.0 - ratio_bull)
+        p_base = 1.0 - p_bull - p_bear
+    return p_bull, p_base, p_bear
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+def compute_per_symbol_prior(
+    symbol: str,
+    *,
+    conn=None,
+) -> dict[str, Any] | None:
+    """Return the per-symbol scenario probability baseline + rationale.
+
+    Args:
+        symbol: ticker (case-normalized to upper).
+        conn:   optional SQLAlchemy connection. When provided we'll use it
+                for the screen_scores read; otherwise we open a short-lived
+                read connection.
+
+    Returns:
+        dict {
+            "bull": float, "base": float, "bear": float,  # sum to ~1.0
+            "center_score": float ∈ [-1, +1],
+            "uncertainty_score": float ∈ [0, 1],
+            "feature_contributions": {feature: contribution_signed_value},
+            "rationale": "human-readable breakdown",
+            "source": "per_symbol_prior_v1",
+            "features_available": int,    # how many of the 10 features fired
+        }
+        or None when fewer than 2 features could be computed (caller falls
+        back to the universal 25/50/25 prior).
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    # 1. Pull data (parallel-friendly but kept sequential for clarity)
+    if conn is not None:
+        scores = _fetch_screen_scores(conn, sym)
+    else:
+        try:
+            from ..db import get_engine
+            with get_engine().connect() as _conn:
+                scores = _fetch_screen_scores(_conn, sym)
+        except Exception as e:
+            log.debug("scenario_prior: opening db conn failed for %s: %s", sym, e)
+            scores = {}
+
+    consensus = _fetch_consensus_signals_safe(sym)
+    enrichment = _fetch_enrichment_safe(sym)
+    guidance_pattern = _fetch_guidance_pattern_safe(sym)
+    flow_label = _fetch_options_flow_safe(sym)
+
+    # 2. Compose center
+    center, center_contribs, center_notes = _compose_center_score(
+        score_momentum=scores.get("score_momentum"),
+        score_growth=scores.get("score_growth"),
+        score_quality=scores.get("score_quality"),
+        revision_momentum_pct=consensus.get("revision_momentum_90d"),
+        guidance_pattern=guidance_pattern,
+        options_flow_label=flow_label,
+    )
+
+    # 3. Compose uncertainty
+    # eps dispersion is derived from FMP consensus high/low when present;
+    # consensus_engine emits sell_side_dispersion already, but not EPS
+    # dispersion separately. Skip the EPS feature for now; can be added
+    # in a later pass once a clean field exists.
+    uncertainty, unc_contribs, unc_notes = _compose_uncertainty_score(
+        sell_side_dispersion=consensus.get("sell_side_dispersion"),
+        realized_vol=scores.get("vol_1y"),
+        beta=enrichment.get("beta"),
+        eps_dispersion=None,
+    )
+
+    features_fired = len(center_contribs) + len(unc_contribs)
+    if features_fired < 2:
+        # Almost no data — let caller fall back to flat prior.
+        log.debug(
+            "scenario_prior: only %d features available for %s; falling back",
+            features_fired, sym,
+        )
+        return None
+
+    p_bull, p_base, p_bear = _map_to_probabilities(center, uncertainty)
+
+    rationale_parts: list[str] = []
+    if center_notes:
+        rationale_parts.append("center: " + "; ".join(center_notes))
+    if unc_notes:
+        rationale_parts.append("uncertainty: " + "; ".join(unc_notes))
+    rationale_parts.append(
+        f"=> center={center:+.2f} uncertainty={uncertainty:.2f} "
+        f"=> bull={p_bull:.2f}/base={p_base:.2f}/bear={p_bear:.2f}"
+    )
+
+    return {
+        "bull": round(p_bull, 4),
+        "base": round(p_base, 4),
+        "bear": round(p_bear, 4),
+        "center_score": round(center, 4),
+        "uncertainty_score": round(uncertainty, 4),
+        "feature_contributions": {
+            **{f"center.{k}": round(v, 4) for k, v in center_contribs.items()},
+            **{f"uncertainty.{k}": round(v, 4) for k, v in unc_contribs.items()},
+        },
+        "rationale": " | ".join(rationale_parts)[:1200],
+        "source": "per_symbol_prior_v1",
+        "features_available": features_fired,
+    }

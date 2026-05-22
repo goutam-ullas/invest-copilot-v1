@@ -1215,6 +1215,14 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
     # probability-weighted expected-price calculation. Store the raw dict
     # under the key run_scenario_stress reads.
     #
+    # 2026-05-22 Phase 1 (Scenario probability calibration) — replace the
+    # universal {0.25, 0.50, 0.25} fallback with a per-symbol deterministic
+    # baseline computed from screen_scores (momentum/growth/quality), sell-
+    # side dispersion, realized vol, beta, revision_momentum_90d, guidance
+    # trajectory, and options-flow. Falls back to the flat prior only when
+    # < 2 features are computable. The researcher's narrative tilt + macro
+    # overlay + event overlay continue to layer on TOP of this baseline.
+    #
     # 2026-05-18 macro overlay: apply a macro-driven tilt to whatever
     # the researcher (or default prior) emitted. Recession_prob, LEI
     # rollover, curve inversion, VIX spike, GPR spike all nudge weight
@@ -1236,8 +1244,33 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
         except (TypeError, ValueError):
             bull = base_p = bear = None
     if bull is None:
-        bull, base_p, bear = 0.25, 0.50, 0.25
-        sp_rationale = "default prior (no strong signal)"
+        # Phase 1 — try per-symbol baseline before flat fallback.
+        per_symbol_baseline = None
+        try:
+            from ..core.config import settings as _settings
+            if getattr(_settings, "LA_PER_SYMBOL_PRIOR_ENABLED", True):
+                from .scenario_prior import compute_per_symbol_prior
+                sym_for_prior = packet.get("symbol")
+                if sym_for_prior:
+                    per_symbol_baseline = compute_per_symbol_prior(sym_for_prior)
+        except Exception as _psp_e:
+            log.debug(
+                "assumptions_researcher: per-symbol baseline skipped: %s", _psp_e,
+            )
+            per_symbol_baseline = None
+
+        if per_symbol_baseline:
+            bull = float(per_symbol_baseline["bull"])
+            base_p = float(per_symbol_baseline["base"])
+            bear = float(per_symbol_baseline["bear"])
+            sp_rationale = (
+                "per-symbol baseline (v1): "
+                + (per_symbol_baseline.get("rationale") or "")
+            )[:600]
+            sp_source = f"per_symbol_prior_v1[{per_symbol_baseline.get('features_available', 0)}feat]"
+        else:
+            bull, base_p, bear = 0.25, 0.50, 0.25
+            sp_rationale = "default prior (no per-symbol baseline data)"
 
     # Macro tilt.
     try:
