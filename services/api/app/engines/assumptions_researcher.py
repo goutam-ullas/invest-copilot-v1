@@ -41,10 +41,16 @@ ASSUMPTIONS_RESEARCHER_ENABLED = os.getenv(
     "ASSUMPTIONS_RESEARCHER_ENABLED", "0"
 ).lower() in ("1", "true", "yes")
 
-# Haiku by default — cheap + fast. The researcher is pure structured output
-# (single JSON call, no tool loop), so a small model is fine.
+# Sonnet by default. R1 (2026-05-22): Haiku-4-5 cannot reliably fill the
+# nested multi-block packet for large-context names — it emits only `growth`
+# and stops (partial-packet bug, ~40% valid even after terse-prompt + truncation
+# fixes). Sonnet completes the full packet 100% on the hard set. The researcher
+# is a single structured call (no tool loop) cached 48h, so the cost delta is
+# modest (~$0.05-0.10/symbol vs Haiku's ~$0.01) and buys the realism the
+# calibration is meant to provide. Override via env if a cheaper model proves
+# sufficient after a future prompt/schema refactor.
 ASSUMPTIONS_RESEARCHER_MODEL = os.getenv(
-    "ASSUMPTIONS_RESEARCHER_MODEL", "claude-haiku-4-5"
+    "ASSUMPTIONS_RESEARCHER_MODEL", "claude-sonnet-4-6"
 )
 
 # Regenerate the packet if it's older than this. 48h balances recency vs cost.
