@@ -230,9 +230,14 @@ above current price, the stock IS undervalued. The momentum concern is a CAVEAT,
 Do NOT double-count: a headwind is either in the DCF (via lower growth, higher WACC, bear
 probability) OR in caveats — never both.
 
-Default scenario probability prior: 25% bull / 50% base / 25% bear. Deviate only when
-disclosed signals + guidance + consensus revisions align one direction. The AssumptionsPacket
-may have already set a prior — reuse it unless your analysis supersedes.
+Scenario probability prior: a per-symbol deterministic baseline is provided in the
+"## SCENARIO PROBABILITY PRIOR" briefing block (computed from factor scores, sell-side
+dispersion, realized/implied vol, beta, revision momentum, guidance, and flow). ANCHOR
+to those bull/base/bear values — they already encode this symbol's directional lean and
+distribution width (high-vol/high-dispersion names have fatter tails; defensives have a
+tighter base). Deviate from the baseline only when disclosed signals + guidance +
+consensus revisions give you a specific reason, and state that reason in the rationale.
+If (and only if) no baseline block is present, fall back to 25% bull / 50% base / 25% bear.
 
 Reconciliation guard: finalize_report rejects submissions where probabilities don't sum
 to 1.0 or target prices aren't ordered (low ≤ base ≤ high). You get 2 retries; fix the
@@ -1351,11 +1356,43 @@ def run_lead_analyst(
         if precompute_active else ""
     )
 
+    # Scenario probability prior (Phase 1b, 2026-05-22) — surface the
+    # deterministic per-symbol baseline (anchor+tilt, computed by
+    # assumptions_researcher.packet_to_run_overrides) directly in the LA's
+    # briefing so the agent ANCHORS its finalize_report scenario_probabilities
+    # to it. Previously the baseline only reached run_scenario_stress, never
+    # the agent's scenario-authoring context, so the agent defaulted to a flat
+    # 25/50/25 prior and the stored probabilities clustered. The system prompt
+    # references this "## SCENARIO PROBABILITY PRIOR" block by name.
+    scenario_prior_section = ""
+    try:
+        _sp_ov = (_preloaded_overrides or {}).get("scenario_probabilities") or {}
+        _sp_val = _sp_ov.get("value") if isinstance(_sp_ov, dict) else None
+        if isinstance(_sp_val, dict) and all(
+            isinstance(_sp_val.get(k), (int, float)) for k in ("bull", "base", "bear")
+        ):
+            _sp_rat = (_sp_ov.get("rationale") or "").strip()
+            scenario_prior_section = (
+                "## SCENARIO PROBABILITY PRIOR (deterministic, per-symbol)\n"
+                "Anchor your finalize_report `scenario_probabilities` to this baseline "
+                "unless you have a specific, stated reason to deviate. It already encodes "
+                "this symbol's directional lean and distribution width (high-vol / "
+                "high-dispersion names carry fatter tails; defensives a tighter base):\n"
+                f"  bull={_sp_val['bull']:.0%}  base={_sp_val['base']:.0%}  "
+                f"bear={_sp_val['bear']:.0%}\n"
+                + (f"Derivation: {_sp_rat}\n" if _sp_rat else "")
+                + "\n"
+            )
+    except Exception as _sp_e:
+        log.debug("run_lead_analyst(%s): scenario prior section skipped: %s", symbol, _sp_e)
+        scenario_prior_section = ""
+
     # Build initial message
     initial_message = (
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
         f"{top_down_section}"
         f"{macro_context_section}"
+        f"{scenario_prior_section}"
         f"## EVIDENCE (SEC Filings & Other Sources)\n"
         f"{evidence_context or 'No filing evidence available.'}\n"
         f"{catalysts_section}"
