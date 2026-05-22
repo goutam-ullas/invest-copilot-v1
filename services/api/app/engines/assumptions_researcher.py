@@ -1228,49 +1228,87 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
     # rollover, curve inversion, VIX spike, GPR spike all nudge weight
     # from base→bear. Sector elasticity moderates the tilt.
     sp = packet.get("scenario_probabilities")
-    bull = base_p = bear = None
     sp_rationale = None
     sp_source = "default_prior"
+
+    # --- Phase 1 (2026-05-22): per-symbol baseline is the ANCHOR. -----------
+    # The deterministic per-symbol prior is computed FIRST and used as the
+    # starting distribution. The Haiku researcher's scenario_probabilities are
+    # then applied as a BOUNDED TILT (its deviation from the flat 25/50/25 it
+    # implicitly anchors to, capped at ±LA_RESEARCHER_TILT_CAP) ON TOP of the
+    # per-symbol baseline — NOT as an absolute replacement.
+    #
+    # Before this, the per-symbol prior only fired in the `bull is None`
+    # fallback, i.e. only when the researcher omitted probabilities (which it
+    # almost never does). So the baseline was effectively dead code and every
+    # symbol clustered near 25/50/25 (stddev(p_bull) ~ 0.04, 31% exactly
+    # flat). Macro + event overlays continue to layer on after this block.
+    from ..core.config import settings as _settings
+
+    anchor_bull, anchor_base, anchor_bear = 0.25, 0.50, 0.25
+    per_symbol_baseline = None
+    try:
+        if getattr(_settings, "LA_PER_SYMBOL_PRIOR_ENABLED", True):
+            from .scenario_prior import compute_per_symbol_prior
+            sym_for_prior = packet.get("symbol")
+            if sym_for_prior:
+                per_symbol_baseline = compute_per_symbol_prior(sym_for_prior)
+    except Exception as _psp_e:
+        log.debug(
+            "assumptions_researcher: per-symbol baseline skipped: %s", _psp_e,
+        )
+        per_symbol_baseline = None
+
+    if per_symbol_baseline:
+        anchor_bull = float(per_symbol_baseline["bull"])
+        anchor_base = float(per_symbol_baseline["base"])
+        anchor_bear = float(per_symbol_baseline["bear"])
+        sp_rationale = (
+            "per-symbol baseline (v1): "
+            + (per_symbol_baseline.get("rationale") or "")
+        )[:600]
+        sp_source = (
+            f"per_symbol_prior_v1[{per_symbol_baseline.get('features_available', 0)}feat]"
+        )
+    else:
+        sp_rationale = "default prior (no per-symbol baseline data)"
+
+    bull, base_p, bear = anchor_bull, anchor_base, anchor_bear
+
+    # Researcher narrative tilt — bounded delta vs flat, added to the anchor.
     if isinstance(sp, dict):
         try:
-            bull = float(sp.get("bull", 0.25))
-            base_p = float(sp.get("base", 0.50))
-            bear = float(sp.get("bear", 0.25))
-            total = bull + base_p + bear
-            if total > 0:
-                bull, base_p, bear = bull / total, base_p / total, bear / total
-                sp_rationale = (sp.get("rationale") or "researcher packet")[:500]
-                sp_source = "researcher"
+            r_bull = float(sp.get("bull", 0.25))
+            r_base = float(sp.get("base", 0.50))
+            r_bear = float(sp.get("bear", 0.25))
+            r_tot = r_bull + r_base + r_bear
+            if r_tot > 0:
+                r_bull, r_bear = r_bull / r_tot, r_bear / r_tot
+                tilt_cap = float(getattr(_settings, "LA_RESEARCHER_TILT_CAP", 0.12))
+                d_bull = max(-tilt_cap, min(tilt_cap, r_bull - 0.25))
+                d_bear = max(-tilt_cap, min(tilt_cap, r_bear - 0.25))
+                bull = anchor_bull + d_bull
+                bear = anchor_bear + d_bear
+                # Clamp the tails, derive base as residual, floor base at 5%.
+                bull = max(0.01, min(0.85, bull))
+                bear = max(0.01, min(0.85, bear))
+                base_p = 1.0 - bull - bear
+                if base_p < 0.05:
+                    spare = 0.05 - base_p
+                    denom = bull + bear
+                    ratio_bull = bull / denom if denom > 0 else 0.5
+                    bull -= spare * ratio_bull
+                    bear -= spare * (1.0 - ratio_bull)
+                    base_p = 1.0 - bull - bear
+                researcher_note = (sp.get("rationale") or "researcher tilt")
+                sp_rationale = (
+                    (sp_rationale or "")
+                    + f" · researcher tilt Δbull={d_bull:+.2f} Δbear={d_bear:+.2f}: "
+                    + researcher_note
+                )[:700]
+                sp_source = f"{sp_source}+researcher_tilt"
         except (TypeError, ValueError):
-            bull = base_p = bear = None
-    if bull is None:
-        # Phase 1 — try per-symbol baseline before flat fallback.
-        per_symbol_baseline = None
-        try:
-            from ..core.config import settings as _settings
-            if getattr(_settings, "LA_PER_SYMBOL_PRIOR_ENABLED", True):
-                from .scenario_prior import compute_per_symbol_prior
-                sym_for_prior = packet.get("symbol")
-                if sym_for_prior:
-                    per_symbol_baseline = compute_per_symbol_prior(sym_for_prior)
-        except Exception as _psp_e:
-            log.debug(
-                "assumptions_researcher: per-symbol baseline skipped: %s", _psp_e,
-            )
-            per_symbol_baseline = None
-
-        if per_symbol_baseline:
-            bull = float(per_symbol_baseline["bull"])
-            base_p = float(per_symbol_baseline["base"])
-            bear = float(per_symbol_baseline["bear"])
-            sp_rationale = (
-                "per-symbol baseline (v1): "
-                + (per_symbol_baseline.get("rationale") or "")
-            )[:600]
-            sp_source = f"per_symbol_prior_v1[{per_symbol_baseline.get('features_available', 0)}feat]"
-        else:
-            bull, base_p, bear = 0.25, 0.50, 0.25
-            sp_rationale = "default prior (no per-symbol baseline data)"
+            pass
 
     # Macro tilt.
     try:

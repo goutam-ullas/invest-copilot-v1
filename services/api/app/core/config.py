@@ -403,6 +403,14 @@ class Settings:
         "LA_PER_SYMBOL_PRIOR_ENABLED", "1"
     ).lower() in ("1", "true", "yes")
 
+    # Phase 1 anchor+tilt (2026-05-22) — the Haiku researcher's
+    # scenario_probabilities are applied as a BOUNDED tilt (its deviation
+    # from flat 25/50/25, capped per-leg at this many pp) ON TOP of the
+    # per-symbol baseline anchor, rather than replacing it. 0.12 = ±12pp.
+    LA_RESEARCHER_TILT_CAP: float = float(
+        os.getenv("LA_RESEARCHER_TILT_CAP", "0.12")
+    )
+
     # Phase 2 scenario probability calibration (2026-05-22) — when on,
     # the per-symbol baseline pulls the IV surface from Polygon's
     # options snapshot endpoint (same call as fetch_options_flow_signal

@@ -208,6 +208,47 @@ def test_map_to_probabilities_respects_min_base_floor():
 
 
 # ---------------------------------------------------------------------------
+# 2026-05-22 calibration — the mapping must produce a real cross-sectional
+# spread. The old defaults (0.30/0.20) clustered everything near 25/50/25
+# (universe stddev(p_bull) ~0.032). These guard the tuned defaults.
+# ---------------------------------------------------------------------------
+
+def test_tuned_constants_not_silently_reverted():
+    """Regression guard: nobody resets the mapping back to the clustering
+    defaults without also updating this test."""
+    from app.engines import scenario_prior as sp
+    assert sp._MAX_CENTER_SHIFT_PP >= 0.5, "center shift too small → clustering"
+    assert sp._MAX_TAIL_WIDEN_PP >= 0.35, "tail widen too small → clustering"
+    assert sp._CENTER_RAW_SCALE >= 1.3, "center raw scale too small → clustering"
+
+
+def test_mapping_wide_bull_bear_separation():
+    """A strong bull-leaner and a strong bear-leaner must differ in p_bull
+    by a wide margin (directional differentiation works)."""
+    bull_p_strong, _, _ = _map_to_probabilities(0.45, 0.30)   # universe max center
+    bear_p_strong, _, _ = _map_to_probabilities(-0.27, 0.30)  # universe min center
+    assert bull_p_strong - bear_p_strong >= 0.20
+
+
+def test_mapping_uncertainty_materially_fattens_tails():
+    """A high-uncertainty name should pull >=15pp out of base into the tails
+    vs a low-uncertainty name with the same (neutral) center."""
+    _, base_low_unc, _ = _map_to_probabilities(0.0, 0.0)
+    _, base_high_unc, _ = _map_to_probabilities(0.0, 0.65)  # universe max unc
+    assert base_low_unc - base_high_unc >= 0.15
+
+
+def test_mapping_synthetic_universe_spread_meets_target():
+    """Over a representative spread of (center, uncertainty) approximating
+    the observed universe, stddev(p_bull) clears the 0.08 target."""
+    import statistics
+    centers = [-0.27, -0.20, -0.12, -0.05, 0.0, 0.05, 0.12, 0.21, 0.30, 0.40, 0.45]
+    uncs = [0.10, 0.55, 0.30, 0.00, 0.35, 0.62, 0.20, 0.45, 0.65, 0.25, 0.50]
+    bulls = [_map_to_probabilities(c, u)[0] for c, u in zip(centers, uncs)]
+    assert statistics.pstdev(bulls) >= 0.08
+
+
+# ---------------------------------------------------------------------------
 # End-to-end compute_per_symbol_prior with mocked fetchers
 # ---------------------------------------------------------------------------
 

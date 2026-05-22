@@ -43,6 +43,15 @@ log = logging.getLogger(__name__)
 # bounds described in the plan.
 # ---------------------------------------------------------------------------
 
+# Pre-tanh amplification of the summed center contributions. Real
+# factor-derived center sums are modest (sd ~0.12, |raw| rarely > 0.5),
+# so without amplification tanh stays in its near-linear regime and the
+# resulting probabilities cluster near 25/50/25. 2026-05-22 calibration:
+# raised from implicit 1.0 → 1.5 so factor differentiation translates into
+# a real cross-sectional spread (universe stddev(p_bull) 0.032 → ~0.086,
+# target >= 0.08). center = tanh(raw * _CENTER_RAW_SCALE).
+_CENTER_RAW_SCALE = float(os.getenv("SCENARIO_PRIOR_CENTER_RAW_SCALE", "1.5"))
+
 # Center weights (signed contribution to [-1, +1])
 _W_MOMENTUM   = float(os.getenv("SCENARIO_PRIOR_W_MOMENTUM",   "0.30"))
 _W_GROWTH     = float(os.getenv("SCENARIO_PRIOR_W_GROWTH",     "0.20"))
@@ -71,11 +80,16 @@ _IV_ANCHOR_HIGH   = float(os.getenv("SCENARIO_PRIOR_IV_HIGH", "0.80"))
 # signed-bull/bear feature.
 _RR_SATURATE_AT   = float(os.getenv("SCENARIO_PRIOR_RR_SATURATE", "0.04"))
 
-# Max headroom on the two latent axes when mapping back to (bull, base, bear)
-# A symbol with center=+1 + uncertainty=0 yields p_bull = 0.25 + 0.15 = 0.40.
-# A symbol with center=0 + uncertainty=+1 yields tails 0.25 + 0.10 = 0.35 each.
-_MAX_CENTER_SHIFT_PP = float(os.getenv("SCENARIO_PRIOR_MAX_CENTER_PP", "0.30"))
-_MAX_TAIL_WIDEN_PP   = float(os.getenv("SCENARIO_PRIOR_MAX_TAIL_PP",   "0.20"))
+# Max headroom on the two latent axes when mapping back to (bull, base, bear).
+# 2026-05-22 calibration (backtest over 499-symbol universe): raised from
+# 0.30/0.20 → 0.65/0.45 so the deterministic prior produces a real spread
+# (stddev(p_bull) ~0.086 vs the old 0.032). With center=+1 + uncertainty=0,
+# p_bull = 0.25 + 0.325 = 0.575; with center=0 + uncertainty=+1, each tail =
+# 0.25 + 0.225 = 0.475. Real extremes are gentler (center maxes ~0.45 post-
+# scale → max p_bull ~0.60). The base floor in _map_to_probabilities keeps
+# p_base >= 0.05 under any combination.
+_MAX_CENTER_SHIFT_PP = float(os.getenv("SCENARIO_PRIOR_MAX_CENTER_PP", "0.65"))
+_MAX_TAIL_WIDEN_PP   = float(os.getenv("SCENARIO_PRIOR_MAX_TAIL_PP",   "0.45"))
 
 # Normalization anchors — used to map raw values (z-scores, dispersion %)
 # into [-1,+1] or [0,1]. Beta gets explicit anchors because it lives in
@@ -316,8 +330,11 @@ def _compose_center_score(
             pass
 
     raw = sum(contributions.values())
-    # tanh bound — keeps the worst-case extremes from saturating linearly.
-    center = math.tanh(raw)
+    # Amplify the raw sum (_CENTER_RAW_SCALE) before the tanh bound. Real
+    # factor sums are small, so without this the tanh stays near-linear and
+    # the probabilities barely move off 25/50/25. tanh still caps the
+    # worst-case extremes from saturating linearly.
+    center = math.tanh(raw * _CENTER_RAW_SCALE)
     return center, contributions, notes
 
 
@@ -395,8 +412,8 @@ def _map_to_probabilities(center: float, uncertainty: float) -> tuple[float, flo
 
     bear is clamped to ≥0.01 to avoid degenerate zero-tail distributions.
     """
-    mass_shift = center * _MAX_CENTER_SHIFT_PP        # max ±0.30
-    mass_tails = uncertainty * _MAX_TAIL_WIDEN_PP     # max +0.20
+    mass_shift = center * _MAX_CENTER_SHIFT_PP        # max ±0.65
+    mass_tails = uncertainty * _MAX_TAIL_WIDEN_PP     # max +0.45
 
     p_bull = 0.25 + (mass_shift / 2.0) + (mass_tails / 2.0)
     p_bear = 0.25 - (mass_shift / 2.0) + (mass_tails / 2.0)
