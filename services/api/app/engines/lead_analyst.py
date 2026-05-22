@@ -1356,22 +1356,50 @@ def run_lead_analyst(
         if precompute_active else ""
     )
 
-    # Scenario probability prior (Phase 1b, 2026-05-22) — surface the
-    # deterministic per-symbol baseline (anchor+tilt, computed by
-    # assumptions_researcher.packet_to_run_overrides) directly in the LA's
-    # briefing so the agent ANCHORS its finalize_report scenario_probabilities
-    # to it. Previously the baseline only reached run_scenario_stress, never
-    # the agent's scenario-authoring context, so the agent defaulted to a flat
-    # 25/50/25 prior and the stored probabilities clustered. The system prompt
-    # references this "## SCENARIO PROBABILITY PRIOR" block by name.
+    # Scenario probability prior (Phase 1b/1c, 2026-05-22) — surface the
+    # deterministic per-symbol baseline directly in the LA's briefing so the
+    # agent ANCHORS its finalize_report scenario_probabilities to it. Without
+    # this, the baseline never reaches the agent's scenario-authoring context
+    # and it defaults to a flat 25/50/25 prior (stored probabilities cluster).
+    #
+    # The baseline is a standalone deterministic computation
+    # (scenario_prior.compute_per_symbol_prior — DB reads, no LLM) and must NOT
+    # depend on the Haiku assumptions researcher, which is gated off in prod
+    # (ASSUMPTIONS_RESEARCHER_ENABLED=0). Resolution order:
+    #   1. researcher anchor+tilt value (when the researcher ran) from
+    #      _preloaded_overrides — already baseline + bounded narrative tilt;
+    #   2. else the raw per-symbol baseline computed here directly, gated only
+    #      by LA_PER_SYMBOL_PRIOR_ENABLED.
+    # The resolved value is also seeded into run_overrides below so
+    # run_scenario_stress uses the same prior for expected-price weighting.
+    # The system prompt references this "## SCENARIO PROBABILITY PRIOR" block.
     scenario_prior_section = ""
+    _resolved_scenario_prior: dict | None = None
     try:
         _sp_ov = (_preloaded_overrides or {}).get("scenario_probabilities") or {}
         _sp_val = _sp_ov.get("value") if isinstance(_sp_ov, dict) else None
-        if isinstance(_sp_val, dict) and all(
+        _sp_rat = (_sp_ov.get("rationale") or "").strip()
+        _sp_src = _sp_ov.get("source") or "researcher_anchor_tilt"
+        if not (isinstance(_sp_val, dict) and all(
             isinstance(_sp_val.get(k), (int, float)) for k in ("bull", "base", "bear")
-        ):
-            _sp_rat = (_sp_ov.get("rationale") or "").strip()
+        )):
+            # Researcher path inactive — compute the raw baseline directly.
+            _sp_val = None
+            from ..core.config import settings as _settings
+            if getattr(_settings, "LA_PER_SYMBOL_PRIOR_ENABLED", True):
+                from .scenario_prior import compute_per_symbol_prior
+                _base = compute_per_symbol_prior(symbol, conn=conn)
+                if _base and all(
+                    isinstance(_base.get(k), (int, float)) for k in ("bull", "base", "bear")
+                ):
+                    _sp_val = {"bull": _base["bull"], "base": _base["base"],
+                               "bear": _base["bear"]}
+                    _sp_rat = (_base.get("rationale") or "").strip()
+                    _sp_src = _base.get("source", "per_symbol_prior_v1")
+        if isinstance(_sp_val, dict):
+            _resolved_scenario_prior = {
+                "value": _sp_val, "rationale": _sp_rat, "source": _sp_src,
+            }
             scenario_prior_section = (
                 "## SCENARIO PROBABILITY PRIOR (deterministic, per-symbol)\n"
                 "Anchor your finalize_report `scenario_probabilities` to this baseline "
@@ -1386,6 +1414,7 @@ def run_lead_analyst(
     except Exception as _sp_e:
         log.debug("run_lead_analyst(%s): scenario prior section skipped: %s", symbol, _sp_e)
         scenario_prior_section = ""
+        _resolved_scenario_prior = None
 
     # Build initial message
     initial_message = (
@@ -1418,6 +1447,13 @@ def run_lead_analyst(
     # seeded here. The agent can still override any field mid-run via
     # `propose_assumption_override`.
     run_overrides: dict[str, Any] = dict(_preloaded_overrides)
+
+    # Phase 1c — seed the resolved per-symbol scenario prior so
+    # run_scenario_stress uses the SAME baseline the agent is anchored to for
+    # its expected-price weighting. Only set when the researcher path didn't
+    # already populate it (i.e. the direct-baseline branch fired).
+    if _resolved_scenario_prior and "scenario_probabilities" not in run_overrides:
+        run_overrides["scenario_probabilities"] = _resolved_scenario_prior
 
     # Phase L2 follow-up — persist the structured seed candidates list so the
     # finalize_report retry path can re-surface them in the rejection error
