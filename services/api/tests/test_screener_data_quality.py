@@ -195,3 +195,74 @@ def test_clamp_defaults():
     assert scr.SCREENER_ROE_CLAMP == 1.0
     assert scr.SCREENER_MARGIN_CLAMP == 1.0
     assert scr.SCREENER_MOM_CLAMP_HI == 5.0
+
+
+# ---------------------------------------------------------------------------
+# B-i — growth rank-normal transform (no winsorize tie pile-up)
+# ---------------------------------------------------------------------------
+
+def test_rank_normal_preserves_tail_ordering():
+    """The core B-i fix: the top growth names get DISTINCT scores instead
+    of all clipping to one winsorized value."""
+    # 30 values with a tight top cluster that winsorize would collapse
+    vals = pd.Series([0.05 * i for i in range(25)] + [5.0, 6.0, 7.0, 8.0, 9.0])
+    rn = scr._rank_normal(vals)
+    top5 = rn.iloc[-5:]
+    # All 5 top values must be distinct (winsorize would have tied them)
+    assert top5.nunique() == 5, "top growth names still tied — B-i not working"
+    # And strictly increasing (ordering preserved)
+    assert list(top5) == sorted(top5)
+
+
+def test_rank_normal_outlier_robust():
+    """A 100x outlier doesn't blow out the score — rank-normal bounds it
+    to roughly the same ceiling as the 2nd-highest value."""
+    normal = pd.Series([0.1] * 20 + [0.5, 0.6, 0.7])
+    with_outlier = pd.Series([0.1] * 20 + [0.5, 0.6, 100.0])
+    rn_normal = scr._rank_normal(normal)
+    rn_outlier = scr._rank_normal(with_outlier)
+    # The outlier's rank-normal score ≈ the 0.7 value's score in the
+    # control (both are the max rank) — bounded, not astronomical.
+    assert abs(rn_outlier.iloc[-1] - rn_normal.iloc[-1]) < 0.01
+    assert rn_outlier.iloc[-1] < 3.0  # bounded
+
+
+def test_rank_normal_small_cohort_returns_zero():
+    """Cohorts below the min sample return all-zeros (matches safe_zscore)."""
+    rn = scr._rank_normal(pd.Series([1.0, 2.0, 3.0]))  # n=3 < 5
+    assert (rn == 0.0).all()
+
+
+def test_rank_normal_handles_nan():
+    rn = scr._rank_normal(pd.Series([1.0, np.nan, 3.0, 4.0, 5.0, 6.0]))
+    assert pd.isna(rn.iloc[1])  # NaN passes through
+    assert rn.notna().sum() == 5
+
+
+def test_sector_score_fallback_with_rank_normal_scorer():
+    """The parameterized helper accepts _rank_normal and falls back to a
+    global rank-normal for Unknown/thin sectors."""
+    series = pd.Series([0.1, 0.2, 0.3, 0.4, 0.5, 9.0])
+    sectors = pd.Series(["Tech", "Tech", "Tech", "Tech", "Tech", "Unknown"])
+    out = scr._sector_score_with_global_fallback(series, sectors, scorer=scr._rank_normal)
+    # Unknown-sector row (index 5) uses global rank-normal → non-NaN, top rank
+    assert pd.notna(out.iloc[5])
+    assert out.iloc[5] == out.max()  # value 9.0 is the universe max
+
+
+def test_growth_removed_from_winsorize_list():
+    """Regression guard: growth_raw must NOT be in the winsorize loop
+    (rank-normal handles its outliers). Read the source to confirm."""
+    import inspect
+    src = inspect.getsource(scr.run_hybrid_screener_configurable) if hasattr(
+        scr, "run_hybrid_screener_configurable"
+    ) else open(scr.__file__).read()
+    # The winsorize list line should not include growth_raw
+    import re
+    # Find the winsorize for-loop list
+    m = re.search(r'for col in \[([^\]]+)\]:\s*\n\s*res\[col\] = _winsorize', src)
+    assert m, "could not locate winsorize column list"
+    cols = m.group(1)
+    assert "growth_raw" not in cols, "growth_raw still in winsorize list — B-i regressed"
+    assert "quality_raw" in cols  # quality stays winsorized
+    assert "momentum_raw" in cols  # momentum stays winsorized

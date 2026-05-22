@@ -501,25 +501,61 @@ def _emergency_fallback_universe(region: str) -> "pd.DataFrame":
 _MIN_SECTOR_COHORT_FOR_Z = 5
 
 
-def _sector_z_with_global_fallback(
-    series: "pd.Series", sectors: "pd.Series",
+def _rank_normal(s: "pd.Series") -> "pd.Series":
+    """B-i (2026-05-22) — van der Waerden rank-normal score.
+
+    Maps each value's rank-percentile through the inverse-normal CDF.
+    Robust to outliers (like winsorize) BUT preserves tail ordering
+    (unlike winsorize+zscore, which clips the top ~5% to a single value
+    so the best growth names become indistinguishable — observed:
+    20 symbols all at score_growth=3.1216).
+
+    Returns 0 for cohorts smaller than the z-score min sample so the
+    behavior matches `safe_zscore` for degenerate groups.
+    """
+    import numpy as _np
+    from statistics import NormalDist as _NormalDist
+
+    vals = pd.to_numeric(s, errors="coerce")
+    n = int(vals.notna().sum())
+    if n < _MIN_SECTOR_COHORT_FOR_Z:
+        return pd.Series(_np.zeros(len(s)), index=s.index)
+    ranks = vals.rank(method="average", na_option="keep")
+    pct = ((ranks - 0.5) / n).clip(lower=0.001, upper=0.999)
+    nd = _NormalDist()
+    return pct.apply(lambda p: nd.inv_cdf(float(p)) if pd.notna(p) else _np.nan)
+
+
+def _sector_score_with_global_fallback(
+    series: "pd.Series", sectors: "pd.Series", scorer=None,
 ) -> "pd.Series":
-    """Compute sector-neutral z-score; fall back to global z-score for
+    """Compute a sector-neutral score; fall back to global score for
     rows where the sector cohort is degenerate.
 
+    `scorer` is the per-cohort transform (default `_safe_zscore`; pass
+    `_rank_normal` for the growth factor to avoid the winsorize tie
+    pile-up). Both scorers return 0 for sub-_MIN_SECTOR_COHORT_FOR_Z
+    cohorts, so the fallback condition is identical.
+
     Two failure modes trigger the global fallback:
-      - sector_z is NaN (the cohort's std was NaN — all-missing inputs)
-      - sector cohort has fewer than 5 members (safe_zscore returns 0
-        for small samples, which would silently zero out the row's
-        signal and look like "at the mean" when it's actually "no data")
+      - sector score is NaN (the cohort's std was NaN — all-missing inputs)
+      - sector cohort has fewer than 5 members
 
     Pure-function; safe to call multiple times on the same inputs.
     """
-    sector_z = series.groupby(sectors).transform(_safe_zscore)
-    global_z = _safe_zscore(series)
+    fn = scorer or _safe_zscore
+    sector_v = series.groupby(sectors).transform(fn)
+    global_v = fn(series)
     sector_sizes = sectors.groupby(sectors).transform("size")
-    use_global = sector_z.isna() | (sector_sizes < _MIN_SECTOR_COHORT_FOR_Z)
-    return sector_z.where(~use_global, global_z)
+    use_global = sector_v.isna() | (sector_sizes < _MIN_SECTOR_COHORT_FOR_Z)
+    return sector_v.where(~use_global, global_v)
+
+
+# Back-compat alias — existing callers pass no scorer (defaults to z-score).
+def _sector_z_with_global_fallback(
+    series: "pd.Series", sectors: "pd.Series",
+) -> "pd.Series":
+    return _sector_score_with_global_fallback(series, sectors, scorer=_safe_zscore)
 
 
 def _load_universe_from_table(table: str, symbol_col: str) -> list[dict[str, Any]]:
@@ -1837,8 +1873,13 @@ def run_hybrid_screener_configurable(
         # Winsorize then z-score per policy
         # ----------------------------
 
-        # Winsorize raw factor inputs
-        for col in ["earnings_yield", "sales_yield", "ev_ebitda_yield", "growth_raw", "quality_raw", "momentum_raw"]:
+        # Winsorize raw factor inputs.
+        # B-i (2026-05-22) — growth_raw is INTENTIONALLY excluded here.
+        # Winsorizing growth clipped the top ~5% to a single value, so 20
+        # of the best growth names all scored exactly 3.1216 and became
+        # indistinguishable. Growth now uses a rank-normal transform
+        # (below) which is outlier-robust without the tie pile-up.
+        for col in ["earnings_yield", "sales_yield", "ev_ebitda_yield", "quality_raw", "momentum_raw"]:
             res[col] = _winsorize(res[col])
 
         # Sector-neutral Value and Quality (always sector-relative)
@@ -1890,9 +1931,11 @@ def run_hybrid_screener_configurable(
         # B2 (2026-05-22) — same Unknown-sector global fallback as
         # value/quality above, so the CATEGORY_WINNERS mode doesn't
         # silently zero out micro-cap growth/momentum signals.
+        # B-i (2026-05-22) — growth uses the rank-normal scorer (preserves
+        # tail ordering); momentum keeps the z-score scorer.
         if active_mode == MODE_CATEGORY_WINNERS:
-            res["score_growth"] = _sector_z_with_global_fallback(
-                res["growth_raw"], res["sector"]
+            res["score_growth"] = _sector_score_with_global_fallback(
+                res["growth_raw"], res["sector"], scorer=_rank_normal
             ).fillna(0.0)
             res["score_sector_neutral_mom"] = _sector_z_with_global_fallback(
                 res["momentum_raw"], res["sector"]
@@ -1901,7 +1944,7 @@ def run_hybrid_screener_configurable(
             res["style_growth"] = res["score_growth"]
             res["style_momentum"] = res["score_momentum"]
         else:
-            res["score_growth"] = _safe_zscore(res["growth_raw"]).fillna(0.0)
+            res["score_growth"] = _rank_normal(res["growth_raw"]).fillna(0.0)
             res["score_momentum"] = _safe_zscore(res["momentum_raw"]).fillna(0.0)
             # still store sector-neutral mom for debugging/analysis
             res["score_sector_neutral_mom"] = _sector_z_with_global_fallback(
