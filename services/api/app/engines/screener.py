@@ -1642,8 +1642,17 @@ def run_hybrid_screener_configurable(
         res["sales_yield"] = res["ps_fwd"].apply(lambda x: (1.0 / x) if pd.notna(x) and x and x > 0 else np.nan)
         res["ev_ebitda_yield"] = res["ev_ebitda"].apply(lambda x: (1.0 / x) if pd.notna(x) and x and x > 0 else np.nan)
 
-        # GROWTH: prefer rev CAGR if SEC present; else neutral.
-        res["growth_raw"] = res["rev_cagr_3y"]
+        # GROWTH: prefer rev CAGR if SEC present; else fall back to eps_cagr_3y.
+        # 2026-05-22 — when SCREENER_SKIP_SEC_FACTS is on (production default)
+        # both rev_cagr_3y and eps_cagr_3y come back NaN universe-wide, which
+        # poisons score_growth = 0 for every symbol after safe_zscore. The
+        # fillna(0) on each component keeps the blend deterministic when one
+        # source is unavailable; the downstream safe_zscore still treats the
+        # all-zero universe correctly (returns zeros) without the silent
+        # mid-pipeline NaN cascade that masks the problem from operators.
+        _rev_cagr = pd.to_numeric(res["rev_cagr_3y"], errors="coerce")
+        _eps_cagr = pd.to_numeric(res["eps_cagr_3y"], errors="coerce")
+        res["growth_raw"] = _rev_cagr.fillna(_eps_cagr)
 
         # QUALITY: ROE + EBITDA margin (both higher better), mild penalty for high net debt/ebitda.
         # Clip leverage ratio to [-2, 4] so utilities (5-8x) aren't crushed and
@@ -1656,9 +1665,19 @@ def run_hybrid_screener_configurable(
         )
 
         # MOMENTUM: 12m momentum + trend consistency (light)
+        # 2026-05-22 — trend_pct is filled only under
+        # SCREENER_SKIP_HISTORY_ENRICH=0 (production default is ON, so
+        # trend_pct is NaN universe-wide). Without fillna(0) on the
+        # trend term, pandas propagates NaN through the linear blend
+        # (0.85·x + 0.15·NaN = NaN) and the entire momentum_raw column
+        # collapses to NaN → safe_zscore returns all zeros → score_momentum
+        # is universally 0 in production. mom_12m is computed earlier in
+        # the screener path (see line ~1118) and IS populated; the
+        # fillna(0) keeps that primary signal flowing when the optional
+        # trend_pct enrich is off.
         res["momentum_raw"] = (
             0.85 * pd.to_numeric(res["mom_12m"], errors="coerce")
-            + 0.15 * pd.to_numeric(res["trend_pct"], errors="coerce")
+            + 0.15 * pd.to_numeric(res["trend_pct"], errors="coerce").fillna(0.0)
         )
 
         # RISK: blend vol + drawdown (both "higher worse")
