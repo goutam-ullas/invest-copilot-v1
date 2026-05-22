@@ -87,6 +87,29 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         from .scheduler import _run_all_batches
         return _run_all_batches()
 
+    def _analyst_click(payload: dict[str, Any]) -> Any:
+        """User-triggered single-symbol Lead Analyst run.
+
+        Registered for the `analyst.click` static job_name that
+        analysis_eligibility.ensure_analysis_for_click enqueues when a
+        user clicks "research <SYMBOL>" on the UI. Before this handler
+        existed the route enqueued with the dynamic name
+        `analyst.click.{SYM}` which the worker's job_name whitelist
+        never matched — every click piled up an orphaned queued row
+        (see 2026-05-22 NCLH incident). The payload carries the
+        symbol + user + region; we delegate to run_analyst_latest with
+        symbols_override.
+        """
+        from ..engines.analyst import run_analyst_latest as _run_latest
+        sym = str(payload.get("symbol") or "").strip().upper()
+        if not sym:
+            return {"ok": False, "error": "missing_symbol"}
+        return _run_latest(
+            symbols_override=[sym],
+            user_id=str(payload.get("user_id") or settings.DEFAULT_USER_ID),
+            region=str(payload.get("region") or "us"),
+        )
+
     def _analyst_pipeline(payload: dict[str, Any]) -> Any:
         def _pick_step(agent_out: dict[str, Any], tool_name: str) -> dict[str, Any] | None:
             steps = agent_out.get("steps") if isinstance(agent_out, dict) else None
@@ -502,6 +525,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "docloader.scheduled": _docloader,
         "docloader.object_store_backfill": _doc_object_store_backfill,
         "analyst.batched": _analyst_batched,
+        "analyst.click": _analyst_click,
         "analyst.pipeline": _analyst_pipeline,
         "analyst.run_with_ideas": _analyst_pipeline,
         "analyst.scheduled": _analyst_pipeline,

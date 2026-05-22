@@ -162,18 +162,39 @@ def ensure_analysis_for_click(
 
     # 3. Enqueue the Lead Analyst run. Reuses the durable-jobs queue pattern
     #    already used throughout routes/engines.py (e.g. /analyst/run-with-ideas).
+    #
+    # 2026-05-22 fix — use the STATIC job_name "analyst.click" with the
+    # symbol carried on the payload. The previous dynamic naming
+    # (f"analyst.click.{sym}") meant that every (symbol) generated a
+    # distinct job_name, and the worker's claim_next filter
+    # (`job_name IN (...handler_keys)`) listed only static names — so the
+    # worker NEVER claimed these jobs (status='queued' forever). Under
+    # the current production config DURABLE_QUEUE_INLINE_EXECUTION=0 the
+    # inline-execution path is also disabled, so the route couldn't fall
+    # back to in-process execution either. Result: every user click for
+    # a symbol whose Lead Analyst output was missing piled up an
+    # orphaned queue row that the UI's "running analyses" badge polled
+    # forever. The static job_name + handler registration in
+    # workers/runner.py makes the worker claim + execute these jobs;
+    # the per-user-per-symbol-per-day idempotency_key prevents a
+    # polling UI from creating duplicate rows on repeat clicks within
+    # the same calendar day.
     try:
+        from datetime import datetime as _dt, timezone as _tz
         from ..workers.durable_jobs import queue as _queue
         from .analyst import run_analyst_latest as _run_latest
 
         def _run():
             return _run_latest(symbols_override=[sym], user_id=user_id, region=region)
 
+        today_str = _dt.now(_tz.utc).strftime("%Y%m%d")
+        idem = f"click:{user_id}:{sym}:{region}:{today_str}"
         state = _queue.submit(
-            job_name=f"analyst.click.{sym}",
+            job_name="analyst.click",
             fn=_run,
-            payload={"user_id": user_id, "symbol": sym},
+            payload={"user_id": user_id, "symbol": sym, "region": region},
             max_attempts=2,
+            idempotency_key=idem,
         )
 
         # 2026-05-20 Phase B — seed the analyst_run_progress row so the
