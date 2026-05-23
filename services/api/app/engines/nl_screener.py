@@ -58,8 +58,8 @@ AVAILABLE_FIELDS = {
     "score_quality": {"type": "numeric", "description": "Quality factor score (0-1)"},
     "score_momentum": {"type": "numeric", "description": "Momentum factor score (0-1)"},
     "vol_1y": {"type": "numeric", "description": "1-year volatility (decimal, e.g., 0.30 = 30%)"},
-    "peg": {"type": "numeric", "description": "PEG ratio (forward P/E ÷ EPS growth %)"},
-    "eps_growth": {"type": "numeric", "description": "3y EPS CAGR (decimal, e.g., 0.15 = 15%)"},
+    "peg": {"type": "numeric", "description": "PEG ratio (forward P/E ÷ growth %)"},
+    "rev_cagr_3y": {"type": "numeric", "description": "3y revenue CAGR (decimal, e.g., 0.15 = 15%) — growth proxy"},
     "roe": {"type": "numeric", "description": "Return on equity (percent, e.g., 18 = 18%)"},
 }
 
@@ -197,11 +197,14 @@ def _parse_nl_to_filters(query: str) -> list[dict[str, Any]]:
         op = "<" if word in ("", "under", "below", "less than", "<", "<=", "=<") else ">"
         filters.append({"field": "peg", "operator": op, "value": float(peg_m.group(2))})
         has_literal_garp = True
-    eps_g_m = re.search(r"(?:eps|earnings)\s*growth\s*(?:of\s*)?" + _OP + r"\s*(\d+(?:\.\d+)?)\s*%?", lower)
+    # EPS CAGR is empty universe-wide in the XBRL pipeline, so growth literals
+    # (EPS / earnings / revenue / sales growth ≥ X%) filter on rev_cagr_3y
+    # (revenue 3y CAGR, the populated growth field).
+    eps_g_m = re.search(r"(?:eps|earnings|revenue|sales)\s*growth\s*(?:of\s*)?" + _OP + r"\s*(\d+(?:\.\d+)?)\s*%?", lower)
     if eps_g_m:
         word = (eps_g_m.group(1) or "").strip()
         op = "<" if word in ("under", "below", "less than", "<", "<=", "=<") else ">"
-        filters.append({"field": "eps_growth", "operator": op, "value": float(eps_g_m.group(2)) / 100.0})
+        filters.append({"field": "rev_cagr_3y", "operator": op, "value": float(eps_g_m.group(2)) / 100.0})
         has_literal_garp = True
     roic_m = re.search(r"roic\s*(?:of\s*)?" + _OP + r"\s*(\d+(?:\.\d+)?)\s*%?", lower)
     if roic_m:
@@ -290,7 +293,7 @@ def _build_sql(filters: list[dict[str, Any]], limit: int) -> tuple[str, dict]:
     sql = f"""
         SELECT symbol, sector, industry, market_cap, pe_fwd, ps_fwd, ev_ebitda,
                price, div_yield, score_growth, score_value, score_quality, score_momentum,
-               vol_1y, peg, eps_growth, roe
+               vol_1y, peg, rev_cagr_3y, roe
         FROM screen_results
         WHERE {where}
           AND symbol IS NOT NULL

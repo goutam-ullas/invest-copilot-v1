@@ -2218,13 +2218,14 @@ def run_hybrid_screener_configurable(
                 "eps_cagr_3y": _to_float(r.get("eps_cagr_3y")),
                 "ebitda_margin": _to_float(r.get("ebitda_margin")),
                 "roe": _to_float(r.get("roe")),
-                # GARP literals (B): eps_growth = 3y EPS CAGR (decimal);
-                # peg computed from pe_fwd ÷ EPS growth%. roic has no
-                # invested-capital source in the SEC/XBRL factor pipeline yet
-                # → left NULL (NL screener falls back to the quality proxy).
+                # GARP literals (B): peg = pe_fwd ÷ growth%. EPS CAGR
+                # (eps_cagr_3y) is empty universe-wide in the XBRL pipeline,
+                # so we use rev_cagr_3y (revenue 3y CAGR, ~380/499 populated)
+                # as the growth signal — a recognized GARP proxy when EPS is
+                # noisy. roic has no invested-capital source yet → left NULL
+                # (NL screener falls back to the quality proxy).
                 "row_kind": "factor",
-                "eps_growth": _to_float(r.get("eps_cagr_3y")),
-                "peg": _compute_peg(_to_float(r.get("pe_fwd")), _to_float(r.get("eps_cagr_3y"))),
+                "peg": _compute_peg(_to_float(r.get("pe_fwd")), _to_float(r.get("rev_cagr_3y"))),
                 "net_debt_ebitda": _to_float(r.get("net_debt_ebitda")),
                 "vol_1y": _to_float(r.get("vol_1y")),
                 "drawdown_1y": _to_float(r.get("drawdown_1y")),

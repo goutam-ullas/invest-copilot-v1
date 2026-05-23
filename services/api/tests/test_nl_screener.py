@@ -24,7 +24,7 @@ def _make_screen_results_db(tmp_path):
               market_cap REAL, pe_fwd REAL, ps_fwd REAL, ev_ebitda REAL,
               price REAL, div_yield REAL, score_growth REAL, score_value REAL,
               score_quality REAL, score_momentum REAL, score_total REAL,
-              vol_1y REAL, peg REAL, eps_growth REAL, roe REAL, row_kind TEXT
+              vol_1y REAL, peg REAL, rev_cagr_3y REAL, roe REAL, row_kind TEXT
             )
         """))
         # Older FACTOR run (full scores) — should win.
@@ -110,11 +110,13 @@ def test_peg_phrase_maps_to_garp():
     assert _has(f, "score_growth", ">") and _has(f, "score_value", ">")
 
 
-def test_eps_growth_literal_column():
-    # Now a real column: "EPS growth above 15%" → eps_growth > 0.15 (decimal).
+def test_growth_literal_maps_to_rev_cagr():
+    # EPS CAGR is empty in the pipeline → growth literals filter rev_cagr_3y.
     f = _parse_nl_to_filters("companies with EPS growth above 15%")
-    assert _has(f, "eps_growth", ">", 0.15)
+    assert _has(f, "rev_cagr_3y", ">", 0.15)
     assert not _has(f, "score_growth")  # literal suppresses the proxy
+    f2 = _parse_nl_to_filters("revenue growth over 20%")
+    assert _has(f2, "rev_cagr_3y", ">", 0.20)
 
 
 def test_peg_literal_threshold():
@@ -136,7 +138,7 @@ def test_full_garp_query_uses_literals():
         "GARP: EPS growth >=15%, PEG <1.5, ROIC >=12%, market cap >$5B"
     )
     assert _has(f, "peg", "<", 1.5)
-    assert _has(f, "eps_growth", ">", 0.15)
+    assert _has(f, "rev_cagr_3y", ">", 0.15)
     assert _has(f, "score_quality", ">")          # roic proxy
     assert _has(f, "market_cap", ">", 5_000_000_000)
     # literals present → no GARP growth/value proxy tilt
