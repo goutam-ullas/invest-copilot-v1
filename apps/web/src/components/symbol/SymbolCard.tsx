@@ -18,6 +18,7 @@ import { ResearchSection } from "@/components/research/ResearchSection";
 import { ScorecardDisplay } from "@/components/research/ScorecardDisplay";
 import { getTooltipStyle } from "@/components/charts/theme";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { extractCases } from "./thesis/extractCases";
 import { SymbolHeader } from "./SymbolHeader";
 import { TaxLotsList } from "./PositionBlock";
 import { useSymbolData } from "./useSymbolData";
@@ -159,16 +160,24 @@ export function SymbolCard({
           bull: priceTargets.high != null ? { price: priceTargets.high } : null,
         }
       : null;
-  const bullCases: any[] = Array.isArray(narrative.bull_cases)
-    ? narrative.bull_cases
-    : Array.isArray(debate?.adjudication?.bull_cases)
-      ? debate.adjudication.bull_cases
-      : [];
-  const bearCases: any[] = Array.isArray(narrative.bear_cases)
-    ? narrative.bear_cases
-    : Array.isArray(debate?.adjudication?.bear_cases)
-      ? debate.adjudication.bear_cases
-      : [];
+  // Bull/bear cases: prefer the Phase 7.5+ enriched precompute structures
+  // (ck.bull_champion.items[] / ck.adversarial_challenge.items[]) — these
+  // carry the substantive content. finalize_report's narrative.bull_cases /
+  // bear_cases are frequently EMPTY on Phase 7.5+ rows, so reading them
+  // alone (the old behaviour) showed blank cards. Fall back to narrative
+  // cases, then to the legacy debate adjudication shape.
+  const bullCases: any[] = extractCases(
+    ck?.bull_champion,
+    Array.isArray(narrative.bull_cases)
+      ? narrative.bull_cases
+      : debate?.adjudication?.bull_cases,
+  );
+  const bearCases: any[] = extractCases(
+    ck?.adversarial_challenge,
+    Array.isArray(narrative.bear_cases)
+      ? narrative.bear_cases
+      : debate?.adjudication?.bear_cases,
+  );
   const probabilityBull: number | null =
     typeof debate?.adjudication?.probability_bull === "number"
       ? debate.adjudication.probability_bull

@@ -28,6 +28,7 @@
 
 import React from "react";
 import { BullBearEvidence, type BullBearCase } from "../thesis/BullBearEvidence";
+import { extractCases } from "../thesis/extractCases";
 import { MergedDecisionBand } from "../thesis/MergedDecisionBand";
 import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
 import { TabSectionDivider } from "./TabSectionDivider";
@@ -270,38 +271,3 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
   );
 }
 
-function extractCases(
-  enriched: any,
-  fallback: any,
-): BullBearCase[] {
-  if (enriched && Array.isArray(enriched.items) && enriched.items.length > 0) {
-    return enriched.items.map((it: any) => ({
-      title: it.title || null,
-      body: it.body || it.description || null,
-      peer_analog: it.peer_analog || null,
-      source_line: it.source_line || it.filing_evidence || null,
-      source_url: it.source_url || null,
-      category: it.category || null,
-    }));
-  }
-  if (enriched && Array.isArray(enriched.rebuttals) && enriched.rebuttals.length > 0) {
-    return enriched.rebuttals.map((r: any) => ({
-      title: r.assumption_targeted || null,
-      body: r.rebuttal || null,
-      category: r.severity ? `${String(r.severity).toLowerCase()}-severity rebuttal` : "rebuttal",
-    }));
-  }
-  if (enriched && Array.isArray(enriched.reinforcements) && enriched.reinforcements.length > 0) {
-    return enriched.reinforcements.map((r: any) => ({
-      title: r.assumption_reinforced || null,
-      body: r.reinforcement || null,
-      category: r.severity ? `${String(r.severity).toLowerCase()}-severity reinforcement` : "reinforcement",
-    }));
-  }
-  if (Array.isArray(fallback)) {
-    return fallback.map((c: any) =>
-      typeof c === "string" ? { title: null, body: c } : { title: c?.title, body: c?.body },
-    );
-  }
-  return [];
-}
