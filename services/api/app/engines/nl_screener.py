@@ -147,14 +147,39 @@ def _parse_nl_to_filters(query: str) -> list[dict[str, Any]]:
     if pe_match2:
         filters.append({"field": "pe_fwd", "operator": ">", "value": float(pe_match2.group(1))})
 
-    # Market cap filters
-    if "large cap" in lower or "large-cap" in lower:
+    # Explicit market-cap threshold, e.g. "market cap > $5B", "mcap over $500M",
+    # "above $10 billion". Units: b/bn/billion → 1e9, m/mm/million → 1e6,
+    # t/trillion → 1e12. Checked before the qualitative large/mid/small buckets.
+    _MCAP_UNITS = {"t": 1e12, "tn": 1e12, "trillion": 1e12,
+                   "b": 1e9, "bn": 1e9, "billion": 1e9,
+                   "m": 1e6, "mm": 1e6, "million": 1e6}
+    mcap_m = re.search(
+        r"(?:market\s*cap|mkt\s*cap|mcap|cap)\s*(?:of\s*)?(over|above|>|greater than|under|below|<|less than|at least|min(?:imum)?)?\s*\$?\s*(\d+(?:\.\d+)?)\s*(t|tn|trillion|bn?|billion|mm?|million)\b",
+        lower,
+    )
+    if mcap_m:
+        word, num, unit = mcap_m.group(1), float(mcap_m.group(2)), mcap_m.group(3)
+        val = num * _MCAP_UNITS.get(unit, 1.0)
+        op = "<" if word in ("under", "below", "<", "less than") else ">"
+        filters.append({"field": "market_cap", "operator": op, "value": val})
+    # Market cap qualitative buckets (only if no explicit threshold matched)
+    elif "large cap" in lower or "large-cap" in lower:
         filters.append({"field": "market_cap", "operator": ">", "value": 10_000_000_000})
     elif "mid cap" in lower or "mid-cap" in lower:
         filters.append({"field": "market_cap", "operator": ">", "value": 2_000_000_000})
         filters.append({"field": "market_cap", "operator": "<", "value": 10_000_000_000})
     elif "small cap" in lower or "small-cap" in lower:
         filters.append({"field": "market_cap", "operator": "<", "value": 2_000_000_000})
+
+    # GARP (growth at a reasonable price). We don't store raw PEG / ROIC /
+    # EPS-growth columns, so map the INTENT to the factor scores we do have:
+    # solid growth AND a not-overvalued (decent value) score. EPS-growth /
+    # earnings-growth phrasing maps to the growth factor for the same reason.
+    if "garp" in lower or "growth at a reasonable price" in lower or "peg" in lower:
+        filters.append({"field": "score_growth", "operator": ">", "value": 0.55})
+        filters.append({"field": "score_value", "operator": ">", "value": 0.35})
+    elif "eps growth" in lower or "earnings growth" in lower:
+        filters.append({"field": "score_growth", "operator": ">", "value": 0.55})
 
     # Growth / value / quality / momentum
     if "high growth" in lower or "high-growth" in lower or "fast growing" in lower:
@@ -195,7 +220,15 @@ def _parse_nl_to_filters(query: str) -> list[dict[str, Any]]:
 
 def _build_sql(filters: list[dict[str, Any]], limit: int) -> tuple[str, dict]:
     """Build SQL query from structured filters."""
-    conditions = ["run_ts = (SELECT MAX(run_ts) FROM screen_results)"]
+    # Anchor to the latest run that actually carries factor scores. A separate
+    # writer periodically injects a handful of score-less rows (market_cap only)
+    # into screen_results with a FRESH run_ts; keying on a bare MAX(run_ts)
+    # grabs that 7-row stub and every factor filter (score_quality, etc.) then
+    # matches nothing → empty screens in chat. Requiring score_quality IS NOT
+    # NULL in the run selector skips the stub and picks the real ~499-row run.
+    conditions = [
+        "run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE score_quality IS NOT NULL)"
+    ]
     params: dict[str, Any] = {"lim": limit}
 
     for i, f in enumerate(filters):
