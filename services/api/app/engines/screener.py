@@ -146,6 +146,20 @@ def _to_float(x: Any) -> Optional[float]:
     return screener_math.to_float(x)
 
 
+def _compute_peg(pe: Optional[float], eps_cagr_dec: Optional[float]) -> Optional[float]:
+    """PEG = forward P/E ÷ EPS growth %. eps_cagr_dec is a decimal CAGR
+    (0.15 = 15%). Undefined for non-positive P/E or non-positive growth
+    (PEG is only meaningful for growing, profitable names) → return None."""
+    if pe is None or eps_cagr_dec is None:
+        return None
+    if pe <= 0 or eps_cagr_dec <= 0:
+        return None
+    try:
+        return round(pe / (eps_cagr_dec * 100.0), 4)
+    except Exception:
+        return None
+
+
 def resolve_market_cap(
     symbol: str,
     primary: Optional[float] = None,
@@ -379,6 +393,11 @@ def _ensure_screen_results_region_column() -> None:
         conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS dollar_vol_90d DOUBLE PRECISION"))
         conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS eligibility_status TEXT"))
         conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS eligibility_reason TEXT"))
+        # 2026-05-23 — row_kind separator (A2) + literal GARP metrics (B).
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS row_kind TEXT DEFAULT 'factor'"))
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS peg DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS roic DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS eps_growth DOUBLE PRECISION"))
 
 
 def _ensure_screen_scores_table() -> None:
@@ -2199,6 +2218,13 @@ def run_hybrid_screener_configurable(
                 "eps_cagr_3y": _to_float(r.get("eps_cagr_3y")),
                 "ebitda_margin": _to_float(r.get("ebitda_margin")),
                 "roe": _to_float(r.get("roe")),
+                # GARP literals (B): eps_growth = 3y EPS CAGR (decimal);
+                # peg computed from pe_fwd ÷ EPS growth%. roic has no
+                # invested-capital source in the SEC/XBRL factor pipeline yet
+                # → left NULL (NL screener falls back to the quality proxy).
+                "row_kind": "factor",
+                "eps_growth": _to_float(r.get("eps_cagr_3y")),
+                "peg": _compute_peg(_to_float(r.get("pe_fwd")), _to_float(r.get("eps_cagr_3y"))),
                 "net_debt_ebitda": _to_float(r.get("net_debt_ebitda")),
                 "vol_1y": _to_float(r.get("vol_1y")),
                 "drawdown_1y": _to_float(r.get("drawdown_1y")),

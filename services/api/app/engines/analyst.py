@@ -534,7 +534,10 @@ def _latest_screener_run_ts(region: str | None = None, user_id: str | None = Non
     with get_engine().connect() as conn:
         sql = "SELECT MAX(run_ts) FROM screen_results"
         params: dict[str, Any] = {}
-        where: list[str] = []
+        # score_total IS NOT NULL → comprehensive FACTOR run, never a
+        # _quick_profile_enrich stub (profile rows have NULL factor scores
+        # but a fresh run_ts that would otherwise win MAX()).
+        where: list[str] = ["score_total IS NOT NULL"]
         if region and has_region:
             where.append("region = :region")
             params["region"] = region

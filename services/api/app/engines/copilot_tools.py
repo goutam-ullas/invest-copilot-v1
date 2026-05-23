@@ -548,7 +548,7 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             FROM portfolio_positions pp
             LEFT JOIN latest_price lp ON UPPER(lp.symbol) = UPPER(pp.symbol)
             LEFT JOIN screen_results s ON s.symbol = pp.symbol
-              AND s.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE symbol = pp.symbol)
+              AND s.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE symbol = pp.symbol AND score_total IS NOT NULL)
             WHERE (pp.user_id = :uid OR pp.user_id IS NULL)
               AND pp.symbol IS NOT NULL
         """), {"uid": uid}).fetchall()
@@ -1890,7 +1890,7 @@ def _portfolio_what_if(params: dict, user_id: str | None = None) -> dict:
             SELECT p.symbol, p.mkt_value, s.sector, s.vol_1y
             FROM portfolio_positions p
             LEFT JOIN screen_results s ON s.symbol = p.symbol
-              AND s.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE symbol = p.symbol)
+              AND s.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE symbol = p.symbol AND score_total IS NOT NULL)
             WHERE (p.user_id = :uid OR p.user_id IS NULL)
               AND p.symbol IS NOT NULL
         """), {"uid": uid}).fetchall()

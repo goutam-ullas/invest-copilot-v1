@@ -58,6 +58,9 @@ AVAILABLE_FIELDS = {
     "score_quality": {"type": "numeric", "description": "Quality factor score (0-1)"},
     "score_momentum": {"type": "numeric", "description": "Momentum factor score (0-1)"},
     "vol_1y": {"type": "numeric", "description": "1-year volatility (decimal, e.g., 0.30 = 30%)"},
+    "peg": {"type": "numeric", "description": "PEG ratio (forward P/E ÷ EPS growth %)"},
+    "eps_growth": {"type": "numeric", "description": "3y EPS CAGR (decimal, e.g., 0.15 = 15%)"},
+    "roe": {"type": "numeric", "description": "Return on equity (percent, e.g., 18 = 18%)"},
 }
 
 
@@ -181,14 +184,39 @@ def _parse_nl_to_filters(query: str) -> list[dict[str, Any]]:
     elif "small cap" in lower or "small-cap" in lower:
         filters.append({"field": "market_cap", "operator": "<", "value": 2_000_000_000})
 
-    # GARP (growth at a reasonable price). We don't store raw PEG / ROIC /
-    # EPS-growth columns, so map the INTENT to the factor scores we do have:
-    # solid growth AND a not-overvalued (decent value) score. EPS-growth /
-    # earnings-growth phrasing maps to the growth factor for the same reason.
-    if "garp" in lower or "growth at a reasonable price" in lower or "peg" in lower:
+    # Literal GARP metrics (2026-05-23). peg + eps_growth are now real
+    # columns on factor rows; ROIC has no invested-capital source in the
+    # SEC/XBRL factor pipeline yet, so "ROIC >= X" maps to the quality
+    # factor proxy. An explicit literal suppresses the GARP factor-proxy
+    # tilt below (the literal is more precise).
+    _OP = r"(>=|<=|=>|=<|under|below|less than|<|over|above|greater than|at least|>)?"
+    has_literal_garp = False
+    peg_m = re.search(r"peg\s*(?:ratio)?\s*" + _OP + r"\s*(\d+(?:\.\d+)?)", lower)
+    if peg_m:
+        word = (peg_m.group(1) or "").strip()
+        op = "<" if word in ("", "under", "below", "less than", "<", "<=", "=<") else ">"
+        filters.append({"field": "peg", "operator": op, "value": float(peg_m.group(2))})
+        has_literal_garp = True
+    eps_g_m = re.search(r"(?:eps|earnings)\s*growth\s*(?:of\s*)?" + _OP + r"\s*(\d+(?:\.\d+)?)\s*%?", lower)
+    if eps_g_m:
+        word = (eps_g_m.group(1) or "").strip()
+        op = "<" if word in ("under", "below", "less than", "<", "<=", "=<") else ">"
+        filters.append({"field": "eps_growth", "operator": op, "value": float(eps_g_m.group(2)) / 100.0})
+        has_literal_garp = True
+    roic_m = re.search(r"roic\s*(?:of\s*)?" + _OP + r"\s*(\d+(?:\.\d+)?)\s*%?", lower)
+    if roic_m:
+        # No ROIC column data yet → proxy via the quality factor.
+        filters.append({"field": "score_quality", "operator": ">", "value": 0.5})
+        has_literal_garp = True
+
+    # GARP / "growth at a reasonable price" INTENT → growth + value factor
+    # tilt, but only when no explicit literal metric was supplied above.
+    if not has_literal_garp and (
+        "garp" in lower or "growth at a reasonable price" in lower or "peg" in lower
+    ):
         filters.append({"field": "score_growth", "operator": ">", "value": 0.55})
         filters.append({"field": "score_value", "operator": ">", "value": 0.35})
-    elif "eps growth" in lower or "earnings growth" in lower:
+    elif not has_literal_garp and ("eps growth" in lower or "earnings growth" in lower):
         filters.append({"field": "score_growth", "operator": ">", "value": 0.55})
 
     # Growth / value / quality / momentum
@@ -262,7 +290,7 @@ def _build_sql(filters: list[dict[str, Any]], limit: int) -> tuple[str, dict]:
     sql = f"""
         SELECT symbol, sector, industry, market_cap, pe_fwd, ps_fwd, ev_ebitda,
                price, div_yield, score_growth, score_value, score_quality, score_momentum,
-               vol_1y
+               vol_1y, peg, eps_growth, roe
         FROM screen_results
         WHERE {where}
           AND symbol IS NOT NULL

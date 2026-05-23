@@ -9,7 +9,45 @@ Covers the 2026-05-23 fixes:
 """
 from __future__ import annotations
 
-from app.engines.nl_screener import _parse_nl_to_filters, _build_sql
+import pytest
+from sqlalchemy import create_engine, text
+from app.engines.nl_screener import _parse_nl_to_filters, _build_sql, run_nl_screen
+import app.engines.nl_screener as nlmod
+
+
+def _make_screen_results_db(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path / 'sr.db'}")
+    with eng.begin() as c:
+        c.execute(text("""
+            CREATE TABLE screen_results (
+              run_ts TEXT, symbol TEXT, sector TEXT, industry TEXT,
+              market_cap REAL, pe_fwd REAL, ps_fwd REAL, ev_ebitda REAL,
+              price REAL, div_yield REAL, score_growth REAL, score_value REAL,
+              score_quality REAL, score_momentum REAL, score_total REAL,
+              vol_1y REAL, peg REAL, eps_growth REAL, roe REAL, row_kind TEXT
+            )
+        """))
+        # Older FACTOR run (full scores) — should win.
+        c.execute(text("""INSERT INTO screen_results
+            (run_ts, symbol, sector, market_cap, score_growth, score_value,
+             score_quality, score_total, row_kind)
+            VALUES ('2026-05-23 02:00:00','AAA','Technology',12e9,1.2,0.6,0.8,2.5,'factor')"""))
+        # NEWER profile stub (no scores) — must NOT win.
+        c.execute(text("""INSERT INTO screen_results
+            (run_ts, symbol, sector, market_cap, row_kind)
+            VALUES ('2026-05-23 07:00:00','ZZZ','Technology',9e9,'profile')"""))
+    return eng
+
+
+def test_run_nl_screen_ignores_newer_profile_stub(tmp_path, monkeypatch):
+    eng = _make_screen_results_db(tmp_path)
+    monkeypatch.setattr(nlmod, "get_engine", lambda: eng)
+    res = run_nl_screen("large cap technology", max_results=10)
+    assert res["ok"] is True
+    syms = {r["symbol"] for r in res["results"]}
+    # Reads the FACTOR run (AAA), not the newer score-less stub (ZZZ).
+    assert "AAA" in syms
+    assert "ZZZ" not in syms
 
 
 def _has(filters, field, op=None, value=None):
@@ -72,9 +110,37 @@ def test_peg_phrase_maps_to_garp():
     assert _has(f, "score_growth", ">") and _has(f, "score_value", ">")
 
 
-def test_eps_growth_maps_to_growth_factor():
+def test_eps_growth_literal_column():
+    # Now a real column: "EPS growth above 15%" → eps_growth > 0.15 (decimal).
     f = _parse_nl_to_filters("companies with EPS growth above 15%")
-    assert _has(f, "score_growth", ">")
+    assert _has(f, "eps_growth", ">", 0.15)
+    assert not _has(f, "score_growth")  # literal suppresses the proxy
+
+
+def test_peg_literal_threshold():
+    f = _parse_nl_to_filters("stocks with PEG < 1.5")
+    assert _has(f, "peg", "<", 1.5)
+    # explicit literal → no GARP growth/value proxy
+    assert not _has(f, "score_growth")
+
+
+def test_roic_maps_to_quality_proxy():
+    # No invested-capital column yet → ROIC threshold proxies to quality.
+    f = _parse_nl_to_filters("ROIC >= 12%")
+    assert _has(f, "score_quality", ">")
+    assert not _has(f, "roic")
+
+
+def test_full_garp_query_uses_literals():
+    f = _parse_nl_to_filters(
+        "GARP: EPS growth >=15%, PEG <1.5, ROIC >=12%, market cap >$5B"
+    )
+    assert _has(f, "peg", "<", 1.5)
+    assert _has(f, "eps_growth", ">", 0.15)
+    assert _has(f, "score_quality", ">")          # roic proxy
+    assert _has(f, "market_cap", ">", 5_000_000_000)
+    # literals present → no GARP growth/value proxy tilt
+    assert not _has(f, "score_value")
 
 
 # --- existing patterns still work -----------------------------------------

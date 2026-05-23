@@ -76,7 +76,7 @@ def _check_user(conn, user_id: str) -> dict:
         "SELECT pp.symbol, pp.mkt_value, sr.sector "
         "FROM portfolio_positions pp "
         "LEFT JOIN screen_results sr ON sr.symbol = pp.symbol "
-        "  AND sr.run_ts = (SELECT MAX(run_ts) FROM screen_results) "
+        "  AND sr.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE score_total IS NOT NULL) "
         "WHERE pp.user_id = :uid "
         "  AND pp.symbol IS NOT NULL "
         "  AND pp.mkt_value > 0"

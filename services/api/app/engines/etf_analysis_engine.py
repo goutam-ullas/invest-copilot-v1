@@ -340,7 +340,7 @@ def _fetch_sector_weights(symbol: str, holdings: list[dict] | None = None, conn=
                 text(f"""
                     SELECT symbol, sector FROM screen_results
                     WHERE symbol IN ({placeholders})
-                      AND run_ts = (SELECT MAX(run_ts) FROM screen_results)
+                      AND run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE score_total IS NOT NULL)
                       AND sector IS NOT NULL
                 """),
                 params,
@@ -473,7 +473,7 @@ def _compute_constituent_quality(holdings: list[dict], conn) -> dict:
                 SELECT symbol, score_quality, score_growth, score_value, score_momentum
                 FROM screen_results
                 WHERE symbol IN ({placeholders})
-                  AND run_ts = (SELECT MAX(run_ts) FROM screen_results)
+                  AND run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE score_total IS NOT NULL)
             """),
             params,
         ).mappings().all()

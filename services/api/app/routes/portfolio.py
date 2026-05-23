@@ -292,15 +292,19 @@ def _quick_profile_enrich(user_id: str, account_id: str | None = None) -> None:
 
                 # Upsert into screen_results
                 with eng.begin() as conn:
+                    # row_kind='profile' — this is a profile-only stub (no
+                    # factor scores). Marking it keeps it out of factor-screen
+                    # reads, which select the latest run WHERE score_total IS
+                    # NOT NULL (and can also filter row_kind='factor').
                     conn.execute(text("""
                         INSERT INTO screen_results (
                             symbol, region, run_ts, sector, industry, country,
                             market_cap, price, div_yield, pe_fwd, ps_fwd,
-                            ev_ebitda, roe, ebitda_margin
+                            ev_ebitda, roe, ebitda_margin, row_kind
                         ) VALUES (
                             :sym, 'us', :ts, :sector, :industry, :country,
                             :mkt_cap, :price, :div_yield, :pe_fwd, :ps_fwd,
-                            :ev_ebitda, :roe, :ebitda_margin
+                            :ev_ebitda, :roe, :ebitda_margin, 'profile'
                         )
                     """), {
                         "sym": sym, "ts": now, "sector": sector,

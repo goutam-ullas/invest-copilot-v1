@@ -77,8 +77,11 @@ def run_universe_scoring(region: str = "us") -> dict:
 
         # ── Step 1: Load universe from latest screener run ───────────────
         with eng.connect() as conn:
+            # score_total IS NOT NULL → the comprehensive FACTOR run, not a
+            # _quick_profile_enrich stub (profile rows carry no factor scores
+            # but share the run_ts namespace and can otherwise win MAX()).
             latest_run = conn.execute(text(
-                "SELECT MAX(run_ts) FROM screen_results"
+                "SELECT MAX(run_ts) FROM screen_results WHERE score_total IS NOT NULL"
             )).fetchone()[0]
             if not latest_run:
                 return {"ok": False, "error": "no screener data"}

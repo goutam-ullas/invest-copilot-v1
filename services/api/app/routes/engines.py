@@ -6473,7 +6473,7 @@ def stock_comps_endpoint(
                 SELECT symbol, pe_fwd, ps_fwd, ev_ebitda, ebitda_margin, rev_cagr_3y, market_cap
                 FROM screen_results
                 WHERE sector = :sector AND region = :reg AND symbol != :sym
-                  AND run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE region = :reg)
+                  AND run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE region = :reg AND score_total IS NOT NULL)
                 ORDER BY market_cap DESC NULLS LAST LIMIT 60
             """), {"sector": sector, "reg": reg, "sym": sym}).mappings().all()
 

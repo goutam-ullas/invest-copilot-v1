@@ -791,6 +791,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260521_0144",
         module="app.migrations.versions.v20260521_0145_news_publisher_domain",
     ),
+    # Screener (2026-05-23) — row_kind separates factor rows from
+    # _quick_profile_enrich stubs (A2); peg/roic/eps_growth let the NL
+    # screener filter literal GARP thresholds instead of factor proxies (B).
+    Migration(
+        revision="20260523_0146",
+        down_revision="20260521_0145",
+        module="app.migrations.versions.v20260523_0146_screen_results_garp_cols",
+    ),
 ]
 
 
