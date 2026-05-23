@@ -11,7 +11,7 @@ import { ResearchTabs } from "@/components/research/ResearchTabs";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
-import { fmtFilterChip } from "@/lib/screenerFilters";
+import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 import { parseHash, type ResearchTab } from "@/lib/hashRoute";
 
 type Props = {
@@ -322,6 +322,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
           onSelectSymbol={(ticker) => onOpenResearch(ticker)}
           onScreenResults={setScreenResult}
           onScreenLoading={setScreenLoading}
+          presets={SCREEN_PRESETS}
         />
       </div>
 
