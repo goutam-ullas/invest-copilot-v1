@@ -2646,16 +2646,22 @@ async def get_portfolio_earnings_outlook(
 async def post_nl_screen(
     body: dict,
     region: str = "us",
-    user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Natural language stock screener."""
-    query = body.get("query", "")
+    """Natural language stock screener.
+
+    Open to all (no auth) — reads only the global screen_results table and
+    carries no user-scoped data. `region` is accepted for forward-compat but
+    the engine currently screens the US universe.
+    """
+    query = (body or {}).get("query", "")
     if not query:
         return {"ok": False, "error": "Missing query"}
     try:
         from ..engines.nl_screener import run_nl_screen
-        result = run_nl_screen(query=query, region=region, limit=20)
-        return result
+        # NOTE: run_nl_screen(query, max_results) — it does NOT take region/
+        # limit kwargs. The old call passed region=/limit= and TypeError'd on
+        # every request (swallowed by the except below → silent dead route).
+        return run_nl_screen(query=query, max_results=20)
     except Exception as e:
         log.warning("nl-screen failed: %s", e)
         log.exception("portfolio endpoint error: %s", e)

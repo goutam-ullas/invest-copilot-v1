@@ -9,7 +9,8 @@ import { OpportunityCard, type ResearchContext } from "@/components/opportunitie
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchTabs } from "@/components/research/ResearchTabs";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
-import { SymbolSearchInput } from "@/components/shared/SymbolSearchInput";
+import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
+import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { parseHash, type ResearchTab } from "@/lib/hashRoute";
 
 type Props = {
@@ -31,6 +32,28 @@ function verdictClass(view: string | undefined | null) {
   if (view === "POSITIVE") return "verdictPositive";
   if (view === "NEGATIVE") return "verdictNegative";
   return "verdictNeutral";
+}
+
+// Human-readable label for a parsed screener filter (shown as a chip so
+// users see how their natural-language query was interpreted).
+const FILTER_FIELD_LABEL: Record<string, string> = {
+  market_cap: "mcap", score_growth: "growth", score_value: "value",
+  score_quality: "quality", score_momentum: "momentum", pe_fwd: "P/E",
+  ps_fwd: "P/S", ev_ebitda: "EV/EBITDA", div_yield: "yield", vol_1y: "vol",
+  price: "price", sector: "sector", industry: "industry",
+};
+function fmtFilterChip(f: { field: string; operator: string; value: unknown }): string {
+  const label = FILTER_FIELD_LABEL[f.field] || f.field;
+  const op = f.operator;
+  const v = f.value;
+  if (f.field === "sector" || f.field === "industry") return `${label} = ${v}`;
+  if (f.field === "market_cap" && typeof v === "number") {
+    const cap = v >= 1e12 ? `$${(v / 1e12).toFixed(1)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(0)}B` : `$${(v / 1e6).toFixed(0)}M`;
+    return `${label} ${op} ${cap}`;
+  }
+  if (f.field === "div_yield" && typeof v === "number") return `${label} ${op} ${(v * 100).toFixed(1)}%`;
+  if (typeof v === "number") return `${label} ${op} ${Number.isInteger(v) ? v : v.toFixed(2)}`;
+  return `${label} ${op} ${v}`;
 }
 
 function timeAgo(ts: string | null | undefined): string {
@@ -84,6 +107,9 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("verdict");
   const [searchQuery, setSearchQuery] = useState("");
+  // NL screener (search bar) results, rendered inline above the opportunities.
+  const [screenResult, setScreenResult] = useState<NlScreenResult | null>(null);
+  const [screenLoading, setScreenLoading] = useState(false);
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
   const [showCompare, setShowCompare] = useState(false);
   // Opportunity filter state
@@ -308,17 +334,63 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         </span>
       </div>
 
-      {/* ── Search Bar — type-ahead-resolved tickers ──────────────
-          SymbolSearchInput renders its own input chrome (border,
-          background, padding), so we don't wrap it in researchSearchForm
-          here — that produced a double-box / oversized field. */}
+      {/* ── Search Bar — hybrid: ticker lookup OR natural-language screen.
+          Single ticker/company → type-ahead → opens research.
+          A phrase with criteria ("large-cap quality value, P/E under 18")
+          → runs the NL screener and renders results inline below. */}
       <div style={{ position: "relative" }}>
-        <SymbolSearchInput
-          placeholder="Research any stock or ETF..."
-          onSelect={(ticker) => onOpenResearch(ticker)}
-          variant="overlay"
+        <ResearchSearchBar
+          onSelectSymbol={(ticker) => onOpenResearch(ticker)}
+          onScreenResults={setScreenResult}
+          onScreenLoading={setScreenLoading}
         />
       </div>
+
+      {/* ── Inline screener results ──────────────────────────────── */}
+      {(screenLoading || screenResult) && (
+        <div className="researchScreenResults" style={{ marginTop: 12, marginBottom: 8 }}>
+          {screenLoading ? (
+            <div style={{ padding: "16px 0", fontSize: "0.82rem", color: "var(--muted)", fontStyle: "italic" }}>
+              Screening…
+            </div>
+          ) : screenResult && !screenResult.ok ? (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ fontSize: "0.82rem", color: "var(--tone-bad, #f87171)" }}>
+                {screenResult.error || "Screen failed. Try rephrasing your criteria."}
+              </span>
+              <button className="researchSortBtn" onClick={() => setScreenResult(null)}>Clear</button>
+            </div>
+          ) : screenResult ? (
+            <>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>
+                    {(screenResult.total_matches ?? screenResult.results?.length ?? 0)} matches
+                  </span>
+                  {(screenResult.filters_applied || []).map((f, i) => (
+                    <span key={i} style={{ fontSize: "0.66rem", color: "var(--muted)", background: "rgba(255,255,255,0.05)",
+                      borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap" }}>
+                      {fmtFilterChip(f)}
+                    </span>
+                  ))}
+                </div>
+                <button className="researchSortBtn" onClick={() => setScreenResult(null)}>Clear</button>
+              </div>
+              {Array.isArray(screenResult.results) && screenResult.results.length > 0 ? (
+                <ScreenerResultsTable
+                  results={screenResult.results as any}
+                  totalMatches={screenResult.total_matches}
+                  onOpenResearch={(sym) => onOpenResearch(sym)}
+                />
+              ) : (
+                <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "8px 0" }}>
+                  No matches. Try broadening the criteria (e.g. relax the thresholds or drop a constraint).
+                </div>
+              )}
+            </>
+          ) : null}
+        </div>
+      )}
 
       {/* ── Usage (Starter only) ──────────────────────────────── */}
       {!isPro && usage && (
