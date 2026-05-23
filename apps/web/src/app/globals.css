@@ -426,6 +426,9 @@ html { scroll-behavior: smooth; }
   font-weight: 400;
   color: var(--muted);
   line-height: 1.6;
+  /* Balance line lengths so the last line never strands a single word
+     (e.g. "…evidence trail." leaving "trail." alone). */
+  text-wrap: balance;
   /* Phase 7.23n: widened from 560px so the hero subhead wraps to
      three visual lines on desktop instead of four. Natural sentence
      breaks land cleanly at this width; mobile (<720px viewport)
