@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Demo",
-  description: "Try Dawo with a sample portfolio — no signup required. See AI-powered stock research and portfolio analysis in action.",
+  description: "Try Dawo with a sample portfolio — no signup required. Evidence-trailed equity research and portfolio analysis in action.",
   alternates: { canonical: "/demo" },
 };
 

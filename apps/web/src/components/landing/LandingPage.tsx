@@ -65,7 +65,7 @@ const FAQS = [
   { q: "What can I do on the Starter plan?", a: "Track your full portfolio with holdings, P&L, sectors, performance charts, and risk analytics - all free. When you want a deep research run on a specific stock, you pay $5 per analysis from your Dawo wallet. Wallet balances never expire and you can top up any amount. Upgrade to Pro for 20 included analyses per month plus portfolio review, tax intelligence, and action recommendations." },
   { q: "How does pay-per-use pricing work?", a: "Every Dawo user has a USD wallet. On-demand deep analyses cost $5 each and are debited from your wallet when you trigger them. Pro subscribers get 20 analyses included per month - these are consumed before your wallet is charged. You can top up any amount from $5 to $500 at a time, and balances never expire. Everything else - portfolio tracking, chat, stress tests, cached research - is unmetered." },
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
-  { q: "Will Dawo tell me what stocks to buy?", a: "Dawo is not a stock-picking tool. It analyzes YOUR portfolio - finds concentration risk, quality issues, and missing sectors. It shows you what to consider with clear tradeoffs. You decide what to do." },
+  { q: "Will Dawo tell me what stocks to buy?", a: "Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research or screen for, and on every holding you own. It shows the math and the conditions that would change the call. You decide what to do." },
   { q: "Can I cancel anytime?", a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period." },
   { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks, valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
   { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions. Every research view passes a battery of automated checks before it reaches you - scenario probabilities must sum to 1.0, DCF assumptions must stay within industry bands, target prices must reconcile with peer multiples and consensus, and forensic scores (Piotroski, Beneish, Altman Z) must be clean. That's 56 validation metrics across 16 academic frameworks, run every time. Markets are noisy; our targets are conditional on specific assumptions you can see and disagree with. We'll publish detailed accuracy track records as our coverage history matures." },
@@ -183,11 +183,11 @@ export function LandingPage() {
           falls within the first viewport. */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Analyze your portfolio.<br />
-          <span style={{ color: "var(--accent)" }}>A research engine that shows you the math.</span>
+          Equity research<br />
+          <span style={{ color: "var(--accent)" }}>that shows its work.</span>
         </h1>
         <p className="landingSub">
-          Valuation, forensic, and risk checks on every stock you own - with the evidence trail behind every call.
+          Valuation, forensic, and scenario checks on any stock - and across your whole portfolio - with the evidence trail behind every call.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Beta access</a>
@@ -245,6 +245,38 @@ export function LandingPage() {
             </table>
             <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
           </div>
+        </div>
+
+        {/* Discover — screening + ranked ideas. Dawo isn't only your
+            portfolio; it researches and screens the whole market. */}
+        <div style={{ marginTop: 56 }}>
+          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>
+            Find ideas, not just track them
+          </h3>
+          <p className="landingSectionSub">
+            Screen the market in plain English, or browse ranked opportunities with the valuation math and evidence behind each one.
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 14 }}>
+            {[
+              "GARP: EPS growth ≥ 15%, PEG < 1.5, mkt cap > $5B",
+              "large-cap quality value, P/E under 18",
+              "dividend stocks with yield above 3%",
+              "high-growth tech, EPS growth ≥ 20%",
+            ].map((q) => (
+              <span
+                key={q}
+                style={{
+                  fontSize: "0.78rem", color: "var(--muted)",
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid var(--border, rgba(255,255,255,0.10))",
+                  borderRadius: 16, padding: "6px 13px", whiteSpace: "nowrap",
+                }}
+              >
+                {q}
+              </span>
+            ))}
+          </div>
+          <p className="landingDemoDisclaimer">Plain-English screens map to factor scores, valuation, and consensus — every match is researchable in one click.</p>
         </div>
 
         {/* Chat preview — Phase 8.1 (2026-05-15). Rewritten to authentically
@@ -341,7 +373,7 @@ export function LandingPage() {
             // pronouns instead. "No prompting required" removed (#11).
             // Step 3 title: "Get answers" → "Answers, not opinions" (#12).
             // "All sourced" preserved as a standalone phrase (#13).
-            { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. We analyze the full picture - holdings, sectors, concentration, and risk." },
+            { icon: "1", title: "Start with any stock, or your portfolio", desc: "Research any ticker, or connect via CSV or broker link to analyze the full picture - holdings, sectors, concentration, and risk." },
             { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report." },
             { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks - each with the evidence trail behind it. Follow up in plain English." },
           ].map((step) => (
@@ -382,7 +414,7 @@ export function LandingPage() {
       {/* ── Pricing (client island) ─────────────────────────────── */}
       <section id="pricing" className="landingSection">
         <h2 className="landingSectionTitle">Pricing</h2>
-        <p className="landingSectionSub">Start free. Upgrade when you want full portfolio intelligence - reviews, actions, and deep research on every holding.</p>
+        <p className="landingSectionSub">Start free. Upgrade when you want deep research on every holding - plus unlimited screening and idea discovery.</p>
         <PricingSection plans={PLANS} />
       </section>
 

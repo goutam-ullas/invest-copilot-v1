@@ -11,16 +11,16 @@ const inter = Inter({
 });
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Institutional-grade stock research and portfolio analysis \u2014 with an evidence trail. SEC filings, sell-side consensus, earnings-call signals, and forensic checks on every research view. Scenario-anchored, not predictions. Research that shows its work.";
+const DESCRIPTION = "Institutional-grade equity research with an evidence trail \u2014 valuation, forensic, and scenario analysis on any stock and across your portfolio. SEC filings, sell-side consensus, earnings-call signals, and forensic checks on every research view. Scenario-anchored, not predictions. Research that shows its work.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Dawo - AI Portfolio Intelligence", template: "%s - Dawo" },
+  title: { default: "Dawo - Equity Research & Portfolio Analysis", template: "%s - Dawo" },
   description: DESCRIPTION,
   robots: { index: true, follow: true },
   alternates: { canonical: "/" },
   openGraph: {
-    title: "Dawo - AI Portfolio Intelligence",
+    title: "Dawo - Equity Research & Portfolio Analysis",
     description: DESCRIPTION,
     type: "website",
     siteName: "Dawo",
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dawo - AI Portfolio Intelligence",
+    title: "Dawo - Equity Research & Portfolio Analysis",
     description: DESCRIPTION,
   },
 };
@@ -62,7 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 priceCurrency: "USD",
               },
               description:
-                "Institutional-grade portfolio research and stock analysis",
+                "Institutional-grade equity research and portfolio analysis with a verifiable evidence trail",
             }),
           }}
         />
