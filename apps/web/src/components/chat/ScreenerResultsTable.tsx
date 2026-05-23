@@ -19,22 +19,34 @@ type ScreenerRow = {
 type SortKey = "symbol" | "market_cap" | "pe_fwd" | "ev_ebitda" | "div_yield" | "score_quality";
 type SortDir = "asc" | "desc";
 
-function fmtCap(v: number | null | undefined): string {
-  if (v == null) return "—";
-  if (v >= 1e12) return `$${(v / 1e12).toFixed(1)}T`;
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(0)}B`;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
-  return `$${v.toFixed(0)}`;
+// Backend can serialize numeric DB columns as strings (Decimal → str via the
+// SSE json default). Coerce defensively so we never call .toFixed on a string
+// (which throws a TypeError and crashes the whole chat via the error boundary).
+function num(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
 }
 
-function fmtNum(v: number | null | undefined, decimals = 1): string {
-  if (v == null) return "—";
-  return v.toFixed(decimals);
+function fmtCap(v: number | string | null | undefined): string {
+  const n = num(v);
+  if (n == null) return "—";
+  if (n >= 1e12) return `$${(n / 1e12).toFixed(1)}T`;
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(0)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(0)}M`;
+  return `$${n.toFixed(0)}`;
 }
 
-function fmtPct(v: number | null | undefined): string {
-  if (v == null) return "—";
-  return `${(v * 100).toFixed(1)}%`;
+function fmtNum(v: number | string | null | undefined, decimals = 1): string {
+  const n = num(v);
+  if (n == null) return "—";
+  return n.toFixed(decimals);
+}
+
+function fmtPct(v: number | string | null | undefined): string {
+  const n = num(v);
+  if (n == null) return "—";
+  return `${(n * 100).toFixed(1)}%`;
 }
 
 const COLUMNS: { key: SortKey; label: string; align: "left" | "right" }[] = [
@@ -78,7 +90,14 @@ export function ScreenerResultsTable({
       if (av == null && bv == null) return 0;
       if (av == null) return 1;
       if (bv == null) return -1;
-      const cmp = typeof av === "string" ? av.localeCompare(bv as string) : (av as number) - (bv as number);
+      let cmp: number;
+      if (sortKey === "symbol") {
+        cmp = String(av).localeCompare(String(bv));
+      } else {
+        // Numeric columns may arrive as strings (Decimal serialization);
+        // compare as numbers, not lexically.
+        cmp = (num(av) ?? 0) - (num(bv) ?? 0);
+      }
       return sortDir === "asc" ? cmp : -cmp;
     });
     return items;
@@ -96,8 +115,10 @@ export function ScreenerResultsTable({
         return fmtNum(row.ev_ebitda);
       case "div_yield":
         return fmtPct(row.div_yield);
-      case "score_quality":
-        return row.score_quality != null ? `${(row.score_quality * 100).toFixed(0)}` : "—";
+      case "score_quality": {
+        const q = num(row.score_quality);
+        return q != null ? `${(q * 100).toFixed(0)}` : "—";
+      }
       default:
         return "—";
     }

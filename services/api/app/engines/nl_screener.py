@@ -67,6 +67,18 @@ def _is_etf_query(query: str) -> bool:
     return any(kw in lower for kw in ETF_KEYWORDS)
 
 
+def _jsonable_row(d: dict[str, Any]) -> dict[str, Any]:
+    """Convert DB row values to JSON-clean primitives. Numeric columns come
+    back as Decimal; without this the SSE json-serializer stringifies them
+    (default=str), and the frontend then calls .toFixed() on a string →
+    TypeError → chat error-boundary crash. Emit real floats instead."""
+    from decimal import Decimal
+    out: dict[str, Any] = {}
+    for k, v in d.items():
+        out[k] = float(v) if isinstance(v, Decimal) else v
+    return out
+
+
 def run_nl_screen(query: str, max_results: int = NL_SCREENER_MAX_RESULTS) -> dict[str, Any]:
     """
     Parse a natural language screening query and return matching stocks or ETFs.
@@ -96,9 +108,7 @@ def run_nl_screen(query: str, max_results: int = NL_SCREENER_MAX_RESULTS) -> dic
         with eng.connect() as conn:
             rows = conn.execute(text(sql), params).fetchall()
 
-        results = []
-        for r in rows:
-            results.append(dict(r._mapping))
+        results = [_jsonable_row(dict(r._mapping)) for r in rows]
 
         return {
             "ok": True,
@@ -278,7 +288,7 @@ def _run_etf_screen(query: str, max_results: int) -> dict[str, Any]:
         with eng.connect() as conn:
             rows = conn.execute(text(sql), params).fetchall()
 
-        results = [dict(r._mapping) for r in rows]
+        results = [_jsonable_row(dict(r._mapping)) for r in rows]
 
         return {
             "ok": True,
