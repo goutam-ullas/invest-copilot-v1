@@ -532,6 +532,10 @@ def blend_analyst_verdict(
     # Set unconditionally (None is fine) so the keys are stable across rows.
     checklist["variant_perception"] = verdict.get("variant_perception")
     checklist["risk_reward_ratio"] = verdict.get("risk_reward_ratio")
+    # WS4c — probability-weighted reward/risk (None on the legacy debate path,
+    # which doesn't author scenario_probabilities; populated on the LA path
+    # via lead_analyst.persist_verdict). Key kept for schema stability.
+    checklist["risk_reward_prob_weighted"] = verdict.get("risk_reward_prob_weighted")
     checklist["time_to_catalyst_days"] = verdict.get("time_to_catalyst_days")
     # 2026-05-16 — LA-authored business-quality narrative. Sits on the
     # Quality tab above the Trajectory charts. Single source of opinion

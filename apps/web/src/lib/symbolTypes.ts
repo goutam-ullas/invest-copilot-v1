@@ -28,6 +28,7 @@ export type VariantPerception = string | null;
  */
 export type RiskRewardSnapshot = {
   risk_reward_ratio?: number | null;
+  risk_reward_prob_weighted?: number | null;
   upside_pct?: number | null;
   downside_pct?: number | null;
 };
@@ -91,6 +92,7 @@ export type StressSummary = {
   upside_pct?: number | null;
   downside_pct?: number | null;
   risk_reward_ratio?: number | null;
+  risk_reward_prob_weighted?: number | null;
 };
 
 /** One row in the tornado chart — per-assumption sensitivity. */
@@ -383,6 +385,7 @@ export type PhaseSixChecklist = {
 
   // Phase 5.5b
   risk_reward_ratio?: number | null;
+  risk_reward_prob_weighted?: number | null;
 
   // Phase 5.5c
   time_to_catalyst_days?: number | null;

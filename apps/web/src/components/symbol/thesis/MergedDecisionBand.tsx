@@ -33,8 +33,13 @@ export type MergedDecisionBandProps = {
   bearPrice?: number | null;
   basePrice?: number | null;
   bullPrice?: number | null;
-  /** Risk / reward ratio when present in checklist_json. */
+  /** Range-based risk/reward: (target_high − price) / (price − target_low). */
   riskRewardRatio?: number | null;
+  /** WS4c — probability-weighted reward/risk: expected upside / expected
+   *  downside across the scenario triad. Preferred when present because it
+   *  agrees with the prob-weighted verdict (a wide-range bear-weighted name
+   *  can have range R/R > 2 yet a NEGATIVE view; this ratio reflects that). */
+  probWeightedRR?: number | null;
 };
 
 function viewTone(view?: string | null): { color: string; label: string } {
@@ -153,10 +158,26 @@ export function MergedDecisionBand(props: MergedDecisionBandProps) {
         />
       )}
 
-      {/* R/R */}
-      {typeof props.riskRewardRatio === "number" &&
-        Number.isFinite(props.riskRewardRatio) &&
-        props.riskRewardRatio > 0 && (
+      {/* R/R — prefer the probability-weighted ratio (WS4c) when present
+          because it agrees with the prob-weighted verdict; fall back to the
+          range-based ratio. Each variant is labelled so the number can't be
+          misread as the other. */}
+      {(() => {
+        const pw = props.probWeightedRR;
+        const usePw = typeof pw === "number" && Number.isFinite(pw) && pw > 0;
+        const range = props.riskRewardRatio;
+        const useRange =
+          !usePw &&
+          typeof range === "number" &&
+          Number.isFinite(range) &&
+          range > 0;
+        if (!usePw && !useRange) return null;
+        const value = usePw ? (pw as number) : (range as number);
+        const label = usePw ? "R/R ·pw" : "R/R ·range";
+        const title = usePw
+          ? "Probability-weighted reward/risk: expected upside / expected downside across the bear/base/bull triad, weighted by scenario probabilities. Agrees with the prob-weighted verdict. >1.5× attractive; <1.0× skewed downside."
+          : "Range reward/risk: (target_high − price) / (price − target_low). Measures the SPAN of the scenario triad, ignoring how likely each tail is. >2.0× attractive; <1.0× skewed downside.";
+        return (
           <span
             style={{
               fontSize: "0.72rem",
@@ -167,11 +188,12 @@ export function MergedDecisionBand(props: MergedDecisionBandProps) {
               background: "rgba(255,255,255,0.04)",
               borderRadius: 4,
             }}
-            title="Risk-reward ratio: (target_high − price) / (price − target_low). >2.0× attractive; <1.0× skewed downside."
+            title={title}
           >
-            R/R {props.riskRewardRatio.toFixed(1)}×
+            {label.replace("路", "·")} {value.toFixed(1)}×
           </span>
-        )}
+        );
+      })()}
 
       {/* 2026-05-15 IA redesign — bear/base/bull scenario chips removed
           from this band. The new Scenarios tab walkthrough below renders

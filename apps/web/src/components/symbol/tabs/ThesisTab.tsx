@@ -194,6 +194,7 @@ export function ThesisTab({ data, held, symbol }: ThesisTabProps) {
         basePrice={basePrice}
         bullPrice={bullPrice}
         riskRewardRatio={ck?.risk_reward_ratio}
+        probWeightedRR={ck?.risk_reward_prob_weighted}
       />
 
       {/* ─── 2. Coherent Thesis Narrative ─────────────────────── */}

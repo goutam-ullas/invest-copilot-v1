@@ -2047,6 +2047,73 @@ def _resolve_risk_reward_ratio(
         return None
 
 
+def _resolve_prob_weighted_rr(
+    verdict: dict, current_price: float | None
+) -> float | None:
+    """Probability-weighted reward/risk ratio (WS4c).
+
+    The range-based `risk_reward_ratio` ((high−price)/(price−low)) measures the
+    SPAN of the scenario triad but ignores how LIKELY each tail is. A name with a
+    wide bull range but bear-weighted probabilities can show range-rr > 2 while
+    the prob-weighted `expected_price` (which actually drives the view) sits
+    below spot — the chip then contradicts the verdict.
+
+    This uses the same `scenario_probabilities` + blended prices that produce
+    `expected_price`, so the ratio agrees with the view:
+        reward = Σ p_s · max(price_s − current, 0)   (expected upside)
+        risk   = Σ p_s · max(current − price_s, 0)   (expected downside)
+        rr_pw  = reward / risk
+    Returns None when probs/prices are missing, fewer than 2 scenarios resolve,
+    or expected downside is non-positive (no measurable risk).
+    """
+    if current_price is None:
+        return None
+    try:
+        cp = float(current_price)
+    except (TypeError, ValueError):
+        return None
+    if cp <= 0:
+        return None
+
+    probs = verdict.get("scenario_probabilities")
+    if not isinstance(probs, dict):
+        return None
+
+    bp = verdict.get("per_scenario_blended_prices")
+    bp = bp if isinstance(bp, dict) else {}
+    prices = {
+        "bull": bp.get("bull") if bp.get("bull") is not None else verdict.get("target_high"),
+        "base": bp.get("base") if bp.get("base") is not None else verdict.get("target_base"),
+        "bear": bp.get("bear") if bp.get("bear") is not None else verdict.get("target_low"),
+    }
+
+    reward = 0.0
+    risk = 0.0
+    seen = 0
+    try:
+        for scen in ("bull", "base", "bear"):
+            p = probs.get(scen)
+            px = prices.get(scen)
+            if p is None or px is None:
+                continue
+            p_f = float(p)
+            px_f = float(px)
+            if p_f != p_f or px_f != px_f:  # NaN guard
+                continue
+            diff = px_f - cp
+            if diff >= 0:
+                reward += p_f * diff
+            else:
+                risk += p_f * (-diff)
+            seen += 1
+    except (TypeError, ValueError):
+        return None
+
+    if seen < 2 or risk <= 0:
+        return None
+    return round(reward / risk, 2)
+
+
 def _synthesize_caveats_from_adversarial(
     verdict: dict,
 ) -> list[dict]:
@@ -2332,6 +2399,12 @@ def persist_verdict(
         # target_low/base/high vs current price so the VariantPerceptionBanner
         # chip always renders.
         "risk_reward_ratio": _resolve_risk_reward_ratio(verdict, price),
+        # risk_reward_prob_weighted (WS4c): probability-weighted expected
+        # upside / expected downside. Agrees with the prob-weighted view
+        # (expected_price), unlike the range-based risk_reward_ratio which
+        # can contradict the verdict on bear-weighted names. Frontend
+        # prefers this when present and labels the range one explicitly.
+        "risk_reward_prob_weighted": _resolve_prob_weighted_rr(verdict, price),
         # time_to_catalyst_days: prefer agent-authored. Fall back to soonest
         # `_upcoming_catalysts[].days_out` (threaded onto verdict at run
         # start so it's available at persist time). Returns None when no
