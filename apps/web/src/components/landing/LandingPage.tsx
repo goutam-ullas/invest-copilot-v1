@@ -183,8 +183,7 @@ export function LandingPage() {
           falls within the first viewport. */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Equity research<br />
-          <span style={{ color: "var(--accent)" }}>that shows its work.</span>
+          Equity research <span style={{ color: "var(--accent)" }}>that shows its work.</span>
         </h1>
         <p className="landingSub">
           Research any stock. Analyze your whole portfolio. Every call backed by an evidence trail.
