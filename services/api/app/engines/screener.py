@@ -160,6 +160,52 @@ def _compute_peg(pe: Optional[float], eps_cagr_dec: Optional[float]) -> Optional
         return None
 
 
+def _coalesce_growth(fwd: Optional[float], rev_cagr: Optional[float]) -> Optional[float]:
+    """Prefer forward EPS growth; fall back to revenue 3y CAGR."""
+    return fwd if fwd is not None else rev_cagr
+
+
+def _fetch_forward_eps_growth(engine, region: str = "us") -> dict:
+    """Forward EPS growth per symbol = (FY2 − FY1) / |FY1| from the two
+    nearest forward annual consensus EPS estimates (latest snapshot per
+    period). The theoretically-correct PEG growth input (forward-looking,
+    captures margins/dilution) — vs trailing revenue CAGR. Returns
+    {symbol: growth_decimal}; growth is undefined for non-positive FY1
+    earnings (omitted → caller falls back to rev_cagr_3y). Postgres SQL;
+    empty dict on any error (graceful fallback)."""
+    out: dict[str, float] = {}
+    try:
+        with engine.connect() as conn:
+            today = conn.execute(text("SELECT to_char(now(),'YYYY-MM-DD')")).scalar()
+            rows = conn.execute(text("""
+                WITH dedup AS (
+                    SELECT DISTINCT ON (symbol, period_end) symbol, period_end, eps_est_mean
+                    FROM consensus_estimates
+                    WHERE eps_est_mean IS NOT NULL AND period_end >= :today
+                      AND region = :region
+                    ORDER BY symbol, period_end, fetched_at DESC
+                ),
+                ranked AS (
+                    SELECT symbol, period_end, eps_est_mean,
+                           ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY period_end ASC) rn
+                    FROM dedup
+                )
+                SELECT symbol,
+                       MAX(CASE WHEN rn = 1 THEN eps_est_mean END) AS fy1,
+                       MAX(CASE WHEN rn = 2 THEN eps_est_mean END) AS fy2
+                FROM ranked WHERE rn <= 2 GROUP BY symbol
+            """), {"today": today, "region": region}).fetchall()
+            for sym, fy1, fy2 in rows:
+                if fy1 is None or fy2 is None:
+                    continue
+                f1, f2 = float(fy1), float(fy2)
+                if f1 > 0:
+                    out[sym] = round((f2 - f1) / f1, 4)
+    except Exception as e:
+        log.warning("forward eps growth fetch failed: %s", e)
+    return out
+
+
 def resolve_market_cap(
     symbol: str,
     primary: Optional[float] = None,
@@ -2188,6 +2234,10 @@ def run_hybrid_screener_configurable(
 
         top = res.head(TOP_K_RESULTS).copy()
 
+        # Forward EPS growth from consensus (one bulk query) — the preferred
+        # PEG/growth input; rev_cagr_3y is the fallback when consensus is thin.
+        fwd_eps_growth = _fetch_forward_eps_growth(engine, region=region)
+
         # Prepare payload rows with only columns present in screen_results schema
         payload: list[dict] = []
         for _, r in top.iterrows():
@@ -2218,14 +2268,21 @@ def run_hybrid_screener_configurable(
                 "eps_cagr_3y": _to_float(r.get("eps_cagr_3y")),
                 "ebitda_margin": _to_float(r.get("ebitda_margin")),
                 "roe": _to_float(r.get("roe")),
-                # GARP literals (B): peg = pe_fwd ÷ growth%. EPS CAGR
-                # (eps_cagr_3y) is empty universe-wide in the XBRL pipeline,
-                # so we use rev_cagr_3y (revenue 3y CAGR, ~380/499 populated)
-                # as the growth signal — a recognized GARP proxy when EPS is
-                # noisy. roic has no invested-capital source yet → left NULL
-                # (NL screener falls back to the quality proxy).
+                # GARP literals (B): eps_growth = forward EPS growth from
+                # consensus (preferred), else rev_cagr_3y (revenue CAGR) since
+                # eps_cagr_3y is empty universe-wide in the XBRL pipeline.
+                # peg = pe_fwd ÷ that growth%. roic has no invested-capital
+                # source yet → NULL (NL screener uses the quality proxy).
                 "row_kind": "factor",
-                "peg": _compute_peg(_to_float(r.get("pe_fwd")), _to_float(r.get("rev_cagr_3y"))),
+                "eps_growth": _coalesce_growth(
+                    fwd_eps_growth.get(str(r.get("symbol"))), _to_float(r.get("rev_cagr_3y"))
+                ),
+                "peg": _compute_peg(
+                    _to_float(r.get("pe_fwd")),
+                    _coalesce_growth(
+                        fwd_eps_growth.get(str(r.get("symbol"))), _to_float(r.get("rev_cagr_3y"))
+                    ),
+                ),
                 "net_debt_ebitda": _to_float(r.get("net_debt_ebitda")),
                 "vol_1y": _to_float(r.get("vol_1y")),
                 "drawdown_1y": _to_float(r.get("drawdown_1y")),
