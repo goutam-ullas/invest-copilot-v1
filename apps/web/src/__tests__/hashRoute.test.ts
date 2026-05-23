@@ -11,7 +11,7 @@ describe('parseHash', () => {
   it('defaults empty hashes to portfolio screen', () => {
     expect(parseHash('')).toEqual({ screen: 'portfolio', symbol: null })
     expect(parseHash('#')).toEqual({ screen: 'portfolio', symbol: null })
-    expect(parseHash('portfolio')).toEqual({ screen: 'portfolio', symbol: null })
+    expect(parseHash('portfolio')).toMatchObject({ screen: 'portfolio', symbol: null })
   })
 
   it('signals unknown non-empty hashes as unroutable (screen+symbol both null)', () => {
@@ -26,11 +26,13 @@ describe('parseHash', () => {
     expect(parseHash('#thesis')).toEqual({ screen: null, symbol: null })
   })
 
-  it('recognises analysis and research screens (with or without leading #)', () => {
-    expect(parseHash('analysis')).toEqual({ screen: 'analysis', symbol: null })
-    expect(parseHash('#analysis')).toEqual({ screen: 'analysis', symbol: null })
-    expect(parseHash('research')).toEqual({ screen: 'research', symbol: null })
-    expect(parseHash('#research')).toEqual({ screen: 'research', symbol: null })
+  it('aliases legacy #analysis to portfolio, recognises research + opportunities', () => {
+    // 2026-05-19 — Portfolio + Analysis merged; #analysis aliases to portfolio.
+    expect(parseHash('analysis')).toMatchObject({ screen: 'portfolio', symbol: null })
+    expect(parseHash('#analysis')).toMatchObject({ screen: 'portfolio', symbol: null })
+    expect(parseHash('research')).toMatchObject({ screen: 'research', symbol: null })
+    expect(parseHash('#research')).toMatchObject({ screen: 'research', symbol: null })
+    expect(parseHash('opportunities')).toMatchObject({ screen: 'opportunities', symbol: null })
   })
 
   it('maps legacy strategy hash to analysis', () => {
@@ -75,8 +77,9 @@ describe('screenFromHash', () => {
   })
 
   it('passes through known screen hashes', () => {
-    expect(screenFromHash('analysis')).toBe('analysis')
+    expect(screenFromHash('analysis')).toBe('portfolio')  // legacy alias
     expect(screenFromHash('research')).toBe('research')
+    expect(screenFromHash('opportunities')).toBe('opportunities')
     expect(screenFromHash('portfolio')).toBe('portfolio')
   })
 

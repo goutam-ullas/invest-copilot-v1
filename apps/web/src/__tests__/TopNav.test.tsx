@@ -31,7 +31,7 @@ describe('TopNav', () => {
   it('renders all three nav items', () => {
     render(<TopNav {...defaultProps} />)
     expect(screen.getByText('Portfolio')).toBeInTheDocument()
-    expect(screen.getByText('Analysis')).toBeInTheDocument()
+    expect(screen.getByText('Opportunities')).toBeInTheDocument()
     expect(screen.getByText('Research')).toBeInTheDocument()
   })
 
@@ -47,11 +47,11 @@ describe('TopNav', () => {
     expect(onNavigate).toHaveBeenCalledWith('portfolio')
   })
 
-  it('navigates to analysis on click', () => {
+  it('navigates to opportunities on click', () => {
     const onNavigate = vi.fn()
     render(<TopNav {...defaultProps} onNavigate={onNavigate} />)
-    fireEvent.click(screen.getByText('Analysis'))
-    expect(onNavigate).toHaveBeenCalledWith('analysis')
+    fireEvent.click(screen.getByText('Opportunities'))
+    expect(onNavigate).toHaveBeenCalledWith('opportunities')
   })
 
   it('navigates to research on click', () => {
