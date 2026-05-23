@@ -35,6 +35,8 @@ type Props = {
   onScreenResults: (result: NlScreenResult | null) => void;
   onScreenLoading: (loading: boolean) => void;
   placeholder?: string;
+  /** Optional one-click preset screens rendered as chips below the input. */
+  presets?: { label: string; query: string }[];
 };
 
 // Heuristic: does this text read as a screen (vs a ticker/company lookup)?
@@ -54,6 +56,7 @@ export function ResearchSearchBar({
   onScreenResults,
   onScreenLoading,
   placeholder = "Research a stock, or describe a screen — e.g. \"large-cap quality value, P/E under 18\"",
+  presets,
 }: Props) {
   const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<SymbolCandidate[]>([]);
@@ -106,9 +109,10 @@ export function ResearchSearchBar({
     inputRef.current?.blur();
   }
 
-  async function runScreen() {
-    const q = query.trim();
+  async function runScreen(qOverride?: string) {
+    const q = (qOverride ?? query).trim();
     if (!q || screening) return;
+    if (qOverride) setQuery(qOverride); // reflect the preset in the input
     setOpen(false);
     setScreening(true);
     onScreenLoading(true);
@@ -242,6 +246,31 @@ export function ResearchSearchBar({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Preset one-click screens */}
+      {presets && presets.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+          {presets.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              disabled={screening}
+              title={p.query}
+              onClick={() => runScreen(p.query)}
+              style={{
+                fontSize: "0.72rem", fontWeight: 500, color: "var(--text)",
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid var(--border, rgba(255,255,255,0.10))",
+                borderRadius: 14, padding: "4px 11px",
+                cursor: screening ? "default" : "pointer",
+                opacity: screening ? 0.5 : 1, whiteSpace: "nowrap",
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
       )}
     </div>

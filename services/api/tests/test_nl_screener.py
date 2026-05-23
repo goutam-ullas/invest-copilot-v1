@@ -145,6 +145,43 @@ def test_full_garp_query_uses_literals():
     assert not _has(f, "score_value")
 
 
+# --- Opportunities preset screens (must parse to real filters) ------------
+
+def test_opportunities_preset_screens_parse():
+    # Mirrors SCREEN_PRESETS in OpportunitiesScreen.tsx — each preset must
+    # yield meaningful filters (not fall through to the default screen).
+    presets = {
+        "GARP": "GARP: EPS growth >= 15%, PEG < 1.5, market cap > $5B",
+        "Quality value": "large-cap quality value stocks with P/E under 18",
+        "Dividend income": "dividend stocks with yield above 3%, market cap > $10B",
+        "High growth tech": "technology stocks with EPS growth >= 20%",
+        "Cheap large caps": "large cap stocks with P/E under 15",
+        "Momentum leaders": "large-cap momentum stocks",
+    }
+    f_garp = _parse_nl_to_filters(presets["GARP"])
+    assert _has(f_garp, "peg", "<", 1.5) and _has(f_garp, "eps_growth", ">", 0.15)
+    assert _has(f_garp, "market_cap", ">", 5_000_000_000)
+
+    f_qv = _parse_nl_to_filters(presets["Quality value"])
+    assert _has(f_qv, "pe_fwd", "<", 18) and _has(f_qv, "score_quality", ">")
+
+    f_div = _parse_nl_to_filters(presets["Dividend income"])
+    assert _has(f_div, "div_yield", ">", 0.03) and _has(f_div, "market_cap", ">", 10_000_000_000)
+
+    f_hg = _parse_nl_to_filters(presets["High growth tech"])
+    assert _has(f_hg, "sector", "=", "Technology") and _has(f_hg, "eps_growth", ">", 0.20)
+
+    f_cheap = _parse_nl_to_filters(presets["Cheap large caps"])
+    assert _has(f_cheap, "pe_fwd", "<", 15) and _has(f_cheap, "market_cap", ">", 10_000_000_000)
+
+    f_mom = _parse_nl_to_filters(presets["Momentum leaders"])
+    assert _has(f_mom, "score_momentum", ">")
+
+    # None should fall through to the bare default screen.
+    for q in presets.values():
+        assert len(_parse_nl_to_filters(q)) >= 2
+
+
 # --- existing patterns still work -----------------------------------------
 
 def test_pe_under_still_parses():

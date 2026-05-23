@@ -27,6 +27,17 @@ type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
 };
 
+// One-click preset screens — exercise the real screener capabilities
+// (literal PEG / EPS-growth, market-cap thresholds, sector + factor scores).
+const SCREEN_PRESETS: { label: string; query: string }[] = [
+  { label: "GARP", query: "GARP: EPS growth >= 15%, PEG < 1.5, market cap > $5B" },
+  { label: "Quality value", query: "large-cap quality value stocks with P/E under 18" },
+  { label: "Dividend income", query: "dividend stocks with yield above 3%, market cap > $10B" },
+  { label: "High growth tech", query: "technology stocks with EPS growth >= 20%" },
+  { label: "Cheap large caps", query: "large cap stocks with P/E under 15" },
+  { label: "Momentum leaders", query: "large-cap momentum stocks" },
+];
+
 export function OpportunitiesScreen({ onOpenResearch }: Props) {
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
   const [meta, setMeta] = useState<OpportunitiesResponse["meta"]>({});
@@ -98,6 +109,7 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
           onSelectSymbol={(ticker) => onOpenResearch(ticker)}
           onScreenResults={setScreenResult}
           onScreenLoading={setScreenLoading}
+          presets={SCREEN_PRESETS}
         />
       </div>
 
