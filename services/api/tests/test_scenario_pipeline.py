@@ -2148,3 +2148,155 @@ def test_q8g_enrich_llm_usage_with_tier_c():
     assert r["tier_c_rejections"] == 2
     assert "tier_c_rejection_details" in r
     assert len(r["tier_c_rejection_details"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# WS3 (Phase 7.8d) — per-method monotonicity + minimum scenario separation
+# ---------------------------------------------------------------------------
+
+
+def _ws3_base_run_overrides():
+    """Minimal scenario bundles with monotonic catalysts so only the WS3
+    checks under test can fire (caveats/variant checks are satisfied
+    separately in each test's params)."""
+    return {
+        "modeling_frame": {
+            "business_model": "moated_compounder",
+            "key_opportunities_to_model": [
+                {"name": "cloud", "mechanism": "azure mix shift"},
+                {"name": "ai", "mechanism": "copilot attach"},
+            ],
+        },
+        "scenario_bear": {"catalyst": "Cloud growth decelerates sharply scenario"},
+        "scenario_base": {"catalyst": "Cloud growth steady continuation scenario"},
+        "scenario_bull": {"catalyst": "Cloud reacceleration AI tailwind scenario"},
+        "_stress_called": True,
+        "_bull_champion_called": True,
+        "_adversarial_called": True,
+    }
+
+
+def test_reconciler_rejects_non_monotonic_method_price():
+    """MSFT-style inversion: bear forward_pe ABOVE base forward_pe must reject."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = _ws3_base_run_overrides()
+    params = {
+        "per_scenario_method_prices": {
+            "bear": {"dcf": 280, "forward_pe": 391, "peer": 300},
+            "base": {"dcf": 300, "forward_pe": 301, "peer": 330},
+            "bull": {"dcf": 360, "forward_pe": 420, "peer": 400},
+        },
+        "per_scenario_blended_prices": {"bear": 320, "base": 340, "bull": 400},
+        "variant_perception": (
+            "Cloud growth decelerates in the bear scenario while the bull "
+            "reacceleration scenario is underpriced by consensus."
+        ),
+        "caveats": [
+            {"severity": "HIGH", "description": "x"},
+            {"severity": "LOW", "description": "y"},
+        ],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    assert any("non-monotonic" in e.lower() and "forward_pe" in e for e in errors)
+
+
+def test_reconciler_accepts_monotonic_method_prices():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = _ws3_base_run_overrides()
+    params = {
+        "per_scenario_method_prices": {
+            "bear": {"dcf": 280, "forward_pe": 290, "peer": 300},
+            "base": {"dcf": 300, "forward_pe": 320, "peer": 330},
+            "bull": {"dcf": 360, "forward_pe": 400, "peer": 410},
+        },
+        "per_scenario_blended_prices": {"bear": 290, "base": 320, "bull": 390},
+        "variant_perception": (
+            "Cloud growth decelerates in the bear scenario while the bull "
+            "reacceleration scenario is underpriced by consensus."
+        ),
+        "caveats": [
+            {"severity": "HIGH", "description": "x"},
+            {"severity": "LOW", "description": "y"},
+        ],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    assert not any("non-monotonic" in e.lower() for e in errors)
+
+
+def test_reconciler_skips_zeroed_method_in_monotonicity():
+    """A method zeroed via method_limits (price 0 / absent in a scenario) is a
+    deliberate exclusion, not an inversion — it must not trip the check."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = _ws3_base_run_overrides()
+    params = {
+        "per_scenario_method_prices": {
+            # dcf is zeroed in the base case — skip it entirely
+            "bear": {"dcf": 0, "forward_pe": 290, "peer": 300},
+            "base": {"dcf": 0, "forward_pe": 320, "peer": 330},
+            "bull": {"dcf": 0, "forward_pe": 400, "peer": 410},
+        },
+        "per_scenario_blended_prices": {"bear": 295, "base": 325, "bull": 405},
+        "variant_perception": (
+            "Cloud growth decelerates in the bear scenario while the bull "
+            "reacceleration scenario is underpriced."
+        ),
+        "caveats": [
+            {"severity": "HIGH", "description": "x"},
+            {"severity": "LOW", "description": "y"},
+        ],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    assert not any("non-monotonic" in e.lower() for e in errors)
+
+
+def test_reconciler_rejects_degenerate_triad():
+    """bull/bear collapse to ~one number → reject for carrying no info."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = _ws3_base_run_overrides()
+    params = {
+        "per_scenario_blended_prices": {"bear": 348, "base": 350, "bull": 356},
+        "variant_perception": (
+            "Cloud growth decelerates in the bear scenario while the bull "
+            "reacceleration scenario is underpriced."
+        ),
+        "caveats": [
+            {"severity": "HIGH", "description": "x"},
+            {"severity": "LOW", "description": "y"},
+        ],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    # (356-348)/350 = 2.3% < 8% floor
+    assert any("degenerate" in e.lower() for e in errors)
+
+
+def test_reconciler_accepts_adequately_separated_triad():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = _ws3_base_run_overrides()
+    params = {
+        # (400-300)/340 = 29.4% spread
+        "per_scenario_blended_prices": {"bear": 300, "base": 340, "bull": 400},
+        "variant_perception": (
+            "Cloud growth decelerates in the bear scenario while the bull "
+            "reacceleration scenario is underpriced."
+        ),
+        "caveats": [
+            {"severity": "HIGH", "description": "x"},
+            {"severity": "LOW", "description": "y"},
+        ],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    assert not any("degenerate" in e.lower() for e in errors)
+
+
+def test_reconciler_method_monotonic_constants_present():
+    """Guard against silent removal/revert of the WS3 tunables."""
+    import app.engines.analyst_tools as at
+
+    assert hasattr(at, "_RECONCILE_METHOD_MONOTONIC")
+    assert hasattr(at, "_MIN_TRIAD_SPREAD")
+    assert at._MIN_TRIAD_SPREAD > 0

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 from typing import Any
@@ -6840,6 +6841,20 @@ def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
     }
 
 
+# WS3 (Phase 7.8d) — scenario-triad coherence tunables.
+#   _RECONCILE_METHOD_MONOTONIC: gate the per-method monotonicity check.
+#   _METHOD_MONOTONIC_TOL: multiplicative slack so 1% rounding noise doesn't
+#       trip the bear<=base<=bull ordering (1.01 = allow base to be up to 1%
+#       below bear before flagging).
+#   _MIN_TRIAD_SPREAD: minimum (bull-bear)/base spread; below this the triad
+#       has collapsed to a single number and carries no scenario information.
+_RECONCILE_METHOD_MONOTONIC = os.getenv(
+    "LA_RECONCILE_METHOD_MONOTONIC", "1"
+).lower() in ("1", "true", "yes", "on")
+_METHOD_MONOTONIC_TOL = float(os.getenv("LA_METHOD_MONOTONIC_TOL", "1.01"))
+_MIN_TRIAD_SPREAD = float(os.getenv("LA_MIN_TRIAD_SPREAD", "0.08"))
+
+
 def _reconcile_scenario_pipeline_checks(
     params: dict,
     run_overrides: dict,
@@ -6984,6 +6999,81 @@ def _reconcile_scenario_pipeline_checks(
                     )
             except (TypeError, ValueError, ZeroDivisionError):
                 pass
+
+    # WS3 (Phase 7.8d) — per-method monotonicity across scenarios.
+    # The R2 blended-price ordering check (in _reconcile_verdict) catches
+    # bear_blended > base_blended, but a *per-method* inversion can hide
+    # inside a blend that still happens to order correctly. MSFT shipped a
+    # degenerate triad where the bear forward_pe ($391) priced ABOVE the
+    # base forward_pe ($301) — the bear blend ($348) still landed just under
+    # the base blend ($350), so blended-ordering passed while the underlying
+    # bear case was incoherent (a "bearish" scenario that's bullish on a
+    # method means the inputs weren't actually bearish). Enforce monotonicity
+    # at the method level. Methods that are zeroed via method_limits or absent
+    # in any scenario are skipped (they're a deliberate exclusion, not an
+    # inversion).
+    psmp = params.get("per_scenario_method_prices") or {}
+    if (
+        _RECONCILE_METHOD_MONOTONIC
+        and isinstance(psmp, dict)
+        and run_overrides.get("scenario_bear")
+    ):
+        bear_m = psmp.get("bear") if isinstance(psmp.get("bear"), dict) else {}
+        base_m = psmp.get("base") if isinstance(psmp.get("base"), dict) else {}
+        bull_m = psmp.get("bull") if isinstance(psmp.get("bull"), dict) else {}
+        for method in ("dcf", "forward_pe", "peer", "consensus_pt"):
+            prices: list[float] = []
+            usable = True
+            for scen_methods in (bear_m, base_m, bull_m):
+                raw = scen_methods.get(method)
+                try:
+                    fv = float(raw)
+                except (TypeError, ValueError):
+                    usable = False
+                    break
+                if not math.isfinite(fv) or fv <= 0:
+                    usable = False
+                    break
+                prices.append(fv)
+            if not usable or len(prices) != 3:
+                continue  # method zeroed / absent in >=1 scenario — skip
+            b_p, base_p, bull_p = prices
+            if b_p > base_p * _METHOD_MONOTONIC_TOL or base_p > bull_p * _METHOD_MONOTONIC_TOL:
+                errors.append(
+                    f"per_scenario_method_prices.{method} is non-monotonic: "
+                    f"bear={b_p:.2f}, base={base_p:.2f}, bull={bull_p:.2f}. Each "
+                    f"valuation method MUST satisfy bear <= base <= bull. A bear "
+                    f"scenario pricing a method ABOVE the base case means the bear "
+                    f"assumptions aren't actually bearish for that method — re-run "
+                    f"run_scenario_valuation with monotonic growth/margin/multiple "
+                    f"inputs, or zero the method via method_limits if it's "
+                    f"structurally broken for this name."
+                )
+
+    # WS3 — minimum scenario separation. Guard the degenerate triad where
+    # bear/base/bull blended prices collapse to ~one number (no information).
+    if psbp:
+        try:
+            _bb = float(psbp.get("bear")) if psbp.get("bear") is not None else None
+            _bs = float(psbp.get("base")) if psbp.get("base") is not None else None
+            _bu = float(psbp.get("bull")) if psbp.get("bull") is not None else None
+        except (TypeError, ValueError):
+            _bb = _bs = _bu = None
+        if (
+            _bb is not None and _bs is not None and _bu is not None
+            and _bs > 0 and all(math.isfinite(x) for x in (_bb, _bs, _bu))
+        ):
+            total_spread = (_bu - _bb) / _bs
+            if total_spread < _MIN_TRIAD_SPREAD:
+                errors.append(
+                    f"Scenario triad is degenerate: bull ({_bu:.2f}) and bear "
+                    f"({_bb:.2f}) span only {total_spread * 100:.1f}% of base "
+                    f"({_bs:.2f}), below the {_MIN_TRIAD_SPREAD * 100:.0f}% floor. "
+                    f"Bear and bull must reflect genuinely different outcomes — "
+                    f"widen the growth/margin/multiple gap between scenarios so the "
+                    f"triad carries information. Even low-volatility names need "
+                    f">= {_MIN_TRIAD_SPREAD * 100:.0f}% bull-vs-bear spread."
+                )
 
     # variant_perception must reference at least 2 scenario catalysts by name.
     vp = (params.get("variant_perception") or "").lower()
