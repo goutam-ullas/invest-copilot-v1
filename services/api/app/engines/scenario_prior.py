@@ -63,9 +63,15 @@ _W_FLOW       = float(os.getenv("SCENARIO_PRIOR_W_FLOW",       "0.10"))
 # points. +4 IV points → +1.0 contribution; −4 IV points → −1.0.
 _W_RR_SKEW    = float(os.getenv("SCENARIO_PRIOR_W_RR_SKEW",    "0.10"))
 
-# Uncertainty weights (positive, summed → clipped to [0, 1])
-_W_DISPERSION = float(os.getenv("SCENARIO_PRIOR_W_DISPERSION", "0.35"))
-_W_VOL        = float(os.getenv("SCENARIO_PRIOR_W_VOL",        "0.30"))
+# Uncertainty weights (positive, summed → clipped to [0, 1]).
+# 2026-05-23 rebalance: vol up (0.30→0.45), dispersion down (0.35→0.20).
+# Realized/implied vol is the true price-distribution-width signal; sell-side
+# dispersion is noisier and was MAXING OUT for mega-caps with wide analyst PT
+# ranges (e.g. MSFT $415-680), over-fattening low-realized-vol names (SO, a
+# regulated utility, came out at 0.36 base). Letting vol dominate keeps
+# genuinely-stable names tight while volatile names (TSLA/MU/MRNA) stay fat.
+_W_DISPERSION = float(os.getenv("SCENARIO_PRIOR_W_DISPERSION", "0.20"))
+_W_VOL        = float(os.getenv("SCENARIO_PRIOR_W_VOL",        "0.45"))
 _W_BETA       = float(os.getenv("SCENARIO_PRIOR_W_BETA",       "0.20"))
 _W_EPS_DISP   = float(os.getenv("SCENARIO_PRIOR_W_EPS_DISP",   "0.15"))
 
@@ -88,8 +94,13 @@ _RR_SATURATE_AT   = float(os.getenv("SCENARIO_PRIOR_RR_SATURATE", "0.04"))
 # 0.25 + 0.225 = 0.475. Real extremes are gentler (center maxes ~0.45 post-
 # scale → max p_bull ~0.60). The base floor in _map_to_probabilities keeps
 # p_base >= 0.05 under any combination.
-_MAX_CENTER_SHIFT_PP = float(os.getenv("SCENARIO_PRIOR_MAX_CENTER_PP", "0.65"))
-_MAX_TAIL_WIDEN_PP   = float(os.getenv("SCENARIO_PRIOR_MAX_TAIL_PP",   "0.45"))
+# 2026-05-23: dialed back from 0.65/0.45 → 0.55/0.30. The original aggressive
+# multipliers were needed to hit stddev>=0.08 when the uncertainty signal was
+# muddied by dispersion noise. With the vol-dominant rebalance the signal is
+# cleaner, so gentler multipliers now reach the same spread (full-universe
+# stddev(p_bull)=0.088) without over-fattening — min/max p_bull ~0.14/0.57.
+_MAX_CENTER_SHIFT_PP = float(os.getenv("SCENARIO_PRIOR_MAX_CENTER_PP", "0.55"))
+_MAX_TAIL_WIDEN_PP   = float(os.getenv("SCENARIO_PRIOR_MAX_TAIL_PP",   "0.30"))
 
 # Normalization anchors — used to map raw values (z-scores, dispersion %)
 # into [-1,+1] or [0,1]. Beta gets explicit anchors because it lives in
@@ -97,9 +108,12 @@ _MAX_TAIL_WIDEN_PP   = float(os.getenv("SCENARIO_PRIOR_MAX_TAIL_PP",   "0.45"))
 _BETA_ANCHOR_LOW  = float(os.getenv("SCENARIO_PRIOR_BETA_ANCHOR_LOW",  "0.8"))
 _BETA_ANCHOR_HIGH = float(os.getenv("SCENARIO_PRIOR_BETA_ANCHOR_HIGH", "2.0"))
 
-# Dispersion thresholds (fraction). 0.10 = 10% range/mean is normal; 0.40 is wide.
+# Dispersion thresholds (fraction). 0.10 = 10% range/mean is normal. 2026-05-23:
+# HIGH widened 0.40→0.60 — mega-cap analyst PT ranges routinely hit 40-60%
+# (wide AI/macro disagreement, not price risk), so the old 0.40 cap maxed them
+# out. 0.60 reserves "max dispersion" for genuinely extreme spreads.
 _DISP_ANCHOR_LOW  = float(os.getenv("SCENARIO_PRIOR_DISP_ANCHOR_LOW",  "0.10"))
-_DISP_ANCHOR_HIGH = float(os.getenv("SCENARIO_PRIOR_DISP_ANCHOR_HIGH", "0.40"))
+_DISP_ANCHOR_HIGH = float(os.getenv("SCENARIO_PRIOR_DISP_ANCHOR_HIGH", "0.60"))
 
 # Realized vol thresholds (annualized fraction; 0.20 = 20% vol).
 _VOL_ANCHOR_LOW   = float(os.getenv("SCENARIO_PRIOR_VOL_ANCHOR_LOW",   "0.20"))
@@ -412,8 +426,8 @@ def _map_to_probabilities(center: float, uncertainty: float) -> tuple[float, flo
 
     bear is clamped to ≥0.01 to avoid degenerate zero-tail distributions.
     """
-    mass_shift = center * _MAX_CENTER_SHIFT_PP        # max ±0.65
-    mass_tails = uncertainty * _MAX_TAIL_WIDEN_PP     # max +0.45
+    mass_shift = center * _MAX_CENTER_SHIFT_PP        # max ±0.55
+    mass_tails = uncertainty * _MAX_TAIL_WIDEN_PP     # max +0.30
 
     p_bull = 0.25 + (mass_shift / 2.0) + (mass_tails / 2.0)
     p_bear = 0.25 - (mass_shift / 2.0) + (mass_tails / 2.0)

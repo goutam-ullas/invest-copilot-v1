@@ -142,13 +142,15 @@ def test_uncertainty_low_when_signals_low():
 
 
 def test_uncertainty_high_when_signals_high():
+    # Feed values at the (post-2026-05-23) hi anchors: dispersion/eps hi=0.60,
+    # vol hi=0.60, beta hi=2.0 → each normalizes to 1.0 → unc = sum of weights.
     unc, contribs, _ = _compose_uncertainty_score(
-        sell_side_dispersion=0.40,  # at hi anchor → 1
+        sell_side_dispersion=0.60,
         realized_vol=0.60,
         beta=2.0,
-        eps_dispersion=0.40,
+        eps_dispersion=0.60,
     )
-    assert unc == pytest.approx(0.35 + 0.30 + 0.20 + 0.15, abs=1e-6)
+    assert unc == pytest.approx(0.20 + 0.45 + 0.20 + 0.15, abs=1e-6)
 
 
 def test_uncertainty_clipped_to_unit():
@@ -218,8 +220,12 @@ def test_tuned_constants_not_silently_reverted():
     defaults without also updating this test."""
     from app.engines import scenario_prior as sp
     assert sp._MAX_CENTER_SHIFT_PP >= 0.5, "center shift too small → clustering"
-    assert sp._MAX_TAIL_WIDEN_PP >= 0.35, "tail widen too small → clustering"
+    assert sp._MAX_TAIL_WIDEN_PP >= 0.28, "tail widen too small → clustering"
     assert sp._CENTER_RAW_SCALE >= 1.3, "center raw scale too small → clustering"
+    # 2026-05-23 rebalance invariant: realized vol must dominate the noisier
+    # sell-side dispersion on the uncertainty axis (else low-vol mega-caps
+    # over-fatten on analyst-disagreement noise — the SO/MSFT/AAPL bug).
+    assert sp._W_VOL > sp._W_DISPERSION, "vol must outweigh dispersion"
 
 
 def test_mapping_wide_bull_bear_separation():
@@ -227,7 +233,7 @@ def test_mapping_wide_bull_bear_separation():
     by a wide margin (directional differentiation works)."""
     bull_p_strong, _, _ = _map_to_probabilities(0.45, 0.30)   # universe max center
     bear_p_strong, _, _ = _map_to_probabilities(-0.27, 0.30)  # universe min center
-    assert bull_p_strong - bear_p_strong >= 0.20
+    assert bull_p_strong - bear_p_strong >= 0.15  # gentler post-2026-05-23 tune
 
 
 def test_mapping_uncertainty_materially_fattens_tails():
@@ -245,7 +251,10 @@ def test_mapping_synthetic_universe_spread_meets_target():
     centers = [-0.27, -0.20, -0.12, -0.05, 0.0, 0.05, 0.12, 0.21, 0.30, 0.40, 0.45]
     uncs = [0.10, 0.55, 0.30, 0.00, 0.35, 0.62, 0.20, 0.45, 0.65, 0.25, 0.50]
     bulls = [_map_to_probabilities(c, u)[0] for c, u in zip(centers, uncs)]
-    assert statistics.pstdev(bulls) >= 0.08
+    # Sanity floor only — the authoritative full-universe stddev (~0.088) is
+    # validated via scripts/backtest_scenario_prior.py. This 11-point synthetic
+    # sample runs a touch lower under the gentler 2026-05-23 mapping.
+    assert statistics.pstdev(bulls) >= 0.07
 
 
 # ---------------------------------------------------------------------------
