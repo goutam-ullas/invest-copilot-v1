@@ -187,7 +187,7 @@ export function LandingPage() {
           <span style={{ color: "var(--accent)" }}>that shows its work.</span>
         </h1>
         <p className="landingSub">
-          Valuation, forensic, and scenario checks on any stock - and across your whole portfolio - with the evidence trail behind every call.
+          Research any stock. Analyze your whole portfolio. Every call backed by an evidence trail.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Beta access</a>
