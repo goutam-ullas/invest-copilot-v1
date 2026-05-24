@@ -105,14 +105,27 @@ export function LandingPage() {
 
       {/* ── Nav ─────────────────────────────────────────────────── */}
       <nav className="landingNav">
-        <a href="/" className="landingBrand">Dawo</a>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <a href="/" className="landingBrand">Dawo</a>
+          <span
+            style={{
+              fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.08em",
+              textTransform: "uppercase", color: "var(--accent, #1A8FD4)",
+              border: "1px solid rgba(26,143,212,0.4)", borderRadius: 4,
+              padding: "1px 5px", lineHeight: 1.4,
+            }}
+            title="Dawo is in beta — features and coverage are still evolving."
+          >
+            Beta
+          </span>
+        </span>
         <div className="landingNavLinks">
           <a href="#sample" className="landingNavLink">Sample</a>
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/login" className="landingNavCta">Beta access</a>
+          <a href="/login" className="landingNavCta">Get started</a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -129,7 +142,7 @@ export function LandingPage() {
           Research any stock. Analyze your whole portfolio. Every call backed by an evidence trail.
         </p>
         <div className="landingCtas">
-          <a href="/login" className="landingCtaPrimary">Beta access</a>
+          <a href="/login" className="landingCtaPrimary">Get started</a>
           <a href="/demo" className="landingCtaSecondary">Try demo</a>
         </div>
       </section>
@@ -363,7 +376,7 @@ export function LandingPage() {
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
         <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>See it on your portfolio.</h2>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Beta access</a>
+          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started</a>
           <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Try demo</a>
         </div>
       </section>
