@@ -1,0 +1,10 @@
+{
+  "_comment": "Phase 3 entity-resolution overrides. Curated ticker -> external-entity ids + sector for cases where name-derivation is unreliable (esp. github_org, FDA sponsor variants) and to drive the v1 scheduled backfill. Confidence treated as 1.0. Extend as coverage validation finds misses; broaden the backfill universe with a live name/sector feed at enable-time.",
+  "AAPL": {"company_name": "Apple Inc.", "sector": "Technology", "wikipedia_title": "Apple Inc.", "github_org": "apple", "uspto_assignee": "Apple Inc.", "usaspending_recipient": "APPLE INC."},
+  "MSFT": {"company_name": "Microsoft Corporation", "sector": "Technology", "wikipedia_title": "Microsoft", "github_org": "microsoft", "uspto_assignee": "Microsoft Technology Licensing, LLC", "usaspending_recipient": "MICROSOFT CORPORATION"},
+  "GOOGL": {"company_name": "Alphabet Inc.", "sector": "Communication Services", "wikipedia_title": "Alphabet Inc.", "github_org": "google", "uspto_assignee": "Google LLC", "usaspending_recipient": "GOOGLE LLC"},
+  "NVDA": {"company_name": "NVIDIA Corporation", "sector": "Technology", "wikipedia_title": "Nvidia", "github_org": "NVIDIA", "uspto_assignee": "Nvidia Corporation", "usaspending_recipient": "NVIDIA CORPORATION"},
+  "JNJ": {"company_name": "Johnson & Johnson", "sector": "Healthcare", "wikipedia_title": "Johnson & Johnson", "fda_sponsor_names": ["Janssen", "Johnson & Johnson", "Janssen Biotech", "Janssen Pharmaceuticals"], "uspto_assignee": "Johnson & Johnson", "usaspending_recipient": "JOHNSON & JOHNSON"},
+  "PFE": {"company_name": "Pfizer Inc.", "sector": "Healthcare", "wikipedia_title": "Pfizer", "fda_sponsor_names": ["Pfizer", "Pfizer Inc"], "uspto_assignee": "Pfizer Inc.", "usaspending_recipient": "PFIZER INC."},
+  "LMT": {"company_name": "Lockheed Martin Corporation", "sector": "Industrials", "wikipedia_title": "Lockheed Martin", "usaspending_recipient": "LOCKHEED MARTIN CORPORATION", "uspto_assignee": "Lockheed Martin Corporation"}
+}

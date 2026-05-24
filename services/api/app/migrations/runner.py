@@ -807,6 +807,23 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260523_0146",
         module="app.migrations.versions.v20260524_0147_reanalysis_queue",
     ),
+    # Phase 3 — external independent-data engines (regulatory + alt-demand)
+    # entity map + cached signal tables (2026-05-24).
+    Migration(
+        revision="20260524_0148",
+        down_revision="20260524_0147",
+        module="app.migrations.versions.v20260524_0148_symbol_entity_map",
+    ),
+    Migration(
+        revision="20260524_0149",
+        down_revision="20260524_0148",
+        module="app.migrations.versions.v20260524_0149_regulatory_signals",
+    ),
+    Migration(
+        revision="20260524_0150",
+        down_revision="20260524_0149",
+        module="app.migrations.versions.v20260524_0150_alt_demand_signals",
+    ),
 ]
 
 

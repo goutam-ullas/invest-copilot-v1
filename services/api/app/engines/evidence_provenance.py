@@ -61,6 +61,8 @@ _DYNAMIC_PROVENANCE: dict[str, tuple[str, str]] = {
     "news": ("Recent news (independent media)", INDEPENDENT),
     "recent_quarter": ("Recent-quarter reported actuals", SELF_REPORTED),
     "peer_crossread": ("Peer cross-read (independent triangulation)", INDEPENDENT),
+    "regulatory": ("Regulatory / government data", INDEPENDENT),
+    "alt_demand": ("Alt-demand nowcast", INDEPENDENT),
 }
 
 _CLASS_LABEL = {
@@ -112,6 +114,10 @@ _HEADER_RULES: list[tuple[str, str, str]] = [
     ("SELL-SIDE", "Sell-side analyst PT / ratings", INDEPENDENT),
     ("CONSENSUS ESTIMATES", "Consensus estimates (sell-side)", INDEPENDENT),
     ("CROSS-READ", "Peer cross-read (independent triangulation)", INDEPENDENT),
+    ("REGULATORY", "Regulatory / government data", INDEPENDENT),
+    ("GOVERNMENT", "Regulatory / government data", INDEPENDENT),
+    ("ALT-DEMAND", "Alt-demand nowcast", INDEPENDENT),
+    ("NOWCAST", "Alt-demand nowcast", INDEPENDENT),
     ("NEWS", "Recent news (independent media)", INDEPENDENT),
     ("MACRO", "Top-down macro", INDEPENDENT),
     ("INDUSTRY", "Top-down industry", INDEPENDENT),

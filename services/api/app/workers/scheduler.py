@@ -2123,6 +2123,34 @@ def job_lead_analyst_new_eligible():
         log.exception("scheduler: lead_analyst_new_eligible failed: %s", e)
 
 
+def job_regulatory_refresh():
+    """Phase 3 — weekly refresh of independent regulatory/government signals
+    (openFDA / USASpending / USPTO) into regulatory_signals. No-op unless
+    REGULATORY_ENGINE_ENABLED. v1 covers the curated entity-override set."""
+    log.info("scheduler: regulatory_refresh starting")
+    try:
+        from app.engines.regulatory_engine import run_regulatory_engine
+        from app.engines.entity_resolution import iter_override_profiles
+        result = run_regulatory_engine(iter_override_profiles(), region="us")
+        log.info("scheduler: regulatory_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: regulatory_refresh failed: %s", e)
+
+
+def job_alt_demand_refresh():
+    """Phase 3 — weekly refresh of independent alt-demand signals (Wikipedia
+    pageviews / GitHub activity) into alt_demand_signals. No-op unless
+    ALT_DEMAND_ENABLED. v1 covers the curated entity-override set."""
+    log.info("scheduler: alt_demand_refresh starting")
+    try:
+        from app.engines.alt_demand_engine import run_alt_demand_engine
+        from app.engines.entity_resolution import iter_override_profiles
+        result = run_alt_demand_engine(iter_override_profiles(), region="us")
+        log.info("scheduler: alt_demand_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: alt_demand_refresh failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -2571,6 +2599,25 @@ def start_scheduler():
         job_informational_segments_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=20),
         id="informational_segments_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 3 — weekly independent-data refreshes (no-op unless the engines
+    # are enabled). Free public APIs, deterministic, cached.
+    sched.add_job(
+        job_regulatory_refresh,
+        CronTrigger(day_of_week="sun", hour=4, minute=40),
+        id="regulatory_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    sched.add_job(
+        job_alt_demand_refresh,
+        CronTrigger(day_of_week="sun", hour=4, minute=50),
+        id="alt_demand_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

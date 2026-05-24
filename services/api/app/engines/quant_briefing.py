@@ -82,7 +82,7 @@ class QuantBriefing:
         # WS0 — track which env-gated dynamic blocks actually render so the
         # provenance ledger reflects them.
         _dyn_present = {"top_down": False, "news": False, "recent_quarter": False,
-                        "peer_crossread": False}
+                        "peer_crossread": False, "regulatory": False, "alt_demand": False}
 
         lines: list[str] = []
         lines.append(f"## QUANT BRIEFING: {self.symbol}")
@@ -352,6 +352,29 @@ class QuantBriefing:
                 _dyn_present["peer_crossread"] = True
         except Exception as _e:
             log.debug("quant_briefing peer_crossread failed for %s: %s", self.symbol, _e)
+
+        # ── Regulatory / government (Phase 3 — INDEPENDENT, cached) ─
+        try:
+            from .regulatory_engine import fetch_regulatory_signal
+            reg = fetch_regulatory_signal(self.symbol)
+            if reg and reg.get("note"):
+                lines.append("\n### REGULATORY / GOVERNMENT (independent)")
+                lines.append(f"  {reg['note']}")
+                _dyn_present["regulatory"] = True
+        except Exception as _e:
+            log.debug("quant_briefing regulatory failed for %s: %s", self.symbol, _e)
+
+        # ── Alt-demand nowcast (Phase 3 — INDEPENDENT, cached) ──────
+        try:
+            from .alt_demand_engine import fetch_alt_demand_signal
+            ad = fetch_alt_demand_signal(self.symbol)
+            if ad and ad.get("note"):
+                lines.append("\n### ALT-DEMAND NOWCAST (independent)")
+                lines.append(f"  {ad['note']}")
+                lines.append("  (Triangulate against management's revenue guidance.)")
+                _dyn_present["alt_demand"] = True
+        except Exception as _e:
+            log.debug("quant_briefing alt_demand failed for %s: %s", self.symbol, _e)
 
         # ── Quant Baseline (universe_scorer) ────────────────────────
         if self.quant_baseline:
