@@ -167,14 +167,19 @@ def _macro_section(conn) -> str:
         }
 
     lines = ["### MACRO ENVIRONMENT"]
+    # Round macro values for readability; None-safe (a missing value falls
+    # back to its raw repr rather than throwing and dropping the whole block).
+    def _r(x, nd=1):
+        return f"{x:.{nd}f}" if isinstance(x, (int, float)) else f"{x}"
+
     if "real_gdp_yoy" in latest:
         v = latest["real_gdp_yoy"]
         if v["low"] is not None and v["high"] is not None:
-            lines.append(f"- Real GDP YoY: {v['value']}% (FOMC SEP central tendency {v['low']}% - {v['high']}%)")
+            lines.append(f"- Real GDP YoY: {_r(v['value'])}% (FOMC SEP central tendency {_r(v['low'])}% - {_r(v['high'])}%)")
         else:
-            lines.append(f"- Real GDP YoY: {v['value']}%")
+            lines.append(f"- Real GDP YoY: {_r(v['value'])}%")
     if "cpi_yoy" in latest:
-        lines.append(f"- CPI YoY: {latest['cpi_yoy']['value']}%")
+        lines.append(f"- CPI YoY: {_r(latest['cpi_yoy']['value'])}%")
     if "fed_funds" in latest and "ust_10y" in latest:
         funds = latest["fed_funds"]["value"]
         t10 = latest["ust_10y"]["value"]
@@ -182,9 +187,9 @@ def _macro_section(conn) -> str:
             t3 = (latest.get("ust_3m") or {}).get("value")
             curve = (t10 - t3) if (t3 is not None and t10 is not None) else None
             curve_str = f", 10Y-3M curve: {curve:+.2f}%" if curve is not None else ""
-            lines.append(f"- Fed funds: {funds}%, UST 10Y: {t10}%{curve_str}")
+            lines.append(f"- Fed funds: {_r(funds, 2)}%, UST 10Y: {_r(t10, 2)}%{curve_str}")
     if "unemployment" in latest:
-        lines.append(f"- Unemployment: {latest['unemployment']['value']}%")
+        lines.append(f"- Unemployment: {_r(latest['unemployment']['value'])}%")
     if "recession_prob_12m" in latest:
         rp = latest["recession_prob_12m"]["value"]
         flag = " ⚠️ ELEVATED" if rp is not None and rp >= 0.5 else ""
