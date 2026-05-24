@@ -3307,20 +3307,19 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
         except Exception:
             pass
 
-        # Estimate revision (90d drift from consensus_estimates)
+        # Estimate revision (90d) — use the properly-computed revision momentum
+        # from consensus_engine. The prior raw query ordered consensus_estimates
+        # by a non-existent `run_ts` column (it's `fetched_at`) AND compared two
+        # arbitrary fetches that could span different period_end horizons (FY1 vs
+        # FY2) — a meaningless delta. compute_revision_momentum sums signed
+        # revision_pct over the window from estimate_revisions, which is the
+        # correct signal. revision_pct is stored in percentage points (×100), so
+        # divide by 100 to match the fractional thresholds in _CROSS_SIGNAL_PATTERNS.
         try:
-            est_rows = conn.execute(
-                text(
-                    "SELECT eps_est_mean, run_ts FROM consensus_estimates "
-                    "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 2"
-                ),
-                {"s": symbol},
-            ).fetchall()
-            if len(est_rows) >= 2 and est_rows[0][0] and est_rows[1][0]:
-                newer = float(est_rows[0][0])
-                older = float(est_rows[1][0])
-                if abs(older) > 0.01:
-                    signals_data["estimate_revision_90d"] = (newer - older) / abs(older)
+            from .consensus_engine import compute_revision_momentum
+            _rm_pct = compute_revision_momentum(symbol, conn)
+            if _rm_pct is not None:
+                signals_data["estimate_revision_90d"] = _rm_pct / 100.0
         except Exception:
             pass
 
