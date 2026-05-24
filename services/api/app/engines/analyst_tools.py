@@ -3271,6 +3271,7 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                 m = dict(row._mapping)
                 signals_data["management_tone"] = m.get("management_tone")
                 signals_data["filing_sentiment_score"] = m.get("sentiment_score")
+                signals_data["guidance_direction"] = m.get("guidance_direction")
         except Exception:
             pass
 
@@ -3320,6 +3321,40 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                 older = float(est_rows[1][0])
                 if abs(older) > 0.01:
                     signals_data["estimate_revision_90d"] = (newer - older) / abs(older)
+        except Exception:
+            pass
+
+        # WS2 — options flow (market positioning, independent of company
+        # narrative). Already cached by scenario_prior's baseline read, so this
+        # is cheap. Labels: bullish_flow | bearish_flow | neutral.
+        try:
+            from ..data.market_data import fetch_options_flow_signal
+            flow = fetch_options_flow_signal(symbol) or {}
+            if flow.get("label"):
+                signals_data["options_flow_label"] = flow["label"]
+            if flow.get("put_call_volume_ratio") is not None:
+                signals_data["put_call_ratio"] = float(flow["put_call_volume_ratio"])
+        except Exception:
+            pass
+
+        # WS2 — 13F institutional accumulation/distribution (smart-money
+        # positioning). Net change_shares across holders in the latest period.
+        # Best-effort: institutional_ownership is sparse until a reliable 13F
+        # source lands (Phase 3) — absent rather than wrong when empty.
+        try:
+            inst_rows = conn.execute(text(
+                "SELECT change_shares FROM institutional_ownership "
+                "WHERE symbol = :s AND period_date = ("
+                "  SELECT MAX(period_date) FROM institutional_ownership WHERE symbol = :s"
+                ") AND change_shares IS NOT NULL"
+            ), {"s": symbol}).fetchall()
+            if inst_rows:
+                net_chg = sum(float(r[0]) for r in inst_rows if r[0] is not None)
+                signals_data["institutional_net_change_shares"] = net_chg
+                signals_data["institutional_direction"] = (
+                    "accumulation" if net_chg > 0
+                    else "distribution" if net_chg < 0 else "flat"
+                )
         except Exception:
             pass
 
@@ -3384,6 +3419,65 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
         else:
             net_direction = "mixed"
 
+        # WS2 — positioning-vs-narrative divergence. Aggregate INDEPENDENT /
+        # MARKET-DERIVED positioning (options flow, short interest, insider,
+        # 13F) and compare it to the company's DISCLOSED narrative (guidance
+        # direction / management tone). When real money positions against
+        # management's framing, that's a mosaic flag the LA should weigh —
+        # the core "don't take the narrative at face value" check.
+        pos_votes = 0
+        pos_detail: list[str] = []
+        _ofl = signals_data.get("options_flow_label")
+        if _ofl == "bullish_flow":
+            pos_votes += 1; pos_detail.append("options flow bullish")
+        elif _ofl == "bearish_flow":
+            pos_votes -= 1; pos_detail.append("options flow bearish")
+        _si = signals_data.get("short_interest_pct")
+        if _si is not None:
+            if _si >= 15:
+                pos_votes -= 1; pos_detail.append(f"elevated short interest {_si:.0f}%")
+            elif _si < 3:
+                pos_votes += 1; pos_detail.append(f"low short interest {_si:.0f}%")
+        _inb = signals_data.get("insider_net_buy_90d")
+        if _inb is not None:
+            if _inb > 0:
+                pos_votes += 1; pos_detail.append("insider net buying")
+            elif _inb < 0:
+                pos_votes -= 1; pos_detail.append("insider net selling")
+        _idir = signals_data.get("institutional_direction")
+        if _idir == "accumulation":
+            pos_votes += 1; pos_detail.append("institutional accumulation")
+        elif _idir == "distribution":
+            pos_votes -= 1; pos_detail.append("institutional distribution")
+        positioning_dir = (
+            "bullish" if pos_votes > 0 else "bearish" if pos_votes < 0 else "neutral"
+        )
+
+        narrative_dir = "neutral"
+        _gd = (signals_data.get("guidance_direction") or "").lower()
+        _mt = (signals_data.get("management_tone") or "").lower()
+        if _gd == "raised" or _mt == "confident":
+            narrative_dir = "bullish"
+        elif _gd == "lowered" or _mt in ("cautious", "defensive"):
+            narrative_dir = "bearish"
+
+        diverges = (
+            positioning_dir != "neutral"
+            and narrative_dir != "neutral"
+            and positioning_dir != narrative_dir
+        )
+        positioning_block = {
+            "market_positioning": positioning_dir,
+            "positioning_signals": pos_detail,
+            "management_narrative": narrative_dir,
+            "diverges_from_narrative": diverges,
+            "note": (
+                "Independent market positioning DIVERGES from management's "
+                "disclosed narrative — weigh the independent signal, do not "
+                "anchor on the company's framing."
+            ) if diverges else None,
+        }
+
         return {
             "symbol": symbol,
             "signals_available": list(signals_data.keys()),
@@ -3396,6 +3490,7 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                 "bearish_patterns": len(bear_patterns),
                 "neutral_patterns": len(detected_patterns) - len(bull_patterns) - len(bear_patterns),
             },
+            "positioning_vs_narrative": positioning_block,
         }
 
     finally:
