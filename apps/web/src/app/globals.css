@@ -7218,8 +7218,17 @@ html { scroll-behavior: smooth; }
   .researchSearchInput { font-size: 0.84rem; padding: 8px 4px; }
   .researchSearchBtn { padding: 6px 10px; font-size: 0.74rem; }
   .rebalanceHeader { flex-direction: column; align-items: flex-start; }
-  .portfolioSectionTabs { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .portfolioSectionTab { white-space: nowrap; flex-shrink: 0; }
+  /* Fit all 6 section tabs within the screen width (no horizontal scroll):
+     distribute them equally across the row with tighter padding/font. */
+  .portfolioSectionTabs { overflow-x: visible; gap: 2px; padding: 8px 8px; }
+  .portfolioSectionTab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 3px;
+    font-size: 0.72rem;
+    text-align: center;
+    white-space: nowrap;
+  }
   .holdingsTableHeader { flex-direction: column; align-items: flex-start; }
   .holdingsHeaderRight { width: 100%; }
   .holdingsSearch { flex: 1; width: auto; }
@@ -8643,4 +8652,7 @@ html { scroll-behavior: smooth; }
    rule at narrow widths (equal specificity → source order wins). */
 @media (max-width: 360px) {
   .healthScorecard { grid-template-columns: 1fr; }
+  /* Tighter tabs so all 6 still fit on SE-class widths without scrolling. */
+  .portfolioSectionTabs { gap: 1px; padding: 8px 6px; }
+  .portfolioSectionTab { font-size: 0.66rem; padding: 6px 2px; }
 }
