@@ -115,6 +115,7 @@ export default function FounderDashboard() {
   const [running, setRunning] = useState<Record<string, boolean>>({});
   // Reanalysis manual-gate queue (2026-05-24)
   const [reanalysisQueue, setReanalysisQueue] = useState<ReanalysisQueueItem[]>([]);
+  const [reanalysisActive, setReanalysisActive] = useState<ReanalysisQueueItem[]>([]);
   const [reanalysisBusy, setReanalysisBusy] = useState<Record<number, boolean>>({});
   // Phase 7.21: defaults to "G1" (held data freshness) — the gate that
   // previously held the G2 slot. Clicking a different pill swaps; clicking
@@ -141,12 +142,27 @@ export default function FounderDashboard() {
     opsForwardPredictionAccuracy("SPY").then(setForwardAccuracy).catch(() => {});
     opsStaleJobs().then(setStaleJobs).catch(() => {});
     opsCoveredUniverse().then(setCoveredUniverse).catch(() => {});
-    opsReanalysisQueue("pending").then((r) => setReanalysisQueue(r?.items ?? [])).catch(() => {});
+    refreshReanalysisQueue();
   }, []);
 
   function refreshReanalysisQueue() {
     opsReanalysisQueue("pending").then((r) => setReanalysisQueue(r?.items ?? [])).catch(() => {});
+    // "running" + "approved" are in-flight states — surface them so the
+    // operator watches pending → running → (clears when done) live.
+    Promise.all([opsReanalysisQueue("running"), opsReanalysisQueue("approved")])
+      .then(([run, appr]) => setReanalysisActive([...(run?.items ?? []), ...(appr?.items ?? [])]))
+      .catch(() => {});
   }
+
+  // Adaptive auto-refresh: poll every 8s while anything is pending or in
+  // flight (so the operator sees runs progress without manual refresh),
+  // back off to 30s when the queue is idle.
+  const reanalysisHasActivity = reanalysisQueue.length > 0 || reanalysisActive.length > 0;
+  useEffect(() => {
+    const ms = reanalysisHasActivity ? 8000 : 30000;
+    const t = setInterval(refreshReanalysisQueue, ms);
+    return () => clearInterval(t);
+  }, [reanalysisHasActivity]);
 
   async function reanalysisApprove(id: number, model: "opus" | "sonnet") {
     setReanalysisBusy((s) => ({ ...s, [id]: true }));
@@ -696,6 +712,7 @@ export default function FounderDashboard() {
       <section className="opsPanel" style={{ marginBottom: 20 }}>
         <ReanalysisQueuePanel
           items={reanalysisQueue}
+          active={reanalysisActive}
           busy={reanalysisBusy}
           onApprove={reanalysisApprove}
           onDismiss={reanalysisDismiss}
@@ -727,20 +744,53 @@ export default function FounderDashboard() {
 
 function ReanalysisQueuePanel({
   items,
+  active,
   busy,
   onApprove,
   onDismiss,
   onRefresh,
 }: {
   items: ReanalysisQueueItem[];
+  active: ReanalysisQueueItem[];
   busy: Record<number, boolean>;
   onApprove: (id: number, model: "opus" | "sonnet") => void;
   onDismiss: (id: number) => void;
   onRefresh: () => void;
 }) {
+  const btn = (bg: string): CSSProperties => ({
+    fontSize: "0.76rem", fontWeight: 600, padding: "5px 10px", borderRadius: 6,
+    border: "1px solid rgba(255,255,255,0.12)", background: bg, color: "#fff", cursor: "pointer",
+  });
+
+  // In-progress strip — approved/running symbols currently being analyzed.
+  // Auto-refresh (polling in the parent) clears each as it finishes, so the
+  // operator watches pending → running → done live.
+  const activeStrip = active && active.length > 0 ? (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: "0.74rem", color: "var(--muted)", fontWeight: 600, marginBottom: 6 }}>
+        Analyzing now ({active.length})
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {active.map((it) => (
+          <span
+            key={it.id}
+            className="opsPill opsPill-neutral"
+            style={{ fontSize: "0.74rem", display: "inline-flex", alignItems: "center", gap: 6 }}
+            title={`${it.symbol} — ${it.model_used || "?"} · ${it.status}`}
+          >
+            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--accent, #1A8FD4)", display: "inline-block" }} />
+            {it.symbol}
+            <span style={{ color: "var(--muted)", fontWeight: 400 }}>· {it.model_used || "?"}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  ) : null;
+
   if (!items || items.length === 0) {
     return (
       <div>
+        {activeStrip}
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
           <button className="opsBtn" onClick={onRefresh} style={{ fontSize: "0.78rem" }}>Refresh</button>
         </div>
@@ -748,12 +798,9 @@ function ReanalysisQueuePanel({
       </div>
     );
   }
-  const btn = (bg: string): CSSProperties => ({
-    fontSize: "0.76rem", fontWeight: 600, padding: "5px 10px", borderRadius: 6,
-    border: "1px solid rgba(255,255,255,0.12)", background: bg, color: "#fff", cursor: "pointer",
-  });
   return (
     <div>
+      {activeStrip}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
         <span style={{ color: "var(--muted)", fontSize: "0.82rem" }}>{items.length} pending</span>
         <button className="opsBtn" onClick={onRefresh} style={{ fontSize: "0.78rem" }}>Refresh</button>
