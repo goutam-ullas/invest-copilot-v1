@@ -537,6 +537,13 @@ def blend_analyst_verdict(
     # via lead_analyst.persist_verdict). Key kept for schema stability.
     checklist["risk_reward_prob_weighted"] = verdict.get("risk_reward_prob_weighted")
     checklist["time_to_catalyst_days"] = verdict.get("time_to_catalyst_days")
+    # WS0 — evidence provenance ledger (independence ratio + per-block tags).
+    # Prefer the structured ledger computed on the QuantBriefing; fall back to
+    # the verdict stash (LA path) when the briefing object isn't available.
+    checklist["evidence_provenance"] = (
+        getattr(quant_briefing, "_evidence_ledger", None)
+        or verdict.get("_evidence_ledger")
+    )
     # 2026-05-16 — LA-authored business-quality narrative. Sits on the
     # Quality tab above the Trajectory charts. Single source of opinion
     # (LA) means zero drift risk vs Thesis tab's variant_perception.

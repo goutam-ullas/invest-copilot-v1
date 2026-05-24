@@ -469,6 +469,15 @@ def main():
             except Exception as _e:
                 print(f"  warn: catalysts/track fetch failed: {_e}")
 
+        # WS0 — evidence provenance ledger (independence ratio), computed from
+        # the rendered briefing text so it persists on the batch path too.
+        _ev_ledger = None
+        try:
+            from app.engines.evidence_provenance import compute_ledger_from_text
+            _ev_ledger = compute_ledger_from_text(briefing)
+        except Exception as _e:
+            print(f"  warn: evidence ledger compute failed: {_e}")
+
         t0 = time.time()
         result = run_lead_analyst(
             symbol=sym,
@@ -479,6 +488,7 @@ def main():
             market_cap=mcap,
             upcoming_catalysts=upcoming,
             guidance_track_record=track_rec,
+            evidence_ledger=_ev_ledger,
         )
         elapsed = time.time() - t0
 

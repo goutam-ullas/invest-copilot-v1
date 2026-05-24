@@ -62,6 +62,10 @@ class QuantBriefing:
     # ── Quant scores (universe_scorer baseline) ─────────────────────────
     quant_baseline: dict | None = None
 
+    # ── Evidence provenance ledger (WS0) — populated by to_llm_context;
+    #    read by analyst.py to persist checklist_json.evidence_provenance. ──
+    _evidence_ledger: dict | None = None
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -74,6 +78,10 @@ class QuantBriefing:
         # still operative?" — the AAPL/tariff failure case.
         from datetime import datetime as _dt, timezone as _tz
         today_str = _dt.now(_tz.utc).strftime("%Y-%m-%d")
+
+        # WS0 — track which env-gated dynamic blocks actually render so the
+        # provenance ledger reflects them.
+        _dyn_present = {"top_down": False, "news": False, "recent_quarter": False}
 
         lines: list[str] = []
         lines.append(f"## QUANT BRIEFING: {self.symbol}")
@@ -135,6 +143,7 @@ class QuantBriefing:
             if top_down:
                 lines.append("")
                 lines.append(top_down)
+                _dyn_present["top_down"] = True
         except Exception as _e:
             log.debug("quant_briefing top_down injection failed: %s", _e)
 
@@ -330,6 +339,7 @@ class QuantBriefing:
             if anchor:
                 lines.append("")
                 lines.append(anchor)
+                _dyn_present["recent_quarter"] = True
         except Exception as _e:
             import logging as _lg
             _lg.getLogger(__name__).debug(
@@ -350,6 +360,7 @@ class QuantBriefing:
             if news_block:
                 lines.append("")
                 lines.append(news_block)
+                _dyn_present["news"] = True
         except Exception as e:
             # Pure context augmentation — failure must never break the
             # briefing. Log and continue.
@@ -358,6 +369,22 @@ class QuantBriefing:
                 "quant_briefing news_block render failed for %s: %s",
                 self.symbol, e,
             )
+
+        # WS0 — evidence provenance ledger. Compute over the blocks actually
+        # present (static dataclass fields + the dynamic blocks tracked
+        # above), stash it on the object for persistence (analyst.py reads
+        # self._evidence_ledger), and render it so the LA sees its own
+        # independent-vs-company-reported evidence mix.
+        try:
+            from .evidence_provenance import compute_ledger, render_ledger_block
+            ledger = compute_ledger(self, dynamic_present=_dyn_present)
+            self._evidence_ledger = ledger
+            block = render_ledger_block(ledger)
+            if block:
+                lines.append("")
+                lines.append(block)
+        except Exception as _e:
+            log.debug("quant_briefing evidence ledger failed for %s: %s", self.symbol, _e)
 
         return "\n".join(lines)
 

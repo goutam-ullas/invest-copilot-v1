@@ -4968,6 +4968,9 @@ def run_analyst_latest(
                         coverage_tier=coverage_tier,
                     )
                     _quant_ctx = _qb.to_llm_context()
+                    # WS0 — evidence provenance ledger (computed during
+                    # to_llm_context); threaded to the LA for persistence.
+                    _evidence_ledger = getattr(_qb, "_evidence_ledger", None)
                     _evidence_ctx = "\n\n".join(
                         f"[{doc.get('doc_type', 'filing')}] {str(doc.get('content', ''))[:2000]}"
                         for doc in (evidence or [])[:5]
@@ -5034,6 +5037,7 @@ def run_analyst_latest(
                                 guidance_track_record=_track_rec,
                                 conn=None,  # tools manage their own connections
                                 model_override=model_override,
+                                evidence_ledger=_evidence_ledger,
                             )
                             if _la_verdict.get("ok") is not False:
                                 _verdict = map_verdict_to_debate_format(_la_verdict)

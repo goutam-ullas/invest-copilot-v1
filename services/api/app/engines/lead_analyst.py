@@ -1115,6 +1115,7 @@ def run_lead_analyst(
     conn: Any = None,
     db_engine: Any = None,
     model_override: str | None = None,
+    evidence_ledger: dict | None = None,
 ) -> dict[str, Any]:
     """
     Run the Lead Analyst agentic loop for a single symbol.
@@ -1547,6 +1548,10 @@ def run_lead_analyst(
         # at persist time when the agent skipped the field.
         if upcoming_catalysts:
             verdict["_upcoming_catalysts"] = upcoming_catalysts
+        # WS0 — carry the evidence provenance ledger for persistence + the
+        # Phase-2 independence gate (reconciler reads it from the verdict).
+        if evidence_ledger is not None:
+            verdict["_evidence_ledger"] = evidence_ledger
 
         # Ensure required fields have defaults
         verdict.setdefault("view", "NEUTRAL")
@@ -2406,6 +2411,9 @@ def persist_verdict(
         # can contradict the verdict on bear-weighted names. Frontend
         # prefers this when present and labels the range one explicitly.
         "risk_reward_prob_weighted": _resolve_prob_weighted_rr(verdict, price),
+        # WS0 — evidence provenance ledger (independence ratio). Threaded onto
+        # the verdict from the briefing; None when the caller didn't compute it.
+        "evidence_provenance": verdict.get("_evidence_ledger"),
         # time_to_catalyst_days: prefer agent-authored. Fall back to soonest
         # `_upcoming_catalysts[].days_out` (threaded onto verdict at run
         # start so it's available at persist time). Returns None when no
