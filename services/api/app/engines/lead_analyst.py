@@ -512,6 +512,20 @@ Call `finalize_report` with:
     price/technical action. A variant_perception built only on management's
     guidance / MD&A / transcripts will be REJECTED.
 
+    **Mosaic-grounding rule (REQUIRED when the data is present)**: a variant
+    that leans ONLY on sell-side consensus ("the Street underweights X") is
+    NOT independently grounded — consensus is the view you are testing, not
+    corroboration of it. If your briefing contains ANY of these independent
+    mosaic blocks — `### REGULATORY / GOVERNMENT`, `### ALT-DEMAND NOWCAST`,
+    `### PEER CROSS-READ`, or a recent-news block — your variant_perception
+    MUST cite at least one of them by its SPECIFIC figure, e.g. "FDA recall
+    count / N approvals on file", "$X federal contract awards (12mo)", the
+    "Wikipedia attention accelerating/decelerating +N%" or "GitHub dev
+    activity intensity N%" trend, a dated news item, or the peer-cohort
+    guidance divergence. Consensus may appear IN ADDITION, but cannot be the
+    sole independent leg. finalize_report will REJECT a consensus-only variant
+    when these blocks are present — author it grounded the FIRST time.
+
     **Anti-overreaction anchoring rule** (added 2026-05-18): if the
     `query_news_events` tool returned material events that influenced your
     scenario weights or caveats, `variant_perception` MUST reconcile them
