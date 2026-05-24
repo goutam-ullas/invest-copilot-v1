@@ -7030,11 +7030,80 @@ _INDEPENDENT_EVIDENCE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Phase 2.1 (mosaic grounding) — when the briefing actually carries the
+# net-new INDEPENDENT mosaic layer (regulatory/government, alt-demand nowcast,
+# independent media, peer cross-read), a variant view that leans only on
+# sell-side consensus is no longer enough: consensus is itself the narrative
+# we're trying to disprove. This HARD tier requires the variant to name a
+# mosaic source when one is available. Falls back to the permissive soft gate
+# above when no mosaic data is present (so names without it aren't penalised).
+_RECONCILE_HARD_INDEPENDENCE = os.getenv(
+    "LA_RECONCILE_HARD_INDEPENDENCE", "1"
+).lower() in ("1", "true", "yes", "on")
+# Curated stems that only appear when a mosaic source is genuinely cited.
+# Deliberately EXCLUDES consensus/sell-side/analyst/price-target (those satisfy
+# the soft gate but not this one) and bare "approval" (collides with a
+# company's own drug-pipeline language).
+_HARD_INDEPENDENT_TERMS = (
+    # regulatory / government
+    "regulat", "fda", "recall", "federal award", "federal contract",
+    "government contract", "usaspending", "patent grant", "defense contract",
+    # alt-demand nowcast
+    "alt-demand", "alt demand", "nowcast", "wikipedia", "pageview", "page view",
+    "web traffic", "app-store", "app store", "app download", "github",
+    "search interest", "search trend", "google trends",
+    # independent media
+    "news", "headline",
+    # peer cross-read (independent triangulation)
+    "cross-read", "cross read", "guidance divergence", "peer guidance",
+)
+_HARD_INDEPENDENT_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(t) for t in _HARD_INDEPENDENT_TERMS) + r")",
+    re.IGNORECASE,
+)
+
+
+def _hard_independent_present(symbol: str | None) -> bool:
+    """True when the symbol has at least one cached mosaic signal (regulatory /
+    alt-demand / peer cross-read / recent news) that the briefing would have
+    surfaced. Cheap single-row reads; never raises."""
+    if not symbol:
+        return False
+    sym = symbol.strip().upper()
+    try:
+        from .regulatory_engine import fetch_regulatory_signal
+        r = fetch_regulatory_signal(sym)
+        if r and r.get("note") and r.get("note") != "no material regulatory signal":
+            return True
+    except Exception:
+        pass
+    try:
+        from .alt_demand_engine import fetch_alt_demand_signal
+        a = fetch_alt_demand_signal(sym)
+        if a and a.get("note"):
+            return True
+    except Exception:
+        pass
+    try:
+        from .peer_crossread import fetch_peer_crossread
+        if fetch_peer_crossread(sym):
+            return True
+    except Exception:
+        pass
+    try:
+        from .news_summarizer import render_news_block
+        if render_news_block(sym):
+            return True
+    except Exception:
+        pass
+    return False
+
 
 def _reconcile_scenario_pipeline_checks(
     params: dict,
     run_overrides: dict,
     current_price: float | None = None,
+    hard_independent_present: bool = False,
 ) -> list[str]:
     """Phase 7.5 Stage 7 checks. Validates that the agent flowed through the
     seven-stage pipeline:
@@ -7288,6 +7357,27 @@ def _reconcile_scenario_pipeline_checks(
                 "the positioning_vs_narrative divergence, news, peer cross-read, or "
                 "price/technical action). A variant view built only on management's "
                 "guidance / MD&A / transcripts is rejected."
+            )
+        # Phase 2.1 — HARD mosaic-grounding tier. When the briefing carries the
+        # net-new independent layer (regulatory / alt-demand / peer cross-read /
+        # news), a variant that rests ONLY on sell-side consensus is rejected:
+        # consensus is the narrative we're testing, not independent corroboration.
+        # Require the variant to name a mosaic source it actually has.
+        elif (
+            _RECONCILE_HARD_INDEPENDENCE
+            and hard_independent_present
+            and not _HARD_INDEPENDENT_RE.search(vp)
+        ):
+            errors.append(
+                "variant_perception leans only on sell-side consensus, but this "
+                "name HAS independent mosaic evidence in the briefing (regulatory / "
+                "government data, alt-demand nowcast, recent news, and/or peer "
+                "cross-read). Ground the differentiated call in at least one of "
+                "those mosaic sources — cite the specific regulatory/FDA/federal-"
+                "award figure, the alt-demand (Wikipedia/GitHub/search) trend, a "
+                "recent news item, or the peer-cohort divergence — not consensus "
+                "positioning alone. Consensus is the view being disproven, not "
+                "independent corroboration of it."
             )
 
     # Caveats are always-required (>=2) to populate the "Risks to watch"
@@ -7877,8 +7967,10 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     pipeline_errors: list[str] = []
     if _scenario_pipeline_enabled():
         run_overrides = kwargs.get("run_overrides") or {}
+        _hard_present = _hard_independent_present(kwargs.get("symbol"))
         pipeline_errors = _reconcile_scenario_pipeline_checks(
             params, run_overrides, current_price=current_price,
+            hard_independent_present=_hard_present,
         )
 
     # Phase GG2 — sell-side citation reconciler. Detects the MSFT-class

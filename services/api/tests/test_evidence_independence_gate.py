@@ -94,3 +94,60 @@ def test_scorecard_independence_defaults_neutral():
     })
     assert res["scorecard"]["evidence_independence"] == "NEUTRAL"
     assert "CAP conviction" not in res["conviction_guidance"]
+
+
+# ── Phase 2.1 — HARD mosaic-grounding tier ──────────────────────────────────
+
+_HARD_ERR = "leans only on sell-side consensus"
+
+
+def test_hard_tier_rejects_consensus_only_when_mosaic_present():
+    # Consensus-only variant satisfies the SOFT gate but, when mosaic data is
+    # present, must be rejected by the hard tier.
+    params = {
+        "variant_perception": (
+            "Sell-side consensus underweights the reacceleration scenario and "
+            "is anchoring on the demand compression case the Street is pricing."
+        ),
+        "caveats": [{"severity": "LOW", "description": "x"}, {"severity": "LOW", "description": "y"}],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, _ro(), hard_independent_present=True)
+    assert any(_HARD_ERR in e for e in errors)
+    assert not any(_INDEP_ERR in e for e in errors)  # soft gate satisfied
+
+
+def test_hard_tier_passes_with_mosaic_citation():
+    params = {
+        "variant_perception": (
+            "Consensus underweights the reacceleration scenario, but the FDA "
+            "approval cadence and accelerating Wikipedia/GitHub alt-demand trend "
+            "corroborate the bull path the Street is missing."
+        ),
+        "caveats": [{"severity": "LOW", "description": "x"}, {"severity": "LOW", "description": "y"}],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, _ro(), hard_independent_present=True)
+    assert not any(_HARD_ERR in e for e in errors)
+
+
+def test_hard_tier_inactive_when_no_mosaic_data():
+    # Without mosaic data, consensus-only still passes (soft gate behaviour).
+    params = {
+        "variant_perception": (
+            "Sell-side consensus underweights the reacceleration scenario the "
+            "Street is mispricing."
+        ),
+        "caveats": [{"severity": "LOW", "description": "x"}, {"severity": "LOW", "description": "y"}],
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, _ro(), hard_independent_present=False)
+    assert not any(_HARD_ERR in e for e in errors)
+
+
+def test_hard_tier_can_be_disabled(monkeypatch):
+    import app.engines.analyst_tools as at
+    monkeypatch.setattr(at, "_RECONCILE_HARD_INDEPENDENCE", False)
+    params = {
+        "variant_perception": "Sell-side consensus underweights the bull scenario.",
+        "caveats": [{"severity": "LOW", "description": "x"}, {"severity": "LOW", "description": "y"}],
+    }
+    errors = at._reconcile_scenario_pipeline_checks(params, _ro(), hard_independent_present=True)
+    assert not any(_HARD_ERR in e for e in errors)
