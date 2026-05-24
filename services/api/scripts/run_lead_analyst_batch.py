@@ -280,20 +280,20 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     # ── Screen results (fundamentals) ───────────────────────────────
     try:
         scr = conn.execute(text(
-            "SELECT pe_fwd, ps_fwd, ev_ebitda, fcf_yield, roe, "
-            "debt_to_equity, dividend_yield, beta "
+            "SELECT pe_fwd, ps_fwd, ev_ebitda, ebitda_margin, roe, "
+            "net_debt_ebitda, div_yield, peg, roic "
             "FROM screen_results WHERE symbol = :sym "
             "ORDER BY run_ts DESC LIMIT 1"
         ), {"sym": sym}).fetchone()
         if scr:
             lines.append("\n### FUNDAMENTALS")
-            labels = ["P/E fwd", "P/S fwd", "EV/EBITDA", "FCF yield",
-                       "ROE", "D/E", "Div yield", "Beta"]
+            labels = ["P/E fwd", "P/S fwd", "EV/EBITDA", "EBITDA margin",
+                       "ROE", "Net debt/EBITDA", "Div yield", "PEG", "ROIC"]
             for i, label in enumerate(labels):
                 v = scr[i]
                 if v is not None:
                     fv = float(v)
-                    if label in ("FCF yield", "ROE", "Div yield"):
+                    if label in ("EBITDA margin", "ROE", "Div yield", "ROIC"):
                         lines.append(f"  {label}: {fv:.1%}")
                     else:
                         lines.append(f"  {label}: {fv:.2f}")
