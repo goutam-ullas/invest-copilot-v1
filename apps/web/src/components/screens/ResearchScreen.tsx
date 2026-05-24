@@ -259,24 +259,16 @@ export function ResearchScreen({ onOpenResearch }: Props) {
     </div>
   );
 
-  const analyzedCount = analyzed.length;
-
   return (
     <div className="researchScreen">
       {/* ── Header: Coverage Counter ──────────────────────────── */}
       <div className="researchHeader">
         <h1 className="researchTitle">Research</h1>
-        <span className="researchCoverage">
-          {analyzedCount}/{holdings.length} analyzed
-          {refreshing && <span className="researchRefreshing">Updating...</span>}
-          {isPro ? (
-            <span className="researchCoveragePro"> · Unlimited</span>
-          ) : (
-            <span className="researchCoveragePro" style={{ opacity: 0.7 }}>
-              {" · "}<a href="/pricing" style={{ color: "var(--accent)", textDecoration: "none", fontSize: "inherit" }}>Upgrade for coverage slots</a>
-            </span>
-          )}
-        </span>
+        {refreshing && (
+          <span className="researchCoverage">
+            <span className="researchRefreshing">Updating...</span>
+          </span>
+        )}
       </div>
 
       <ResearchTabs active={activeTab} onChange={changeTab} />

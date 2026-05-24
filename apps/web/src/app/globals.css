@@ -2478,9 +2478,20 @@ html { scroll-behavior: smooth; }
   .appShell.withVizCollapsed.withChat,
   .appShell.withVizCollapsed.withChatCollapsed {
     grid-template-columns: 1fr !important;
+    /* Add a bottom row for the tab bar so it's an IN-FLOW part of the
+       100dvh shell rather than position:fixed. A fixed bottom:0 bar
+       desyncs from the dynamic viewport when the mobile browser chrome
+       hides/shows — it momentarily floats above the true bottom, leaving
+       a gap that shows scrolled content. An in-flow row can't gap. */
+    grid-template-rows: 52px 1fr auto !important;
   }
   .vizPanel { display: none !important; }
   .chatDrawer { display: none !important; }
+  .appShell > .mobileTabBar {
+    position: static;
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
 }
 
 /* ── Viz Panel ── */
@@ -2840,7 +2851,9 @@ html { scroll-behavior: smooth; }
 @media (max-width: 768px) {
   .mobileTabBar { display: flex; }
   .chatCollapsedStrip { display: none; }
-  .cardStage { padding-bottom: 56px; }
+  /* Tab bar is now an in-flow grid row (see .appShell mobile override), so
+     content no longer needs to reserve space for a fixed overlay. */
+  .cardStage { padding-bottom: 0; }
 }
 
 /* ── Performance chart controls ── */
