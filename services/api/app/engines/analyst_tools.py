@@ -3337,6 +3337,18 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
         except Exception:
             pass
 
+        # Phase 3 — sell-side estimate revision momentum (INDEPENDENT of the
+        # company). Use the properly-computed signal, not the raw-table query
+        # above (which orders by a non-existent column and silently fails).
+        try:
+            from .consensus_engine import fetch_consensus_signals
+            _cs = fetch_consensus_signals(symbol) or {}
+            _rm = _cs.get("revision_momentum_90d")
+            if _rm is not None:
+                signals_data["consensus_revision_90d"] = float(_rm)
+        except Exception:
+            pass
+
         # WS2 — 13F institutional accumulation/distribution (smart-money
         # positioning). Net change_shares across holders in the latest period.
         # Best-effort: institutional_ownership is sparse until a reliable 13F
@@ -3449,6 +3461,16 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
             pos_votes += 1; pos_detail.append("institutional accumulation")
         elif _idir == "distribution":
             pos_votes -= 1; pos_detail.append("institutional distribution")
+        # Phase 3 — independent estimate cross-check: sell-side estimate
+        # revision direction (independent of the company) vs management's own
+        # guidance. "Guides up while the Street CUTS estimates" is a classic
+        # divergence worth surfacing.
+        _rev = signals_data.get("consensus_revision_90d")
+        if _rev is not None:
+            if _rev > 0.01:
+                pos_votes += 1; pos_detail.append("sell-side estimates rising")
+            elif _rev < -0.01:
+                pos_votes -= 1; pos_detail.append("sell-side estimates falling")
         positioning_dir = (
             "bullish" if pos_votes > 0 else "bearish" if pos_votes < 0 else "neutral"
         )

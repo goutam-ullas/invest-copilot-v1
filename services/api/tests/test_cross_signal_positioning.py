@@ -74,6 +74,28 @@ def test_no_divergence_when_aligned(db, monkeypatch):
     assert pvn["note"] is None
 
 
+def test_estimate_revision_feeds_positioning(db, monkeypatch):
+    # Sell-side estimates being CUT (negative revision momentum) while
+    # management guides up → independent divergence. Uses the reliable
+    # fetch_consensus_signals().revision_momentum_90d source.
+    import app.engines.consensus_engine as consensus_engine
+    monkeypatch.setattr(market_data, "fetch_options_flow_signal", lambda sym, **k: None)
+    monkeypatch.setattr(
+        consensus_engine, "fetch_consensus_signals",
+        lambda sym: {"revision_momentum_90d": -0.05},
+    )
+    with db.connect() as conn:
+        _seed(conn, short_pct=8.0, insider_net=0, mgmt_tone="confident",
+              guidance="raised", inst_change=0.0)
+        res = _handle_cross_signal_analysis({}, symbol="TST", conn=conn)
+    pvn = res["positioning_vs_narrative"]
+    assert any("estimates falling" in s for s in pvn["positioning_signals"])
+    # bearish estimate revision vs bullish (confident/raised) narrative → divergence
+    assert pvn["market_positioning"] == "bearish"
+    assert pvn["management_narrative"] == "bullish"
+    assert pvn["diverges_from_narrative"] is True
+
+
 def test_options_flow_absent_is_graceful(db, monkeypatch):
     monkeypatch.setattr(market_data, "fetch_options_flow_signal", lambda sym, **k: None)
     with db.connect() as conn:
