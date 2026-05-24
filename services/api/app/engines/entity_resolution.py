@@ -75,10 +75,17 @@ def resolve(symbol: str, company_name: str | None = None, conn: Any = None) -> d
     if not symbol:
         return None
 
-    # 1) Curated override wins.
+    # 1) Curated override wins — merged OVER the name-derived base so an
+    #    override only needs to specify the SPECIAL fields (sector, github_org,
+    #    tricky FDA sponsor variants); wikipedia_title / usaspending_recipient /
+    #    uspto_assignee fall back to derivation from company_name.
     ov = _load_overrides().get(symbol)
     if isinstance(ov, dict):
-        return {"symbol": symbol, "source": "override", "match_confidence": 1.0, **ov}
+        base = _derive(symbol, ov.get("company_name")) or {"symbol": symbol}
+        merged = {**base, **{k: v for k, v in ov.items() if v is not None}}
+        merged["source"] = "override"
+        merged["match_confidence"] = 1.0
+        return merged
 
     # 2) Cached map row.
     if company_name is None and conn is not None:
@@ -113,6 +120,12 @@ def resolve(symbol: str, company_name: str | None = None, conn: Any = None) -> d
             pass
 
     # 3) Derive from company name.
+    return _derive(symbol, company_name)
+
+
+def _derive(symbol: str, company_name: str | None) -> dict | None:
+    """Deterministic entity-id derivation from a company name. None when no
+    usable name."""
     if not company_name:
         return None
     cleaned = _clean(company_name)
@@ -122,7 +135,8 @@ def resolve(symbol: str, company_name: str | None = None, conn: Any = None) -> d
         "symbol": symbol,
         "company_name": company_name,
         # FDA/USASpending/USPTO match on org names — provide both the full and
-        # the suffix-stripped variant as candidates.
+        # the suffix-stripped variant as candidates (gov_data keys off the
+        # leading token, so the parent name resolves most sponsors/recipients).
         "fda_sponsor_names": list({company_name, cleaned}),
         "usaspending_recipient": company_name.upper(),
         "uspto_assignee": cleaned,
