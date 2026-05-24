@@ -196,28 +196,28 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
-    # ── Technical signals ───────────────────────────────────────────
+    # ── Technicals / momentum (MARKET-DERIVED) ──────────────────────
+    # NB: there is no `technical_signals` table — RSI/SMA are computed
+    # in-memory on the production analyst path, not persisted. Pull the
+    # momentum/volatility/drawdown that screen_results DOES carry so the
+    # block renders without aborting the per-symbol transaction (the old
+    # technical_signals query raised relation-does-not-exist, which
+    # cascaded and silently dropped every block after it — insider,
+    # filing, comps, fundamentals, peer cross-read).
     try:
         ts = conn.execute(text(
-            "SELECT rsi_14, sma_50, sma_200, momentum_1m, momentum_3m, "
-            "momentum_6m, momentum_12m "
-            "FROM technical_signals WHERE symbol = :sym "
+            "SELECT mom_12m, vol_1y, drawdown_1y "
+            "FROM screen_results WHERE symbol = :sym "
             "ORDER BY run_ts DESC LIMIT 1"
         ), {"sym": sym}).fetchone()
-        if ts:
-            lines.append("\n### TECHNICALS")
+        if ts and any(v is not None for v in ts):
+            lines.append("\n### TECHNICALS / MOMENTUM")
             if ts[0] is not None:
-                lines.append(f"  RSI-14: {float(ts[0]):.1f}")
-            if ts[1] and ts[2]:
-                sma50, sma200 = float(ts[1]), float(ts[2])
-                cross = "Golden Cross" if sma50 > sma200 else "Death Cross"
-                lines.append(f"  SMA 50/200: ${sma50:,.2f} / ${sma200:,.2f} ({cross})")
-            moms = []
-            for i, label in enumerate(["1m", "3m", "6m", "12m"]):
-                if ts[3 + i] is not None:
-                    moms.append(f"{label}: {float(ts[3+i])*100:+.1f}%")
-            if moms:
-                lines.append(f"  Momentum: {', '.join(moms)}")
+                lines.append(f"  12m momentum: {float(ts[0])*100:+.1f}%")
+            if ts[1] is not None:
+                lines.append(f"  1y volatility: {float(ts[1])*100:.1f}%")
+            if ts[2] is not None:
+                lines.append(f"  1y max drawdown: {float(ts[2])*100:.1f}%")
     except Exception:
         pass
 
