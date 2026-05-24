@@ -32,7 +32,6 @@ export default function LegalNav() {
         ) : (
           <>
             <a href="/#sample" className="legalNavLink">Sample</a>
-            <a href="/#pricing" className="legalNavLink">Pricing</a>
             <a href="/login" className="legalNavLink">Sign in</a>
             <a href="/login" className="legalNavCta">Get started</a>
           </>

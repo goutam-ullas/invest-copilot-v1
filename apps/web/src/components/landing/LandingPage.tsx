@@ -1,72 +1,13 @@
-import { DemoCycler, FaqAccordion, PricingSection, HashScroller, MobileMenuToggle } from "./LandingInteractive";
+import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
 
 // ─── Static data ────────────────────────────────────────────────────────────
-
-const PLANS = [
-  {
-    id: "starter", name: "Starter", monthlyPrice: 0, annualPrice: 0,
-    badge: null as string | null,
-    desc: "Track your portfolio, chat with Dawo, and pay $5 per analysis only when you want a deep research run.",
-    cta: "Beta access", ctaHref: "/login", featured: false, comingSoon: false,
-    features: [
-      { text: "Unified portfolio (CSV + broker sync)", included: true, group: "Track your portfolio" },
-      { text: "Holdings, P&L, sector breakdown", included: true },
-      { text: "Performance charts with benchmarks", included: true },
-      { text: "Concentration alerts", included: true },
-      { text: "Risk analytics & stress tests", included: true, group: "Analyze your portfolio" },
-      { text: "Top 3 daily stock ideas", included: true, group: "Research stocks" },
-      { text: "Deep research - $5 per analysis (pay-as-you-go)", included: true },
-      { text: "Chat with Dawo", included: true, group: "Ask Dawo" },
-      { text: "Included monthly analyses", included: false, group: "Upgrade to unlock" },
-      { text: "Action recommendations & portfolio review", included: false },
-      { text: "Tax intelligence + trade simulator", included: false },
-    ],
-  },
-  {
-    id: "pro", name: "Pro", monthlyPrice: 19, annualPrice: 149, annualMonthly: 12,
-    badge: "Best value" as string | null,
-    desc: "20 deep analyses included every month - plus portfolio review, tax intelligence, and unlimited Dawo tools.",
-    cta: "Beta access", ctaHref: "/login?plan=pro", featured: true, comingSoon: false,
-    features: [
-      { text: "Everything in Starter", included: true, group: "Track your portfolio" },
-      { text: "ETF X-Ray (see-through holdings)", included: true },
-      { text: "Portfolio review + action recommendations", included: true, group: "Analyze your portfolio" },
-      { text: "Performance attribution", included: true },
-      { text: "20 deep analyses included per month", included: true, group: "Research stocks" },
-      { text: "Extra analyses: $5 each from wallet", included: true },
-      { text: "Forensics, valuation, sell-side, sentiment", included: true },
-      { text: "Living thesis on every holding", included: true },
-      { text: "Trade simulator + screener", included: true, group: "Take action" },
-      { text: "New-money allocator", included: true },
-      { text: "Tax intelligence", included: true },
-      { text: "Unlimited AI chat", included: true, group: "Ask Dawo" },
-    ],
-  },
-  {
-    id: "advisor", name: "Advisor", monthlyPrice: 0, annualPrice: 0,
-    badge: "Coming soon" as string | null,
-    desc: "For financial advisors managing client portfolios. Multi-account support, team seats, and client-ready reports.",
-    cta: "Join the waitlist", ctaHref: "/contact?reason=waitlist", featured: false, comingSoon: true,
-    features: [
-      { text: "Everything in Pro", included: true },
-      { text: "Manage up to 25 client portfolios", included: true },
-      { text: "Client names, labels, and notes per account", included: true },
-      { text: "Up to 10 broker connections", included: true },
-      { text: "Deep coverage on 200+ stocks", included: true },
-      { text: "Up to 3 team seats", included: true },
-      { text: "Client-ready PDF reports", included: true },
-      { text: "Batch research (20 stocks at once)", included: true },
-    ],
-  },
-];
+// NOTE: PLANS / pricing section removed during beta — beta access is not
+// price-gated yet. Re-add the PLANS const + <PricingSection> + nav links
+// when pricing goes live.
 
 const FAQS = [
-  { q: "Is the free trial really free?", a: "Yes. The Pro trial runs for 30 days with full access - no credit card required. We'll remind you before it ends." },
-  { q: "What can I do on the Starter plan?", a: "Track your full portfolio with holdings, P&L, sectors, performance charts, and risk analytics - all free. When you want a deep research run on a specific stock, you pay $5 per analysis from your Dawo wallet. Wallet balances never expire and you can top up any amount. Upgrade to Pro for 20 included analyses per month plus portfolio review, tax intelligence, and action recommendations." },
-  { q: "How does pay-per-use pricing work?", a: "Every Dawo user has a USD wallet. On-demand deep analyses cost $5 each and are debited from your wallet when you trigger them. Pro subscribers get 20 analyses included per month - these are consumed before your wallet is charged. You can top up any amount from $5 to $500 at a time, and balances never expire. Everything else - portfolio tracking, chat, stress tests, cached research - is unmetered." },
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
   { q: "Will Dawo tell me what stocks to buy?", a: "Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research or screen for, and on every holding you own. It shows the math and the conditions that would change the call. You decide what to do." },
-  { q: "Can I cancel anytime?", a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period." },
   { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks, valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
   { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions. Every research view passes a battery of automated checks before it reaches you - scenario probabilities must sum to 1.0, DCF assumptions must stay within industry bands, target prices must reconcile with peer multiples and consensus, and forensic scores (Piotroski, Beneish, Altman Z) must be clean. That's 56 validation metrics across 16 academic frameworks, run every time. Markets are noisy; our targets are conditional on specific assumptions you can see and disagree with. We'll publish detailed accuracy track records as our coverage history matures." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic Claude as the primary reasoning model. Every data point is traceable to its source." },
@@ -168,7 +109,6 @@ export function LandingPage() {
         <div className="landingNavLinks">
           <a href="#sample" className="landingNavLink">Sample</a>
           <a href="#how" className="landingNavLink">How it works</a>
-          <a href="#pricing" className="landingNavLink">Pricing</a>
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
@@ -410,19 +350,16 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── Pricing (client island) ─────────────────────────────── */}
-      <section id="pricing" className="landingSection">
-        <h2 className="landingSectionTitle">Pricing</h2>
-        <p className="landingSectionSub">Start free. Upgrade when you want deep research on every holding - plus unlimited screening and idea discovery.</p>
-        <PricingSection plans={PLANS} />
-      </section>
+      {/* ── Pricing ───────────────────────────────────────────────
+          Removed during beta — beta access is not price-gated yet.
+          Re-add the PLANS const + <PricingSection> + nav/mobile links
+          when pricing goes live. */}
 
       {/* ── Final CTA ─────────────────────────────────────────────
           Phase 7.49 (#2, #3) — title rewritten to be less salesy;
           collapsed two confusing CTAs ("Start 14-day free trial" +
           "or start free") into one primary `Get started` + secondary
-          anchor jump back to the sample. The 14-day Pro trial CTA
-          stays in the pricing section where the framing is in context. */}
+          anchor jump back to the sample. */}
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
         <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>See it on your portfolio.</h2>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
@@ -476,10 +413,9 @@ export function LandingPage() {
       {/* ── FAQ (client island) ───────────────────────────────────
           Phase 7.49 (#6) — moved to the last content section before
           the footer. The page's longest read sits at the bottom so
-          anyone scrolling past pricing without converting still has
-          the answers right there. Trust & Privacy precedes FAQ
-          because FAQ links into it ("Is my portfolio data used to
-          train AI models?"). */}
+          anyone still scrolling has the answers right there. Trust &
+          Privacy precedes FAQ because FAQ links into it ("Is my
+          portfolio data used to train AI models?"). */}
       <section id="faq" className="landingSection">
         <h2 className="landingSectionTitle">Frequently asked questions</h2>
         <FaqAccordion faqs={FAQS} />

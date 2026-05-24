@@ -491,7 +491,6 @@ export default function BenchmarksPage() {
         <div className="landingNavLinks">
           <a href="/#how" className="landingNavLink">How it works</a>
           <a href="/#sample" className="landingNavLink">Sample</a>
-          <a href="/#pricing" className="landingNavLink">Pricing</a>
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="/#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
