@@ -6201,6 +6201,22 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
     else:
         conviction_guidance = "Moderate conviction (50-65) — mixed signals"
 
+    # Phase 2 (evidence independence) — advisory 7th dimension. NOT counted in
+    # the 6-dim vote (keeps the validated suggested_view calibration intact);
+    # instead it caps conviction. A thesis that rests mostly on the company's
+    # own disclosures (LOW independence → score NEGATIVE) should not carry high
+    # conviction regardless of how the other dimensions vote.
+    ev_indep = params.get("evidence_independence", "NEUTRAL")
+    if ev_indep not in ("POSITIVE", "NEUTRAL", "NEGATIVE"):
+        ev_indep = "NEUTRAL"
+    scores["evidence_independence"] = ev_indep
+    if ev_indep == "NEGATIVE":
+        conviction_guidance = (
+            "CAP conviction <= 55 — thesis rests largely on company-reported "
+            "evidence (low independence). Seek independent confirmation before "
+            "high conviction. " + conviction_guidance
+        )
+
     evidence = params.get("evidence", {})
 
     # Phase GG3 — pre-finalize consensus reminder. The scorecard is the
@@ -6332,6 +6348,21 @@ _register(
                     "technology_risk items. NEUTRAL when absent. "
                     "Symmetric counterpart to `risk` — without this, secular-tailwind winners get "
                     "stuck at NEUTRAL."
+                ),
+            },
+            "evidence_independence": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "How INDEPENDENT is the evidence behind your thesis? (advisory — "
+                    "does NOT change the suggested view, but caps conviction when low). "
+                    "POSITIVE = thesis confirmed by multiple independent / market-derived "
+                    "sources (sell-side, options/short/insider/13F positioning, news, peer "
+                    "cross-read, price action) beyond the company's own disclosures. "
+                    "NEGATIVE = thesis rests mainly on management's guidance / MD&A / "
+                    "transcripts / filing sentiment (company-reported) with little "
+                    "independent confirmation — see the EVIDENCE PROVENANCE LEDGER's "
+                    "independence ratio. NEUTRAL = mixed."
                 ),
             },
             "evidence": {
@@ -6949,6 +6980,31 @@ _RECONCILE_METHOD_MONOTONIC = os.getenv(
 _METHOD_MONOTONIC_TOL = float(os.getenv("LA_METHOD_MONOTONIC_TOL", "1.01"))
 _MIN_TRIAD_SPREAD = float(os.getenv("LA_MIN_TRIAD_SPREAD", "0.08"))
 
+# Phase 2 (evidence independence) — variant_perception must rest on an
+# INDEPENDENT / MARKET-DERIVED signal, not a re-reading of company disclosures.
+# Gate checks the text mentions >=1 of these independent-evidence terms.
+# Permissive by design (broad vocabulary) to avoid false rejects; env-gated so
+# it can be relaxed if it over-fires.
+_RECONCILE_VARIANT_INDEPENDENCE = os.getenv(
+    "LA_RECONCILE_VARIANT_INDEPENDENCE", "1"
+).lower() in ("1", "true", "yes", "on")
+# Word-boundary (prefix) matched to avoid substring collisions like
+# "comp" in "compression"/"company" or "peer" in "appears". Curated to terms
+# that only appear when an independent / market-derived signal is actually
+# being cited.
+_INDEPENDENT_EVIDENCE_TERMS = (
+    "consensus", "sell-side", "sell side", "analyst", "price target",
+    "options flow", "option flow", "put/call", "put-call", "short interest",
+    "insider", "institutional", "13f", "positioning", "smart money", "news",
+    "peer", "comparable", "comps", "technical", "momentum", "rsi",
+    "moving average", "price action", "market-implied", "market implied",
+    "skew", "implied vol", "options market",
+)
+_INDEPENDENT_EVIDENCE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(t) for t in _INDEPENDENT_EVIDENCE_TERMS) + r")",
+    re.IGNORECASE,
+)
+
 
 def _reconcile_scenario_pipeline_checks(
     params: dict,
@@ -7191,6 +7247,22 @@ def _reconcile_scenario_pipeline_checks(
             errors.append(
                 "variant_perception must reference at least 2 scenarios by catalyst name. "
                 "Mention the specific events you proposed in Stage 2."
+            )
+
+    # Phase 2 — evidence-independence gate. The variant view must rest on an
+    # INDEPENDENT / MARKET-DERIVED signal, not just the company's own
+    # disclosures. Require the text to name at least one independent-evidence
+    # term. Keeps the LA from manufacturing a "differentiated" call purely out
+    # of management's guidance/MD&A/transcripts.
+    if _RECONCILE_VARIANT_INDEPENDENCE and vp and run_overrides.get("scenario_bear"):
+        if not _INDEPENDENT_EVIDENCE_RE.search(vp):
+            errors.append(
+                "variant_perception must be grounded in at least one INDEPENDENT "
+                "or MARKET-DERIVED signal — name it explicitly (sell-side consensus / "
+                "price target, options flow, short interest, insider or 13F positioning, "
+                "the positioning_vs_narrative divergence, news, peer cross-read, or "
+                "price/technical action). A variant view built only on management's "
+                "guidance / MD&A / transcripts is rejected."
             )
 
     # Caveats are always-required (>=2) to populate the "Risks to watch"

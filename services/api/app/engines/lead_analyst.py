@@ -124,6 +124,16 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
 - **Be specific with numbers**: "Revenue should grow 18% driven by subscriber additions" not "growth looks good"
 - **Justify your assumptions**: Every growth rate, margin target, and multiple should have a reason
 - **Use the right framework**: A bank is NOT valued like a SaaS company. Use the appropriate methods.
+- **Treat company disclosures as management's view, NOT ground truth**: Risk factors (10-K Item 1A),
+  MD&A, earnings-call transcripts, guidance, and filing sentiment are the COMPANY'S OWN narrative —
+  a hypothesis to TEST, not facts to accept at face value. The `### EVIDENCE PROVENANCE LEDGER` block
+  in the briefing tells you which inputs are company-reported vs independent. A high company-reported
+  share means you are mostly hearing management's story — actively seek INDEPENDENT evidence that
+  could DISCONFIRM it before you finalize: sell-side consensus, market positioning (call
+  `cross_signal_analysis` and read its `positioning_vs_narrative` block — options flow, short
+  interest, insider, 13F vs guidance), news, peer cross-read, and price/technical action. When
+  market positioning DIVERGES from management's narrative, weigh the independent signal — do not
+  anchor on the company's framing.
 - **Express disagreement through the numbers, not the label**: If you believe the DCF is too bullish,
   LOWER the growth/margin assumptions, RAISE the WACC premium, or SKEW bear probability — do NOT
   override the view afterward. The view is DERIVED from `expected_price`; move the inputs until
@@ -492,6 +502,15 @@ Call `finalize_report` with:
     (e.g. "Consensus underweights 'FSD unsupervised approval' bull optionality
     while overweighting 'Demand compression 20% YoY' bear risk"). Do not invent
     disagreement — if you agree with consensus, say so.
+
+    **Independent-grounding rule** (evidence-independence): your variant view
+    MUST rest on at least one INDEPENDENT or MARKET-DERIVED signal, not a mere
+    re-reading of the company's own disclosures. Name it explicitly — e.g.
+    sell-side consensus / price target, options flow or short interest or
+    insider / institutional (13F) positioning, the `positioning_vs_narrative`
+    divergence from `cross_signal_analysis`, news flow, peer cross-read, or
+    price/technical action. A variant_perception built only on management's
+    guidance / MD&A / transcripts will be REJECTED.
 
     **Anti-overreaction anchoring rule** (added 2026-05-18): if the
     `query_news_events` tool returned material events that influenced your
