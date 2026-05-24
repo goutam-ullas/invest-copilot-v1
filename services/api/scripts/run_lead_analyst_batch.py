@@ -328,6 +328,40 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # Phase 3 — regulatory / government (INDEPENDENT, cached). Mirrors
+    # quant_briefing.to_llm_context so the manual batch path surfaces the
+    # same independent evidence as the production nightly path.
+    try:
+        from app.engines.regulatory_engine import fetch_regulatory_signal
+        reg = fetch_regulatory_signal(sym)
+        if reg and reg.get("note"):
+            lines.append("\n### REGULATORY / GOVERNMENT (independent)")
+            lines.append(f"  {reg['note']}")
+    except Exception:
+        pass
+
+    # Phase 3 — alt-demand nowcast (INDEPENDENT, cached).
+    try:
+        from app.engines.alt_demand_engine import fetch_alt_demand_signal
+        ad = fetch_alt_demand_signal(sym)
+        if ad and ad.get("note"):
+            lines.append("\n### ALT-DEMAND NOWCAST (independent)")
+            lines.append(f"  {ad['note']}")
+            lines.append("  (Triangulate against management's revenue guidance.)")
+    except Exception:
+        pass
+
+    # D7.d — recent news (INDEPENDENT media). render_news_block already emits
+    # a `### ...NEWS...` header so the text-based ledger credits it.
+    try:
+        from app.engines.news_summarizer import render_news_block
+        news_block = render_news_block(sym)
+        if news_block:
+            lines.append("")
+            lines.append(news_block)
+    except Exception:
+        pass
+
     return "\n".join(lines)
 
 
