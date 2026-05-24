@@ -3344,7 +3344,11 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
             _cs = fetch_consensus_signals(symbol) or {}
             _rm = _cs.get("revision_momentum_90d")
             if _rm is not None:
-                signals_data["consensus_revision_90d"] = float(_rm)
+                # revision_momentum_90d is in percentage POINTS (sum of
+                # revision_pct = (after-before)/before*100). Scale to a fraction
+                # so the 1% (0.01) positioning deadband below is meaningful and
+                # consistent with estimate_revision_90d (also ÷100).
+                signals_data["consensus_revision_90d"] = float(_rm) / 100.0
         except Exception:
             pass
 

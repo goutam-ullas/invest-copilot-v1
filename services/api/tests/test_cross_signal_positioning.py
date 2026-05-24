@@ -80,9 +80,11 @@ def test_estimate_revision_feeds_positioning(db, monkeypatch):
     # fetch_consensus_signals().revision_momentum_90d source.
     import app.engines.consensus_engine as consensus_engine
     monkeypatch.setattr(market_data, "fetch_options_flow_signal", lambda sym, **k: None)
+    # revision_momentum_90d is in percentage POINTS; -5.0 → -0.05 fraction
+    # after the handler's ÷100 → below the -0.01 deadband → "falling".
     monkeypatch.setattr(
         consensus_engine, "fetch_consensus_signals",
-        lambda sym: {"revision_momentum_90d": -0.05},
+        lambda sym: {"revision_momentum_90d": -5.0},
     )
     with db.connect() as conn:
         _seed(conn, short_pct=8.0, insider_net=0, mgmt_tone="confident",
