@@ -7206,7 +7206,9 @@ html { scroll-behavior: smooth; }
 
 /* ── V2 Mobile Responsive ────────────────────────────────── */
 @media (max-width: 768px) {
-  .healthScorecard { grid-template-columns: 1fr; }
+  /* Health stat tiles 2-up on phones (was 1fr) — consistent with the
+     Overview performance tiles; halves vertical scroll. */
+  .healthScorecard { grid-template-columns: repeat(2, 1fr); }
   .allocationGrid { grid-template-columns: 1fr; }
   .researchGrid { grid-template-columns: 1fr; }
   /* Phase 12.1 — was `flex-direction: column` which split the icon
@@ -8635,3 +8637,10 @@ html { scroll-behavior: smooth; }
   .landingTilesGrid { grid-template-columns: 1fr; }
 }
 
+
+/* Very narrow phones (≤360px) — single-column health tiles so longer band
+   labels don't cramp at 2-up. Placed last so it overrides the ≤768px 2-up
+   rule at narrow widths (equal specificity → source order wins). */
+@media (max-width: 360px) {
+  .healthScorecard { grid-template-columns: 1fr; }
+}

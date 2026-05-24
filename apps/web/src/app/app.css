@@ -6195,11 +6195,19 @@ select.input,
 }
 @media (max-width: 768px) {
   .anOverviewGrid { grid-template-columns: 1fr; }
-  .anPerfMetrics { grid-template-columns: 1fr; }
+  /* Compact stat tiles read better 2-up on phones than full-width single
+     file — halves the scroll and matches fintech-dashboard norms. */
+  .anPerfMetrics { grid-template-columns: repeat(2, 1fr); }
   .anSuggestionGrid { grid-template-columns: 1fr; }
   .anJumpBar { padding: 0 12px; }
   .anContent { padding: 16px 12px; }
   .anInputBar { padding: 8px 12px 10px; }
+}
+
+/* Very narrow phones — fall back to single column so a wrapping interp
+   caption doesn't cramp the 2-up stat tiles. */
+@media (max-width: 360px) {
+  .anPerfMetrics { grid-template-columns: 1fr; }
 }
 
 /* ── Copilot Thinking Indicator (merged from repo) ──────────────────────── */
