@@ -85,6 +85,14 @@ class Settings:
     NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS: int = int(os.getenv("NEWS_MONITOR_BRIEFING_LOOKBACK_HOURS", "72"))
     NEWS_MONITOR_BRIEFING_MAX_EVENTS: int = int(os.getenv("NEWS_MONITOR_BRIEFING_MAX_EVENTS", "5"))
 
+    # Reanalysis manual gate (2026-05-24) — when ON (default), the
+    # event-driven reanalysis + net-new-eligible crons ENQUEUE triggered
+    # symbols to reanalysis_queue for human approval on the founder dashboard
+    # instead of auto-running the Lead Analyst (Opus is ~$4-5/symbol; an
+    # unattended backlog produced large spend). Set to "0" to restore the
+    # legacy auto-run behavior.
+    REANALYSIS_MANUAL_GATE: bool = os.getenv("REANALYSIS_MANUAL_GATE", "true").lower() in {"1", "true", "yes"}
+
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
     LLM_MODEL: str = os.getenv("LLM_MODEL", "claude-opus-4-6")

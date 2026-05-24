@@ -1928,6 +1928,45 @@ export async function opsRunAnalystPipeline(
   });
 }
 
+// ── Reanalysis manual-gate queue ────────────────────────────────────────────
+export type ReanalysisQueueItem = {
+  id: number;
+  symbol: string;
+  region: string;
+  source: string;
+  triggers: Record<string, unknown>;
+  trigger_names: string[];
+  status: string;
+  detected_at: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+  model_used: string | null;
+  run_id: string | null;
+  result: any;
+};
+
+export async function opsReanalysisQueue(status = "pending", region?: string | null, limit = 200) {
+  const params = new URLSearchParams({ status, limit: String(limit) });
+  if (region) params.set("region", region);
+  return fetchJsonOps<{ ok: boolean; count: number; items: ReanalysisQueueItem[] }>(
+    `/engines/ops/reanalysis-queue?${params.toString()}`,
+  );
+}
+
+export async function opsApproveReanalysis(queueId: number, model: "opus" | "sonnet" = "opus") {
+  return fetchJsonOps<{ ok: boolean; symbol?: string; model?: string; run_id?: string; error?: string }>(
+    `/engines/ops/reanalysis-queue/${queueId}/approve?model=${model}`,
+    { method: "POST" },
+  );
+}
+
+export async function opsDismissReanalysis(queueId: number) {
+  return fetchJsonOps<{ ok: boolean; status?: string; error?: string }>(
+    `/engines/ops/reanalysis-queue/${queueId}/dismiss`,
+    { method: "POST" },
+  );
+}
+
 export async function opsGetConfig() {
   return fetchJsonOps<{ config: any }>("/engines/ops/config");
 }

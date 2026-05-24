@@ -35,6 +35,10 @@ import {
   opsCoveredUniverse,
   opsRunScreener,
   opsRunAnalystPipeline,
+  opsReanalysisQueue,
+  opsApproveReanalysis,
+  opsDismissReanalysis,
+  type ReanalysisQueueItem,
   opsRunPhase1Sources,
   opsRunMarketDataSync,
   opsRunDocLoader,
@@ -109,6 +113,9 @@ export default function FounderDashboard() {
   const [coveredUniverse, setCoveredUniverse] = useState<any>(null);
   const [universeExpanded, setUniverseExpanded] = useState(false);
   const [running, setRunning] = useState<Record<string, boolean>>({});
+  // Reanalysis manual-gate queue (2026-05-24)
+  const [reanalysisQueue, setReanalysisQueue] = useState<ReanalysisQueueItem[]>([]);
+  const [reanalysisBusy, setReanalysisBusy] = useState<Record<number, boolean>>({});
   // Phase 7.21: defaults to "G1" (held data freshness) — the gate that
   // previously held the G2 slot. Clicking a different pill swaps; clicking
   // the active pill collapses.
@@ -134,7 +141,26 @@ export default function FounderDashboard() {
     opsForwardPredictionAccuracy("SPY").then(setForwardAccuracy).catch(() => {});
     opsStaleJobs().then(setStaleJobs).catch(() => {});
     opsCoveredUniverse().then(setCoveredUniverse).catch(() => {});
+    opsReanalysisQueue("pending").then((r) => setReanalysisQueue(r?.items ?? [])).catch(() => {});
   }, []);
+
+  function refreshReanalysisQueue() {
+    opsReanalysisQueue("pending").then((r) => setReanalysisQueue(r?.items ?? [])).catch(() => {});
+  }
+
+  async function reanalysisApprove(id: number, model: "opus" | "sonnet") {
+    setReanalysisBusy((s) => ({ ...s, [id]: true }));
+    try { await opsApproveReanalysis(id, model); } catch {}
+    setReanalysisBusy((s) => ({ ...s, [id]: false }));
+    refreshReanalysisQueue();
+  }
+
+  async function reanalysisDismiss(id: number) {
+    setReanalysisBusy((s) => ({ ...s, [id]: true }));
+    try { await opsDismissReanalysis(id); } catch {}
+    setReanalysisBusy((s) => ({ ...s, [id]: false }));
+    refreshReanalysisQueue();
+  }
 
   async function trigger(name: string, fn: () => Promise<any>) {
     setRunning((s) => ({ ...s, [name]: true }));
@@ -662,6 +688,21 @@ export default function FounderDashboard() {
         )}
       </section>
 
+      {/* ─── Section 3.5: Reanalysis queue (manual gate) ─────────────────── */}
+      <SectionHeader
+        title="Reanalysis queue"
+        subtitle="Event-driven + net-new-eligible crons surface triggered symbols here — approve to run the Lead Analyst, or dismiss. Nothing runs automatically."
+      />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <ReanalysisQueuePanel
+          items={reanalysisQueue}
+          busy={reanalysisBusy}
+          onApprove={reanalysisApprove}
+          onDismiss={reanalysisDismiss}
+          onRefresh={refreshReanalysisQueue}
+        />
+      </section>
+
       {/* ─── Section 4: Cost ─────────────────────────────────────────────── */}
       <SectionHeader title="Cost" subtitle="7-day LLM spend by model (Phase 7.9c)" />
       <section className="opsPanel" style={{ marginBottom: 20 }}>
@@ -683,6 +724,89 @@ export default function FounderDashboard() {
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────
+
+function ReanalysisQueuePanel({
+  items,
+  busy,
+  onApprove,
+  onDismiss,
+  onRefresh,
+}: {
+  items: ReanalysisQueueItem[];
+  busy: Record<number, boolean>;
+  onApprove: (id: number, model: "opus" | "sonnet") => void;
+  onDismiss: (id: number) => void;
+  onRefresh: () => void;
+}) {
+  if (!items || items.length === 0) {
+    return (
+      <div>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+          <button className="opsBtn" onClick={onRefresh} style={{ fontSize: "0.78rem" }}>Refresh</button>
+        </div>
+        <EmptyState label="No symbols awaiting approval. The crons enqueue triggered symbols here." />
+      </div>
+    );
+  }
+  const btn = (bg: string): CSSProperties => ({
+    fontSize: "0.76rem", fontWeight: 600, padding: "5px 10px", borderRadius: 6,
+    border: "1px solid rgba(255,255,255,0.12)", background: bg, color: "#fff", cursor: "pointer",
+  });
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+        <span style={{ color: "var(--muted)", fontSize: "0.82rem" }}>{items.length} pending</span>
+        <button className="opsBtn" onClick={onRefresh} style={{ fontSize: "0.78rem" }}>Refresh</button>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {items.map((it) => {
+          const isBusy = !!busy[it.id];
+          return (
+            <div
+              key={it.id}
+              style={{
+                display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap",
+                padding: "10px 12px", borderRadius: 8,
+                border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.02)",
+                opacity: isBusy ? 0.55 : 1,
+              }}
+            >
+              <span style={{ fontWeight: 700, fontSize: "0.95rem", minWidth: 64 }}>{it.symbol}</span>
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flex: 1 }}>
+                {(it.trigger_names.length ? it.trigger_names : [it.source]).map((t) => (
+                  <span key={t} className="opsPill opsPill-warn" style={{ fontSize: "0.68rem" }}>
+                    {t.replace(/_/g, " ")}
+                  </span>
+                ))}
+              </div>
+              <span style={{ color: "var(--muted)", fontSize: "0.72rem" }}>{ago(it.detected_at)}</span>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  disabled={isBusy}
+                  onClick={() => onApprove(it.id, "opus")}
+                  style={btn("var(--accent, #1A8FD4)")}
+                  title="Run the Lead Analyst on Opus (deep, ~$4-5)"
+                >Run · Opus</button>
+                <button
+                  disabled={isBusy}
+                  onClick={() => onApprove(it.id, "sonnet")}
+                  style={btn("rgba(74,222,128,0.18)")}
+                  title="Run the Lead Analyst on Sonnet (~1/5 the cost)"
+                >Run · Sonnet</button>
+                <button
+                  disabled={isBusy}
+                  onClick={() => onDismiss(it.id)}
+                  style={btn("transparent")}
+                  title="Dismiss — do not re-analyze"
+                >Dismiss</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (

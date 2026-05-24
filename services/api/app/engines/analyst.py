@@ -4019,6 +4019,7 @@ def run_analyst_latest(
     user_id: str | None = None,
     valuation_methodology: str | None = None,
     symbols_override: list[str] | None = None,
+    model_override: str | None = None,
 ) -> dict[str, Any]:
     """
     Analyst v3 (dual-channel):
@@ -5032,6 +5033,7 @@ def run_analyst_latest(
                                 upcoming_catalysts=_upcoming,
                                 guidance_track_record=_track_rec,
                                 conn=None,  # tools manage their own connections
+                                model_override=model_override,
                             )
                             if _la_verdict.get("ok") is not False:
                                 _verdict = map_verdict_to_debate_format(_la_verdict)

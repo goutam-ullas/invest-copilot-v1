@@ -2048,6 +2048,17 @@ def job_event_driven_reanalysis():
             log.info("scheduler: no symbols need re-analysis")
             return
 
+        # Manual gate (2026-05-24): instead of auto-running the Lead Analyst
+        # on every triggered symbol (~$4-5 each on Opus, and a backlog can
+        # hit all at once), surface them on the founder dashboard for a human
+        # operator to approve/dismiss. Default ON; set REANALYSIS_MANUAL_GATE=0
+        # to restore the legacy auto-run path below.
+        if settings.REANALYSIS_MANUAL_GATE:
+            from app.engines.reanalysis_queue import enqueue_candidates
+            q = enqueue_candidates(candidates, triggers, source="event_driven", region="us")
+            log.info("scheduler: event_driven_reanalysis MANUAL-GATED — enqueued %s (awaiting operator approval)", q)
+            return
+
         # Force full debate for all triggered symbols
         import os as _os
         _os.environ["DEBATE_ACTIVE_COVERAGE_ONLY"] = "0"
@@ -2092,8 +2103,18 @@ def job_lead_analyst_new_eligible():
 
         MAX_PER_RUN = int(os.getenv("NEW_ELIGIBLE_MAX_PER_RUN", "20"))
         batch = new_symbols[:MAX_PER_RUN]
-        log.info("scheduler: %d net-new eligible symbols, processing %d (cap=%d)",
+        log.info("scheduler: %d net-new eligible symbols, selecting %d (cap=%d)",
                  len(new_symbols), len(batch), MAX_PER_RUN)
+
+        # Manual gate (2026-05-24): same policy as event-driven reanalysis —
+        # surface net-new-eligible symbols for operator approval instead of
+        # auto-running the Lead Analyst. The "new_eligible" trigger marks why
+        # they appeared. Default ON; REANALYSIS_MANUAL_GATE=0 restores auto-run.
+        if settings.REANALYSIS_MANUAL_GATE:
+            from app.engines.reanalysis_queue import enqueue_candidates
+            q = enqueue_candidates(batch, {"new_eligible": batch}, source="new_eligible", region="us")
+            log.info("scheduler: lead_analyst_new_eligible MANUAL-GATED — enqueued %s (awaiting operator approval)", q)
+            return
 
         from app.engines.analyst import run_analyst_latest
         r = run_analyst_latest(symbols_override=batch, region="us", user_id=None)

@@ -799,6 +799,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260521_0145",
         module="app.migrations.versions.v20260523_0146_screen_results_garp_cols",
     ),
+    # Reanalysis manual-gate queue (2026-05-24) — event-driven + net-new
+    # eligible crons enqueue candidates here for human approval instead of
+    # auto-running the Lead Analyst (cost control).
+    Migration(
+        revision="20260524_0147",
+        down_revision="20260523_0146",
+        module="app.migrations.versions.v20260524_0147_reanalysis_queue",
+    ),
 ]
 
 

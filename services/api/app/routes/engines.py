@@ -2037,6 +2037,31 @@ async def screener_run(
     }
 
 
+# ── Reanalysis manual-gate queue (2026-05-24) ───────────────────────────────
+# Event-driven reanalysis + net-new-eligible crons enqueue triggered symbols
+# here instead of auto-running the Lead Analyst. The founder dashboard lists
+# pending candidates; an operator approves (→ durable LA job on the chosen
+# model) or dismisses each.
+@router.get("/ops/reanalysis-queue", dependencies=[Depends(require_api_key)])
+def ops_reanalysis_queue(status: str = "pending", region: str | None = None, limit: int = 200):
+    from app.engines.reanalysis_queue import list_queue
+    return list_queue(status=status, region=region, limit=limit)
+
+
+@router.post("/ops/reanalysis-queue/{queue_id}/approve", dependencies=[Depends(require_api_key)])
+def ops_reanalysis_approve(queue_id: int, model: str = "opus"):
+    """Approve a queued candidate → enqueue a Lead Analyst run on `model`
+    ('opus' deep, or 'sonnet' ~1/5 cost)."""
+    from app.engines.reanalysis_queue import approve
+    return approve(queue_id, model=model, operator=_ops_user_id())
+
+
+@router.post("/ops/reanalysis-queue/{queue_id}/dismiss", dependencies=[Depends(require_api_key)])
+def ops_reanalysis_dismiss(queue_id: int):
+    from app.engines.reanalysis_queue import dismiss
+    return dismiss(queue_id, operator=_ops_user_id())
+
+
 @router.post("/ops/screener/run", dependencies=[Depends(require_api_key)])
 async def ops_screener_run(
     background_tasks: BackgroundTasks,

@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+"""
+Reanalysis manual-gate queue.
+
+Event-driven reanalysis + net-new-eligible crons no longer auto-run the
+Lead Analyst (Opus is ~$4-5/symbol; a backlog of triggered symbols hitting
+at once produced large unattended spend). Instead they ENQUEUE candidates
+here with the triggers that fired, and a human operator approves or
+dismisses each from the founder dashboard. Approval enqueues a durable
+Lead Analyst job on the operator-chosen model.
+
+All entry points return {"ok": bool, ...} and never raise to the caller.
+"""
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+# Operator picks "opus" (deep) or "sonnet" (~1/5 cost) per approval. Bind each
+# label to an explicit model string — do NOT reuse the ambiguous
+# LEAD_ANALYST_MODEL default (which may itself be set to sonnet in some envs),
+# or the "opus" label could silently map to a non-opus model. Both overridable
+# via dedicated env vars.
+_MODEL_OPUS = os.getenv("LEAD_ANALYST_MODEL_OPUS", "claude-opus-4-7")
+_MODEL_SONNET = os.getenv("LEAD_ANALYST_MODEL_SONNET", "claude-sonnet-4-6")
+
+
+def _resolve_model(label: str | None) -> tuple[str, str]:
+    """Map an operator label to (label, model_string). Defaults to opus."""
+    lbl = (label or "opus").strip().lower()
+    if lbl == "sonnet":
+        return "sonnet", _MODEL_SONNET
+    return "opus", _MODEL_OPUS
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _loads(v: Any) -> Any:
+    if v is None:
+        return None
+    if isinstance(v, (dict, list)):
+        return v
+    try:
+        return json.loads(v)
+    except Exception:
+        return None
+
+
+def enqueue_candidates(
+    candidates: list[str],
+    triggers: dict[str, list[str]] | None,
+    source: str = "event_driven",
+    region: str = "us",
+) -> dict:
+    """Upsert pending queue rows for each candidate.
+
+    `triggers` is the {trigger_name: [symbols...]} map from
+    detect_reanalysis_candidates. For each candidate we store the subset of
+    trigger names that fired for it. If a pending row already exists for the
+    symbol+region we merge/refresh its triggers + detected_at rather than
+    stacking duplicates (the partial unique index enforces one open row).
+    """
+    if not candidates:
+        return {"ok": True, "enqueued": 0, "updated": 0}
+
+    triggers = triggers or {}
+    # Invert {trigger: [syms]} -> {sym: {trigger: [evidence-or-True]}}
+    per_symbol: dict[str, dict[str, Any]] = {}
+    for tname, syms in triggers.items():
+        if not isinstance(syms, list):
+            continue
+        for s in syms:
+            per_symbol.setdefault(s, {})[tname] = True
+
+    enqueued = 0
+    updated = 0
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            for sym in candidates:
+                sym = (sym or "").strip().upper()
+                if not sym:
+                    continue
+                trig = per_symbol.get(sym, {})
+                trig_json = json.dumps(trig)
+                existing = conn.execute(text(
+                    "SELECT id FROM reanalysis_queue "
+                    "WHERE symbol = :s AND region = :r AND status = 'pending' "
+                    "LIMIT 1"
+                ), {"s": sym, "r": region}).fetchone()
+                if existing:
+                    conn.execute(text(
+                        "UPDATE reanalysis_queue "
+                        "SET triggers = :t, detected_at = :now, source = :src, updated_at = :now "
+                        "WHERE id = :id"
+                    ), {"t": trig_json, "now": _now_iso(), "src": source, "id": existing[0]})
+                    updated += 1
+                else:
+                    conn.execute(text(
+                        "INSERT INTO reanalysis_queue "
+                        "(symbol, region, source, triggers, status, detected_at) "
+                        "VALUES (:s, :r, :src, :t, 'pending', :now)"
+                    ), {"s": sym, "r": region, "src": source, "t": trig_json, "now": _now_iso()})
+                    enqueued += 1
+            conn.commit()
+        log.info("reanalysis_queue: enqueued=%d updated=%d (source=%s)", enqueued, updated, source)
+        return {"ok": True, "enqueued": enqueued, "updated": updated}
+    except Exception as e:
+        log.exception("reanalysis_queue.enqueue_candidates failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def list_queue(status: str = "pending", region: str | None = None, limit: int = 200) -> dict:
+    """Return queue rows (newest first). status='all' returns everything."""
+    try:
+        eng = get_engine()
+        clauses = []
+        params: dict[str, Any] = {"lim": int(limit)}
+        if status and status != "all":
+            clauses.append("status = :st")
+            params["st"] = status
+        if region:
+            clauses.append("region = :rg")
+            params["rg"] = region
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                f"SELECT id, symbol, region, source, triggers, status, detected_at, "
+                f"decided_at, decided_by, model_used, run_id, result "
+                f"FROM reanalysis_queue {where} "
+                f"ORDER BY detected_at DESC LIMIT :lim"
+            ), params).fetchall()
+        out = []
+        for r in rows:
+            m = r._mapping
+            out.append({
+                "id": m["id"],
+                "symbol": m["symbol"],
+                "region": m["region"],
+                "source": m["source"],
+                "triggers": _loads(m["triggers"]) or {},
+                "trigger_names": sorted((_loads(m["triggers"]) or {}).keys()),
+                "status": m["status"],
+                "detected_at": str(m["detected_at"]) if m["detected_at"] else None,
+                "decided_at": str(m["decided_at"]) if m["decided_at"] else None,
+                "decided_by": m["decided_by"],
+                "model_used": m["model_used"],
+                "run_id": m["run_id"],
+                "result": _loads(m["result"]),
+            })
+        return {"ok": True, "count": len(out), "items": out}
+    except Exception as e:
+        log.exception("reanalysis_queue.list_queue failed: %s", e)
+        return {"ok": False, "error": str(e), "items": []}
+
+
+def dismiss(queue_id: int, operator: str | None = None) -> dict:
+    """Mark a pending row dismissed (operator declined to re-analyze)."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            res = conn.execute(text(
+                "UPDATE reanalysis_queue "
+                "SET status = 'dismissed', decided_at = :now, decided_by = :op, updated_at = :now "
+                "WHERE id = :id AND status = 'pending'"
+            ), {"now": _now_iso(), "op": operator or "operator", "id": int(queue_id)})
+            conn.commit()
+            affected = res.rowcount or 0
+        if affected == 0:
+            return {"ok": False, "error": "not_found_or_not_pending"}
+        return {"ok": True, "id": int(queue_id), "status": "dismissed"}
+    except Exception as e:
+        log.exception("reanalysis_queue.dismiss failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def _mark(queue_id: int, status: str, result: dict | None = None, run_id: str | None = None) -> None:
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            sets = ["status = :st", "updated_at = :now"]
+            params: dict[str, Any] = {"st": status, "now": _now_iso(), "id": int(queue_id)}
+            if result is not None:
+                sets.append("result = :res")
+                params["res"] = json.dumps(result, default=str)
+            if run_id is not None:
+                sets.append("run_id = :rid")
+                params["rid"] = run_id
+            conn.execute(text(
+                f"UPDATE reanalysis_queue SET {', '.join(sets)} WHERE id = :id"
+            ), params)
+            conn.commit()
+    except Exception as e:
+        log.warning("reanalysis_queue._mark(%s, %s) failed: %s", queue_id, status, e)
+
+
+def approve(queue_id: int, model: str | None = "opus", operator: str | None = None) -> dict:
+    """Approve a queued candidate → enqueue a durable Lead Analyst job on the
+    operator-chosen model. Returns immediately with the run handle; the row
+    transitions pending → running → done/failed as the job executes."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT symbol, region, status FROM reanalysis_queue WHERE id = :id"
+            ), {"id": int(queue_id)}).fetchone()
+        if not row:
+            return {"ok": False, "error": "not_found"}
+        if row[2] != "pending":
+            return {"ok": False, "error": f"not_pending (status={row[2]})"}
+        symbol, region = row[0], row[1]
+        model_label, model_string = _resolve_model(model)
+
+        # Mark approved immediately so the row leaves the pending list even if
+        # the worker pickup is slightly delayed.
+        with eng.connect() as conn:
+            conn.execute(text(
+                "UPDATE reanalysis_queue "
+                "SET status = 'approved', decided_at = :now, decided_by = :op, "
+                "model_used = :ml, model_string = :ms, updated_at = :now "
+                "WHERE id = :id"
+            ), {"now": _now_iso(), "op": operator or "operator",
+                "ml": model_label, "ms": model_string, "id": int(queue_id)})
+            conn.commit()
+
+        def _run() -> None:
+            _mark(queue_id, "running")
+            try:
+                from .analyst import run_analyst_latest
+                r = run_analyst_latest(
+                    symbols_override=[symbol],
+                    region=region,
+                    user_id=None,
+                    model_override=model_string,
+                )
+                ok = bool(r.get("ok"))
+                _mark(queue_id, "done" if ok else "failed", result=r)
+            except Exception as e:
+                log.exception("reanalysis_queue: LA run failed for %s: %s", symbol, e)
+                _mark(queue_id, "failed", result={"error": str(e)})
+
+        from ..workers.durable_jobs import queue as _queue
+        state = _queue.submit(
+            job_name="reanalysis.approved",
+            fn=_run,
+            payload={"symbol": symbol, "region": region, "model": model_label, "queue_id": int(queue_id)},
+            max_attempts=1,
+            idempotency_key=f"reanalysis-{queue_id}",
+        )
+        run_id = getattr(state, "run_id", None)
+        if run_id:
+            _mark(queue_id, "running", run_id=run_id)
+        return {
+            "ok": True, "id": int(queue_id), "symbol": symbol,
+            "model": model_label, "model_string": model_string, "run_id": run_id,
+        }
+    except Exception as e:
+        log.exception("reanalysis_queue.approve failed: %s", e)
+        return {"ok": False, "error": str(e)}

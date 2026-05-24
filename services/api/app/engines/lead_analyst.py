@@ -1114,6 +1114,7 @@ def run_lead_analyst(
     guidance_track_record: dict[str, Any] | None = None,
     conn: Any = None,
     db_engine: Any = None,
+    model_override: str | None = None,
 ) -> dict[str, Any]:
     """
     Run the Lead Analyst agentic loop for a single symbol.
@@ -1524,7 +1525,7 @@ def run_lead_analyst(
             tool_executor=tool_executor,
             max_iterations=LEAD_ANALYST_MAX_ITERATIONS,
             terminal_tool="finalize_report",
-            model=LEAD_ANALYST_MODEL,
+            model=(model_override or LEAD_ANALYST_MODEL),
         )
 
         log.info(
