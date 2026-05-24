@@ -125,7 +125,7 @@ export function LandingPage() {
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/login" className="landingNavCta">Get started</a>
+          <a href="/login" className="landingNavCta">Get started free</a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -142,9 +142,12 @@ export function LandingPage() {
           Research any stock. Analyze your whole portfolio. Every call backed by an evidence trail.
         </p>
         <div className="landingCtas">
-          <a href="/login" className="landingCtaPrimary">Get started</a>
+          <a href="/login" className="landingCtaPrimary">Get started free</a>
           <a href="/demo" className="landingCtaSecondary">Try demo</a>
         </div>
+        <p style={{ marginTop: 10, fontSize: "0.78rem", color: "var(--muted)" }}>
+          Free during beta · No credit card required
+        </p>
       </section>
 
       {/* ── Sample (stock + portfolio side-by-side) ──────────────
@@ -376,7 +379,7 @@ export function LandingPage() {
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
         <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>See it on your portfolio.</h2>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started</a>
+          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started free</a>
           <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Try demo</a>
         </div>
       </section>

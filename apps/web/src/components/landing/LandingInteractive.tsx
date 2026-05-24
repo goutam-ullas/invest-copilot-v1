@@ -413,7 +413,7 @@ export function MobileMenuToggle() {
           <a href="/accuracy">Accuracy</a>
           <a href="#faq">FAQ</a>
           <a href="/login">Sign in</a>
-          <a href="/login" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>Get started</a>
+          <a href="/login" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>Get started free</a>
         </div>
       )}
     </>

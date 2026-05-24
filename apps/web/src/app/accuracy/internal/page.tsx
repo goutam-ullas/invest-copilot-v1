@@ -503,7 +503,7 @@ export default function BenchmarksPage() {
           <a href="/accuracy" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Accuracy</a>
           <a href="/#faq" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>FAQ</a>
           <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Sign in</a>
-          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#1578B5", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started</a>
+          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#1578B5", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started free</a>
         </div>
       </nav>
 
