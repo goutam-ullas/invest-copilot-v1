@@ -499,6 +499,16 @@ def main():
     except Exception as pf_err:
         print(f"Pre-flight sell-side fetch warning: {pf_err}")
 
+    # The pre-flight consensus refresh can leave a pooled connection in an
+    # aborted-transaction state (a failed savepoint rollback). Dispose the
+    # pool so every per-symbol `eng.connect()` below gets a fresh, clean
+    # connection — otherwise the first symbols inherit the poisoned conn and
+    # silently drop their conn-based blocks (notably PEER CROSS-READ).
+    try:
+        eng.dispose()
+    except Exception:
+        pass
+
     # Filter out test/demo symbols with no real data (no sector or no price)
     real_rows = [r for r in rows if r[1] and r[2] and float(r[2]) > 0]
     skipped = len(rows) - len(real_rows)
