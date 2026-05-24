@@ -99,6 +99,73 @@ def test_regulatory_run_persists_and_fetches(db, monkeypatch):
     assert fetched and fetched["fda_recall_count"] == 1 and fetched["note"]
 
 
+# ── gov_data query construction (live-defect regressions) ───────────────────
+
+def test_fda_url_uses_literal_plus_not_percent_encoded():
+    # The original bug: requests turned `+AND+` into %2BAND%2B and openFDA's
+    # boolean parser choked. The raw query must keep `+` literal for AND/TO/space
+    # and percent-encode only the range brackets.
+    u = gov._fda_url(
+        "https://api.fda.gov/drug/enforcement.json",
+        "openfda.manufacturer_name:(Janssen Johnson) "
+        "AND report_date:[20240524 TO 99991231]",
+    )
+    assert "%2B" not in u
+    assert "+AND+" in u and "+TO+" in u
+    assert "%5B" in u and "%5D" in u  # brackets encoded
+    assert "[" not in u and "]" not in u
+
+
+def test_first_token_normalizes_org_names():
+    assert gov._first_token("Johnson & Johnson") == "JOHNSON"
+    assert gov._first_token("Janssen Biotech") == "JANSSEN"
+    assert gov._first_token("Lockheed Martin Corporation") == "LOCKHEED"
+    assert gov._first_token("") == ""
+
+
+def test_fda_drug_signals_query_is_prefix_wildcard_or(monkeypatch):
+    # sponsor_name is a keyword field: a quoted brand ('Janssen') never matched.
+    # The fix ORs deduped first-token prefix-wildcards (JANSSEN* JOHNSON*).
+    captured: dict[str, str] = {}
+
+    def fake_count(base: str, search: str):
+        captured[base.rsplit("/", 1)[-1]] = search
+        return 101 if "drugsfda" in base else 0
+
+    monkeypatch.setattr(gov, "_fda_count", fake_count)
+    out = gov.fetch_fda_drug_signals(
+        ["Janssen", "Johnson & Johnson", "Janssen Biotech", "Janssen Pharmaceuticals"]
+    )
+    assert out == {"fda_approvals_total": 101, "fda_recall_count_12mo": 0}
+    approvals_q = captured["drugsfda.json"]
+    assert approvals_q == "sponsor_name:(JANSSEN* JOHNSON*)"  # deduped, sorted
+    recalls_q = captured["enforcement.json"]
+    assert recalls_q.startswith("openfda.manufacturer_name:(JANSSEN JOHNSON)")
+    assert "report_date:[" in recalls_q
+
+
+def test_usaspending_sums_period_obligations_and_filters_fuzzy(monkeypatch):
+    # Category endpoint returns period obligations per recipient row; we sum the
+    # rows whose name carries the leading token, dropping fuzzy false-positives.
+    class _Resp:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"results": [
+                {"name": "LOCKHEED MARTIN CORPORATION", "amount": 24_000_000_000.0},
+                {"name": "LOCKHEED MARTIN SERVICES, LLC", "amount": 1_000_000_000.0},
+                {"name": "SOME UNRELATED VENDOR", "amount": 999_999_999.0},
+            ]}
+
+    monkeypatch.setattr(gov.requests, "post", lambda *a, **k: _Resp())
+    out = gov.fetch_usaspending_awards("LOCKHEED MARTIN CORPORATION")
+    assert out["gov_award_usd_12mo"] == 25_000_000_000.0  # unrelated row dropped
+    assert out["gov_award_count"] == 2
+
+
 # ── Alt-demand engine ───────────────────────────────────────────────────────
 
 def test_alt_demand_wiki_always_github_sector_gated(monkeypatch):
