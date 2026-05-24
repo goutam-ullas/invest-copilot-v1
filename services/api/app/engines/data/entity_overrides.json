@@ -39,7 +39,7 @@
   "GD": {"company_name": "General Dynamics Corporation", "sector": "Industrials", "wikipedia_title": "General Dynamics"},
   "BA": {"company_name": "The Boeing Company", "sector": "Industrials", "wikipedia_title": "Boeing", "usaspending_recipient": "BOEING"},
   "GEV": {"company_name": "GE Vernova Inc.", "sector": "Industrials", "wikipedia_title": "GE Vernova"},
-  "EME": {"company_name": "EMCOR Group, Inc.", "sector": "Industrials", "wikipedia_title": "EMCOR"},
+  "EME": {"company_name": "EMCOR Group, Inc.", "sector": "Industrials", "wikipedia_title": "EMCOR Group"},
   "ITW": {"company_name": "Illinois Tool Works Inc.", "sector": "Industrials", "wikipedia_title": "Illinois Tool Works"},
 
   "KO": {"company_name": "The Coca-Cola Company", "sector": "Consumer Staples", "wikipedia_title": "The Coca-Cola Company"},
@@ -96,12 +96,12 @@
   "GOOG": {"company_name": "Alphabet Inc.", "sector": "Communication Services", "wikipedia_title": "Alphabet Inc.", "github_org": "google", "uspto_assignee": "Google LLC"},
   "DELL": {"company_name": "Dell Technologies Inc.", "sector": "Technology", "wikipedia_title": "Dell Technologies"},
   "GE": {"company_name": "GE Aerospace", "sector": "Industrials", "wikipedia_title": "GE Aerospace", "usaspending_recipient": "GENERAL ELECTRIC"},
-  "ONDS": {"company_name": "Ondas Holdings Inc.", "sector": "Technology", "wikipedia_title": "Ondas Holdings"},
+  "ONDS": {"company_name": "Ondas Holdings Inc.", "sector": "Technology", "wikipedia_title": "Ondas"},
   "FTNT": {"company_name": "Fortinet, Inc.", "sector": "Technology", "wikipedia_title": "Fortinet", "github_org": "fortinet"},
   "TJX": {"company_name": "The TJX Companies, Inc.", "sector": "Consumer Discretionary", "wikipedia_title": "TJX Companies"},
   "HIMS": {"company_name": "Hims & Hers Health, Inc.", "sector": "Healthcare", "wikipedia_title": "Hims & Hers Health"},
   "TRV": {"company_name": "The Travelers Companies, Inc.", "sector": "Financials", "wikipedia_title": "The Travelers Companies"},
-  "QBTS": {"company_name": "D-Wave Quantum Inc.", "sector": "Technology", "wikipedia_title": "D-Wave Quantum"},
+  "QBTS": {"company_name": "D-Wave Quantum Inc.", "sector": "Technology", "wikipedia_title": "D-Wave Systems"},
   "RKLB": {"company_name": "Rocket Lab USA, Inc.", "sector": "Industrials", "wikipedia_title": "Rocket Lab"},
   "KVUE": {"company_name": "Kenvue Inc.", "sector": "Consumer Staples", "wikipedia_title": "Kenvue"},
   "GILD": {"company_name": "Gilead Sciences, Inc.", "sector": "Healthcare", "wikipedia_title": "Gilead Sciences", "fda_sponsor_names": ["Gilead", "Gilead Sciences"]},
@@ -122,5 +122,5 @@
   "QCOM": {"company_name": "QUALCOMM Incorporated", "sector": "Technology", "wikipedia_title": "Qualcomm", "github_org": "qualcomm"},
   "COIN": {"company_name": "Coinbase Global, Inc.", "sector": "Financials", "wikipedia_title": "Coinbase", "github_org": "coinbase"},
   "RBLX": {"company_name": "Roblox Corporation", "sector": "Communication Services", "wikipedia_title": "Roblox", "github_org": "Roblox"},
-  "FTAI": {"company_name": "FTAI Aviation Ltd.", "sector": "Industrials", "wikipedia_title": "FTAI Aviation"}
+  "FTAI": {"company_name": "FTAI Aviation Ltd.", "sector": "Industrials", "wikipedia_title": "Fortress Transportation and Infrastructure Investors"}
 }
