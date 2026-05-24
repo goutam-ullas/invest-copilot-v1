@@ -81,7 +81,8 @@ class QuantBriefing:
 
         # WS0 — track which env-gated dynamic blocks actually render so the
         # provenance ledger reflects them.
-        _dyn_present = {"top_down": False, "news": False, "recent_quarter": False}
+        _dyn_present = {"top_down": False, "news": False, "recent_quarter": False,
+                        "peer_crossread": False}
 
         lines: list[str] = []
         lines.append(f"## QUANT BRIEFING: {self.symbol}")
@@ -318,6 +319,39 @@ class QuantBriefing:
                 lines.append(f"  Regression-implied value: ${comp['regression_implied_value']:.2f}")
             if comp.get("peer_symbols"):
                 lines.append(f"  Peers: {', '.join(comp['peer_symbols'][:8])}")
+
+        # ── Peer cross-read (Phase 3 — INDEPENDENT triangulation) ───
+        # Triangulates the company's OWN growth/guidance narrative against
+        # what peers independently report. A guidance divergence (company
+        # raising while the cohort lowers) is an independent flag to scrutinise
+        # the company's story rather than take it at face value.
+        try:
+            from .peer_crossread import fetch_peer_crossread
+            xr = fetch_peer_crossread(self.symbol)
+            if xr:
+                lines.append("\n### PEER CROSS-READ (independent triangulation)")
+                if xr.get("growth_vs_peers"):
+                    lines.append(
+                        f"  Growth vs peers: {xr['growth_vs_peers']} "
+                        f"(subject {xr.get('subject_growth_5y')} vs peer median "
+                        f"{xr.get('peer_median_growth_5y')}, n={xr.get('peer_count')})"
+                    )
+                if xr.get("subject_guidance"):
+                    mix = xr.get("peer_guidance_mix") or {}
+                    lines.append(
+                        f"  Guidance: company {xr['subject_guidance']}; peer cohort "
+                        f"{xr.get('peer_guidance_direction')} "
+                        f"(raised {mix.get('raised',0)} / lowered {mix.get('lowered',0)} / "
+                        f"maintained {mix.get('maintained',0)})"
+                    )
+                if xr.get("guidance_divergence"):
+                    lines.append(
+                        "  ⚠ DIVERGENCE: company guidance runs OPPOSITE its peers — "
+                        "weigh this independent signal against management's framing."
+                    )
+                _dyn_present["peer_crossread"] = True
+        except Exception as _e:
+            log.debug("quant_briefing peer_crossread failed for %s: %s", self.symbol, _e)
 
         # ── Quant Baseline (universe_scorer) ────────────────────────
         if self.quant_baseline:

@@ -300,6 +300,34 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # Phase 3 — peer cross-read (INDEPENDENT triangulation of the company's
+    # growth/guidance narrative vs its peers).
+    try:
+        from app.engines.peer_crossread import fetch_peer_crossread
+        xr = fetch_peer_crossread(sym, conn=conn)
+        if xr:
+            lines.append("\n### PEER CROSS-READ (independent triangulation)")
+            if xr.get("growth_vs_peers"):
+                lines.append(
+                    f"  Growth vs peers: {xr['growth_vs_peers']} "
+                    f"(subject {xr.get('subject_growth_5y')} vs peer median "
+                    f"{xr.get('peer_median_growth_5y')}, n={xr.get('peer_count')})"
+                )
+            if xr.get("subject_guidance"):
+                mix = xr.get("peer_guidance_mix") or {}
+                lines.append(
+                    f"  Guidance: company {xr['subject_guidance']}; peer cohort "
+                    f"{xr.get('peer_guidance_direction')} (raised {mix.get('raised',0)} / "
+                    f"lowered {mix.get('lowered',0)} / maintained {mix.get('maintained',0)})"
+                )
+            if xr.get("guidance_divergence"):
+                lines.append(
+                    "  DIVERGENCE: company guidance runs OPPOSITE its peers — weigh "
+                    "this independent signal against management's framing."
+                )
+    except Exception:
+        pass
+
     return "\n".join(lines)
 
 
