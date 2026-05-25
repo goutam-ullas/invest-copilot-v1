@@ -35,16 +35,20 @@ _PRICE_CACHE_READ = 0.10
 _PRICE_CACHE_CREATE = 1.25
 
 _SYSTEM = (
-    "You are a fast equity-research triage screener. You receive a compact "
-    "quant snapshot of ONE stock. Score it 0-100 for whether it is worth "
-    "EXPENSIVE deep fundamental analysis right now:\n"
-    "  80-100: clear, actionable setup — obvious mispricing, quality+growth at a "
-    "fair price, strong momentum/catalyst, OR a strong short.\n"
-    "  40-79: plausible, worth a closer look.\n"
-    "  0-39: uninteresting — no edge, fairly priced, or low-quality with no catalyst.\n"
-    "You are judging attractiveness as a CANDIDATE for deep work, not issuing a "
-    "final buy/sell verdict. Reward asymmetry and clear signals; penalise "
-    "'expensive with no growth' and 'cheap for a reason'. Be decisive."
+    "You are a fast equity-research triage screener deciding which stocks deserve "
+    "EXPENSIVE deep fundamental analysis. For the ONE stock below, weigh: valuation "
+    "vs the sell-side price target (upside/downside), growth & quality, momentum, "
+    "recent NEWS / REGULATORY / DEMAND signals, peer cross-read, and risk. Estimate "
+    "the 12-month risk/reward and score 0-100:\n"
+    "  80-100: compelling asymmetric setup — large mispricing vs target, strong "
+    "catalyst, accelerating demand, OR a clear short.\n"
+    "  50-79: a real opportunity worth deep work.\n"
+    "  20-49: marginal — roughly fairly valued, mixed signals.\n"
+    "  0-19: clear pass — no edge or cheap-for-a-reason.\n"
+    "USE THE FULL 0-100 RANGE — do NOT cluster scores in the middle; differentiate. "
+    "This is a WIDE-NET pre-filter and the deep analysis is the precision stage, so "
+    "set promote=true GENEROUSLY: promote anything with plausible asymmetry or an "
+    "active catalyst, not just the obvious picks."
 )
 
 _TOOL = {
@@ -121,6 +125,82 @@ def build_snapshot(symbol: str, conn: Any) -> str | None:
             lines.append(f"{k}: {fv:.0f}/100")
         else:
             lines.append(f"{k}: {fv:.2f}")
+
+    # ── Enrichment: the independent / forward signals the Opus loop weighs
+    # (sell-side target upside, estimate revisions, regulatory/alt-demand/
+    # news/peer). Each guarded — a miss never blocks the snapshot. ──
+    price = None
+    try:
+        price = float(m.get("price")) if m.get("price") is not None else None
+    except (TypeError, ValueError):
+        price = None
+    sym_u = symbol.upper()
+
+    try:
+        sr = conn.execute(text(
+            "SELECT target_mean, target_low, target_high, consensus_rating, "
+            "buy_count, hold_count, sell_count FROM sell_side_ratings "
+            "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+        ), {"s": sym_u}).mappings().fetchone()
+        if sr:
+            tm = sr.get("target_mean")
+            if tm and price:
+                up = (float(tm) / price - 1) * 100
+                lines.append(f"Sell-side PT: ${float(tm):.2f} ({up:+.0f}% vs price); "
+                             f"range ${float(sr.get('target_low') or 0):.0f}-${float(sr.get('target_high') or 0):.0f}")
+            if sr.get("consensus_rating"):
+                lines.append(f"Consensus rating: {sr.get('consensus_rating')} "
+                             f"(buy {sr.get('buy_count') or 0}/hold {sr.get('hold_count') or 0}/sell {sr.get('sell_count') or 0})")
+    except Exception:
+        pass
+
+    try:
+        from .consensus_engine import compute_revision_momentum
+        rm = compute_revision_momentum(sym_u, conn)
+        if rm is not None:
+            lines.append(f"Estimate revision momentum 90d: {float(rm):+.1f}%")
+    except Exception:
+        pass
+
+    try:
+        from .regulatory_engine import fetch_regulatory_signal
+        reg = fetch_regulatory_signal(sym_u)
+        if reg and reg.get("note") and reg["note"] != "no material regulatory signal":
+            lines.append(f"Regulatory/govt: {reg['note']}")
+    except Exception:
+        pass
+
+    try:
+        from .alt_demand_engine import fetch_alt_demand_signal
+        ad = fetch_alt_demand_signal(sym_u)
+        if ad and ad.get("note"):
+            lines.append(f"Alt-demand: {ad['note']}")
+    except Exception:
+        pass
+
+    try:
+        from .peer_crossread import fetch_peer_crossread
+        xr = fetch_peer_crossread(sym_u, conn=conn)
+        if xr:
+            bits = []
+            if xr.get("growth_vs_peers"):
+                bits.append(f"growth {xr['growth_vs_peers']} vs peers")
+            if xr.get("guidance_divergence"):
+                bits.append("guidance DIVERGES from peers")
+            if bits:
+                lines.append("Peer cross-read: " + "; ".join(bits))
+    except Exception:
+        pass
+
+    try:
+        from .news_summarizer import render_news_block
+        nb = render_news_block(sym_u)
+        if nb:
+            first = " ".join(nb.split())[:240]
+            lines.append(f"Recent news: {first}")
+    except Exception:
+        pass
+
     return "\n".join(lines)
 
 
