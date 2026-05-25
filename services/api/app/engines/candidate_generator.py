@@ -24,9 +24,11 @@ unchanged until deliberately enabled + validated against realized returns.
 Returns a dict; never raises.
 """
 
+import json
 import logging
 import os
 import random
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -34,6 +36,9 @@ from sqlalchemy import text
 log = logging.getLogger(__name__)
 
 SMART_FUNNEL_ENABLED = os.getenv("SMART_FUNNEL_ENABLED", "0").lower() in ("1", "true", "yes")
+# Haiku upside re-ranker is a SEPARATE flag — it costs money/latency, so it's
+# opt-in independently of the (free) deterministic funnel.
+SMART_FUNNEL_HAIKU_ENABLED = os.getenv("SMART_FUNNEL_HAIKU_ENABLED", "0").lower() in ("1", "true", "yes")
 _TARGET_N = int(os.getenv("SMART_FUNNEL_TARGET_N", "200"))
 _PER_SECTOR_CAP = int(os.getenv("SMART_FUNNEL_PER_SECTOR_CAP", "40"))
 _HOLDOUT_N = int(os.getenv("SMART_FUNNEL_HOLDOUT_N", "15"))
@@ -41,6 +46,12 @@ _SCREENER_TOP_N = int(os.getenv("SMART_FUNNEL_SCREENER_TOP_N", "120"))
 _CONTRARIAN_N = int(os.getenv("SMART_FUNNEL_CONTRARIAN_N", "30"))
 _ALT_TREND_THRESH = float(os.getenv("SMART_FUNNEL_ALT_TREND_THRESH", "0.15"))
 _INSIDER_NET_USD = float(os.getenv("SMART_FUNNEL_INSIDER_NET_USD", "1000000"))
+# expected_upside: consensus PT gap (and DCF margin of safety) ranking.
+_UPSIDE_MIN = float(os.getenv("SMART_FUNNEL_UPSIDE_MIN", "0.15"))   # >=15% upside
+_UPSIDE_TOP_N = int(os.getenv("SMART_FUNNEL_UPSIDE_TOP_N", "80"))
+# haiku_upside: how many candidates to score + how many to endorse.
+_HAIKU_MAX_SCORE = int(os.getenv("SMART_FUNNEL_HAIKU_MAX_N", "400"))
+_HAIKU_PROMOTE_N = int(os.getenv("SMART_FUNNEL_HAIKU_PROMOTE_N", "60"))
 
 
 def _latest_run_ts(conn, table: str, region: str) -> Any:
@@ -76,6 +87,7 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
     # score_total (factor vs profile rows share the table); anchor on the
     # latest run that actually carries factor scores.
     score_map: dict[str, tuple[str | None, float | None]] = {}
+    price_map: dict[str, float] = {}
     try:
         srt = conn.execute(text(
             "SELECT MAX(run_ts) FROM screen_results "
@@ -83,10 +95,16 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
         ), {"r": region}).scalar()
         if srt is not None:
             for r in conn.execute(text(
-                "SELECT symbol, sector, score_total FROM screen_results "
+                "SELECT symbol, sector, score_total, price FROM screen_results "
                 "WHERE run_ts = :rt AND region = :r AND score_total IS NOT NULL"
             ), {"rt": srt, "r": region}).fetchall():
-                score_map[(r[0] or "").upper()] = (r[1], r[2])
+                sym_u = (r[0] or "").upper()
+                score_map[sym_u] = (r[1], r[2])
+                if r[3] is not None:
+                    try:
+                        price_map[sym_u] = float(r[3])
+                    except (TypeError, ValueError):
+                        pass
             # channel 1: screener top
             top = sorted(
                 [(s, v[1]) for s, v in score_map.items() if v[1] is not None],
@@ -149,6 +167,86 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
     except Exception as e:
         log.warning("candidate_generator: insider channel failed: %s", e)
 
+    # ── channel 6: expected_upside (FREE) — consensus PT gap + DCF margin
+    # of safety. The funnel's core "find high-upside ideas" lens; the Haiku
+    # channel below is the paid challenger that must beat it on realized
+    # returns. Ranks the scored universe by max(consensus upside, DCF upside).
+    try:
+        # latest sell-side mean target per symbol
+        pt: dict[str, float] = {}
+        for r in conn.execute(text(
+            "SELECT DISTINCT ON (symbol) symbol, target_mean FROM sell_side_ratings "
+            "WHERE region = :r ORDER BY symbol, run_ts DESC"
+        ), {"r": region}).fetchall():
+            if r[1]:
+                pt[(r[0] or "").upper()] = float(r[1])
+        # latest DCF base intrinsic per symbol (best-effort)
+        dcf: dict[str, float] = {}
+        try:
+            import json as _json
+            for r in conn.execute(text(
+                "SELECT DISTINCT ON (symbol) symbol, intrinsic_value_json FROM forward_models "
+                "WHERE region = :r ORDER BY symbol, run_ts DESC"
+            ), {"r": region}).fetchall():
+                try:
+                    iv = r[1] if isinstance(r[1], dict) else _json.loads(r[1] or "{}")
+                    base = iv.get("base") if isinstance(iv, dict) else None
+                    if base:
+                        dcf[(r[0] or "").upper()] = float(base)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        upside: list[tuple[str, float]] = []
+        for sym, px in price_map.items():
+            if px <= 0:
+                continue
+            cands = []
+            if sym in pt:
+                cands.append(pt[sym] / px - 1.0)
+            if sym in dcf:
+                cands.append(dcf[sym] / px - 1.0)
+            if cands:
+                u = max(cands)
+                if u >= _UPSIDE_MIN:
+                    upside.append((sym, u))
+        upside.sort(key=lambda x: x[1], reverse=True)
+        for sym, _u in upside[:_UPSIDE_TOP_N]:
+            _add(sym, "expected_upside", score_map.get(sym, (None, None))[0],
+                 score_map.get(sym, (None, None))[1])
+    except Exception as e:
+        log.warning("candidate_generator: expected_upside channel failed: %s", e)
+
+    # ── channel 7: haiku_upside (PAID, flag-gated) — Haiku scores the widened
+    # candidate pool by 12-month upside/asymmetry and endorses the top names.
+    # A re-ranker/prioritiser: bounds Opus spend on the highest-upside subset.
+    # Tagged separately so verdict_outcomes can measure it vs expected_upside.
+    if SMART_FUNNEL_HAIKU_ENABLED and universe:
+        try:
+            from .haiku_triage import build_snapshot, triage_symbol
+            import anthropic
+            client = anthropic.Anthropic(
+                api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(), timeout=60.0)
+            # Score the current candidate union (bounded), highest screener score first.
+            pool = sorted(
+                universe.keys(),
+                key=lambda s: (universe[s]["score"] or 0.0), reverse=True,
+            )[:_HAIKU_MAX_SCORE]
+            scored: list[tuple[str, int]] = []
+            for sym in pool:
+                snap = build_snapshot(sym, conn)
+                if not snap:
+                    continue
+                r = triage_symbol(sym, snap, client=client)
+                if r.get("ok") and r.get("triage_score") is not None:
+                    scored.append((sym, int(r["triage_score"])))
+            scored.sort(key=lambda x: x[1], reverse=True)
+            for sym, _s in scored[:_HAIKU_PROMOTE_N]:
+                _add(sym, "haiku_upside",
+                     score_map.get(sym, (None, None))[0], score_map.get(sym, (None, None))[1])
+        except Exception as e:
+            log.warning("candidate_generator: haiku_upside channel failed: %s", e)
+
     # ── Rank: cross-channel agreement first, then screener score ──
     ranked = sorted(
         universe.items(),
@@ -190,3 +288,30 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
         "n_candidates_pre_cap": len(universe),
         "n_selected": len(selected),
     }
+
+
+def record_candidate_channels(region: str = "us") -> dict:
+    """Compute the smart candidates and persist each symbol's channel tags to
+    candidate_channels (shadow snapshot). Runs regardless of SMART_FUNNEL_ENABLED
+    so per-channel realized returns can be measured before the gate is flipped.
+    The (paid) haiku_upside channel only participates if SMART_FUNNEL_HAIKU_ENABLED.
+    Returns counts; never raises."""
+    try:
+        from ..db import get_engine
+        eng = get_engine()
+        now = datetime.now(timezone.utc)
+        with eng.connect() as conn:
+            res = get_smart_candidates(conn, region=region)
+            by = res.get("by_symbol") or {}
+            written = 0
+            for sym, e in by.items():
+                conn.execute(text(
+                    "INSERT INTO candidate_channels (symbol, region, channels, surfaced_ts) "
+                    "VALUES (:s, :r, :c, :t)"
+                ), {"s": sym, "r": region, "c": json.dumps(e.get("channels") or []), "t": now})
+                written += 1
+            conn.commit()
+        return {"ok": True, "written": written, "channel_counts": res.get("channel_counts")}
+    except Exception as e:
+        log.exception("record_candidate_channels failed: %s", e)
+        return {"ok": False, "error": str(e)}

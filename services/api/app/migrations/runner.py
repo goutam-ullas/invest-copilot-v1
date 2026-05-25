@@ -830,6 +830,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260524_0150",
         module="app.migrations.versions.v20260525_0151_verdict_outcomes",
     ),
+    # Funnel channel snapshots — per-channel realized-return attribution.
+    Migration(
+        revision="20260525_0152",
+        down_revision="20260525_0151",
+        module="app.migrations.versions.v20260525_0152_candidate_channels",
+    ),
 ]
 
 

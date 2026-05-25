@@ -173,3 +173,37 @@ def summarize_outcomes(region: str = "us") -> dict:
     except Exception as e:
         log.warning("summarize_outcomes failed: %s", e)
         return {"ok": False, "error": str(e)}
+
+
+def summarize_by_channel(region: str = "us") -> dict:
+    """Per-FUNNEL-CHANNEL realized returns: attributes each matured verdict to
+    the channel(s) that surfaced it (latest candidate_channels snapshot at/before
+    the verdict), unnests, and aggregates by channel × horizon. This is the
+    evidence that decides which channels (incl. paid Haiku) earn their place."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                WITH attr AS (
+                  SELECT vo.realized_return, vo.alpha, vo.directional_correct, vo.horizon_days,
+                         (SELECT cc.channels FROM candidate_channels cc
+                          WHERE cc.symbol = vo.symbol AND cc.region = vo.region
+                            AND cc.surfaced_ts <= vo.verdict_run_ts
+                          ORDER BY cc.surfaced_ts DESC LIMIT 1) AS channels
+                  FROM verdict_outcomes vo
+                  WHERE vo.region = :r AND vo.matured = TRUE
+                )
+                SELECT ch AS channel, horizon_days,
+                       COUNT(*) AS n,
+                       ROUND(AVG((directional_correct)::int)::numeric, 3) AS hit_rate,
+                       ROUND(AVG(realized_return)::numeric, 4) AS avg_return,
+                       ROUND(AVG(alpha)::numeric, 4) AS avg_alpha
+                FROM attr, jsonb_array_elements_text(attr.channels) ch
+                WHERE attr.channels IS NOT NULL
+                GROUP BY ch, horizon_days
+                ORDER BY horizon_days, avg_alpha DESC NULLS LAST
+            """), {"r": region}).mappings().all()
+        return {"ok": True, "rows": [dict(r) for r in rows]}
+    except Exception as e:
+        log.warning("summarize_by_channel failed: %s", e)
+        return {"ok": False, "error": str(e)}

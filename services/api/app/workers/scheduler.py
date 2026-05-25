@@ -2151,6 +2151,20 @@ def job_alt_demand_refresh():
         log.exception("scheduler: alt_demand_refresh failed: %s", e)
 
 
+def job_candidate_channels_snapshot():
+    """Daily — snapshot which funnel channel(s) surface each symbol into
+    candidate_channels, so per-channel realized returns can be measured
+    (shadow mode) even with the funnel gate OFF. Deterministic channels are
+    free; the haiku_upside channel only runs if SMART_FUNNEL_HAIKU_ENABLED."""
+    log.info("scheduler: candidate_channels_snapshot starting")
+    try:
+        from app.engines.candidate_generator import record_candidate_channels
+        result = record_candidate_channels(region="us")
+        log.info("scheduler: candidate_channels_snapshot done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: candidate_channels_snapshot failed: %s", e)
+
+
 def job_verdict_outcomes_backfill():
     """Weekly — compute/refresh realized forward-return outcomes for every
     Lead Analyst verdict (verdict_outcomes), marking rows matured as their
@@ -2642,6 +2656,17 @@ def start_scheduler():
         job_verdict_outcomes_backfill,
         CronTrigger(day_of_week="sun", hour=5, minute=10),
         id="verdict_outcomes_backfill",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Daily funnel-channel snapshot (shadow mode) — records which channel(s)
+    # surface each symbol so per-channel realized returns are measurable even
+    # with the funnel gate off. Deterministic channels free; Haiku gated.
+    sched.add_job(
+        job_candidate_channels_snapshot,
+        CronTrigger(hour=6, minute=0),
+        id="candidate_channels_snapshot",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
