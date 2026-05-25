@@ -144,6 +144,19 @@ def _job_analyst_batched():
 
 
 def job_analyst():
+    # SPEND SAFETY (2026-05-25): the unconditional nightly batch was the main
+    # autonomous LA spender (~39-46 Opus verdicts/night ≈ $160-190/day). When
+    # REANALYSIS_MANUAL_GATE is on, do NOT auto-run it. Symbols that genuinely
+    # need analysis still reach the founder dashboard for approval via the
+    # already-gated job_lead_analyst_new_eligible (net-new) and
+    # job_event_driven_reanalysis (material events) jobs, which ENQUEUE to
+    # reanalysis_queue. Nothing runs the LA without explicit dashboard approval.
+    if settings.REANALYSIS_MANUAL_GATE:
+        log.info("scheduler: job_analyst SKIPPED — REANALYSIS_MANUAL_GATE on; "
+                 "analysis requires dashboard approval (new-eligible/event-driven "
+                 "jobs enqueue candidates for the operator to approve).")
+        return {"ok": True, "skipped": True, "reason": "manual_approval_required"}
+
     # Log active_coverage symbols across all users for observability (Phase 2A).
     try:
         from ..engines.coverage_manager import get_all_active_coverage_symbols
