@@ -826,10 +826,41 @@ class DurableJobQueue:
                 try:
                     out = fn()
                     stop_heartbeat.set()
+                    # 2026-05-25 — defensively close the analyst progress row
+                    # when the job ends. run_lead_analyst marks the row
+                    # complete/failed internally, but if a run finishes via a
+                    # path that doesn't reach those hooks (force-accept return,
+                    # lost thread-local, etc.) the row leaks as 'running' and
+                    # the "N running" pill stays lit until the 30-min cap.
+                    # mark_complete is idempotent and no-ops for non-analyst
+                    # jobs (UPDATE matches 0 rows). Only fires when the row is
+                    # still non-terminal.
+                    if _set_run_id is not None:
+                        try:
+                            from ..engines.analyst_progress import (
+                                get_progress as _get_prog,
+                                mark_complete as _mc,
+                            )
+                            _p = _get_prog(state.run_id)
+                            if _p and _p.get("status") in ("queued", "running"):
+                                _mc(state.run_id)
+                        except Exception:
+                            pass
                     self.mark_success(state.run_id, out, worker_id=wid)
                     return
                 except Exception as e:
                     stop_heartbeat.set()
+                    if _set_run_id is not None:
+                        try:
+                            from ..engines.analyst_progress import (
+                                get_progress as _get_prog,
+                                mark_failed as _mf,
+                            )
+                            _p = _get_prog(state.run_id)
+                            if _p and _p.get("status") in ("queued", "running"):
+                                _mf(state.run_id, f"job error: {e}")
+                        except Exception:
+                            pass
                     self.mark_error(state.run_id, e, worker_id=wid)
                     cur = self.get(state.run_id)
                     if not cur or cur.status != "queued" or not cur.retryable:

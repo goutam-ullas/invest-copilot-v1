@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAnalysisRuns } from "@/providers/AnalysisRunsProvider";
 import {
   analystResearch, stockForensic, stockCatalysts,
   fetchEtfReference, filingSentiment, stockInsider, stockForwardModel,
@@ -157,6 +158,19 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
   // checklist. Polled in parallel with the research-freshness poll
   // while reanalysis.status is queued/polling.
   const [progress, setProgress] = useState<AnalystProgressResponse | null>(null);
+
+  // 2026-05-25 — the global "N analyses running" tracker. When the user
+  // lands on a symbol whose run is already in flight (e.g. they clicked
+  // the running pill), there's no `{status:"pending"}` response to seed
+  // the progress UI — a stale card is served instead. Cross-reference the
+  // active-runs list so we can adopt that run and drive the live
+  // checklist + a SERVER-anchored timer (fixes the timer resetting on
+  // every navigation and the missing stage steps).
+  const { activeRuns } = useAnalysisRuns();
+  const activeRunForSymbol = useMemo(
+    () => activeRuns.find((r) => (r.symbol || "").toUpperCase() === symbol.toUpperCase()) || null,
+    [activeRuns, symbol],
+  );
 
   // Track which lazy fetches have been triggered (symbol-scoped)
   const fetched = useRef<Set<string>>(new Set());
@@ -585,6 +599,34 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
     reanalysisBaselineRunTs.current = null;
     setProgress(null);
   }, [symbol]);
+
+  // Adopt an in-flight run discovered via the global active-runs tracker
+  // (the "N running" pill). Anchors the elapsed/timeout clock to the
+  // SERVER `started_at` so it's continuous across navigation, and
+  // baselines on the currently-shown row's run_ts so the freshness poll
+  // only flips to "ready" when a strictly newer analysis lands (not on
+  // the stale card already on screen). No-op once we're already tracking
+  // this run or the page has reached a terminal state.
+  useEffect(() => {
+    if (!activeRunForSymbol) return;
+    // Wait for the initial research fetch so the baseline run_ts reflects
+    // the card currently on screen — otherwise the freshness poll would
+    // see a null baseline and immediately treat the stale card as "fresh".
+    if (!data) return;
+    const startedMs = activeRunForSymbol.started_at
+      ? Date.parse(activeRunForSymbol.started_at)
+      : Date.now();
+    if (reanalysisBaselineRunTs.current == null) {
+      reanalysisBaselineRunTs.current = (data as any)?.research?.run_ts ?? null;
+    }
+    setReanalysis((prev) => {
+      if (prev.status === "ready" || prev.status === "timeout" || prev.status === "blocked") return prev;
+      if (prev.runId === activeRunForSymbol.run_id && prev.status === "polling") {
+        return prev.startedAt === startedMs ? prev : { ...prev, startedAt: startedMs };
+      }
+      return { status: "polling", startedAt: startedMs, runId: activeRunForSymbol.run_id, error: null };
+    });
+  }, [activeRunForSymbol, symbol, data]);
 
   // Poll for fresh analysis after a reanalyse enqueue. Fires every 20s
   // while status ∈ {queued, polling}; bails on a fresher run_ts (success)

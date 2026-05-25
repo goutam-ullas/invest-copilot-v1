@@ -153,6 +153,7 @@ export function SymbolPage({
         guidanceTrajectory={guidanceTrajectory}
         reanalysis={reanalysis}
         triggerReanalysis={triggerReanalysis}
+        progress={progress}
       />
 
       {/* For ETFs, the equity tabs (Thesis/Valuation/Risks/Catalysts/

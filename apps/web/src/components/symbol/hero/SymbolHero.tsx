@@ -30,6 +30,7 @@ import { PositionStrip } from "./PositionStrip";
 import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
+import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
@@ -71,6 +72,9 @@ export type SymbolHeroProps = {
    *  StaleVerdictBanner uses it (instead of calling the API directly)
    *  so polling can pick up the result and refresh the page in place. */
   triggerReanalysis?: () => Promise<void>;
+  /** Per-run progress snapshot; when present StaleVerdictBanner renders
+   *  the live 7-stage checklist + a server-anchored timer. */
+  progress?: import("@/lib/client").AnalystProgressResponse | null;
 };
 
 // Phase 7.38 — the range-first hero is a desktop-only experience. On
@@ -137,6 +141,77 @@ function StickyIdentityWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * HeroAnalysisProgress — compact live-progress strip shown at the top of
+ * the hero while a Lead Analyst run for this symbol is in flight. Unlike
+ * StaleVerdictBanner (gated on `_stale_verdict`) this renders for ANY
+ * in-flight run — including one the user arrived at via the "N running"
+ * pill on a non-stale card — so the 7-stage checklist + a continuous,
+ * SERVER-anchored timer are always visible during a run. The timer reads
+ * `progress.started_at` (the real run start) so it doesn't reset on
+ * navigation; falls back to the local `reanalysis.startedAt`.
+ */
+function HeroAnalysisProgress({
+  symbol,
+  reanalysis,
+  progress,
+}: {
+  symbol: string;
+  reanalysis: { status: string; startedAt: number | null } | undefined;
+  progress?: import("@/lib/client").AnalystProgressResponse | null;
+}) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const startMs = progress?.started_at
+    ? Date.parse(progress.started_at)
+    : reanalysis?.startedAt ?? Date.now();
+  const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+  const elapsed = sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`;
+  const checklistStatus =
+    progress?.status === "failed"
+      ? "failed"
+      : progress?.status === "complete"
+        ? "complete"
+        : progress?.status === "queued"
+          ? "queued"
+          : "running";
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        margin: "8px 0 4px",
+        padding: "14px 16px",
+        background: "rgba(26, 143, 212, 0.06)",
+        border: "1px solid rgba(26, 143, 212, 0.25)",
+        borderRadius: 10,
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+      }}
+    >
+      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>
+        {`Analyzing ${symbol} · ${elapsed}`}
+      </div>
+      {progress ? (
+        <AnalysisProgressChecklist
+          currentStageIndex={progress.current_stage_index}
+          completedStageIndices={progress.completed_stage_indices || []}
+          status={checklistStatus}
+          errorReason={progress.error_reason}
+        />
+      ) : (
+        <div style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
+          Running the full Lead Analyst pipeline — the page refreshes automatically when it's done.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function toneForView(view?: string | null): string {
   const v = String(view || "").toUpperCase();
   if (v === "POSITIVE" || v === "BUY") return "var(--tone-good, #4ade80)";
@@ -157,6 +232,7 @@ export function SymbolHero({
   priceSeriesError,
   reanalysis,
   triggerReanalysis,
+  progress,
 }: SymbolHeroProps) {
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -546,6 +622,13 @@ export function SymbolHero({
           marketCap={marketCap}
         />
       </StickyIdentityWrapper>
+
+      {/* Live analysis progress — shown for ANY in-flight run on this
+          symbol (including one adopted from the global "N running" pill),
+          independent of the staleness gate that controls StaleVerdictBanner. */}
+      {(reanalysis?.status === "queued" || reanalysis?.status === "polling") && (
+        <HeroAnalysisProgress symbol={symbol} reanalysis={reanalysis} progress={progress} />
+      )}
 
       {/* Inner column — everything below the sticky identity bar.
           Separate <div> so SymbolHero's outer is a Fragment, making
