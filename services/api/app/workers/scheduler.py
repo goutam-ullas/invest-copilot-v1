@@ -2165,6 +2165,33 @@ def job_candidate_channels_snapshot():
         log.exception("scheduler: candidate_channels_snapshot failed: %s", e)
 
 
+def job_sonnet_prescreen():
+    """Daily — mid-tier: run the full LA on Sonnet over the broad funnel
+    candidate pool (~100), persisting verdicts under lead_analyst:sonnet:v1 so
+    Opus then runs on the Sonnet-best top-N. ~$0.44/symbol; bounded per run by
+    SONNET_PRESCREEN_MAX_PER_RUN (accumulates across nights). No-op unless
+    SONNET_PRESCREEN_ENABLED."""
+    log.info("scheduler: sonnet_prescreen starting")
+    try:
+        from app.engines.sonnet_prescreen import (
+            SONNET_PRESCREEN_ENABLED, run_sonnet_prescreen)
+        if not SONNET_PRESCREEN_ENABLED:
+            log.info("scheduler: sonnet_prescreen disabled, skipping")
+            return
+        from app.db import get_engine
+        from app.engines.candidate_generator import get_smart_candidates
+        import os as _os
+        pool_n = int(_os.getenv("SONNET_PRESCREEN_POOL_N", "100"))
+        with get_engine().connect() as conn:
+            sc = get_smart_candidates(conn, region="us", target_n=pool_n)
+        symbols = sc.get("symbols") or []
+        result = run_sonnet_prescreen(symbols, region="us")
+        log.info("scheduler: sonnet_prescreen done: processed=%s of %d pool",
+                 result.get("processed"), len(symbols))
+    except Exception as e:
+        log.exception("scheduler: sonnet_prescreen failed: %s", e)
+
+
 def job_verdict_outcomes_backfill():
     """Weekly — compute/refresh realized forward-return outcomes for every
     Lead Analyst verdict (verdict_outcomes), marking rows matured as their
@@ -2667,6 +2694,17 @@ def start_scheduler():
         job_candidate_channels_snapshot,
         CronTrigger(hour=6, minute=0),
         id="candidate_channels_snapshot",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Mid-tier Sonnet pre-screen — full LA on the candidate pool, ranked by
+    # conviction so Opus runs on the Sonnet-best. No-op unless enabled; bounded
+    # per run + accumulates. Long max runtime (full-LA × ~20).
+    sched.add_job(
+        job_sonnet_prescreen,
+        CronTrigger(hour=1, minute=30),
+        id="sonnet_prescreen",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

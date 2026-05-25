@@ -79,8 +79,8 @@ def run_verdict_outcomes_backfill(region: str = "us", limit: int | None = None) 
                 "SELECT symbol, run_ts, view, conviction, valuation_rank, "
                 "(price_snapshot->>'price')::numeric AS entry_px, model_version "
                 "FROM analyst_research "
-                "WHERE model_version = 'lead_analyst:v1' AND view IS NOT NULL "
-                "ORDER BY run_ts DESC"
+                "WHERE model_version IN ('lead_analyst:v1', 'lead_analyst:sonnet:v1') "
+                "AND view IS NOT NULL ORDER BY run_ts DESC"
             )
             if limit:
                 q += f" LIMIT {int(limit)}"
@@ -206,4 +206,28 @@ def summarize_by_channel(region: str = "us") -> dict:
         return {"ok": True, "rows": [dict(r) for r in rows]}
     except Exception as e:
         log.warning("summarize_by_channel failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def summarize_by_model(region: str = "us") -> dict:
+    """Sonnet-vs-Opus bake-off: matured realized returns by model_version ×
+    horizon. The evidence that decides whether the Opus tier earns its 5x
+    premium over the Sonnet pre-screen on the SAME names."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT model_version, horizon_days,
+                       COUNT(*) AS n,
+                       ROUND(AVG((directional_correct)::int)::numeric, 3) AS hit_rate,
+                       ROUND(AVG(realized_return)::numeric, 4) AS avg_return,
+                       ROUND(AVG(alpha)::numeric, 4) AS avg_alpha
+                FROM verdict_outcomes
+                WHERE region = :r AND matured = TRUE
+                GROUP BY model_version, horizon_days
+                ORDER BY horizon_days, model_version
+            """), {"r": region}).mappings().all()
+        return {"ok": True, "rows": [dict(r) for r in rows]}
+    except Exception as e:
+        log.warning("summarize_by_model failed: %s", e)
         return {"ok": False, "error": str(e)}

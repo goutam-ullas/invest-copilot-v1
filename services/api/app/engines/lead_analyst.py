@@ -2225,6 +2225,7 @@ def persist_verdict(
     price: float | None = None,
     region: str = "us",
     conn: Any = None,  # Deprecated — write_research manages its own connection
+    model_version: str | None = None,
 ) -> bool:
     """
     Persist a Lead Analyst verdict to the analyst_research table.
@@ -2795,7 +2796,7 @@ def persist_verdict(
             upside_pct=upside_pct,
             why_now=verdict.get("why_now"),
             sources_used="lead_analyst",
-            model_version=LEAD_ANALYST_MODEL_VERSION,
+            model_version=model_version or LEAD_ANALYST_MODEL_VERSION,
             insight=verdict.get("explanation_short"),
             sanitize_pg_text=_sanitize_text,
             sanitize_obj=_json_safe,

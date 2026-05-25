@@ -285,10 +285,22 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
         except Exception as e:
             log.warning("candidate_generator: dedup failed (skipping): %s", e)
 
-    # ── Rank: cross-channel agreement first, then screener score ──
+    # ── Rank. When the Sonnet pre-screen has run, rank by its conviction first
+    # (so Opus runs on the Sonnet-best); else by cross-channel agreement + score.
+    sonnet_rank: dict[str, float] = {}
+    try:
+        from .sonnet_prescreen import SONNET_PRESCREEN_ENABLED, latest_sonnet_conviction
+        if SONNET_PRESCREEN_ENABLED:
+            sonnet_rank = latest_sonnet_conviction(region)
+    except Exception as e:
+        log.warning("candidate_generator: sonnet rank fetch failed: %s", e)
     ranked = sorted(
         universe.items(),
-        key=lambda kv: (len(kv[1]["channels"]), kv[1]["score"] or 0.0),
+        key=lambda kv: (
+            sonnet_rank.get(kv[0], -1.0),
+            len(kv[1]["channels"]),
+            kv[1]["score"] or 0.0,
+        ),
         reverse=True,
     )
 
