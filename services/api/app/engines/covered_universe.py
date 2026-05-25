@@ -133,6 +133,28 @@ def get_covered_universe(
         except Exception as e:
             log.debug("covered_universe: universe_scores query failed: %s", e)
 
+        # ── Set 2b: Smart multi-channel funnel (flag-gated, default OFF) ──
+        # Widens + diversifies the opportunity set beyond the single factor-
+        # score lens (screener top+contrarian tails, regulatory/alt-demand/
+        # insider channels) with per-sector caps + a random holdout. Strictly
+        # additive: unioned ahead of the legacy top so it never narrows
+        # coverage. Production selection is unchanged until SMART_FUNNEL_ENABLED.
+        try:
+            from .candidate_generator import SMART_FUNNEL_ENABLED, get_smart_candidates
+            if SMART_FUNNEL_ENABLED:
+                sc = get_smart_candidates(conn, region=region)
+                if sc.get("ok") and sc.get("symbols"):
+                    smart = list(dict.fromkeys(sc["symbols"] + (sc.get("holdout") or [])))
+                    opportunities = list(dict.fromkeys(smart + opportunities))
+                    log.info(
+                        "covered_universe: smart funnel %d selected (+%d holdout), "
+                        "%d candidates pre-cap; channels=%s",
+                        sc.get("n_selected"), len(sc.get("holdout") or []),
+                        sc.get("n_candidates_pre_cap"), sc.get("channel_counts"),
+                    )
+        except Exception as e:
+            log.warning("covered_universe: smart funnel failed, using legacy opportunities: %s", e)
+
         # ── Set 3: Recently-researched (Pro on-demand, TTL-filtered) ─────
         try:
             is_sqlite = conn.engine.dialect.name == "sqlite"
