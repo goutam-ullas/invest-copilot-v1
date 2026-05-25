@@ -419,11 +419,29 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
                 if implied_shares > 0:
                     ratio = shares_outstanding / implied_shares
                     if ratio > 3 or ratio < 0.33:
-                        log.warning(
-                            "%s: XBRL shares (%.0f) vs implied (%.0f) ratio=%.1fx — using implied",
-                            sym, shares_outstanding, implied_shares, ratio,
-                        )
-                        shares_outstanding = implied_shares
+                        # Most mismatches are a power-of-ten UNITS error in the
+                        # XBRL value (concept reported in thousands/millions, or
+                        # the scale/decimals attribute wasn't applied — e.g. MCD
+                        # 713 vs 834M). Snap the XBRL count to the nearest power
+                        # of ten that matches implied; that recovers the true,
+                        # full-precision share count instead of discarding it.
+                        # Only fall back to implied when it's NOT a clean units
+                        # error (genuine concept mismatch, e.g. multi-class).
+                        import math
+                        k = round(math.log10(implied_shares / shares_outstanding))
+                        scaled = shares_outstanding * (10 ** k)
+                        if 0.5 < (scaled / implied_shares) < 2.0:
+                            log.debug(
+                                "%s: rescaled XBRL shares %.0f -> %.0f (1e%+d units fix; implied %.0f)",
+                                sym, shares_outstanding, scaled, k, implied_shares,
+                            )
+                            shares_outstanding = scaled
+                        else:
+                            log.debug(
+                                "%s: XBRL shares (%.0f) vs implied (%.0f) ratio=%.2f — using implied",
+                                sym, shares_outstanding, implied_shares, ratio,
+                            )
+                            shares_outstanding = implied_shares
         except Exception:
             pass
     # Absolute ceiling: >50B shares is almost certainly a unit error
