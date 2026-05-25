@@ -52,6 +52,9 @@ _UPSIDE_TOP_N = int(os.getenv("SMART_FUNNEL_UPSIDE_TOP_N", "80"))
 # haiku_upside: how many candidates to score + how many to endorse.
 _HAIKU_MAX_SCORE = int(os.getenv("SMART_FUNNEL_HAIKU_MAX_N", "400"))
 _HAIKU_PROMOTE_N = int(os.getenv("SMART_FUNNEL_HAIKU_PROMOTE_N", "60"))
+# Dedup: don't re-feed a symbol Opus analysed within this many days UNLESS a
+# material event (price/earnings/filing/revision/rating) gives a reason. 0 = off.
+_DEDUP_DAYS = int(os.getenv("SMART_FUNNEL_DEDUP_DAYS", "30"))
 
 
 def _latest_run_ts(conn, table: str, region: str) -> Any:
@@ -247,6 +250,41 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
         except Exception as e:
             log.warning("candidate_generator: haiku_upside channel failed: %s", e)
 
+    # ── Dedup: drop candidates Opus analysed in the last _DEDUP_DAYS UNLESS a
+    # material event (price move / earnings / new filing / estimate revision /
+    # rating change) warrants a fresh look. Held/demo symbols don't flow through
+    # here, so their coverage is unaffected. Display is unaffected too — these
+    # names still render from their existing verdict rows.
+    exclude: set[str] = set()
+    if _DEDUP_DAYS > 0 and universe:
+        try:
+            recent = {
+                (r[0] or "").upper()
+                for r in conn.execute(text(
+                    "SELECT DISTINCT symbol FROM analyst_research "
+                    "WHERE model_version = 'lead_analyst:v1' AND region = :r "
+                    "AND run_ts > now() - make_interval(days => :d)"
+                ), {"r": region, "d": _DEDUP_DAYS}).fetchall()
+            }
+            triggered: set[str] = set()
+            try:
+                from .reanalysis_triggers import detect_reanalysis_candidates
+                cand = detect_reanalysis_candidates(region=region) or {}
+                for v in cand.values():
+                    if isinstance(v, (list, set, tuple)):
+                        triggered |= {str(s).upper() for s in v}
+            except Exception as _te:
+                log.warning("candidate_generator: trigger detection failed (dedup conservative): %s", _te)
+            exclude = recent - triggered
+            for s in list(universe.keys()):
+                if s in exclude:
+                    del universe[s]
+            log.info("candidate_generator: dedup dropped %d recently-analysed "
+                     "(%d recent, %d had a material trigger)",
+                     len(exclude), len(recent), len(recent & triggered))
+        except Exception as e:
+            log.warning("candidate_generator: dedup failed (skipping): %s", e)
+
     # ── Rank: cross-channel agreement first, then screener score ──
     ranked = sorted(
         universe.items(),
@@ -272,7 +310,7 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
     # Random holdout: scored names NOT selected — for unbiased measurement.
     holdout: list[str] = []
     try:
-        pool = [s for s in score_map.keys() if s not in by_symbol]
+        pool = [s for s in score_map.keys() if s not in by_symbol and s not in exclude]
         if pool and _HOLDOUT_N > 0:
             random.shuffle(pool)
             holdout = pool[:_HOLDOUT_N]
