@@ -2151,6 +2151,20 @@ def job_alt_demand_refresh():
         log.exception("scheduler: alt_demand_refresh failed: %s", e)
 
 
+def job_verdict_outcomes_backfill():
+    """Weekly — compute/refresh realized forward-return outcomes for every
+    Lead Analyst verdict (verdict_outcomes), marking rows matured as their
+    horizon elapses. The realized-return yardstick for validating verdicts /
+    triage / funnel channels. No-op unless VERDICT_OUTCOMES_ENABLED."""
+    log.info("scheduler: verdict_outcomes_backfill starting")
+    try:
+        from app.engines.verdict_outcomes import run_verdict_outcomes_backfill
+        result = run_verdict_outcomes_backfill(region="us")
+        log.info("scheduler: verdict_outcomes_backfill done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: verdict_outcomes_backfill failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -2618,6 +2632,16 @@ def start_scheduler():
         job_alt_demand_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=50),
         id="alt_demand_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Weekly realized-return backfill — fills verdict_outcomes as horizons
+    # elapse. Read-only over price history; no external calls / cost.
+    sched.add_job(
+        job_verdict_outcomes_backfill,
+        CronTrigger(day_of_week="sun", hour=5, minute=10),
+        id="verdict_outcomes_backfill",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

@@ -824,6 +824,12 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260524_0149",
         module="app.migrations.versions.v20260524_0150_alt_demand_signals",
     ),
+    # Realized forward-return outcomes per verdict (measurement backbone).
+    Migration(
+        revision="20260525_0151",
+        down_revision="20260524_0150",
+        module="app.migrations.versions.v20260525_0151_verdict_outcomes",
+    ),
 ]
 
 
