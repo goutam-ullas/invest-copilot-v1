@@ -71,14 +71,20 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
             e["score"] = float(score)
         channel_counts[channel] = channel_counts.get(channel, 0) + 1
 
-    # ── Universe + scores from the latest screen_results run ──
+    # ── Universe + scores from the latest SCORED screen_results run ──
+    # NB: the most recent run_ts can be a profile-only refresh with NULL
+    # score_total (factor vs profile rows share the table); anchor on the
+    # latest run that actually carries factor scores.
     score_map: dict[str, tuple[str | None, float | None]] = {}
     try:
-        srt = _latest_run_ts(conn, "screen_results", region)
+        srt = conn.execute(text(
+            "SELECT MAX(run_ts) FROM screen_results "
+            "WHERE region = :r AND score_total IS NOT NULL"
+        ), {"r": region}).scalar()
         if srt is not None:
             for r in conn.execute(text(
                 "SELECT symbol, sector, score_total FROM screen_results "
-                "WHERE run_ts = :rt AND region = :r"
+                "WHERE run_ts = :rt AND region = :r AND score_total IS NOT NULL"
             ), {"rt": srt, "r": region}).fetchall():
                 score_map[(r[0] or "").upper()] = (r[1], r[2])
             # channel 1: screener top
