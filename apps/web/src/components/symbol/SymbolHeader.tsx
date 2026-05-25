@@ -5,6 +5,7 @@ import {
   type HoldingSnapshot,
 } from "@/lib/signals";
 import { PositionActions } from "./PositionActions";
+import { useWatchlist } from "@/providers/WatchlistProvider";
 
 type Props = {
   symbol: string;
@@ -74,6 +75,9 @@ export function SymbolHeader({
 
   const held = holding != null && holding.qty != null;
 
+  const { isWatched, toggle } = useWatchlist();
+  const watched = isWatched(symbol);
+
   return (
     <div
       style={{
@@ -122,16 +126,37 @@ export function SymbolHeader({
             {[sector, industry].filter(Boolean).join(" \u00B7 ")}
           </span>
         </div>
-        {held && holding && (
-          <div style={{ flexShrink: 0 }}>
+        <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            onClick={() => toggle(symbol)}
+            title={watched ? "Remove from watchlist" : "Add to watchlist"}
+            aria-label={watched ? "Remove from watchlist" : "Add to watchlist"}
+            aria-pressed={watched}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              padding: 0,
+              fontSize: "1.15rem",
+              lineHeight: 1,
+              color: watched ? "var(--accent, #1A8FD4)" : "var(--muted)",
+              opacity: watched ? 1 : 0.7,
+              transition: "opacity 0.15s, color 0.15s",
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.opacity = watched ? "1" : "0.7"; }}
+          >
+            {watched ? "★" : "☆"}
+          </button>
+          {held && holding && (
             <PositionActions
               symbol={symbol}
               holding={holding}
               onRefresh={onRefresh}
               onClose={onClose}
             />
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Row 2: Price + day change │ View │ Upside │ Confidence.

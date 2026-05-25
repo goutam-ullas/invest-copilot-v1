@@ -20,6 +20,7 @@ export function ResearchTabs({ active, onChange }: Props) {
   const tabs: { key: ResearchTab; label: string }[] = [
     { key: "stocks", label: "Stocks" },
     { key: "macro",  label: "Macro" },
+    { key: "watchlist", label: "Watchlist" },
   ];
   return (
     <div

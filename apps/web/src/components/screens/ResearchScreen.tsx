@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, useMemo, useCallback } from "react";
-import { portfolioEnrichedHoldings, portfolioEnrichedHoldingsSWR, opportunities, getAdvisorUsage, analystResearch } from "@/lib/client";
-import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
+import { portfolioEnrichedHoldings, portfolioEnrichedHoldingsSWR, opportunities, getAdvisorUsage, analystResearch, watchlistGet } from "@/lib/client";
+import type { EnrichedHolding, UnifiedOpportunity, WatchlistItem } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
+import { useWatchlist } from "@/providers/WatchlistProvider";
 import { CompareTable } from "@/components/shared/CompareTable";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
@@ -72,7 +73,10 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   function changeTab(tab: ResearchTab) {
     setActiveTab(tab);
     if (typeof window !== "undefined") {
-      const target = tab === "macro" ? "#research/macro" : "#research";
+      const target =
+        tab === "macro" ? "#research/macro"
+        : tab === "watchlist" ? "#research/watchlist"
+        : "#research";
       if (window.location.hash !== target) {
         window.history.replaceState(null, "", target);
       }
@@ -91,6 +95,11 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   const [screenLoading, setScreenLoading] = useState(false);
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
   const [showCompare, setShowCompare] = useState(false);
+  // Watchlist tab data (enriched list from the backend; the shared
+  // watched-symbol set lives in useWatchlist for the bookmark toggles).
+  const { isWatched, toggle: toggleWatch, watched } = useWatchlist();
+  const [wlItems, setWlItems] = useState<WatchlistItem[]>([]);
+  const [wlLoading, setWlLoading] = useState(false);
   // Opportunity filter state
   const [oppChannel, setOppChannel] = useState<string>("all");
   const [oppSort, setOppSort] = useState<string>("score");
@@ -149,6 +158,20 @@ export function ResearchScreen({ onOpenResearch }: Props) {
 
     return () => { cancelled = true; };
   }, []);
+
+  // Load the enriched watchlist (price/day-change/verdict) when the
+  // Watchlist tab is open. Re-fetches when the shared watched set
+  // changes so add/remove from anywhere stays in sync.
+  useEffect(() => {
+    if (activeTab !== "watchlist") return;
+    let cancelled = false;
+    setWlLoading(true);
+    watchlistGet()
+      .then((r) => { if (!cancelled) setWlItems(r?.items || []); })
+      .catch(() => { if (!cancelled) setWlItems([]); })
+      .finally(() => { if (!cancelled) setWlLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab, watched]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,6 +255,80 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         </div>
         <ResearchTabs active={activeTab} onChange={changeTab} />
         <MacroResearchPanel />
+      </div>
+    );
+  }
+
+  // Watchlist tab — a plain list of saved symbols (price · day change ·
+  // verdict), each row opens research; the star removes it.
+  if (activeTab === "watchlist") {
+    const fmtPct = (v: number | null | undefined) =>
+      v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+    return (
+      <div className="researchScreen">
+        <div className="researchHeader">
+          <h1 className="researchTitle">Research</h1>
+        </div>
+        <ResearchTabs active={activeTab} onChange={changeTab} />
+        {wlLoading && wlItems.length === 0 ? (
+          <div className="researchLoadingState">
+            <div className="researchSpinner" />
+            <p className="researchLoadingText">Loading watchlist…</p>
+          </div>
+        ) : wlItems.length === 0 ? (
+          <div style={{ padding: "32px 4px", color: "var(--muted)", fontSize: "0.86rem" }}>
+            Your watchlist is empty. Tap the ☆ on any opportunity, research card, or
+            symbol page to save it here.
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 1, marginTop: 12 }}>
+            {wlItems.map((it) => {
+              const dc = it.day_change_pct;
+              const dcColor = dc == null ? "var(--muted)" : dc >= 0 ? "var(--tone-good, #34d399)" : "var(--tone-bad, #f87171)";
+              return (
+                <div
+                  key={it.symbol}
+                  onClick={() => onOpenResearch(it.symbol)}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 12,
+                    padding: "12px 12px", cursor: "pointer", borderRadius: 8,
+                    transition: "background 0.12s",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.03)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                >
+                  <button
+                    onClick={(e) => { e.stopPropagation(); toggleWatch(it.symbol); }}
+                    title="Remove from watchlist"
+                    aria-label="Remove from watchlist"
+                    style={{
+                      background: "none", border: "none", cursor: "pointer", padding: 0,
+                      fontSize: "1rem", lineHeight: 1, color: "var(--accent, #1A8FD4)", flexShrink: 0,
+                    }}
+                  >★</button>
+                  <span style={{ fontWeight: 700, color: "var(--text)", minWidth: 64 }}>{it.symbol}</span>
+                  <span style={{ flex: 1 }} />
+                  {it.analyst_view && (
+                    <span style={{
+                      fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.03em",
+                      color: it.analyst_view === "POSITIVE" ? "var(--tone-good, #34d399)"
+                        : it.analyst_view === "NEGATIVE" ? "var(--tone-bad, #f87171)" : "var(--muted)",
+                    }}>
+                      {it.analyst_view === "POSITIVE" ? "Undervalued"
+                        : it.analyst_view === "NEGATIVE" ? "Overvalued" : "Fair value"}
+                    </span>
+                  )}
+                  <span style={{ minWidth: 88, textAlign: "right", color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+                    {it.price == null ? "—" : `$${it.price.toFixed(2)}`}
+                  </span>
+                  <span style={{ minWidth: 72, textAlign: "right", color: dcColor, fontVariantNumeric: "tabular-nums" }}>
+                    {fmtPct(dc)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
@@ -491,6 +588,8 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                 onOpenResearch={onOpenResearch}
                 compareSelected={compareSet.has(o.symbol)}
                 onToggleCompare={toggleCompare}
+                isWatched={isWatched(o.symbol)}
+                onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
               />
             ))}
           </div>

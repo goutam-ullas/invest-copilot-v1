@@ -20,6 +20,7 @@ import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { useWatchlist } from "@/providers/WatchlistProvider";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
@@ -84,6 +85,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
 
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady }: Props) {
   const { planTier, isDemoSession } = useAuth();
+  const { isWatched, toggle: toggleWatch } = useWatchlist();
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [risk, setRisk] = useState<any>(null);
@@ -1348,6 +1350,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   key={o.symbol}
                   opportunity={o}
                   onOpenResearch={onOpenResearch}
+                  isWatched={isWatched(o.symbol)}
+                  onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
                 />
               ))}
             </div>

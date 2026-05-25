@@ -17,6 +17,7 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { opportunities } from "@/lib/client";
 import type { UnifiedOpportunity, OpportunitiesResponse } from "@/lib/types";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { useWatchlist } from "@/providers/WatchlistProvider";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
@@ -45,6 +46,7 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
   // Compare mode
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
   const [showCompare, setShowCompare] = useState(false);
+  const { isWatched, toggle: toggleWatch } = useWatchlist();
 
   const toggleCompare = useCallback((symbol: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -192,6 +194,8 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
                 onOpenResearch={onOpenResearch}
                 compareSelected={compareSet.has(o.symbol)}
                 onToggleCompare={toggleCompare}
+                isWatched={isWatched(o.symbol)}
+                onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
               />
             ))}
           </div>

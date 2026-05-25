@@ -26,6 +26,7 @@ import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 import { FetchErrorToast } from "@/components/shared/FetchErrorToast";
 import { HealthBeaconBanner } from "@/components/shared/HealthBeaconBanner";
 import { AnalysisRunsProvider } from "@/providers/AnalysisRunsProvider";
+import { WatchlistProvider } from "@/providers/WatchlistProvider";
 import { AnalysisCompletionToast } from "@/components/notifications/AnalysisCompletionToast";
 import { DemoFeedbackIntercept } from "@/components/feedback/DemoFeedbackIntercept";
 import { TrialBanner } from "@/components/billing/TrialBanner";
@@ -404,6 +405,7 @@ export function AppLayout() {
   }, [isDemoSession]);
 
   return (
+    <WatchlistProvider>
     <AnalysisRunsProvider>
     <div className="appLayout">
       {/* 2026-05-20 — Phase C.1 background-mode UX. The
@@ -945,5 +947,6 @@ export function AppLayout() {
       </nav>
     </div>
     </AnalysisRunsProvider>
+    </WatchlistProvider>
   );
 }

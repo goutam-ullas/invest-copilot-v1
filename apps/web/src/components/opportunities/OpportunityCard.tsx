@@ -53,6 +53,9 @@ type Props = {
   /** Compare mode (rendered only when onToggleCompare is provided). */
   compareSelected?: boolean;
   onToggleCompare?: (symbol: string, e: React.MouseEvent) => void;
+  /** Watchlist toggle (rendered only when onToggleWatchlist is provided). */
+  isWatched?: boolean;
+  onToggleWatchlist?: (symbol: string, e: React.MouseEvent) => void;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -295,7 +298,7 @@ function HeaderUpside({
 
 // ── Main card ────────────────────────────────────────────────────────────────
 
-export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare }: Props) {
+export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare, isWatched, onToggleWatchlist }: Props) {
   const conv = o.conviction ?? null;
   const currentPrice = o.live_price ?? o.price_snapshot?.price ?? null;
   const targetBase = o.target_range?.target_base ?? null;
@@ -374,7 +377,32 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             </span>
           )}
         </div>
-        <HeaderUpside upsidePct={o.upside_pct} upsidePctAtAnalysis={o.upside_pct_at_analysis} />
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flexShrink: 0 }}>
+          {onToggleWatchlist && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onToggleWatchlist(o.symbol, e); }}
+              title={isWatched ? "Remove from watchlist" : "Add to watchlist"}
+              aria-label={isWatched ? "Remove from watchlist" : "Add to watchlist"}
+              aria-pressed={!!isWatched}
+              style={{
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                padding: 0,
+                fontSize: "1rem",
+                lineHeight: 1,
+                color: isWatched ? "var(--accent, #1A8FD4)" : "var(--muted)",
+                opacity: isWatched ? 1 : 0.6,
+                transition: "opacity 0.15s, color 0.15s",
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.opacity = isWatched ? "1" : "0.6"; }}
+            >
+              {isWatched ? "★" : "☆"}
+            </button>
+          )}
+          <HeaderUpside upsidePct={o.upside_pct} upsidePctAtAnalysis={o.upside_pct_at_analysis} />
+        </div>
       </div>
 
       {/* 2. Channel badge */}

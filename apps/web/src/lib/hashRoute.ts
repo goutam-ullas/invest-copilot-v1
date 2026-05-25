@@ -16,7 +16,7 @@
 export type Screen = "updates" | "portfolio" | "analysis" | "research" | "opportunities";
 
 /** Sub-tab inside the Research screen. `null` = default (Stocks). */
-export type ResearchTab = "stocks" | "macro";
+export type ResearchTab = "stocks" | "macro" | "watchlist";
 
 export type HashState = {
   screen: Screen | null;
@@ -90,7 +90,8 @@ export function parseHash(raw?: string): HashState {
   // (the screen treats null as the default Stocks tab).
   if (h.startsWith("research/")) {
     const sub = h.slice("research/".length).split("/", 1)[0].toLowerCase().trim();
-    const tab: ResearchTab | null = sub === "macro" || sub === "stocks" ? (sub as ResearchTab) : null;
+    const tab: ResearchTab | null =
+      sub === "macro" || sub === "stocks" || sub === "watchlist" ? (sub as ResearchTab) : null;
     return { screen: "research", symbol: null, researchTab: tab };
   }
   if (h === "strategy") {
