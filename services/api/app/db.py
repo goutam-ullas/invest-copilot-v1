@@ -59,6 +59,19 @@ def get_engine() -> Engine:
     #     sweeping the active universe, etc.). Skipped for sqlite tests.
     kwargs: dict = {"pool_pre_ping": False, "pool_recycle": 180}
     if not url.startswith("sqlite"):
+        # Connection pool sizing. The default QueuePool (size=5, overflow=10
+        # = 15 max) is too small for the scheduler process: APScheduler runs
+        # up to ~10 cron jobs concurrently and several fan out across the
+        # whole universe (filing_sentiment, news, regulatory, alt_demand),
+        # so the 15-connection ceiling is hit and checkouts time out
+        # ("QueuePool limit ... reached") — which also starves customer HTTP
+        # reads sharing the same pool. Neon's pooled endpoint (pgbouncer)
+        # comfortably handles far more, so give a larger, env-tunable pool.
+        # pool_timeout is bounded so a starved checkout fails fast instead of
+        # blocking 30s. All knobs overridable via env without a redeploy.
+        kwargs["pool_size"] = int(os.getenv("DB_POOL_SIZE", "20"))
+        kwargs["max_overflow"] = int(os.getenv("DB_MAX_OVERFLOW", "40"))
+        kwargs["pool_timeout"] = float(os.getenv("DB_POOL_TIMEOUT", "10"))
         kwargs["connect_args"] = {
             "keepalives": 1,
             "keepalives_idle": 30,
