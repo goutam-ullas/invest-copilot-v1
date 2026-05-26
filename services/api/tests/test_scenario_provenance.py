@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+from app.engines import scenario_provenance as sp
+from app.engines.evidence_provenance import (
+    SELF_REPORTED, INDEPENDENT, MARKET_DERIVED, DERIVED,
+)
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path/'t.db'}")
+    run_migrations(engine=eng)
+    return eng
+
+
+# ── classify_citation ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("token,expected", [
+    ("filing_risk_factors.regulatory[0].severity='HIGH'", SELF_REPORTED),
+    ("filing_opportunities.market_expansion[1]", SELF_REPORTED),
+    ("fundamentals.revenue_ttm", SELF_REPORTED),
+    ("recent_quarter.eps_actual", SELF_REPORTED),
+    ("guidance_trajectory: durable_raise", SELF_REPORTED),
+    ("sell_side.target_mean=210", INDEPENDENT),
+    ("consensus.rev_est_mean", INDEPENDENT),
+    ("peer_crossread: AMD margin trend", INDEPENDENT),
+    ("regulatory.fda_recall_count=0", INDEPENDENT),
+    ("news: antitrust settlement", INDEPENDENT),
+    ("technicals.rsi_14", MARKET_DERIVED),
+    ("insider.cluster_buy_flag", MARKET_DERIVED),
+    ("comps.ev_ebitda_peer_median", MARKET_DERIVED),
+    ("options.implied_vol_skew", MARKET_DERIVED),
+    ("reverse_dcf.implied_growth_5y=0.38", DERIVED),
+    ("scorecard.valuation_dim", DERIVED),
+])
+def test_classify_known_tokens(token, expected):
+    prov, label, _ = sp.classify_citation(token)
+    assert prov == expected, f"{token} -> {prov} (label={label})"
+    assert label
+
+
+def test_classify_unknown_is_unclassified_not_guessed():
+    prov, label, sec = sp.classify_citation("something_we_dont_recognize_xyz")
+    assert prov == sp.UNCLASSIFIED
+    assert sec is None
+
+
+def test_classify_marks_sec_table_for_filings_only():
+    _, _, sec = sp.classify_citation("filing_risk_factors.regulatory[0]")
+    assert sec == "filing_risk_factors"
+    _, _, sec2 = sp.classify_citation("sell_side.target_mean")
+    assert sec2 is None
+
+
+# ── resolve_citation: verifiable EDGAR link from a real accession ───────────
+
+def test_resolve_filing_citation_builds_edgar_url(db_engine, monkeypatch):
+    monkeypatch.setattr(sp, "get_engine", lambda: db_engine, raising=False)
+    # 18-digit accession; first 10 digits are the CIK (SEC convention).
+    accession = "000032019325000123"  # CIK 320193 (Apple), canonical -> 0000320193-25-000123
+    with db_engine.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO filing_risk_factors (symbol, as_of, accession_no, summary) "
+            "VALUES (:s, :a, :acc, :sm)"
+        ), {"s": "AAPL", "a": "2025-02-01T00:00:00Z", "acc": accession, "sm": "x"})
+        conn.commit()
+        out = sp.resolve_citation("AAPL", "filing_risk_factors.regulatory[0]='HIGH'", conn)
+    assert out["provenance"] == SELF_REPORTED
+    assert out["source_url"] and "sec.gov/Archives/edgar/data/320193/" in out["source_url"]
+    assert "Accession" in out["source_line"]
+
+
+def test_resolve_independent_citation_has_label_no_sec_url(db_engine):
+    with db_engine.connect() as conn:
+        out = sp.resolve_citation("AAPL", "sell_side.target_mean=210", conn)
+    assert out["provenance"] == INDEPENDENT
+    assert out["source_url"] is None
+    assert out["source_line"]
+
+
+def test_resolve_filing_without_accession_falls_back_to_listing(db_engine):
+    # No filing row stored → still link to the company EDGAR listing, label kept.
+    with db_engine.connect() as conn:
+        out = sp.resolve_citation("MSFT", "filing_opportunities.market_expansion[0]", conn)
+    assert out["provenance"] == SELF_REPORTED
+    assert out["source_url"] and "browse-edgar" in out["source_url"]
+
+
+# ── compute_scenario_independence ───────────────────────────────────────────
+
+def test_independence_ratio_math():
+    resolved = [
+        {"provenance": SELF_REPORTED},
+        {"provenance": INDEPENDENT},
+        {"provenance": MARKET_DERIVED},
+        {"provenance": DERIVED},
+    ]
+    ind = sp.compute_scenario_independence(resolved)
+    # independent+market = 2 of 4 classified
+    assert ind["independence_ratio"] == 0.5
+    assert ind["has_independent"] is True
+    assert ind["classified"] == 4
+
+
+def test_unclassified_excluded_from_ratio():
+    resolved = [
+        {"provenance": INDEPENDENT},
+        {"provenance": sp.UNCLASSIFIED},
+    ]
+    ind = sp.compute_scenario_independence(resolved)
+    assert ind["classified"] == 1
+    assert ind["independence_ratio"] == 1.0
+
+
+def test_all_company_authored_flags_zero_independence():
+    resolved = [
+        {"provenance": SELF_REPORTED},
+        {"provenance": SELF_REPORTED},
+    ]
+    ind = sp.compute_scenario_independence(resolved)
+    assert ind["independence_ratio"] == 0.0
+    assert ind["has_independent"] is False
+
+
+def test_empty_is_safe():
+    ind = sp.compute_scenario_independence([])
+    assert ind["independence_ratio"] == 0.0
+    assert ind["has_independent"] is False
+
+
+# ── has_independent_citation (validator signal) ─────────────────────────────
+
+def test_has_independent_true_when_mixed():
+    assert sp.has_independent_citation([
+        "filing_risk_factors.regulatory[0]", "sell_side.target_mean",
+    ]) is True
+
+
+def test_has_independent_false_when_only_company_authored():
+    assert sp.has_independent_citation([
+        "filing_risk_factors.regulatory[0]", "fundamentals.revenue",
+        "reverse_dcf.implied_growth",  # derived doesn't count as independent
+    ]) is False
+
+
+# ── attach_scenario_provenance: pulls from assumption + multiple blocks ─────
+
+def test_attach_pulls_from_forward_pe_and_peer_blocks(db_engine):
+    with db_engine.connect() as conn:
+        sc = {
+            "evidence_citations": ["filing_risk_factors.regulatory[0]"],
+            "forward_pe": {"evidence_citations": ["sell_side.target_mean"]},
+            "peer_multiples": {"evidence_citations": ["comps.ev_ebitda_peer_median"]},
+        }
+        out = sp.attach_scenario_provenance("AAPL", sc, conn)
+    assert len(out["evidence_resolved"]) == 3
+    assert out["independence"]["has_independent"] is True
+    assert out["independence"]["counts"][SELF_REPORTED] == 1

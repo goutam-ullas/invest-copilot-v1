@@ -265,6 +265,44 @@ export function ScenarioCard({
             </ScenarioRow>
           )}
 
+          {/* Evidence & independence — where this scenario's assumptions come
+              from + whether they rest on independent (not just company-
+              reported) sources. Degrades gracefully on pre-Phase-2 rows. */}
+          {(((assumptions?.evidence_resolved?.length ?? 0) > 0) ||
+            ((assumptions?.independence?.classified ?? 0) > 0)) && (
+            <ScenarioRow label="Evidence & independence">
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {(assumptions?.independence?.classified ?? 0) > 0 && (
+                  <div style={{ fontSize: "0.78rem", lineHeight: 1.5 }}>
+                    {assumptions?.independence?.has_independent ? (
+                      <span style={{ color: "var(--text)" }}>
+                        {Math.round((assumptions?.independence?.independence_ratio || 0) * 100)}%
+                        {" "}independent / market-derived
+                      </span>
+                    ) : (
+                      <span style={{ color: "#c79a2e" }}>
+                        ⚠ No independent corroboration — rests on company-reported / model evidence
+                      </span>
+                    )}
+                  </div>
+                )}
+                {(assumptions?.evidence_resolved?.length ?? 0) > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {assumptions!.evidence_resolved!.map((ev, i) => (
+                      <CitationPill
+                        key={i}
+                        label={ev.provenance_label || "source"}
+                        tooltip={`${ev.source_line}${ev.citation ? ` — cited: ${ev.citation}` : ""}`}
+                        url={ev.source_url || null}
+                        compact
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </ScenarioRow>
+          )}
+
           {/* Supporting cases */}
           {supportingCases.length > 0 && (
             <ScenarioRow label={`Supporting · ${supportingCases.length}`}>

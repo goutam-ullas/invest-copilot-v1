@@ -298,9 +298,15 @@ Call `propose_scenarios` with bear/base/bull. Each scenario needs:
   • `terminal_growth`, `exit_multiple` — optional overrides
   • `rationale` — ≥50 chars specifically justifying THIS scenario's values
   • `evidence_citations` — ≥2 specific tool output references
+    AT LEAST ONE citation must be an INDEPENDENT or market-derived source
+    (sell-side consensus, news, regulatory/government data, peer cross-read,
+    technicals, insider, comps, options) — a scenario must NOT rest solely on
+    the company's own filings/guidance. We publicly claim independent
+    corroboration, so ground each scenario in it.
     (e.g. "reverse_dcf.implied_growth_5y=0.38",
-          "filing_risk_factors.regulatory[0].severity='HIGH'",
-          "forward_guidance.revenue_direction='raised' (Q1 transcript)")
+          "filing_risk_factors.regulatory[0].severity='HIGH'",  (company-reported)
+          "sell_side.consensus_rating=BUY (18 analysts)",        (independent)
+          "comps.ev_ebitda_peer_median=12.4x")                   (market-derived)
 
   • `forward_pe` — MANDATORY BLOCK. Declare how the scenario's Forward P/E
     multiple is chosen. Two modes:

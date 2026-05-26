@@ -5032,6 +5032,29 @@ def _validate_scenario_bundle(
             f"{name}.evidence_citations: must be list of \u22652 specific "
             f"tool-output references (e.g. 'reverse_dcf.implied_growth_5y=0.38')."
         )
+    # Independence requirement: a scenario must not rest SOLELY on the
+    # company's own filings/guidance (or our own model). At least one citation
+    # must be independent or market-derived (sell-side, news, regulatory, peer
+    # cross-read, technicals, insider, comps, options). Backs the public claim
+    # that the analyst uses independent sources, not just SEC. Env-gated so it
+    # can be relaxed if it proves too strict in production.
+    if os.getenv("LA_SCENARIO_REQUIRE_INDEPENDENT", "1").lower() in ("1", "true", "yes"):
+        try:
+            from .scenario_provenance import has_independent_citation
+            all_cites = list(citations or [])
+            for _blk in ("forward_pe", "peer_multiples"):
+                _b = bundle.get(_blk)
+                if isinstance(_b, dict):
+                    all_cites += list(_b.get("evidence_citations") or [])
+            if all_cites and not has_independent_citation(all_cites):
+                errors.append(
+                    f"{name}.evidence_citations: at least one citation must be an "
+                    f"INDEPENDENT or market-derived source (e.g. sell-side consensus, "
+                    f"news, regulatory, peer cross-read, technicals, insider, comps) - "
+                    f"a scenario cannot rest solely on the company's own filings/guidance."
+                )
+        except Exception:
+            pass
 
     # Phase 7.6 \u2014 determine cap multiplier. When the agent's modeling_frame
     # declares \u22652 methods as unreliable (method_limits), this signals an
@@ -8123,6 +8146,22 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             merged.update(echoed)
         if merged:
             per_scenario[scen] = merged
+    # Source attribution + per-scenario independence. Resolve each scenario's
+    # free-text evidence_citations (assumption-level + forward_pe/peer blocks)
+    # into classified, source-linked citations and a per-scenario independence
+    # ratio so the UI can show WHERE the valuation assumptions come from and
+    # whether the scenario rests on independent (not solely company-authored)
+    # evidence. Deterministic; never breaks the finalize path.
+    if per_scenario:
+        try:
+            from .scenario_provenance import attach_scenario_provenance
+            from ..db import get_engine
+            _sym = kwargs.get("symbol")
+            with get_engine().connect() as _conn:
+                for _scen in per_scenario.values():
+                    attach_scenario_provenance(_sym, _scen, _conn)
+        except Exception as _pe:
+            log.warning("LA_RECONCILE: scenario provenance attach failed: %s", _pe)
     # Write the merged version back into the persisted verdict so downstream
     # consumers (numeric_consistency eval, frontend ScenarioAnalysisPanel,
     # narrative_composer anchors) see the full Phase 7.6 contract — not the

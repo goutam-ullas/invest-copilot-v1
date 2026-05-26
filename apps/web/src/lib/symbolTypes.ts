@@ -532,6 +532,32 @@ export type OptionalityBlock = {
   evidence?: OptionalityEvidence[];
 };
 
+/** Provenance class for a resolved citation (scenario_provenance.py). */
+export type ProvenanceClass =
+  | "self_reported"
+  | "independent"
+  | "market_derived"
+  | "derived"
+  | "unclassified";
+
+/** One scenario citation, classified + (for SEC filings) source-linked. */
+export type ResolvedCitation = {
+  citation: string;
+  provenance: ProvenanceClass;
+  provenance_label: string;
+  source_line: string;
+  source_url?: string | null;
+};
+
+/** Per-scenario independence summary (scenario_provenance.py). */
+export type ScenarioIndependence = {
+  counts?: Record<string, number>;
+  classified?: number;
+  independent_blocks?: number;
+  independence_ratio?: number;
+  has_independent?: boolean;
+};
+
 /** Stage 2 — per-scenario assumption bundle. */
 export type ScenarioAssumptions = {
   catalyst?: string;
@@ -545,6 +571,10 @@ export type ScenarioAssumptions = {
   forward_pe?: ForwardPeBlock;
   peer_multiples?: PeerMultiplesBlock;
   optionality?: OptionalityBlock;
+  /** Backend-resolved, classified + source-linked citations. */
+  evidence_resolved?: ResolvedCitation[];
+  /** Per-scenario independence ratio + class counts. */
+  independence?: ScenarioIndependence;
 };
 
 /** Stage 3 — per-method prices for one scenario. */

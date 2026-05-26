@@ -1,0 +1,75 @@
+"use client";
+
+/**
+ * SourcesIndependencePanel — page-level evidence-independence disclosure.
+ *
+ * Surfaces the briefing-level provenance ledger (backend
+ * `evidence_provenance.py`, persisted as `data.evidence_provenance`): the
+ * independence ratio + the source-class mix behind the whole analysis. This
+ * is what substantiates the public claim that the analyst uses independent
+ * sources in addition to SEC filings — shown honestly, including which inputs
+ * are the company's own (to be tested, not trusted).
+ *
+ * Renders nothing when the ledger is absent (pre-ledger rows / ETFs).
+ */
+
+import React from "react";
+
+type LedgerBlock = { block: string; provenance: string };
+export type EvidenceLedger = {
+  blocks?: LedgerBlock[];
+  counts?: Record<string, number>;
+  total_blocks?: number;
+  independent_blocks?: number;
+  independence_ratio?: number;
+};
+
+const CLASS_LABEL: Record<string, string> = {
+  independent: "Independent",
+  market_derived: "Market-derived",
+  self_reported: "Company-reported",
+  derived: "Model-derived",
+};
+const CLASS_ORDER = ["independent", "market_derived", "self_reported", "derived"];
+
+export function SourcesIndependencePanel({ ledger }: { ledger?: EvidenceLedger | null }) {
+  if (!ledger || !ledger.total_blocks) return null;
+  const ratio = Math.round((ledger.independence_ratio || 0) * 100);
+  const blocks = ledger.blocks || [];
+  const border = "1px solid var(--border, rgba(255,255,255,0.08))";
+
+  return (
+    <div style={{ border, borderRadius: 10, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ fontSize: "0.82rem", color: "var(--text)", fontWeight: 600 }}>
+        Sources &amp; independence
+      </div>
+      <div style={{ fontSize: "0.86rem", color: "var(--text)" }}>
+        <strong>{ratio}%</strong> of the evidence behind this analysis is independent or market-derived
+        <span style={{ color: "var(--muted)" }}>
+          {" "}({ledger.independent_blocks ?? 0} of {ledger.total_blocks} sources)
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {CLASS_ORDER.map((cls) => {
+          const items = blocks.filter((b) => b.provenance === cls);
+          if (!items.length) return null;
+          return (
+            <div key={cls} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
+              <span style={{ fontSize: "0.74rem", color: "var(--muted)", minWidth: 130 }}>
+                {CLASS_LABEL[cls] || cls}
+              </span>
+              <span style={{ fontSize: "0.8rem", color: "var(--text)" }}>
+                {items.map((i) => i.block).join(" · ")}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: "0.72rem", color: "var(--muted)", lineHeight: 1.5 }}>
+        Independent = third parties with no company-narrative incentive (sell-side, news,
+        regulators, peer cross-read). Company-reported = the company&apos;s own filings/guidance,
+        which we test rather than take at face value.
+      </div>
+    </div>
+  );
+}

@@ -35,6 +35,7 @@ import { ViewPosture } from "../scenarios/ViewPosture";
 import { approachDescription } from "../scenarios/approachHelpers";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { CoverageFooter } from "../shared/CoverageFooter";
+import { SourcesIndependencePanel } from "../shared/SourcesIndependencePanel";
 import { TabSectionDivider } from "./TabSectionDivider";
 import type { BullBearCase } from "../thesis/BullBearEvidence";
 import { extractCases } from "../thesis/extractCases";
@@ -212,6 +213,15 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         <>
           <TabSectionDivider label="The single biggest risk we see" />
           <PrimaryRiskCallout primaryRisk={primaryRisk} />
+        </>
+      )}
+
+      {/* Evidence-independence ledger — substantiates the independent-sources
+          claim at the analysis level. Renders nothing on pre-ledger rows. */}
+      {data?.evidence_provenance && (
+        <>
+          <TabSectionDivider label="Sources & independence" />
+          <SourcesIndependencePanel ledger={data.evidence_provenance} />
         </>
       )}
 
