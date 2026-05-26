@@ -70,6 +70,21 @@ NARRATIVE_MODEL = os.getenv("NARRATIVE_MODEL", "claude-opus-4-7")
 # figures that are legitimately different.
 DOLLAR_DRIFT_TOLERANCE = 0.02
 
+# Phase HH1 — commodity-spot leak guard. Miners / energy / commodity names
+# tempt the agent to anchor on the underlying spot price ($/oz gold,
+# $/bbl oil) as if it were a per-share value. Prod case (CDE, 2026-05-26):
+# Coeur Mining ~$17.63/share, agent thesis cited "$2,800" (gold spot/oz)
+# as a per-share anchor — 159× spot. The anchor validator already rejects
+# it when anchors are present, but rejects with no safe fallback, and a
+# commodity name with no per-share anchors would let it through entirely.
+# This guard runs INDEPENDENT of the anchor list: any bare $-figure more
+# than IMPLAUSIBLE_SPOT_MULT × current_price is structurally impossible as
+# a per-share target and is rejected outright. Disable via env var.
+NARRATIVE_SPOT_GUARD_ENABLED = os.getenv(
+    "NARRATIVE_SPOT_GUARD_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+IMPLAUSIBLE_SPOT_MULT = float(os.getenv("NARRATIVE_IMPLAUSIBLE_SPOT_MULT", "8.0"))
+
 # Forbidden keywords — UPPERCASE only. Real trade recommendations use
 # "BUY rating" / "HOLD the stock" / "SELL-rated". Natural prose uses
 # lowercase "hold the position", "buy side", etc., which are fine.
@@ -228,6 +243,7 @@ CRITICAL RULES:
        Do NOT compute upside against any price OTHER than the current_price given. If you cite "+54% upside" in why_now and "+64% upside" in thesis you have made an error — both must match the same upside_base value.
    2c. Multiples (Nx): every cited P/E / EV/EBITDA / PEG must match a value in valuation_metrics or per_scenario_method.{forward_pe, peer_multiples} within ±5% relative. DO NOT cite per-scenario multiples ("bear at 11x", "bull on 18x") unless that exact multiple is present in per_scenario_assumptions.{scen}.forward_pe.multiple or per_scenario_assumptions.{scen}.peer_multiples.ev_ebitda_multiple. If only the BASE multiple is given (typical), you may cite it once for the base case ONLY.
    2d. variant_perception SCOPE: this field is for "what consensus is missing" qualitatively — NOT a place for sub-scenario what-if calculations. Do NOT introduce intermediate prices ("fair value if multiple compresses to 12x is $266"), what-if dollar amounts, or alternate scenarios with new percentages. The numeric anchors allowed here are exactly the same set as in thesis (Rules 2a/2b/2c). Talk about consensus mispricing in qualitative terms (which catalysts are underweighted, which methodology gaps consensus has missed); leave the numbers to thesis. The composer validator now enforces dollar-anchor matching on variant_perception just like thesis — fabricated $-amounts will be rejected.
+2e. COMMODITY SPOT PRICES ARE NOT PER-SHARE VALUES. For miners, energy, and commodity names, the underlying spot price ($/oz gold, $/bbl oil, $/lb copper) is an INPUT to the model, never a per-share anchor. NEVER write a bare "$NNNN" that is the spot price — if you must reference it, always attach the unit ("$2,800/oz gold"). A per-share target that is many times the current share price is an error.
 3. The view (POSITIVE / NEUTRAL / NEGATIVE) is a valuation assessment, NOT a trade recommendation. Never use the words BUY, SELL, or HOLD.
 4. Probability-weighted expected_price is the single most important headline number. Cite it at least once in the thesis.
 5. Style: crisp, declarative, sell-side analyst voice. No filler ("It's worth noting...", "I believe..."). No hedging adverbs unless the probabilities themselves warrant it.
@@ -848,6 +864,35 @@ def _validate_narrative(
     #
     # Every dollar figure in the thesis that doesn't match any anchor
     # triggers rejection + fallback to canonical template.
+    # Phase HH1 — commodity-spot leak guard (runs BEFORE the anchor block so
+    # it catches names with no per-share anchors). Any bare $-figure that is
+    # >IMPLAUSIBLE_SPOT_MULT× the current price cannot be a per-share target
+    # — it is almost certainly a commodity spot price ($/oz, $/bbl) the agent
+    # mistook for a per-share value. Reject so the caller falls back to the
+    # deterministic templated narrative. Per-share ratios (EPS/dividend) are
+    # tiny, never large multiples of price, so they are unaffected.
+    if (
+        NARRATIVE_SPOT_GUARD_ENABLED
+        and isinstance(current_price, (int, float))
+        and current_price > 0
+    ):
+        spot_ceiling = current_price * IMPLAUSIBLE_SPOT_MULT
+        for fname, ftext in (
+            ("thesis", thesis),
+            ("variant_perception", variant),
+            ("why_now", why_now),
+            ("primary_risk", primary_risk),
+            ("explanation_short", explanation),
+        ):
+            for f in _extract_dollar_figures(ftext):
+                if f > spot_ceiling:
+                    raise NarrativeValidationError(
+                        f"{fname} cites ${f:.2f} which is {f / current_price:.0f}× the "
+                        f"current price ${current_price:.2f} — implausible as a per-share "
+                        f"value (likely a commodity spot price); ceiling "
+                        f"${spot_ceiling:.2f}"
+                    )
+
     anchors: list[float] = []
     for k in ("target_low", "target_base", "target_high", "expected_price"):
         v = verdict.get(k)

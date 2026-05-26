@@ -307,6 +307,172 @@ def test_validator_rejects_short_variant(
 
 
 # ---------------------------------------------------------------------------
+# Phase HH1 — commodity-spot leak guard (CDE-class)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def reconciled_cde_verdict():
+    """A reconciled verdict shaped like the prod CDE 2026-05-26 drift case.
+
+    Coeur Mining, a ~$17.63/share silver/gold miner. Reconciled scenario
+    anchors are sane ($14.63 / $25.72 / $38.71) but the agent's thesis
+    cited "$2,800" — the gold spot price per ounce — as a per-share anchor.
+    """
+    return {
+        "symbol": "CDE",
+        "view": "POSITIVE",
+        "conviction_score": 58,
+        "target_low": 14.63,
+        "target_base": 25.72,
+        "target_high": 38.71,
+        "expected_price": 24.50,
+        "scenario_probabilities": {"bull": 0.30, "base": 0.50, "bear": 0.20},
+        "per_scenario_assumptions": {
+            "bull": {"catalyst": "Rochester ramp + gold strength", "growth_cagr": 0.18},
+            "base": {"catalyst": "Production guidance met", "growth_cagr": 0.10},
+            "bear": {"catalyst": "Cost inflation + grade decline", "growth_cagr": 0.02},
+        },
+    }
+
+
+def test_spot_guard_rejects_commodity_spot_as_per_share(reconciled_cde_verdict):
+    """CDE-shaped bug: thesis cites a bare $2,800 (gold spot/oz) as a
+    per-share anchor on a ~$17.63 stock (159×). The spot guard rejects it
+    regardless of which reconciled anchor it is closest to."""
+    bad = {
+        "thesis": (
+            "Coeur Mining screens POSITIVE with expected price $24.50. With "
+            "gold at $2,800 the base case targets $25.72 anchored by the "
+            "Rochester ramp, while the bull case reaches $38.71 on sustained "
+            "metal strength. The bear case at $14.63 reflects cost inflation."
+        ),
+        "explanation_short": "POSITIVE: $24.50 expected on gold strength.",
+        "why_now": "Rochester ramp + gold strength near term.",
+        "primary_risk": "Cost inflation compresses margins.",
+        "variant_perception": (
+            "The Street underweights Rochester's ramp and the operating "
+            "leverage Coeur has to sustained gold strength versus its "
+            "production-guidance base case."
+        ),
+    }
+    with pytest.raises(NarrativeValidationError, match="implausible as a per-share"):
+        _validate_narrative(bad, reconciled_cde_verdict, "CDE", current_price=17.63)
+
+
+def test_spot_guard_runs_without_anchors():
+    """A commodity name with NO per-share anchors must still reject a
+    spot-price token — the guard runs independent of the anchor list."""
+    verdict_no_anchors = {"symbol": "CDE", "view": "NEUTRAL"}
+    bad = {
+        "thesis": (
+            "Coeur Mining is fairly valued. With gold trading at $2,800 the "
+            "miner enjoys operating leverage, but cost inflation offsets much "
+            "of the upside and leaves the risk/reward balanced near term."
+        ),
+        "explanation_short": "NEUTRAL miner on gold leverage.",
+        "why_now": "Gold near record levels.",
+        "primary_risk": "Cost inflation.",
+        "variant_perception": (
+            "The Street underweights Rochester's ramp and the operating "
+            "leverage Coeur has to sustained gold strength versus a flat "
+            "production base case."
+        ),
+    }
+    with pytest.raises(NarrativeValidationError, match="implausible as a per-share"):
+        _validate_narrative(
+            bad, verdict_no_anchors, "CDE", current_price=17.63
+        )
+
+
+def test_spot_guard_allows_unit_tagged_spot_price(reconciled_cde_verdict):
+    """'$2,800/oz' (unit-tagged) is excluded by _extract_dollar_figures, so
+    the guard does not fire — legitimate commodity-price references pass."""
+    ok = {
+        "thesis": (
+            "Coeur Mining screens POSITIVE with expected price $24.50. With "
+            "gold at $2,800/oz the base case targets $25.72 on the Rochester "
+            "ramp, the bull case reaches $38.71 on sustained metal strength, "
+            "and the bear case at $14.63 reflects cost inflation."
+        ),
+        "explanation_short": "POSITIVE: $24.50 expected on gold strength.",
+        "why_now": "Rochester ramp + gold strength near term.",
+        "primary_risk": "Cost inflation compresses margins.",
+        "variant_perception": (
+            "The Street underweights Rochester's ramp and the operating "
+            "leverage Coeur has to sustained gold strength versus its "
+            "production-guidance base case."
+        ),
+    }
+    # Should not raise.
+    _validate_narrative(ok, reconciled_cde_verdict, "CDE", current_price=17.63)
+
+
+def test_spot_guard_disabled_via_env(monkeypatch):
+    """Isolate the guard from the anchor validator: give the verdict an
+    explicit $2,800 anchor so the anchor check passes, leaving the spot
+    guard as the only thing that could reject. Guard ON -> reject;
+    guard OFF -> pass."""
+    verdict = {
+        "symbol": "CDE",
+        "view": "NEUTRAL",
+        "target_low": 14.63,
+        "target_base": 25.72,
+        "target_high": 2800.0,
+    }
+    bad = {
+        "thesis": (
+            "Coeur Mining is fairly valued today. The bull tail prices "
+            "$2,800 in a runaway-metals scenario, but the base case at $25.72 "
+            "and bear at $14.63 frame a balanced risk/reward near term."
+        ),
+        "explanation_short": "NEUTRAL miner on gold leverage.",
+        "why_now": "Gold near record levels.",
+        "primary_risk": "Cost inflation.",
+        "variant_perception": (
+            "The Street underweights Rochester's ramp and the operating "
+            "leverage Coeur has to sustained gold strength versus a flat "
+            "production base case."
+        ),
+    }
+    # Guard ON -> rejected (2800 >> 8x spot).
+    monkeypatch.setattr(narrative_composer, "NARRATIVE_SPOT_GUARD_ENABLED", True)
+    with pytest.raises(NarrativeValidationError, match="implausible as a per-share"):
+        _validate_narrative(bad, verdict, "CDE", current_price=17.63)
+    # Guard OFF -> anchor check passes ($2,800 is an anchor) -> no rejection.
+    monkeypatch.setattr(narrative_composer, "NARRATIVE_SPOT_GUARD_ENABLED", False)
+    _validate_narrative(bad, verdict, "CDE", current_price=17.63)
+
+
+def test_canonical_rebuild_produces_clean_narrative():
+    """The DRIFT RISK fallback rebuilds a deterministic templated thesis from
+    the reconciled anchors. Verify the rebuild never contains the polluted
+    $2,800 token and only cites the sane per-share anchors."""
+    from app.engines.analyst_tools import _build_canonical_thesis
+
+    built = _build_canonical_thesis(
+        view="POSITIVE",
+        expected_price=24.50,
+        current_price=17.63,
+        target_low=14.63,
+        target_base=25.72,
+        target_high=38.71,
+        probs={"bull": 0.30, "base": 0.50, "bear": 0.20},
+        per_scenario_assumptions={
+            "bull": {"catalyst": "Rochester ramp + gold strength"},
+            "base": {"catalyst": "Production guidance met"},
+            "bear": {"catalyst": "Cost inflation + grade decline"},
+        },
+    )
+    assert built
+    assert "2800" not in built and "2,800" not in built
+    assert "$24.50" in built  # expected price cited
+    # All dollar figures in the rebuilt thesis are sane per-share values.
+    for f in _extract_dollar_figures(built):
+        assert f <= 17.63 * 8.0, f"rebuilt thesis leaked implausible figure ${f}"
+
+
+# ---------------------------------------------------------------------------
 # Integration tests — generate_final_narrative
 # ---------------------------------------------------------------------------
 
