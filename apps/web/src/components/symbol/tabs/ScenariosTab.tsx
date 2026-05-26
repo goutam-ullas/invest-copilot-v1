@@ -165,6 +165,27 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
             / target / R/R), so we don't restate that here. */}
       <MethodologySummary frame={modelingFrame} approachDescription={approachText} />
 
+      {/* View ↔ target divergence note — surfaces the "fair value with large
+          upside" tension (e.g. NEUTRAL but +46% expected) instead of shipping
+          a self-contradictory card. Additive; the view is never changed. */}
+      {data?.view_target_divergence?.reason && (
+        <div
+          style={{
+            border: "1px solid var(--border, rgba(255,255,255,0.08))",
+            borderLeft: "3px solid #c79a2e",
+            borderRadius: 8,
+            padding: "10px 14px",
+            fontSize: "0.82rem",
+            color: "var(--text)",
+            lineHeight: 1.5,
+            background: "rgba(199,154,46,0.06)",
+          }}
+        >
+          <strong>Heads up — view vs. target:</strong>{" "}
+          {data.view_target_divergence.reason}
+        </div>
+      )}
+
       {/* 2. Narrative (variant perception + why-now + thesis prose) */}
       {hasNarrative && (
         <CoherentThesisNarrative

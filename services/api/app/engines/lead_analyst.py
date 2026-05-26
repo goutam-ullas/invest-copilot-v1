@@ -2487,6 +2487,10 @@ def persist_verdict(
         "reconciliation_forced": bool(verdict.get("_reconciliation_forced")),
         "reconciliation_errors": verdict.get("_reconciliation_errors") or [],
         "finalize_retries": verdict.get("_finalize_retries", 0),
+        # Additive view↔target divergence flag (e.g. NEUTRAL with large
+        # probability-weighted upside). Surfaced for transparency; the view is
+        # never flipped. null when consistent / guard off.
+        "view_target_divergence": verdict.get("_view_target_divergence"),
         # Phase 7.2b / 7.2c — deterministic triad + source label
         "canonical_targets": _canonical_targets,
         "triad_source": _triad_source,
