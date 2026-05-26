@@ -237,13 +237,22 @@ def approve(queue_id: int, model: str | None = "opus", operator: str | None = No
         def _run() -> None:
             _mark(queue_id, "running")
             try:
-                from .analyst import run_analyst_latest
-                r = run_analyst_latest(
-                    symbols_override=[symbol],
-                    region=region,
-                    user_id=None,
-                    model_override=model_string,
-                )
+                if model_label == "sonnet":
+                    # Route Sonnet approvals through the dedicated pre-screen so
+                    # the verdict persists under 'lead_analyst:sonnet:v1' —
+                    # isolated from prod reads (which filter 'lead_analyst:v1')
+                    # and tracked by the Sonnet-vs-Opus bake-off. Using
+                    # run_analyst_latest here would mislabel it as prod v1.
+                    from .sonnet_prescreen import run_sonnet_prescreen
+                    r = run_sonnet_prescreen([symbol], region=region)
+                else:
+                    from .analyst import run_analyst_latest
+                    r = run_analyst_latest(
+                        symbols_override=[symbol],
+                        region=region,
+                        user_id=None,
+                        model_override=model_string,
+                    )
                 ok = bool(r.get("ok"))
                 _mark(queue_id, "done" if ok else "failed", result=r)
             except Exception as e:

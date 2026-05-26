@@ -2198,6 +2198,19 @@ def job_sonnet_prescreen():
         with get_engine().connect() as conn:
             sc = get_smart_candidates(conn, region="us", target_n=pool_n)
         symbols = sc.get("symbols") or []
+        # Sonnet is real spend (~$0.44/symbol). When the manual gate is on, do
+        # NOT auto-run — enqueue the pool to reanalysis_queue for the operator
+        # to approve on the dashboard (approve with model='sonnet' runs the
+        # isolated pre-screen path). Mirrors job_analyst / event_driven gating.
+        if settings.REANALYSIS_MANUAL_GATE:
+            from app.engines.reanalysis_queue import enqueue_candidates
+            q = enqueue_candidates(
+                symbols, {"sonnet_prescreen": symbols},
+                source="sonnet_prescreen", region="us",
+            )
+            log.info("scheduler: sonnet_prescreen MANUAL-GATED — enqueued %s of %d "
+                     "(awaiting operator approval on dashboard)", q, len(symbols))
+            return
         result = run_sonnet_prescreen(symbols, region="us")
         log.info("scheduler: sonnet_prescreen done: processed=%s of %d pool",
                  result.get("processed"), len(symbols))
