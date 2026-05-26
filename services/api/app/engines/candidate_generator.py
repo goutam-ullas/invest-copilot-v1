@@ -13,8 +13,6 @@ for unbiased measurement.
 Channels (all cheap deterministic table reads; the Haiku triage is an optional
 recall channel layered on top by the caller):
   - screener_top         : factor model's highest-scored names (the legacy lens)
-  - screener_contrarian  : factor model's LOWEST-scored names (mean-reversion /
-                           turnaround the top-N lens structurally never surfaces)
   - regulatory           : material FDA / federal-award signals
   - alt_demand           : Wikipedia/GitHub demand inflections
   - insider_cluster      : insider cluster-buys / large net buys
@@ -43,7 +41,6 @@ _TARGET_N = int(os.getenv("SMART_FUNNEL_TARGET_N", "200"))
 _PER_SECTOR_CAP = int(os.getenv("SMART_FUNNEL_PER_SECTOR_CAP", "40"))
 _HOLDOUT_N = int(os.getenv("SMART_FUNNEL_HOLDOUT_N", "15"))
 _SCREENER_TOP_N = int(os.getenv("SMART_FUNNEL_SCREENER_TOP_N", "120"))
-_CONTRARIAN_N = int(os.getenv("SMART_FUNNEL_CONTRARIAN_N", "30"))
 _ALT_TREND_THRESH = float(os.getenv("SMART_FUNNEL_ALT_TREND_THRESH", "0.15"))
 _INSIDER_NET_USD = float(os.getenv("SMART_FUNNEL_INSIDER_NET_USD", "1000000"))
 # expected_upside: consensus PT gap (and DCF margin of safety) ranking.
@@ -115,9 +112,11 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
             )
             for s, sc in top[:_SCREENER_TOP_N]:
                 _add(s, "screener_top", score_map[s][0], sc)
-            # channel 2: screener contrarian tail
-            for s, sc in top[-_CONTRARIAN_N:]:
-                _add(s, "screener_contrarian", score_map[s][0], sc)
+            # NB: the old "screener_contrarian" channel (bottom factor-score
+            # tail) was removed — the blended-worst names conflate "mispriced
+            # and hated" with "correctly hated", so it was a low-signal Opus
+            # idea source. Sentiment/sell-side contrarian belongs in a separate
+            # purpose-built channel, not the factor-score tail.
     except Exception as e:
         log.warning("candidate_generator: screener channel failed: %s", e)
 
