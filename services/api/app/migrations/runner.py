@@ -843,6 +843,13 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260525_0152",
         module="app.migrations.versions.v20260526_0153_llm_usage",
     ),
+    # Cross-process L2 cache for goal_alignment Haiku scores — stops the
+    # per-process in-memory cache from re-scoring on every Opportunities load.
+    Migration(
+        revision="20260526_0154",
+        down_revision="20260526_0153",
+        module="app.migrations.versions.v20260526_0154_goal_alignment_cache",
+    ),
 ]
 
 

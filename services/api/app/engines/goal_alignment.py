@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..core.config import settings
@@ -79,6 +80,83 @@ def _cache_set(key: tuple[str, str, str], val: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# DB-backed L2 cache (cross-process + restart-durable). The L1 cache above is
+# per-process; with uvicorn --workers 2 × 2 app machines (4 processes) + the
+# frequent restarts, L1 alone re-scored the same (uid, sym, run_key) on nearly
+# every Opportunities computation — a sustained Haiku-call leak. The L2 row is
+# keyed identically and naturally invalidated when a fresh LA verdict changes
+# run_key. TTL bounds rows whose run_key is stable/empty. Never raises.
+# ---------------------------------------------------------------------------
+
+# 14 days: run_key (LA run_ts) is the primary invalidator; TTL is just a floor.
+_DB_CACHE_TTL_DAYS = int(os.getenv("GOAL_ALIGNMENT_DB_CACHE_TTL_DAYS", "14"))
+
+
+def _db_cache_get(key: tuple[str, str, str]) -> dict[str, Any] | None:
+    uid, sym, run_key = key
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT score, aligned, rationale, model FROM goal_alignment_cache "
+                "WHERE user_id = :u AND symbol = :s AND run_key = :rk "
+                "AND created_at >= :cut"
+            ), {
+                "u": uid, "s": sym, "rk": run_key,
+                "cut": datetime.now(timezone.utc) - timedelta(days=_DB_CACHE_TTL_DAYS),
+            }).fetchone()
+        if not row:
+            return None
+        return {
+            "score": float(row[0]) if row[0] is not None else 0.5,
+            "aligned": bool(row[1]),
+            "rationale": row[2] or "",
+            "model": row[3] or GOAL_ALIGNMENT_MODEL,
+            "_ok": True,
+        }
+    except Exception as e:
+        log.debug("goal_alignment: db cache get failed for %s: %s", sym, e)
+        return None
+
+
+def _db_cache_set(key: tuple[str, str, str], val: dict[str, Any]) -> None:
+    uid, sym, run_key = key
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+        if is_sqlite:
+            sql = (
+                "INSERT OR REPLACE INTO goal_alignment_cache "
+                "(user_id, symbol, run_key, score, aligned, rationale, model, created_at) "
+                "VALUES (:u, :s, :rk, :sc, :al, :ra, :mo, :now)"
+            )
+        else:
+            sql = (
+                "INSERT INTO goal_alignment_cache "
+                "(user_id, symbol, run_key, score, aligned, rationale, model, created_at) "
+                "VALUES (:u, :s, :rk, :sc, :al, :ra, :mo, :now) "
+                "ON CONFLICT (user_id, symbol, run_key) DO UPDATE SET "
+                "score = EXCLUDED.score, aligned = EXCLUDED.aligned, "
+                "rationale = EXCLUDED.rationale, model = EXCLUDED.model, "
+                "created_at = EXCLUDED.created_at"
+            )
+        with eng.connect() as conn:
+            conn.execute(text(sql), {
+                "u": uid, "s": sym, "rk": run_key,
+                "sc": val.get("score"), "al": bool(val.get("aligned")),
+                "ra": val.get("rationale"), "mo": val.get("model"),
+                "now": datetime.now(timezone.utc),
+            })
+            conn.commit()
+    except Exception as e:
+        log.debug("goal_alignment: db cache set failed for %s: %s", sym, e)
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -116,6 +194,12 @@ def score_opportunity_alignment(
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
+    # L2: cross-process / restart-durable cache. Populates L1 on hit so
+    # repeated reads in this process stay free.
+    db_cached = _db_cache_get(cache_key)
+    if db_cached is not None:
+        _cache_set(cache_key, db_cached)
+        return db_cached
 
     try:
         payload = _build_payload(opportunity, user_profile)
@@ -169,6 +253,7 @@ def score_opportunity_alignment(
         "_ok": True,
     }
     _cache_set(cache_key, result)
+    _db_cache_set(cache_key, result)
     log.info(
         "goal_alignment: sym=%s score=%.2f aligned=%s rationale=%r",
         sym, score, result["aligned"], rationale[:80],

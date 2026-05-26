@@ -187,10 +187,24 @@ def _startup():
     except Exception:
         pass
 
-    # Optional scheduler
+    # Optional scheduler.
+    # On Fly there is a dedicated `scheduler` process (scripts.run_scheduler)
+    # that runs cron. The `app` process is `uvicorn --workers 2` across 2
+    # machines = 4 processes; if each also started the scheduler we'd run every
+    # cron job 4× (duplicate LLM spend) AND saturate each app process's DB pool
+    # with universe-wide fan-out, starving customer reads. So: never start the
+    # embedded scheduler inside a Fly process group other than `scheduler`.
+    # Locally (FLY_PROCESS_GROUP unset) ENABLE_SCHEDULER behaves as before.
     if settings.ENABLE_SCHEDULER:
-        from .workers.scheduler import start_scheduler
-        start_scheduler()
+        _fpg = os.getenv("FLY_PROCESS_GROUP")
+        if _fpg and _fpg != "scheduler":
+            log.info(
+                "Skipping embedded scheduler in Fly process group %r "
+                "(dedicated scheduler process handles cron).", _fpg,
+            )
+        else:
+            from .workers.scheduler import start_scheduler
+            start_scheduler()
 
     # Backfill app_users for portfolio holders who don't have a row yet
     try:
