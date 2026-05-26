@@ -36,6 +36,13 @@ def db_engine(tmp_path):
     ("options.implied_vol_skew", MARKET_DERIVED),
     ("reverse_dcf.implied_growth_5y=0.38", DERIVED),
     ("scorecard.valuation_dim", DERIVED),
+    # Natural-language citation phrasings the LA actually emits:
+    ("10-K Item 1A SDN displacement HIGH severity", SELF_REPORTED),
+    ("filing_risk_factor #2: tariff escalation HIGH severity", SELF_REPORTED),
+    ("briefing opportunity #1: Services AI/data infrastructure", SELF_REPORTED),
+    ("adversarial: Walmart AI + DTC erosion 150bps GM", DERIVED),
+    ("bull_champion: ecommerce 20%+ growth, intl runway", DERIVED),
+    ("calibrator bull growth 10.8% implies super-cycle", DERIVED),
 ])
 def test_classify_known_tokens(token, expected):
     prov, label, _ = sp.classify_citation(token)

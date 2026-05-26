@@ -56,10 +56,16 @@ UNCLASSIFIED = "unclassified"
 # latest accession backs a verifiable EDGAR link (SELF_REPORTED filings only).
 _CITATION_RULES: list[tuple[str, str, str, str | None]] = [
     # ── Company-authored (SEC self-reported) — verifiable via accession ──
-    ("filing_risk_factors", SELF_REPORTED, "10-K Item 1A risk factors", "filing_risk_factors"),
-    ("risk_factors", SELF_REPORTED, "10-K Item 1A risk factors", "filing_risk_factors"),
-    ("filing_opportunities", SELF_REPORTED, "10-K Item 7 (MD&A) opportunities", "filing_opportunities"),
-    ("opportunities", SELF_REPORTED, "10-K Item 7 (MD&A) opportunities", "filing_opportunities"),
+    ("filing_risk_factor", SELF_REPORTED, "10-K Item 1A risk factors", "filing_risk_factors"),
+    ("risk_factor", SELF_REPORTED, "10-K Item 1A risk factors", "filing_risk_factors"),
+    ("item_1a", SELF_REPORTED, "10-K Item 1A risk factors", "filing_risk_factors"),
+    ("filing_opportunit", SELF_REPORTED, "10-K Item 7 (MD&A) opportunities", "filing_opportunities"),
+    ("opportunit", SELF_REPORTED, "10-K Item 7 (MD&A) opportunities", "filing_opportunities"),
+    ("item_7", SELF_REPORTED, "10-K Item 7 (MD&A)", "filing_opportunities"),
+    ("md&a", SELF_REPORTED, "10-K Item 7 (MD&A)", "filing_opportunities"),
+    ("10_k", SELF_REPORTED, "SEC 10-K filing", "filing_risk_factors"),
+    ("10_q", SELF_REPORTED, "SEC 10-Q filing", "filing_risk_factors"),
+    ("8_k", SELF_REPORTED, "SEC 8-K filing", "filing_risk_factors"),
     ("segment", SELF_REPORTED, "10-K segment disclosure", "company_segments"),
     ("guidance_trajectory", SELF_REPORTED, "Company guidance trajectory", None),
     ("guidance", SELF_REPORTED, "Company guidance", None),
@@ -101,6 +107,10 @@ _CITATION_RULES: list[tuple[str, str, str, str | None]] = [
     ("peer_multiple", MARKET_DERIVED, "Peer-relative multiples", None),
     ("peer_regression", MARKET_DERIVED, "Peer multiple regression", None),
     # ── Derived (our own model transformations — not external evidence) ──
+    ("adversarial", DERIVED, "Adversarial challenge (model-derived)", None),
+    ("bull_champion", DERIVED, "Bull-champion challenge (model-derived)", None),
+    ("calibrator", DERIVED, "Calibrator baseline (model-derived)", None),
+    ("self_relative", DERIVED, "Self-relative valuation (model-derived)", None),
     ("reverse_dcf", DERIVED, "Reverse DCF (model-derived)", None),
     ("dcf", DERIVED, "DCF (model-derived)", None),
     ("tornado", DERIVED, "Tornado sensitivity (model-derived)", None),
