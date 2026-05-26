@@ -1273,7 +1273,12 @@ def _material_event_insights(eng, user_id: str) -> list[dict]:
             text(
                 f"""
                 SELECT DISTINCT ne.article_id, ne.event_type, ne.severity,
-                       ne.rationale, nel.symbol, nel.relevance
+                       ne.rationale, nel.symbol, nel.relevance,
+                       CASE LOWER(COALESCE(ne.severity, ''))
+                         WHEN 'critical' THEN 0
+                         WHEN 'high' THEN 1
+                         ELSE 2
+                       END AS sev_rank
                 FROM news_events ne
                 JOIN news_event_symbol_link nel ON nel.article_id = ne.article_id
                 JOIN portfolio_positions p ON p.symbol = nel.symbol AND p.user_id = :uid
@@ -1281,13 +1286,7 @@ def _material_event_insights(eng, user_id: str) -> list[dict]:
                   AND LOWER(COALESCE(ne.severity, '')) IN ('high', 'critical')
                   AND {ts_filter}
                   AND COALESCE(p.qty, 0) <> 0
-                ORDER BY
-                  CASE LOWER(COALESCE(ne.severity, ''))
-                    WHEN 'critical' THEN 0
-                    WHEN 'high' THEN 1
-                    ELSE 2
-                  END,
-                  ne.article_id DESC
+                ORDER BY sev_rank, ne.article_id DESC
                 LIMIT 3
                 """
             ),
