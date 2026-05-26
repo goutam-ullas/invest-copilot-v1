@@ -130,6 +130,28 @@ function initAuthCache() {
   });
 }
 
+/**
+ * Purge any demo session identity and reset the cached bearer token.
+ *
+ * Called by AuthProvider the moment a REAL Supabase session is established
+ * (signup or login, via either getSession bootstrap or onAuthStateChange).
+ * Without this, a demo→signup→import flow left `dawo_demo_token` +
+ * `dawo_demo_active` in storage and a stale demo token in `cachedAccessToken`,
+ * so apiFetch-based calls (the portfolio page) kept authenticating as the
+ * seeded demo user — showing the demo portfolio — while paths that re-resolved
+ * the Supabase session (research) showed the real import. Resetting
+ * cachedAccessToken forces the next request to resolve the real session token.
+ */
+export function clearDemoAuth(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem("dawo_demo_token");
+    localStorage.removeItem("dawo_demo_user_id");
+    sessionStorage.removeItem("dawo_demo_active");
+  } catch {}
+  cachedAccessToken = null;
+}
+
 async function _fetchOnce(
   input: RequestInfo | URL,
   init: RequestInit | undefined,

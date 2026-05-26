@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { getUserPlan, getMe, updatePreferences, portfolioPositions } from "@/lib/client";
+import { getUserPlan, getMe, updatePreferences, portfolioPositions, clearDemoAuth } from "@/lib/client";
 import { identifyUser, resetPostHog, trackEvent } from "@/providers/PostHogProvider";
 
 type AuthState = {
@@ -207,11 +207,11 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         const userEmail = session.user?.email ?? null;
         setEmail(userEmail);
         setReady(true);
-        // Clear demo session if user has a real auth session
+        // Clear demo session if user has a real auth session. clearDemoAuth
+        // also resets the client's cached bearer token so the next request
+        // resolves the real session (not a stale demo token).
         if (userEmail) {
-          localStorage.removeItem("dawo_demo_token");
-          localStorage.removeItem("dawo_demo_user_id");
-          sessionStorage.removeItem("dawo_demo_active");
+          clearDemoAuth();
           setIsDemoSession(false);
         }
         if (session.user?.id && userEmail) identifyUser(session.user.id, userEmail);
@@ -244,6 +244,15 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       }
       const userEmail = session.user?.email ?? null;
       setEmail(userEmail);
+      // A real session just arrived (e.g. demo→signup in the SAME tab, which
+      // only fires onAuthStateChange, not the getSession bootstrap). Purge any
+      // demo identity + reset the cached token so portfolio/api calls stop
+      // authenticating as the seeded demo user. Without this the demo token
+      // lingered and the portfolio page kept showing the demo portfolio.
+      if (userEmail) {
+        clearDemoAuth();
+        setIsDemoSession(false);
+      }
       if (session.user?.id && userEmail) identifyUser(session.user.id, userEmail);
       // Phase Q-PostHog (2026-05-15) — capture login event on every
       // SIGNED_IN. Supabase fires this for both initial signup AND
