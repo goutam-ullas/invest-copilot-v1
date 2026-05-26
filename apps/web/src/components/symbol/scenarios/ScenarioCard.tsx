@@ -288,15 +288,25 @@ export function ScenarioCard({
                 )}
                 {(assumptions?.evidence_resolved?.length ?? 0) > 0 && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {assumptions!.evidence_resolved!.map((ev, i) => (
-                      <CitationPill
-                        key={i}
-                        label={ev.provenance_label || "source"}
-                        tooltip={`${ev.source_line}${ev.citation ? ` — cited: ${ev.citation}` : ""}`}
-                        url={ev.source_url || null}
-                        compact
-                      />
-                    ))}
+                    {assumptions!.evidence_resolved!.map((ev, i) => {
+                      // Classified citations show their provenance class (and a
+                      // clickable SEC link when filing-derived). Unclassified
+                      // ones are usually raw figures citing no external source —
+                      // show the figure itself rather than a useless label.
+                      const isUnclassified = ev.provenance === "unclassified";
+                      const label = isUnclassified
+                        ? (ev.citation || "note").slice(0, 48)
+                        : (ev.provenance_label || "source");
+                      return (
+                        <CitationPill
+                          key={i}
+                          label={label}
+                          tooltip={`${ev.source_line}${ev.citation ? ` — cited: ${ev.citation}` : ""}`}
+                          url={ev.source_url || null}
+                          compact
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </div>
