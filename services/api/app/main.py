@@ -164,6 +164,13 @@ def _startup():
     # Keep schema ahead of runtime usage (Alembic-style lightweight runner)
     run_migrations()
 
+    # Instrument every Anthropic call so spend is cost-attributed in llm_usage.
+    try:
+        from .integrations.llm_usage import install_llm_usage_tracking
+        install_llm_usage_tracking()
+    except Exception:
+        pass
+
     # Reconcile stale orphaned runs (heartbeat-aware) after process restart.
     try:
         reconciled = reconcile_orphaned_running_jobs()

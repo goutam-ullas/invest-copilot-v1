@@ -1869,6 +1869,13 @@ async def _stream_dawo_response(
                         if event.type == "content_block_delta":
                             if event.delta.type == "text_delta":
                                 yield f"data: {json.dumps({'token': event.delta.text, 'done': False})}\n\n"
+                    try:
+                        _final = await stream.get_final_message()
+                        from ..integrations.llm_usage import record_usage
+                        record_usage(model, getattr(_final, "usage", None),
+                                     feature="advisor.chat_stream_simple")
+                    except Exception:
+                        pass
             except Exception as claude_err:
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
                 if settings.OPENAI_API_KEY:
@@ -2100,6 +2107,12 @@ async def _stream_agentic_analysis(
                                     streamed_text = True
                                     yield f"data: {json.dumps({'type': 'token', 'token': text_chunk})}\n\n"
                     response = await stream.get_final_message()
+                    try:
+                        from ..integrations.llm_usage import record_usage
+                        record_usage(model, getattr(response, "usage", None),
+                                     feature="advisor.chat_stream")
+                    except Exception:
+                        pass
             except anthropic.BadRequestError as bad_req:
                 # If web search tool caused the 400 (e.g. blocked domains), strip it and retry
                 err_msg = str(bad_req)

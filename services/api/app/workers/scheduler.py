@@ -2224,6 +2224,15 @@ def start_scheduler():
     if _scheduler is not None:
         return _scheduler
 
+    # Instrument every Anthropic call on the worker so the autonomous pipeline
+    # jobs (extraction, ETF verdicts, narratives, planner) are cost-attributed
+    # in llm_usage — this is where the previously-untracked spend originates.
+    try:
+        from ..integrations.llm_usage import install_llm_usage_tracking
+        install_llm_usage_tracking()
+    except Exception:
+        pass
+
     sched = BackgroundScheduler(timezone=settings.SCHEDULE_TZ)
 
     # Screener: DAILY 02:00 UTC. Upstream of universe_scorer (02:30),

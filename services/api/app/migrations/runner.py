@@ -836,6 +836,13 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260525_0151",
         module="app.migrations.versions.v20260525_0152_candidate_channels",
     ),
+    # Per-call LLM usage ledger — single source of truth for Anthropic spend
+    # (pipeline jobs, narratives, planner, chat were previously untracked).
+    Migration(
+        revision="20260526_0153",
+        down_revision="20260525_0152",
+        module="app.migrations.versions.v20260526_0153_llm_usage",
+    ),
 ]
 
 

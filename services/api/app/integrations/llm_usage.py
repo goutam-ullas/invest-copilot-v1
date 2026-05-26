@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+"""
+LLM usage ledger — the single source of truth for Anthropic spend.
+
+Every synchronous ``messages.create`` call is intercepted by a one-time
+monkeypatch (``install_llm_usage_tracking``) installed at process startup, and
+each call records a row in ``llm_usage`` with token counts, an estimated cost,
+and the inferred calling feature. Streaming chat (async ``messages.stream``)
+bypasses the sync patch, so the advisor route records those explicitly via
+``record_usage``.
+
+This closes the "untracked spend" gap: Lead Analyst verdict runs were costed in
+``analyst_research.checklist_json.llm_usage``, but the autonomous pipeline jobs
+(Haiku extraction, ETF verdicts, narrative generators, news classify), the
+research planner, and chat were invisible. Now ``SELECT feature,
+sum(estimated_cost_usd) FROM llm_usage`` gives the full breakdown.
+
+Everything here is defensive: recording never raises, and the monkeypatch falls
+back to the original method on any error so it can never break an LLM call.
+"""
+
+import inspect
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+LLM_USAGE_TRACKING_ENABLED = os.getenv("LLM_USAGE_TRACKING_ENABLED", "1").lower() in ("1", "true", "yes")
+
+# model key -> per-1M-token prices: input / output / cache_read / cache_creation.
+# Mirrors openai_llm._PRICE_PER_MTOK; kept self-contained to avoid importing the
+# heavy agentic module at startup.
+_PRICE_PER_MTOK: dict[str, dict[str, float]] = {
+    "claude-opus-4-7":          {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75},
+    "claude-sonnet-4-20250514": {"input": 3.00,  "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75},
+    "claude-sonnet-4-6":        {"input": 3.00,  "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75},
+    "claude-haiku-4-5":         {"input": 1.00,  "output": 5.00,  "cache_read": 0.10, "cache_creation": 1.25},
+    "claude-haiku-3-5":         {"input": 0.80,  "output": 4.00,  "cache_read": 0.08, "cache_creation": 1.00},
+}
+# Family fallbacks for unrecognized exact model ids (prices drift / new snapshots).
+_FAMILY_PRICE: dict[str, dict[str, float]] = {
+    "opus":   _PRICE_PER_MTOK["claude-opus-4-7"],
+    "sonnet": _PRICE_PER_MTOK["claude-sonnet-4-20250514"],
+    "haiku":  _PRICE_PER_MTOK["claude-haiku-4-5"],
+}
+
+
+def _prices_for(model: str | None) -> dict[str, float]:
+    if model:
+        exact = _PRICE_PER_MTOK.get(model)
+        if exact:
+            return exact
+        ml = model.lower()
+        for fam, px in _FAMILY_PRICE.items():
+            if fam in ml:
+                return px
+    # Unknown — default to Sonnet (mid-tier) so we neither wildly over- nor
+    # under-report. The raw token counts are still recorded for re-pricing.
+    return _FAMILY_PRICE["sonnet"]
+
+
+def estimate_cost_usd(usage: dict[str, int], model: str | None) -> float:
+    """$ estimate from a token-usage dict. Never raises."""
+    try:
+        px = _prices_for(model)
+        return round(
+            usage.get("input_tokens", 0) * px["input"] / 1_000_000
+            + usage.get("output_tokens", 0) * px["output"] / 1_000_000
+            + usage.get("cache_read_tokens", 0) * px["cache_read"] / 1_000_000
+            + usage.get("cache_creation_tokens", 0) * px["cache_creation"] / 1_000_000,
+            6,
+        )
+    except Exception:
+        return 0.0
+
+
+def _usage_to_dict(usage: Any) -> dict[str, int]:
+    """Normalize an anthropic Usage object (or dict) to our column names."""
+    def _g(name: str) -> int:
+        if isinstance(usage, dict):
+            return int(usage.get(name, 0) or 0)
+        return int(getattr(usage, name, 0) or 0)
+    return {
+        "input_tokens": _g("input_tokens"),
+        "output_tokens": _g("output_tokens"),
+        "cache_read_tokens": _g("cache_read_input_tokens"),
+        "cache_creation_tokens": _g("cache_creation_input_tokens"),
+    }
+
+
+def _infer_feature() -> str:
+    """Walk the call stack and attribute the call to the responsible engine/route.
+    Skips this module + the integrations layer so the LA loop is attributed to
+    ``lead_analyst`` rather than ``openai_llm``. Never raises."""
+    try:
+        for fr in inspect.stack()[2:]:
+            fn = fr.filename.replace("\\", "/")
+            if "/app/engines/" in fn:
+                return os.path.basename(fn)[:-3] + "." + fr.function
+            if "/app/routes/" in fn:
+                return os.path.basename(fn)[:-3] + "." + fr.function
+        # No engine/route frame — fall back to the nearest non-integration module.
+        for fr in inspect.stack()[2:]:
+            fn = fr.filename.replace("\\", "/")
+            if "/app/integrations/" in fn or fn.endswith("llm_usage.py"):
+                continue
+            return os.path.basename(fn)[:-3] + "." + fr.function
+    except Exception:
+        pass
+    return "unknown"
+
+
+def record_usage(
+    model: str | None,
+    usage: Any,
+    *,
+    feature: str | None = None,
+    symbol: str | None = None,
+    meta: dict | None = None,
+) -> None:
+    """Append one row to ``llm_usage``. Never raises."""
+    if not LLM_USAGE_TRACKING_ENABLED:
+        return
+    try:
+        u = _usage_to_dict(usage)
+        if not any(u.values()):
+            return  # nothing to record
+        cost = estimate_cost_usd(u, model)
+        feat = feature or _infer_feature()
+        eng = get_engine()
+        with eng.connect() as conn:
+            conn.execute(text("""
+                INSERT INTO llm_usage
+                  (ts, feature, model, symbol, input_tokens, output_tokens,
+                   cache_read_tokens, cache_creation_tokens, estimated_cost_usd, meta_json)
+                VALUES
+                  (:ts, :feat, :model, :sym, :it, :ot, :crt, :cct, :cost, :meta)
+            """), {
+                "ts": datetime.now(timezone.utc),
+                "feat": feat, "model": model, "sym": (symbol or None),
+                "it": u["input_tokens"], "ot": u["output_tokens"],
+                "crt": u["cache_read_tokens"], "cct": u["cache_creation_tokens"],
+                "cost": cost,
+                "meta": json.dumps(meta) if meta else None,
+            })
+            conn.commit()
+    except Exception as e:
+        log.debug("record_usage failed (non-fatal): %s", e)
+
+
+_INSTALLED = False
+
+
+def install_llm_usage_tracking() -> bool:
+    """Monkeypatch the Anthropic SDK's sync ``Messages.create`` so every call is
+    recorded. Idempotent + defensive: on any failure it leaves the SDK untouched.
+    Returns True if the patch is active. Call once per process at startup."""
+    global _INSTALLED
+    if _INSTALLED or not LLM_USAGE_TRACKING_ENABLED:
+        return _INSTALLED
+    try:
+        from anthropic.resources.messages import Messages
+        if getattr(Messages.create, "_llm_usage_wrapped", False):
+            _INSTALLED = True
+            return True
+        _orig = Messages.create
+
+        def _wrapped(self, *args, **kwargs):
+            result = _orig(self, *args, **kwargs)
+            try:
+                # Streaming returns an iterator with no aggregate usage — skip
+                # (the advisor route records chat usage explicitly).
+                if not kwargs.get("stream"):
+                    usage = getattr(result, "usage", None)
+                    if usage is not None:
+                        model = kwargs.get("model") or getattr(result, "model", None)
+                        record_usage(model, usage, feature=_infer_feature())
+            except Exception:
+                pass
+            return result
+
+        _wrapped._llm_usage_wrapped = True  # type: ignore[attr-defined]
+        _wrapped.__wrapped__ = _orig        # type: ignore[attr-defined]
+        Messages.create = _wrapped          # type: ignore[assignment]
+        _INSTALLED = True
+        log.info("llm_usage: messages.create instrumentation installed")
+        return True
+    except Exception as e:
+        log.warning("llm_usage: failed to install instrumentation: %s", e)
+        return False
+
+
+def summarize_spend(hours: int = 24) -> dict:
+    """Cost breakdown by feature over the last ``hours``. Never raises."""
+    try:
+        from datetime import timedelta
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT feature, model, COUNT(*) AS calls,
+                       SUM(estimated_cost_usd) AS cost,
+                       SUM(input_tokens + output_tokens + cache_read_tokens
+                           + cache_creation_tokens) AS tokens
+                FROM llm_usage
+                WHERE ts > :cutoff
+                GROUP BY feature, model
+                ORDER BY cost DESC
+            """), {"cutoff": cutoff}).mappings().all()
+        total = round(sum(float(r["cost"] or 0) for r in rows), 4)
+        return {"ok": True, "hours": hours, "total_usd": total,
+                "rows": [dict(r) for r in rows]}
+    except Exception as e:
+        log.warning("summarize_spend failed: %s", e)
+        return {"ok": False, "error": str(e)}

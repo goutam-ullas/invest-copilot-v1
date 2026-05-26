@@ -2048,6 +2048,15 @@ def ops_reanalysis_queue(status: str = "pending", region: str | None = None, lim
     return list_queue(status=status, region=region, limit=limit)
 
 
+@router.get("/ops/llm-spend", dependencies=[Depends(require_api_key)])
+def ops_llm_spend(hours: int = 24):
+    """Anthropic spend breakdown by feature × model over the last `hours`,
+    from the llm_usage ledger (per-call cost attribution). This is the read
+    that makes previously-untracked autonomous spend visible on the dashboard."""
+    from app.integrations.llm_usage import summarize_spend
+    return summarize_spend(hours=hours)
+
+
 @router.post("/ops/reanalysis-queue/{queue_id}/approve", dependencies=[Depends(require_api_key)])
 def ops_reanalysis_approve(queue_id: int, model: str = "opus"):
     """Approve a queued candidate → enqueue a Lead Analyst run on `model`
