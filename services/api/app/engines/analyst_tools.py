@@ -7847,6 +7847,96 @@ def _validate_consensus_citations(
     return errors
 
 
+def _prob_weighted_expected_price(verdict: dict) -> float | None:
+    """Best-effort probability-weighted expected price for a verdict.
+
+    Source preference:
+      1. explicit numeric `expected_price`
+      2. probability-weighted target_{low,base,high} using
+         scenario_probabilities {bull→high, base→base, bear→low}
+      3. `target_base`
+    Returns None when nothing usable. Never raises (garbage → None)."""
+    if not isinstance(verdict, dict):
+        return None
+
+    def _num(v):
+        try:
+            f = float(v)
+            return f if f == f else None  # reject NaN
+        except (TypeError, ValueError):
+            return None
+
+    ep = _num(verdict.get("expected_price"))
+    if ep is not None:
+        return ep
+
+    probs = verdict.get("scenario_probabilities")
+    lo = _num(verdict.get("target_low"))
+    base = _num(verdict.get("target_base"))
+    hi = _num(verdict.get("target_high"))
+    if isinstance(probs, dict) and None not in (lo, base, hi):
+        pb = _num(probs.get("bull")) or 0.0
+        pm = _num(probs.get("base")) or 0.0
+        pr = _num(probs.get("bear")) or 0.0
+        if (pb + pm + pr) > 0:
+            return pb * hi + pm * base + pr * lo
+
+    if base is not None:
+        return base
+    return None
+
+
+def _compute_view_target_divergence(verdict: dict, current_price: float | None) -> dict | None:
+    """Additive guard: flag a verdict whose headline `view` contradicts its
+    probability-weighted expected return. NEVER flips the view — only surfaces
+    the tension so the UI can show it (the RDDT/CDE "fair value with +60%
+    upside" problem). Returns a flag dict or None.
+
+    Rules (threshold T = LA_VIEW_DIVERGENCE_PCT, default 0.20):
+      - NEUTRAL: |expected_return| > T  → divergent (direction by sign)
+      - POSITIVE: expected_return < -T  → divergent (downside sign mismatch)
+      - NEGATIVE: expected_return > +T  → divergent (upside sign mismatch)
+    Env-gated by LA_VIEW_DIVERGENCE_GUARD (default on). Never raises."""
+    try:
+        if os.getenv("LA_VIEW_DIVERGENCE_GUARD", "1").lower() not in ("1", "true", "yes"):
+            return None
+        if not isinstance(current_price, (int, float)) or current_price <= 0:
+            return None
+        exp = _prob_weighted_expected_price(verdict)
+        if exp is None:
+            return None
+        ret = (exp - float(current_price)) / float(current_price)
+        threshold = float(os.getenv("LA_VIEW_DIVERGENCE_PCT", "0.20"))
+        view = str(verdict.get("view") or "").strip().upper()
+
+        divergent = False
+        if view == "NEUTRAL":
+            divergent = abs(ret) > threshold
+        elif view == "POSITIVE":
+            divergent = ret < -threshold
+        elif view == "NEGATIVE":
+            divergent = ret > threshold
+        if not divergent:
+            return None
+
+        direction = "upside" if ret > 0 else "downside"
+        return {
+            "view": view,
+            "direction": direction,
+            "expected_price": round(exp, 4),
+            "current_price": float(current_price),
+            "expected_return_pct": ret,
+            "threshold_pct": threshold,
+            "reason": (
+                f"{view} view but probability-weighted expected price implies "
+                f"{ret:+.0%} vs current price — material {direction} divergence. "
+                f"Shown for transparency; the view is not changed."
+            ),
+        }
+    except Exception:
+        return None
+
+
 def _handle_finalize_report(params: dict, **kwargs) -> dict:
     """Terminal tool — captures the Lead's final verdict.
 
@@ -7976,6 +8066,10 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
 
     if not _reconcile_enabled():
         # Legacy path. Loop short-circuits and uses params verbatim.
+        # Additive: annotate view↔target divergence (never flips the view).
+        _div = _compute_view_target_divergence(params, kwargs.get("current_price"))
+        if _div:
+            params["_view_target_divergence"] = _div
         return {
             "ok": True, "finalized": True,
             "reconciliation_ok": True,  # always ok in legacy mode
@@ -8191,6 +8285,12 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     except Exception as e:
         # Never let the canonical-thesis builder break the finalize path.
         log.warning("LA_RECONCILE: canonical thesis build failed: %s", e)
+
+    # Additive: annotate view↔target divergence on the reconciled verdict
+    # (never flips the view; surfaces "fair value with large upside" tension).
+    _div = _compute_view_target_divergence(enriched, current_price)
+    if _div:
+        enriched["_view_target_divergence"] = _div
 
     return {
         "ok": True,

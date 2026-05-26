@@ -1911,6 +1911,10 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         # Powers the page-level "Sources & independence" panel. null on rows
         # that predate the ledger / ETFs.
         "evidence_provenance": checklist.get("evidence_provenance"),
+        # Additive view↔target divergence flag (e.g. NEUTRAL with large
+        # probability-weighted upside). null when consistent. The view is never
+        # flipped; this only surfaces the tension for transparency.
+        "view_target_divergence": checklist.get("view_target_divergence"),
         # Phase X — Monte Carlo price distribution, attached either at
         # persist_verdict time (new LA rows) or lazily by get_research
         # (legacy rows). null on ETFs / pre-Phase-7.5 / insufficient inputs.
