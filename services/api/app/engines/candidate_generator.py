@@ -28,7 +28,7 @@ import json
 import logging
 import os
 import random
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -338,6 +338,36 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
         "n_candidates_pre_cap": len(universe),
         "n_selected": len(selected),
     }
+
+
+_CACHED_SNAPSHOT_MAX_AGE_H = int(os.getenv("SMART_FUNNEL_SNAPSHOT_MAX_AGE_H", "48"))
+
+
+def get_cached_smart_symbols(conn, region: str = "us") -> list[str]:
+    """Cheap read of the latest persisted smart-funnel snapshot symbols.
+
+    The full `get_smart_candidates()` is expensive (universe-wide DB scans +,
+    when SMART_FUNNEL_HAIKU_ENABLED, a Haiku triage of up to ~400 symbols). It
+    must NOT run on the per-request `get_covered_universe()` path — doing so
+    re-triaged the universe on every request, a sustained Haiku-spend leak.
+    Instead the scheduler's daily `job_candidate_channels_snapshot` ->
+    `record_candidate_channels()` computes it once and persists each selected
+    symbol to `candidate_channels` with a shared `surfaced_ts`. This reader
+    returns the symbols from the most-recent snapshot (if fresh enough),
+    using the caller's existing connection. No LLM, single indexed query.
+    Returns [] when no fresh snapshot exists (caller falls back to legacy)."""
+    try:
+        cut = datetime.now(timezone.utc) - timedelta(hours=_CACHED_SNAPSHOT_MAX_AGE_H)
+        rows = conn.execute(text(
+            "SELECT symbol FROM candidate_channels "
+            "WHERE region = :r AND surfaced_ts = ("
+            "  SELECT MAX(surfaced_ts) FROM candidate_channels WHERE region = :r"
+            ") AND surfaced_ts >= :cut"
+        ), {"r": region, "cut": cut}).fetchall()
+        return [str(r[0]).upper() for r in rows if r[0]]
+    except Exception as e:
+        log.debug("get_cached_smart_symbols failed: %s", e)
+        return []
 
 
 def record_candidate_channels(region: str = "us") -> dict:

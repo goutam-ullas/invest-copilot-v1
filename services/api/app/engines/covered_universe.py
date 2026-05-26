@@ -139,18 +139,22 @@ def get_covered_universe(
         # insider channels) with per-sector caps + a random holdout. Strictly
         # additive: unioned ahead of the legacy top so it never narrows
         # coverage. Production selection is unchanged until SMART_FUNNEL_ENABLED.
+        # NB: read the cached daily snapshot — never run get_smart_candidates()
+        # here. get_covered_universe() is on hot request paths
+        # (analysis_eligibility etc.); calling the full funnel per request
+        # re-scanned the universe and (when SMART_FUNNEL_HAIKU_ENABLED) re-
+        # triaged ~400 symbols via Haiku on every request — a sustained spend
+        # leak. The scheduler's daily job_candidate_channels_snapshot computes
+        # the funnel once and persists it; here we just read those symbols.
         try:
-            from .candidate_generator import SMART_FUNNEL_ENABLED, get_smart_candidates
+            from .candidate_generator import SMART_FUNNEL_ENABLED, get_cached_smart_symbols
             if SMART_FUNNEL_ENABLED:
-                sc = get_smart_candidates(conn, region=region)
-                if sc.get("ok") and sc.get("symbols"):
-                    smart = list(dict.fromkeys(sc["symbols"] + (sc.get("holdout") or [])))
+                smart = get_cached_smart_symbols(conn, region=region)
+                if smart:
                     opportunities = list(dict.fromkeys(smart + opportunities))
                     log.info(
-                        "covered_universe: smart funnel %d selected (+%d holdout), "
-                        "%d candidates pre-cap; channels=%s",
-                        sc.get("n_selected"), len(sc.get("holdout") or []),
-                        sc.get("n_candidates_pre_cap"), sc.get("channel_counts"),
+                        "covered_universe: smart funnel (cached snapshot) %d symbols unioned",
+                        len(smart),
                     )
         except Exception as e:
             log.warning("covered_universe: smart funnel failed, using legacy opportunities: %s", e)
