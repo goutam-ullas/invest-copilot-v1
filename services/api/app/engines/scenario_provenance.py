@@ -341,8 +341,13 @@ def build_unified_ledger(checklist: dict | None) -> dict | None:
             for ev in scen.get("evidence_resolved") or []:
                 if not isinstance(ev, dict):
                     continue
-                _add(ev.get("provenance_label") or ev.get("source_line") or "",
-                     ev.get("provenance") or UNCLASSIFIED, ev.get("source_url"))
+                # Use the DESCRIPTIVE source name (source_line), not the generic
+                # class label, so distinct sources stay distinct. Strip the
+                # verbose "· Accession … · filed …" suffix for a clean chip; the
+                # accession stays reachable via source_url.
+                label = str(ev.get("source_line") or ev.get("provenance_label") or "")
+                label = label.split(" · ")[0].strip()
+                _add(label, ev.get("provenance") or UNCLASSIFIED, ev.get("source_url"))
 
     # 2) Briefing-level ledger blocks (broader signal set the analysis saw).
     legacy = checklist.get("evidence_provenance")
