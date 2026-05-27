@@ -228,9 +228,14 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
       {data?.probability_trail?.prior && (() => {
         const t = data.probability_trail;
         const pct = (x: number) => `${Math.round((x || 0) * 100)}%`;
-        const triad = (p: { bull: number; base: number; bear: number }) =>
-          `bull ${pct(p.bull)} / base ${pct(p.base)} / bear ${pct(p.bear)}`;
         const maxTiltPp = Math.round((t.max_tilt_pct || 0) * 100);
+        const cols: Array<{ k: "bull" | "base" | "bear"; label: string; tn: Parameters<typeof tone>[0] }> = [
+          { k: "bull", label: "Bull", tn: "bull" },
+          { k: "base", label: "Base", tn: "caution" },
+          { k: "bear", label: "Bear", tn: "bear" },
+        ];
+        const cell: React.CSSProperties = { ...TYPE.body, ...TYPE.numeric, textAlign: "right", padding: "3px 0" };
+        const rowLabel: React.CSSProperties = { ...TYPE.caption, textAlign: "left" };
         return (
           <Section
             title="How we set the odds"
@@ -238,7 +243,7 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
             collapsible
             defaultCollapsed
           >
-            <Card gap={SPACE.sm}>
+            <Card gap={SPACE.md}>
               <div style={{ ...TYPE.body, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
                 <span>
                   We start from a base rate — how often stocks in situations like this have
@@ -246,16 +251,43 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
                 </span>
                 <Jargon term="base_rate" iconOnly />
               </div>
-              <div style={TYPE.body}>
-                <span style={{ color: "var(--muted)" }}>Historical starting point:</span> {triad(t.prior)}
+
+              {/* Prior → adjusted, column-aligned so the shift is glanceable. */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(96px, 1fr) repeat(3, minmax(48px, auto))",
+                  columnGap: 14,
+                  rowGap: 2,
+                  alignItems: "baseline",
+                }}
+              >
+                <span />
+                {cols.map((c) => (
+                  <span key={c.k} style={{ ...TYPE.microLabel, color: tone(c.tn), textAlign: "right" }}>{c.label}</span>
+                ))}
+                <span style={rowLabel}>Historical base rate</span>
+                {cols.map((c) => <span key={c.k} style={cell}>{pct(t.prior![c.k])}</span>)}
+                <span style={rowLabel}>Our adjusted view</span>
+                {cols.map((c) => {
+                  const d = Math.round(((t.final?.[c.k] ?? 0) - (t.prior?.[c.k] ?? 0)) * 100);
+                  return (
+                    <span key={c.k} style={cell}>
+                      {pct(t.final![c.k])}
+                      {d !== 0 && (
+                        <span style={{ ...TYPE.caption, color: d > 0 ? tone("good") : tone("bad"), marginLeft: 4 }}>
+                          {d > 0 ? "+" : "−"}{Math.abs(d)}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })}
               </div>
-              <div style={TYPE.body}>
-                <span style={{ color: "var(--muted)" }}>Our adjusted view:</span> {triad(t.final)}
-              </div>
+
               {maxTiltPp > 0 && (
                 <div style={{ ...TYPE.caption, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
                   <span>
-                    We moved the odds by at most {maxTiltPp} percentage points
+                    Adjusted by at most {maxTiltPp} percentage points
                     {t.tilt_evidence_present ? " — backed by independent evidence" : ""}.
                   </span>
                   <Jargon term="percentage_points" iconOnly />

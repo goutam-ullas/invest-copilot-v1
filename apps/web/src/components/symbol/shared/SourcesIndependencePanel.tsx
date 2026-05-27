@@ -17,7 +17,16 @@ import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
 import { humanizeSourceTier } from "@/lib/format";
 import type { GlossaryTerm } from "@/lib/glossary";
-import { TYPE, RADIUS, SPACE, SURFACE } from "../system/tokens";
+import { TYPE, RADIUS, SPACE, SURFACE, tone } from "../system/tokens";
+
+// Bar segment color per provenance class (independent/market read as
+// "outside checks" in good/accent tones; company/model in caution/muted).
+const CLASS_BAR: Record<string, string> = {
+  independent: tone("good"),
+  market_derived: "var(--accent-text, #1A8FD4)",
+  self_reported: tone("caution"),
+  derived: "var(--muted, #9ca3af)",
+};
 
 type LedgerBlock = {
   block: string;
@@ -83,6 +92,37 @@ export function SourcesIndependencePanel({
           {" "}({ledger.independent_blocks ?? 0} of {ledger.total_blocks} sources)
         </span>
       </div>
+
+      {/* Glanceable composition: one stacked bar + a counts legend, so the
+          mix reads at a glance rather than as a sentence. */}
+      {(() => {
+        const counts = ledger.counts || {};
+        const total = ledger.total_blocks || 0;
+        if (!total) return null;
+        const segs = CLASS_ORDER.map((cls) => ({ cls, n: counts[cls] || 0 })).filter((s) => s.n > 0);
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", height: 8, borderRadius: 999, overflow: "hidden", background: SURFACE.borderSoft }}>
+              {segs.map((s) => (
+                <div
+                  key={s.cls}
+                  title={`${CLASS_LABEL[s.cls] || s.cls}: ${s.n}`}
+                  style={{ width: `${(s.n / total) * 100}%`, background: CLASS_BAR[s.cls] || "var(--muted)" }}
+                />
+              ))}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              {segs.map((s) => (
+                <span key={s.cls} style={{ ...TYPE.caption, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: CLASS_BAR[s.cls] || "var(--muted)" }} />
+                  {CLASS_LABEL[s.cls] || s.cls} {s.n}
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       <div style={{ display: "flex", flexDirection: "column", gap: SPACE.sm }}>
         {CLASS_ORDER.map((cls) => {
           const items = blocks.filter((b) => b.provenance === cls);

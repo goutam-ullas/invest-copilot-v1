@@ -34,6 +34,7 @@ import { humanizeSourceTier, humanizeConsistencyFlag } from "@/lib/format";
 import { CitationPill } from "../shared/CitationPill";
 import { StatGrid } from "../system/StatGrid";
 import { TYPE, RADIUS, SURFACE, tone as toneVar } from "../system/tokens";
+import { prettifyEnum } from "../shared/labelFormat";
 import type { BullBearCase } from "../thesis/bullBearTypes";
 import type {
   ScenarioAssumptions,
@@ -228,10 +229,13 @@ export function ScenarioCard({
       {/* ── Expanded body ───────────────────────────────────── */}
       {expanded && hasReasoning && (
         <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
-          {/* Catalyst */}
+          {/* Catalyst — pinned to body size (RichText itself sets no
+              font-size, so without this it inherits the larger app base). */}
           {assumptions?.catalyst && (
             <ScenarioRow label="Catalyst">
-              <RichText text={assumptions.catalyst} />
+              <div style={TYPE.body}>
+                <RichText text={assumptions.catalyst} />
+              </div>
             </ScenarioRow>
           )}
 
@@ -242,12 +246,12 @@ export function ScenarioCard({
             </ScenarioRow>
           )}
 
-          {/* Rationale (when present and not redundant with catalyst) */}
+          {/* Rationale (when present and not redundant with catalyst).
+              LLM sometimes emits "+"-joined shorthand ("X + Y + Z drive
+              growth"); render that as bullets so it scans, else as prose. */}
           {assumptions?.rationale && assumptions.rationale !== assumptions?.catalyst && (
             <ScenarioRow label="Why these assumptions">
-              <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.55 }}>
-                <RichText text={assumptions.rationale} />
-              </div>
+              <RationaleText text={assumptions.rationale} />
             </ScenarioRow>
           )}
 
@@ -279,7 +283,7 @@ export function ScenarioCard({
                         )}
                         {c.source_line && (
                           <CitationPill
-                            label={c.category ? c.category.replace(/_/g, " ") : "filing"}
+                            label={c.category ? prettifyEnum(c.category) : "SEC filing"}
                             tooltip={c.source_line}
                             url={c.source_url || null}
                             tone={kind === "bull" ? "bull" : kind === "bear" ? "bear" : "default"}
@@ -514,6 +518,43 @@ function citationTooltip(ev: ResolvedCitation): string {
   const tier = humanizeSourceTier(ev.source_tier);
   if (tier) lines.push(`Source quality: ${tier}`);
   return lines.join("\n");
+}
+
+// RationaleText — the LLM's `rationale` is sometimes terse "+"-joined
+// shorthand ("Inference expansion + sovereign AI + Vera CPU TAM drive
+// growth; margins +300bps") rather than prose. When we detect ≥2 "+"
+// separators we split into scannable bullets; otherwise render as prose.
+// (Forward-only prompt fix authors full sentences; this is the safety net.)
+function RationaleText({ text }: { text: string }) {
+  const parts = splitShorthand(text);
+  if (!parts) {
+    return (
+      <div style={TYPE.body}>
+        <RichText text={text} />
+      </div>
+    );
+  }
+  return (
+    <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+      {parts.map((p, i) => (
+        <li key={i} style={{ ...TYPE.body, display: "flex", gap: 8 }}>
+          <span aria-hidden="true" style={{ color: "var(--muted)", flexShrink: 0 }}>•</span>
+          <span><RichText text={p} /></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Split "+"-delimited shorthand into clauses. Returns null when the text
+// reads as normal prose (fewer than 2 " + " joins) so we leave it alone.
+function splitShorthand(text: string): string[] | null {
+  const t = (text || "").trim();
+  if ((t.match(/\s\+\s/g) || []).length < 2) return null;
+  return t
+    .split(/\s*\+\s*|\s*;\s*/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
 }
 
 // ─── Layout primitives ─────────────────────────────────────────────
