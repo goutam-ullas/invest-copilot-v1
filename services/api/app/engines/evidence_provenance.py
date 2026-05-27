@@ -127,6 +127,7 @@ _HEADER_RULES: list[tuple[str, str, str]] = [
     ("INSIDER", "Insider activity + short interest", MARKET_DERIVED),
     ("COMP", "Comparable companies (peer-relative)", MARKET_DERIVED),
     ("OPTIONS", "Options positioning", MARKET_DERIVED),
+    ("SHORT INTEREST", "Short interest", MARKET_DERIVED),
     # Forward-looking pipeline blocks (Phase 2 — discrete, not collapsed into
     # generic "filings"). Placed after the generic rules; their headers don't
     # contain earlier keywords so first-match ordering is safe.

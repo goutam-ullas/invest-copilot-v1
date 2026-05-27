@@ -165,14 +165,12 @@ def _refresh_forensic(symbol: str, region: str = "us") -> bool:
 
 
 def _refresh_institutional(symbol: str, region: str = "us") -> bool:
-    """Refresh insider/institutional signals for a single symbol."""
+    """Refresh 13F institutional ownership for a single symbol."""
     try:
-        from .insider_engine import run_insider_refresh
-        result = run_insider_refresh(symbols=[symbol], region=region)
-        if result.get("ok"):
-            mark_refreshed(symbol, "institutional", region)
-            return True
-        return False
+        from .institutional_engine import run_institutional_refresh
+        result = run_institutional_refresh(symbols=[symbol], region=region)
+        # run_institutional_refresh marks freshness itself when rows land.
+        return bool(result.get("ok"))
     except Exception as e:
         log.warning("institutional refresh failed for %s: %s", symbol, e)
         return False

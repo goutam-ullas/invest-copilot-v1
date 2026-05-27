@@ -161,6 +161,9 @@ class Settings:
     COMPS_MAX_PEERS: int = int(os.getenv("COMPS_MAX_PEERS", "12"))
     COMPS_MIN_PEERS: int = int(os.getenv("COMPS_MIN_PEERS", "4"))
 
+    # 13F institutional ownership engine (SEC EDGAR, free)
+    INSTITUTIONAL_ENGINE_ENABLED: bool = os.getenv("INSTITUTIONAL_ENGINE_ENABLED", "1").lower() in {"1", "true", "yes"}
+
     # Options flow signal (Polygon)
     ANALYST_OPTIONS_FLOW_ENABLED: bool = os.getenv("ANALYST_OPTIONS_FLOW_ENABLED", "1").lower() in {"1", "true", "yes"}
 

@@ -567,11 +567,24 @@ def _fetch_finra_partition_filters(dataset_name: str) -> list[dict[str, str] | N
         return [None]
 
 
-def _fetch_finra_dataset(dataset_name: str, *, filters: dict[str, str] | None = None) -> list[dict[str, Any]]:
+def _fetch_finra_dataset(
+    dataset_name: str,
+    *,
+    filters: dict[str, str] | None = None,
+    max_pages_override: int | None = None,
+) -> list[dict[str, Any]]:
     url = f"https://api.finra.org/data/group/otcMarket/name/{dataset_name}"
-    page_size = int(os.getenv("FINRA_PAGE_SIZE", "5000") or "5000")
-    page_size = max(100, min(page_size, 5000))
-    max_pages = int(os.getenv("FINRA_MAX_PAGES", "200") or "200")
+    page_size = int(os.getenv("FINRA_PAGE_SIZE", "1000") or "1000")
+    # The FINRA OTC Market API hard-caps each response at 1000 rows regardless of
+    # the requested `limit`. If page_size > 1000 the `len(batch) < page_size` break
+    # below fires after the very first page and silently truncates the dataset to
+    # 1000 rows (the bug that hid every symbol alphabetically past row ~1000, e.g.
+    # NVDA). Clamp to the server cap so pagination walks the full dataset.
+    page_size = max(100, min(page_size, 1000))
+    if max_pages_override is not None:
+        max_pages = max_pages_override
+    else:
+        max_pages = int(os.getenv("FINRA_MAX_PAGES", "200") or "200")
     max_pages = max(1, min(max_pages, 1000))
 
     rows: list[dict[str, Any]] = []
@@ -614,7 +627,9 @@ def _finra_rows_cap(source_id: str) -> int:
     if not raw:
         # Conservative defaults to keep writes bounded in production.
         if source_id == "finra_short_interest":
-            return 10000
+            # Full consolidated short-interest dataset for one settlement date is
+            # ~22k symbols; 10k truncated mega-caps that sort late alphabetically.
+            return 30000
         return 4000
     try:
         val = int(raw)
@@ -644,12 +659,17 @@ def _cap_rows(rows: list[dict[str, Any]], *, env_key: str, default_cap: int) -> 
 
 def _collect_finra_short_interest_external(*, region: str) -> dict[str, Any]:
     require_table("finra_short_interest")
+    # The full consolidated short-interest dataset for one settlement date is
+    # ~22k symbols at FINRA's 1000-row/page cap → request enough pages explicitly
+    # so mega-caps that sort late alphabetically (NVDA, etc.) are included,
+    # independent of the global FINRA_MAX_PAGES env (which throttles daily/ATS).
+    si_pages = int(os.getenv("FINRA_SHORT_INTEREST_MAX_PAGES", "40") or "40")
     partition_filters = _fetch_finra_partition_filters("consolidatedShortInterest")
     rows: list[dict[str, Any]] = []
     for flt in partition_filters:
-        rows.extend(_fetch_finra_dataset("consolidatedShortInterest", filters=flt))
+        rows.extend(_fetch_finra_dataset("consolidatedShortInterest", filters=flt, max_pages_override=si_pages))
     if not rows:
-        rows = _fetch_finra_dataset("consolidatedShortInterest")
+        rows = _fetch_finra_dataset("consolidatedShortInterest", max_pages_override=si_pages)
     normalized: list[dict[str, Any]] = []
     max_settlement: str | None = None
     for row in rows:
@@ -692,6 +712,14 @@ def _collect_finra_short_interest_external(*, region: str) -> dict[str, Any]:
               :previous_short_interest, :average_daily_volume, :days_to_cover,
               {json_bind('payload_json')}, :source_ref, {ts_bind('created_at')}, {ts_bind('updated_at')}
             )
+            ON CONFLICT (region, settlement_date, symbol) DO UPDATE SET
+              current_short_interest = EXCLUDED.current_short_interest,
+              previous_short_interest = EXCLUDED.previous_short_interest,
+              average_daily_volume = EXCLUDED.average_daily_volume,
+              days_to_cover = EXCLUDED.days_to_cover,
+              payload_json = EXCLUDED.payload_json,
+              source_ref = EXCLUDED.source_ref,
+              updated_at = EXCLUDED.updated_at
         """,
     )
     return {
@@ -758,6 +786,13 @@ def _collect_finra_daily_short_volume_external(*, region: str) -> dict[str, Any]
               :row_id, :region, {ts_bind('date')}, :symbol, :short_volume, :short_exempt_volume,
               :total_volume, :market, :reporting_facility, {json_bind('payload_json')}, :source_ref, {ts_bind('created_at')}, {ts_bind('updated_at')}
             )
+            ON CONFLICT (region, date, symbol, COALESCE(market, ''), COALESCE(reporting_facility, '')) DO UPDATE SET
+              short_volume = EXCLUDED.short_volume,
+              short_exempt_volume = EXCLUDED.short_exempt_volume,
+              total_volume = EXCLUDED.total_volume,
+              payload_json = EXCLUDED.payload_json,
+              source_ref = EXCLUDED.source_ref,
+              updated_at = EXCLUDED.updated_at
         """,
     )
     return {
@@ -823,6 +858,12 @@ def _collect_finra_ats_transparency_external(*, region: str) -> dict[str, Any]:
               :row_id, :region, {ts_bind('date')}, :symbol, :ats_volume, :total_volume, :mpid, :summary_type,
               {json_bind('payload_json')}, :source_ref, {ts_bind('created_at')}, {ts_bind('updated_at')}
             )
+            ON CONFLICT (region, date, symbol, COALESCE(mpid, ''), COALESCE(summary_type, '')) DO UPDATE SET
+              ats_volume = EXCLUDED.ats_volume,
+              total_volume = EXCLUDED.total_volume,
+              payload_json = EXCLUDED.payload_json,
+              source_ref = EXCLUDED.source_ref,
+              updated_at = EXCLUDED.updated_at
         """,
     )
     return {

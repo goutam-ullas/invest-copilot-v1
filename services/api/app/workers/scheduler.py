@@ -1221,6 +1221,20 @@ def job_insider_refresh():
         log.exception("scheduler: insider_refresh failed: %s", e)
 
 
+def job_institutional_refresh():
+    """Refresh 13F institutional ownership (SEC EDGAR 13F-HR parser) weekly for
+    active coverage. Short interest is handled by job_phase1_sources (FINRA)."""
+    log.info("scheduler: starting institutional_refresh")
+    try:
+        from app.engines.institutional_engine import run_institutional_refresh
+        from app.engines.coverage_manager import get_all_active_coverage_symbols
+        symbols = get_all_active_coverage_symbols(region="us")
+        result = run_institutional_refresh(symbols=symbols, region="us")
+        log.info("scheduler: institutional_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: institutional_refresh failed: %s", e)
+
+
 def job_forward_model():
     log.info("scheduler: starting forward_model")
     try:
@@ -2288,6 +2302,16 @@ def start_scheduler():
         job_insider_refresh,
         CronTrigger(day_of_week="sun", hour=1, minute=0),
         id="insider_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # 13F institutional ownership (SEC EDGAR 13F-HR): weekly Sunday 02:10 UTC
+    sched.add_job(
+        job_institutional_refresh,
+        CronTrigger(day_of_week="sun", hour=2, minute=10),
+        id="institutional_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
