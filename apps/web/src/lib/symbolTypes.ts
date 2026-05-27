@@ -570,6 +570,20 @@ export type ScenarioNumericConsistency = {
   flags?: string[];
 };
 
+/** Probability trail: evidence-based prior → analyst tilt (scenario_prior.py). */
+export type ProbabilityTrail = {
+  prior?: { bull: number; base: number; bear: number };
+  final: { bull: number; base: number; bear: number };
+  tilt?: { bull: number; base: number; bear: number };
+  max_tilt_pct?: number;
+  within_cap?: boolean;
+  cap_pct?: number;
+  tilt_evidence_present?: boolean;
+  prior_rationale?: string;
+  flags?: string[];
+  status?: "consistent" | "review" | "no_prior" | string;
+};
+
 /** Stage 2 — per-scenario assumption bundle. */
 export type ScenarioAssumptions = {
   catalyst?: string;

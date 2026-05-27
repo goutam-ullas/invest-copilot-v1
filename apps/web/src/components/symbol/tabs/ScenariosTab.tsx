@@ -237,6 +237,35 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         </>
       )}
 
+      {/* Probability basis — evidence-based base rate → analyst tilt → cited
+          corroboration. Renders only when the trail (forward-only) is present. */}
+      {data?.probability_trail?.prior && (() => {
+        const t = data.probability_trail;
+        const pct = (x: number) => `${Math.round((x || 0) * 100)}%`;
+        const triad = (p: { bull: number; base: number; bear: number }) =>
+          `bull ${pct(p.bull)} / base ${pct(p.base)} / bear ${pct(p.bear)}`;
+        const maxTiltPp = Math.round((t.max_tilt_pct || 0) * 100);
+        return (
+          <div style={{ border: "1px solid var(--border, rgba(255,255,255,0.08))", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>Probability basis</div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
+              <span style={{ color: "var(--muted)" }}>Evidence-based base rate:</span> {triad(t.prior)}
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
+              <span style={{ color: "var(--muted)" }}>Analyst:</span> {triad(t.final)}
+              {maxTiltPp > 0 && (
+                <span style={{ color: "var(--muted)" }}>{" "}(max tilt {maxTiltPp}pp{t.tilt_evidence_present ? ", corroborated by independent evidence" : ""})</span>
+              )}
+            </div>
+            {(t.flags?.length ?? 0) > 0 && (
+              <div style={{ fontSize: "0.76rem", color: "#c79a2e", lineHeight: 1.45 }}>
+                {t.flags!.map((f: string, i: number) => <div key={i}>⚠ {f}</div>)}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Evidence-independence ledger — substantiates the independent-sources
           claim at the analysis level. Renders nothing on pre-ledger rows. */}
       {data?.evidence_provenance && (

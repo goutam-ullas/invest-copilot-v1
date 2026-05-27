@@ -1511,6 +1511,12 @@ def run_lead_analyst(
         except Exception as _ele:
             log.warning("evidence ledger build failed (non-fatal): %s", _ele)
 
+    # Phase 4 — stash the deterministic prior under a distinct key so finalize
+    # can build the probability trail (prior → analyst tilt → cited evidence)
+    # regardless of whether the agent overrode scenario_probabilities.
+    if _resolved_scenario_prior:
+        run_overrides["_scenario_prior"] = _resolved_scenario_prior
+
     # Phase 1c — seed the resolved per-symbol scenario prior so
     # run_scenario_stress uses the SAME baseline the agent is anchored to for
     # its expected-price weighting. Only set when the researcher path didn't
@@ -2513,6 +2519,9 @@ def persist_verdict(
         # probability-weighted upside). Surfaced for transparency; the view is
         # never flipped. null when consistent / guard off.
         "view_target_divergence": verdict.get("_view_target_divergence"),
+        # Phase 4 — probability trail: deterministic base rate → analyst tilt →
+        # cited evidence. Advisory; null on rows that predate it.
+        "probability_trail": verdict.get("_probability_trail"),
         # Phase 7.2b / 7.2c — deterministic triad + source label
         "canonical_targets": _canonical_targets,
         "triad_source": _triad_source,

@@ -559,3 +559,66 @@ def compute_per_symbol_prior(
         "source": "per_symbol_prior_v1",
         "features_available": features_fired,
     }
+
+
+# ── Phase 4: evidence-defended probability trail (prior + bounded tilt) ──────
+
+def build_probability_trail(
+    prior: dict | None,
+    final: dict | None,
+    *,
+    tilt_evidence_present: bool = False,
+) -> dict | None:
+    """Build the audit trail for scenario probabilities: the deterministic
+    evidence-based prior, the analyst's final weights, the per-bucket tilt, and
+    advisory flags. ADVISORY-ONLY — never clamps or blocks (the LA_PROB_TILT_GATE
+    enforcement is a separate, forward-only step). Returns None when `final` is
+    unusable. Never raises.
+
+    `prior` / `final`: dicts with bull/base/bear in [0,1]. `tilt_evidence_present`
+    is the corroboration signal (does the verdict cite independent evidence that
+    could justify deviating from the base rate?).
+    """
+    if not isinstance(final, dict):
+        return None
+    try:
+        fin = {k: float(final.get(k)) for k in ("bull", "base", "bear")}
+    except (TypeError, ValueError):
+        return None
+    try:
+        cap = float(os.getenv("LA_PROB_TILT_CAP", "0.15"))
+    except (TypeError, ValueError):
+        cap = 0.15
+    out: dict[str, Any] = {
+        "final": {k: round(v, 4) for k, v in fin.items()},
+        "cap_pct": cap,
+        "tilt_evidence_present": bool(tilt_evidence_present),
+    }
+    if isinstance(prior, dict) and all(
+        isinstance(prior.get(k), (int, float)) for k in ("bull", "base", "bear")
+    ):
+        pri = {k: float(prior[k]) for k in ("bull", "base", "bear")}
+        tilt = {k: round(fin[k] - pri[k], 4) for k in ("bull", "base", "bear")}
+        max_tilt = max(abs(v) for v in tilt.values())
+        flags: list[str] = []
+        if max_tilt > 0.05 and not tilt_evidence_present:
+            flags.append(
+                "Probabilities deviate from the evidence-based base rate without "
+                "independent corroborating evidence cited."
+            )
+        if max_tilt > cap:
+            flags.append(
+                f"Probability tilt {max_tilt:.0%} exceeds the {cap:.0%} guidance cap."
+            )
+        out.update({
+            "prior": {k: round(v, 4) for k, v in pri.items()},
+            "tilt": tilt,
+            "max_tilt_pct": round(max_tilt, 4),
+            "within_cap": max_tilt <= cap,
+            "flags": flags,
+            "status": "review" if flags else "consistent",
+        })
+    else:
+        out["status"] = "no_prior"
+        out["flags"] = []
+    return out

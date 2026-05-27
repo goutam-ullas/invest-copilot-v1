@@ -1942,6 +1942,9 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         # probability-weighted upside). null when consistent. The view is never
         # flipped; this only surfaces the tension for transparency.
         "view_target_divergence": checklist.get("view_target_divergence"),
+        # Phase 4 — probability trail (base rate → analyst tilt → cited
+        # evidence). Advisory; null on rows that predate it.
+        "probability_trail": checklist.get("probability_trail"),
         # Phase X — Monte Carlo price distribution, attached either at
         # persist_verdict time (new LA rows) or lazily by get_research
         # (legacy rows). null on ETFs / pre-Phase-7.5 / insufficient inputs.

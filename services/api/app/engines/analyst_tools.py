@@ -8283,6 +8283,28 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
                     attach_scenario_provenance(_sym, _scen, _conn, _ledger)
         except Exception as _pe:
             log.warning("LA_RECONCILE: scenario provenance attach failed: %s", _pe)
+
+    # Phase 4 — probability trail: deterministic prior → analyst tilt → cited
+    # evidence. Advisory-only (never clamps/blocks). tilt_evidence_present =
+    # does any scenario cite independent corroboration that could justify
+    # deviating from the base rate? Persisted for the UI trail.
+    try:
+        from .scenario_prior import build_probability_trail
+        _ro2 = kwargs.get("run_overrides") or {}
+        _prior_entry = _ro2.get("_scenario_prior") if isinstance(_ro2, dict) else None
+        _prior_val = (_prior_entry or {}).get("value") if isinstance(_prior_entry, dict) else None
+        _final_probs = params.get("scenario_probabilities")
+        _has_indep = any(
+            isinstance(s, dict) and (s.get("independence") or {}).get("has_independent")
+            for s in (per_scenario or {}).values()
+        )
+        _trail = build_probability_trail(_prior_val, _final_probs, tilt_evidence_present=_has_indep)
+        if _trail:
+            if isinstance(_prior_entry, dict) and _prior_entry.get("rationale"):
+                _trail["prior_rationale"] = _prior_entry.get("rationale")
+            enriched["_probability_trail"] = _trail
+    except Exception as _pte:
+        log.warning("LA_RECONCILE: probability trail build failed: %s", _pte)
     # Write the merged version back into the persisted verdict so downstream
     # consumers (numeric_consistency eval, frontend ScenarioAnalysisPanel,
     # narrative_composer anchors) see the full Phase 7.6 contract — not the
