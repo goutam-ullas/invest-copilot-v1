@@ -67,8 +67,13 @@ def compute_numeric_consistency(method_prices: Any, blended_price: Any = None) -
             "flags": [],
         }
 
-    disp_band = _band("LA_NUMERIC_DISPERSION_BAND", 0.40)
-    cons_band = _band("LA_NUMERIC_CONSENSUS_BAND", 0.30)
+    # Bands calibrated on 536 historical scenarios: method dispersion p50/p75/p90
+    # = 52%/179%/428%, consensus divergence p50/p75/p90 = 29%/60%/119%. Defaults
+    # target roughly the worst quartile so the advisory ⚠ flags genuinely
+    # notable cases (e.g. CDE's broken miner DCF, 400%+ spread) rather than the
+    # median. Env-tunable.
+    disp_band = _band("LA_NUMERIC_DISPERSION_BAND", 1.50)
+    cons_band = _band("LA_NUMERIC_CONSENSUS_BAND", 0.50)
     flags: list[str] = []
 
     prices = list(vals.values())

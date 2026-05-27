@@ -15,9 +15,10 @@ def test_consistent_when_methods_agree():
 
 
 def test_flags_wide_method_dispersion():
-    nc = compute_numeric_consistency({"dcf": 50.0, "forward_pe": 120.0, "peer": 60.0})
+    # spread 1.8x > 1.5 band
+    nc = compute_numeric_consistency({"dcf": 50.0, "forward_pe": 140.0, "peer": 60.0})
     assert nc["status"] == "review"
-    assert nc["method_dispersion_pct"] == round((120 - 50) / 50, 3)
+    assert nc["method_dispersion_pct"] == round((140 - 50) / 50, 3)
     assert any("disagree" in f for f in nc["flags"])
 
 
@@ -51,7 +52,7 @@ def test_attach_mutates_per_scenario_assumptions():
         "per_scenario_assumptions": {"base": {"catalyst": "x"}, "bull": {"catalyst": "y"}},
         "per_scenario_method_prices": {
             "base": {"dcf": 100.0, "forward_pe": 102.0, "consensus_pt": 101.0},
-            "bull": {"dcf": 60.0, "forward_pe": 140.0},  # wide
+            "bull": {"dcf": 50.0, "forward_pe": 140.0},  # 1.8x spread > 1.5 band
         },
         "per_scenario_blended_prices": {"base": 101.0, "bull": 100.0},
     }
