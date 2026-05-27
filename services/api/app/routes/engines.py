@@ -1902,6 +1902,29 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     except Exception as _le:
         log.debug("unified evidence ledger failed: %s", _le)
 
+    # Phase B — verifiable-identifier enrichment (read-time, deterministic).
+    # Independent/market citations carried no source_url, so the only links on
+    # the page were SEC filings — contradicting the "% independent" claim. Here
+    # we attach the honest verifiable identifier per source (real URL for news/
+    # filings; provider + as-of for sell-side/consensus/market). Lights up
+    # historical rows with no re-analysis. Never blocks render.
+    if _sym_for_enrich:
+        try:
+            from app.engines.scenario_provenance import enrich_evidence_links
+            from app.db import get_engine as _ge
+            _cache: dict = {}
+            with _ge().connect() as _ec:
+                if isinstance(scenario_detail, dict):
+                    _psa = scenario_detail.get("per_scenario_assumptions")
+                    if isinstance(_psa, dict):
+                        for _scen in _psa.values():
+                            if isinstance(_scen, dict) and _scen.get("evidence_resolved"):
+                                enrich_evidence_links(_sym_for_enrich, _scen["evidence_resolved"], _ec, _cache)
+                if isinstance(_evidence_ledger, dict) and _evidence_ledger.get("blocks"):
+                    enrich_evidence_links(_sym_for_enrich, _evidence_ledger["blocks"], _ec, _cache)
+        except Exception as _ee:
+            log.debug("evidence-link enrichment failed: %s", _ee)
+
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
         "research": out,  # keep your existing shape expectation compatible

@@ -451,9 +451,26 @@ _PHASE1_SOURCE_IDS = {str(s.get("source_id") or "").strip() for s in PHASE1_EXTE
 _SOURCE_META_BY_ID: dict[str, dict[str, Any]] | None = None
 
 
+# Public landing page per source — the honest "where this came from" link
+# when no item-level URL exists (e.g. sell-side / consensus have no per-analyst
+# URL). Surfaced as a last-resort provenance link on evidence pills.
+_SOURCE_HOMEPAGE: dict[str, str] = {
+    "sec_edgar_submissions": "https://www.sec.gov/cgi-bin/browse-edgar",
+    "sec_edgar_archives": "https://www.sec.gov/edgar/searchedgar/companysearch",
+    "sec_xbrl_companyfacts_api": "https://www.sec.gov/edgar/sec-api-documentation",
+    "finnhub": "https://finnhub.io",
+    "polygon": "https://polygon.io",
+    "alphavantage": "https://www.alphavantage.co",
+    "stooq": "https://stooq.com",
+    "marketaux": "https://www.marketaux.com",
+    "finra_short_interest": "https://www.finra.org/finra-data/browse-catalog/short-interest",
+    "fred_api": "https://fred.stlouisfed.org",
+}
+
+
 def get_source_meta(source_id: str | None) -> dict[str, Any] | None:
-    """Return {source_id, source_name, source_tier, source_type, trust_score}
-    for a catalog source_id, or None when unknown. Cached."""
+    """Return {source_id, source_name, source_tier, source_type, trust_score,
+    homepage_url} for a catalog source_id, or None when unknown. Cached."""
     global _SOURCE_META_BY_ID
     if _SOURCE_META_BY_ID is None:
         m: dict[str, dict[str, Any]] = {}
@@ -466,6 +483,7 @@ def get_source_meta(source_id: str | None) -> dict[str, Any] | None:
                     "source_tier": s.get("source_tier"),
                     "source_type": s.get("source_type"),
                     "trust_score": s.get("trust_score_default"),
+                    "homepage_url": _SOURCE_HOMEPAGE.get(sid),
                 }
         _SOURCE_META_BY_ID = m
     if not source_id:

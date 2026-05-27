@@ -5514,7 +5514,11 @@ _register(
         "assumption overrides (growth_cagr, margin_y5, wacc_risk_premium_bps, etc.), "
         "and required evidence citations. Each scenario must have a specific catalyst "
         "(e.g. 'FSD unsupervised approval Q4 2026' NOT 'general regulatory risk'), "
-        "rationale (\u226550 chars), and \u22652 evidence citations. Bull growth must exceed "
+        "rationale (\u226550 chars), and \u22652 evidence citations. Write `rationale` and "
+        "`catalyst` as full plain-English SENTENCES a reader can follow, NOT '+'-joined "
+        "shorthand. GOOD: 'Inference demand and sovereign-AI buildouts sustain ~38% revenue "
+        "growth while the Vera CPU ramp lifts margins ~300bps.' BAD: 'Inference + sovereign "
+        "AI + Vera CPU TAM drive growth; margins +300bps'. Bull growth must exceed "
         "bear growth; bear WACC premium must exceed bull. Magnitude caps: growth "
         "\u00b115pp, margin \u00b1500bps, WACC \u00b1300bps vs calibrator. Call AFTER understand_symbol."
     ),
@@ -8308,7 +8312,7 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
                         _base = compute_per_symbol_prior(_sym2, conn=_pc)
                     if _base and all(isinstance(_base.get(k), (int, float)) for k in ("bull", "base", "bear")):
                         _prior_val = {"bull": _base["bull"], "base": _base["base"], "bear": _base["bear"]}
-                        _prior_entry = {"value": _prior_val, "rationale": _base.get("rationale"), "source": _base.get("source")}
+                        _prior_entry = {"value": _prior_val, "rationale": _base.get("rationale_plain") or _base.get("rationale"), "source": _base.get("source")}
             except Exception:
                 pass
         _final_probs = params.get("scenario_probabilities")

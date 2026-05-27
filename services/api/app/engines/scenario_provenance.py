@@ -35,6 +35,7 @@ All functions return plain dicts / never raise.
 """
 
 import logging
+import os
 import re
 from typing import Any
 
@@ -472,3 +473,112 @@ def build_unified_ledger(checklist: dict | None) -> dict | None:
         "independence_ratio": round(independent_n / total, 3) if total else 0.0,
         "unified": True,
     }
+
+
+# ── Verifiable-identifier enrichment (read-time) ─────────────────────────────
+# The trust problem: independent/market citations carried no source_url, so the
+# only clickable links on the page were SEC filings — contradicting the "% of
+# evidence is independent" claim. We can't fabricate per-analyst URLs (FMP /
+# Finnhub don't expose them), so we attach the HONEST verifiable identifier per
+# type: a real URL where one exists (news article, SEC filing), otherwise the
+# data PROVIDER + the AS-OF date the figure was pulled. Read-time + deterministic
+# so it lights up historical rows with no re-analysis. Gated by LA_EVIDENCE_LINKS
+# (default on — purely additive display metadata). Never raises.
+
+def _links_enabled() -> bool:
+    return (os.getenv("LA_EVIDENCE_LINKS", "1") or "1").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _q1(conn, sql: str, params: dict):
+    try:
+        from sqlalchemy import text
+        return conn.execute(text(sql), params).fetchone()
+    except Exception as e:
+        log.debug("evidence-link lookup failed: %s", e)
+        return None
+
+
+def _evidence_link_meta(provenance: str, label: str, symbol: str, conn, cache: dict) -> dict:
+    """Best-effort {source_url?, provider?, as_of?} for one classified citation.
+    Keyed by (provenance, label) and cached within a single enrich pass."""
+    key = (provenance, label)
+    if key in cache:
+        return cache[key]
+    meta: dict[str, Any] = {}
+    lab = (label or "").lower()
+    sym = (symbol or "").upper()
+    try:
+        if provenance == INDEPENDENT:
+            # Check "consensus" before "sell-side": the consensus label is
+            # "Consensus estimates (sell-side)" and would otherwise match the
+            # ratings branch on the "sell-side" substring.
+            if "consensus" in lab:
+                row = _q1(conn, "SELECT fetched_at, num_analysts FROM consensus_estimates "
+                          "WHERE symbol = :s ORDER BY fetched_at DESC NULLS LAST LIMIT 1", {"s": sym})
+                if row:
+                    prov = "Sell-side consensus"
+                    if row[1]:
+                        prov = f"Consensus of {int(row[1])} analysts"
+                    meta = {"provider": prov, "as_of": str(row[0])[:10] if row[0] else None}
+            elif any(k in lab for k in ("sell-side", "price target", "rating")):
+                row = _q1(conn, "SELECT source, fetched_at FROM sell_side_ratings "
+                          "WHERE symbol = :s ORDER BY fetched_at DESC NULLS LAST LIMIT 1", {"s": sym})
+                if row:
+                    meta = {"provider": (str(row[0]).title() if row[0] else "Finnhub"),
+                            "as_of": str(row[1])[:10] if row[1] else None}
+            elif "news" in lab:
+                row = _q1(conn, "SELECT url, source, published_at FROM news_articles_raw "
+                          "WHERE related_symbols_hint LIKE :p ORDER BY published_at DESC LIMIT 1",
+                          {"p": f"%{sym}%"})
+                if row and row[0]:
+                    meta = {"source_url": str(row[0]), "provider": str(row[1] or "News"),
+                            "as_of": str(row[2])[:10] if row[2] else None}
+        elif provenance == MARKET_DERIVED:
+            row = _q1(conn, "SELECT source, MAX(ts) FROM market_price_daily "
+                      "WHERE symbol = :s GROUP BY source ORDER BY MAX(ts) DESC LIMIT 1", {"s": sym})
+            if row:
+                meta = {"provider": (str(row[0]).title() if row[0] else "Market data"),
+                        "as_of": str(row[1])[:10] if row[1] else None}
+    except Exception as e:
+        log.debug("evidence-link meta failed (%s/%s): %s", provenance, symbol, e)
+    # Last-resort provider homepage link when we named a provider but have no
+    # item-level URL — honest "via {provider}" rather than a dead label.
+    if meta.get("provider") and not meta.get("source_url"):
+        try:
+            from .source_registry import get_source_meta
+            rep = _CLASS_REPRESENTATIVE_SOURCE.get(provenance)
+            sm = get_source_meta(rep) if rep else None
+            if sm and sm.get("homepage_url"):
+                meta["provider_url"] = sm["homepage_url"]
+        except Exception:
+            pass
+    cache[key] = meta
+    return meta
+
+
+def enrich_evidence_links(symbol: str | None, items: list | None, conn, cache: dict | None = None) -> list:
+    """Attach source_url/provider/as_of/provider_url to a list of resolved
+    citations OR ledger blocks (both carry `provenance` + a label field). Only
+    fills gaps — never overwrites an existing source_url. Mutates in place +
+    returns the list. No-op when disabled or items empty. Never raises."""
+    if not _links_enabled() or not items or conn is None:
+        return items or []
+    c = cache if cache is not None else {}
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        prov = it.get("provenance") or UNCLASSIFIED
+        label = str(it.get("source_line") or it.get("block") or it.get("provenance_label") or "")
+        label = label.split(" · ")[0].strip()
+        m = _evidence_link_meta(prov, label, symbol or "", conn, c)
+        if not m:
+            continue
+        if m.get("source_url") and not it.get("source_url"):
+            it["source_url"] = m["source_url"]
+        if m.get("provider") and not it.get("provider"):
+            it["provider"] = m["provider"]
+        if m.get("as_of") and not it.get("as_of"):
+            it["as_of"] = m["as_of"]
+        if m.get("provider_url") and not it.get("provider_url") and not it.get("source_url"):
+            it["provider_url"] = m["provider_url"]
+    return items

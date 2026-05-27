@@ -555,10 +555,66 @@ def compute_per_symbol_prior(
             **{f"center.{k}": round(v, 4) for k, v in center_contribs.items()},
             **{f"uncertainty.{k}": round(v, 4) for k, v in unc_contribs.items()},
         },
+        # `rationale` keeps the deterministic math trail (audit/debug). The
+        # frontend suppresses it; `rationale_plain` is the user-facing sentence.
         "rationale": " | ".join(rationale_parts)[:1200],
+        "rationale_plain": _plain_prior_rationale(center, uncertainty, center_contribs, unc_contribs),
         "source": "per_symbol_prior_v1",
         "features_available": features_fired,
     }
+
+
+# Friendly names for the prior's internal feature keys, so the plain-English
+# rationale reads like a sentence instead of "momentum z=-0.33".
+_FEATURE_NAMES = {
+    "momentum": "price momentum",
+    "growth": "revenue growth",
+    "quality": "quality",
+    "value": "valuation",
+    "guidance": "management guidance",
+    "revision": "estimate revisions",
+    "consensus": "analyst consensus",
+    "PT_dispersion": "analyst disagreement",
+    "pt_dispersion": "analyst disagreement",
+    "vol_1y": "price volatility",
+    "short_interest": "short interest",
+    "beta": "market sensitivity",
+}
+
+
+def _plain_prior_rationale(
+    center: float,
+    uncertainty: float,
+    center_contribs: dict,
+    unc_contribs: dict,
+) -> str:
+    """One plain-English sentence: which way the base rate leans, the main
+    drivers, and how wide the uncertainty is. Deterministic; never raises."""
+    def _name(k: str) -> str:
+        return _FEATURE_NAMES.get(k, str(k).replace("_", " "))
+
+    # Direction + top 2 center drivers by magnitude.
+    if center > 0.1:
+        lean = "leans bullish"
+    elif center < -0.1:
+        lean = "leans bearish"
+    else:
+        lean = "is roughly balanced"
+    drivers = sorted((center_contribs or {}).items(), key=lambda kv: abs(kv[1]), reverse=True)
+    top = [_name(k) for k, v in drivers[:2] if abs(v) >= 0.02]
+    driver_clause = ""
+    if top:
+        driver_clause = " — driven mainly by " + (" and ".join(top))
+
+    # Uncertainty width.
+    if uncertainty >= 0.55:
+        unc_clause = ", with high uncertainty widening both the bull and bear tails"
+    elif uncertainty >= 0.3:
+        unc_clause = ", with moderate uncertainty"
+    else:
+        unc_clause = ""
+
+    return f"The historical base rate {lean}{driver_clause}{unc_clause}."
 
 
 # ── Phase 4: evidence-defended probability trail (prior + bounded tilt) ──────

@@ -49,6 +49,10 @@ type LedgerBlock = {
   source_url?: string | null;
   source_tier?: string | null;
   trust_score?: number | null;
+  /** Phase B — verifiable identifiers (provider + as-of + landing URL). */
+  provider?: string | null;
+  as_of?: string | null;
+  provider_url?: string | null;
 };
 export type EvidenceLedger = {
   blocks?: LedgerBlock[];
@@ -151,13 +155,18 @@ export function SourcesIndependencePanel({
               <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {dedupeByBlock(items).map((i, idx) => {
                   const tier = i.source_tier ? humanizeSourceTier(i.source_tier) : "";
-                  const tooltip = [i.block, tier ? `Source quality: ${tier}` : ""].filter(Boolean).join("\n");
+                  const via = [i.provider ? `Via ${i.provider}` : "", i.as_of ? `as of ${i.as_of}` : ""]
+                    .filter(Boolean)
+                    .join(" · ");
+                  const tooltip = [i.block, via, tier ? `Source quality: ${tier}` : ""]
+                    .filter(Boolean)
+                    .join("\n");
                   return (
                     <CitationPill
                       key={idx}
                       label={i.block}
                       tooltip={tooltip}
-                      url={i.source_url || null}
+                      url={i.source_url || i.provider_url || null}
                       compact
                     />
                   );

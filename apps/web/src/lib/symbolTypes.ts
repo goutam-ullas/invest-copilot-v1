@@ -551,6 +551,12 @@ export type ResolvedCitation = {
   evidence_id?: string | null;
   source_tier?: string | null;
   trust_score?: number | null;
+  /** Phase B — verifiable identifiers for independent/market evidence:
+   *  the data provider, the as-of date the figure was pulled, and a
+   *  last-resort provider landing URL when no item-level URL exists. */
+  provider?: string | null;
+  as_of?: string | null;
+  provider_url?: string | null;
 };
 
 /** Per-scenario independence summary (scenario_provenance.py). */

@@ -489,7 +489,7 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
                         key={i}
                         label={citationPillLabel(ev)}
                         tooltip={citationTooltip(ev)}
-                        url={ev.source_url || null}
+                        url={ev.source_url || ev.provider_url || null}
                         compact
                       />
                     ))}
@@ -522,6 +522,12 @@ function citationTooltip(ev: ResolvedCitation): string {
   const lines: string[] = [];
   if (ev.source_line) lines.push(ev.source_line);
   if (ev.citation) lines.push(`Cited: ${ev.citation}`);
+  // Phase B — name the provider + freshness so independent inputs are
+  // verifiable even when there's no per-item URL (sell-side / consensus).
+  const via = [ev.provider ? `Via ${ev.provider}` : "", ev.as_of ? `as of ${ev.as_of}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+  if (via) lines.push(via);
   const tier = humanizeSourceTier(ev.source_tier);
   if (tier) lines.push(`Source quality: ${tier}`);
   return lines.join("\n");
