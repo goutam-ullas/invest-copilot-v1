@@ -5518,10 +5518,11 @@ _register(
         "`catalyst` as full plain-English SENTENCES a reader can follow, NOT '+'-joined "
         "shorthand. GOOD: 'Inference demand and sovereign-AI buildouts sustain ~38% revenue "
         "growth while the Vera CPU ramp lifts margins ~300bps.' BAD: 'Inference + sovereign "
-        "AI + Vera CPU TAM drive growth; margins +300bps'. BACK EVERY CLAIM INLINE: embed the "
-        "evidence-id you cite (from evidence_citations) as a marker [^E0xx] immediately AFTER the "
-        "specific claim it supports, e.g. 'Sovereign-AI tickets above $10B anchor the bull case "
-        "[^E004].' Use only ids that exist in the briefing's EVIDENCE LEDGER. Bull growth must exceed "
+        "AI + Vera CPU TAM drive growth; margins +300bps'. BACK EVERY CLAIM INLINE in `rationale`: "
+        "embed the evidence-id you cite (from evidence_citations) as a marker [^E0xx] immediately "
+        "AFTER the specific claim it supports, e.g. 'Inference demand runs 2-3x training scale "
+        "[^E002], sustaining ~38% growth.' Use only ids in the EVIDENCE LEDGER. Keep `catalyst` a "
+        "clean marker-free trigger phrase (it's reused in summary strips). Bull growth must exceed "
         "bear growth; bear WACC premium must exceed bull. Magnitude caps: growth "
         "\u00b115pp, margin \u00b1500bps, WACC \u00b1300bps vs calibrator. Call AFTER understand_symbol."
     ),
@@ -5531,13 +5532,30 @@ _register(
             name: {
                 "type": "object",
                 "properties": {
-                    "catalyst": {"type": "string", "minLength": 10, "maxLength": 200},
+                    "catalyst": {
+                        "type": "string", "minLength": 10, "maxLength": 200,
+                        "description": (
+                            "The specific trigger for this scenario, as one clean plain sentence "
+                            "(e.g. 'Sovereign-AI tickets above $10B land in FY27'). Do NOT put "
+                            "evidence-id markers here — this short phrase is reused in summary "
+                            "strips; put the [^E0xx] citations in `rationale` instead."
+                        ),
+                    },
                     "growth_cagr": {"type": "number"},
                     "margin_y5": {"type": "number"},
                     "wacc_risk_premium_bps": {"type": "integer"},
                     "terminal_growth": {"type": "number"},
                     "exit_multiple": {"type": "number"},
-                    "rationale": {"type": "string", "minLength": 50},
+                    "rationale": {
+                        "type": "string", "minLength": 50,
+                        "description": (
+                            "Why these assumptions hold, as full plain-English sentences. "
+                            "REQUIRED: back each factual claim inline with an evidence-id marker "
+                            "[^E0xx] (from the EVIDENCE LEDGER) immediately after the claim, e.g. "
+                            "'Inference demand runs 2-3x training scale [^E002], sustaining ~38% "
+                            "revenue growth.' Mark pure judgment with 'Our view:' and leave it uncited."
+                        ),
+                    },
                     "evidence_citations": {
                         "type": "array",
                         "minItems": 2,
