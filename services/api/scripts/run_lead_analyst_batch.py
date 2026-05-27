@@ -617,7 +617,9 @@ def main():
     print(f"Avg conviction: {avg_conv:.0f}")
     if ranks:
         import statistics
-        print(f"Rank stats: mean={statistics.mean(ranks):.0f} σ={statistics.stdev(ranks):.1f} "
+        # stdev needs >=2 points; single-symbol runs (--symbols=X) have 1.
+        _sigma = f"σ={statistics.stdev(ranks):.1f} " if len(ranks) >= 2 else ""
+        print(f"Rank stats: mean={statistics.mean(ranks):.0f} {_sigma}"
               f"range={min(ranks)}-{max(ranks)}")
     for r in results:
         tag = "OK" if not r["error"] else "FAIL"
