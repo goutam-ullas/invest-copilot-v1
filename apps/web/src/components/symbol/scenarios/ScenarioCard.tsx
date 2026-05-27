@@ -30,7 +30,7 @@
 import React, { useState } from "react";
 import { RichText } from "@/components/shared/RichText";
 import { Jargon } from "@/components/shared/Jargon";
-import { humanizeSourceTier, humanizeConsistencyFlag } from "@/lib/format";
+import { humanizeConsistencyFlag } from "@/lib/format";
 import { CitationPill } from "../shared/CitationPill";
 import { StatGrid } from "../system/StatGrid";
 import { TYPE, RADIUS, SURFACE, tone as toneVar } from "../system/tokens";
@@ -382,7 +382,7 @@ const PROVENANCE_GROUPS: {
   { cls: "market_derived", header: "What the market says", jargon: "evidence_market_derived" },
   { cls: "self_reported", header: "What the company reports", jargon: "evidence_company_reported", edge: toneVar("caution") },
   { cls: "derived", header: "Dawo's own models", jargon: "evidence_model_derived" },
-  { cls: "unclassified", header: "Other notes" },
+  { cls: "unclassified", header: "The analyst's own read" },
 ];
 
 /**
@@ -489,7 +489,7 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
                         key={i}
                         label={citationPillLabel(ev)}
                         tooltip={citationTooltip(ev)}
-                        url={ev.source_url || ev.provider_url || null}
+                        url={ev.source_url || null}
                         compact
                       />
                     ))}
@@ -504,32 +504,61 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
   );
 }
 
+// Strip a leading evidence-id ("E008: ", "E12 - ") — an internal pointer
+// that's gibberish to a reader.
+function stripEid(text: string | null | undefined): string {
+  return String(text || "").replace(/^\s*E\d{1,4}\s*[:\-–]\s*/i, "").trim();
+}
+
 // Visible pill label: the descriptive source name (source_line stripped of
-// the verbose "· Accession … · filed …" suffix). Unclassified citations
-// cite no named source, so show the raw figure/claim itself.
+// the verbose "· Accession … · filed …" suffix). Unclassified citations are
+// the analyst's own read — show the cleaned claim, never the raw "E0xx:".
 function citationPillLabel(ev: ResolvedCitation): string {
   if (ev.provenance === "unclassified") {
-    return (ev.citation || "note").slice(0, 56);
+    return (stripEid(ev.citation) || "Analytical note").slice(0, 56);
   }
   const named = (ev.source_line || "").split(" · ")[0].trim();
   return named || ev.provenance_label || "source";
 }
 
-// Tooltip: readable lines (source → cited claim → plain-English tier),
-// not a "·"-joined string of raw enums. The group header already states
-// the provenance class in plain English, so it's omitted here.
+// Plain-English explanation of WHAT a piece of evidence is, in lay terms,
+// naming the data provider (as an institutional source) + the as-of date.
+// No tiers, no enums, no homepage links — a sentence a non-expert follows.
+function explainEvidence(ev: ResolvedCitation): string {
+  const lab = (ev.source_line || "").toLowerCase();
+  const via = ev.provider ? `, aggregated by ${ev.provider}` : "";
+  const asof = ev.as_of ? `, as of ${ev.as_of}` : "";
+  if (ev.provenance === "unclassified") {
+    return "Dawo's own analytical read — a reasoning point, not an external source.";
+  }
+  if (lab.includes("consensus")) {
+    return `Consensus forecast from Wall Street analysts${via}${asof}.`;
+  }
+  if (lab.includes("sell-side") || lab.includes("price target") || lab.includes("rating")) {
+    return `Wall Street analysts' price targets and ratings${via}${asof}.`;
+  }
+  if (lab.includes("news")) {
+    const pub = ev.provider ? `${ev.provider} ` : "";
+    return `Independent ${pub}news coverage${ev.as_of ? `, published ${ev.as_of}` : ""}.`;
+  }
+  if (/(10-k|10-q|8-k|md&a|item 1a|item 7|segment|guidance|transcript|fundamentals|forensic|filing)/.test(lab)) {
+    const named = (ev.source_line || "").split(" · ")[0].trim() || "an SEC filing";
+    return `The company's own disclosure — ${named}.`;
+  }
+  if (ev.provenance === "market_derived") {
+    return `Derived from market trading data${via}${asof}.`;
+  }
+  if (ev.provenance === "derived") {
+    return "Output of one of Dawo's own valuation models (DCF, peer regression, stress test).";
+  }
+  return ((ev.source_line || "").split(" · ")[0].trim() || "Source") + ".";
+}
+
+// Tooltip: the plain-English explainer, then the analyst's cited claim.
 function citationTooltip(ev: ResolvedCitation): string {
-  const lines: string[] = [];
-  if (ev.source_line) lines.push(ev.source_line);
-  if (ev.citation) lines.push(`Cited: ${ev.citation}`);
-  // Phase B — name the provider + freshness so independent inputs are
-  // verifiable even when there's no per-item URL (sell-side / consensus).
-  const via = [ev.provider ? `Via ${ev.provider}` : "", ev.as_of ? `as of ${ev.as_of}` : ""]
-    .filter(Boolean)
-    .join(" · ");
-  if (via) lines.push(via);
-  const tier = humanizeSourceTier(ev.source_tier);
-  if (tier) lines.push(`Source quality: ${tier}`);
+  const lines: string[] = [explainEvidence(ev)];
+  const claim = stripEid(ev.citation);
+  if (claim && ev.provenance !== "unclassified") lines.push(`Cited: ${claim}`);
   return lines.join("\n");
 }
 

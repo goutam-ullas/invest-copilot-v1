@@ -36,7 +36,6 @@ import { MethodologySummary } from "../scenarios/MethodologySummary";
 import { ViewPosture } from "../scenarios/ViewPosture";
 import { approachDescription } from "../scenarios/approachHelpers";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
-import { CoverageFooter } from "../shared/CoverageFooter";
 import { SourcesIndependencePanel } from "../shared/SourcesIndependencePanel";
 import { Section } from "../system/Section";
 import { Card } from "../system/Card";
@@ -322,8 +321,6 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
           <SourcesIndependencePanel ledger={data.evidence_provenance} embedded />
         </Section>
       )}
-
-      <CoverageFooter data={data} tab="thesis" />
     </div>
   );
 }

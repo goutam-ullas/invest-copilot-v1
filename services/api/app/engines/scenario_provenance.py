@@ -489,6 +489,31 @@ def _links_enabled() -> bool:
     return (os.getenv("LA_EVIDENCE_LINKS", "1") or "1").strip().lower() in ("1", "true", "yes", "on")
 
 
+# Lay-friendly display names for raw provider source strings (the DB stores
+# "stooq_delayed", "fmp+finnhub", etc.). Avoids the naive .title() that
+# produced "Fmp+Finnhub" / "Stooq_Delayed".
+_PROVIDER_NAMES = {
+    "fmp+finnhub": "FMP + Finnhub",
+    "finnhub": "Finnhub",
+    "fmp": "FMP",
+    "polygon": "Polygon",
+    "massive": "Massive",
+    "stooq": "Stooq (delayed quotes)",
+    "stooq_delayed": "Stooq (delayed quotes)",
+    "alphavantage": "Alpha Vantage",
+}
+
+
+def _friendly_provider(raw) -> str:
+    s = str(raw or "").strip().lower()
+    if not s:
+        return ""
+    if s in _PROVIDER_NAMES:
+        return _PROVIDER_NAMES[s]
+    # Unknown: humanize without a bare .title() mangling separators.
+    return s.replace("_", " ").replace("+", " + ").title()
+
+
 def _q1(conn, sql: str, params: dict):
     try:
         from sqlalchemy import text
@@ -524,7 +549,7 @@ def _evidence_link_meta(provenance: str, label: str, symbol: str, conn, cache: d
                 row = _q1(conn, "SELECT source, fetched_at FROM sell_side_ratings "
                           "WHERE symbol = :s ORDER BY fetched_at DESC NULLS LAST LIMIT 1", {"s": sym})
                 if row:
-                    meta = {"provider": (str(row[0]).title() if row[0] else "Finnhub"),
+                    meta = {"provider": (_friendly_provider(row[0]) or "Finnhub"),
                             "as_of": str(row[1])[:10] if row[1] else None}
             elif "news" in lab:
                 row = _q1(conn, "SELECT url, source, published_at FROM news_articles_raw "
@@ -537,21 +562,14 @@ def _evidence_link_meta(provenance: str, label: str, symbol: str, conn, cache: d
             row = _q1(conn, "SELECT source, MAX(ts) FROM market_price_daily "
                       "WHERE symbol = :s GROUP BY source ORDER BY MAX(ts) DESC LIMIT 1", {"s": sym})
             if row:
-                meta = {"provider": (str(row[0]).title() if row[0] else "Market data"),
+                meta = {"provider": (_friendly_provider(row[0]) or "Market data"),
                         "as_of": str(row[1])[:10] if row[1] else None}
     except Exception as e:
         log.debug("evidence-link meta failed (%s/%s): %s", provenance, symbol, e)
-    # Last-resort provider homepage link when we named a provider but have no
-    # item-level URL — honest "via {provider}" rather than a dead label.
-    if meta.get("provider") and not meta.get("source_url"):
-        try:
-            from .source_registry import get_source_meta
-            rep = _CLASS_REPRESENTATIVE_SOURCE.get(provenance)
-            sm = get_source_meta(rep) if rep else None
-            if sm and sm.get("homepage_url"):
-                meta["provider_url"] = sm["homepage_url"]
-        except Exception:
-            pass
+    # NOTE: we deliberately do NOT attach a provider-homepage URL. A link to
+    # finnhub.io / polygon.io adds no value and (worse) mismatched the named
+    # provider. Only real item-level URLs (news article, SEC filing) are links;
+    # everything else is an honest "via {provider} · as of {date}" text stamp.
     cache[key] = meta
     return meta
 
@@ -579,6 +597,4 @@ def enrich_evidence_links(symbol: str | None, items: list | None, conn, cache: d
             it["provider"] = m["provider"]
         if m.get("as_of") and not it.get("as_of"):
             it["as_of"] = m["as_of"]
-        if m.get("provider_url") and not it.get("provider_url") and not it.get("source_url"):
-            it["provider_url"] = m["provider_url"]
     return items

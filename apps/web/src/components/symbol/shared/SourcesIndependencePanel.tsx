@@ -16,7 +16,6 @@
 import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
 import { CitationPill } from "./CitationPill";
-import { humanizeSourceTier } from "@/lib/format";
 import type { GlossaryTerm } from "@/lib/glossary";
 import { TYPE, RADIUS, SPACE, SURFACE, tone } from "../system/tokens";
 
@@ -154,19 +153,19 @@ export function SourcesIndependencePanel({
               </span>
               <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {dedupeByBlock(items).map((i, idx) => {
-                  const tier = i.source_tier ? humanizeSourceTier(i.source_tier) : "";
-                  const via = [i.provider ? `Via ${i.provider}` : "", i.as_of ? `as of ${i.as_of}` : ""]
-                    .filter(Boolean)
-                    .join(" · ");
-                  const tooltip = [i.block, via, tier ? `Source quality: ${tier}` : ""]
-                    .filter(Boolean)
-                    .join("\n");
+                  // Plain-English: name the source + the institutional data
+                  // provider + freshness. No tier jargon, no homepage links.
+                  const via = [
+                    i.provider ? `Via ${i.provider}` : "",
+                    i.as_of ? `as of ${i.as_of}` : "",
+                  ].filter(Boolean).join(" · ");
+                  const tooltip = [i.block, via].filter(Boolean).join("\n");
                   return (
                     <CitationPill
                       key={idx}
                       label={i.block}
                       tooltip={tooltip}
-                      url={i.source_url || i.provider_url || null}
+                      url={i.source_url || null}
                       compact
                     />
                   );

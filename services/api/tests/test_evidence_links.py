@@ -34,9 +34,10 @@ def test_sell_side_gets_provider_and_asof(db):
         enrich_evidence_links("NVDA", items, conn)
     assert items[0]["provider"] == "Finnhub"
     assert items[0]["as_of"] == "2026-05-12"
-    # No per-analyst URL exists → falls back to a provider landing link, never SEC.
-    assert items[0].get("provider_url")
-    assert "sec.gov" not in (items[0].get("provider_url") or "")
+    # No per-analyst URL exists and we deliberately attach NO homepage link —
+    # the provider + as-of is the honest verifiable identifier.
+    assert not items[0].get("source_url")
+    assert not items[0].get("provider_url")
 
 
 def test_consensus_names_analyst_count(db):
@@ -61,6 +62,20 @@ def test_existing_url_not_overwritten(db):
                   "source_url": "https://www.sec.gov/x"}]
         enrich_evidence_links("NVDA", items, conn)
     assert items[0]["source_url"] == "https://www.sec.gov/x"
+
+
+def test_market_derived_friendly_provider(db):
+    with db.begin() as c:
+        c.execute(text(
+            "INSERT INTO market_price_daily (symbol, region, ts, close, source) "
+            "VALUES ('NVDA','us','2026-05-22', 200.0, 'stooq_delayed')"
+        ))
+    with db.connect() as conn:
+        items = [{"provenance": "market_derived", "source_line": "Technical signals", "source_url": None}]
+        enrich_evidence_links("NVDA", items, conn)
+    # Friendly name, not "Stooq_Delayed"; and no homepage link.
+    assert items[0]["provider"] == "Stooq (delayed quotes)"
+    assert not items[0].get("provider_url")
 
 
 def test_plain_rationale_is_a_sentence():
