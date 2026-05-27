@@ -8293,6 +8293,24 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
         _ro2 = kwargs.get("run_overrides") or {}
         _prior_entry = _ro2.get("_scenario_prior") if isinstance(_ro2, dict) else None
         _prior_val = (_prior_entry or {}).get("value") if isinstance(_prior_entry, dict) else None
+        # Fallback: if the prior wasn't stashed in run_overrides (entry paths
+        # that don't seed it), recompute it deterministically now — same run, so
+        # same verdict-time features. Guarantees the trail populates.
+        if not (isinstance(_prior_val, dict) and all(
+            isinstance(_prior_val.get(k), (int, float)) for k in ("bull", "base", "bear")
+        )):
+            try:
+                from .scenario_prior import compute_per_symbol_prior
+                from ..db import get_engine as _ge
+                _sym2 = kwargs.get("symbol")
+                if _sym2:
+                    with _ge().connect() as _pc:
+                        _base = compute_per_symbol_prior(_sym2, conn=_pc)
+                    if _base and all(isinstance(_base.get(k), (int, float)) for k in ("bull", "base", "bear")):
+                        _prior_val = {"bull": _base["bull"], "base": _base["base"], "bear": _base["bear"]}
+                        _prior_entry = {"value": _prior_val, "rationale": _base.get("rationale"), "source": _base.get("source")}
+            except Exception:
+                pass
         _final_probs = params.get("scenario_probabilities")
         _has_indep = any(
             isinstance(s, dict) and (s.get("independence") or {}).get("has_independent")

@@ -243,6 +243,23 @@ def test_render_evidence_ledger_block_lists_ids():
 def test_normalize_citation_dual_read():
     assert sp.normalize_citation("sell_side.x") == (None, "sell_side.x")
     assert sp.normalize_citation({"evidence_id": "e007", "claim": "buy"}) == ("E007", "buy")
+    # Bare evidence-id string — the form the model actually emits.
+    assert sp.normalize_citation("E016") == ("E016", "E016")
+    assert sp.normalize_citation("e7") == ("E7", "e7")
+    assert sp.normalize_citation("EBITDA margin") == (None, "EBITDA margin")  # not an id
+
+
+def test_bare_id_strings_resolve_and_factcheck():
+    led = ep.build_briefing_ledger(_BRIEF)  # E001..E004
+    # validate: bare valid id passes, bare unknown id rejected
+    assert sp.validate_evidence_citations(["E001"], led) == []
+    assert sp.validate_evidence_citations(["E099"], led)
+    # has_independent via bare id resolves against the ledger
+    assert sp.has_independent_citation(["E001"], led) is True   # sell-side
+    assert sp.has_independent_citation(["E002"], led) is False  # 10-K
+    # resolve bare id authoritatively from the ledger
+    out = sp.resolve_citation("AAPL", "E001", None, led)
+    assert out["evidence_id"] == "E001" and out["provenance"] == INDEPENDENT
 
 
 def test_validate_evidence_citations_resolves_and_rejects():

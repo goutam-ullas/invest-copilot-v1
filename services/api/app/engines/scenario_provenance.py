@@ -294,15 +294,22 @@ def _ledger_index(ledger: list[dict] | None) -> dict[str, dict]:
     return out
 
 
+_EVIDENCE_ID_RE = re.compile(r"^E\d{1,4}$", re.IGNORECASE)
+
+
 def normalize_citation(c) -> tuple[str | None, str]:
-    """Dual-read a citation → (evidence_id|None, text). Accepts a legacy string
-    or a `{evidence_id, claim}` object."""
+    """Dual-read a citation → (evidence_id|None, text). Accepts a
+    `{evidence_id, claim}` object, a bare evidence-id STRING ("E016" — the form
+    the model actually emits), or legacy free text."""
     if isinstance(c, dict):
         eid = c.get("evidence_id")
         eid = str(eid).strip().upper() if eid else None
         text = str(c.get("claim") or c.get("text") or eid or "").strip()
         return eid, text
-    return None, str(c or "").strip()
+    s = str(c or "").strip()
+    if _EVIDENCE_ID_RE.match(s):
+        return s.upper(), s
+    return None, s
 
 
 def _citation_provenance(c, idx: dict[str, dict]) -> str:
