@@ -243,23 +243,28 @@ def test_render_evidence_ledger_block_lists_ids():
 def test_normalize_citation_dual_read():
     assert sp.normalize_citation("sell_side.x") == (None, "sell_side.x")
     assert sp.normalize_citation({"evidence_id": "e007", "claim": "buy"}) == ("E007", "buy")
-    # Bare evidence-id string — the form the model actually emits.
+    # Evidence-id strings — bare AND the prefixed form the model emits.
     assert sp.normalize_citation("E016") == ("E016", "E016")
-    assert sp.normalize_citation("e7") == ("E7", "e7")
+    assert sp.normalize_citation("E001: sell-side BUY consensus") == ("E001", "sell-side BUY consensus")
+    assert sp.normalize_citation("E12 - peer median 26x") == ("E12", "peer median 26x")
     assert sp.normalize_citation("EBITDA margin") == (None, "EBITDA margin")  # not an id
 
 
-def test_bare_id_strings_resolve_and_factcheck():
+def test_prefixed_id_strings_resolve_and_factcheck():
     led = ep.build_briefing_ledger(_BRIEF)  # E001..E004
-    # validate: bare valid id passes, bare unknown id rejected
-    assert sp.validate_evidence_citations(["E001"], led) == []
-    assert sp.validate_evidence_citations(["E099"], led)
-    # has_independent via bare id resolves against the ledger
-    assert sp.has_independent_citation(["E001"], led) is True   # sell-side
-    assert sp.has_independent_citation(["E002"], led) is False  # 10-K
-    # resolve bare id authoritatively from the ledger
-    out = sp.resolve_citation("AAPL", "E001", None, led)
-    assert out["evidence_id"] == "E001" and out["provenance"] == INDEPENDENT
+    cite = "E001: consensus FY31 rev implies 22% CAGR"  # the real observed form
+    # validate: valid id passes, unknown id rejected
+    assert sp.validate_evidence_citations([cite], led) == []
+    assert sp.validate_evidence_citations(["E099: bogus"], led)
+    # has_independent via prefixed id resolves against the ledger
+    assert sp.has_independent_citation([cite], led) is True            # E001 = sell-side
+    assert sp.has_independent_citation(["E002: 10-K risk"], led) is False  # E002 = 10-K
+    # resolve authoritatively from the ledger (id + tier), claim preserved
+    out = sp.resolve_citation("AAPL", cite, None, led)
+    assert out["evidence_id"] == "E001"
+    assert out["provenance"] == INDEPENDENT
+    assert out["source_tier"] == "thin_paid"
+    assert "22% CAGR" in out["citation"]
 
 
 def test_validate_evidence_citations_resolves_and_rejects():

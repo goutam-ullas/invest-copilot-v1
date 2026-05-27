@@ -294,21 +294,27 @@ def _ledger_index(ledger: list[dict] | None) -> dict[str, dict]:
     return out
 
 
-_EVIDENCE_ID_RE = re.compile(r"^E\d{1,4}$", re.IGNORECASE)
+# Matches a leading evidence id, optionally followed by ": claim" / " - claim"
+# / " claim". The model emits e.g. 'E001: consensus FY31 rev implies 22% CAGR'.
+# `E\d` requires a digit after E so "EBITDA margin" never matches.
+_EVIDENCE_ID_PREFIX_RE = re.compile(r"^(E\d{1,4})\b[:\s\-]*(.*)$", re.IGNORECASE | re.DOTALL)
 
 
 def normalize_citation(c) -> tuple[str | None, str]:
     """Dual-read a citation → (evidence_id|None, text). Accepts a
-    `{evidence_id, claim}` object, a bare evidence-id STRING ("E016" — the form
-    the model actually emits), or legacy free text."""
+    `{evidence_id, claim}` object, or a STRING that leads with an evidence id —
+    bare ("E016") or prefixed ("E016: sell-side BUY consensus"), the forms the
+    model actually emits — or legacy free text."""
     if isinstance(c, dict):
         eid = c.get("evidence_id")
         eid = str(eid).strip().upper() if eid else None
         text = str(c.get("claim") or c.get("text") or eid or "").strip()
         return eid, text
     s = str(c or "").strip()
-    if _EVIDENCE_ID_RE.match(s):
-        return s.upper(), s
+    m = _EVIDENCE_ID_PREFIX_RE.match(s)
+    if m:
+        eid = m.group(1).upper()
+        return eid, (m.group(2).strip() or eid)
     return None, s
 
 
