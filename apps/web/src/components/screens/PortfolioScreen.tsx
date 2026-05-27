@@ -1308,7 +1308,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       </section>
 
       {/* ══════════════════════════════════════════
-          IDEAS TEASER — bottom of Overview, top 3 by opportunity_score.
+          IDEAS TEASER — bottom of Overview, top 4 by opportunity_score.
           The full Opportunities surface lives at #opportunities; this
           strip is a cross-discovery touchpoint for users who live in
           Portfolio. Hides cleanly when no qualifying ideas exist.
@@ -1317,7 +1317,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         const picks = teaserIdeas
           .filter((i) => !i.held && (i.view || "").toUpperCase() === "POSITIVE")
           .sort((a, b) => (b.opportunity_score ?? 0) - (a.opportunity_score ?? 0))
-          .slice(0, 3);
+          .slice(0, 4);
         if (picks.length === 0) return null;
         return (
           <section className="strategySection">
