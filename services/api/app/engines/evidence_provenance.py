@@ -62,7 +62,10 @@ _DYNAMIC_PROVENANCE: dict[str, tuple[str, str]] = {
     "recent_quarter": ("Recent-quarter reported actuals", SELF_REPORTED),
     "peer_crossread": ("Peer cross-read (independent triangulation)", INDEPENDENT),
     "regulatory": ("Regulatory / government data", INDEPENDENT),
+    "regulatory_news": ("Regulatory & policy (news-derived)", INDEPENDENT),
     "alt_demand": ("Alt-demand nowcast", INDEPENDENT),
+    "institutional": ("13F institutional flow", MARKET_DERIVED),
+    "short_interest": ("Short interest", MARKET_DERIVED),
 }
 
 _CLASS_LABEL = {

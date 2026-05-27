@@ -114,6 +114,29 @@ def test_field_ledger_empty_block_not_counted():
     assert led["counts"][ep.MARKET_DERIVED] == 1
 
 
+def test_field_ledger_surfaces_institutional_short_and_regulatory_news():
+    """Regression: to_llm_context sets these dynamic presence flags, but they
+    were absent from _DYNAMIC_PROVENANCE, so the persisted/displayed ledger
+    silently dropped the 13F + short-interest + news-regulatory blocks (the
+    institutional/market-structure data-gap work). They must now count."""
+    b = _FakeBriefing(fundamentals={"x": 1})  # one self-reported anchor
+    led = ep.compute_ledger(
+        b,
+        dynamic_present={
+            "institutional": True,
+            "short_interest": True,
+            "regulatory_news": True,
+        },
+    )
+    labels = {blk["block"] for blk in led["blocks"]}
+    assert "13F institutional flow" in labels
+    assert "Short interest" in labels
+    assert "Regulatory & policy (news-derived)" in labels
+    # 13F + short interest are market-derived; news-regulatory is independent.
+    assert led["counts"][ep.MARKET_DERIVED] == 2
+    assert led["counts"][ep.INDEPENDENT] == 1
+
+
 # ── Render ──────────────────────────────────────────────────────────────────
 
 def test_render_block_includes_ratio_and_self_reported_list():
