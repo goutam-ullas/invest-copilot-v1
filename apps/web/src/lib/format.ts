@@ -205,3 +205,47 @@ export function kindLabel(kind: string | null | undefined): string {
   if (k === "web" || k === "web_search") return "Web source";
   return "Source";
 }
+
+/**
+ * Map a `source_tier` enum from the evidence registry (source_registry.py)
+ * to a plain-English phrase. The raw values ("thin_paid", "primary_public",
+ * "fallback_public") leak implementation vocabulary if rendered with a
+ * naive underscore-replace, so this gives readers a human phrase instead.
+ *
+ * Used by the CitationPill tooltips on ScenarioCard + the page-level
+ * SourcesIndependencePanel. Unknown / future tiers fall through to a
+ * capitalized-words rendering rather than the raw enum.
+ */
+export function humanizeSourceTier(tier: string | null | undefined): string {
+  if (!tier || typeof tier !== "string") return "";
+  const t = tier.toLowerCase().trim();
+  if (t === "primary_public") return "primary public source";
+  if (t === "thin_paid") return "limited paid coverage";
+  if (t === "rich_paid") return "well-covered paid source";
+  if (t === "fallback_public") return "secondary public source";
+  if (t === "internal_model" || t === "model") return "Dawo model output";
+  // Unknown / future tier — humanize the enum (capitalize, drop underscores)
+  // so we never leak a raw "snake_case" token to the reader.
+  return t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * Turn an advisory numeric-consistency flag string (scenario_consistency.py)
+ * into a plain-English sentence. The backend emits terse, technical flag
+ * strings (e.g. "method_dispersion_high", "consensus_pt_divergent"); this
+ * renders them as something a non-analyst can act on. Unknown flags fall
+ * through to a sentence-cased version of the raw string — nothing is hidden.
+ */
+export function humanizeConsistencyFlag(flag: string | null | undefined): string {
+  if (!flag || typeof flag !== "string") return "";
+  const f = flag.toLowerCase();
+  if (f.includes("dispersion")) {
+    return "The valuation methods disagree by a wide margin for this scenario — treat the blended price as a rough estimate.";
+  }
+  if (f.includes("consensus") || f.includes("sell_side") || f.includes("sell-side")) {
+    return "This scenario's price sits well away from the sell-side analyst target — Dawo and the Street see this one differently.";
+  }
+  // Unknown flag — surface it sentence-cased rather than dropping it.
+  const cleaned = flag.replace(/_/g, " ").trim();
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}

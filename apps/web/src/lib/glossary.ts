@@ -529,6 +529,86 @@ export const GLOSSARY = {
     domain: "valuation",
   },
 
+  // ---------------------------------------------------------------------
+  // Evidence & provenance (2026-05-27) — plain-English vocabulary for the
+  // per-scenario evidence trail. Surfaced inline (via <Jargon iconOnly>)
+  // next to the source groupings + independence line on each ScenarioCard
+  // and the page-level Sources & independence panel, so the reader never
+  // has to hunt for a legend to understand what each class means.
+  // ---------------------------------------------------------------------
+  evidence_independent: {
+    label: "Independent evidence",
+    short: "Independent",
+    definition:
+      "Information from third parties with no stake in the company's story — Wall Street sell-side research, news reporting, regulators, and peer cross-reads.",
+    why_it_matters:
+      "The strongest kind of support: nobody here profits from the company looking good, so it's a genuine outside check.",
+    domain: "structural",
+  },
+  evidence_market_derived: {
+    label: "Market-derived evidence",
+    short: "Market-derived",
+    definition:
+      "Figures the market itself sets — the live share price, traded valuation multiples, and the consensus of professional forecasts.",
+    why_it_matters:
+      "Reflects what real buyers and sellers believe today, not a claim made by the company.",
+    domain: "structural",
+  },
+  evidence_company_reported: {
+    label: "Company-reported evidence",
+    short: "Company-reported",
+    definition:
+      "The company's own filings, guidance, and disclosures (10-K/10-Q, earnings calls, investor decks).",
+    why_it_matters:
+      "Useful but self-interested — management chooses how to frame it, so we test these figures rather than take them at face value.",
+    domain: "structural",
+  },
+  evidence_model_derived: {
+    label: "Model-derived evidence",
+    short: "Dawo's models",
+    definition:
+      "Numbers produced by Dawo's own models — the DCF valuation, peer regressions, and stress tests.",
+    why_it_matters:
+      "Internally consistent and transparent, but it's our own work, not outside corroboration.",
+    domain: "structural",
+  },
+  independence_ratio: {
+    label: "Independence ratio",
+    short: "Independence",
+    definition:
+      "The share of the evidence behind a scenario (or the whole analysis) that is independent or market-derived, rather than company-reported or model-derived.",
+    why_it_matters:
+      "Higher = the view leans on outside checks instead of the company's own narrative. Low independence is a flag to dig deeper, not necessarily wrong.",
+    domain: "structural",
+  },
+  base_rate: {
+    label: "Base rate",
+    short: "Base rate",
+    definition:
+      "The starting probability before any company-specific judgment — how often stocks in situations like this one have historically gone up, held, or fallen.",
+    why_it_matters:
+      "Anchors the odds in history rather than a hunch, so a single optimistic or pessimistic read can't run away with the probabilities.",
+    domain: "structural",
+  },
+  probability_tilt: {
+    label: "Probability tilt",
+    short: "Tilt",
+    definition:
+      "How far the analyst moved the odds away from the historical base rate, based on this specific company's evidence. The move is capped so it can't override the historical anchor.",
+    why_it_matters:
+      "Large tilts should be backed by independent evidence — otherwise the odds are just an opinion dressed up as a forecast.",
+    domain: "structural",
+  },
+  percentage_points: {
+    label: "Percentage points (pp)",
+    short: "pp",
+    definition:
+      "The plain arithmetic difference between two percentages. Moving the odds from 30% to 35% is a change of 5 percentage points (5pp) — not a 5% change.",
+    why_it_matters:
+      "Keeps probability shifts unambiguous: '5pp' means the same thing whether the starting point was 10% or 80%.",
+    domain: "structural",
+  },
+
   price_probability_chart: {
     label: "Price probability chart",
     short: "Price probability",

@@ -14,6 +14,9 @@
  */
 
 import React from "react";
+import { Jargon } from "@/components/shared/Jargon";
+import { humanizeSourceTier } from "@/lib/format";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 type LedgerBlock = {
   block: string;
@@ -35,6 +38,14 @@ const CLASS_LABEL: Record<string, string> = {
   market_derived: "Market-derived",
   self_reported: "Company-reported",
   derived: "Model-derived",
+};
+// Same plain-English glossary vocabulary the per-scenario ScenarioEvidence
+// groups use, so the page-level panel and the cards speak one language.
+const CLASS_JARGON: Record<string, GlossaryTerm> = {
+  independent: "evidence_independent",
+  market_derived: "evidence_market_derived",
+  self_reported: "evidence_company_reported",
+  derived: "evidence_model_derived",
 };
 const CLASS_ORDER = ["independent", "market_derived", "self_reported", "derived"];
 
@@ -61,13 +72,14 @@ export function SourcesIndependencePanel({ ledger }: { ledger?: EvidenceLedger |
           if (!items.length) return null;
           return (
             <div key={cls} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
-              <span style={{ fontSize: "0.74rem", color: "var(--muted)", minWidth: 130 }}>
+              <span style={{ fontSize: "0.74rem", color: "var(--muted)", minWidth: 130, display: "inline-flex", alignItems: "center", gap: 4 }}>
                 {CLASS_LABEL[cls] || cls}
+                {CLASS_JARGON[cls] && <Jargon term={CLASS_JARGON[cls]} iconOnly />}
               </span>
               <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {items.map((i, idx) => {
                   const tier = i.source_tier
-                    ? ` · ${String(i.source_tier).replace(/_/g, " ")}`
+                    ? ` · ${humanizeSourceTier(i.source_tier)}`
                     : "";
                   const title = `${i.block}${tier}`;
                   return i.source_url ? (

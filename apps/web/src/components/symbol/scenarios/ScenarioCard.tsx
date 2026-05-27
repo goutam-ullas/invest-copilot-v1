@@ -30,12 +30,15 @@
 import React, { useState } from "react";
 import { RichText } from "@/components/shared/RichText";
 import { Jargon } from "@/components/shared/Jargon";
+import { humanizeSourceTier, humanizeConsistencyFlag } from "@/lib/format";
 import { CitationPill } from "../shared/CitationPill";
 import type { BullBearCase } from "../thesis/BullBearEvidence";
 import type {
   ScenarioAssumptions,
   PerScenarioMethodPriceMap,
+  ResolvedCitation,
 } from "@/lib/symbolTypes";
+import type { GlossaryTerm } from "@/lib/glossary";
 import {
   type ScenarioKind,
   SCENARIO_LABEL,
@@ -268,66 +271,7 @@ export function ScenarioCard({
           {/* Evidence & independence — where this scenario's assumptions come
               from + whether they rest on independent (not just company-
               reported) sources. Degrades gracefully on pre-Phase-2 rows. */}
-          {(((assumptions?.evidence_resolved?.length ?? 0) > 0) ||
-            ((assumptions?.independence?.classified ?? 0) > 0)) && (
-            <ScenarioRow label="Evidence & independence">
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {(assumptions?.independence?.classified ?? 0) > 0 && (
-                  <div style={{ fontSize: "0.78rem", lineHeight: 1.5 }}>
-                    {assumptions?.independence?.has_independent ? (
-                      <span style={{ color: "var(--text)" }}>
-                        {Math.round((assumptions?.independence?.independence_ratio || 0) * 100)}%
-                        {" "}independent / market-derived
-                      </span>
-                    ) : (
-                      <span style={{ color: "#c79a2e" }}>
-                        ⚠ No independent corroboration — rests on company-reported / model evidence
-                      </span>
-                    )}
-                  </div>
-                )}
-                {/* Advisory valuation-consistency: flag wide method dispersion
-                    or a sell-side PT that drifts from the scenario's own work. */}
-                {assumptions?.numeric_consistency?.status === "review" &&
-                  (assumptions.numeric_consistency.flags?.length ?? 0) > 0 && (
-                    <div style={{ fontSize: "0.76rem", color: "#c79a2e", lineHeight: 1.45 }}>
-                      {assumptions.numeric_consistency.flags!.map((f, i) => (
-                        <div key={i}>⚠ {f}</div>
-                      ))}
-                    </div>
-                  )}
-                {assumptions?.numeric_consistency?.status === "consistent" && (
-                  <div style={{ fontSize: "0.76rem", color: "var(--tone-good, #3fae6e)" }}>
-                    ✓ Valuation methods agree for this scenario
-                  </div>
-                )}
-                {(assumptions?.evidence_resolved?.length ?? 0) > 0 && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {assumptions!.evidence_resolved!.map((ev, i) => {
-                      // Show the DESCRIPTIVE source name (source_line), stripped
-                      // of the verbose "· Accession … · filed …" suffix — not the
-                      // generic provenance class. Unclassified citations cite no
-                      // named source, so show the raw figure/claim itself.
-                      const isUnclassified = ev.provenance === "unclassified";
-                      const named = (ev.source_line || "").split(" · ")[0].trim();
-                      const label = isUnclassified
-                        ? (ev.citation || "note").slice(0, 56)
-                        : (named || ev.provenance_label || "source");
-                      return (
-                        <CitationPill
-                          key={i}
-                          label={label}
-                          tooltip={`${ev.provenance_label ? ev.provenance_label + " · " : ""}${ev.source_line}${ev.source_tier ? ` · ${String(ev.source_tier).replace(/_/g, " ")}` : ""}${ev.citation ? ` — cited: ${ev.citation}` : ""}`}
-                          url={ev.source_url || null}
-                          compact
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </ScenarioRow>
-          )}
+          <ScenarioEvidence assumptions={assumptions} />
 
           {/* Supporting cases */}
           {supportingCases.length > 0 && (
@@ -431,6 +375,173 @@ export function ScenarioCard({
       )}
     </div>
   );
+}
+
+// ─── Evidence & independence ───────────────────────────────────────
+
+// Plain-English vocabulary for each provenance class. The `jargon` key
+// resolves against lib/glossary.ts so a (?) icon next to each group
+// header explains the class exactly at the point of read — no need to
+// hunt for the legend at the bottom of the tab. `edge` tints the group
+// so the trust gradient (independent = green, company = amber) is
+// glanceable. Order is fixed: strongest support first.
+const PROVENANCE_GROUPS: {
+  cls: string;
+  header: string;
+  jargon?: GlossaryTerm;
+  edge?: string;
+}[] = [
+  { cls: "independent", header: "Independent checks", jargon: "evidence_independent", edge: "var(--tone-good, #3fae6e)" },
+  { cls: "market_derived", header: "What the market says", jargon: "evidence_market_derived" },
+  { cls: "self_reported", header: "What the company reports", jargon: "evidence_company_reported", edge: "#c79a2e" },
+  { cls: "derived", header: "Dawo's own models", jargon: "evidence_model_derived" },
+  { cls: "unclassified", header: "Other notes" },
+];
+
+/**
+ * ScenarioEvidence — the evidence trail for one scenario, rewritten
+ * 2026-05-27 for plain-English legibility:
+ *   1. A one-line independence read ("67% of the support … comes from
+ *      independent or market sources") with an inline (?) glossary icon.
+ *   2. Evidence grouped BY SOURCE TYPE under plain-English headers, each
+ *      with a (?) explaining the class. This is the honest binding —
+ *      backend citations carry no per-assumption linkage, so we group by
+ *      provenance rather than fake a claim→source footnote.
+ *   3. Advisory valuation-consistency stated as a sentence, not a raw flag.
+ * Degrades gracefully (renders nothing) on pre-Phase-2 rows / ETFs.
+ */
+function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | null }) {
+  const resolved = assumptions?.evidence_resolved ?? [];
+  const indep = assumptions?.independence;
+  const classified = indep?.classified ?? 0;
+  const consistency = assumptions?.numeric_consistency;
+
+  const hasAnything =
+    resolved.length > 0 ||
+    classified > 0 ||
+    consistency?.status === "consistent" ||
+    (consistency?.status === "review" && (consistency.flags?.length ?? 0) > 0);
+  if (!hasAnything) return null;
+
+  // Bucket the resolved citations by provenance class.
+  const byClass = new Map<string, ResolvedCitation[]>();
+  for (const ev of resolved) {
+    const cls = ev.provenance || "unclassified";
+    if (!byClass.has(cls)) byClass.set(cls, []);
+    byClass.get(cls)!.push(ev);
+  }
+
+  const ratioPct = Math.round((indep?.independence_ratio || 0) * 100);
+
+  return (
+    <ScenarioRow label="Evidence & independence">
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {/* 1. Plain-English independence read */}
+        {classified > 0 && (
+          <div style={{ fontSize: "0.8rem", lineHeight: 1.5, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+            {indep?.has_independent ? (
+              <span style={{ color: "var(--text)" }}>
+                <strong>{ratioPct}%</strong> of the support for this scenario comes from
+                independent or market sources
+              </span>
+            ) : (
+              <span style={{ color: "#c79a2e" }}>
+                Not yet corroborated by outside sources — this scenario rests on the company&apos;s
+                own figures and Dawo&apos;s models
+              </span>
+            )}
+            <Jargon term="independence_ratio" iconOnly />
+          </div>
+        )}
+
+        {/* 2. Advisory valuation-consistency, in plain English */}
+        {consistency?.status === "review" && (consistency.flags?.length ?? 0) > 0 && (
+          <div style={{ fontSize: "0.78rem", color: "#c79a2e", lineHeight: 1.5 }}>
+            {consistency.flags!.map((f, i) => (
+              <div key={i}>Worth a look: {humanizeConsistencyFlag(f)}</div>
+            ))}
+          </div>
+        )}
+        {consistency?.status === "consistent" && (
+          <div style={{ fontSize: "0.78rem", color: "var(--tone-good, #3fae6e)" }}>
+            ✓ The valuation methods agree for this scenario
+          </div>
+        )}
+
+        {/* 3. Evidence grouped by source type */}
+        {resolved.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {PROVENANCE_GROUPS.map((g) => {
+              const items = byClass.get(g.cls);
+              if (!items || items.length === 0) return null;
+              return (
+                <div
+                  key={g.cls}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 5,
+                    paddingLeft: g.edge ? 9 : 0,
+                    borderLeft: g.edge ? `2px solid ${g.edge}` : undefined,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: "0.66rem",
+                      fontWeight: 700,
+                      color: "var(--muted)",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.05em",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                    }}
+                  >
+                    {g.header}
+                    {g.jargon && <Jargon term={g.jargon} iconOnly />}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {items.map((ev, i) => (
+                      <CitationPill
+                        key={i}
+                        label={citationPillLabel(ev)}
+                        tooltip={citationTooltip(ev)}
+                        url={ev.source_url || null}
+                        compact
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </ScenarioRow>
+  );
+}
+
+// Visible pill label: the descriptive source name (source_line stripped of
+// the verbose "· Accession … · filed …" suffix). Unclassified citations
+// cite no named source, so show the raw figure/claim itself.
+function citationPillLabel(ev: ResolvedCitation): string {
+  if (ev.provenance === "unclassified") {
+    return (ev.citation || "note").slice(0, 56);
+  }
+  const named = (ev.source_line || "").split(" · ")[0].trim();
+  return named || ev.provenance_label || "source";
+}
+
+// Tooltip: readable lines (source → cited claim → plain-English tier),
+// not a "·"-joined string of raw enums. The group header already states
+// the provenance class in plain English, so it's omitted here.
+function citationTooltip(ev: ResolvedCitation): string {
+  const lines: string[] = [];
+  if (ev.source_line) lines.push(ev.source_line);
+  if (ev.citation) lines.push(`Cited: ${ev.citation}`);
+  const tier = humanizeSourceTier(ev.source_tier);
+  if (tier) lines.push(`Source quality: ${tier}`);
+  return lines.join("\n");
 }
 
 // ─── Layout primitives ─────────────────────────────────────────────

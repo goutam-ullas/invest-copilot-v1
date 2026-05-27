@@ -23,6 +23,8 @@
  */
 
 import React from "react";
+import { Jargon } from "@/components/shared/Jargon";
+import { humanizeConsistencyFlag } from "@/lib/format";
 // 2026-05-15 follow-up: hero `ViewRibbon` is global across all 3 tabs,
 // so the Thesis tab leads with narrative content rather than restating
 // the verdict. MethodologySummary at the top sets the modeling frame
@@ -237,8 +239,9 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         </>
       )}
 
-      {/* Probability basis — evidence-based base rate → analyst tilt → cited
-          corroboration. Renders only when the trail (forward-only) is present. */}
+      {/* How we set the odds — plain-English walk from the historical base
+          rate → the analyst's adjusted view → why. Renders only when the
+          trail (forward-only) is present. */}
       {data?.probability_trail?.prior && (() => {
         const t = data.probability_trail;
         const pct = (x: number) => `${Math.round((x || 0) * 100)}%`;
@@ -246,20 +249,38 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
           `bull ${pct(p.bull)} / base ${pct(p.base)} / bear ${pct(p.bear)}`;
         const maxTiltPp = Math.round((t.max_tilt_pct || 0) * 100);
         return (
-          <div style={{ border: "1px solid var(--border, rgba(255,255,255,0.08))", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>Probability basis</div>
-            <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
-              <span style={{ color: "var(--muted)" }}>Evidence-based base rate:</span> {triad(t.prior)}
+          <div style={{ border: "1px solid var(--border, rgba(255,255,255,0.08))", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>How we set the odds</div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.55, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+              <span>
+                We start from a base rate — how often stocks in situations like this have
+                historically gone up, held, or fallen — then adjust on this company&apos;s evidence.
+              </span>
+              <Jargon term="base_rate" iconOnly />
             </div>
             <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
-              <span style={{ color: "var(--muted)" }}>Analyst:</span> {triad(t.final)}
-              {maxTiltPp > 0 && (
-                <span style={{ color: "var(--muted)" }}>{" "}(max tilt {maxTiltPp}pp{t.tilt_evidence_present ? ", corroborated by independent evidence" : ""})</span>
-              )}
+              <span style={{ color: "var(--muted)" }}>Historical starting point:</span> {triad(t.prior)}
             </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
+              <span style={{ color: "var(--muted)" }}>Our adjusted view:</span> {triad(t.final)}
+            </div>
+            {maxTiltPp > 0 && (
+              <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                <span>
+                  We moved the odds by at most {maxTiltPp} percentage points
+                  {t.tilt_evidence_present ? " — backed by independent evidence" : ""}.
+                </span>
+                <Jargon term="percentage_points" iconOnly />
+              </div>
+            )}
+            {t.prior_rationale && (
+              <div style={{ fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.5 }}>
+                <span style={{ color: "var(--muted)" }}>Because:</span> {t.prior_rationale}
+              </div>
+            )}
             {(t.flags?.length ?? 0) > 0 && (
-              <div style={{ fontSize: "0.76rem", color: "#c79a2e", lineHeight: 1.45 }}>
-                {t.flags!.map((f: string, i: number) => <div key={i}>⚠ {f}</div>)}
+              <div style={{ fontSize: "0.78rem", color: "#c79a2e", lineHeight: 1.5 }}>
+                {t.flags!.map((f: string, i: number) => <div key={i}>Worth a look: {humanizeConsistencyFlag(f)}</div>)}
               </div>
             )}
           </div>
