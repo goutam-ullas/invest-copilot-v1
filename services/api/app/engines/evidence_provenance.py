@@ -127,7 +127,87 @@ _HEADER_RULES: list[tuple[str, str, str]] = [
     ("INSIDER", "Insider activity + short interest", MARKET_DERIVED),
     ("COMP", "Comparable companies (peer-relative)", MARKET_DERIVED),
     ("OPTIONS", "Options positioning", MARKET_DERIVED),
+    # Forward-looking pipeline blocks (Phase 2 — discrete, not collapsed into
+    # generic "filings"). Placed after the generic rules; their headers don't
+    # contain earlier keywords so first-match ordering is safe.
+    ("ITEM 1A", "10-K Item 1A risk factors", SELF_REPORTED),
+    ("RISK FACTOR", "10-K Item 1A risk factors", SELF_REPORTED),
+    ("ITEM 7", "10-K Item 7 (MD&A)", SELF_REPORTED),
+    ("MD&A", "10-K Item 7 (MD&A)", SELF_REPORTED),
+    ("OPPORTUNIT", "10-K Item 7 (MD&A) opportunities", SELF_REPORTED),
+    ("SEGMENT", "Segment disclosure", SELF_REPORTED),
+    ("TRANSCRIPT", "Earnings-call transcript", SELF_REPORTED),
+    ("GUIDANCE", "Company guidance trajectory", SELF_REPORTED),
+    ("13F", "13F institutional flow", MARKET_DERIVED),
+    ("INSTITUTIONAL", "13F institutional flow", MARKET_DERIVED),
 ]
+
+# Class → representative source_id for a credibility tier on a ledger item.
+_CLASS_SOURCE = {
+    SELF_REPORTED: "sec_edgar_archives",
+    INDEPENDENT: "finnhub",
+    MARKET_DERIVED: "polygon",
+}
+
+
+def _trust_for(provenance: str) -> dict:
+    try:
+        from .source_registry import get_source_meta
+        meta = get_source_meta(_CLASS_SOURCE.get(provenance))
+        if meta:
+            return {"source_tier": meta.get("source_tier"), "trust_score": meta.get("trust_score")}
+    except Exception:
+        pass
+    return {"source_tier": None, "trust_score": None}
+
+
+def build_briefing_ledger(briefing_text: str) -> list[dict]:
+    """Phase 2 — detect the evidence blocks PRESENT in the rendered briefing and
+    assign each a stable id (E001, E002, …) in detection order, with provenance
+    class + registry credibility tier. This is the canonical per-analysis ledger
+    the Lead Analyst cites BY ID (and the validator checks citations against).
+    One item per distinct label (no collapse). Never raises."""
+    ledger: list[dict] = []
+    seen: set[str] = set()
+    n = 0
+    for raw in (briefing_text or "").splitlines():
+        line = raw.strip()
+        if not line.startswith("###"):
+            continue
+        header = line.lstrip("#").strip().upper()
+        if header.startswith("EVIDENCE PROVENANCE") or header.startswith("EVIDENCE LEDGER"):
+            continue
+        for keyword, label, prov in _HEADER_RULES:
+            if keyword in header:
+                if label in seen:
+                    break
+                seen.add(label)
+                n += 1
+                cred = _trust_for(prov)
+                ledger.append({
+                    "evidence_id": f"E{n:03d}",
+                    "block": label,
+                    "provenance": prov,
+                    "source_tier": cred["source_tier"],
+                    "trust_score": cred["trust_score"],
+                })
+                break
+    return ledger
+
+
+def render_evidence_ledger_block(ledger: list[dict]) -> str:
+    """Render the canonical ledger into a briefing block so the LA can cite
+    evidence by id. Empty string when no ledger."""
+    if not ledger:
+        return ""
+    lines = ["### EVIDENCE LEDGER",
+             "  Cite scenario evidence by these ids (e.g. evidence_id: \"E003\"). "
+             "At least one cited id per scenario must be independent/market-derived."]
+    for it in ledger:
+        ts = it.get("trust_score")
+        tstr = f" · trust {ts:.2f}" if isinstance(ts, (int, float)) else ""
+        lines.append(f"  [{it['evidence_id']}] {_CLASS_LABEL.get(it['provenance'], it['provenance'])} · {it['block']}{tstr}")
+    return "\n".join(lines)
 
 
 def compute_ledger_from_text(briefing_text: str) -> dict:

@@ -302,7 +302,7 @@ export function ScenarioCard({
                         <CitationPill
                           key={i}
                           label={label}
-                          tooltip={`${ev.provenance_label ? ev.provenance_label + " · " : ""}${ev.source_line}${ev.citation ? ` — cited: ${ev.citation}` : ""}`}
+                          tooltip={`${ev.provenance_label ? ev.provenance_label + " · " : ""}${ev.source_line}${ev.source_tier ? ` · ${String(ev.source_tier).replace(/_/g, " ")}` : ""}${ev.citation ? ` — cited: ${ev.citation}` : ""}`}
                           url={ev.source_url || null}
                           compact
                         />

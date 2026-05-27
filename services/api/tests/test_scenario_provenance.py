@@ -212,6 +212,63 @@ def test_unified_ledger_none_when_empty():
     assert sp.build_unified_ledger(None) is None
 
 
+# ── Phase 2: structured / fact-checked evidence references ──────────────────
+
+from app.engines import evidence_provenance as ep
+
+_BRIEF = (
+    "### SELL-SIDE RATINGS\nx\n### 10-K ITEM 1A RISK FACTORS\ny\n"
+    "### TECHNICAL SIGNALS\nz\n### RECENT NEWS\nw"
+)
+
+
+def test_build_briefing_ledger_assigns_ids_and_classes():
+    led = ep.build_briefing_ledger(_BRIEF)
+    ids = [i["evidence_id"] for i in led]
+    assert ids == ["E001", "E002", "E003", "E004"]
+    by_id = {i["evidence_id"]: i for i in led}
+    assert by_id["E001"]["provenance"] == INDEPENDENT
+    assert by_id["E002"]["provenance"] == SELF_REPORTED
+    assert by_id["E003"]["provenance"] == MARKET_DERIVED
+    assert by_id["E002"]["source_tier"] == "primary_public"  # SEC
+    assert by_id["E001"]["source_tier"] == "thin_paid"        # finnhub
+
+
+def test_render_evidence_ledger_block_lists_ids():
+    block = ep.render_evidence_ledger_block(ep.build_briefing_ledger(_BRIEF))
+    assert "### EVIDENCE LEDGER" in block
+    assert "[E001]" in block and "[E004]" in block
+
+
+def test_normalize_citation_dual_read():
+    assert sp.normalize_citation("sell_side.x") == (None, "sell_side.x")
+    assert sp.normalize_citation({"evidence_id": "e007", "claim": "buy"}) == ("E007", "buy")
+
+
+def test_validate_evidence_citations_resolves_and_rejects():
+    led = ep.build_briefing_ledger(_BRIEF)
+    assert sp.validate_evidence_citations([{"evidence_id": "E001"}], led) == []
+    # legacy free-text strings pass through (dual-read)
+    assert sp.validate_evidence_citations(["sell_side.target_mean"], led) == []
+    errs = sp.validate_evidence_citations([{"evidence_id": "E999"}], led)
+    assert errs and "E999" in errs[0] and "E001" in errs[0]  # echoes available ids
+
+
+def test_has_independent_citation_with_ledger_objects():
+    led = ep.build_briefing_ledger(_BRIEF)
+    assert sp.has_independent_citation([{"evidence_id": "E001"}], led) is True   # sell-side
+    assert sp.has_independent_citation([{"evidence_id": "E002"}], led) is False  # 10-K only
+
+
+def test_resolve_citation_ledger_is_authoritative():
+    led = ep.build_briefing_ledger(_BRIEF)
+    out = sp.resolve_citation("AAPL", {"evidence_id": "E001", "claim": "buy"}, None, led)
+    assert out["evidence_id"] == "E001"
+    assert out["provenance"] == INDEPENDENT
+    assert out["source_line"] == "Sell-side analyst PT / ratings"
+    assert out["source_tier"] == "thin_paid"
+
+
 def test_attach_pulls_from_forward_pe_and_peer_blocks(db_engine):
     with db_engine.connect() as conn:
         sc = {

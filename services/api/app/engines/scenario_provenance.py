@@ -164,17 +164,50 @@ def _latest_accession(symbol: str, table: str, conn) -> tuple[str | None, str | 
     return None, None
 
 
-def resolve_citation(symbol: str | None, citation: str, conn=None) -> dict:
+def resolve_citation(symbol: str | None, citation, conn=None, ledger: list[dict] | None = None) -> dict:
     """Classify a citation and attach a label + verifiable SEC link when the
     citation is filing-derived and an accession is on file.
 
-    Returns: {citation, provenance, provenance_label, source_line, source_url?}.
-    `conn` is optional; without it (or for non-SEC classes) source_url is None
-    and we fall back to a class label. Never raises.
+    Dual-read: `citation` may be a legacy free-text string or a
+    `{evidence_id, claim}` object. When it carries an `evidence_id` that resolves
+    against `ledger`, the ledger item is AUTHORITATIVE for class/label/tier (no
+    keyword guessing). Returns
+    {citation, provenance, provenance_label, source_line, source_url?,
+     evidence_id?, source_tier?, trust_score?}. Never raises.
     """
-    prov, label, sec_table = classify_citation(citation)
-    out: dict[str, Any] = {
-        "citation": str(citation or "").strip(),
+    eid, text = normalize_citation(citation)
+    idx = _ledger_index(ledger)
+    if eid and eid in idx:
+        item = idx[eid]
+        prov = item.get("provenance", UNCLASSIFIED)
+        label = item.get("block") or _CLASS_LABEL.get(prov, "source")
+        out: dict[str, Any] = {
+            "citation": text or eid,
+            "evidence_id": eid,
+            "provenance": prov,
+            "provenance_label": _CLASS_LABEL.get(prov, "unclassified"),
+            "source_line": label,
+            "source_url": None,
+            "source_tier": item.get("source_tier"),
+            "trust_score": item.get("trust_score"),
+        }
+        # Even ledger-resolved SEC filings get a verifiable EDGAR link.
+        _, _, sec_table = classify_citation(label)
+        if sec_table and conn is not None and symbol:
+            try:
+                accession, as_of = _latest_accession(symbol, sec_table, conn)
+                from .analyst_tools import _sec_search_url
+                out["source_url"] = _sec_search_url(accession, symbol)
+                if accession:
+                    out["source_line"] = f"{label} · Accession {accession}" + (f" · filed {as_of}" if as_of else "")
+            except Exception:
+                pass
+        return out
+
+    # Legacy free-text path (keyword classification).
+    prov, label, sec_table = classify_citation(text)
+    out = {
+        "citation": text,
         "provenance": prov,
         "provenance_label": _CLASS_LABEL.get(prov, "unclassified"),
         "source_line": label,
@@ -194,22 +227,24 @@ def resolve_citation(symbol: str | None, citation: str, conn=None) -> dict:
                 from .analyst_tools import _sec_search_url
                 out["source_url"] = _sec_search_url(None, symbol)
         except Exception as e:
-            log.debug("scenario_provenance: resolve failed for %s/%s: %s", symbol, citation, e)
+            log.debug("scenario_provenance: resolve failed for %s/%s: %s", symbol, text, e)
     return out
 
 
-def resolve_scenario_evidence(symbol: str | None, citations: list[str] | None, conn=None) -> list[dict]:
-    """Resolve a scenario's full citation list (deduped, order-preserved)."""
+def resolve_scenario_evidence(symbol: str | None, citations: list | None, conn=None, ledger: list[dict] | None = None) -> list[dict]:
+    """Resolve a scenario's full citation list (deduped, order-preserved).
+    Dual-read: each citation may be a string or `{evidence_id, claim}`."""
     if not citations:
         return []
     seen: set[str] = set()
     resolved: list[dict] = []
     for c in citations:
-        key = str(c or "").strip().lower()
+        eid, txt = normalize_citation(c)
+        key = (eid or txt or "").strip().lower()
         if not key or key in seen:
             continue
         seen.add(key)
-        resolved.append(resolve_citation(symbol, c, conn))
+        resolved.append(resolve_citation(symbol, c, conn, ledger))
     return resolved
 
 
@@ -236,31 +271,83 @@ def compute_scenario_independence(resolved: list[dict] | None) -> dict:
     }
 
 
-def has_independent_citation(citations: list[str] | None) -> bool:
-    """Cheap check for the scenario validator: does this citation list include
-    at least one independent / market-derived source (not solely company-
-    authored / model-derived)? Used to enforce that scenarios don't rest only
-    on the company's own filings."""
+def has_independent_citation(citations: list | None, ledger: list[dict] | None = None) -> bool:
+    """Does this citation list include at least one independent / market-derived
+    source? Dual-read: citations may be free-text strings (keyword-classified)
+    or `{evidence_id, claim}` objects (resolved against `ledger` when given)."""
+    idx = _ledger_index(ledger)
     for c in citations or []:
-        prov, _, _ = classify_citation(c)
+        prov = _citation_provenance(c, idx)
         if prov in _INDEPENDENT_CLASSES:
             return True
     return False
 
 
-def attach_scenario_provenance(symbol: str | None, scenario: dict, conn=None) -> dict:
+# ── Phase 2: structured, fact-checked evidence references (cite by id) ──────
+
+def _ledger_index(ledger: list[dict] | None) -> dict[str, dict]:
+    """Map evidence_id -> ledger item. Empty when no ledger."""
+    out: dict[str, dict] = {}
+    for it in ledger or []:
+        if isinstance(it, dict) and it.get("evidence_id"):
+            out[str(it["evidence_id"]).strip().upper()] = it
+    return out
+
+
+def normalize_citation(c) -> tuple[str | None, str]:
+    """Dual-read a citation → (evidence_id|None, text). Accepts a legacy string
+    or a `{evidence_id, claim}` object."""
+    if isinstance(c, dict):
+        eid = c.get("evidence_id")
+        eid = str(eid).strip().upper() if eid else None
+        text = str(c.get("claim") or c.get("text") or eid or "").strip()
+        return eid, text
+    return None, str(c or "").strip()
+
+
+def _citation_provenance(c, idx: dict[str, dict]) -> str:
+    """Provenance class for one citation: from the ledger when it carries a
+    resolvable evidence_id, else keyword classification of its text."""
+    eid, text = normalize_citation(c)
+    if eid and eid in idx:
+        return idx[eid].get("provenance", UNCLASSIFIED)
+    prov, _, _ = classify_citation(text)
+    return prov
+
+
+def validate_evidence_citations(citations: list | None, ledger: list[dict] | None) -> list[str]:
+    """Phase-2 fact-check. Returns a list of error strings (empty = valid).
+    Every object-form citation's `evidence_id` must resolve against the run's
+    ledger; legacy free-text strings are allowed through (dual-read). Echoes the
+    available ids on failure so the agent can self-correct."""
+    idx = _ledger_index(ledger)
+    errors: list[str] = []
+    avail = ", ".join(sorted(idx.keys())) or "(none)"
+    for c in citations or []:
+        eid, _ = normalize_citation(c)
+        if eid and eid not in idx:
+            errors.append(
+                f"evidence_id {eid!r} does not resolve to a briefing evidence "
+                f"item. Cite one of: {avail}."
+            )
+    return errors
+
+
+def attach_scenario_provenance(symbol: str | None, scenario: dict, conn=None, ledger: list[dict] | None = None) -> dict:
     """Enrich one scenario bundle in place with `evidence_resolved` +
     `independence`, pulling citations from the assumption level AND the
-    forward_pe / peer_multiples blocks. Returns the same dict for chaining."""
+    forward_pe / peer_multiples blocks. `ledger` (the per-analysis evidence
+    ledger) makes evidence_id-based citations authoritative. Returns the same
+    dict for chaining."""
     if not isinstance(scenario, dict):
         return scenario
-    cites: list[str] = []
+    cites: list = []
     cites += list(scenario.get("evidence_citations") or [])
     for blk in ("forward_pe", "peer_multiples"):
         b = scenario.get(blk)
         if isinstance(b, dict):
             cites += list(b.get("evidence_citations") or [])
-    resolved = resolve_scenario_evidence(symbol, cites, conn)
+    resolved = resolve_scenario_evidence(symbol, cites, conn, ledger)
     scenario["evidence_resolved"] = resolved
     scenario["independence"] = compute_scenario_independence(resolved)
     return scenario

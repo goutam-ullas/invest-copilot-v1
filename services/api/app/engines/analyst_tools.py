@@ -4990,6 +4990,7 @@ def _validate_scenario_bundle(
     symbol: str | None = None,
     tier_b_details_sink: list | None = None,
     tier_c_details_sink: list | None = None,
+    evidence_ledger: list[dict] | None = None,
 ) -> list[str]:
     """Returns list of error strings. Empty list = valid.
 
@@ -5046,13 +5047,33 @@ def _validate_scenario_bundle(
                 _b = bundle.get(_blk)
                 if isinstance(_b, dict):
                     all_cites += list(_b.get("evidence_citations") or [])
-            if all_cites and not has_independent_citation(all_cites):
+            if all_cites and not has_independent_citation(all_cites, evidence_ledger):
                 errors.append(
                     f"{name}.evidence_citations: at least one citation must be an "
                     f"INDEPENDENT or market-derived source (e.g. sell-side consensus, "
                     f"news, regulatory, peer cross-read, technicals, insider, comps) - "
                     f"a scenario cannot rest solely on the company's own filings/guidance."
                 )
+        except Exception:
+            pass
+
+    # Phase 2 — fact-check evidence_id references against the per-analysis
+    # evidence ledger. Forward-only + flag-gated (LA_EVIDENCE_FACTCHECK off until
+    # the prompt is tuned). Dual-read: legacy free-text citations pass through
+    # untouched; only object-form {evidence_id, claim} citations are checked.
+    if (
+        evidence_ledger
+        and os.getenv("LA_EVIDENCE_FACTCHECK", "0").lower() in ("1", "true", "yes")
+    ):
+        try:
+            from .scenario_provenance import validate_evidence_citations
+            fc_cites = list(citations or [])
+            for _blk in ("forward_pe", "peer_multiples"):
+                _b = bundle.get(_blk)
+                if isinstance(_b, dict):
+                    fc_cites += list(_b.get("evidence_citations") or [])
+            for _err in validate_evidence_citations(fc_cites, evidence_ledger):
+                errors.append(f"{name}.{_err}")
         except Exception:
             pass
 
@@ -5390,6 +5411,9 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
     # when absent.
     modeling_frame = run_overrides.get("modeling_frame") if isinstance(run_overrides, dict) else None
     current_price = kwargs.get("current_price")
+    # Phase 2 — the per-analysis evidence ledger (evidence_id → item), threaded
+    # in run_overrides at briefing time. Authoritative for evidence_id fact-check.
+    evidence_ledger = run_overrides.get("evidence_ledger") if isinstance(run_overrides, dict) else None
 
     all_errors: list[str] = []
     stored_bundles: dict = {}
@@ -5415,6 +5439,7 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
             symbol=symbol,
             tier_b_details_sink=tier_b_sink,
             tier_c_details_sink=tier_c_sink,
+            evidence_ledger=evidence_ledger,
         )
         all_errors.extend(errors)
         stored_bundles[name] = raw if isinstance(raw, dict) else {}
@@ -8251,9 +8276,11 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             from .scenario_provenance import attach_scenario_provenance
             from ..db import get_engine
             _sym = kwargs.get("symbol")
+            _ro = kwargs.get("run_overrides") or {}
+            _ledger = _ro.get("evidence_ledger") if isinstance(_ro, dict) else None
             with get_engine().connect() as _conn:
                 for _scen in per_scenario.values():
-                    attach_scenario_provenance(_sym, _scen, _conn)
+                    attach_scenario_provenance(_sym, _scen, _conn, _ledger)
         except Exception as _pe:
             log.warning("LA_RECONCILE: scenario provenance attach failed: %s", _pe)
     # Write the merged version back into the persisted verdict so downstream

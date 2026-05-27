@@ -177,6 +177,9 @@ def _valid_scenario(growth, margin=0.10, wacc_premium=0, catalyst=None):
         "evidence_citations": [
             "reverse_dcf.implied_growth_5y=0.38",
             "filing_risk_factors.regulatory[0].severity='HIGH'",
+            # A valid scenario must cite >=1 independent/market-derived source
+            # (LA_SCENARIO_REQUIRE_INDEPENDENT) \u2014 not rest solely on filings/model.
+            "sell_side.consensus_rating=BUY (18 analysts)",
         ],
         # Phase 7.6 \u2014 mandatory per-scenario multiple declarations
         "forward_pe": {

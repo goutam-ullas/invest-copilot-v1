@@ -307,6 +307,11 @@ Call `propose_scenarios` with bear/base/bull. Each scenario needs:
           "filing_risk_factors.regulatory[0].severity='HIGH'",  (company-reported)
           "sell_side.consensus_rating=BUY (18 analysts)",        (independent)
           "comps.ev_ebitda_peer_median=12.4x")                   (market-derived)
+    If an `### EVIDENCE LEDGER` block is provided in the briefing, cite evidence
+    as objects {{evidence_id, claim}} referencing those ids — e.g.
+    {{"evidence_id": "E007", "claim": "sell-side consensus BUY, 18 analysts"}} —
+    and ensure at least one cited id is independent/market-derived. Ids that do
+    not appear in the ledger will be rejected.
 
   • `forward_pe` — MANDATORY BLOCK. Declare how the scenario's Forward P/E
     multiple is chosen. Two modes:
@@ -1488,6 +1493,23 @@ def run_lead_analyst(
     # seeded here. The agent can still override any field mid-run via
     # `propose_assumption_override`.
     run_overrides: dict[str, Any] = dict(_preloaded_overrides)
+
+    # Phase 2 — build the canonical evidence ledger (evidence_id → item) from
+    # the briefing and expose it so (a) the LA can cite evidence BY id and
+    # (b) the propose_scenarios validator can fact-check those ids. Gated by
+    # LA_EVIDENCE_FACTCHECK: when off, prompt + validation are unchanged (the
+    # ledger is dormant). Never breaks the run.
+    if os.getenv("LA_EVIDENCE_FACTCHECK", "0").lower() in ("1", "true", "yes"):
+        try:
+            from .evidence_provenance import build_briefing_ledger, render_evidence_ledger_block
+            _ev_ledger = build_briefing_ledger(quant_briefing_text)
+            if _ev_ledger:
+                run_overrides["evidence_ledger"] = _ev_ledger
+                _block = render_evidence_ledger_block(_ev_ledger)
+                if _block:
+                    initial_message = initial_message + "\n\n" + _block
+        except Exception as _ele:
+            log.warning("evidence ledger build failed (non-fatal): %s", _ele)
 
     # Phase 1c — seed the resolved per-symbol scenario prior so
     # run_scenario_stress uses the SAME baseline the agent is anchored to for

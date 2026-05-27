@@ -547,6 +547,10 @@ export type ResolvedCitation = {
   provenance_label: string;
   source_line: string;
   source_url?: string | null;
+  /** Phase 2 — set when the citation resolved against the evidence ledger. */
+  evidence_id?: string | null;
+  source_tier?: string | null;
+  trust_score?: number | null;
 };
 
 /** Per-scenario independence summary (scenario_provenance.py). */
