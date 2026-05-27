@@ -264,3 +264,106 @@ def attach_scenario_provenance(symbol: str | None, scenario: dict, conn=None) ->
     scenario["evidence_resolved"] = resolved
     scenario["independence"] = compute_scenario_independence(resolved)
     return scenario
+
+
+# ── Phase 1: unified evidence ledger (the page-level "Sources & independence"
+# panel reads this). Unions the evidence the analysis ACTUALLY cited across all
+# three scenarios (per_scenario_assumptions[*].evidence_resolved) with the
+# briefing-level ledger blocks, dedups, attaches a credibility tier, and emits
+# the standard ledger shape. This replaces the stale briefing-only ledger that
+# undercounted (e.g. AAPL showed 3). Backfill-free: reads already-persisted
+# checklist fields. Never raises. ──────────────────────────────────────────
+
+# Representative source_id per provenance class for a credibility tier when a
+# resolved citation has no SEC link. SEC-linked items map to sec_edgar_archives.
+_CLASS_REPRESENTATIVE_SOURCE = {
+    INDEPENDENT: "finnhub",
+    MARKET_DERIVED: "polygon",
+}
+
+
+def _credibility_for(provenance: str, source_url: str | None) -> dict:
+    """Best-effort {source_tier, trust_score} for a ledger block. SEC-linked →
+    EDGAR (primary). Otherwise a representative source per class. Company-reported
+    filings without a link still map to EDGAR-tier (they ARE SEC filings)."""
+    try:
+        from .source_registry import get_source_meta
+        sid = None
+        if source_url and "sec.gov" in str(source_url):
+            sid = "sec_edgar_archives"
+        elif provenance == SELF_REPORTED:
+            sid = "sec_edgar_archives"  # filings/fundamentals originate in SEC disclosures
+        else:
+            sid = _CLASS_REPRESENTATIVE_SOURCE.get(provenance)
+        meta = get_source_meta(sid) if sid else None
+        if meta:
+            return {"source_tier": meta.get("source_tier"), "trust_score": meta.get("trust_score")}
+    except Exception:
+        pass
+    return {"source_tier": None, "trust_score": None}
+
+
+def build_unified_ledger(checklist: dict | None) -> dict | None:
+    """Union of per-scenario cited evidence + the briefing ledger → one source
+    set for the page panel. Returns the standard ledger shape
+    {blocks:[{block, provenance, source_url?, source_tier?, trust_score?}],
+     counts, total_blocks, independent_blocks, independence_ratio} or None when
+    there's nothing to show (caller falls back to the legacy ledger)."""
+    if not isinstance(checklist, dict):
+        return None
+    by_label: dict[str, dict] = {}
+
+    def _add(label: str, provenance: str, source_url: str | None = None):
+        label = (label or "").strip()
+        if not label or provenance == UNCLASSIFIED:
+            return
+        key = label.lower()
+        if key in by_label:
+            # Prefer the entry that carries a verifiable link.
+            if source_url and not by_label[key].get("source_url"):
+                by_label[key]["source_url"] = source_url
+            return
+        cred = _credibility_for(provenance, source_url)
+        by_label[key] = {
+            "block": label,
+            "provenance": provenance,
+            "source_url": source_url or None,
+            "source_tier": cred["source_tier"],
+            "trust_score": cred["trust_score"],
+        }
+
+    # 1) Evidence the scenarios actually cited (richest, SEC-linked).
+    psa = checklist.get("per_scenario_assumptions")
+    if isinstance(psa, dict):
+        for scen in psa.values():
+            if not isinstance(scen, dict):
+                continue
+            for ev in scen.get("evidence_resolved") or []:
+                if not isinstance(ev, dict):
+                    continue
+                _add(ev.get("provenance_label") or ev.get("source_line") or "",
+                     ev.get("provenance") or UNCLASSIFIED, ev.get("source_url"))
+
+    # 2) Briefing-level ledger blocks (broader signal set the analysis saw).
+    legacy = checklist.get("evidence_provenance")
+    if isinstance(legacy, dict):
+        for b in legacy.get("blocks") or []:
+            if isinstance(b, dict):
+                _add(b.get("block") or "", b.get("provenance") or UNCLASSIFIED, b.get("source_url"))
+
+    blocks = list(by_label.values())
+    if not blocks:
+        return None
+    counts = {SELF_REPORTED: 0, INDEPENDENT: 0, MARKET_DERIVED: 0, DERIVED: 0}
+    for b in blocks:
+        counts[b["provenance"]] = counts.get(b["provenance"], 0) + 1
+    total = len(blocks)
+    independent_n = counts[INDEPENDENT] + counts[MARKET_DERIVED]
+    return {
+        "blocks": blocks,
+        "counts": counts,
+        "total_blocks": total,
+        "independent_blocks": independent_n,
+        "independence_ratio": round(independent_n / total, 3) if total else 0.0,
+        "unified": True,
+    }

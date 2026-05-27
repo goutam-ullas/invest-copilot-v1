@@ -15,7 +15,13 @@
 
 import React from "react";
 
-type LedgerBlock = { block: string; provenance: string };
+type LedgerBlock = {
+  block: string;
+  provenance: string;
+  source_url?: string | null;
+  source_tier?: string | null;
+  trust_score?: number | null;
+};
 export type EvidenceLedger = {
   blocks?: LedgerBlock[];
   counts?: Record<string, number>;
@@ -58,8 +64,29 @@ export function SourcesIndependencePanel({ ledger }: { ledger?: EvidenceLedger |
               <span style={{ fontSize: "0.74rem", color: "var(--muted)", minWidth: 130 }}>
                 {CLASS_LABEL[cls] || cls}
               </span>
-              <span style={{ fontSize: "0.8rem", color: "var(--text)" }}>
-                {items.map((i) => i.block).join(" · ")}
+              <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {items.map((i, idx) => {
+                  const tier = i.source_tier
+                    ? ` · ${String(i.source_tier).replace(/_/g, " ")}`
+                    : "";
+                  const title = `${i.block}${tier}`;
+                  return i.source_url ? (
+                    <a
+                      key={idx}
+                      href={i.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={title}
+                      style={{ fontSize: "0.8rem", color: "var(--accent, #1A8FD4)", textDecoration: "none" }}
+                    >
+                      {i.block} ↗
+                    </a>
+                  ) : (
+                    <span key={idx} title={title} style={{ fontSize: "0.8rem", color: "var(--text)" }}>
+                      {i.block}
+                    </span>
+                  );
+                })}
               </span>
             </div>
           );

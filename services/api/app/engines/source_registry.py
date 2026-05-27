@@ -444,6 +444,35 @@ PHASE1_EXTERNAL_CATALOG: list[dict[str, Any]] = [
 _PHASE1_SOURCE_IDS = {str(s.get("source_id") or "").strip() for s in PHASE1_EXTERNAL_CATALOG}
 
 
+# ── Lightweight by-id lookup for evidence vetting (Phase 1 evidence ledger) ──
+# The evidence ledger tags each source with its credibility tier + trust score
+# so the UI can show users WHICH sources are primary/independent vs thin. Built
+# once from the static catalog; never raises.
+_SOURCE_META_BY_ID: dict[str, dict[str, Any]] | None = None
+
+
+def get_source_meta(source_id: str | None) -> dict[str, Any] | None:
+    """Return {source_id, source_name, source_tier, source_type, trust_score}
+    for a catalog source_id, or None when unknown. Cached."""
+    global _SOURCE_META_BY_ID
+    if _SOURCE_META_BY_ID is None:
+        m: dict[str, dict[str, Any]] = {}
+        for s in (SOURCE_CATALOG + PHASE1_EXTERNAL_CATALOG):
+            sid = str(s.get("source_id") or "").strip()
+            if sid:
+                m[sid] = {
+                    "source_id": sid,
+                    "source_name": s.get("source_name"),
+                    "source_tier": s.get("source_tier"),
+                    "source_type": s.get("source_type"),
+                    "trust_score": s.get("trust_score_default"),
+                }
+        _SOURCE_META_BY_ID = m
+    if not source_id:
+        return None
+    return _SOURCE_META_BY_ID.get(str(source_id).strip())
+
+
 def _active_procurement_phase() -> str:
     raw = (os.getenv("RESEARCH_PROCUREMENT_PHASE", MUST_HAVE_NOW) or MUST_HAVE_NOW).strip().lower()
     return raw if raw in _PHASE_ORDER else MUST_HAVE_NOW

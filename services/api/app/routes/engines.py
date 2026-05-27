@@ -1875,6 +1875,22 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     except Exception as _e:
         log.debug("sources[] quote aggregate failed: %s", _e)
 
+    # Phase 1 — unified evidence ledger for the page-level "Sources &
+    # independence" panel. Unions the evidence the scenarios actually cited
+    # (per_scenario_assumptions[*].evidence_resolved) with the briefing ledger
+    # blocks so the panel reflects the REAL evidence set (the stale briefing-
+    # only ledger undercounted — AAPL showed 3). Flag-gated; falls back to the
+    # legacy briefing ledger when off or when there's nothing to unify.
+    _evidence_ledger = checklist.get("evidence_provenance")
+    try:
+        if os.getenv("LA_CANONICAL_LEDGER", "1").lower() in ("1", "true", "yes"):
+            from app.engines.scenario_provenance import build_unified_ledger
+            _unified = build_unified_ledger(checklist)
+            if _unified:
+                _evidence_ledger = _unified
+    except Exception as _le:
+        log.debug("unified evidence ledger failed: %s", _le)
+
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
         "research": out,  # keep your existing shape expectation compatible
@@ -1910,7 +1926,7 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         # the source-class mix + independence ratio behind the whole analysis.
         # Powers the page-level "Sources & independence" panel. null on rows
         # that predate the ledger / ETFs.
-        "evidence_provenance": checklist.get("evidence_provenance"),
+        "evidence_provenance": _evidence_ledger,
         # Additive view↔target divergence flag (e.g. NEUTRAL with large
         # probability-weighted upside). null when consistent. The view is never
         # flipped; this only surfaces the tension for transparency.

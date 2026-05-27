@@ -156,6 +156,62 @@ def test_has_independent_false_when_only_company_authored():
 
 # ── attach_scenario_provenance: pulls from assumption + multiple blocks ─────
 
+# ── build_unified_ledger: the page-panel fix (AAPL "3 sources" undercount) ──
+
+def _resolved(label, prov, url=None):
+    return {"provenance_label": label, "provenance": prov, "source_line": label, "source_url": url}
+
+
+def test_unified_ledger_unions_scenarios_and_dedups():
+    # AAPL-shaped: 3 scenarios cite overlapping + distinct sources; the stale
+    # briefing ledger had only 3. Union should exceed 3 and dedup overlaps.
+    checklist = {
+        "per_scenario_assumptions": {
+            "bear": {"evidence_resolved": [
+                _resolved("10-K Item 1A risk factors", SELF_REPORTED, "https://www.sec.gov/x"),
+                _resolved("Sell-side analyst PT / ratings", INDEPENDENT),
+            ]},
+            "base": {"evidence_resolved": [
+                _resolved("Sell-side analyst PT / ratings", INDEPENDENT),  # dup
+                _resolved("Comparable companies (peer-relative)", MARKET_DERIVED),
+                _resolved("Recent news (independent media)", INDEPENDENT),
+            ]},
+            "bull": {"evidence_resolved": [
+                _resolved("10-K Item 7 (MD&A) opportunities", SELF_REPORTED, "https://www.sec.gov/y"),
+                _resolved("Reverse DCF (model-derived)", DERIVED),
+            ]},
+        },
+        "evidence_provenance": {"blocks": [
+            {"block": "Forensic quality (on company XBRL)", "provenance": SELF_REPORTED},
+            {"block": "Consensus estimates (sell-side)", "provenance": INDEPENDENT},
+        ]},
+    }
+    led = sp.build_unified_ledger(checklist)
+    labels = {b["block"] for b in led["blocks"]}
+    # 6 distinct scenario sources (one dup removed) + 2 briefing blocks = 8
+    assert led["total_blocks"] == 8, labels
+    assert "Sell-side analyst PT / ratings" in labels  # deduped to one
+    # independence = independent + market_derived over total
+    assert led["independent_blocks"] == 4  # 3 independent + 1 market_derived
+    assert led["independence_ratio"] == round(4 / 8, 3)
+
+
+def test_unified_ledger_attaches_credibility_tier():
+    checklist = {"per_scenario_assumptions": {"base": {"evidence_resolved": [
+        _resolved("10-K Item 1A risk factors", SELF_REPORTED, "https://www.sec.gov/x"),
+        _resolved("Sell-side analyst PT / ratings", INDEPENDENT),
+    ]}}}
+    led = sp.build_unified_ledger(checklist)
+    by = {b["block"]: b for b in led["blocks"]}
+    assert by["10-K Item 1A risk factors"]["source_tier"] == "primary_public"
+    assert by["Sell-side analyst PT / ratings"]["source_tier"] == "thin_paid"
+
+
+def test_unified_ledger_none_when_empty():
+    assert sp.build_unified_ledger({}) is None
+    assert sp.build_unified_ledger(None) is None
+
+
 def test_attach_pulls_from_forward_pe_and_peer_blocks(db_engine):
     with db_engine.connect() as conn:
         sc = {
