@@ -15,9 +15,24 @@
 
 import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
+import { CitationPill } from "./CitationPill";
 import { humanizeSourceTier } from "@/lib/format";
 import type { GlossaryTerm } from "@/lib/glossary";
 import { TYPE, RADIUS, SPACE, SURFACE, tone } from "../system/tokens";
+
+// Collapse repeat blocks (the LA often cites the same source under one
+// class more than once) to one chip; keep the first that carries a link.
+function dedupeByBlock(items: LedgerBlock[]): LedgerBlock[] {
+  const seen = new Map<string, LedgerBlock>();
+  for (const it of items) {
+    const key = (it.block || "").trim().toLowerCase();
+    if (!key) continue;
+    const prev = seen.get(key);
+    if (!prev) seen.set(key, it);
+    else if (!prev.source_url && it.source_url) seen.set(key, it);
+  }
+  return [...seen.values()];
+}
 
 // Bar segment color per provenance class (independent/market read as
 // "outside checks" in good/accent tones; company/model in caution/muted).
@@ -134,26 +149,17 @@ export function SourcesIndependencePanel({
                 {CLASS_JARGON[cls] && <Jargon term={CLASS_JARGON[cls]} iconOnly />}
               </span>
               <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {items.map((i, idx) => {
-                  const tier = i.source_tier
-                    ? ` · ${humanizeSourceTier(i.source_tier)}`
-                    : "";
-                  const title = `${i.block}${tier}`;
-                  return i.source_url ? (
-                    <a
+                {dedupeByBlock(items).map((i, idx) => {
+                  const tier = i.source_tier ? humanizeSourceTier(i.source_tier) : "";
+                  const tooltip = [i.block, tier ? `Source quality: ${tier}` : ""].filter(Boolean).join("\n");
+                  return (
+                    <CitationPill
                       key={idx}
-                      href={i.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={title}
-                      style={{ ...TYPE.body, color: "var(--accent-text, #1A8FD4)", textDecoration: "none" }}
-                    >
-                      {i.block} ↗
-                    </a>
-                  ) : (
-                    <span key={idx} title={title} style={TYPE.body}>
-                      {i.block}
-                    </span>
+                      label={i.block}
+                      tooltip={tooltip}
+                      url={i.source_url || null}
+                      compact
+                    />
                   );
                 })}
               </span>

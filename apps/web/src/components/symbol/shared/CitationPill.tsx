@@ -21,7 +21,8 @@
  *     evidence pills (reserved for BullBearEvidence's semantic use)
  */
 
-import React from "react";
+import React, { useState, useRef, useEffect } from "react";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 export type CitationTone = "default" | "bull" | "bear";
 
@@ -69,11 +70,22 @@ export function CitationPill({
   tone = "default",
   compact = false,
 }: CitationPillProps) {
-  const title = tooltip
-    ? url
-      ? `${tooltip} · opens SEC.gov in new tab`
-      : tooltip
-    : undefined;
+  const [open, setOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Tap-outside dismissal on mobile.
+  useEffect(() => {
+    if (!isMobile || !open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [isMobile, open]);
+  useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
+
   const fontSize = compact ? "0.62rem" : "0.66rem";
   const padding = compact ? "1px 6px" : "2px 8px";
   const style: React.CSSProperties = {
@@ -87,31 +99,79 @@ export function CitationPill({
     textDecoration: "none",
     whiteSpace: "nowrap",
     textTransform: "capitalize",
+    cursor: url ? "pointer" : tooltip ? "help" : "default",
     ...toneStyle(tone),
   };
   const suffix = url ? (
-    <span aria-hidden="true" style={{ opacity: 0.7, fontSize: "0.85em" }}>
-      ↗
-    </span>
+    <span aria-hidden="true" style={{ opacity: 0.7, fontSize: "0.85em" }}>↗</span>
   ) : null;
 
-  if (url) {
-    return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={title}
-        style={{ ...style, cursor: "pointer" }}
-      >
-        {label}
-        {suffix}
-      </a>
-    );
-  }
-  return (
-    <span title={title} style={{ ...style, cursor: title ? "help" : "default" }}>
+  const cancelClose = () => { if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; } };
+  const handleEnter = () => { if (isMobile || !tooltip) return; cancelClose(); setOpen(true); };
+  const handleLeave = () => { if (isMobile || !tooltip) return; cancelClose(); closeTimer.current = setTimeout(() => setOpen(false), 140); };
+
+  // The pill itself: a link when url is present, else a span. On mobile,
+  // a tooltip-only (no url) pill toggles the popover on tap.
+  const pill = url ? (
+    <a href={url} target="_blank" rel="noopener noreferrer" style={style}>
+      {label}{suffix}
+    </a>
+  ) : (
+    <span
+      style={style}
+      onClick={isMobile && tooltip ? () => setOpen((v) => !v) : undefined}
+    >
       {label}
+    </span>
+  );
+
+  if (!tooltip) return pill;
+
+  // Styled popover (matches the glossary <Jargon> tooltip), replacing the
+  // browser-native `title=` box so all explainers look consistent.
+  const lines = tooltip.split("\n").filter(Boolean);
+  return (
+    <span
+      ref={wrapRef}
+      style={{ position: "relative", display: "inline-flex" }}
+      onMouseEnter={handleEnter}
+      onMouseLeave={handleLeave}
+    >
+      {pill}
+      {open && (
+        <span
+          role="tooltip"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            left: 0,
+            zIndex: 100,
+            width: "max-content",
+            maxWidth: 280,
+            padding: "8px 10px",
+            background: "var(--card2, #1a1c20)",
+            border: "1px solid rgba(255,255,255,0.14)",
+            borderRadius: 6,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+            fontSize: "0.74rem",
+            fontWeight: 400,
+            lineHeight: 1.5,
+            color: "var(--text)",
+            textTransform: "none",
+            whiteSpace: "normal",
+            textAlign: "left",
+          }}
+        >
+          {lines.map((ln, i) => (
+            <div key={i} style={{ color: i === 0 ? "var(--text)" : "var(--muted)" }}>{ln}</div>
+          ))}
+          {url && (
+            <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid rgba(255,255,255,0.08)", color: "var(--accent-text, #1A8FD4)" }}>
+              Opens source in a new tab →
+            </div>
+          )}
+        </span>
+      )}
     </span>
   );
 }

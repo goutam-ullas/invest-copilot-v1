@@ -293,7 +293,10 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
                   <Jargon term="percentage_points" iconOnly />
                 </div>
               )}
-              {t.prior_rationale && (
+              {/* Only surface a human "Because"; the deterministic prior
+                  emits an internal math trail (z-scores, "=>", "→", "|")
+                  that isn't user-readable — suppress that shape. */}
+              {t.prior_rationale && !/=>|→|\bz=|\|/.test(t.prior_rationale) && (
                 <div style={TYPE.body}>
                   <span style={{ color: "var(--muted)" }}>Because:</span> {t.prior_rationale}
                 </div>

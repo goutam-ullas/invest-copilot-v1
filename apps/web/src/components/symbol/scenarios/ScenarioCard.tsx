@@ -410,11 +410,18 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
     (consistency?.status === "review" && (consistency.flags?.length ?? 0) > 0);
   if (!hasAnything) return null;
 
-  // Bucket the resolved citations by provenance class.
+  // Bucket the resolved citations by provenance class, deduping repeats
+  // that share the same visible label within a class (the LA frequently
+  // cites the same source twice — e.g. two "Sell-side PT / ratings").
   const byClass = new Map<string, ResolvedCitation[]>();
+  const seenInClass = new Map<string, Set<string>>();
   for (const ev of resolved) {
     const cls = ev.provenance || "unclassified";
-    if (!byClass.has(cls)) byClass.set(cls, []);
+    const key = citationPillLabel(ev).toLowerCase();
+    if (!byClass.has(cls)) { byClass.set(cls, []); seenInClass.set(cls, new Set()); }
+    const seen = seenInClass.get(cls)!;
+    if (seen.has(key)) continue;
+    seen.add(key);
     byClass.get(cls)!.push(ev);
   }
 
