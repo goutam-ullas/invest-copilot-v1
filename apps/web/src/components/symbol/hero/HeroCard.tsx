@@ -12,6 +12,7 @@
  */
 
 import React from "react";
+import { TYPE, RADIUS, SURFACE } from "../system/tokens";
 
 export type HeroCardProps = {
   title: string;
@@ -26,14 +27,14 @@ export type HeroCardProps = {
 
 export function HeroCard({ title, subtitle, accent, headerLink, children }: HeroCardProps) {
   const stripeColor =
-    accent === "dawo" ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.16)";
+    accent === "dawo" ? "var(--accent-text, #1A8FD4)" : "rgba(255,255,255,0.16)";
   return (
     <div
       style={{
         position: "relative",
-        background: "var(--card, #15171a)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderRadius: 10,
+        background: SURFACE.card,
+        border: `1px solid ${SURFACE.border}`,
+        borderRadius: RADIUS.card,
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
@@ -65,18 +66,16 @@ export function HeroCard({ title, subtitle, accent, headerLink, children }: Hero
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
           <span
             style={{
-              fontSize: "0.62rem",
-              fontWeight: 800,
+              ...TYPE.microLabel,
               letterSpacing: "0.12em",
-              textTransform: "uppercase",
-              color: accent === "dawo" ? "var(--accent, #1A8FD4)" : "var(--muted)",
+              color: accent === "dawo" ? "var(--accent-text, #1A8FD4)" : "var(--muted)",
               whiteSpace: "nowrap",
             }}
           >
             {title}
           </span>
           {subtitle && (
-            <span style={{ fontSize: "0.66rem", color: "var(--muted)", fontWeight: 500 }}>
+            <span style={{ ...TYPE.caption, fontWeight: 500 }}>
               {subtitle}
             </span>
           )}
@@ -85,9 +84,9 @@ export function HeroCard({ title, subtitle, accent, headerLink, children }: Hero
           <a
             href={headerLink.href}
             style={{
-              fontSize: "0.66rem",
+              ...TYPE.caption,
               fontWeight: 600,
-              color: "var(--accent, #1A8FD4)",
+              color: "var(--accent-text, #1A8FD4)",
               textDecoration: "none",
               whiteSpace: "nowrap",
               flexShrink: 0,

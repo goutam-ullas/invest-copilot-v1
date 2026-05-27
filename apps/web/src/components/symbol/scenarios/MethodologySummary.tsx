@@ -17,6 +17,7 @@
 import React from "react";
 import type { ModelingFrame } from "@/lib/symbolTypes";
 import { prettifyEnum } from "../shared/labelFormat";
+import { TYPE, RADIUS, SPACE, SURFACE } from "../system/tokens";
 
 export type MethodologySummaryProps = {
   frame?: ModelingFrame | null;
@@ -35,7 +36,7 @@ export function MethodologySummary({
   if (frameLabel) {
     parts.push(
       <span key="frame">
-        <span style={muted}>Frame: </span>
+        <span style={TYPE.microLabel}>Frame: </span>
         <strong style={{ color: "var(--text)" }}>{frameLabel}</strong>
       </span>,
     );
@@ -55,13 +56,12 @@ export function MethodologySummary({
         display: "flex",
         flexWrap: "wrap",
         alignItems: "center",
-        gap: 12,
+        gap: SPACE.md,
         padding: "8px 12px",
-        background: "rgba(255,255,255,0.02)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderRadius: 6,
-        fontSize: "0.78rem",
-        lineHeight: 1.5,
+        background: SURFACE.card2,
+        border: `1px solid ${SURFACE.border}`,
+        borderRadius: RADIUS.inner,
+        ...TYPE.body,
       }}
     >
       {parts.map((p, i) => (
@@ -73,22 +73,10 @@ export function MethodologySummary({
       <span style={{ flex: 1 }} />
       <a
         href="#valuation"
-        style={{
-          fontSize: "0.7rem",
-          color: "var(--accent, #1A8FD4)",
-          textDecoration: "none",
-        }}
+        style={{ ...TYPE.caption, color: "var(--accent-text, #1A8FD4)", textDecoration: "none" }}
       >
         Full methodology →
       </a>
     </div>
   );
 }
-
-const muted: React.CSSProperties = {
-  color: "var(--muted)",
-  fontSize: "0.7rem",
-  textTransform: "uppercase",
-  letterSpacing: "0.06em",
-  fontWeight: 700,
-};

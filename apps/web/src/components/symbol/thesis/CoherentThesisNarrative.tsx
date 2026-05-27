@@ -41,6 +41,7 @@
 import React from "react";
 import { CitedProse, type Citation } from "./CitedProse";
 import { ResearchSection } from "@/components/research/ResearchSection";
+import { TYPE, tone, toneTint } from "../system/tokens";
 
 export type CoherentThesisNarrativeProps = {
   variantPerception?: string | null;
@@ -161,28 +162,18 @@ function VariantLede({
     <div
       style={{
         paddingLeft: 14,
-        borderLeft: "3px solid var(--accent, #1A8FD4)",
+        borderLeft: "3px solid var(--accent-text, #1A8FD4)",
         display: "flex",
         flexDirection: "column",
         gap: 4,
       }}
     >
-      <div
-        style={{
-          fontSize: "0.6rem",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-          color: "var(--accent, #1A8FD4)",
-          fontWeight: 700,
-        }}
-      >
+      <div style={{ ...TYPE.microLabel, color: "var(--accent-text, #1A8FD4)" }}>
         Where we differ from consensus
       </div>
       <div
         style={{
-          fontSize: "0.92rem",
-          color: "var(--text)",
-          lineHeight: 1.55,
+          ...TYPE.body,
           fontStyle: "italic",
         }}
       >
@@ -231,14 +222,11 @@ function WhyNowParagraph({
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
         style={{
+          ...TYPE.microLabel,
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
-          fontSize: "0.6rem",
-          fontWeight: 800,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: "var(--tone-warn, #fbbf24)",
+          color: tone("caution"),
         }}
       >
         <span aria-hidden>⚡</span>
@@ -246,12 +234,11 @@ function WhyNowParagraph({
         {days != null && (
           <span
             style={{
-              fontFamily: "var(--mono, ui-monospace, monospace)",
               fontVariantNumeric: "tabular-nums",
               padding: "1px 6px",
               borderRadius: 4,
-              background: "rgba(251, 191, 36, 0.12)",
-              border: "1px solid rgba(251, 191, 36, 0.3)",
+              background: toneTint("caution", 12),
+              border: `1px solid ${toneTint("caution", 30)}`,
             }}
           >
             {days} {days === 1 ? "day" : "days"}

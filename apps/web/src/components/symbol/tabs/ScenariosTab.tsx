@@ -38,8 +38,10 @@ import { approachDescription } from "../scenarios/approachHelpers";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { SourcesIndependencePanel } from "../shared/SourcesIndependencePanel";
-import { TabSectionDivider } from "./TabSectionDivider";
-import type { BullBearCase } from "../thesis/BullBearEvidence";
+import { Section } from "../system/Section";
+import { Card } from "../system/Card";
+import { TYPE, SPACE, tone } from "../system/tokens";
+import type { BullBearCase } from "../thesis/bullBearTypes";
 import { extractCases } from "../thesis/extractCases";
 import type { Caveat } from "@/lib/symbolTypes";
 
@@ -160,35 +162,24 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
   const hasPosture = !!(bearCatalyst || baseCatalyst || bullCatalyst);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* 1. Methodology summary — one-line framing context. Full
-            breakdown lives on the Valuation & Quality tab. Hero
-            ViewRibbon already carries the verdict (view / conviction
-            / target / R/R), so we don't restate that here. */}
+    <div style={{ display: "flex", flexDirection: "column", gap: SPACE.xl, padding: "16px 0 32px" }}>
+      {/* Methodology one-liner — framing context. Full breakdown lives on
+          the Valuation tab. The hero already carries the verdict (view /
+          conviction / target / R/R), so the tab never restates it. */}
       <MethodologySummary frame={modelingFrame} approachDescription={approachText} />
 
-      {/* View ↔ target divergence note — surfaces the "fair value with large
-          upside" tension (e.g. NEUTRAL but +46% expected) instead of shipping
-          a self-contradictory card. Additive; the view is never changed. */}
+      {/* View ↔ target divergence — the "fair value with large upside"
+          tension (e.g. NEUTRAL but +46% expected), shown honestly. */}
       {data?.view_target_divergence?.reason && (
-        <div
-          style={{
-            border: "1px solid var(--border, rgba(255,255,255,0.08))",
-            borderLeft: "3px solid #c79a2e",
-            borderRadius: 8,
-            padding: "10px 14px",
-            fontSize: "0.82rem",
-            color: "var(--text)",
-            lineHeight: 1.5,
-            background: "rgba(199,154,46,0.06)",
-          }}
-        >
-          <strong>Heads up — view vs. target:</strong>{" "}
-          {data.view_target_divergence.reason}
-        </div>
+        <Card accent="caution" tint="caution" gap={SPACE.xs}>
+          <div style={TYPE.body}>
+            <strong>Heads up — view vs. target:</strong>{" "}
+            {data.view_target_divergence.reason}
+          </div>
+        </Card>
       )}
 
-      {/* 2. Narrative (variant perception + why-now + thesis prose) */}
+      {/* The thesis answer — variant perception + why-now + prose. */}
       {hasNarrative && (
         <CoherentThesisNarrative
           variantPerception={ck?.variant_perception}
@@ -200,24 +191,23 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         />
       )}
 
-      {/* 3. View posture — 3-column at-a-glance: Bearish if / Holds
-            while / Bullish if. Restores the side-by-side comparison
-            the retired ViewConditions panel had. */}
+      {/* What would change our view — 3-column bear / base / bull. */}
       {hasPosture && (
-        <>
-          <TabSectionDivider label="What would change our view" />
+        <Section title="What would change our view">
           <ViewPosture
             bearCatalyst={bearCatalyst}
             baseCatalyst={baseCatalyst}
             bullCatalyst={bullCatalyst}
           />
-        </>
+        </Section>
       )}
 
-      {/* 4. Scenario walkthrough — the centerpiece */}
+      {/* Scenarios in depth — the centerpiece. */}
       {hasScenarios && (
-        <>
-          <TabSectionDivider label="Scenarios — bull / base / bear in depth" />
+        <Section
+          title="Scenarios in depth"
+          subtitle="Bull, base and bear — each with its catalyst, assumptions, evidence and valuation."
+        >
           <ScenarioWalkthrough
             bullCases={bullCases}
             bearCases={bearCases}
@@ -228,20 +218,13 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
             variantPerception={ck?.variant_perception}
             caveats={caveats}
           />
-        </>
+        </Section>
       )}
 
-      {/* 5. Primary risk (canonical home) */}
-      {primaryRisk && (
-        <>
-          <TabSectionDivider label="The single biggest risk we see" />
-          <PrimaryRiskCallout primaryRisk={primaryRisk} />
-        </>
-      )}
+      {/* The biggest risk — canonical home (callout carries its own header). */}
+      {primaryRisk && <PrimaryRiskCallout primaryRisk={primaryRisk} />}
 
-      {/* How we set the odds — plain-English walk from the historical base
-          rate → the analyst's adjusted view → why. Renders only when the
-          trail (forward-only) is present. */}
+      {/* How we set the odds — secondary detail, collapsed by default. */}
       {data?.probability_trail?.prior && (() => {
         const t = data.probability_trail;
         const pct = (x: number) => `${Math.round((x || 0) * 100)}%`;
@@ -249,51 +232,60 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
           `bull ${pct(p.bull)} / base ${pct(p.base)} / bear ${pct(p.bear)}`;
         const maxTiltPp = Math.round((t.max_tilt_pct || 0) * 100);
         return (
-          <div style={{ border: "1px solid var(--border, rgba(255,255,255,0.08))", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>How we set the odds</div>
-            <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.55, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-              <span>
-                We start from a base rate — how often stocks in situations like this have
-                historically gone up, held, or fallen — then adjust on this company&apos;s evidence.
-              </span>
-              <Jargon term="base_rate" iconOnly />
-            </div>
-            <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
-              <span style={{ color: "var(--muted)" }}>Historical starting point:</span> {triad(t.prior)}
-            </div>
-            <div style={{ fontSize: "0.82rem", color: "var(--text)" }}>
-              <span style={{ color: "var(--muted)" }}>Our adjusted view:</span> {triad(t.final)}
-            </div>
-            {maxTiltPp > 0 && (
-              <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          <Section
+            title="How we set the odds"
+            subtitle="From a historical base rate to our adjusted view."
+            collapsible
+            defaultCollapsed
+          >
+            <Card gap={SPACE.sm}>
+              <div style={{ ...TYPE.body, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
                 <span>
-                  We moved the odds by at most {maxTiltPp} percentage points
-                  {t.tilt_evidence_present ? " — backed by independent evidence" : ""}.
+                  We start from a base rate — how often stocks in situations like this have
+                  historically gone up, held, or fallen — then adjust on this company&apos;s evidence.
                 </span>
-                <Jargon term="percentage_points" iconOnly />
+                <Jargon term="base_rate" iconOnly />
               </div>
-            )}
-            {t.prior_rationale && (
-              <div style={{ fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.5 }}>
-                <span style={{ color: "var(--muted)" }}>Because:</span> {t.prior_rationale}
+              <div style={TYPE.body}>
+                <span style={{ color: "var(--muted)" }}>Historical starting point:</span> {triad(t.prior)}
               </div>
-            )}
-            {(t.flags?.length ?? 0) > 0 && (
-              <div style={{ fontSize: "0.78rem", color: "#c79a2e", lineHeight: 1.5 }}>
-                {t.flags!.map((f: string, i: number) => <div key={i}>Worth a look: {humanizeConsistencyFlag(f)}</div>)}
+              <div style={TYPE.body}>
+                <span style={{ color: "var(--muted)" }}>Our adjusted view:</span> {triad(t.final)}
               </div>
-            )}
-          </div>
+              {maxTiltPp > 0 && (
+                <div style={{ ...TYPE.caption, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                  <span>
+                    We moved the odds by at most {maxTiltPp} percentage points
+                    {t.tilt_evidence_present ? " — backed by independent evidence" : ""}.
+                  </span>
+                  <Jargon term="percentage_points" iconOnly />
+                </div>
+              )}
+              {t.prior_rationale && (
+                <div style={TYPE.body}>
+                  <span style={{ color: "var(--muted)" }}>Because:</span> {t.prior_rationale}
+                </div>
+              )}
+              {(t.flags?.length ?? 0) > 0 && (
+                <div style={{ ...TYPE.caption, color: tone("caution") }}>
+                  {t.flags!.map((f: string, i: number) => <div key={i}>Worth a look: {humanizeConsistencyFlag(f)}</div>)}
+                </div>
+              )}
+            </Card>
+          </Section>
         );
       })()}
 
-      {/* Evidence-independence ledger — substantiates the independent-sources
-          claim at the analysis level. Renders nothing on pre-ledger rows. */}
+      {/* Sources & independence — secondary detail, collapsed by default. */}
       {data?.evidence_provenance && (
-        <>
-          <TabSectionDivider label="Sources & independence" />
-          <SourcesIndependencePanel ledger={data.evidence_provenance} />
-        </>
+        <Section
+          title="Sources & independence"
+          subtitle="What the analysis is built on, and how independent it is."
+          collapsible
+          defaultCollapsed
+        >
+          <SourcesIndependencePanel ledger={data.evidence_provenance} embedded />
+        </Section>
       )}
 
       <CoverageFooter data={data} tab="thesis" />

@@ -15,7 +15,7 @@ import type {
   ScenarioAssumptions,
   PerScenarioMethodPriceMap,
 } from "@/lib/symbolTypes";
-import type { BullBearCase } from "../thesis/BullBearEvidence";
+import type { BullBearCase } from "../thesis/bullBearTypes";
 
 export type ScenarioKind = "bull" | "base" | "bear";
 

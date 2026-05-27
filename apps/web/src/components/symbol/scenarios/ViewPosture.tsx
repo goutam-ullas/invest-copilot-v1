@@ -18,6 +18,7 @@
 
 import React from "react";
 import { RichText } from "@/components/shared/RichText";
+import { TYPE, RADIUS, SPACE, SURFACE, tone } from "../system/tokens";
 
 export type ViewPostureProps = {
   bearCatalyst?: string | null;
@@ -33,9 +34,9 @@ type Cell = {
 };
 
 const TONE = {
-  bull: "var(--tone-good, #4ade80)",
-  base: "var(--tone-warn, #fbbf24)",
-  bear: "var(--tone-bad, #f87171)",
+  bull: tone("bull"),
+  base: tone("caution"),
+  bear: tone("bear"),
 };
 
 export function ViewPosture({
@@ -60,7 +61,7 @@ export function ViewPosture({
       style={{
         display: "grid",
         gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-        gap: 10,
+        gap: SPACE.md,
       }}
       className="view-posture-grid"
     >
@@ -69,46 +70,25 @@ export function ViewPosture({
           key={c.label}
           style={{
             padding: "12px 14px",
-            background: "var(--card2, #15171a)",
-            border: "1px solid var(--border, rgba(255,255,255,0.08))",
+            background: SURFACE.card2,
+            border: `1px solid ${SURFACE.border}`,
             borderTop: `2px solid ${c.tone}`,
-            borderRadius: 8,
+            borderRadius: RADIUS.inner,
             display: "flex",
             flexDirection: "column",
-            gap: 6,
+            gap: SPACE.sm,
             minWidth: 0,
           }}
         >
-          <div
-            style={{
-              fontSize: "0.62rem",
-              fontWeight: 800,
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              color: c.tone,
-            }}
-          >
+          <div style={{ ...TYPE.microLabel, color: c.tone }}>
             {c.label}
           </div>
           {c.catalyst ? (
-            <div
-              style={{
-                fontSize: "0.84rem",
-                color: "var(--text)",
-                lineHeight: 1.45,
-              }}
-            >
+            <div style={TYPE.body}>
               <RichText text={c.catalyst} />
             </div>
           ) : (
-            <div
-              style={{
-                fontSize: "0.78rem",
-                color: "var(--muted)",
-                fontStyle: "italic",
-                lineHeight: 1.45,
-              }}
-            >
+            <div style={{ ...TYPE.caption, fontStyle: "italic" }}>
               No specific trigger — {c.framing}.
             </div>
           )}

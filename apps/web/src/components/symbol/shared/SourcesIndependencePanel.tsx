@@ -17,6 +17,7 @@ import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
 import { humanizeSourceTier } from "@/lib/format";
 import type { GlossaryTerm } from "@/lib/glossary";
+import { TYPE, RADIUS, SPACE, SURFACE } from "../system/tokens";
 
 type LedgerBlock = {
   block: string;
@@ -49,30 +50,46 @@ const CLASS_JARGON: Record<string, GlossaryTerm> = {
 };
 const CLASS_ORDER = ["independent", "market_derived", "self_reported", "derived"];
 
-export function SourcesIndependencePanel({ ledger }: { ledger?: EvidenceLedger | null }) {
+export function SourcesIndependencePanel({
+  ledger,
+  embedded = false,
+}: {
+  ledger?: EvidenceLedger | null;
+  /** When inside a <Section> that already renders the title, skip the
+   *  panel's own title + outer border so it doesn't double up. */
+  embedded?: boolean;
+}) {
   if (!ledger || !ledger.total_blocks) return null;
   const ratio = Math.round((ledger.independence_ratio || 0) * 100);
   const blocks = ledger.blocks || [];
-  const border = "1px solid var(--border, rgba(255,255,255,0.08))";
+
+  const wrapStyle: React.CSSProperties = embedded
+    ? { display: "flex", flexDirection: "column", gap: SPACE.md }
+    : {
+        border: `1px solid ${SURFACE.border}`,
+        borderRadius: RADIUS.card,
+        padding: "14px 16px",
+        display: "flex",
+        flexDirection: "column",
+        gap: SPACE.md,
+      };
 
   return (
-    <div style={{ border, borderRadius: 10, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ fontSize: "0.82rem", color: "var(--text)", fontWeight: 600 }}>
-        Sources &amp; independence
-      </div>
-      <div style={{ fontSize: "0.86rem", color: "var(--text)" }}>
+    <div style={wrapStyle}>
+      {!embedded && <div style={TYPE.cardTitle}>Sources &amp; independence</div>}
+      <div style={TYPE.body}>
         <strong>{ratio}%</strong> of the evidence behind this analysis is independent or market-derived
         <span style={{ color: "var(--muted)" }}>
           {" "}({ledger.independent_blocks ?? 0} of {ledger.total_blocks} sources)
         </span>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: SPACE.sm }}>
         {CLASS_ORDER.map((cls) => {
           const items = blocks.filter((b) => b.provenance === cls);
           if (!items.length) return null;
           return (
             <div key={cls} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
-              <span style={{ fontSize: "0.74rem", color: "var(--muted)", minWidth: 130, display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <span style={{ ...TYPE.caption, minWidth: 130, display: "inline-flex", alignItems: "center", gap: 4 }}>
                 {CLASS_LABEL[cls] || cls}
                 {CLASS_JARGON[cls] && <Jargon term={CLASS_JARGON[cls]} iconOnly />}
               </span>
@@ -89,12 +106,12 @@ export function SourcesIndependencePanel({ ledger }: { ledger?: EvidenceLedger |
                       target="_blank"
                       rel="noopener noreferrer"
                       title={title}
-                      style={{ fontSize: "0.8rem", color: "var(--accent, #1A8FD4)", textDecoration: "none" }}
+                      style={{ ...TYPE.body, color: "var(--accent-text, #1A8FD4)", textDecoration: "none" }}
                     >
                       {i.block} ↗
                     </a>
                   ) : (
-                    <span key={idx} title={title} style={{ fontSize: "0.8rem", color: "var(--text)" }}>
+                    <span key={idx} title={title} style={TYPE.body}>
                       {i.block}
                     </span>
                   );
@@ -104,7 +121,7 @@ export function SourcesIndependencePanel({ ledger }: { ledger?: EvidenceLedger |
           );
         })}
       </div>
-      <div style={{ fontSize: "0.72rem", color: "var(--muted)", lineHeight: 1.5 }}>
+      <div style={TYPE.caption}>
         Independent = third parties with no company-narrative incentive (sell-side, news,
         regulators, peer cross-read). Company-reported = the company&apos;s own filings/guidance,
         which we test rather than take at face value.

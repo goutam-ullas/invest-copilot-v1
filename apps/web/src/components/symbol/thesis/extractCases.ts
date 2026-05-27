@@ -1,4 +1,4 @@
-import type { BullBearCase } from "./BullBearEvidence";
+import type { BullBearCase } from "./bullBearTypes";
 
 /**
  * extractCases — normalise the many shapes a bull/bear case can arrive in

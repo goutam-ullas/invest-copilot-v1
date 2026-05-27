@@ -28,6 +28,7 @@
 
 import React from "react";
 import { CitationPill } from "./CitationPill";
+import { TYPE, SPACE, SURFACE, tone } from "../system/tokens";
 
 /**
  * Phase 7.25/A3 — collect every provenance pointer attached to the
@@ -241,28 +242,16 @@ export function CoverageFooter({ data, tab }: CoverageFooterProps) {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 8,
+        gap: SPACE.sm,
         marginTop: 24,
         paddingTop: 14,
-        borderTop: "1px dashed var(--border, rgba(255,255,255,0.08))",
-        fontSize: "0.7rem",
-        color: "var(--muted)",
-        lineHeight: 1.5,
+        borderTop: `1px dashed ${SURFACE.border}`,
+        ...TYPE.caption,
       }}
     >
       {sources.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-          <span
-            style={{
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.06em",
-              fontSize: "0.62rem",
-              marginRight: 2,
-            }}
-          >
-            Sources
-          </span>
+          <span style={{ ...TYPE.microLabel, marginRight: 2 }}>Sources</span>
           {sources.map((s, i) => (
             <CitationPill
               key={`src-${i}`}
@@ -276,17 +265,13 @@ export function CoverageFooter({ data, tab }: CoverageFooterProps) {
       )}
       {present.length > 0 && (
         <div>
-          <span style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", fontSize: "0.62rem", marginRight: 6 }}>
-            Based on
-          </span>
+          <span style={{ ...TYPE.microLabel, marginRight: 6 }}>Based on</span>
           {present.join(" · ")}
         </div>
       )}
       {missing.length > 0 && (
         <div>
-          <span style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", fontSize: "0.62rem", marginRight: 6, color: "var(--tone-warn, #fbbf24)" }}>
-            Not available
-          </span>
+          <span style={{ ...TYPE.microLabel, marginRight: 6, color: tone("caution") }}>Not available</span>
           {missing.join(" · ")}
         </div>
       )}

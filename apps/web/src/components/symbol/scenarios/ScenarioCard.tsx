@@ -32,7 +32,9 @@ import { RichText } from "@/components/shared/RichText";
 import { Jargon } from "@/components/shared/Jargon";
 import { humanizeSourceTier, humanizeConsistencyFlag } from "@/lib/format";
 import { CitationPill } from "../shared/CitationPill";
-import type { BullBearCase } from "../thesis/BullBearEvidence";
+import { StatGrid } from "../system/StatGrid";
+import { TYPE, RADIUS, SURFACE, tone as toneVar } from "../system/tokens";
+import type { BullBearCase } from "../thesis/bullBearTypes";
 import type {
   ScenarioAssumptions,
   PerScenarioMethodPriceMap,
@@ -126,10 +128,10 @@ export function ScenarioCard({
   return (
     <div
       style={{
-        background: "var(--card, #15171a)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        background: SURFACE.card,
+        border: `1px solid ${SURFACE.border}`,
         borderLeft: `3px solid ${tone}`,
-        borderRadius: 10,
+        borderRadius: RADIUS.card,
         overflow: "hidden",
       }}
     >
@@ -236,26 +238,7 @@ export function ScenarioCard({
           {/* Assumptions (compact key/value grid) */}
           {assumptionItems.length > 0 && (
             <ScenarioRow label="Assumptions">
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
-                  gap: 8,
-                }}
-              >
-                {assumptionItems.map((it, i) => (
-                  <div key={i} style={kvCellStyle}>
-                    <div style={{ ...kvLabelStyle, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      {it.jargon ? (
-                        <Jargon term={it.jargon as any} label={it.label} />
-                      ) : (
-                        it.label
-                      )}
-                    </div>
-                    <div style={kvValueStyle}>{it.value}</div>
-                  </div>
-                ))}
-              </div>
+              <StatGrid items={assumptionItems} />
             </ScenarioRow>
           )}
 
@@ -391,9 +374,9 @@ const PROVENANCE_GROUPS: {
   jargon?: GlossaryTerm;
   edge?: string;
 }[] = [
-  { cls: "independent", header: "Independent checks", jargon: "evidence_independent", edge: "var(--tone-good, #3fae6e)" },
+  { cls: "independent", header: "Independent checks", jargon: "evidence_independent", edge: toneVar("good") },
   { cls: "market_derived", header: "What the market says", jargon: "evidence_market_derived" },
-  { cls: "self_reported", header: "What the company reports", jargon: "evidence_company_reported", edge: "#c79a2e" },
+  { cls: "self_reported", header: "What the company reports", jargon: "evidence_company_reported", edge: toneVar("caution") },
   { cls: "derived", header: "Dawo's own models", jargon: "evidence_model_derived" },
   { cls: "unclassified", header: "Other notes" },
 ];
@@ -438,14 +421,14 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {/* 1. Plain-English independence read */}
         {classified > 0 && (
-          <div style={{ fontSize: "0.8rem", lineHeight: 1.5, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          <div style={{ ...TYPE.body, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
             {indep?.has_independent ? (
               <span style={{ color: "var(--text)" }}>
                 <strong>{ratioPct}%</strong> of the support for this scenario comes from
                 independent or market sources
               </span>
             ) : (
-              <span style={{ color: "#c79a2e" }}>
+              <span style={{ color: toneVar("caution") }}>
                 Not yet corroborated by outside sources — this scenario rests on the company&apos;s
                 own figures and Dawo&apos;s models
               </span>
@@ -456,14 +439,14 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
 
         {/* 2. Advisory valuation-consistency, in plain English */}
         {consistency?.status === "review" && (consistency.flags?.length ?? 0) > 0 && (
-          <div style={{ fontSize: "0.78rem", color: "#c79a2e", lineHeight: 1.5 }}>
+          <div style={{ ...TYPE.caption, color: toneVar("caution") }}>
             {consistency.flags!.map((f, i) => (
               <div key={i}>Worth a look: {humanizeConsistencyFlag(f)}</div>
             ))}
           </div>
         )}
         {consistency?.status === "consistent" && (
-          <div style={{ fontSize: "0.78rem", color: "var(--tone-good, #3fae6e)" }}>
+          <div style={{ ...TYPE.caption, color: toneVar("good") }}>
             ✓ The valuation methods agree for this scenario
           </div>
         )}
@@ -485,18 +468,7 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
                     borderLeft: g.edge ? `2px solid ${g.edge}` : undefined,
                   }}
                 >
-                  <div
-                    style={{
-                      fontSize: "0.66rem",
-                      fontWeight: 700,
-                      color: "var(--muted)",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.05em",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
+                  <div style={{ ...TYPE.microLabel, display: "inline-flex", alignItems: "center", gap: 4 }}>
                     {g.header}
                     {g.jargon && <Jargon term={g.jargon} iconOnly />}
                   </div>
@@ -549,77 +521,32 @@ function citationTooltip(ev: ResolvedCitation): string {
 function ScenarioRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div
-        style={{
-          fontSize: "0.58rem",
-          fontWeight: 700,
-          color: "var(--muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-        }}
-      >
-        {label}
-      </div>
+      <div style={TYPE.microLabel}>{label}</div>
       {children}
     </div>
   );
 }
-
-const kvCellStyle: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 2,
-  padding: "8px 10px",
-  background: "rgba(255,255,255,0.025)",
-  border: "1px solid var(--border, rgba(255,255,255,0.06))",
-  borderRadius: 6,
-};
-const kvLabelStyle: React.CSSProperties = {
-  fontSize: "0.6rem",
-  color: "var(--muted)",
-  textTransform: "uppercase",
-  letterSpacing: "0.06em",
-  fontWeight: 600,
-};
-const kvValueStyle: React.CSSProperties = {
-  fontSize: "0.86rem",
-  color: "var(--text)",
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-};
 
 const methodCellStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 2,
   padding: "6px 8px",
-  background: "rgba(255,255,255,0.02)",
-  border: "1px solid var(--border, rgba(255,255,255,0.06))",
-  borderRadius: 6,
+  background: SURFACE.card2,
+  border: `1px solid ${SURFACE.borderSoft}`,
+  borderRadius: RADIUS.inner,
   alignItems: "center",
 };
-const methodLabelStyle: React.CSSProperties = {
-  fontSize: "0.62rem",
-  color: "var(--muted)",
-  textTransform: "uppercase",
-  letterSpacing: "0.06em",
-  fontWeight: 600,
-};
-const methodValueStyle: React.CSSProperties = {
-  fontSize: "0.86rem",
-  color: "var(--text)",
-  fontWeight: 700,
-  fontVariantNumeric: "tabular-nums",
-};
+const methodLabelStyle: React.CSSProperties = TYPE.microLabel;
+const methodValueStyle: React.CSSProperties = { ...TYPE.bodyStrong, ...TYPE.numeric };
 
 const peerAnalogStyle: React.CSSProperties = {
   display: "inline-block",
   padding: "2px 7px",
-  fontSize: "0.66rem",
-  color: "var(--muted)",
-  background: "rgba(255,255,255,0.04)",
-  border: "1px solid var(--border, rgba(255,255,255,0.08))",
-  borderRadius: 999,
+  ...TYPE.caption,
+  background: SURFACE.borderSoft,
+  border: `1px solid ${SURFACE.border}`,
+  borderRadius: RADIUS.pill,
 };
 
 // ─── Data shaping helpers ──────────────────────────────────────────
@@ -628,7 +555,7 @@ const peerAnalogStyle: React.CSSProperties = {
 // key (resolved against lib/glossary.ts) so the card can render a
 // hoverable (?) icon next to every label. Users no longer need to
 // guess what "Margin Y5" or "Terminal g" means.
-type AssumptionItem = { label: string; value: string; jargon?: string };
+type AssumptionItem = { label: string; value: string; jargon?: GlossaryTerm };
 
 function buildAssumptionItems(a: ScenarioAssumptions): AssumptionItem[] {
   const items: AssumptionItem[] = [];

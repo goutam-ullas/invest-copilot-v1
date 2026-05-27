@@ -27,7 +27,7 @@ import {
   pickProbabilities,
   type ScenarioKind,
 } from "./scenarioFilters";
-import type { BullBearCase } from "../thesis/BullBearEvidence";
+import type { BullBearCase } from "../thesis/bullBearTypes";
 import type { ScenarioDetail, Caveat } from "@/lib/symbolTypes";
 
 export type ScenarioWalkthroughProps = {
