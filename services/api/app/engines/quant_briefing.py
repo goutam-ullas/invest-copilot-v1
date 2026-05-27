@@ -427,6 +427,25 @@ class QuantBriefing:
                 self.symbol, e,
             )
 
+        # Phase L (2026-05-27) — regulatory & policy lens from classified news
+        # events (export controls / antitrust / tariffs / litigation). The
+        # FDA/gov-award/patent regulatory engine misses these for tech names;
+        # this surfaces them with real article links so the LA can cite the
+        # regulatory risk that actually moves NVDA/AAPL.
+        try:
+            from .news_summarizer import render_regulatory_news_block
+            reg_block = render_regulatory_news_block(self.symbol)
+            if reg_block:
+                lines.append("")
+                lines.append(reg_block)
+                _dyn_present["regulatory_news"] = True
+        except Exception as e:
+            import logging as _lg
+            _lg.getLogger(__name__).debug(
+                "quant_briefing regulatory_news_block render failed for %s: %s",
+                self.symbol, e,
+            )
+
         # WS0 — evidence provenance ledger. Compute over the blocks actually
         # present (static dataclass fields + the dynamic blocks tracked
         # above), stash it on the object for persistence (analyst.py reads

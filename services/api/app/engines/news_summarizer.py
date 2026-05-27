@@ -279,6 +279,70 @@ def render_news_block(
     return "\n".join(lines)
 
 
+# Policy/regulatory event types from the news classifier that matter for the
+# thesis but are NOT covered by the FDA/gov-award/patent regulatory engine —
+# this is how export controls, antitrust, tariffs and geopolitics reach the LA
+# for names like NVDA/AAPL.
+_POLICY_EVENT_TYPES = ("regulatory_action", "geopolitical", "macro_pivot", "litigation")
+
+
+def render_regulatory_news_block(symbol: str, *, lookback_days: int = 120, limit: int = 6) -> str:
+    """Render a `### REGULATORY & POLICY` block from classified news_events
+    (regulatory_action / geopolitical / macro_pivot / litigation) affecting the
+    symbol, each with its real article source URL. Returns "" when none.
+    Never raises."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return ""
+    try:
+        eng = get_engine()
+        since = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).isoformat()
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT e.event_type, e.severity, e.horizon_impact_days,
+                           e.rationale, e.is_material, e.affected_symbols,
+                           a.headline, a.url, a.source, a.published_at
+                    FROM news_events e
+                    JOIN news_articles_raw a ON a.id = e.article_id
+                    WHERE a.published_at >= :since
+                      AND e.event_type IN ('regulatory_action','geopolitical','macro_pivot','litigation')
+                      AND e.affected_symbols LIKE :pat
+                    ORDER BY a.published_at DESC
+                    LIMIT :lim
+                    """
+                ),
+                {"since": since, "pat": f"%{sym}%", "lim": int(limit) * 2},
+            ).fetchall()
+    except Exception as e:
+        log.debug("render_regulatory_news_block(%s) failed: %s", sym, e)
+        return ""
+
+    picked = [r for r in rows if bool(r[4])][: int(limit)] or list(rows)[: int(limit)]
+    if not picked:
+        return ""
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    lines: list[str] = [
+        f"### REGULATORY & POLICY (news-derived, last {lookback_days} days, today {today})",
+        "Export-control / antitrust / tariff / litigation events the FDA-style "
+        "regulatory engine does not capture. Independent media; cite by the article link.",
+    ]
+    for r in picked:
+        etype = str(r[0] or "").replace("_", " ")
+        sev = str(r[1] or "").strip()
+        headline = _shorten(r[6], 140)
+        src = r[8] or "news"
+        date = _fmt_date(r[9])
+        sev_tag = f" · {sev}" if sev else ""
+        line = f"- [{etype}{sev_tag}] {headline} ({src}, {date})"
+        if r[7]:
+            line += f" — {r[7]}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def summarize_news(
     symbol: str,
     *,
