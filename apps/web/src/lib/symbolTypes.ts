@@ -562,6 +562,14 @@ export type ScenarioIndependence = {
   has_independent?: boolean;
 };
 
+/** Per-scenario valuation consistency (scenario_consistency.py, advisory). */
+export type ScenarioNumericConsistency = {
+  status?: "consistent" | "review" | "insufficient" | string;
+  method_dispersion_pct?: number | null;
+  consensus_divergence_pct?: number | null;
+  flags?: string[];
+};
+
 /** Stage 2 — per-scenario assumption bundle. */
 export type ScenarioAssumptions = {
   catalyst?: string;
@@ -579,6 +587,8 @@ export type ScenarioAssumptions = {
   evidence_resolved?: ResolvedCitation[];
   /** Per-scenario independence ratio + class counts. */
   independence?: ScenarioIndependence;
+  /** Advisory valuation-consistency signal (method dispersion / consensus drift). */
+  numeric_consistency?: ScenarioNumericConsistency;
 };
 
 /** Stage 3 — per-method prices for one scenario. */

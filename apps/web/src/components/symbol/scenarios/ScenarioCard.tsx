@@ -286,6 +286,21 @@ export function ScenarioCard({
                     )}
                   </div>
                 )}
+                {/* Advisory valuation-consistency: flag wide method dispersion
+                    or a sell-side PT that drifts from the scenario's own work. */}
+                {assumptions?.numeric_consistency?.status === "review" &&
+                  (assumptions.numeric_consistency.flags?.length ?? 0) > 0 && (
+                    <div style={{ fontSize: "0.76rem", color: "#c79a2e", lineHeight: 1.45 }}>
+                      {assumptions.numeric_consistency.flags!.map((f, i) => (
+                        <div key={i}>⚠ {f}</div>
+                      ))}
+                    </div>
+                  )}
+                {assumptions?.numeric_consistency?.status === "consistent" && (
+                  <div style={{ fontSize: "0.76rem", color: "var(--tone-good, #3fae6e)" }}>
+                    ✓ Valuation methods agree for this scenario
+                  </div>
+                )}
                 {(assumptions?.evidence_resolved?.length ?? 0) > 0 && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {assumptions!.evidence_resolved!.map((ev, i) => {

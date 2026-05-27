@@ -1742,6 +1742,17 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         if _v:
             scenario_detail[_key] = _v
 
+    # Phase 3 — advisory per-scenario numeric consistency. Computed read-time
+    # from the persisted per-scenario method + blended prices (backfill-free,
+    # covers historical rows); attaches numeric_consistency onto each
+    # per_scenario_assumptions[scen]. Never blocks — display/transparency only.
+    try:
+        if scenario_detail.get("per_scenario_assumptions"):
+            from app.engines.scenario_consistency import attach_numeric_consistency
+            attach_numeric_consistency(scenario_detail)
+    except Exception as _nce:
+        log.debug("numeric consistency attach failed: %s", _nce)
+
     # Phase 7.25/B8 — aggregate every provenance pointer the research row
     # carries into a single top-level `sources[]` array. The Research-card
     # Sources strip (apps/web/src/components/symbol/shared/CoverageFooter)
