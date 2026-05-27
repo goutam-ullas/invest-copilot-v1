@@ -279,12 +279,16 @@ _SCHEMA_HINT = {
         "numbers that aren't in the pool."
     ),
     "explanation_short": "str: <=140 characters, one-liner summary. NO citations here (too short to be useful).",
-    "why_now": "str: <=200 characters, catalyst timing statement. Optional [^N] citations when referencing a specific filing or call.",
-    "primary_risk": "str: <=160 characters, single highest-impact risk. Optional [^N] citation when sourced from a specific risk-factor item.",
+    "why_now": "str: <=200 characters, catalyst timing statement. Carry a [^N] citation when you reference a specific filing, call, or dated event.",
+    "primary_risk": "str: <=160 characters, single highest-impact risk. Carry a [^N] citation to the risk-factor / filing source it comes from whenever the pool has one.",
     "variant_perception": (
         "str: >=100 characters, what the Street misses, references >=2 scenarios "
         "by catalyst name. EVERY claim about consensus blind-spots or competitive "
-        "mispricing MUST carry a `[^N]` citation."
+        "mispricing MUST carry a `[^N]` citation. For 'consensus assumes X but we "
+        "see Y' claims, cite BOTH the consensus figure AND our differing datapoint. "
+        "Label your interpretation explicitly — lead the inference with 'Our view:' "
+        "(uncited opinion) AFTER you've cited the facts it rests on. Do NOT present "
+        "a judgment like 'the Street is mispriced' as if it were a sourced fact."
     ),
     "citations": (
         "list[dict]: the SUBSET of the SOURCES block actually referenced in the "
@@ -590,6 +594,9 @@ Rules:
 2. Never mention BUY/SELL/HOLD.
 3. Respect the per-field length limits in the schema.
 4. **Every factual claim about the real world** (filings, competitive positioning, regulatory exposure, management track record, guidance direction, consensus) in the `thesis` and `variant_perception` fields MUST carry a `[^N]` citation marker where N is a source id from the SOURCES block above. Pure inference from the reconciled numbers (expected price, upside percentages, probabilities) does NOT need a citation.
+   - FACT vs OPINION: cite the FACTS; then state your interpretation with an explicit "Our view:" lead-in and leave THAT uncited. Never dress a judgment ("the Street is mispriced", "consensus underweights X") as a sourced fact.
+   - BOTH SIDES: for any "consensus assumes X but we see Y" claim, cite the consensus figure (its source) AND our differing datapoint (its source) — the reader must be able to check both.
+   - primary_risk: carry a `[^N]` to the risk-factor/filing source whenever the SOURCES block has one.
 5. You MAY cite multiple sources in one marker: `[^1,^3]`.
 6. You MAY NOT invent source numbers that aren't in the SOURCES block. A fabricated `[^99]` when the pool has ids 1-5 triggers validation rejection.
 
@@ -1071,6 +1078,16 @@ def _validate_narrative(
                         f"{fname} cites [^{cid}] which is not in the source pool "
                         f"(valid ids: {sorted(pool_ids)})"
                     )
+
+        # Coverage: the headline "where we differ from consensus" claim must
+        # be backed by ≥1 cited fact (it asserts the Street is mispriced —
+        # don't make the reader take that on faith). Reject when a non-trivial
+        # variant_perception carries no [^N] marker at all.
+        if len(variant.strip()) >= 80 and not _extract_citation_ids(variant):
+            raise NarrativeValidationError(
+                "variant_perception makes claims with no [^N] citation — cite the "
+                f"facts each claim rests on (valid ids: {sorted(pool_ids)})."
+            )
 
         # Also validate that the returned `citations[]` array is a subset
         # of the pool — guards against the LLM emitting [^1,^2] inline

@@ -216,12 +216,19 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
             currentPrice={price}
             variantPerception={ck?.variant_perception}
             caveats={caveats}
+            symbol={symbol}
           />
         </Section>
       )}
 
       {/* The biggest risk — canonical home (callout carries its own header). */}
-      {primaryRisk && <PrimaryRiskCallout primaryRisk={primaryRisk} />}
+      {primaryRisk && (
+        <PrimaryRiskCallout
+          primaryRisk={primaryRisk}
+          citations={narrative?.citations || []}
+          symbol={symbol}
+        />
+      )}
 
       {/* How we set the odds — secondary detail, collapsed by default. */}
       {data?.probability_trail?.prior && (() => {

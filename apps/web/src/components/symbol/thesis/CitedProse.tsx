@@ -427,15 +427,13 @@ function CiteMarker({
   symbol: string;
   citations: Map<number, Citation>;
 }) {
-  // Build a tooltip listing each cited source's source_line.
-  const tooltipLines = ids
-    .map((id) => {
-      const c = citations.get(id);
-      if (!c) return null;
-      return `[${id}] ${c.label || c.source_line || c.kind || "source"}`;
-    })
-    .filter((s): s is string => !!s);
-  const tooltip = tooltipLines.join("\n");
+  // Point-of-claim hover card (best practice) — preview the source(s)
+  // backing this marker without leaving the sentence. Click still scrolls
+  // to the bibliography as a fallback.
+  const [open, setOpen] = React.useState(false);
+  const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
+  const cited = ids.map((id) => citations.get(id)).filter((c): c is Citation => !!c);
   // Phase 7.32 — intercept the anchor navigation so the app-level hash
   // router doesn't see a hashchange event and dump the user back to
   // portfolio. We still keep `href` so middle-/cmd-click preserve the
@@ -469,14 +467,18 @@ function CiteMarker({
     }
   };
 
+  const cancelClose = () => { if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; } };
   return (
-    <sup style={{ margin: "0 1px", fontSize: "0.7em", fontWeight: 600 }}>
+    <sup
+      style={{ margin: "0 1px", fontSize: "0.7em", fontWeight: 600, position: "relative" }}
+      onMouseEnter={() => { cancelClose(); setOpen(true); }}
+      onMouseLeave={() => { cancelClose(); closeTimer.current = setTimeout(() => setOpen(false), 140); }}
+    >
       {ids.map((id, i) => (
         <React.Fragment key={id}>
           {i > 0 && <span style={{ color: "var(--muted)" }}>,</span>}
           <a
             href={`#${anchorId(symbol, id)}`}
-            title={tooltip}
             onClick={(e) => onCiteClick(e, id)}
             style={{
               color: "var(--accent, #4ea1d3)",
@@ -488,6 +490,42 @@ function CiteMarker({
           </a>
         </React.Fragment>
       ))}
+      {open && cited.length > 0 && (
+        <span
+          role="tooltip"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 4px)",
+            left: 0,
+            zIndex: 100,
+            width: "max-content",
+            maxWidth: 300,
+            padding: "8px 10px",
+            background: "var(--card2, #1a1c20)",
+            border: "1px solid rgba(255,255,255,0.14)",
+            borderRadius: 6,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+            fontSize: "0.74rem",
+            fontWeight: 400,
+            lineHeight: 1.45,
+            color: "var(--text)",
+            textAlign: "left",
+            whiteSpace: "normal",
+          }}
+        >
+          {cited.map((c, k) => (
+            <div key={c.id} style={{ marginTop: k > 0 ? 6 : 0 }}>
+              <div style={{ fontWeight: 600 }}>{kindLabel(c.kind)}</div>
+              {(c.label || c.source_line) && (
+                <div style={{ color: "var(--muted)" }}>{c.label || c.source_line}</div>
+              )}
+              {c.source_url && (
+                <div style={{ color: "var(--accent-text, #1A8FD4)", marginTop: 2 }}>Open source →</div>
+              )}
+            </div>
+          ))}
+        </span>
+      )}
     </sup>
   );
 }

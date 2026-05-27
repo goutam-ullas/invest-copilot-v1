@@ -5518,7 +5518,10 @@ _register(
         "`catalyst` as full plain-English SENTENCES a reader can follow, NOT '+'-joined "
         "shorthand. GOOD: 'Inference demand and sovereign-AI buildouts sustain ~38% revenue "
         "growth while the Vera CPU ramp lifts margins ~300bps.' BAD: 'Inference + sovereign "
-        "AI + Vera CPU TAM drive growth; margins +300bps'. Bull growth must exceed "
+        "AI + Vera CPU TAM drive growth; margins +300bps'. BACK EVERY CLAIM INLINE: embed the "
+        "evidence-id you cite (from evidence_citations) as a marker [^E0xx] immediately AFTER the "
+        "specific claim it supports, e.g. 'Sovereign-AI tickets above $10B anchor the bull case "
+        "[^E004].' Use only ids that exist in the briefing's EVIDENCE LEDGER. Bull growth must exceed "
         "bear growth; bear WACC premium must exceed bull. Magnitude caps: growth "
         "\u00b115pp, margin \u00b1500bps, WACC \u00b1300bps vs calibrator. Call AFTER understand_symbol."
     ),

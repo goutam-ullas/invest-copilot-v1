@@ -39,6 +39,7 @@ export type ScenarioWalkthroughProps = {
   currentPrice: number | null;
   variantPerception?: string | null;
   caveats?: Caveat[] | null;
+  symbol?: string;
 };
 
 export function ScenarioWalkthrough({
@@ -50,6 +51,7 @@ export function ScenarioWalkthrough({
   currentPrice,
   variantPerception,
   caveats,
+  symbol,
 }: ScenarioWalkthroughProps) {
   const bucketed = bucketCasesByScenario(bullCases, bearCases);
   const probs = pickProbabilities(checklist, legacyScenarios);
@@ -102,6 +104,7 @@ export function ScenarioWalkthrough({
           conditionsText={conditionsText}
           caveatBullets={caveatBullets}
           defaultExpanded={defaultExpanded}
+          symbol={symbol}
         />
       ))}
     </div>

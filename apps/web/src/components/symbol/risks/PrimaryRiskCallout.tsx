@@ -15,16 +15,23 @@
 
 import React from "react";
 import { RichText } from "@/components/shared/RichText";
+import { CitedProse, type Citation } from "../thesis/CitedProse";
 import { Card } from "../system/Card";
 import { TYPE, SPACE, tone } from "../system/tokens";
 
 export type PrimaryRiskCalloutProps = {
   primaryRisk?: string | null;
+  /** Narrative citations so [^N] markers in the risk text hover-preview
+   *  their source. Optional — falls back to plain text on legacy rows. */
+  citations?: Citation[] | null;
+  symbol?: string;
 };
 
-export function PrimaryRiskCallout({ primaryRisk }: PrimaryRiskCalloutProps) {
+export function PrimaryRiskCallout({ primaryRisk, citations, symbol }: PrimaryRiskCalloutProps) {
   const text = typeof primaryRisk === "string" ? primaryRisk.trim() : "";
   if (!text) return null;
+
+  const hasCitations = Array.isArray(citations) && citations.length > 0;
 
   return (
     <Card accent="bad" tint="bad" gap={SPACE.sm}>
@@ -33,7 +40,11 @@ export function PrimaryRiskCallout({ primaryRisk }: PrimaryRiskCalloutProps) {
         Primary risk
       </div>
       <div style={TYPE.body}>
-        <RichText text={text} />
+        {hasCitations && symbol ? (
+          <CitedProse prose={text} citations={citations!} symbol={symbol} hideBibliography />
+        ) : (
+          <RichText text={text} />
+        )}
       </div>
       <div style={{ ...TYPE.caption, fontStyle: "italic" }}>
         The single most-likely break the Lead Analyst flagged.

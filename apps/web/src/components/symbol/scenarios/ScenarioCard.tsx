@@ -32,6 +32,7 @@ import { RichText } from "@/components/shared/RichText";
 import { Jargon } from "@/components/shared/Jargon";
 import { humanizeConsistencyFlag } from "@/lib/format";
 import { CitationPill } from "../shared/CitationPill";
+import { CitedProse, type Citation } from "../thesis/CitedProse";
 import { StatGrid } from "../system/StatGrid";
 import { TYPE, RADIUS, SURFACE, tone as toneVar } from "../system/tokens";
 import { prettifyEnum } from "../shared/labelFormat";
@@ -87,6 +88,8 @@ export type ScenarioCardProps = {
   /** When true, the card starts expanded. The Base card is expanded
    *  by default; Bull + Bear start collapsed for fast scannability. */
   defaultExpanded?: boolean;
+  /** Symbol — scopes CitedProse anchor ids for inline [^E0xx] markers. */
+  symbol?: string;
 };
 
 export function ScenarioCard({
@@ -101,8 +104,12 @@ export function ScenarioCard({
   conditionsText,
   caveatBullets,
   defaultExpanded = false,
+  symbol = "",
 }: ScenarioCardProps) {
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded);
+  // Inline citation support for catalyst/rationale: map the scenario's
+  // resolved evidence to CitedProse citations + remap [^E0xx] → [^n].
+  const sc = buildScenarioCitations(assumptions?.evidence_resolved);
 
   const tone = SCENARIO_TONE[kind];
   const tint = SCENARIO_TINT[kind];
@@ -234,7 +241,11 @@ export function ScenarioCard({
           {assumptions?.catalyst && (
             <ScenarioRow label="Catalyst">
               <div style={TYPE.body}>
-                <RichText text={assumptions.catalyst} />
+                {sc.has(assumptions.catalyst) ? (
+                  <CitedProse prose={sc.remap(assumptions.catalyst)} citations={sc.citations} symbol={symbol} hideBibliography />
+                ) : (
+                  <RichText text={assumptions.catalyst} />
+                )}
               </div>
             </ScenarioRow>
           )}
@@ -251,7 +262,13 @@ export function ScenarioCard({
               growth"); render that as bullets so it scans, else as prose. */}
           {assumptions?.rationale && assumptions.rationale !== assumptions?.catalyst && (
             <ScenarioRow label="Why these assumptions">
-              <RationaleText text={assumptions.rationale} />
+              {sc.has(assumptions.rationale) ? (
+                <div style={TYPE.body}>
+                  <CitedProse prose={sc.remap(assumptions.rationale)} citations={sc.citations} symbol={symbol} hideBibliography />
+                </div>
+              ) : (
+                <RationaleText text={assumptions.rationale} />
+              )}
             </ScenarioRow>
           )}
 
@@ -560,6 +577,51 @@ function citationTooltip(ev: ResolvedCitation): string {
   const claim = stripEid(ev.citation);
   if (claim && ev.provenance !== "unclassified") lines.push(`Cited: ${claim}`);
   return lines.join("\n");
+}
+
+// Adapter: turn a scenario's resolved evidence into CitedProse citations and
+// remap inline ledger-id markers ([^E008]) into the numeric [^n] CitedProse
+// expects. The catalyst/rationale text the LA authors carries [^E0xx]; the
+// hover card then previews the plain-English source. Degrades gracefully:
+// `has(text)` is false when the text has no resolvable markers, so callers
+// fall back to plain rendering.
+function buildScenarioCitations(resolved: ResolvedCitation[] | undefined): {
+  citations: Citation[];
+  remap: (s: string) => string;
+  has: (s: string) => boolean;
+} {
+  const citations: Citation[] = [];
+  const idMap = new Map<string, number>();
+  let n = 0;
+  for (const ev of resolved || []) {
+    const eid = (ev.evidence_id || "").trim().toUpperCase();
+    if (!eid || idMap.has(eid)) continue;
+    n += 1;
+    idMap.set(eid, n);
+    citations.push({
+      id: n,
+      kind: ev.provenance,
+      label: explainEvidence(ev),
+      source_line: ev.source_line,
+      source_url: ev.source_url || null,
+    });
+  }
+  const MARKER = /\[\^(E\d{1,4})\]/gi;
+  const remap = (s: string) =>
+    String(s || "").replace(MARKER, (_m, eid) => {
+      const num = idMap.get(String(eid).toUpperCase());
+      return num ? `[^${num}]` : ""; // drop markers we can't resolve
+    });
+  const has = (s: string) => {
+    if (!idMap.size) return false;
+    MARKER.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = MARKER.exec(String(s || ""))) !== null) {
+      if (idMap.has(m[1].toUpperCase())) return true;
+    }
+    return false;
+  };
+  return { citations, remap, has };
 }
 
 // RationaleText — the LLM's `rationale` is sometimes terse "+"-joined

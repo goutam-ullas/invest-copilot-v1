@@ -108,7 +108,7 @@ def llm_success_output():
             "further before branded checkout catalysts land."
         ),
         "variant_perception": (
-            "The Street treats PYPL as structurally challenged; our scenarios "
+            "The Street treats PYPL as structurally challenged[^1]; our scenarios "
             "show Venmo monetization and stable branded-checkout share both "
             "underwriting durable mid-teens upside that consensus does not "
             "model."
@@ -259,7 +259,7 @@ def test_validator_accepts_yields_and_margins_unchecked(reconciled_pypl_verdict)
         "why_now": "Q1 earnings 2026-04-29 (42 days out).",
         "primary_risk": "Persistent negative momentum.",
         "variant_perception": (
-            "Street treats PYPL as challenged; our scenarios show Venmo "
+            "Street treats PYPL as challenged[^1]; our scenarios show Venmo "
             "monetization and stable branded-checkout share both underwrite "
             "durable mid-teens upside that consensus does not model."
         ),
@@ -304,6 +304,24 @@ def test_validator_rejects_short_variant(
     out["variant_perception"] = "Too short."
     with pytest.raises(NarrativeValidationError, match="variant_perception too short"):
         _validate_narrative(out, reconciled_pypl_verdict, "PYPL", current_price=40.29)
+
+
+def test_validator_requires_variant_citation_coverage(
+    reconciled_pypl_verdict, llm_success_output
+):
+    """A non-trivial variant_perception with no [^N] marker is rejected when a
+    source pool exists — the 'where we differ' claim must be backed."""
+    pool = [{"id": 1, "kind": "sell_side_consensus"}, {"id": 2, "kind": "filing_bull"}]
+    out = dict(llm_success_output)
+    out["variant_perception"] = (
+        "The Street treats this name as structurally challenged while our scenarios "
+        "show durable mid-teens upside that consensus does not model anywhere."
+    )  # ≥80 chars, no [^N]
+    with pytest.raises(NarrativeValidationError, match="no .* citation"):
+        _validate_narrative(out, reconciled_pypl_verdict, "PYPL", current_price=40.29, source_pool=pool)
+    # With a valid marker it passes the coverage gate.
+    out["variant_perception"] += " [^1]"
+    _validate_narrative(out, reconciled_pypl_verdict, "PYPL", current_price=40.29, source_pool=pool)
 
 
 # ---------------------------------------------------------------------------
