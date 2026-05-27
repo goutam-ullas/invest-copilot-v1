@@ -1502,7 +1502,16 @@ def run_lead_analyst(
     if os.getenv("LA_EVIDENCE_FACTCHECK", "0").lower() in ("1", "true", "yes"):
         try:
             from .evidence_provenance import build_briefing_ledger, render_evidence_ledger_block
-            _ev_ledger = build_briefing_ledger(quant_briefing_text)
+            # Ledger the FULL evidence-bearing prompt the LA reads — not just
+            # the quant briefing. top_down_section (### MACRO ENVIRONMENT /
+            # INDUSTRY VIEW / SECTOR STRATEGY / ACTIVE THEMES) and
+            # macro_context_section (### MACRO CONTEXT) are appended to
+            # initial_message separately, so without this they'd never get an
+            # evidence-id and couldn't be cited (the news/macro blind spot).
+            _ledger_src = "\n".join(
+                t for t in (quant_briefing_text, top_down_section, macro_context_section) if t
+            )
+            _ev_ledger = build_briefing_ledger(_ledger_src)
             if _ev_ledger:
                 run_overrides["evidence_ledger"] = _ev_ledger
                 _block = render_evidence_ledger_block(_ev_ledger)

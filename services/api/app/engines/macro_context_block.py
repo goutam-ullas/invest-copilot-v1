@@ -180,7 +180,7 @@ def build_macro_context_block(symbol: str, sector: str | None, conn=None) -> str
     if not lines:
         return ""
 
-    header = f"## MACRO CONTEXT (as of {today_iso})"
+    header = f"### MACRO CONTEXT (as of {today_iso})"
     return header + "\n" + "\n".join(lines)
 
 

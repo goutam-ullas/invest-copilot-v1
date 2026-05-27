@@ -229,7 +229,7 @@ def render_news_block(
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     lines: list[str] = []
     lines.append(
-        f"## RECENT NEWS (last {lookback_days} days, today {today}) — "
+        f"### RECENT NEWS (last {lookback_days} days, today {today}) — "
         f"{len(articles)} articles"
     )
     # Sentiment (only render when we have any insights)
