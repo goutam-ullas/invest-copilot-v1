@@ -64,6 +64,11 @@ _VALID_EVENT_TYPES = {
     "supply_disruption",
     "geopolitical",
     "macro_pivot",
+    # S3 — PDUFA target action date announcements (FDA accepts NDA/BLA
+    # filing, sets target decision date). These are the highest-leverage
+    # binary catalysts for pharma. Distinct from `regulatory_action`
+    # (which covers approvals/rejections/warning-letters AFTER the date).
+    "pdufa_target_date_assigned",
     "other",
 }
 _VALID_SEVERITIES = ("low", "medium", "high", "severe")
@@ -103,7 +108,13 @@ Output via the `submit_classification` tool with:
 - is_material: bool — strict materiality call
 - event_type (when material): one of product_launch, m_and_a,
   regulatory_action, management_change, cyber_incident, litigation,
-  customer_event, supply_disruption, geopolitical, macro_pivot, other
+  customer_event, supply_disruption, geopolitical, macro_pivot,
+  pdufa_target_date_assigned, other.
+  IMPORTANT: use `pdufa_target_date_assigned` ONLY when the article
+  announces a NEW FDA-assigned target action date (PDUFA date) for an
+  accepted NDA/BLA filing — phrases like "FDA accepted ... with PDUFA
+  target action date of <date>" or "FDA assigned a PDUFA goal date of
+  <date>". Approvals AT a PDUFA date are `regulatory_action`, not this.
 - severity (when material): low | medium | high | severe — based on
   expected magnitude of price/fundamentals impact
 - affected_symbols: list of <=10 uppercase US tickers DIRECTLY named
@@ -144,6 +155,7 @@ _TOOL_SCHEMA = {
                     "supply_disruption",
                     "geopolitical",
                     "macro_pivot",
+                    "pdufa_target_date_assigned",
                     "other",
                     None,
                 ],

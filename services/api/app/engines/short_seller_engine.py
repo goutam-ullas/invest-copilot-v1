@@ -102,6 +102,25 @@ def _extract_symbols(text_blob: str) -> set[str]:
     return out
 
 
+def _extract_companies(text_blob: str, known_symbols: set[str]) -> set[str]:
+    """S4 — company-name reverse lookup. Catches Hindenburg / Muddy Waters /
+    Kerrisdale-style titles that use the company name without $ or
+    parenthetical ticker ("Carvana: A Father-Son Accounting Grift").
+    Reuses the curated `symbol_entity_map.company_name` + Wikipedia
+    title + SEC company_tickers.json sources via company_name_index.
+
+    Returns the set of resolved tickers filtered to the known-coverage
+    universe. None-safe + never raises."""
+    if not text_blob:
+        return set()
+    try:
+        from .company_name_index import match_companies_in_text
+        return match_companies_in_text(text_blob, known_symbols=known_symbols)
+    except Exception as e:
+        log.debug("short_seller: company-name lookup failed: %s", e)
+        return set()
+
+
 def _resolve_known_symbols() -> set[str]:
     """Load the active+watching coverage symbol set + the screener universe
     so we can filter regex hits to symbols we actually cover. Common-English
@@ -168,11 +187,19 @@ def run_short_seller_refresh(region: str = "us") -> dict:
                 firm = ent.get("firm") or "Unknown"
                 published_at = ent.get("published_at")
 
-                # Symbol matching: title gets first pass (high signal),
-                # summary as fallback. Filter to known coverage universe.
+                # Symbol matching:
+                #   1. Cashtag / Bloomberg / parenthetical regex (Bear Cave's
+                #      "Problems at Yelp (YELP)" format → YELP).
+                #   2. S4 — company-name reverse lookup against the curated
+                #      index (Hindenburg's "Carvana: ..." format → CVNA).
+                # Filter to coverage universe at the end. Title gets highest
+                # weight (real reports name the target up front).
                 title_syms = _extract_symbols(title)
                 summary_syms = _extract_symbols(summary)
-                candidates = (title_syms | summary_syms) & known
+                name_syms = _extract_companies(title, known) | _extract_companies(
+                    summary, known
+                )
+                candidates = ((title_syms | summary_syms) & known) | name_syms
                 if not candidates:
                     skipped_no_match += 1
                     continue

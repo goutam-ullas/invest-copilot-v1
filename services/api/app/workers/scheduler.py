@@ -2270,6 +2270,20 @@ def job_pdufa_refresh():
         log.exception("scheduler: pdufa_refresh failed: %s", e)
 
 
+def job_pdufa_news_extraction():
+    """S3 — daily Haiku extraction of PDUFA dates from recent news_events.
+    Source-swap alternative to BioPharmCatalyst (which is Cloudflare-blocked
+    from Fly IPs). No-op unless PDUFA_NEWS_EXTRACTION_ENABLED. Costs ~$0.02
+    per 50 articles via Haiku."""
+    log.info("scheduler: pdufa_news_extraction starting")
+    try:
+        from app.engines.pdufa_engine import run_pdufa_news_extraction
+        result = run_pdufa_news_extraction(region="us")
+        log.info("scheduler: pdufa_news_extraction done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: pdufa_news_extraction failed: %s", e)
+
+
 def job_clinical_trials_refresh():
     """B2 — weekly refresh of independent clinical-trial pipeline signals
     (ClinicalTrials.gov v2) into clinical_trial_signals. No-op unless
@@ -2873,6 +2887,17 @@ def start_scheduler():
         job_pdufa_refresh,
         CronTrigger(hour=6, minute=20),
         id="pdufa_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # S3 — daily Haiku extraction of PDUFA dates from classified news
+    # events. Runs 30 min after news ingestion completes so the day's
+    # PDUFA-mention articles are already classified.
+    sched.add_job(
+        job_pdufa_news_extraction,
+        CronTrigger(hour=7, minute=15),
+        id="pdufa_news_extraction",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
