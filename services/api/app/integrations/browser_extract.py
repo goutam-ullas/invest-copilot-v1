@@ -69,9 +69,50 @@ _PUBLISHER_COOKIE_ENV = {
 # Headless Chromium default. Override via env for local debugging.
 _HEADLESS = os.getenv("BROWSER_EXTRACT_HEADLESS", "1").lower() in ("1", "true", "yes")
 
+# Browser channel — "chrome" uses the system-installed Google Chrome
+# binary (NOT Playwright's bundled Chromium). This is CRITICAL for
+# evading TLS-fingerprint bot detection. PerimeterX (Dow Jones) +
+# Akamai (Bloomberg) both reject bundled Chromium's JA3 hash at the
+# TLS-handshake level — verified empirically 2026-05-29: bundled
+# Chromium got served a 1,552-byte stub on a real subscriber session,
+# while `channel="chrome"` returned the full 870 KB authenticated
+# article. The Dockerfile installs google-chrome-stable on the
+# worker image; on macOS Playwright resolves to
+# /Applications/Google Chrome.app.
+_BROWSER_CHANNEL = os.getenv("BROWSER_EXTRACT_CHANNEL", "chrome")
+
 # Wait-after-render timeout. Some publishers' subscriber pages render
 # the body via React/Vue on a delay; 5s is enough for ~95% of pages.
 _RENDER_WAIT_MS = int(os.getenv("BROWSER_EXTRACT_RENDER_WAIT_MS", "5000"))
+
+# Anti-detection User-Agent — matches a real Chrome 130 on macOS. Bot
+# detection (PerimeterX, Akamai) commonly flags Playwright's default
+# Chromium UA. Override via env if a publisher rotates UA fingerprints.
+_BROWSER_UA = os.getenv(
+    "BROWSER_EXTRACT_USER_AGENT",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+)
+
+# Chrome launch flags that disable the most obvious automation markers.
+# `--disable-blink-features=AutomationControlled` removes the
+# `navigator.webdriver=true` signal at the renderer level (paired with
+# the init-script mask below as belt-and-suspenders).
+_LAUNCH_ARGS = [
+    "--disable-blink-features=AutomationControlled",
+    "--disable-features=IsolateOrigins,site-per-process",
+]
+
+# Init script — runs on every navigation in the context before any
+# page script. Masks the most common navigator properties bot detection
+# checks. Bloomberg + Dow Jones use these properties to distinguish
+# real Chrome from headless Playwright.
+_STEALTH_INIT_JS = """
+Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
+Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+window.chrome = window.chrome || { runtime: {} };
+"""
 
 # Min body length to treat as a successful extract. Same threshold as
 # Phase 1 — shorter = paywall wall, parse failure, or login redirect.
@@ -205,13 +246,28 @@ def fetch(url: str, publisher: Optional[str] = None) -> Optional[dict]:
 
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=_HEADLESS)
+            browser = pw.chromium.launch(
+                channel=_BROWSER_CHANNEL,
+                headless=_HEADLESS,
+                args=_LAUNCH_ARGS,
+            )
             try:
-                # Build a fresh context with the loaded cookies attached.
-                # storage_state-format dict (with `origins`) is accepted
-                # directly; flat-cookies dict works too because Playwright
-                # tolerates missing `origins`.
-                context = browser.new_context(storage_state=cookies)
+                # Build a fresh context with the loaded cookies attached
+                # + realistic viewport + Chrome-130 UA. Bot detection
+                # (PerimeterX on Dow Jones / Akamai on Bloomberg) is
+                # very aggressive about flagging Playwright's default
+                # headless UA + 800x600 viewport.
+                context = browser.new_context(
+                    storage_state=cookies,
+                    user_agent=_BROWSER_UA,
+                    viewport={"width": 1920, "height": 1080},
+                    device_scale_factor=2,
+                    locale="en-US",
+                    timezone_id="America/New_York",
+                )
+                # Mask the most common automation fingerprints before
+                # any page script runs.
+                context.add_init_script(_STEALTH_INIT_JS)
                 page = context.new_page()
                 try:
                     page.goto(url, timeout=20_000, wait_until="domcontentloaded")
