@@ -3,11 +3,49 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
+from typing import Callable, Optional
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 from .core.config import settings
+
+
+# Test-only indirection hook. Production code never sets this.
+#
+# The codebase has ~200 modules that do `from ..db import get_engine`, which
+# captures the symbol at import time. If `get_engine` were a plain function,
+# `monkeypatch.setattr("app.db.get_engine", lambda)` in test A would replace
+# only `app.db.get_engine` — the 200 already-imported modules keep the
+# original. Worse, if a module is first imported DURING test A (with the
+# lambda live), it captures the lambda and leaks it into test B.
+#
+# Fix: `get_engine` is a re-resolving proxy callable instead of a function.
+# All importers capture the same proxy instance. On every call, the proxy
+# re-reads `app.db.get_engine` from sys.modules — so any monkeypatch on
+# `app.db.get_engine` propagates to all callers, and revert at teardown
+# also propagates.
+_engine_override: Optional[Callable[[], Engine]] = None
+
+
+class _GetEngineProxy:
+    """Re-resolving proxy callable — see module docstring above."""
+
+    __slots__ = ()
+
+    def __call__(self) -> Engine:
+        # Re-read the current binding from this module's namespace on each
+        # call. If a test patched `app.db.get_engine` to something other than
+        # this proxy, dispatch to that. Otherwise fall through to the default.
+        current = globals().get("get_engine")
+        if current is not self and callable(current):
+            return current()
+        if _engine_override is not None:
+            return _engine_override()
+        return _build_default_engine()
+
+    def __repr__(self) -> str:  # pragma: no cover — debug only
+        return "<app.db.get_engine proxy>"
 
 
 def _sanitize_neon_url(url: str) -> str:
@@ -37,8 +75,11 @@ def _sanitize_neon_url(url: str) -> str:
     return base + ("?" + "&".join(kept) if kept else "")
 
 
+get_engine = _GetEngineProxy()
+
+
 @lru_cache(maxsize=1)
-def get_engine() -> Engine:
+def _build_default_engine() -> Engine:
     url = _sanitize_neon_url(settings.NEON_CONN_STR)
 
     # Basic, stable SQLAlchemy engine config for Fly + Neon.
