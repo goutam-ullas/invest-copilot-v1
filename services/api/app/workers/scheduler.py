@@ -2323,6 +2323,22 @@ def job_pdufa_news_extraction():
         log.exception("scheduler: pdufa_news_extraction failed: %s", e)
 
 
+def job_article_extract_refresh():
+    """B3.c Phase 1 — daily trafilatura sweep over news_articles_raw rows
+    whose body_excerpt is too short for the LA briefing. Reads URLs,
+    extracts article bodies, writes `full_text`. Capped by
+    ARTICLE_EXTRACT_MAX_PER_RUN. No-op unless ARTICLE_EXTRACT_ENABLED."""
+    log.info("scheduler: article_extract_refresh starting")
+    try:
+        from app.engines.article_extractor_engine import (
+            run_article_extract_refresh,
+        )
+        result = run_article_extract_refresh()
+        log.info("scheduler: article_extract_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: article_extract_refresh failed: %s", e)
+
+
 def job_guidance_consistency_refresh():
     """B3.a — weekly refresh of guidance_consistency for every symbol with
     transcript history. Reads forward_guidance + Q+1 actuals; no external
@@ -3024,6 +3040,18 @@ def start_scheduler():
         job_guidance_consistency_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=15),
         id="guidance_consistency_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B3.c Phase 1 — daily article-text extractor (trafilatura). Sweeps
+    # rows with short body_excerpt, fetches URLs, persists full_text.
+    # Runs 04:30 UTC after morning news ingestion settles. No-op when
+    # ARTICLE_EXTRACT_ENABLED=False.
+    sched.add_job(
+        job_article_extract_refresh,
+        CronTrigger(hour=4, minute=30),
+        id="article_extract_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

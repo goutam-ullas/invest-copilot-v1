@@ -47,5 +47,8 @@ stripe>=8.0.0
 # News ingestion (Phase A) — RSS parsing for Yahoo + PR wires
 feedparser>=6.0.10
 
+# B3.c Phase 1 — article body extraction from URLs (Reuters, op-eds, etc.)
+trafilatura>=1.6
+
 # PDF parsing for FOMC SEP + GDPNow scrapers (macro_outlook Phase 1)
 pdfplumber>=0.11.4

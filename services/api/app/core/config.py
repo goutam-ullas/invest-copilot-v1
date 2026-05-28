@@ -32,6 +32,12 @@ class Settings:
     # No external calls / LLM cost; reads earnings_transcript_signals +
     # earnings_actuals. Default OFF until empirically validated.
     GUIDANCE_CONSISTENCY_ENABLED: bool = os.getenv("GUIDANCE_CONSISTENCY_ENABLED", "false").lower() in {"1", "true", "yes"}
+    # B3.c Phase 1 — trafilatura article-text extractor. Sweeps recent
+    # news_articles_raw rows whose body_excerpt < 500 chars and fetches
+    # the URL to extract the article body, persisting it to `full_text`.
+    # Free (no API key), capped per-run for bandwidth. Default OFF.
+    ARTICLE_EXTRACT_ENABLED: bool = os.getenv("ARTICLE_EXTRACT_ENABLED", "false").lower() in {"1", "true", "yes"}
+    ARTICLE_EXTRACT_MAX_PER_RUN: int = int(os.getenv("ARTICLE_EXTRACT_MAX_PER_RUN", "500"))
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.

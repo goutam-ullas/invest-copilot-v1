@@ -909,6 +909,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0160",
         module="app.migrations.versions.v20260528_0161_guidance_consistency",
     ),
+    # B3.c Phase 1 — `full_text` column on news_articles_raw, populated
+    # by the trafilatura-backed article_extractor_engine for rows where
+    # body_excerpt is too short for the LA briefing block.
+    Migration(
+        revision="20260528_0162",
+        down_revision="20260528_0161",
+        module="app.migrations.versions.v20260528_0162_news_articles_full_text",
+    ),
 ]
 
 
