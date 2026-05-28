@@ -33,6 +33,13 @@ import sys
 import time
 
 # Load .env BEFORE app imports.
+# Note: we OVERRIDE empty env vars (not just unset ones) — shell scopes
+# routinely export keys as empty strings on `set -a; source .env` when
+# the .env contains URL params with `&` (NEON_CONN_STR's
+# channel_binding=require trips this). os.environ.setdefault would leave
+# the empty value in place, making downstream extraction silently fail
+# with "ANTHROPIC_API_KEY not set". Force-override when the existing
+# value is unset OR empty string.
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 if os.path.exists(_env_path):
     with open(_env_path) as f:
@@ -41,10 +48,11 @@ if os.path.exists(_env_path):
             if not _line or _line.startswith("#") or "=" not in _line:
                 continue
             _k, _, _v = _line.partition("=")
-            os.environ.setdefault(
-                _k.strip(),
-                _v.strip().strip("'").strip('"').split(" #")[0].strip(),
-            )
+            _key = _k.strip()
+            _val = _v.strip().strip("'").strip('"').split(" #")[0].strip()
+            # Override only when the existing value is missing or empty.
+            if not os.environ.get(_key):
+                os.environ[_key] = _val
 
 from sqlalchemy import text  # noqa: E402
 

@@ -11,7 +11,8 @@ from __future__ import annotations
 import logging
 import os
 
-# Load .env BEFORE app imports (same shim as backfill_transcripts.py).
+# Load .env BEFORE app imports. Override empty env vars (not just unset
+# ones) — see backfill_transcripts.py for the rationale.
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 if os.path.exists(_env_path):
     with open(_env_path) as f:
@@ -20,10 +21,10 @@ if os.path.exists(_env_path):
             if not _line or _line.startswith("#") or "=" not in _line:
                 continue
             _k, _, _v = _line.partition("=")
-            os.environ.setdefault(
-                _k.strip(),
-                _v.strip().strip("'").strip('"').split(" #")[0].strip(),
-            )
+            _key = _k.strip()
+            _val = _v.strip().strip("'").strip('"').split(" #")[0].strip()
+            if not os.environ.get(_key):
+                os.environ[_key] = _val
 
 # Force-enable the flag for this smoke run; doesn't persist
 os.environ["GUIDANCE_CONSISTENCY_ENABLED"] = "1"
