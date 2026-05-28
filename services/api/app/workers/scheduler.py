@@ -905,6 +905,70 @@ def job_industry_outlook_quarterly():
         log.exception("scheduler: industry_outlook_quarterly failed: %s", e)
 
 
+def _quarterly_catchup_on_startup() -> None:
+    """A2-rev — fire missed quarterly jobs on worker startup.
+
+    Quarterly engines (sector_strategy, theme_cascade) fire on month=3/6/9/12
+    day=26/27. If the worker is down during that window, the fire is lost.
+    On startup, check each engine's table for a row from the current
+    quarter; if none exists AND the flag is on, invoke the engine once
+    inline so the table catches up. Idempotent — each engine upserts.
+
+    This is defensive: missing one quarterly fire = 3-month data gap, which
+    is exactly what the A0 audit caught (sector_strategy + theme_cascade
+    were both empty despite the flags being on).
+    """
+    from sqlalchemy import text
+    from ..db import get_engine
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    # Current quarter's start: month 1 / 4 / 7 / 10, day 1.
+    q_month = ((now.month - 1) // 3) * 3 + 1
+    q_start_iso = now.replace(month=q_month, day=1, hour=0, minute=0,
+                              second=0, microsecond=0).isoformat()
+    eng = get_engine()
+
+    def _needs_catchup(table: str, ts_col: str) -> bool:
+        try:
+            with eng.connect() as c:
+                row = c.execute(text(
+                    f"SELECT MAX({ts_col}) FROM {table}"
+                )).fetchone()
+            latest = row[0] if row else None
+            if latest is None:
+                return True
+            # Cheap string compare for ISO timestamps; works for both
+            # SQLite TEXT and Postgres TIMESTAMPTZ.
+            latest_str = latest.isoformat() if hasattr(latest, "isoformat") else str(latest)
+            return latest_str < q_start_iso
+        except Exception as _e:
+            log.debug("quarterly catchup: %s check failed: %s", table, _e)
+            return False
+
+    # Sector strategy
+    if os.getenv("SECTOR_STRATEGY_ENABLED", "0").lower() in ("1", "true", "yes"):
+        if _needs_catchup("sector_strategy", "run_ts"):
+            log.info("scheduler: quarterly catchup firing sector_strategy")
+            try:
+                from ..engines.sector_strategy import refresh_sector_strategy
+                r = refresh_sector_strategy()
+                log.info("scheduler: sector_strategy catchup done: %s", r)
+            except Exception as e:
+                log.warning("scheduler: sector_strategy catchup failed: %s", e)
+
+    # Theme cascade (depends on sector_strategy, run after)
+    if os.getenv("THEME_CASCADE_ENABLED", "0").lower() in ("1", "true", "yes"):
+        if _needs_catchup("theme_cascade", "run_ts"):
+            log.info("scheduler: quarterly catchup firing theme_cascade")
+            try:
+                from ..engines.theme_cascade import refresh_theme_cascade
+                r = refresh_theme_cascade()
+                log.info("scheduler: theme_cascade catchup done: %s", r)
+            except Exception as e:
+                log.warning("scheduler: theme_cascade catchup failed: %s", e)
+
+
 def job_sector_strategy_quarterly():
     """Top-down Phase 4 — quarterly sector strategy refresh.
 
@@ -3326,6 +3390,21 @@ def start_scheduler():
             log.info("scheduler: eval cohort ready: %s", prov)
         except Exception as e:
             log.warning("scheduler: eval cohort provision failed (non-fatal): %s", e)
+
+    # A2-rev — quarterly-job catch-up. When the worker is down or
+    # restarted across a quarterly fire window, APScheduler doesn't
+    # backfill the missed fire (coalesce only collapses runs within a
+    # single running session). The audit found sector_strategy +
+    # theme_cascade tables empty for this exact reason — the March 26
+    # 2026 quarterly fire was missed and the next isn't until June 26.
+    # Check whether the most-recent row in each table is older than the
+    # current quarter; if so, fire the job once on startup. Each engine
+    # is idempotent (UPSERT on quarter key); double-firing is safe.
+    if os.getenv("QUARTERLY_CATCHUP_ENABLED", "1").lower() in ("1", "true", "yes"):
+        try:
+            _quarterly_catchup_on_startup()
+        except Exception as e:
+            log.warning("scheduler: quarterly catchup failed (non-fatal): %s", e)
 
     sched.start()
     _scheduler = sched
