@@ -38,6 +38,79 @@ ACTIVIST_ENGINE_ENABLED = os.getenv("ACTIVIST_ENGINE_ENABLED", "0").lower() in (
     "1", "true", "yes"
 )
 
+
+# Curated list of known activist investors. EDGAR's Schedule 13D is filed by
+# BOTH real activists (who write campaign letters and push for change) AND
+# administrative fund filings (closed-end funds, BDCs, bank-trust departments).
+# Without this list the briefing surfaces routine admin filings with the same
+# weight as Elliott or Starboard letters — that's the noise the v1 backfill
+# revealed (Franklin BSP Real Estate Debt BDC and 30 municipal-income funds).
+#
+# Lowercase substring matches against filer_name. Generous patterns so
+# corporate-form variations (LP / LLC / Inc / Management / Capital) all hit.
+# Add/remove via env var `ACTIVIST_EXTRA_FIRMS` (comma-separated) without
+# code change.
+_RECOGNIZED_ACTIVIST_FIRMS: tuple[str, ...] = (
+    "elliott investment management",
+    "elliott associates",
+    "starboard value",
+    "starboard ",                      # trailing space prevents "starboardx" false-positives
+    "valueact capital",
+    "valueact ",
+    "trian fund management",
+    "trian partners",
+    "pershing square",
+    "engaged capital",
+    "land & buildings",
+    "land and buildings",
+    "saba capital",
+    "ancora holdings",
+    "ancora advisors",
+    "jana partners",
+    "icahn",                           # Carl Icahn Enterprises, Icahn Associates, etc.
+    "third point",                     # Dan Loeb
+    "blue harbour",
+    "marcato capital",
+    "carlson capital",
+    "carlyle ",                        # Carlyle Group activist arm
+    "tpg ",                            # TPG activist deals
+    "voce capital",
+    "soros fund management",
+    "browning west",
+    "irenic capital",
+    "scopia capital",
+    "atairos group",
+    "praesidium investment",
+    "macellum",
+    "h partners",
+    "sachem head",
+    "barington capital",
+)
+
+
+def _resolve_activist_firms() -> tuple[str, ...]:
+    """Default whitelist + optional env-var extensions."""
+    out = list(_RECOGNIZED_ACTIVIST_FIRMS)
+    extra = os.getenv("ACTIVIST_EXTRA_FIRMS") or ""
+    for token in extra.split(","):
+        t = token.strip().lower()
+        if t and t not in out:
+            out.append(t)
+    return tuple(out)
+
+
+def _is_recognized_activist(filer_name: str | None) -> bool:
+    """Lowercase-substring match against the curated activist list. Returns
+    False on empty/unknown filer names (preserves the v1 behavior of
+    persisting all filings; we just rank them lower in the briefing)."""
+    if not filer_name:
+        return False
+    s = filer_name.lower()
+    for needle in _resolve_activist_firms():
+        if needle in s:
+            return True
+    return False
+
 # Look-back window for the LA briefing. 180 days catches the campaign window
 # in which most activist proposals + interim 13D/A updates are publicly active.
 ACTIVIST_BRIEFING_LOOKBACK_DAYS = int(
@@ -187,15 +260,22 @@ def fetch_activist_signal(symbol: str, region: str = "us") -> dict | None:
             return None
         filings = []
         filers_seen: set[str] = set()
+        known_filers_seen: set[str] = set()
         most_recent_date = None
         for r in rows:
             m = dict(r._mapping)
-            filers_seen.add(m.get("filer_name") or "")
+            filer = m.get("filer_name")
+            is_known = _is_recognized_activist(filer)
+            if filer:
+                filers_seen.add(filer)
+                if is_known:
+                    known_filers_seen.add(filer)
             fd = m.get("filing_date")
             if fd and (most_recent_date is None or fd > most_recent_date):
                 most_recent_date = fd
             filings.append({
-                "filer_name": m.get("filer_name"),
+                "filer_name": filer,
+                "is_known_activist": is_known,
                 "form_type": m.get("form_type"),
                 "filing_date": (
                     fd.isoformat() if hasattr(fd, "isoformat") else (str(fd) if fd else None)
@@ -203,10 +283,31 @@ def fetch_activist_signal(symbol: str, region: str = "us") -> dict | None:
                 "url": m.get("source_url"),
                 "accession_no": m.get("accession_no"),
             })
+        # S1 — sort recognized activists ahead of administrative-fund filings
+        # within the same lookback window. Most-recent date is the secondary
+        # key so we preserve chronological order within each tier.
+        filings.sort(
+            key=lambda f: (
+                0 if f.get("is_known_activist") else 1,
+                # Reverse date sort by negating string (works for ISO YYYY-MM-DD)
+                # via a tuple that puts longer/larger dates first.
+                "" if f.get("filing_date") is None else f["filing_date"],
+            ),
+        )
+        # Apply most-recent-first within tier by reversing after primary sort.
+        # The lambda above keys by date ASCENDING within each tier; we need
+        # date DESCENDING so the most recent activist letter is first.
+        recognized = [f for f in filings if f.get("is_known_activist")]
+        other = [f for f in filings if not f.get("is_known_activist")]
+        recognized.sort(key=lambda f: f.get("filing_date") or "", reverse=True)
+        other.sort(key=lambda f: f.get("filing_date") or "", reverse=True)
+        filings = recognized + other
         return {
             "symbol": symbol.upper(),
             "count": len(filings),
+            "known_activist_count": len(recognized),
             "filers": sorted(f for f in filers_seen if f),
+            "known_activist_filers": sorted(known_filers_seen),
             "most_recent_at": (
                 most_recent_date.isoformat()
                 if hasattr(most_recent_date, "isoformat") else None

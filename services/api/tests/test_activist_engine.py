@@ -121,6 +121,104 @@ def test_run_refresh_handles_None_filings(db_engine, monkeypatch):
     assert result["reason"] == "search_failed"
 
 
+# ── S1 — recognized-activist whitelist ─────────────────────────────────
+
+
+def test_is_recognized_activist_matches_curated_list():
+    from app.engines.activist_engine import _is_recognized_activist
+    assert _is_recognized_activist("Elliott Investment Management L.P.") is True
+    assert _is_recognized_activist("STARBOARD VALUE LP") is True
+    assert _is_recognized_activist("Trian Fund Management, L.P.") is True
+    assert _is_recognized_activist("Icahn Capital LP") is True
+    assert _is_recognized_activist("Pershing Square Capital Management") is True
+    # Admin/fund filings should NOT match
+    assert _is_recognized_activist("Franklin BSP Real Estate Debt BDC") is False
+    assert _is_recognized_activist("Nuveen Municipal Credit Opportunities Fund") is False
+    assert _is_recognized_activist("BlackRock New York Municipal Income Trust") is False
+    # Empty/None safe
+    assert _is_recognized_activist(None) is False
+    assert _is_recognized_activist("") is False
+
+
+def test_fetch_signal_ranks_recognized_activists_first(db_engine, monkeypatch):
+    """Two filings on AAPL — one from Elliott (recognized), one from an
+    admin BDC. Briefing fetch MUST put Elliott on top regardless of date."""
+    fake = [
+        {
+            "accession_no": "0001-26-100002",
+            "form_type": "SC 13D",
+            "filer_cik": "0001",
+            "filer_name": "Some BDC Trust",
+            "subject_cik": "320193",
+            "subject_name": "Apple Inc.",
+            "filing_date": "2026-05-26",  # newer
+        },
+        {
+            "accession_no": "0001-26-100001",
+            "form_type": "SC 13D",
+            "filer_cik": "0002",
+            "filer_name": "Elliott Investment Management L.P.",
+            "subject_cik": "320193",
+            "subject_name": "Apple Inc.",
+            "filing_date": "2026-05-20",  # older but RECOGNIZED
+        },
+    ]
+    monkeypatch.setattr(
+        "app.integrations.edgar_13d.fetch_recent_13d_filings",
+        lambda days=14, page_size=100: fake,
+    )
+    monkeypatch.setattr(
+        "app.integrations.edgar_13d.cik_to_ticker",
+        lambda cik: "AAPL" if cik else None,
+    )
+    ae.run_activist_refresh()
+    sig = ae.fetch_activist_signal("AAPL")
+    assert sig is not None
+    assert sig["count"] == 2
+    assert sig["known_activist_count"] == 1
+    assert sig["known_activist_filers"] == ["Elliott Investment Management L.P."]
+    # Elliott on top despite being older
+    assert sig["filings"][0]["filer_name"] == "Elliott Investment Management L.P."
+    assert sig["filings"][0]["is_known_activist"] is True
+    assert sig["filings"][1]["is_known_activist"] is False
+
+
+def test_fetch_signal_handles_all_unrecognized_filers(db_engine, monkeypatch):
+    """Admin-only filings: known_activist_count=0 + known list empty,
+    but signal still surfaces (the LA decides how much to weigh it)."""
+    fake = [{
+        "accession_no": "0001-26-200001",
+        "form_type": "SC 13D",
+        "filer_cik": "0001",
+        "filer_name": "Random BDC",
+        "subject_cik": "320193",
+        "subject_name": "Apple Inc.",
+        "filing_date": "2026-05-20",
+    }]
+    monkeypatch.setattr(
+        "app.integrations.edgar_13d.fetch_recent_13d_filings",
+        lambda days=14, page_size=100: fake,
+    )
+    monkeypatch.setattr(
+        "app.integrations.edgar_13d.cik_to_ticker",
+        lambda cik: "AAPL" if cik else None,
+    )
+    ae.run_activist_refresh()
+    sig = ae.fetch_activist_signal("AAPL")
+    assert sig["count"] == 1
+    assert sig["known_activist_count"] == 0
+    assert sig["known_activist_filers"] == []
+    assert sig["filings"][0]["is_known_activist"] is False
+
+
+def test_extra_firms_env_var(monkeypatch):
+    """`ACTIVIST_EXTRA_FIRMS` env extension adds matchable substrings."""
+    from app.engines import activist_engine as _ae
+    monkeypatch.setenv("ACTIVIST_EXTRA_FIRMS", "acme activism, beta engaged")
+    assert _ae._is_recognized_activist("ACME Activism LLC") is True
+    assert _ae._is_recognized_activist("BETA ENGAGED CAPITAL") is True
+
+
 # ── Briefing fetch ────────────────────────────────────────────────────
 
 

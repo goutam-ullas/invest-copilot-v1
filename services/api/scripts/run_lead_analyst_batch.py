@@ -425,14 +425,21 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
         from app.engines.activist_engine import fetch_activist_signal
         act = fetch_activist_signal(sym)
         if act and act.get("count"):
-            lines.append(f"\n### ACTIVIST FILINGS (Schedule 13D / 13D-A, last 180 days, {act['count']} filing(s))")
-            filers = act.get("filers") or []
-            if filers:
-                lines.append(f"  Filers (5%+ activists): {', '.join(filers)}")
+            known_n = act.get("known_activist_count") or 0
+            header = f"\n### ACTIVIST FILINGS (Schedule 13D / 13D-A, last 180 days, {act['count']} filing(s)"
+            if known_n:
+                header += f", {known_n} from recognized activist firms"
+            else:
+                header += ", none from recognized activists — likely admin filings"
+            header += ")"
+            lines.append(header)
+            known_filers = act.get("known_activist_filers") or []
+            if known_filers:
+                lines.append(f"  Recognized activists filing on this name: {', '.join(known_filers)}")
             most_recent = act.get("most_recent_at")
             if most_recent:
                 lines.append(f"  Most recent: {most_recent[:10]}")
-            lines.append("  Filings (most recent first; LA can pull full text via SEC):")
+            lines.append("  Filings (recognized activists first, then most recent):")
             for f in (act.get("filings") or [])[:5]:
                 if not isinstance(f, dict):
                     continue
@@ -440,7 +447,8 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
                 filer = f.get("filer_name") or "?"
                 form = f.get("form_type") or "?"
                 url = f.get("url") or ""
-                lines.append(f"    - [{fd}] {filer} ({form})  ({url})")
+                tag = "[ACTIVIST] " if f.get("is_known_activist") else ""
+                lines.append(f"    - {tag}[{fd}] {filer} ({form})  ({url})")
     except Exception:
         pass
 
