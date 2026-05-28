@@ -1925,6 +1925,62 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         except Exception as _ee:
             log.debug("evidence-link enrichment failed: %s", _ee)
 
+    # Phase L2 follow-up — fallback for force-accepted runs that dropped
+    # per-scenario evidence_resolved (e.g. AAPL exhausted its 3 reconciliation
+    # retries citing wrong sell-side PT values; the force-accept path bypasses
+    # propose_scenarios persistence). Without this, the per-scenario "Evidence
+    # & independence" panel renders only the numeric divergence callout and
+    # the user sees no actual sources. Backfill from the (already enriched)
+    # briefing-level ledger so the panel surfaces the real evidence the LA
+    # had access to. Deterministic, lights up historical rows too, never
+    # blocks render.
+    try:
+        if (
+            isinstance(scenario_detail, dict)
+            and isinstance(_evidence_ledger, dict)
+            and _evidence_ledger.get("blocks")
+        ):
+            _psa = scenario_detail.get("per_scenario_assumptions")
+            _ledger_blocks = _evidence_ledger["blocks"]
+            if isinstance(_psa, dict):
+                _ind_ratio = _evidence_ledger.get("independence_ratio")
+                _ind_total = int(_evidence_ledger.get("total_blocks") or 0)
+                _ind_indep = int(_evidence_ledger.get("independent_blocks") or 0)
+                for _scen in _psa.values():
+                    if not isinstance(_scen, dict):
+                        continue
+                    if _scen.get("evidence_resolved"):
+                        continue
+                    fallback = []
+                    for _b in _ledger_blocks:
+                        if not isinstance(_b, dict):
+                            continue
+                        _label = _b.get("block") or _b.get("label")
+                        if not _label:
+                            continue
+                        fallback.append({
+                            "evidence_id": None,
+                            "source_line": _label,
+                            "provenance_label": _label,
+                            "provenance": _b.get("provenance"),
+                            "source_url": _b.get("source_url"),
+                            "provider": _b.get("provider"),
+                            "as_of": _b.get("as_of"),
+                            "source_tier": _b.get("source_tier"),
+                            "trust_score": _b.get("trust_score"),
+                            "_fallback_symbol_wide": True,
+                        })
+                    if fallback:
+                        _scen["evidence_resolved"] = fallback
+                        if not _scen.get("independence"):
+                            _scen["independence"] = {
+                                "classified": _ind_total,
+                                "has_independent": _ind_indep > 0,
+                                "independence_ratio": _ind_ratio if _ind_ratio is not None else 0.0,
+                            }
+    except Exception as _fe:
+        log.debug("scenario evidence symbol-wide fallback failed: %s", _fe)
+
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
         "research": out,  # keep your existing shape expectation compatible
