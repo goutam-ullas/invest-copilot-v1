@@ -858,6 +858,15 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260526_0154",
         module="app.migrations.versions.v20260528_0155_clinical_trial_signals",
     ),
+    # B1.a — short-seller report tracker. Hindenburg / Muddy Waters /
+    # Kerrisdale / Bear Cave / Friendly Bear and similar publish openly.
+    # Pre-1.a there was no infrastructure to catch these reports — the
+    # highest-variance free signal currently buildable.
+    Migration(
+        revision="20260528_0156",
+        down_revision="20260528_0155",
+        module="app.migrations.versions.v20260528_0156_short_seller_reports",
+    ),
 ]
 
 

@@ -419,6 +419,32 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # B1.a — short-seller reports (INDEPENDENT, MARKET-MOVING). Mirrors
+    # quant_briefing.to_llm_context. Sector-agnostic (short sellers target
+    # any name). Renders nothing when no reports in the lookback window.
+    try:
+        from app.engines.short_seller_engine import fetch_short_seller_signal
+        ss = fetch_short_seller_signal(sym)
+        if ss and ss.get("count"):
+            lines.append(f"\n### SHORT-SELLER REPORTS (last 365 days, {ss['count']} report(s))")
+            firms = ss.get("firms") or []
+            if firms:
+                lines.append(f"  Firms publishing: {', '.join(firms)}")
+            most_recent = ss.get("most_recent_at")
+            if most_recent:
+                lines.append(f"  Most recent: {most_recent[:10]}")
+            lines.append("  Reports (most recent first):")
+            for r in (ss.get("reports") or [])[:5]:
+                if not isinstance(r, dict):
+                    continue
+                pub = (r.get("published_at") or "")[:10] or "n/a"
+                firm = r.get("firm") or "?"
+                title = (r.get("title") or "")[:140]
+                url = r.get("url") or ""
+                lines.append(f"    - [{pub}] {firm}: {title}  ({url})")
+    except Exception:
+        pass
+
     # B2 — clinical-trial pipeline (INDEPENDENT). Sector-gated upstream in
     # the engine; returns None for non-pharma. Mirrors quant_briefing.
     try:

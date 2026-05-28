@@ -2164,6 +2164,21 @@ def job_regulatory_refresh():
         log.exception("scheduler: regulatory_refresh failed: %s", e)
 
 
+def job_short_seller_refresh():
+    """B1.a — daily refresh of curated short-seller / activist-research feeds
+    (Hindenburg, Muddy Waters, Kerrisdale, Bear Cave, Friendly Bear, etc.).
+    No-op unless SHORT_SELLER_ENGINE_ENABLED. Sector-agnostic; symbol
+    matching happens inside the engine. Daily because reports drop any day
+    and the LA's next material-event reanalysis should see them."""
+    log.info("scheduler: short_seller_refresh starting")
+    try:
+        from app.engines.short_seller_engine import run_short_seller_refresh
+        result = run_short_seller_refresh(region="us")
+        log.info("scheduler: short_seller_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: short_seller_refresh failed: %s", e)
+
+
 def job_clinical_trials_refresh():
     """B2 — weekly refresh of independent clinical-trial pipeline signals
     (ClinicalTrials.gov v2) into clinical_trial_signals. No-op unless
@@ -2748,6 +2763,17 @@ def start_scheduler():
         job_alt_demand_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=50),
         id="alt_demand_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B1.a — daily short-seller report scrape. Short reports drop any day
+    # and frequently move stocks 20%+ in a single session, so we want them
+    # in the LA's evidence-trail as soon as they're published.
+    sched.add_job(
+        job_short_seller_refresh,
+        CronTrigger(hour=6, minute=5),
+        id="short_seller_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

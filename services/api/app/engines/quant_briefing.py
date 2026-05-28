@@ -364,6 +364,41 @@ class QuantBriefing:
         except Exception as _e:
             log.debug("quant_briefing regulatory failed for %s: %s", self.symbol, _e)
 
+        # ── Short-seller report tracker (B1.a — INDEPENDENT, cached) ──
+        # Hindenburg, Muddy Waters, Kerrisdale, Bear Cave et al. are
+        # highly market-moving (20%+ single-session drops on report drop)
+        # and their reports are frequently the catalyst the news pipeline
+        # doesn't catch until downstream coverage. Surface ANY active
+        # short-seller report in the 365-day window. Renders nothing when
+        # the cached signal is empty (the LA should know the absence
+        # too — no short reports is GOOD news, not noise).
+        try:
+            from .short_seller_engine import fetch_short_seller_signal
+            ss = fetch_short_seller_signal(self.symbol)
+            if ss and ss.get("count"):
+                lines.append(
+                    f"\n### SHORT-SELLER REPORTS (last 365 days, "
+                    f"{ss['count']} report(s))"
+                )
+                firms = ss.get("firms") or []
+                if firms:
+                    lines.append(f"  Firms publishing: {', '.join(firms)}")
+                most_recent = ss.get("most_recent_at")
+                if most_recent:
+                    lines.append(f"  Most recent: {most_recent[:10]}")
+                lines.append("  Reports (most recent first):")
+                for r in (ss.get("reports") or [])[:5]:
+                    if not isinstance(r, dict):
+                        continue
+                    pub = (r.get("published_at") or "")[:10] or "n/a"
+                    firm = r.get("firm") or "?"
+                    title = (r.get("title") or "")[:140]
+                    url = r.get("url") or ""
+                    lines.append(f"    - [{pub}] {firm}: {title}  ({url})")
+                _dyn_present["short_seller"] = True
+        except Exception as _e:
+            log.debug("quant_briefing short_seller failed for %s: %s", self.symbol, _e)
+
         # ── Clinical-trial pipeline (B2 — INDEPENDENT, cached) ──────
         # For pharma/biotech the clinical pipeline IS the valuation: Phase 3
         # readouts and PDUFA dates are the largest catalysts. The engine is

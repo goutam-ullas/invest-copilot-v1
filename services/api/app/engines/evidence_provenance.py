@@ -67,6 +67,7 @@ _DYNAMIC_PROVENANCE: dict[str, tuple[str, str]] = {
     "institutional": ("13F institutional flow", MARKET_DERIVED),
     "short_interest": ("Short interest", MARKET_DERIVED),
     "clinical_trials": ("Clinical trial pipeline (ClinicalTrials.gov)", INDEPENDENT),
+    "short_seller": ("Short-seller reports (Hindenburg / Muddy Waters / etc.)", INDEPENDENT),
 }
 
 _CLASS_LABEL = {
@@ -147,6 +148,8 @@ _HEADER_RULES: list[tuple[str, str, str]] = [
     ("INSTITUTIONAL", "13F institutional flow", MARKET_DERIVED),
     ("CLINICAL TRIAL", "Clinical trial pipeline (ClinicalTrials.gov)", INDEPENDENT),
     ("CLINICAL PIPELINE", "Clinical trial pipeline (ClinicalTrials.gov)", INDEPENDENT),
+    ("SHORT-SELLER", "Short-seller reports (Hindenburg / Muddy Waters / etc.)", INDEPENDENT),
+    ("SHORT SELLER", "Short-seller reports (Hindenburg / Muddy Waters / etc.)", INDEPENDENT),
 ]
 
 # Class → representative source_id for a credibility tier on a ledger item.
