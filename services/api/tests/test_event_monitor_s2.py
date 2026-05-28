@@ -116,6 +116,7 @@ def db_with_market_events(tmp_path):
 def test_handle_new_filing_skips_enqueue_when_at_cap(db_with_market_events, monkeypatch):
     """When today's already-queued count >= cap, new triggers MUST be
     persisted with status='deferred_daily_cap' and MUST NOT call queue.enqueue."""
+    monkeypatch.setenv("REANALYSIS_MANUAL_GATE", "0")
     from app.workers import event_monitor as em
 
     # Seed 30 already-queued events for today
@@ -163,6 +164,7 @@ def test_handle_new_filing_skips_enqueue_when_at_cap(db_with_market_events, monk
 
 
 def test_handle_new_filing_enqueues_when_below_cap(db_with_market_events, monkeypatch):
+    monkeypatch.setenv("REANALYSIS_MANUAL_GATE", "0")
     from app.workers import event_monitor as em
     eng = db_with_market_events
     today = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -192,9 +194,60 @@ def test_handle_new_filing_enqueues_when_below_cap(db_with_market_events, monkey
     assert enqueue_called["n"] == 1
 
 
+def test_handle_new_filing_routes_to_reanalysis_queue_when_gate_on(
+    db_with_market_events, monkeypatch
+):
+    """When REANALYSIS_MANUAL_GATE is on (default in prod), targeted_analyst
+    triggers MUST be routed to reanalysis_queue.enqueue_candidates instead
+    of going straight to durable_jobs.queue.enqueue. The dashboard then
+    surfaces them for human approval."""
+    monkeypatch.setenv("REANALYSIS_MANUAL_GATE", "1")
+    from app.workers import event_monitor as em
+
+    monkeypatch.setattr(em, "EVENT_MONITOR_MAX_DAILY_TRIGGERS", 30)
+    # Spy on both queues
+    enqueue_called = {"n": 0}
+    queue_enqueue_called = {"n": 0}
+    def _capture_candidates(candidates, triggers, **kw):
+        enqueue_called["n"] += 1
+        return {"ok": True, "enqueued": len(candidates)}
+    import app.engines.reanalysis_queue as rq
+    monkeypatch.setattr(rq, "enqueue_candidates", _capture_candidates)
+    import app.workers.durable_jobs as dj
+    def _fail_if_called(**kw):
+        queue_enqueue_called["n"] += 1
+        class _S:
+            run_id = "should-not-fire"
+        return _S()
+    monkeypatch.setattr(dj.queue, "enqueue", _fail_if_called)
+
+    today = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    event = {
+        "symbol": "AAPL",
+        "accession_number": "0001-26-000111",
+        "cik": "0000320193",
+        "filed_at": today,
+        "items": ["Item 1.01"],          # non-earnings = gated
+        "form_type": "8-K",
+    }
+    with db_with_market_events.connect() as conn:
+        run_id = em.handle_new_filing(event, conn)
+        conn.commit()
+        row = conn.execute(text(
+            "SELECT processing_status FROM market_events WHERE symbol='AAPL'"
+        )).fetchone()
+    assert run_id == ""
+    # Routed via dashboard queue, NOT via durable_jobs
+    assert enqueue_called["n"] == 1
+    assert queue_enqueue_called["n"] == 0
+    assert row[0] == "pending_dashboard_approval"
+
+
 def test_handle_new_filing_8k_earnings_bypasses_cap(db_with_market_events, monkeypatch):
     """earnings_review_job is cheap (no LLM in v1) so it must NOT be gated
-    by the daily-cap counter."""
+    by the daily-cap counter (and also bypasses REANALYSIS_MANUAL_GATE
+    because it doesn't trigger Opus)."""
+    monkeypatch.setenv("REANALYSIS_MANUAL_GATE", "0")
     from app.workers import event_monitor as em
     eng = db_with_market_events
     today = datetime.now(timezone.utc).replace(microsecond=0).isoformat()

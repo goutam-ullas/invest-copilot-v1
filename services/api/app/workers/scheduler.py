@@ -914,10 +914,22 @@ def _quarterly_catchup_on_startup() -> None:
     quarter; if none exists AND the flag is on, invoke the engine once
     inline so the table catches up. Idempotent — each engine upserts.
 
+    LLM-cost safety: theme_cascade uses Sonnet 4.6 (~$1+ per run). The
+    user's standing rule is that no Opus/Sonnet runs fire without explicit
+    dashboard approval. When REANALYSIS_MANUAL_GATE is on (default), the
+    Sonnet engine is SKIPPED at startup — the dashboard's existing
+    quarterly-job approve action is the manual path. sector_strategy
+    (Haiku-only, ~$0.03 total) runs without gating since it doesn't trip
+    the gate's cost threshold.
+
     This is defensive: missing one quarterly fire = 3-month data gap, which
     is exactly what the A0 audit caught (sector_strategy + theme_cascade
     were both empty despite the flags being on).
     """
+    # Honor the standing manual-gate rule for Sonnet/Opus auto-fires.
+    manual_gate_on = os.getenv("REANALYSIS_MANUAL_GATE", "1").lower() in (
+        "1", "true", "yes"
+    )
     from sqlalchemy import text
     from ..db import get_engine
     from datetime import datetime, timezone
@@ -957,16 +969,27 @@ def _quarterly_catchup_on_startup() -> None:
             except Exception as e:
                 log.warning("scheduler: sector_strategy catchup failed: %s", e)
 
-    # Theme cascade (depends on sector_strategy, run after)
+    # Theme cascade (depends on sector_strategy, run after). Sonnet-cost
+    # safety: skip when the standing manual gate is on; the dashboard
+    # operator can fire it explicitly. Without the gate we'd silently
+    # spend ~$1+ on every worker restart that lands inside a fresh
+    # quarter — exactly the kind of surprise-cost the gate exists to
+    # prevent.
     if os.getenv("THEME_CASCADE_ENABLED", "0").lower() in ("1", "true", "yes"):
         if _needs_catchup("theme_cascade", "run_ts"):
-            log.info("scheduler: quarterly catchup firing theme_cascade")
-            try:
-                from ..engines.theme_cascade import refresh_theme_cascade
-                r = refresh_theme_cascade()
-                log.info("scheduler: theme_cascade catchup done: %s", r)
-            except Exception as e:
-                log.warning("scheduler: theme_cascade catchup failed: %s", e)
+            if manual_gate_on:
+                log.info(
+                    "scheduler: theme_cascade catchup SKIPPED — manual gate on "
+                    "(operator must approve quarterly Sonnet refresh via dashboard)"
+                )
+            else:
+                log.info("scheduler: quarterly catchup firing theme_cascade")
+                try:
+                    from ..engines.theme_cascade import refresh_theme_cascade
+                    r = refresh_theme_cascade()
+                    log.info("scheduler: theme_cascade catchup done: %s", r)
+                except Exception as e:
+                    log.warning("scheduler: theme_cascade catchup failed: %s", e)
 
 
 def job_sector_strategy_quarterly():

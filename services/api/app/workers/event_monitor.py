@@ -249,9 +249,41 @@ def handle_new_filing(event: dict, conn) -> str:
         log.warning("handle_new_filing: market_events insert failed: %s", e)
         return ""
 
-    # Step 3: submit to durable queue (subject to S2 daily cap)
+    # Step 3: submit to durable queue (subject to S2 daily cap AND the
+    # global REANALYSIS_MANUAL_GATE — the user's standing rule is that no
+    # Opus/Sonnet LA run fires without explicit dashboard approval).
     run_id = ""
     try:
+        # When the manual gate is on (default in prod), route Opus-bound
+        # triggers to the reanalysis_queue (where the founder dashboard
+        # surfaces them for approve/dismiss) instead of enqueueing the
+        # durable Opus job directly. earnings_review_job is gate-free
+        # because it doesn't invoke an LLM in v1.
+        manual_gate_on = os.getenv("REANALYSIS_MANUAL_GATE", "1").lower() in (
+            "1", "true", "yes"
+        )
+        if event_type != "8k_earnings" and manual_gate_on:
+            try:
+                from ..engines.reanalysis_queue import enqueue_candidates
+                enqueue_candidates(
+                    [symbol],
+                    {f"event_monitor:{event_type}": [symbol]},
+                    source="event_monitor",
+                    region="us",
+                )
+                # Mark the market_events row for traceability.
+                conn.execute(text(
+                    "UPDATE market_events SET processing_status = 'pending_dashboard_approval', "
+                    "updated_at = :now WHERE symbol = :sym AND event_type = :et "
+                    "AND event_date = :ed"
+                ), {"now": now_iso, "sym": symbol, "et": event_type, "ed": filed_at or now_iso})
+                log.info(
+                    "event_monitor: %s/%s routed to reanalysis_queue "
+                    "(manual gate on)", symbol, event_type,
+                )
+            except Exception as e:
+                log.warning("event_monitor: enqueue to reanalysis_queue failed: %s", e)
+            return ""
         # S2 — check the daily cap BEFORE enqueueing a costly Opus run.
         # earnings_review is cheap (no LLM yet — line 1018 in durable_jobs)
         # so we only gate targeted_analyst_refresh.
@@ -422,6 +454,28 @@ def check_price_moves(
                 )
             else:
                 count_today += 1
+            # Manual-gate route: when REANALYSIS_MANUAL_GATE is on (default
+            # in prod), route the trigger to the reanalysis_queue dashboard
+            # instead of enqueueing the Opus job directly.
+            _gate_on = os.getenv("REANALYSIS_MANUAL_GATE", "1").lower() in (
+                "1", "true", "yes"
+            )
+            if status == "pending" and _gate_on:
+                status = "pending_dashboard_approval"
+                try:
+                    from ..engines.reanalysis_queue import enqueue_candidates
+                    enqueue_candidates(
+                        [sym],
+                        {"event_monitor:price_move_5pct": [sym]},
+                        source="event_monitor",
+                        region="us",
+                    )
+                    log.info(
+                        "event_monitor: %s price_move routed to "
+                        "reanalysis_queue (manual gate on)", sym,
+                    )
+                except Exception as e:
+                    log.warning("event_monitor: queue enqueue failed for %s: %s", sym, e)
             event_data_json = json.dumps(
                 {"price_change_pct": round(pct_change, 4),
                  "current": round(current, 4),
