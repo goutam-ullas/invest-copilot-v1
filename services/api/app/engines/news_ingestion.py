@@ -493,6 +493,33 @@ def _fetch_all_with_conn(
         per_source["polygon"] = {"ok": True, "skipped": True, "reason": "source_disabled",
                                  "fetched": 0, "written": 0, "duplicates": 0, "errors": 0}
 
+    # --- Specialist trade pubs (B1.b) — Endpoints / Stat News / Fierce
+    # Biotech / Modern Healthcare / Reuters Agency / etc. Order-of-magnitude
+    # higher signal density than GDELT for sector-specific catalysts.
+    if getattr(settings, "NEWS_INGESTION_SPECIALIST_ENABLED", False):
+        try:
+            from .news_sources import specialist_rss
+
+            res = specialist_rss.fetch_specialist(since=since)
+            per_source["specialist"] = _record_source_run(
+                "specialist", res, conn, totals
+            )
+        except Exception as e:
+            log.warning("news_ingestion: specialist source failed: %s", e)
+            per_source["specialist"] = {
+                "ok": False,
+                "reason": f"unhandled:{e}",
+                "fetched": 0,
+                "written": 0,
+                "duplicates": 0,
+                "errors": 0,
+            }
+    else:
+        per_source["specialist"] = {
+            "ok": True, "skipped": True, "reason": "source_disabled",
+            "fetched": 0, "written": 0, "duplicates": 0, "errors": 0,
+        }
+
     return {"ok": True, "per_source": per_source, "totals": totals}
 
 

@@ -67,6 +67,27 @@ TIER_1: set[str] = {
     "the economist",
     "wall street journal online",
     "nasdaq",  # nasdaq.com — official syndication of Tier 1 wire stories
+    # B1.b — specialist trade publications. Sector-specialist reporting is
+    # Tier 1 within its vertical (Endpoints is the gold-standard biotech
+    # newsfeed; Stat News and Fierce ditto for healthcare). These sources
+    # arrive via the news_sources/specialist_rss reader where `source` is
+    # set to the publisher's slug.
+    "endpoints_news",
+    "endpoints news",
+    "stat_news",
+    "stat news",
+    "fierce_biotech",
+    "fierce biotech",
+    "fierce_pharma",
+    "fierce pharma",
+    "modern_healthcare",
+    "modern healthcare",
+    "american_banker",
+    "american banker",
+    "reuters_health",
+    "reuters_business",
+    "oil_price",
+    "oilprice",
 }
 
 TIER_2: set[str] = {
@@ -151,6 +172,17 @@ DOMAIN_TIER_MAP: dict[str, int] = {
     "economist.com":     1,
     "nasdaq.com":        1,
     "dowjones.com":      1,
+    # B1.b — specialist trade pubs. Each is Tier 1 within its vertical;
+    # articles ingested by specialist_rss arrive with publisher.name set
+    # to the slug (handled by the name map above) AND the URL contains
+    # the domain (handled here).
+    "endpts.com":        1,
+    "statnews.com":      1,
+    "fiercebiotech.com": 1,
+    "fiercepharma.com":  1,
+    "modernhealthcare.com": 1,
+    "americanbanker.com":   1,
+    "oilprice.com":      1,
     # Tier 2
     "benzinga.com":      2,
     "barrons.com":       2,

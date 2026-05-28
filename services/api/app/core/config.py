@@ -60,6 +60,11 @@ class Settings:
     NEWS_INGESTION_GDELT_ENABLED: bool = os.getenv("NEWS_INGESTION_GDELT_ENABLED", "true").lower() in {"1", "true", "yes"}
     NEWS_INGESTION_PRWIRE_ENABLED: bool = os.getenv("NEWS_INGESTION_PRWIRE_ENABLED", "true").lower() in {"1", "true", "yes"}
     NEWS_INGESTION_POLYGON_ENABLED: bool = os.getenv("NEWS_INGESTION_POLYGON_ENABLED", "true").lower() in {"1", "true", "yes"}
+    # B1.b — specialist trade-pub RSS (Endpoints, Stat News, Fierce Biotech,
+    # Modern Healthcare, Politico Pro, Reuters Agency). Higher signal density
+    # than the GDELT firehose for sector-specific catalysts. Default on; the
+    # parent NEWS_INGESTION_ENABLED still gates the whole subsystem.
+    NEWS_INGESTION_SPECIALIST_ENABLED: bool = os.getenv("NEWS_INGESTION_SPECIALIST_ENABLED", "true").lower() in {"1", "true", "yes"}
     NEWS_INGESTION_RETENTION_DAYS: int = int(os.getenv("NEWS_INGESTION_RETENTION_DAYS", "30"))
     # News pipeline Phase B — Haiku-based relevance classifier + symbol fanout.
     # Reads pending rows from news_articles_raw, classifies materiality, fans
