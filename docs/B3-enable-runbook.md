@@ -190,3 +190,223 @@ flyctl secrets set \
   FRED_API_KEY=<key> \
   --app api-morning-silence-6501
 ```
+
+---
+
+## B3.c Phase 0+1 — Body surfacing + trafilatura extraction
+
+**Cost:** $0/month recurring (no API key, no subscription)
+**Prereq:** none
+
+### Step 1 — Deploy current code
+
+```bash
+cd services/api
+fly deploy --remote-only --wait-timeout 600
+```
+
+Deploy pulls trafilatura into the worker image automatically via
+`requirements.txt`. Adds ~150 MB to the worker image (acceptable).
+
+### Step 2 — Enable extraction sweep
+
+```bash
+flyctl secrets set ARTICLE_EXTRACT_ENABLED=1 \
+  --app api-morning-silence-6501
+```
+
+Phase 0 (body surfacing) requires no flag — it's a pure render-block
+change that's live the moment the deploy completes.
+
+Phase 1 (trafilatura extraction) starts populating `full_text` on the
+next 04:30 UTC cron cycle. To populate immediately:
+
+```bash
+flyctl ssh console --app api-morning-silence-6501 -C \
+  'cd /app && PYTHONPATH=. python -c "from app.engines.article_extractor_engine import run_article_extract_refresh; print(run_article_extract_refresh())"'
+```
+
+### Verification
+
+```sql
+SELECT
+  COUNT(*) AS total_recent,
+  COUNT(full_text) AS extracted,
+  AVG(LENGTH(full_text)) FILTER (WHERE full_text IS NOT NULL) AS avg_extract_len
+FROM news_articles_raw
+WHERE fetched_at >= now() - interval '7 days';
+```
+
+Expected after one cycle: 100–300 rows with `full_text` populated, avg
+length 1,500–4,000 chars. Per-publisher yield:
+
+```sql
+SELECT
+  publisher_domain,
+  COUNT(*) AS total,
+  COUNT(full_text) AS with_full_text,
+  ROUND(100.0 * COUNT(full_text)::numeric / COUNT(*), 1) AS yield_pct
+FROM news_articles_raw
+WHERE published_at::timestamp >= now() - interval '30 days'
+  AND publisher_domain IS NOT NULL
+GROUP BY publisher_domain
+ORDER BY total DESC
+LIMIT 15;
+```
+
+### Rollback
+
+```bash
+flyctl secrets unset ARTICLE_EXTRACT_ENABLED
+```
+
+`full_text` column stays harmless when null; no schema rollback.
+
+---
+
+## B3.c Phase 3a — Bloomberg + WSJ subscriber-cookie extraction
+
+**Cost:** ~$54 year 1, then ~$74/mo (Bloomberg $35 + WSJ $39)
+**Prereqs:** subscribe to Bloomberg + WSJ; export cookies from logged-in browser; ToS review
+
+### Step 1 — Subscribe to publishers
+
+| Publisher | Plan | Sign-up URL | Intro price |
+|---|---|---|---|
+| Bloomberg.com | Digital All Access | https://www.bloomberg.com/subscriptions | $1.99/mo for 3 months |
+| WSJ | Digital Standard | https://store.wsj.com/shop/us/usnew/wsj-digital | $4/mo for 12 months |
+
+Create accounts using a dedicated email so cookie-refresh reminders
+don't get lost in the user's primary inbox.
+
+### Step 2 — Export subscriber cookies
+
+After logging in to each publisher in a fresh Chrome / Edge profile:
+
+**Option A — Playwright codegen (recommended):**
+
+```bash
+# Install Playwright locally (one-time)
+pip install playwright
+playwright install chromium
+
+# Launch headless = false, log in manually, save state
+python -m playwright codegen \
+  --save-storage=bloomberg-cookies.json \
+  https://www.bloomberg.com/account/signin
+# (log in interactively, then close the browser; storage state lands
+# in bloomberg-cookies.json)
+
+# Repeat for WSJ
+python -m playwright codegen \
+  --save-storage=wsj-cookies.json \
+  https://accounts.wsj.com/login
+```
+
+**Option B — DevTools cookie export:**
+
+1. Log in to bloomberg.com (or wsj.com)
+2. Open DevTools → Application → Cookies → bloomberg.com
+3. Export the full cookie list as JSON in this shape:
+   ```json
+   {"cookies": [{"name": "...", "value": "...", "domain": "...", "path": "/", "expires": ...}], "origins": []}
+   ```
+
+Store each file outside the repo (e.g. `~/dawo-secrets/`). Never commit.
+
+### Step 3 — Install Playwright on the Fly worker image
+
+Add to `fly.toml` (worker process group only, NOT api):
+
+```toml
+[build]
+  # ... existing config ...
+
+[processes]
+  app = "uvicorn app.main:app --host 0.0.0.0 --port 8080"
+  worker = "python -m app.workers.run_worker"
+
+# Playwright Chromium for the worker process (B3.c Phase 3a)
+# api process group skips this to keep cold-start fast.
+[[mounts]]
+  source = "playwright_browsers"
+  destination = "/app/.cache/ms-playwright"
+  initial_size = "1gb"
+  processes = ["worker"]
+```
+
+Worker Dockerfile addendum (or fly.toml build step):
+
+```bash
+# After `pip install -r requirements.txt`:
+playwright install chromium
+```
+
+Adds ~250 MB to worker image. Acceptable on Fly's worker process group.
+
+### Step 4 — Set Fly secrets
+
+```bash
+# Read cookie file, set as single-line JSON
+flyctl secrets set \
+  BLOOMBERG_COOKIE_JSON="$(cat ~/dawo-secrets/bloomberg-cookies.json | jq -c .)" \
+  WSJ_COOKIE_JSON="$(cat ~/dawo-secrets/wsj-cookies.json | jq -c .)" \
+  BROWSER_EXTRACT_ENABLED=1 \
+  --app api-morning-silence-6501
+```
+
+### Step 5 — Live verification
+
+```bash
+flyctl ssh console --app api-morning-silence-6501 -C \
+  'cd /app && PYTHONPATH=. python -c "
+from app.integrations.browser_extract import fetch
+out = fetch(\"https://www.wsj.com/articles/<known-paid-article>\")
+print(\"OK\" if out and len(out[\"full_text\"]) > 1000 else \"FAIL\")
+print(out)
+"'
+```
+
+Then trigger a sweep cycle:
+
+```bash
+flyctl ssh console --app api-morning-silence-6501 -C \
+  'cd /app && PYTHONPATH=. python -c "from app.engines.article_extractor_engine import run_article_extract_refresh; print(run_article_extract_refresh())"'
+```
+
+Inspect the result dict — expect `extracted_browser` count > 0 if there
+were paywalled URLs in the candidate set.
+
+### Step 6 — Cookie refresh runbook (monthly)
+
+Cookies expire after ~30 days. Set a calendar reminder to:
+
+1. Re-run Step 2 to export fresh cookies
+2. Re-run Step 4 to update the Fly secrets
+3. Verify with a one-shot fetch via Step 5
+
+If the sweep starts logging `paywall detected` in worker logs, cookies
+have expired earlier than 30 days — refresh immediately.
+
+### Caveats
+
+- **ToS review.** Bloomberg.com Digital ToS allows personal use of
+  paid content; WSJ + FT are stricter. For commercial-product use
+  downstream of the LA briefing (e.g. user-facing pages that quote
+  WSJ excerpts), get explicit legal review before flipping
+  BROWSER_EXTRACT_ENABLED=1 in prod.
+- **Cookie rotation.** Subscribers' sessions can be invalidated by
+  publishers detecting unusual access patterns. Keep a backup cookie
+  file from a different browser profile.
+- **Worker compute.** Each browser fetch is ~2s wall time + ~200 MB
+  RAM. Cap defaults to 100/run; raise carefully on slow workers.
+
+### Rollback
+
+```bash
+flyctl secrets unset BROWSER_EXTRACT_ENABLED
+```
+
+Cookie env vars can stay set — they're inert when the flag is off.
+ARTICLE_EXTRACT_ENABLED keeps working for the Phase 1 path
+independently.

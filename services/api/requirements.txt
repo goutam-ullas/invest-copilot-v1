@@ -49,6 +49,11 @@ feedparser>=6.0.10
 
 # B3.c Phase 1 — article body extraction from URLs (Reuters, op-eds, etc.)
 trafilatura>=1.6
+# B3.c Phase 3a — Playwright + Chromium for subscriber-cookie body extraction
+# (WSJ + Bloomberg paywalled content). Only loaded on worker process group;
+# api process group skips Chromium install via the playwright marker.
+# After install: `playwright install chromium` on the worker image.
+playwright>=1.40
 
 # PDF parsing for FOMC SEP + GDPNow scrapers (macro_outlook Phase 1)
 pdfplumber>=0.11.4

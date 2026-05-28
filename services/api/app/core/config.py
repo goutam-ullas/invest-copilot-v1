@@ -38,6 +38,14 @@ class Settings:
     # Free (no API key), capped per-run for bandwidth. Default OFF.
     ARTICLE_EXTRACT_ENABLED: bool = os.getenv("ARTICLE_EXTRACT_ENABLED", "false").lower() in {"1", "true", "yes"}
     ARTICLE_EXTRACT_MAX_PER_RUN: int = int(os.getenv("ARTICLE_EXTRACT_MAX_PER_RUN", "500"))
+    # B3.c Phase 3a — Playwright + subscriber-cookie fallback when the
+    # public-HTTP path returns < 500 chars and the URL is from a known
+    # paywalled publisher (wsj.com / bloomberg.com). Requires Playwright
+    # + Chromium installed on the worker image AND the per-publisher
+    # cookie env vars (BLOOMBERG_COOKIE_JSON / WSJ_COOKIE_JSON) set.
+    # Default OFF.
+    BROWSER_EXTRACT_ENABLED: bool = os.getenv("BROWSER_EXTRACT_ENABLED", "false").lower() in {"1", "true", "yes"}
+    BROWSER_EXTRACT_MAX_PER_RUN: int = int(os.getenv("BROWSER_EXTRACT_MAX_PER_RUN", "100"))
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.

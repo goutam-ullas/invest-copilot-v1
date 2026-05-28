@@ -38,6 +38,19 @@ ARTICLE_EXTRACT_MAX_PER_RUN = int(
     os.getenv("ARTICLE_EXTRACT_MAX_PER_RUN", "500")
 )
 
+# Phase 3a — when the public-HTTP path returns < MIN_BODY for a URL
+# whose domain matches a known-paywalled publisher (wsj.com /
+# bloomberg.com), fall through to the Playwright browser_extract path
+# with subscriber cookies loaded. Lower cap (browser extraction is
+# ~10x slower + costlier per fetch than plain HTTP).
+BROWSER_EXTRACT_ENABLED = os.getenv(
+    "BROWSER_EXTRACT_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+
+BROWSER_EXTRACT_MAX_PER_RUN = int(
+    os.getenv("BROWSER_EXTRACT_MAX_PER_RUN", "100")
+)
+
 # Sleep between requests so we don't hammer any single publisher (most
 # publishers care about req/sec, not aggregate volume).
 _REQUEST_SLEEP_SECS = float(
@@ -143,8 +156,24 @@ def run_article_extract_refresh(
         log.exception("article_extractor import failed: %s", e)
         return {"ok": False, "error": f"import_failed:{e}"}
 
+    # Phase 3a — optionally import the browser-based fallback for
+    # paywalled publishers. Soft import so absence doesn't kill Phase 1.
+    browser_fetch = None
+    browser_publisher_for_url = None
+    browser_calls_used = 0
+    if BROWSER_EXTRACT_ENABLED:
+        try:
+            from ..integrations.browser_extract import (
+                fetch as browser_fetch,
+                publisher_for_url as browser_publisher_for_url,
+            )
+        except Exception as e:
+            log.warning("browser_extract import failed: %s", e)
+            browser_fetch = None
+
     n_seen = 0
     n_extracted = 0
+    n_extracted_browser = 0
     n_short = 0
     n_failed = 0
     try:
@@ -166,7 +195,31 @@ def run_article_extract_refresh(
                     time.sleep(_REQUEST_SLEEP_SECS)
                     continue
                 if not out or not out.get("full_text"):
-                    n_short += 1
+                    # Phase 3a — fall through to browser_extract for
+                    # known-paywalled publishers IF: flag enabled AND
+                    # browser_extract imported cleanly AND we haven't hit
+                    # the browser cap for this run.
+                    browser_used = False
+                    if (
+                        browser_fetch is not None
+                        and browser_publisher_for_url is not None
+                        and browser_calls_used < BROWSER_EXTRACT_MAX_PER_RUN
+                        and browser_publisher_for_url(url) is not None
+                    ):
+                        browser_calls_used += 1
+                        try:
+                            b_out = browser_fetch(url)
+                        except Exception as e:
+                            log.debug(
+                                "browser_extract.fetch(%s) crashed: %s", url, e,
+                            )
+                            b_out = None
+                        if b_out and b_out.get("full_text"):
+                            _write_full_text(conn, row["id"], b_out["full_text"])
+                            n_extracted_browser += 1
+                            browser_used = True
+                    if not browser_used:
+                        n_short += 1
                     time.sleep(_REQUEST_SLEEP_SECS)
                     continue
                 _write_full_text(conn, row["id"], out["full_text"])
@@ -174,13 +227,15 @@ def run_article_extract_refresh(
                 time.sleep(_REQUEST_SLEEP_SECS)
             conn.commit()
         log.info(
-            "article_extract done: seen=%d extracted=%d short=%d failed=%d",
-            n_seen, n_extracted, n_short, n_failed,
+            "article_extract done: seen=%d extracted=%d "
+            "extracted_browser=%d short=%d failed=%d",
+            n_seen, n_extracted, n_extracted_browser, n_short, n_failed,
         )
         return {
             "ok": True,
             "seen": n_seen,
             "extracted": n_extracted,
+            "extracted_browser": n_extracted_browser,
             "short": n_short,
             "failed": n_failed,
             "as_of": _now_iso(),
