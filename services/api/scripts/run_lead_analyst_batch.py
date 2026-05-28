@@ -362,6 +362,63 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # Phase L — regulatory & policy from classified news events
+    # (export controls / antitrust / tariffs / litigation). The FDA/gov-award
+    # regulatory engine above misses these for tech names; this surfaces them
+    # with real article links so the LA can cite the regulation that actually
+    # moves mega-caps. Mirrors quant_briefing.to_llm_context.
+    try:
+        from app.engines.news_summarizer import render_regulatory_news_block
+        reg_news = render_regulatory_news_block(sym)
+        if reg_news:
+            lines.append("")
+            lines.append(reg_news)
+    except Exception:
+        pass
+
+    # 13F institutional flow (SEC EDGAR — MARKET_DERIVED). Top institutional
+    # holders + aggregate QoQ flow from parsed 13F-HR info tables. Gated on
+    # data — renders nothing when no holdings on file.
+    try:
+        from app.engines.institutional_engine import fetch_institutional_signal
+        inst = fetch_institutional_signal(sym)
+        if inst and inst.get("top_holders"):
+            asof = inst.get("as_of") or "n/a"
+            lines.append(f"\n### 13F INSTITUTIONAL FLOW (SEC EDGAR, as of {asof})")
+            lines.append(f"  Reporting institutions: {inst.get('holder_count', 0)}")
+            if inst.get("total_shares"):
+                lines.append(f"  Aggregate shares held (reporting filers): {inst['total_shares']:,.0f}")
+            ncp = inst.get("net_change_pct")
+            if ncp is not None:
+                direction = "↑" if ncp > 0 else ("↓" if ncp < 0 else "→")
+                lines.append(f"  Net QoQ change (reporting filers): {ncp:+.1f}% {direction}")
+            lines.append("  Top holders:")
+            for h in (inst.get("top_holders") or [])[:5]:
+                chg = h.get("change_pct")
+                chg_str = f" ({chg:+.1f}% QoQ)" if chg is not None else ""
+                lines.append(f"    - {h.get('institution_name', '?')}: {h.get('shares', 0):,.0f} sh{chg_str}")
+    except Exception:
+        pass
+
+    # Short interest (FINRA bi-monthly consolidated — MARKET_DERIVED). Float
+    # short %, days-to-cover, change vs prior settlement.
+    try:
+        from app.engines.short_interest import fetch_short_interest_signal
+        si = fetch_short_interest_signal(sym)
+        if si and si.get("short_interest_shares") is not None:
+            asof = si.get("settlement_date") or "n/a"
+            lines.append(f"\n### SHORT INTEREST (FINRA consolidated, as of {asof})")
+            lines.append(f"  Shares short: {si['short_interest_shares']:,.0f}")
+            if si.get("pct_of_shares_outstanding") is not None:
+                lines.append(f"  % of shares outstanding: {si['pct_of_shares_outstanding']:.2f}%")
+            if si.get("days_to_cover") is not None:
+                lines.append(f"  Days to cover: {si['days_to_cover']:.2f}")
+            if si.get("change_pct") is not None:
+                direction = "↑" if si["change_pct"] > 0 else ("↓" if si["change_pct"] < 0 else "→")
+                lines.append(f"  Change vs prior settlement: {si['change_pct']:+.1f}% {direction}")
+    except Exception:
+        pass
+
     return "\n".join(lines)
 
 
