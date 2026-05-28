@@ -42,14 +42,30 @@ SHORT_SELLER_BRIEFING_LOOKBACK_DAYS = int(
     os.getenv("SHORT_SELLER_BRIEFING_LOOKBACK_DAYS", "365")
 )
 
-# Symbol-extraction regex. Matches:
-#   $AAPL    — explicit cashtag (high-precision)
-#   AAPL:US  — Bloomberg-style suffix
-# A bare-token match (AAPL alone) is too noisy because short-seller titles
-# often include common English words in uppercase. We require an
-# unambiguous marker.
+# Symbol-extraction regex. Three patterns, ordered by precision:
+#   $AAPL          — explicit cashtag (high-precision)
+#   AAPL:US        — Bloomberg-style suffix
+#   ... (AAPL)     — parenthetical ticker (Bear Cave's standard format:
+#                    "Problems at Medical Properties Trust (MPT)")
+# Bare-token matching (AAPL alone) is too noisy — short-seller titles often
+# include common English words in uppercase. All three patterns require an
+# unambiguous marker; the parenthetical match additionally requires
+# preceding whitespace + 2-5 uppercase letters so it doesn't catch things
+# like "(CEO)" or "(US)".
 _CASHTAG_RE = re.compile(r"\$([A-Z]{1,5})\b")
 _BLOOMBERG_RE = re.compile(r"\b([A-Z]{1,5}):US\b")
+_PARENS_RE = re.compile(r"[\s\(]\(([A-Z]{2,5})\)")
+
+# Short, common English/abbreviation tokens that occasionally end up in
+# parentheses but are NOT tickers. Filtered out post-regex to keep the
+# parenthetical pattern from generating noise.
+_PARENS_BLOCKLIST = frozenset({
+    "US", "USA", "UK", "EU", "CEO", "CFO", "COO", "CTO", "CIO",
+    "ESG", "IPO", "IRS", "SEC", "DOJ", "FBI", "FTC", "FDA",
+    "AI", "ML", "VR", "AR",
+    "Q1", "Q2", "Q3", "Q4", "FY", "YOY", "YOY",
+    "NEW", "OLD", "OUT", "IN", "TBD", "TBA",
+})
 
 
 def _now_iso() -> str:
@@ -66,9 +82,11 @@ def _strip_html(s: str) -> str:
 
 
 def _extract_symbols(text_blob: str) -> set[str]:
-    """Pull candidate tickers from a text blob. Combines both regex forms +
-    a uniqueness pass. Bounded to 5-char uppercase tokens (matches standard
-    US equity ticker length)."""
+    """Pull candidate tickers from a text blob. Combines all three regex
+    forms + a uniqueness pass + a small blocklist for parenthetical
+    abbreviations (CEO, IPO, US, etc.). Bounded to 5-char uppercase
+    tokens (matches standard US equity ticker length). The known-symbols
+    filter applied downstream is the final precision gate."""
     if not text_blob:
         return set()
     plain = _strip_html(text_blob)
@@ -77,6 +95,10 @@ def _extract_symbols(text_blob: str) -> set[str]:
         out.add(m.group(1))
     for m in _BLOOMBERG_RE.finditer(plain):
         out.add(m.group(1))
+    for m in _PARENS_RE.finditer(plain):
+        sym = m.group(1)
+        if sym not in _PARENS_BLOCKLIST:
+            out.add(sym)
     return out
 
 
