@@ -16,6 +16,16 @@ log = logging.getLogger(__name__)
 EVENT_MONITOR_ENABLED = os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in ("1", "true", "yes")
 EVENT_MONITOR_INTERVAL_MINUTES = int(os.getenv("EVENT_MONITOR_INTERVAL_MINUTES", "15"))
 PRICE_MOVE_THRESHOLD_PCT = float(os.getenv("PRICE_MOVE_THRESHOLD_PCT", "0.05"))
+# S2 — hard daily cap on the number of Opus LA re-runs we'll trigger via
+# event_monitor. Each enqueued targeted_analyst_refresh costs ~$2.50 on
+# Opus. The cap protects against the worst-case where a market-wide
+# selloff or rumor cluster fires many price_move / 8-K triggers in a
+# single session. Counted against `market_events` rows with
+# processing_status IN ('processing', 'completed') for the calendar day
+# in UTC. Set to 0 to disable the cap.
+EVENT_MONITOR_MAX_DAILY_TRIGGERS = int(
+    os.getenv("EVENT_MONITOR_MAX_DAILY_TRIGGERS", "30")
+)
 
 EFTS_URL = (
     "https://efts.sec.gov/LATEST/search-index"
@@ -239,9 +249,46 @@ def handle_new_filing(event: dict, conn) -> str:
         log.warning("handle_new_filing: market_events insert failed: %s", e)
         return ""
 
-    # Step 3: submit to durable queue
+    # Step 3: submit to durable queue (subject to S2 daily cap)
     run_id = ""
     try:
+        # S2 — check the daily cap BEFORE enqueueing a costly Opus run.
+        # earnings_review is cheap (no LLM yet — line 1018 in durable_jobs)
+        # so we only gate targeted_analyst_refresh.
+        if event_type != "8k_earnings" and EVENT_MONITOR_MAX_DAILY_TRIGGERS > 0:
+            day_start = datetime.now(timezone.utc).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            ).isoformat()
+            try:
+                cnt_row = conn.execute(text(
+                    "SELECT COUNT(*) FROM market_events "
+                    "WHERE event_type NOT LIKE '8k_earnings%' "
+                    "  AND processing_run_id IS NOT NULL "
+                    "  AND created_at >= :day_start"
+                ), {"day_start": day_start}).fetchone()
+                count_today = int(cnt_row[0] or 0) if cnt_row else 0
+            except Exception:
+                count_today = 0
+            if count_today >= EVENT_MONITOR_MAX_DAILY_TRIGGERS:
+                log.warning(
+                    "event_monitor: daily LA-trigger cap reached "
+                    "(%d/%d); deferring %s/%s",
+                    count_today, EVENT_MONITOR_MAX_DAILY_TRIGGERS,
+                    symbol, event_type,
+                )
+                # Mark the market_events row as deferred so we can audit
+                # later. The next day's cycle will NOT re-attempt — these
+                # are designed to be one-shot triggers (the news/filing is
+                # already captured in market_events for downstream review).
+                try:
+                    conn.execute(text(
+                        "UPDATE market_events SET processing_status = 'deferred_daily_cap', "
+                        "updated_at = :now WHERE symbol = :sym AND event_type = :et "
+                        "AND event_date = :ed"
+                    ), {"now": now_iso, "sym": symbol, "et": event_type, "ed": filed_at or now_iso})
+                except Exception:
+                    pass
+                return ""
         from ..workers.durable_jobs import queue
         if event_type == "8k_earnings":
             state = queue.enqueue(
@@ -308,6 +355,24 @@ def check_price_moves(
     now_iso = now.isoformat()
     dedup_cutoff = (now - timedelta(hours=4)).isoformat()
 
+    # S2 — daily cap. Pre-compute today's count of trigger-inducing
+    # market_events so we stop inserting when we'd push past the cap.
+    cap = EVENT_MONITOR_MAX_DAILY_TRIGGERS
+    if cap > 0:
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        try:
+            cnt_row = conn.execute(text(
+                "SELECT COUNT(*) FROM market_events "
+                "WHERE event_type NOT LIKE '8k_earnings%' "
+                "  AND processing_run_id IS NOT NULL "
+                "  AND created_at >= :day_start"
+            ), {"day_start": day_start}).fetchone()
+            count_today = int(cnt_row[0] or 0) if cnt_row else 0
+        except Exception:
+            count_today = 0
+    else:
+        count_today = 0
+
     for sym in covered_symbols:
         try:
             intraday_row = conn.execute(text(
@@ -344,6 +409,19 @@ def check_price_moves(
                 log.debug("check_price_moves(%s): dedup hit, skipping", sym)
                 continue
 
+            # S2 — daily-cap guard. Once we'd push past the cap with one
+            # more enqueue, mark the event as deferred instead of pending
+            # so the durable-jobs worker doesn't pick it up.
+            status = "pending"
+            if cap > 0 and count_today >= cap:
+                status = "deferred_daily_cap"
+                log.warning(
+                    "event_monitor: daily LA-trigger cap reached "
+                    "(%d/%d); price_move on %s persisted but not queued",
+                    count_today, cap, sym,
+                )
+            else:
+                count_today += 1
             event_data_json = json.dumps(
                 {"price_change_pct": round(pct_change, 4),
                  "current": round(current, 4),
@@ -353,9 +431,9 @@ def check_price_moves(
             conn.execute(text(
                 "INSERT INTO market_events"
                 "(symbol, region, event_type, event_date, event_data, processing_status, created_at, updated_at) "
-                "VALUES (:sym, 'us', 'price_move_5pct', :now, :edata, 'pending', :now, :now)"
-            ), {"sym": sym, "now": now_iso, "edata": event_data_json})
-            triggered.append({"symbol": sym, "price_change_pct": pct_change})
+                "VALUES (:sym, 'us', 'price_move_5pct', :now, :edata, :status, :now, :now)"
+            ), {"sym": sym, "now": now_iso, "edata": event_data_json, "status": status})
+            triggered.append({"symbol": sym, "price_change_pct": pct_change, "status": status})
         except Exception as e:
             log.warning("check_price_moves(%s): %s", sym, e)
 

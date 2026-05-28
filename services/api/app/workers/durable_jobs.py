@@ -993,20 +993,69 @@ log = logging.getLogger(__name__)
 
 
 def _run_targeted_analyst(payload: dict) -> dict:
-    """Run analyst on a single symbol, triggered by a material 8-K event."""
+    """Run the Lead Analyst on a SINGLE symbol, triggered by a material
+    8-K event or 5%+ price move.
+
+    Pre-S2 this called run_analyst_latest() which ran the full universe
+    batch on every trigger (180 symbols × ~$2.50 = ~$450 per fire). That
+    cost-explosion bug was the reason EVENT_MONITOR_ENABLED was off in
+    prod. S2 reroutes to scripts/run_lead_analyst_batch.py --symbols=X
+    in a subprocess so we run exactly one symbol with a 15-minute hard
+    timeout. The same env-vars / flags / model selection apply.
+
+    The subprocess isolation is also defensive: a bug in the LA loop
+    can't crash the durable-job worker."""
+    import os
+    import subprocess
+    import sys
+
     symbol = payload.get("symbol")
     region = payload.get("region", "us")
     if not symbol:
         return {"ok": False, "error": "symbol required"}
-    # Full batch run — single-symbol override can be added in a future task
+
+    # Resolve the project root so subprocess can find the batch script
+    # whether the worker is running from /app (Fly) or services/api (local).
+    candidates = [
+        "/app/scripts/run_lead_analyst_batch.py",
+        os.path.join(os.getcwd(), "scripts/run_lead_analyst_batch.py"),
+    ]
+    script_path = next((p for p in candidates if os.path.isfile(p)), None)
+    if not script_path:
+        return {"ok": False, "error": "run_lead_analyst_batch.py not found"}
+    project_root = os.path.dirname(os.path.dirname(script_path))  # /app or services/api
+
+    env = {**os.environ}
+    env["PYTHONPATH"] = project_root + ":" + (env.get("PYTHONPATH") or "")
+
     try:
-        from ..engines.analyst import run_analyst_latest
-        from ..core.config import settings
-        run_analyst_latest(user_id=settings.DEFAULT_USER_ID)
-        return {"ok": True, "symbol": symbol, "region": region, "note": "full_batch_run"}
+        result = subprocess.run(
+            [sys.executable, "-u", script_path, f"--symbols={symbol.upper()}"],
+            cwd=project_root,
+            env=env,
+            timeout=900,        # 15-min hard cap per single-symbol LA run
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.TimeoutExpired:
+        log.warning("_run_targeted_analyst(%s) timed out after 900s", symbol)
+        return {"ok": False, "symbol": symbol, "error": "subprocess_timeout"}
     except Exception as e:
-        log.exception("_run_targeted_analyst(%s) failed: %s", symbol, e)
+        log.exception("_run_targeted_analyst(%s) failed to launch: %s", symbol, e)
         return {"ok": False, "error": str(e)}
+
+    # Surface a tail of stdout for observability without bloating the
+    # durable_jobs row payload. The batch script prints a SUMMARY block at
+    # the end which is the most useful slice.
+    return {
+        "ok": result.returncode == 0,
+        "symbol": symbol,
+        "region": region,
+        "returncode": result.returncode,
+        "stdout_tail": (result.stdout or "")[-800:],
+        "stderr_tail": (result.stderr or "")[-400:] if result.returncode != 0 else "",
+    }
 
 
 def _run_earnings_review(payload: dict) -> dict:
