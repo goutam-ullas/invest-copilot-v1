@@ -867,6 +867,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0155",
         module="app.migrations.versions.v20260528_0156_short_seller_reports",
     ),
+    # B1.c — PDUFA calendar. Pairs with B2's clinical_trial_signals to
+    # complete the pharma catalyst picture: CT.gov = active studies,
+    # PDUFA = pending FDA decisions on already-filed NDAs/BLAs.
+    Migration(
+        revision="20260528_0157",
+        down_revision="20260528_0156",
+        module="app.migrations.versions.v20260528_0157_pdufa_calendar",
+    ),
 ]
 
 

@@ -2179,6 +2179,20 @@ def job_short_seller_refresh():
         log.exception("scheduler: short_seller_refresh failed: %s", e)
 
 
+def job_pdufa_refresh():
+    """B1.c — daily refresh of the BioPharmCatalyst PDUFA calendar (FDA
+    decision dates on pending NDAs/BLAs). No-op unless PDUFA_ENGINE_ENABLED.
+    Sponsor-name fuzzy-match happens at fetch time so the persistence layer
+    stores the full calendar (re-runs are idempotent via UNIQUE)."""
+    log.info("scheduler: pdufa_refresh starting")
+    try:
+        from app.engines.pdufa_engine import run_pdufa_refresh
+        result = run_pdufa_refresh(region="us")
+        log.info("scheduler: pdufa_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: pdufa_refresh failed: %s", e)
+
+
 def job_clinical_trials_refresh():
     """B2 — weekly refresh of independent clinical-trial pipeline signals
     (ClinicalTrials.gov v2) into clinical_trial_signals. No-op unless
@@ -2763,6 +2777,16 @@ def start_scheduler():
         job_alt_demand_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=50),
         id="alt_demand_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B1.c — daily PDUFA calendar scrape. Pending FDA decisions are
+    # binary catalysts for pharma; the agent needs them fresh.
+    sched.add_job(
+        job_pdufa_refresh,
+        CronTrigger(hour=6, minute=20),
+        id="pdufa_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

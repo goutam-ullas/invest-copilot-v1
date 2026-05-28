@@ -441,6 +441,39 @@ class QuantBriefing:
         except Exception as _e:
             log.debug("quant_briefing clinical_trials failed for %s: %s", self.symbol, _e)
 
+        # ── PDUFA upcoming decisions (B1.c — INDEPENDENT, cached) ───
+        # Pairs with the clinical-trial pipeline block above. CT.gov tells
+        # the LA about ACTIVE studies; PDUFA tells it about pending FDA
+        # rulings on already-filed NDAs/BLAs (which are the most material
+        # binary catalysts for pharma). Surfaces as its own sub-block.
+        try:
+            from .pdufa_engine import fetch_pdufa_for_symbol
+            pdufas = fetch_pdufa_for_symbol(self.symbol, company_name=self.name)
+            if pdufas:
+                lines.append(
+                    f"\n### PDUFA UPCOMING DECISIONS "
+                    f"(BioPharmCatalyst, next 12mo, {len(pdufas)} decision(s))"
+                )
+                lines.append(
+                    "  FDA Prescription Drug User Fee Act target action dates "
+                    "for filed NDAs/BLAs. Binary catalyst events for pharma."
+                )
+                for p in pdufas[:5]:
+                    if not isinstance(p, dict):
+                        continue
+                    drug = (p.get("drug_name") or "?")[:80]
+                    dtype = p.get("drug_type") or "?"
+                    pdate = p.get("pdufa_date") or "n/a"
+                    indic = (p.get("indication") or "")[:80]
+                    url = p.get("source_url") or ""
+                    indic_suffix = f" — {indic}" if indic else ""
+                    lines.append(
+                        f"    - [{pdate}] {drug} ({dtype}){indic_suffix}  ({url})"
+                    )
+                _dyn_present["pdufa"] = True
+        except Exception as _e:
+            log.debug("quant_briefing pdufa failed for %s: %s", self.symbol, _e)
+
         # ── Alt-demand nowcast (Phase 3 — INDEPENDENT, cached) ──────
         try:
             from .alt_demand_engine import fetch_alt_demand_signal

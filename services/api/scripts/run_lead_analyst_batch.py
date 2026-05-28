@@ -419,6 +419,28 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # B1.c — PDUFA upcoming decisions (INDEPENDENT, pharma binary catalysts).
+    # Mirrors quant_briefing. Returns [] for non-pharma names so non-pharma
+    # briefings degrade cleanly.
+    try:
+        from app.engines.pdufa_engine import fetch_pdufa_for_symbol
+        pdufas = fetch_pdufa_for_symbol(sym)
+        if pdufas:
+            lines.append(f"\n### PDUFA UPCOMING DECISIONS (BioPharmCatalyst, next 12mo, {len(pdufas)} decision(s))")
+            lines.append("  FDA Prescription Drug User Fee Act target action dates for filed NDAs/BLAs. Binary catalyst events for pharma.")
+            for p in pdufas[:5]:
+                if not isinstance(p, dict):
+                    continue
+                drug = (p.get("drug_name") or "?")[:80]
+                dtype = p.get("drug_type") or "?"
+                pdate = p.get("pdufa_date") or "n/a"
+                indic = (p.get("indication") or "")[:80]
+                url = p.get("source_url") or ""
+                indic_suffix = f" — {indic}" if indic else ""
+                lines.append(f"    - [{pdate}] {drug} ({dtype}){indic_suffix}  ({url})")
+    except Exception:
+        pass
+
     # B1.a — short-seller reports (INDEPENDENT, MARKET-MOVING). Mirrors
     # quant_briefing.to_llm_context. Sector-agnostic (short sellers target
     # any name). Renders nothing when no reports in the lookback window.
