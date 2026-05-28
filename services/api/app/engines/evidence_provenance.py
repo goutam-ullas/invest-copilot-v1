@@ -71,6 +71,7 @@ _DYNAMIC_PROVENANCE: dict[str, tuple[str, str]] = {
     "pdufa": ("PDUFA upcoming decisions (BioPharmCatalyst)", INDEPENDENT),
     "activist": ("Activist filings (Schedule 13D / 13D-A, EDGAR)", INDEPENDENT),
     "proxy_governance": ("Governance (DEF 14A proxy statement)", SELF_REPORTED),
+    "energy_macro": ("Energy macro panel (Baker Hughes / EIA / OPEC)", INDEPENDENT),
 }
 
 _CLASS_LABEL = {
@@ -158,6 +159,8 @@ _HEADER_RULES: list[tuple[str, str, str]] = [
     ("13D", "Activist filings (Schedule 13D / 13D-A, EDGAR)", INDEPENDENT),
     ("GOVERNANCE", "Governance (DEF 14A proxy statement)", SELF_REPORTED),
     ("DEF 14A", "Governance (DEF 14A proxy statement)", SELF_REPORTED),
+    ("ENERGY MARKET CONDITIONS", "Energy macro panel (Baker Hughes / EIA / OPEC)", INDEPENDENT),
+    ("BAKER HUGHES", "Energy macro panel (Baker Hughes / EIA / OPEC)", INDEPENDENT),
 ]
 
 # Class → representative source_id for a credibility tier on a ledger item.

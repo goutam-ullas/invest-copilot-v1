@@ -2323,6 +2323,21 @@ def job_pdufa_news_extraction():
         log.exception("scheduler: pdufa_news_extraction failed: %s", e)
 
 
+def job_energy_macro_refresh():
+    """B3.b — weekly refresh of independent energy macro panel (Baker Hughes
+    NA rig count + EIA weekly petroleum status + OPEC press releases) into
+    energy_macro_signals. No-op unless ENERGY_MACRO_ENGINE_ENABLED. Single
+    global row per region; sector gating happens at the briefing layer so the
+    job runs irrespective of which symbols are in the universe."""
+    log.info("scheduler: energy_macro_refresh starting")
+    try:
+        from app.engines.energy_macro_engine import run_energy_macro_refresh
+        result = run_energy_macro_refresh(region="us")
+        log.info("scheduler: energy_macro_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: energy_macro_refresh failed: %s", e)
+
+
 def job_clinical_trials_refresh():
     """B2 — weekly refresh of independent clinical-trial pipeline signals
     (ClinicalTrials.gov v2) into clinical_trial_signals. No-op unless
@@ -2970,6 +2985,18 @@ def start_scheduler():
         job_clinical_trials_refresh,
         CronTrigger(day_of_week="sun", hour=5, minute=10),
         id="clinical_trials_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B3.b — weekly energy macro panel refresh (Baker Hughes / EIA / OPEC).
+    # Single global row per region; sector-gated at the briefing layer. Runs
+    # Saturday 03:30 UTC so all three feeds have settled after Friday's
+    # Baker Hughes release.
+    sched.add_job(
+        job_energy_macro_refresh,
+        CronTrigger(day_of_week="sat", hour=3, minute=30),
+        id="energy_macro_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

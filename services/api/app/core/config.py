@@ -23,6 +23,11 @@ class Settings:
     FMP_API_KEY: str = os.getenv("FMP_API_KEY", "")
     # Top-down Phase 1 — macro outlook engine (FRED + FOMC SEP + GDPNow + SPF + CBO).
     FRED_API_KEY: str = os.getenv("FRED_API_KEY", "")
+    # B3.b — energy macro panel (Baker Hughes / EIA / OPEC). EIA needs a free
+    # key (https://www.eia.gov/opendata/register.php, 5000 req/hr); without
+    # one the engine still surfaces Baker Hughes + OPEC.
+    EIA_API_KEY: str = os.getenv("EIA_API_KEY", "")
+    ENERGY_MACRO_ENGINE_ENABLED: bool = os.getenv("ENERGY_MACRO_ENGINE_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.

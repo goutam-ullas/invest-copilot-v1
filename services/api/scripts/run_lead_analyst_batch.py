@@ -552,6 +552,66 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # B3.b — energy macro panel (INDEPENDENT, sector-gated). For energy
+    # names, surface the latest Baker Hughes rig count + EIA weekly petroleum
+    # status + most-recent OPEC press release. Mirrors quant_briefing.
+    try:
+        from app.engines.energy_macro_engine import (
+            fetch_energy_macro_signal, is_energy_sector,
+        )
+        if is_energy_sector(sector):
+            em = fetch_energy_macro_signal(region="us")
+            if em and (em.get("summary") or em.get("rig") or em.get("eia") or em.get("opec")):
+                asof = (em.get("as_of") or "")[:10] or "n/a"
+                lines.append(
+                    f"\n### ENERGY MARKET CONDITIONS "
+                    f"(Baker Hughes + EIA + OPEC, as of {asof})"
+                )
+                if em.get("summary"):
+                    lines.append(f"  {em['summary']}")
+                rig = em.get("rig") or {}
+                if rig.get("rig_count") is not None:
+                    rc = rig["rig_count"]
+                    d = rig.get("delta")
+                    delta_str = (
+                        f" ({'+' if (d or 0) >= 0 else ''}{d} wow)"
+                        if d is not None else ""
+                    )
+                    asof_r = rig.get("as_of") or "n/a"
+                    lines.append(
+                        f"  - Baker Hughes NA rig count: {rc}{delta_str} "
+                        f"(week ending {asof_r})"
+                    )
+                eia = em.get("eia") or {}
+                if isinstance(eia, dict):
+                    cs = eia.get("crude_stocks") or {}
+                    if cs.get("value") is not None:
+                        val_mb = cs["value"] / 1000.0
+                        d = cs.get("delta")
+                        d_mb = (d / 1000.0) if d is not None else None
+                        delta_str = (
+                            f" ({'+' if (d_mb or 0) >= 0 else ''}{d_mb:.1f}M bbl wow)"
+                            if d_mb is not None else ""
+                        )
+                        lines.append(
+                            f"  - EIA U.S. crude stocks: {val_mb:.1f}M bbl{delta_str}"
+                        )
+                    prod = eia.get("crude_production") or {}
+                    if prod.get("value") is not None:
+                        lines.append(
+                            f"  - EIA U.S. field production: {prod['value']:,.0f} Mb/d"
+                        )
+                opec = em.get("opec") or {}
+                if isinstance(opec, dict) and opec.get("headline"):
+                    kind = opec.get("kind") or "general"
+                    date_str = opec.get("date") or "n/a"
+                    lines.append(
+                        f"  - OPEC latest [{kind}, {date_str}]: "
+                        f"{opec['headline'][:160]}"
+                    )
+    except Exception:
+        pass
+
     # B2 — clinical-trial pipeline (INDEPENDENT). Sector-gated upstream in
     # the engine; returns None for non-pharma. Mirrors quant_briefing.
     try:

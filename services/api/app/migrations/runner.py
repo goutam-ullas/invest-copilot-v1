@@ -891,6 +891,15 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0158",
         module="app.migrations.versions.v20260528_0159_proxy_governance",
     ),
+    # B3.b — energy macro signals (Baker Hughes North America rig count + EIA
+    # weekly petroleum status + OPEC press releases). Single global row per
+    # (region, run_ts); sector-gated downstream at the briefing layer so only
+    # energy-sector names see the `### ENERGY MARKET CONDITIONS` block.
+    Migration(
+        revision="20260528_0160",
+        down_revision="20260528_0159",
+        module="app.migrations.versions.v20260528_0160_energy_macro_signals",
+    ),
 ]
 
 
