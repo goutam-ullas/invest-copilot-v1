@@ -850,6 +850,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260526_0153",
         module="app.migrations.versions.v20260526_0154_goal_alignment_cache",
     ),
+    # B2 — cached clinical-trial pipeline signal (ClinicalTrials.gov v2).
+    # For pharma/biotech the clinical pipeline IS the valuation; Phase 3
+    # readouts and PDUFA dates are the largest catalysts. Sector-gated upstream.
+    Migration(
+        revision="20260528_0155",
+        down_revision="20260526_0154",
+        module="app.migrations.versions.v20260528_0155_clinical_trial_signals",
+    ),
 ]
 
 

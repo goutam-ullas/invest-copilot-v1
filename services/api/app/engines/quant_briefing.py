@@ -364,6 +364,48 @@ class QuantBriefing:
         except Exception as _e:
             log.debug("quant_briefing regulatory failed for %s: %s", self.symbol, _e)
 
+        # ── Clinical-trial pipeline (B2 — INDEPENDENT, cached) ──────
+        # For pharma/biotech the clinical pipeline IS the valuation: Phase 3
+        # readouts and PDUFA dates are the largest catalysts. The engine is
+        # sector-gated so this block silently degrades to nothing for
+        # non-pharma names (the fetch returns None). When data is present we
+        # surface phase counts + the next 3 most catalyst-relevant trials.
+        try:
+            from .clinical_trials_engine import fetch_clinical_signal
+            ct = fetch_clinical_signal(self.symbol)
+            if ct and ct.get("note") and ct.get("note") != "no active clinical-trial signal":
+                asof = ct.get("as_of") or "n/a"
+                lines.append(
+                    f"\n### CLINICAL TRIAL PIPELINE "
+                    f"(ClinicalTrials.gov, as of {asof[:10]})"
+                )
+                lines.append(f"  {ct['note']}")
+                notable = ct.get("notable_trials") or []
+                if notable:
+                    lines.append(
+                        "  Most catalyst-relevant trials (sorted Phase 3 first, "
+                        "then nearest primary completion):"
+                    )
+                    for tr in notable[:3]:
+                        if not isinstance(tr, dict):
+                            continue
+                        phase = tr.get("phase") or "?"
+                        nct = tr.get("nct_id") or ""
+                        title = (tr.get("title") or "")[:120]
+                        comp = (tr.get("primary_completion")
+                                or tr.get("overall_completion") or "n/a")
+                        conds = ", ".join(
+                            (tr.get("conditions") or [])[:2]
+                        )
+                        cond_suffix = f" — {conds}" if conds else ""
+                        lines.append(
+                            f"    - [{phase}] {title} (primary completion {comp}, "
+                            f"NCT={nct}){cond_suffix}"
+                        )
+                _dyn_present["clinical_trials"] = True
+        except Exception as _e:
+            log.debug("quant_briefing clinical_trials failed for %s: %s", self.symbol, _e)
+
         # ── Alt-demand nowcast (Phase 3 — INDEPENDENT, cached) ──────
         try:
             from .alt_demand_engine import fetch_alt_demand_signal

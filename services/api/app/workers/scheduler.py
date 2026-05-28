@@ -2164,6 +2164,22 @@ def job_regulatory_refresh():
         log.exception("scheduler: regulatory_refresh failed: %s", e)
 
 
+def job_clinical_trials_refresh():
+    """B2 — weekly refresh of independent clinical-trial pipeline signals
+    (ClinicalTrials.gov v2) into clinical_trial_signals. No-op unless
+    CLINICAL_TRIALS_ENGINE_ENABLED. Sector-gated inside the engine so passing
+    the full coverage universe is fine — non-pharma names are skipped without
+    API calls."""
+    log.info("scheduler: clinical_trials_refresh starting")
+    try:
+        from app.engines.clinical_trials_engine import run_clinical_trials_refresh
+        from app.engines.entity_resolution import iter_override_profiles
+        result = run_clinical_trials_refresh(iter_override_profiles(), region="us")
+        log.info("scheduler: clinical_trials_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: clinical_trials_refresh failed: %s", e)
+
+
 def job_alt_demand_refresh():
     """Phase 3 — weekly refresh of independent alt-demand signals (Wikipedia
     pageviews / GitHub activity) into alt_demand_signals. No-op unless
@@ -2732,6 +2748,17 @@ def start_scheduler():
         job_alt_demand_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=50),
         id="alt_demand_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B2 — weekly ClinicalTrials.gov refresh for the pharma/biotech cohort.
+    # Sector-gated inside the engine; non-pharma symbols are skipped without
+    # API calls. Runs late Sunday so it's done by the Monday-morning batch.
+    sched.add_job(
+        job_clinical_trials_refresh,
+        CronTrigger(day_of_week="sun", hour=5, minute=10),
+        id="clinical_trials_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

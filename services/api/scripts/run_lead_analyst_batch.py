@@ -419,6 +419,31 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # B2 — clinical-trial pipeline (INDEPENDENT). Sector-gated upstream in
+    # the engine; returns None for non-pharma. Mirrors quant_briefing.
+    try:
+        from app.engines.clinical_trials_engine import fetch_clinical_signal
+        ct = fetch_clinical_signal(sym)
+        if ct and ct.get("note") and ct.get("note") != "no active clinical-trial signal":
+            asof = (ct.get("as_of") or "n/a")[:10]
+            lines.append(f"\n### CLINICAL TRIAL PIPELINE (ClinicalTrials.gov, as of {asof})")
+            lines.append(f"  {ct['note']}")
+            notable = ct.get("notable_trials") or []
+            if notable:
+                lines.append("  Most catalyst-relevant trials (Phase 3 first, then nearest completion):")
+                for tr in notable[:3]:
+                    if not isinstance(tr, dict):
+                        continue
+                    phase = tr.get("phase") or "?"
+                    nct = tr.get("nct_id") or ""
+                    title = (tr.get("title") or "")[:120]
+                    comp = (tr.get("primary_completion") or tr.get("overall_completion") or "n/a")
+                    conds = ", ".join((tr.get("conditions") or [])[:2])
+                    cond_suffix = f" — {conds}" if conds else ""
+                    lines.append(f"    - [{phase}] {title} (primary completion {comp}, NCT={nct}){cond_suffix}")
+    except Exception:
+        pass
+
     return "\n".join(lines)
 
 
