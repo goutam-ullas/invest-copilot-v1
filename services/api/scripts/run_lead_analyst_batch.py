@@ -552,6 +552,51 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # B3.a — guidance consistency / track record (SELF_REPORTED).
+    # Surfaces management's credibility (hits / over-promises / sandbags)
+    # over the last N quarters. Discounts chronic over-promisers + boosts
+    # high-credibility names. Mirrors quant_briefing.
+    try:
+        from app.engines.guidance_consistency_engine import fetch_guidance_consistency
+        gc = fetch_guidance_consistency(sym)
+        if gc and (gc.get("n_quarters_analyzed") or 0) > 0 and gc.get("band") != "INSUFFICIENT":
+            n = gc["n_quarters_analyzed"]
+            lines.append(
+                f"\n### GUIDANCE CONSISTENCY ({n}Q track record, "
+                f"band {gc.get('band') or 'n/a'})"
+            )
+            lines.append(f"  {gc.get('summary') or ''}")
+            bits = []
+            if gc.get("hits_count") is not None:
+                bits.append(f"hits {gc['hits_count']}")
+            if gc.get("misses_count") is not None:
+                bits.append(f"misses {gc['misses_count']}")
+            if gc.get("over_promise_count"):
+                bits.append(f"over-promise {gc['over_promise_count']}")
+            if gc.get("sandbag_count"):
+                bits.append(f"sandbag {gc['sandbag_count']}")
+            if gc.get("credibility_score") is not None:
+                bits.append(f"credibility {gc['credibility_score']:.0f}/100")
+            if bits:
+                lines.append("  " + " | ".join(bits))
+            records = gc.get("per_quarter_records") or []
+            if records:
+                lines.append("  Recent quarters:")
+                for rec in records[-4:]:
+                    if not isinstance(rec, dict):
+                        continue
+                    gq = rec.get("guidance_quarter") or "?"
+                    oq = rec.get("outturn_quarter") or "?"
+                    gd = rec.get("guidance_direction") or "?"
+                    sp = rec.get("surprise_pct")
+                    cl = rec.get("classification") or rec.get("outcome") or "?"
+                    sp_str = f"{sp:+.1f}%" if isinstance(sp, (int, float)) else "n/a"
+                    lines.append(
+                        f"    - {gq} guided {gd} → {oq} EPS surprise {sp_str} ({cl})"
+                    )
+    except Exception:
+        pass
+
     # B3.b — energy macro panel (INDEPENDENT, sector-gated). For energy
     # names, surface the latest Baker Hughes rig count + EIA weekly petroleum
     # status + most-recent OPEC press release. Mirrors quant_briefing.

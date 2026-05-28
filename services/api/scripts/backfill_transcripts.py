@@ -1,22 +1,28 @@
 """Phase 6.1f one-off backfill: extract earnings-call transcript signals
-for the last N quarters per symbol (default 4).
+for the last N quarters per symbol (default 8).
 
 Today the daily `job_transcripts_refresh` only fetches the most recent
 quarter. The Phase 6.1f assumptions_researcher rule needs ≥2 quarters
-of history to detect "durable_raise" / "durable_cut" patterns. This
-script walks back N quarters per symbol via API Ninjas (Developer tier),
-calls the existing `extract_transcript_signals(symbol, year, quarter)`
-for each missing quarter, and writes to `earnings_transcript_signals`.
+of history to detect "durable_raise" / "durable_cut" patterns. B3.a
+(guidance_consistency_engine) needs ≥8 quarters of history to score
+systematic over-promise / sandbag patterns. This script walks back N
+quarters per symbol via API Ninjas (Developer tier), calls the existing
+`extract_transcript_signals(symbol, year, quarter)` for each missing
+quarter, and writes to `earnings_transcript_signals`.
 
 Idempotent: skips (symbol, quarter_label) rows that already exist.
 
 Usage (from services/api with venv activated):
-    PYTHONPATH=. python -m scripts.backfill_transcripts --eligible-only --n-quarters 4
-    PYTHONPATH=. python -m scripts.backfill_transcripts --symbols AAPL,MSFT,UBER --n-quarters 4
+    PYTHONPATH=. python -m scripts.backfill_transcripts --eligible-only --n-quarters 8
+    PYTHONPATH=. python -m scripts.backfill_transcripts --eligible-only --n-quarters 12
+    PYTHONPATH=. python -m scripts.backfill_transcripts --symbols AAPL,MSFT,UBER --n-quarters 12
     PYTHONPATH=. python -m scripts.backfill_transcripts --eligible-only --dry-run
 
-Cost: ~$0.002 Haiku per quarter × ~98 symbols × 3 backfill quarters ≈ $0.59 one-time.
-API Ninjas calls covered by Developer tier ($39/mo).
+Cost (B3.a deeper backfill):
+  Haiku: ~$0.002/quarter × ~150 symbols × ~7 new quarters ≈ $2.10 one-time
+  (or ~$0.002 × 200 symbols × 12 quarters ≈ $4.80 for the full 12Q max).
+  API Ninjas: covered by Developer tier ($39/mo), 100k/mo cap unbroken
+  (12Q × 200 syms = 2,400 calls << 100k).
 """
 from __future__ import annotations
 
@@ -85,8 +91,9 @@ def main(argv: list[str] | None = None) -> int:
                      help="Comma-separated symbol list (overrides --eligible-only).")
     parser.add_argument("--limit", type=int, default=150,
                         help="Max symbols to process (default 150).")
-    parser.add_argument("--n-quarters", type=int, default=4,
-                        help="Quarters per symbol to backfill (default 4).")
+    parser.add_argument("--n-quarters", type=int, default=8,
+                        help="Quarters per symbol to backfill (default 8 — was 4 pre-B3.a; "
+                             "consistency scoring wants 8-12 for stable credibility bands).")
     parser.add_argument("--dry-run", action="store_true",
                         help="Walk the universe and report what WOULD be fetched, no writes.")
     args = parser.parse_args(argv)

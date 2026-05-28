@@ -72,6 +72,7 @@ _DYNAMIC_PROVENANCE: dict[str, tuple[str, str]] = {
     "activist": ("Activist filings (Schedule 13D / 13D-A, EDGAR)", INDEPENDENT),
     "proxy_governance": ("Governance (DEF 14A proxy statement)", SELF_REPORTED),
     "energy_macro": ("Energy macro panel (Baker Hughes / EIA / OPEC)", INDEPENDENT),
+    "guidance_consistency": ("Guidance consistency (track record of guide vs outturn)", SELF_REPORTED),
 }
 
 _CLASS_LABEL = {
@@ -147,6 +148,9 @@ _HEADER_RULES: list[tuple[str, str, str]] = [
     ("OPPORTUNIT", "10-K Item 7 (MD&A) opportunities", SELF_REPORTED),
     ("SEGMENT", "Segment disclosure", SELF_REPORTED),
     ("TRANSCRIPT", "Earnings-call transcript", SELF_REPORTED),
+    # Order matters — "GUIDANCE CONSISTENCY" must come before the generic
+    # "GUIDANCE" rule so first-match-wins selects the more specific block.
+    ("GUIDANCE CONSISTENCY", "Guidance consistency (track record of guide vs outturn)", SELF_REPORTED),
     ("GUIDANCE", "Company guidance trajectory", SELF_REPORTED),
     ("13F", "13F institutional flow", MARKET_DERIVED),
     ("INSTITUTIONAL", "13F institutional flow", MARKET_DERIVED),

@@ -28,6 +28,10 @@ class Settings:
     # one the engine still surfaces Baker Hughes + OPEC.
     EIA_API_KEY: str = os.getenv("EIA_API_KEY", "")
     ENERGY_MACRO_ENGINE_ENABLED: bool = os.getenv("ENERGY_MACRO_ENGINE_ENABLED", "false").lower() in {"1", "true", "yes"}
+    # B3.a — guidance consistency engine (track record of guide vs outturn).
+    # No external calls / LLM cost; reads earnings_transcript_signals +
+    # earnings_actuals. Default OFF until empirically validated.
+    GUIDANCE_CONSISTENCY_ENABLED: bool = os.getenv("GUIDANCE_CONSISTENCY_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.

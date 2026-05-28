@@ -2323,6 +2323,21 @@ def job_pdufa_news_extraction():
         log.exception("scheduler: pdufa_news_extraction failed: %s", e)
 
 
+def job_guidance_consistency_refresh():
+    """B3.a — weekly refresh of guidance_consistency for every symbol with
+    transcript history. Reads forward_guidance + Q+1 actuals; no external
+    calls, no LLM cost. No-op unless GUIDANCE_CONSISTENCY_ENABLED."""
+    log.info("scheduler: guidance_consistency_refresh starting")
+    try:
+        from app.engines.guidance_consistency_engine import (
+            run_guidance_consistency_refresh,
+        )
+        result = run_guidance_consistency_refresh(symbols=None, region="us")
+        log.info("scheduler: guidance_consistency_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: guidance_consistency_refresh failed: %s", e)
+
+
 def job_energy_macro_refresh():
     """B3.b — weekly refresh of independent energy macro panel (Baker Hughes
     NA rig count + EIA weekly petroleum status + OPEC press releases) into
@@ -2997,6 +3012,18 @@ def start_scheduler():
         job_energy_macro_refresh,
         CronTrigger(day_of_week="sat", hour=3, minute=30),
         id="energy_macro_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B3.a — weekly guidance consistency refresh. No external calls / LLM
+    # cost; just reads earnings_transcript_signals + earnings_actuals.
+    # Runs Sunday 04:15 UTC so transcripts + actuals updated earlier in
+    # the week are picked up before the Monday-morning batch.
+    sched.add_job(
+        job_guidance_consistency_refresh,
+        CronTrigger(day_of_week="sun", hour=4, minute=15),
+        id="guidance_consistency_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

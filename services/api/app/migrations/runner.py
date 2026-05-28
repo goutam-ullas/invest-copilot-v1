@@ -900,6 +900,15 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0159",
         module="app.migrations.versions.v20260528_0160_energy_macro_signals",
     ),
+    # B3.a — guidance consistency / over-promise track record. For each
+    # symbol, joins forward_guidance from earnings_transcript_signals to the
+    # subsequent quarter's earnings_actuals to detect chronic over-promise
+    # vs sandbag patterns.
+    Migration(
+        revision="20260528_0161",
+        down_revision="20260528_0160",
+        module="app.migrations.versions.v20260528_0161_guidance_consistency",
+    ),
 ]
 
 
