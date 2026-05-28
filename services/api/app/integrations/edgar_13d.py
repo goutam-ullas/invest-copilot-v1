@@ -110,20 +110,20 @@ def fetch_recent_13d_filings(*, days: int = 7, page_size: int = 100) -> list[dic
           "filing_date":    str | None, # ISO YYYY-MM-DD
         }
     """
-    today = _dt.date.today()
-    since = today - _dt.timedelta(days=days)
+    # EDGAR EFTS rejects `dateRange=custom` with HTTP 500 in many calling
+    # patterns; we just request most-recent-first and let the engine filter
+    # by date downstream. The endpoint paginates with `from` + `size`
+    # (server-cap 100) — sufficient for daily catchup since 13D + 13D-A
+    # universe-wide volume is well under 100/day.
     params = {
         "q": "",
         "forms": "SC 13D,SC 13D/A",
-        "dateRange": "custom",
-        "startdt": since.isoformat(),
-        "enddt": today.isoformat(),
-        # The endpoint paginates with `from` + `size`, capped server-side
-        # at 100. We can keep it as-is for v1 — daily volume of 13D + 13D/A
-        # across the universe is typically well under 100.
         "from": 0,
         "size": min(int(page_size), 100),
     }
+    # Stash `days` so the engine can filter post-fetch (we discard older
+    # filings even though the endpoint may include some).
+    horizon = _dt.date.today() - _dt.timedelta(days=days)
     try:
         r = requests.get(_EFTS_URL, headers=_UA, params=params, timeout=_TIMEOUT)
     except requests.RequestException as e:
@@ -187,6 +187,16 @@ def fetch_recent_13d_filings(*, days: int = 7, page_size: int = 100) -> list[dic
         else:
             filing_date = None
 
+        # Apply the date horizon downstream (since EFTS server-side
+        # filtering is unreliable). Skip when filing_date is before the
+        # caller's window.
+        if filing_date:
+            try:
+                fd_obj = _dt.datetime.strptime(filing_date, "%Y-%m-%d").date()
+                if fd_obj < horizon:
+                    continue
+            except ValueError:
+                pass
         out.append({
             "accession_no": str(accession),
             "form_type": form,
