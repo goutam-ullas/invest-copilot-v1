@@ -46,10 +46,35 @@ def test_publisher_for_url_recognizes_supported_domains():
     assert be.publisher_for_url("https://markets.bloomberg.com/x") == "bloomberg.com"
 
 
+def test_publisher_for_url_recognizes_dow_jones_siblings():
+    """Barrons + MarketWatch are Dow Jones SSO siblings of WSJ; the
+    same WSJ Digital sub authenticates all three so they share the
+    cookie env var."""
+    assert be.publisher_for_url("https://www.barrons.com/articles/foo") == "barrons.com"
+    assert be.publisher_for_url("https://barrons.com/news/xyz") == "barrons.com"
+    assert be.publisher_for_url("https://www.marketwatch.com/story/foo") == "marketwatch.com"
+    assert be.publisher_for_url("https://marketwatch.com/story/xyz") == "marketwatch.com"
+
+
 def test_publisher_for_url_returns_none_for_unsupported():
     assert be.publisher_for_url("https://reuters.com/x") is None
     assert be.publisher_for_url("https://ft.com/x") is None
     assert be.publisher_for_url("https://example.com/x") is None
+
+
+def test_barrons_and_marketwatch_share_wsj_cookie(monkeypatch):
+    """Single WSJ_COOKIE_JSON Fly secret should authenticate all three
+    Dow Jones properties (wsj.com / barrons.com / marketwatch.com).
+    Verified by reading the env name from _PUBLISHER_COOKIE_ENV."""
+    payload = {"cookies": [{"name": "djcs", "value": "x", "domain": ".dowjones.com", "path": "/"}], "origins": []}
+    monkeypatch.setenv("WSJ_COOKIE_JSON", json.dumps(payload))
+    # All three should resolve to the same cookie set
+    assert be.load_cookies("wsj.com") is not None
+    assert be.load_cookies("barrons.com") is not None
+    assert be.load_cookies("marketwatch.com") is not None
+    # Bloomberg's distinct env var is unaffected
+    monkeypatch.delenv("BLOOMBERG_COOKIE_JSON", raising=False)
+    assert be.load_cookies("bloomberg.com") is None
 
 
 def test_load_cookies_returns_none_when_env_unset(monkeypatch):

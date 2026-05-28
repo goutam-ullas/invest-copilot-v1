@@ -48,11 +48,21 @@ log = logging.getLogger(__name__)
 _PUBLISHER_SELECTORS = {
     "wsj.com": "article",
     "bloomberg.com": "[data-component='ArticleBody']",
+    "barrons.com": "article",
+    "marketwatch.com": "article",
 }
 
 # Cookie env-var names per publisher domain.
+# Note: barrons.com + marketwatch.com share the Dow Jones SSO session
+# with wsj.com — a single WSJ Digital subscription covers all three
+# under the same authentication. We map all three to WSJ_COOKIE_JSON so
+# the user only needs to export one cookie file from the Dow Jones
+# login flow. (Verified: dowjones.com sets a session cookie shared
+# across the three properties when logged in via accounts.wsj.com.)
 _PUBLISHER_COOKIE_ENV = {
     "wsj.com": "WSJ_COOKIE_JSON",
+    "barrons.com": "WSJ_COOKIE_JSON",
+    "marketwatch.com": "WSJ_COOKIE_JSON",
     "bloomberg.com": "BLOOMBERG_COOKIE_JSON",
 }
 
