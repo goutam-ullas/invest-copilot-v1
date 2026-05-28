@@ -53,9 +53,14 @@ primary_region = 'fra'
   processes = ['app']
 
 [[vm]]
+  # 2026-05-29 — bump worker from shared-cpu-1x:1024MB to
+  # shared-cpu-2x:2048MB for B3.c Phase 3a Playwright Chromium
+  # extraction. Each Chromium spawn uses ~200-400MB; the existing
+  # background-job workload + a fresh browser session needs more
+  # headroom than 1 GB to avoid OOM kills under bursty load.
   cpu_kind = 'shared'
-  cpus = 1
-  memory_mb = 1024
+  cpus = 2
+  memory_mb = 2048
   processes = ['worker']
 
 [[vm]]
