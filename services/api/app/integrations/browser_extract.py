@@ -47,29 +47,36 @@ log = logging.getLogger(__name__)
 # avoid extracting an in-progress JS-rendered shell).
 _PUBLISHER_SELECTORS = {
     "wsj.com": "article",
-    "bloomberg.com": "[data-component='ArticleBody']",
 }
 
 # Cookie env-var names per publisher domain.
 #
 # Note on Barrons + MarketWatch: a WSJ Digital subscription nominally
-# covers all three Dow Jones properties via shared SSO. We initially
-# included barrons.com + marketwatch.com here. Verified 2026-05-29:
-# DJ uses DIFFERENT bot detection on the sister sites — WSJ uses
-# PerimeterX (defeatable with real Chrome via `channel="chrome"`),
-# but Barrons + MarketWatch use DataDome which is materially harder
-# to evade (TLS fingerprinting + behavioral analysis + canvas
-# fingerprinting). Even with valid subscriber cookies + real Chrome,
-# DataDome served a 1.5 KB CAPTCHA challenge page instead of the
-# article body. Without an active bypass strategy (paid API, manual
-# session refresh, etc.), automated extraction from these domains is
-# not reliable. Removing from the publisher list so the engine
-# doesn't waste browser cycles on URLs that will return None.
+# covers all three Dow Jones properties via shared SSO. Verified
+# 2026-05-29: DJ uses DIFFERENT bot detection on the sister sites —
+# WSJ uses PerimeterX (defeatable with real Chrome via
+# `channel="chrome"`), but Barrons + MarketWatch use DataDome which is
+# materially harder to evade (TLS fingerprinting + behavioral analysis
+# + canvas fingerprinting). Even with valid subscriber cookies + real
+# Chrome, DataDome served a 1.5 KB CAPTCHA stub. Removed from publisher
+# list so the engine doesn't waste browser cycles.
+#
+# Note on Bloomberg: also dropped 2026-05-29. Bloomberg uses Auth0 on a
+# separate auth.bloomberg.com subdomain — EditThisCookie's default
+# current-domain export only captures .bloomberg.com cookies, missing
+# the Auth0 session state needed for subscriber authentication. Even
+# with all 64 bloomberg.com cookies replayed and real Chrome, Bloomberg
+# rendered the article in logged-out preview mode (~660 char excerpt
+# instead of full body). Cookies likely also CSRF-bound to the original
+# Chrome session so replay fails by design. Without a paid bypass API
+# (ScrapingBee/ZenRows ~$50-100/mo on top of subscription) Bloomberg
+# automation is not viable. Personal Bloomberg subscription still
+# valuable for human reading; just not automated extraction.
+#
 # Phase 1 trafilatura still attempts the public-HTTP path for any
-# non-paywalled portions (op-eds, free articles).
+# non-paywalled portions of all these domains (op-eds, free articles).
 _PUBLISHER_COOKIE_ENV = {
     "wsj.com": "WSJ_COOKIE_JSON",
-    "bloomberg.com": "BLOOMBERG_COOKIE_JSON",
 }
 
 # Headless Chromium default. Override via env for local debugging.

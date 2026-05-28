@@ -41,20 +41,21 @@ def test_domain_from_url_handles_invalid_input():
 
 def test_publisher_for_url_recognizes_supported_domains():
     assert be.publisher_for_url("https://www.wsj.com/articles/foo") == "wsj.com"
-    assert be.publisher_for_url("https://bloomberg.com/news/xyz") == "bloomberg.com"
-    # subdomain still matches
-    assert be.publisher_for_url("https://markets.bloomberg.com/x") == "bloomberg.com"
+    # NOTE: Bloomberg removed 2026-05-29 — see _PUBLISHER_COOKIE_ENV docstring
 
 
-def test_publisher_for_url_skips_datadome_protected_dj_siblings():
-    """Barrons + MarketWatch use DataDome bot detection (different from
-    WSJ's PerimeterX). DataDome evasion is materially harder + an
-    ongoing arms race. We deliberately do NOT include those domains in
-    the publisher list so the engine doesn't waste browser cycles
-    fetching what will return None. Phase 1 trafilatura still attempts
-    the public-HTTP path for non-paywalled portions."""
+def test_publisher_for_url_skips_unautomatable_publishers():
+    """Several T1 publishers were investigated for B3.c Phase 3a and
+    found incompatible with cookie-replay automation:
+      - Barrons + MarketWatch use DataDome (TLS fingerprinting +
+        behavioral analysis; not defeatable without paid bypass)
+      - Bloomberg uses Auth0 on auth.bloomberg.com (separate domain
+        cookies + CSRF binding make replay unreliable)
+    The engine should skip browser_extract for these domains so cycles
+    aren't wasted. Phase 1 trafilatura still tries the public path."""
     assert be.publisher_for_url("https://www.barrons.com/articles/foo") is None
     assert be.publisher_for_url("https://www.marketwatch.com/story/foo") is None
+    assert be.publisher_for_url("https://www.bloomberg.com/news/articles/x") is None
 
 
 def test_publisher_for_url_returns_none_for_unsupported():
@@ -76,14 +77,14 @@ def test_load_cookies_returns_none_on_invalid_publisher():
 def test_load_cookies_parses_storage_state_format(monkeypatch):
     payload = {
         "cookies": [
-            {"name": "blp_session", "value": "abc", "domain": ".bloomberg.com", "path": "/"},
+            {"name": "djcs", "value": "abc", "domain": ".dowjones.com", "path": "/"},
         ],
         "origins": [],
     }
-    monkeypatch.setenv("BLOOMBERG_COOKIE_JSON", json.dumps(payload))
-    out = be.load_cookies("bloomberg.com")
+    monkeypatch.setenv("WSJ_COOKIE_JSON", json.dumps(payload))
+    out = be.load_cookies("wsj.com")
     assert out is not None
-    assert out["cookies"][0]["name"] == "blp_session"
+    assert out["cookies"][0]["name"] == "djcs"
     assert out["origins"] == []
 
 

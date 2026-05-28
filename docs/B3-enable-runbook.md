@@ -410,9 +410,21 @@ have expired earlier than 30 days — refresh immediately.
   (a) a paid bypass API like ScrapingBee/ZenRows (~$50-100/mo on top
   of subscription), (b) manual session refresh via remote-debugging
   port, or (c) `undetected-chromedriver` (Selenium-based, ~50% reliable
-  and an ongoing arms race). Decision 2026-05-29: ship WSJ + Bloomberg
-  only; Phase 1 trafilatura still attempts the public path for any
-  non-paywalled Barrons/MW content.
+  and an ongoing arms race).
+- **Bloomberg is also NOT covered** despite Digital subscription.
+  Verified 2026-05-29: Bloomberg uses Auth0 on a separate
+  `auth.bloomberg.com` subdomain — EditThisCookie's current-domain
+  export only captures `.bloomberg.com` cookies, missing the Auth0
+  session state. Even with all bloomberg.com cookies replayed in real
+  Chrome, Bloomberg rendered the article in logged-out preview mode
+  (~660 char excerpt instead of full body). CSRF-binding compounds
+  the issue — Bloomberg's `_reg-csrf-token` is tied to the original
+  Chrome session and Playwright's new session rejects the token mismatch.
+  Decision 2026-05-29: **ship WSJ only**. Personal Bloomberg subscription
+  still valuable for human reading; automation deferred until a paid
+  bypass API or different architecture (session-replay daemon) is in
+  place. Phase 1 trafilatura still attempts the public path for any
+  non-paywalled Barrons/MW/Bloomberg content.
 
 ### Rollback
 
