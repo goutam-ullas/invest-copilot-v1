@@ -419,6 +419,31 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
     except Exception:
         pass
 
+    # B2.a — Schedule 13D / 13D-A activist filings (INDEPENDENT).
+    # Mirrors quant_briefing.to_llm_context.
+    try:
+        from app.engines.activist_engine import fetch_activist_signal
+        act = fetch_activist_signal(sym)
+        if act and act.get("count"):
+            lines.append(f"\n### ACTIVIST FILINGS (Schedule 13D / 13D-A, last 180 days, {act['count']} filing(s))")
+            filers = act.get("filers") or []
+            if filers:
+                lines.append(f"  Filers (5%+ activists): {', '.join(filers)}")
+            most_recent = act.get("most_recent_at")
+            if most_recent:
+                lines.append(f"  Most recent: {most_recent[:10]}")
+            lines.append("  Filings (most recent first; LA can pull full text via SEC):")
+            for f in (act.get("filings") or [])[:5]:
+                if not isinstance(f, dict):
+                    continue
+                fd = (f.get("filing_date") or "")[:10] or "n/a"
+                filer = f.get("filer_name") or "?"
+                form = f.get("form_type") or "?"
+                url = f.get("url") or ""
+                lines.append(f"    - [{fd}] {filer} ({form})  ({url})")
+    except Exception:
+        pass
+
     # B1.c — PDUFA upcoming decisions (INDEPENDENT, pharma binary catalysts).
     # Mirrors quant_briefing. Returns [] for non-pharma names so non-pharma
     # briefings degrade cleanly.

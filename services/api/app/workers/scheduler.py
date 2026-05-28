@@ -2179,6 +2179,19 @@ def job_short_seller_refresh():
         log.exception("scheduler: short_seller_refresh failed: %s", e)
 
 
+def job_activist_refresh():
+    """B2.a — daily EDGAR search for new Schedule 13D / 13D-A filings. No-op
+    unless ACTIVIST_ENGINE_ENABLED. Persists matched (subject CIK → ticker)
+    filings into activist_filings."""
+    log.info("scheduler: activist_refresh starting")
+    try:
+        from app.engines.activist_engine import run_activist_refresh
+        result = run_activist_refresh(region="us")
+        log.info("scheduler: activist_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: activist_refresh failed: %s", e)
+
+
 def job_pdufa_refresh():
     """B1.c — daily refresh of the BioPharmCatalyst PDUFA calendar (FDA
     decision dates on pending NDAs/BLAs). No-op unless PDUFA_ENGINE_ENABLED.
@@ -2777,6 +2790,15 @@ def start_scheduler():
         job_alt_demand_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=50),
         id="alt_demand_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B2.a — daily 13D / 13D-A activist filings search via EDGAR.
+    sched.add_job(
+        job_activist_refresh,
+        CronTrigger(hour=6, minute=35),
+        id="activist_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

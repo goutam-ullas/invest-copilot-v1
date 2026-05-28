@@ -875,6 +875,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0156",
         module="app.migrations.versions.v20260528_0157_pdufa_calendar",
     ),
+    # B2.a — Schedule 13D / 13D-A activist filings monitoring. EDGAR daily
+    # search → match issuer CIK → ticker. Activist campaigns are catalysts
+    # and the hit rate is asymmetric (activists pick targets carefully).
+    Migration(
+        revision="20260528_0158",
+        down_revision="20260528_0157",
+        module="app.migrations.versions.v20260528_0158_activist_filings",
+    ),
 ]
 
 

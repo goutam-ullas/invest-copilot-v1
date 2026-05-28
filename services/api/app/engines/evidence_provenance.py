@@ -69,6 +69,7 @@ _DYNAMIC_PROVENANCE: dict[str, tuple[str, str]] = {
     "clinical_trials": ("Clinical trial pipeline (ClinicalTrials.gov)", INDEPENDENT),
     "short_seller": ("Short-seller reports (Hindenburg / Muddy Waters / etc.)", INDEPENDENT),
     "pdufa": ("PDUFA upcoming decisions (BioPharmCatalyst)", INDEPENDENT),
+    "activist": ("Activist filings (Schedule 13D / 13D-A, EDGAR)", INDEPENDENT),
 }
 
 _CLASS_LABEL = {
@@ -152,6 +153,8 @@ _HEADER_RULES: list[tuple[str, str, str]] = [
     ("SHORT-SELLER", "Short-seller reports (Hindenburg / Muddy Waters / etc.)", INDEPENDENT),
     ("SHORT SELLER", "Short-seller reports (Hindenburg / Muddy Waters / etc.)", INDEPENDENT),
     ("PDUFA", "PDUFA upcoming decisions (BioPharmCatalyst)", INDEPENDENT),
+    ("ACTIVIST", "Activist filings (Schedule 13D / 13D-A, EDGAR)", INDEPENDENT),
+    ("13D", "Activist filings (Schedule 13D / 13D-A, EDGAR)", INDEPENDENT),
 ]
 
 # Class → representative source_id for a credibility tier on a ledger item.

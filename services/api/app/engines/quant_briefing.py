@@ -364,6 +364,38 @@ class QuantBriefing:
         except Exception as _e:
             log.debug("quant_briefing regulatory failed for %s: %s", self.symbol, _e)
 
+        # ── Schedule 13D / 13D-A activist filings (B2.a — INDEPENDENT) ──
+        # Activist 5%+ stakes WITH intent-to-influence (13D, not the passive
+        # 13G). Knowing an Elliott / Starboard / ValueAct letter dropped TODAY
+        # is alpha vs reading about it in tomorrow's WSJ. Block renders only
+        # for symbols with cached filings in the lookback window.
+        try:
+            from .activist_engine import fetch_activist_signal
+            act = fetch_activist_signal(self.symbol)
+            if act and act.get("count"):
+                lines.append(
+                    f"\n### ACTIVIST FILINGS (Schedule 13D / 13D-A, last 180 days, "
+                    f"{act['count']} filing(s))"
+                )
+                filers = act.get("filers") or []
+                if filers:
+                    lines.append(f"  Filers (5%+ activists): {', '.join(filers)}")
+                most_recent = act.get("most_recent_at")
+                if most_recent:
+                    lines.append(f"  Most recent: {most_recent[:10]}")
+                lines.append("  Filings (most recent first; LA can pull full text via SEC):")
+                for f in (act.get("filings") or [])[:5]:
+                    if not isinstance(f, dict):
+                        continue
+                    fd = (f.get("filing_date") or "")[:10] or "n/a"
+                    filer = f.get("filer_name") or "?"
+                    form = f.get("form_type") or "?"
+                    url = f.get("url") or ""
+                    lines.append(f"    - [{fd}] {filer} ({form})  ({url})")
+                _dyn_present["activist"] = True
+        except Exception as _e:
+            log.debug("quant_briefing activist failed for %s: %s", self.symbol, _e)
+
         # ── Short-seller report tracker (B1.a — INDEPENDENT, cached) ──
         # Hindenburg, Muddy Waters, Kerrisdale, Bear Cave et al. are
         # highly market-moving (20%+ single-session drops on report drop)
