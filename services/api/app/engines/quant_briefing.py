@@ -384,6 +384,40 @@ class QuantBriefing:
             if qb.get("upside_pct") is not None:
                 lines.append(f"  Quant upside: {qb['upside_pct']:.1%}")
 
+        # Phase X3 — Key opportunities to model (from filing_opportunities,
+        # the Item 7 MD&A + Item 1 Business extraction). Pre-Phase-X3 the
+        # Stage-1 gate at `_reconcile_scenario_pipeline_checks` required
+        # >=2 `modeling_frame.key_opportunities_to_model` items but no
+        # briefing block surfaced this data — the agent had to invent
+        # opportunities from filing text at Stage 1 (before any tools could
+        # query the engines). AAPL declared 0 and ate the first
+        # reconciliation retry. Surfacing the engine's structured output
+        # here gives the agent a copy-ready list. Block is gated on data;
+        # symbols without filing_opportunities rows render nothing.
+        try:
+            from .opportunities_engine import get_latest_opportunities
+            opps = get_latest_opportunities(self.symbol)
+            if opps:
+                ranked = _rank_opportunities_for_briefing(opps)
+                if ranked:
+                    asof = opps.get("as_of") or "n/a"
+                    lines.append(
+                        f"\n### KEY OPPORTUNITIES TO MODEL "
+                        f"(from filing_opportunities, as of {asof})"
+                    )
+                    lines.append(
+                        "  Use these as your `modeling_frame.key_opportunities_to_model` "
+                        "declarations (Stage 1 requires >=2). Each item below already "
+                        "has the {name, mechanism, magnitude_hint} shape the field needs."
+                    )
+                    for item in ranked[:5]:
+                        lines.append(
+                            f"  - {item['name']}: {item['mechanism']} "
+                            f"Magnitude hint: {item['magnitude_hint']}."
+                        )
+        except Exception as _e:
+            log.debug("quant_briefing opportunities block failed for %s: %s", self.symbol, _e)
+
         # D5 (2026-05-21) — Recent-quarter actuals anchor. Forces the LA
         # to reconcile its starting-year DCF growth against the most
         # recent reported quarter's actual EPS. Closes the gap where
@@ -511,6 +545,69 @@ class QuantBriefing:
             log.debug("quant_briefing evidence ledger failed for %s: %s", self.symbol, _e)
 
         return "\n".join(lines)
+
+
+_OPPORTUNITY_CATEGORIES = (
+    "technology_opportunity",
+    "regulatory_tailwind",
+    "market_expansion",
+    "demand_tailwind",
+    "competitive_advantage",
+)
+
+# Severity / probability / magnitude bands ranked numerically so we can
+# sort across categories. HIGH > MEDIUM > LOW; LARGE > MEDIUM > SMALL.
+_OPP_BAND_SCORE = {"HIGH": 3, "MEDIUM": 2, "LOW": 1, "LARGE": 3, "SMALL": 1}
+
+
+def _rank_opportunities_for_briefing(opps: dict) -> list[dict]:
+    """Flatten the multi-category opportunities payload from
+    `opportunities_engine.get_latest_opportunities` into a ranked list
+    suitable for the briefing's `### KEY OPPORTUNITIES TO MODEL` block.
+
+    Each output item is shaped exactly like the agent must produce for
+    `modeling_frame.key_opportunities_to_model`: `{name, mechanism,
+    magnitude_hint}`. Ranking score = severity + probability + magnitude
+    (each 1-3); ties broken by `consensus_priced_in=False` (i.e. items
+    the Street has NOT priced in are surfaced first — they're the
+    differentiated calls the agent should model). Returns up to 8 items
+    so the caller can slice top-N. Empty list when the payload has
+    nothing actionable.
+    """
+    flat: list[tuple[int, int, dict]] = []
+    for cat in _OPPORTUNITY_CATEGORIES:
+        items = opps.get(cat)
+        if not isinstance(items, list):
+            continue
+        for raw in items:
+            if not isinstance(raw, dict):
+                continue
+            title = (raw.get("title") or "").strip()
+            desc = (raw.get("description") or "").strip()
+            if not (title and desc):
+                continue
+            sev = _OPP_BAND_SCORE.get(str(raw.get("severity") or "").upper(), 2)
+            prob = _OPP_BAND_SCORE.get(str(raw.get("probability_band") or "").upper(), 2)
+            mag = _OPP_BAND_SCORE.get(str(raw.get("magnitude_band") or "").upper(), 2)
+            score = sev + prob + mag
+            # Tie-break: not-priced-in (= differentiated upside) ranks higher
+            priced = bool(raw.get("consensus_priced_in"))
+            tie = 0 if priced else 1
+            magnitude_hint = (
+                f"{str(raw.get('severity') or 'MEDIUM').upper()} severity / "
+                f"{str(raw.get('magnitude_band') or 'MEDIUM').upper()} magnitude, "
+                f"{str(raw.get('probability_band') or 'MEDIUM').upper()} probability, "
+                f"{str(raw.get('time_horizon') or 'mid-term')} horizon, "
+                f"{'NOT priced in' if not priced else 'consensus priced-in'}; "
+                f"category: {cat.replace('_', ' ')}"
+            )
+            flat.append((score, tie, {
+                "name": title[:120],
+                "mechanism": desc[:300] + ("." if not desc.endswith(".") else ""),
+                "magnitude_hint": magnitude_hint,
+            }))
+    flat.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [item for _s, _t, item in flat[:8]]
 
 
 def _build_recent_quarter_anchor(symbol: str) -> str | None:

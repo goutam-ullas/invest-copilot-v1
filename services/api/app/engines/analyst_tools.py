@@ -5459,6 +5459,73 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
             f"Bear scenarios carry higher risk premium than bull."
         )
 
+    # Phase X2 \u2014 cross-scenario monotonicity for custom forward_pe /
+    # peer_multiples submitted across bear/base/bull. The finalize-time
+    # check at `_reconcile_scenario_pipeline_checks` fires only at Stage 6,
+    # by which point the agent has already authored full rationales +
+    # evidence_citations for all three scenarios. Catching the violation
+    # at submission time keeps the agent off the retry treadmill that
+    # caused the AAPL force-accept (mature mega-cap pattern: agent applied
+    # uneven Services / pharma / quality premiums across scenarios).
+    # Escape hatch: skip the check when the method is in
+    # modeling_frame.method_limits \u2014 "this method is structurally broken
+    # for this name" is the agent's explicit out, already honored downstream
+    # by the auto-zero weighting at `_handle_understand_symbol`.
+    flagged_methods: set[str] = set()
+    if isinstance(modeling_frame, dict):
+        flagged_methods = {
+            str(m.get("method", "")).lower()
+            for m in (modeling_frame.get("method_limits") or [])
+            if isinstance(m, dict)
+        }
+
+    def _custom_multiple(bundle: dict, block_key: str, value_key: str) -> float | None:
+        blk = bundle.get(block_key) if isinstance(bundle, dict) else None
+        if not isinstance(blk, dict) or blk.get("mode") != "custom":
+            return None
+        raw = blk.get(value_key)
+        try:
+            return float(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    # forward_pe monotonicity \u2014 only enforced when ALL THREE scenarios
+    # declared a custom multiple (the auto-approved peer-median path is
+    # already monotonic by construction).
+    if "forward_pe" not in flagged_methods:
+        fp_b = _custom_multiple(stored_bundles.get("bear", {}), "forward_pe", "multiple")
+        fp_s = _custom_multiple(stored_bundles.get("base", {}), "forward_pe", "multiple")
+        fp_u = _custom_multiple(stored_bundles.get("bull", {}), "forward_pe", "multiple")
+        if fp_b is not None and fp_s is not None and fp_u is not None:
+            if fp_b > fp_s * _METHOD_MONOTONIC_TOL or fp_s > fp_u * _METHOD_MONOTONIC_TOL:
+                all_errors.append(
+                    f"forward_pe custom multiples are non-monotonic across scenarios: "
+                    f"bear={fp_b:.2f}x, base={fp_s:.2f}x, bull={fp_u:.2f}x. Each "
+                    f"scenario's multiple MUST satisfy bear <= base <= bull (within "
+                    f"1% tolerance) so the priced output is also monotonic. A bear "
+                    f"scenario with a higher multiple than base prices the method "
+                    f"ABOVE base \u2014 the bear assumptions aren't actually bearish "
+                    f"for this method. Re-run with monotonic multiples, OR add "
+                    f"forward_pe to `method_limits` in understand_symbol if "
+                    f"forward_pe is structurally broken for this name "
+                    f"(Services-premium / pharma-LOE / dividend-anchor patterns)."
+                )
+
+    # peer_multiples monotonicity \u2014 same logic, on ev_ebitda_multiple.
+    if "peer_multiples" not in flagged_methods and "peer" not in flagged_methods:
+        pm_b = _custom_multiple(stored_bundles.get("bear", {}), "peer_multiples", "ev_ebitda_multiple")
+        pm_s = _custom_multiple(stored_bundles.get("base", {}), "peer_multiples", "ev_ebitda_multiple")
+        pm_u = _custom_multiple(stored_bundles.get("bull", {}), "peer_multiples", "ev_ebitda_multiple")
+        if pm_b is not None and pm_s is not None and pm_u is not None:
+            if pm_b > pm_s * _METHOD_MONOTONIC_TOL or pm_s > pm_u * _METHOD_MONOTONIC_TOL:
+                all_errors.append(
+                    f"peer_multiples custom EV/EBITDA multiples are non-monotonic: "
+                    f"bear={pm_b:.2f}x, base={pm_s:.2f}x, bull={pm_u:.2f}x. Each "
+                    f"scenario's multiple MUST satisfy bear <= base <= bull (within "
+                    f"1% tolerance), OR add peer_multiples to `method_limits` in "
+                    f"understand_symbol if the peer set isn't representative."
+                )
+
     if all_errors:
         # Phase Q8c (2026-05-14) — count rejections by gate type so we can
         # measure how often each validation rule actually fires in
@@ -7209,8 +7276,12 @@ def _reconcile_scenario_pipeline_checks(
                 f"Stage 1 incomplete: declare >=2 `key_opportunities_to_model` "
                 f"(have {len(key_opps) if isinstance(key_opps, list) else 0}). "
                 f"These are upside drivers anchoring your base/bull case. "
-                f"Pull from filing_opportunities, optionality.evidence, or "
-                f"scenario growth/margin deltas. Each item: "
+                f"FIRST CHECK the briefing for a `### KEY OPPORTUNITIES TO MODEL` "
+                f"block — when present it lists pre-extracted opportunities "
+                f"already shaped as {{name, mechanism, magnitude_hint}} that "
+                f"you can copy verbatim. If that block is absent for this "
+                f"symbol, derive items from optionality.evidence or scenario "
+                f"growth/margin deltas. Each item: "
                 f"{{name, mechanism, magnitude_hint?}}."
             )
 
@@ -7543,15 +7614,49 @@ def _reconcile_scenario_pipeline_checks(
     return errors
 
 
-# Module-level so the regex compiles once. Looks for $-figure within 40
-# characters of a consensus keyword (either direction).
+# Module-level so the regex compiles once. Looks for $-figure within 20
+# characters of a consensus keyword (either direction). The window was
+# shrunk from 40→20 chars after the AAPL force-accept post-mortem: the
+# wider window caught DCF / Forward-P/E figures that happened to sit in
+# the same parenthetical clause as a (correct) sell-side citation. 20 is
+# still permissive enough for natural phrasings ("sell-side analyst target
+# of $324.21" gap = 18 chars). A second negating-trigger filter in
+# `_validate_consensus_citations` drops false positives where the gap text
+# names another valuation method or scenario term (so the agent is clearly
+# attributing the figure to a non-consensus source).
 _CONSENSUS_CITATION_RE = re.compile(
     r"(?i)"
     r"(?:sell-?side|consensus|analyst\s+(?:target|estimate|mean|consensus)|street)"
-    r"[^.;\n]{0,40}\$\s?(\d{1,4}(?:\.\d+)?)"
+    r"[^.;\n]{0,20}\$\s?(\d{1,4}(?:\.\d+)?)"
     r"|"
-    r"\$\s?(\d{1,4}(?:\.\d+)?)[^.;\n]{0,40}"
+    r"\$\s?(\d{1,4}(?:\.\d+)?)[^.;\n]{0,20}"
     r"(?:sell-?side|consensus|analyst\s+(?:target|estimate|mean|consensus)|street)"
+)
+
+
+# Negating triggers — case-insensitive substrings that, when present in the
+# gap between the dollar figure and the consensus keyword, prove the figure
+# is being attributed to a NON-consensus source (a Dawo model, a scenario
+# print, a sibling method in a method-breakdown parenthetical). Drops the
+# AAPL force-accept regression where the agent wrote
+# "$225 (DCF $186, Forward P/E 27x NTM EPS = $231, sell-side PT $324.21)"
+# — $186 was a DCF figure that the regex was mis-attributing to sell-side.
+# Order doesn't matter; ANY hit drops the candidate.
+_CONSENSUS_CITATION_NEGATING_TRIGGERS = (
+    # Other valuation methods — figure is OURS, not consensus's
+    "dcf", "forward p", "peer regression", "peer multiples", "peer comp",
+    "blended", "intrinsic", "internal model", "reverse dcf",
+    "rule of 40", "rule-of-40",
+    # Scenario / posture labels — figure is a per-scenario output. Note:
+    # bare "our base" / "our bear" / "our bull" are deliberately NOT
+    # triggers; they fire on contrastive prose like "Consensus mean is
+    # $586 versus our base" where $586 IS a consensus citation. The more
+    # specific {base,bear,bull} case / scenario forms below cover the
+    # actual attribution patterns.
+    "scenario", "print", "floor", "ceiling",
+    "base case", "bear case", "bull case",
+    # Authorship cues — figure is Dawo's, not the street's
+    "our model", "dawo",
 )
 
 
@@ -7856,11 +7961,25 @@ def _validate_consensus_citations(
         # No stored consensus to compare against; agent is free to cite.
         return errors
 
-    # Scan each prose field for consensus-paired $-figures.
+    # Scan each prose field for consensus-paired $-figures. Two-stage filter
+    # eliminates the AAPL false-positive class:
+    #   1. Per-match: drop if the surrounding sentence context names another
+    #      valuation method or a scenario term — the $-figure is the agent's
+    #      OWN number being contrasted with consensus, not a mis-citation.
+    #   2. Per-field: if ANY surviving match falls within ±5% of stored
+    #      consensus, treat the field as "validated" — the agent demonstrably
+    #      cited the correct value somewhere, so sibling out-of-tolerance
+    #      figures are ambient text, not parallel mis-citations. This kills
+    #      the regression where the AAPL agent wrote
+    #      "Blended base target $225, well below sell-side consensus $324.21"
+    #      — both $225 and $324.21 get captured by the regex, but $324.21
+    #      passing tolerance proves the agent cited consensus correctly.
     for fname in ("thesis", "why_now", "variant_perception", "primary_risk"):
         text_val = params.get(fname)
         if not isinstance(text_val, str) or not text_val:
             continue
+        pending_errors: list[str] = []
+        field_validated = False
         for m in _CONSENSUS_CITATION_RE.finditer(text_val):
             raw = m.group(1) or m.group(2)
             if not raw:
@@ -7872,28 +7991,48 @@ def _validate_consensus_citations(
             # Per-share-ratio carve-out — small figures are EPS / FCF / div.
             if cited < 20.0:
                 continue
-            # Compare against any stored consensus value within ±5%.
-            # Tighter than the composer's 2% target-anchor tolerance because
-            # citations of stored consensus should be near-verbatim — but
-            # looser than 2% to allow rounded prose like "~$550 consensus
-            # mean" for stored $551.75. The MSFT case ($584 vs stored
-            # $551.75 = 5.8% drift) lies just outside this band.
+            # Stage 1 — sentence-context negating-trigger filter. Expand to
+            # a ±40-char window around the match in the original text to
+            # catch triggers sitting BEFORE the $-figure or AFTER the
+            # keyword (e.g. "Blended-method base target $225 (... sell-side"
+            # — "blended" sits before the matched $225). Window is bounded
+            # so distant triggers in a different clause don't silence
+            # legitimate citation errors.
+            ms, me = m.span()
+            ctx_start = max(0, ms - 40)
+            ctx_end = min(len(text_val), me + 40)
+            ctx_lower = text_val[ctx_start:ctx_end].lower()
+            if any(t in ctx_lower for t in _CONSENSUS_CITATION_NEGATING_TRIGGERS):
+                continue
+            # Stage 2 — tolerance check. ±5% of any stored consensus value
+            # (mean/low/high). Tight enough to catch fabrications, loose
+            # enough for rounded prose ("~$550 consensus mean" for stored
+            # $551.75). The MSFT case ($584 vs stored $551.75 = 5.8% drift)
+            # lies just outside this band.
             ok = any(
                 abs(cited - ref) / ref <= 0.05
                 for ref, _label in stored_refs
             )
             if ok:
+                # The agent cited a correct consensus value SOMEWHERE in
+                # this field. Mark the whole field validated so any other
+                # out-of-tolerance siblings caught by the regex are
+                # suppressed (they're contextually different figures, not
+                # parallel mis-citations).
+                field_validated = True
                 continue
             stored_summary = ", ".join(
                 f"{lbl}=${ref:.2f}" for ref, lbl in stored_refs
             )
-            errors.append(
+            pending_errors.append(
                 f"{fname} cites ${cited:.2f} as a consensus/sell-side/analyst "
                 f"target, but stored sell-side targets are: {stored_summary}. "
                 f"The briefing's PT line is the canonical current consensus. "
                 f"Cite those values verbatim (or omit the citation if you "
                 f"disagree qualitatively)."
             )
+        if not field_validated:
+            errors.extend(pending_errors)
     return errors
 
 
