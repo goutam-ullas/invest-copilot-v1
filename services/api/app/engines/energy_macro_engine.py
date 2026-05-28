@@ -131,12 +131,22 @@ def compute_energy_macro_signal(region: str = "us") -> dict | None:
         return None
 
     # ── Baker Hughes (rig count) ──
+    # v2 — try the direct BH scrape first; if it fails (timeouts / bot
+    # protection have made this brittle), fall through to the FRED-mirror
+    # path which returns a proxy Industrial Production drilling index.
+    # Either source feeds the same downstream shape.
     rig: dict | None = None
     rig_delta: int | None = None
     rig_prev: int | None = None
     try:
         from ..integrations.baker_hughes import fetch_latest_us_rig_count
         rig_raw = fetch_latest_us_rig_count()
+        if not rig_raw:
+            try:
+                from ..integrations.fred_energy import fetch_rig_count_via_fred
+                rig_raw = fetch_rig_count_via_fred()
+            except Exception as e:
+                log.debug("energy_macro fred rig fallback failed: %s", e)
         if rig_raw:
             # Try to read the most-recent prior row to compute weekly delta.
             try:
@@ -164,10 +174,20 @@ def compute_energy_macro_signal(region: str = "us") -> dict | None:
         log.warning("energy_macro baker_hughes failed: %s", e)
 
     # ── EIA (weekly petroleum) ──
+    # v2 — try EIA's direct API first; if EIA_API_KEY is missing OR every
+    # series fails, fall through to the FRED mirror (which carries the same
+    # weekly EIA series under stable IDs). One FRED key covers what
+    # previously required two.
     eia: dict | None = None
     try:
         from ..integrations.eia import fetch_weekly_petroleum_status
         eia = fetch_weekly_petroleum_status()
+        if not eia:
+            try:
+                from ..integrations.fred_energy import fetch_weekly_petroleum_via_fred
+                eia = fetch_weekly_petroleum_via_fred()
+            except Exception as e:
+                log.debug("energy_macro fred petroleum fallback failed: %s", e)
     except Exception as e:
         log.warning("energy_macro eia failed: %s", e)
 

@@ -167,3 +167,104 @@ def test_opec_normalize_date_invalid():
     assert opec._normalize_date("not a date") is None
     assert opec._normalize_date("25 NotAMonth 2026") is None
     assert opec._normalize_date("") is None
+
+
+# ── FRED v2 fallback ───────────────────────────────────────────────────
+
+
+class _FREDResp:
+    def __init__(self, payload: dict, status_code: int = 200):
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self):
+        return self._payload
+
+
+def test_fred_petroleum_returns_none_without_key(monkeypatch):
+    from app.integrations import fred_energy
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    assert fred_energy.fetch_weekly_petroleum_via_fred() is None
+
+
+def test_fred_petroleum_parses_all_series(monkeypatch):
+    """When FRED returns two observations per series, the engine should
+    compose a dict matching the EIA shape so the engine swap is
+    transparent."""
+    from app.integrations import fred_energy
+    monkeypatch.setenv("FRED_API_KEY", "stub")
+
+    def _fake_get(url, params, headers, timeout):
+        if url.endswith("/series"):
+            return _FREDResp({"seriess": [{"units_short": "thousand barrels"}]})
+        # observations endpoint
+        return _FREDResp({"observations": [
+            {"date": "2026-05-23", "value": "425000"},
+            {"date": "2026-05-16", "value": "427400"},
+        ]})
+
+    with patch.object(fred_energy.requests, "get", side_effect=_fake_get):
+        out = fred_energy.fetch_weekly_petroleum_via_fred()
+    assert out is not None
+    for label in ("crude_stocks", "crude_production", "crude_imports", "gasoline_stocks"):
+        assert label in out, label
+        s = out[label]
+        assert s["value"] == 425000.0
+        assert s["prev_value"] == 427400.0
+        assert s["delta"] == 425000.0 - 427400.0
+        assert s["as_of"] == "2026-05-23"
+    assert out["as_of"] == "2026-05-23"
+    assert out["source_url"].startswith("https://fred.stlouisfed.org/")
+
+
+def test_fred_petroleum_drops_non200_response(monkeypatch):
+    from app.integrations import fred_energy
+    monkeypatch.setenv("FRED_API_KEY", "stub")
+    with patch.object(fred_energy.requests, "get",
+                      return_value=_FREDResp({}, status_code=500)):
+        assert fred_energy.fetch_weekly_petroleum_via_fred() is None
+
+
+def test_fred_petroleum_skips_missing_observations(monkeypatch):
+    """FRED uses '.' for missing values — those should be filtered out."""
+    from app.integrations import fred_energy
+    monkeypatch.setenv("FRED_API_KEY", "stub")
+
+    def _fake_get(url, params, headers, timeout):
+        if url.endswith("/series"):
+            return _FREDResp({"seriess": [{"units_short": "x"}]})
+        return _FREDResp({"observations": [{"date": "2026-05-23", "value": "."}]})
+
+    with patch.object(fred_energy.requests, "get", side_effect=_fake_get):
+        assert fred_energy.fetch_weekly_petroleum_via_fred() is None
+
+
+def test_fred_rig_count_returns_none_without_key(monkeypatch):
+    from app.integrations import fred_energy
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    assert fred_energy.fetch_rig_count_via_fred() is None
+
+
+def test_fred_rig_count_parses_valid_observation(monkeypatch):
+    from app.integrations import fred_energy
+    monkeypatch.setenv("FRED_API_KEY", "stub")
+    with patch.object(fred_energy.requests, "get",
+                      return_value=_FREDResp({"observations": [
+                          {"date": "2026-05-23", "value": "612"},
+                          {"date": "2026-05-16", "value": "609"},
+                      ]})):
+        out = fred_energy.fetch_rig_count_via_fred()
+    assert out is not None
+    assert out["rig_count"] == 612
+    assert out["as_of"] == "2026-05-23"
+    assert "fred.stlouisfed.org" in out["source_url"]
+
+
+def test_fred_rig_count_rejects_out_of_range(monkeypatch):
+    from app.integrations import fred_energy
+    monkeypatch.setenv("FRED_API_KEY", "stub")
+    with patch.object(fred_energy.requests, "get",
+                      return_value=_FREDResp({"observations": [
+                          {"date": "2026-05-23", "value": "99999"},
+                      ]})):
+        assert fred_energy.fetch_rig_count_via_fred() is None
