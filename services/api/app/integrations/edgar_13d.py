@@ -110,20 +110,23 @@ def fetch_recent_13d_filings(*, days: int = 7, page_size: int = 100) -> list[dic
           "filing_date":    str | None, # ISO YYYY-MM-DD
         }
     """
-    # EDGAR EFTS rejects `dateRange=custom` with HTTP 500 in many calling
-    # patterns; we just request most-recent-first and let the engine filter
-    # by date downstream. The endpoint paginates with `from` + `size`
-    # (server-cap 100) — sufficient for daily catchup since 13D + 13D-A
-    # universe-wide volume is well under 100/day.
-    params = {
+    # EDGAR EFTS's default ordering isn't strictly recency — we need to
+    # constrain the date range server-side. When `days` is large (>= 365)
+    # we skip the date filter entirely and rely on the engine-side
+    # lookback to gate the briefing block; that lets the engine populate
+    # the table with whatever EDGAR considers "most recent" regardless of
+    # system-clock alignment with EDGAR's data availability.
+    today = _dt.date.today()
+    horizon = today - _dt.timedelta(days=days)
+    params: dict[str, Any] = {
         "q": "",
         "forms": "SC 13D,SC 13D/A",
         "from": 0,
         "size": min(int(page_size), 100),
     }
-    # Stash `days` so the engine can filter post-fetch (we discard older
-    # filings even though the endpoint may include some).
-    horizon = _dt.date.today() - _dt.timedelta(days=days)
+    if days < 365:
+        params["startdt"] = horizon.isoformat()
+        params["enddt"] = today.isoformat()
     try:
         r = requests.get(_EFTS_URL, headers=_UA, params=params, timeout=_TIMEOUT)
     except requests.RequestException as e:
@@ -146,7 +149,11 @@ def fetch_recent_13d_filings(*, days: int = 7, page_size: int = 100) -> list[dic
         src = h.get("_source") or {}
         if not isinstance(src, dict):
             continue
-        accession = h.get("_id") or src.get("adsh")
+        # `adsh` is the clean accession number; `_id` is in the form
+        # 'ACCESSION:filename.htm' which we don't want for dedupe.
+        accession = src.get("adsh") or (
+            h.get("_id", "").split(":", 1)[0] if h.get("_id") else None
+        )
         form = src.get("form")
         if not (accession and form):
             continue

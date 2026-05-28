@@ -51,6 +51,10 @@ ACTIVIST_REFRESH_LOOKBACK_DAYS = int(
     os.getenv("ACTIVIST_REFRESH_LOOKBACK_DAYS", "14")
 )
 
+# Override `ACTIVIST_REFRESH_LOOKBACK_DAYS=730` (or anything >=365) to skip
+# the EDGAR-side date filter — useful for the initial backfill on
+# environments where the system clock isn't aligned with real-world today.
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
