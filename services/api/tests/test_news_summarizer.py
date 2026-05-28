@@ -250,3 +250,125 @@ def test_summarize_news_returns_structured_summary(db_engine):
 
 def test_summarize_news_returns_none_when_empty(db_engine):
     assert summarize_news("ZZZZZ") is None
+
+
+# ── B3.c Phase 0 — body_excerpt surfacing in the LA briefing ──────────
+
+
+def test_render_news_block_surfaces_body_for_tier_1(db_engine):
+    """T1 articles with a substantive body_excerpt must render a
+    `   BODY: ...` line below the headline + INSIGHT lines."""
+    now = datetime.now(timezone.utc)
+    long_body = (
+        "Apple reported quarterly results that materially exceeded "
+        "analyst expectations, with Services revenue growing 18% "
+        "year-over-year and iPhone revenue holding steady despite "
+        "tariff headwinds. Management indicated that Services margin "
+        "expansion is expected to continue through FY26, providing a "
+        "structural offset to hardware-side margin pressure. "
+        "Cook on the call emphasized that the new chip architecture "
+        "would not require pricing concessions in 2026."
+    )
+    _insert_article(
+        db_engine,
+        url="https://wsj.com/aapl-1",
+        source="The Wall Street Journal",
+        headline="Apple Q2 results beat consensus across segments",
+        published_at=now - timedelta(days=2),
+        related_symbols_hint="AAPL",
+        body_excerpt=long_body,
+    )
+    block = render_news_block("AAPL")
+    assert block is not None
+    assert "BODY:" in block
+    # Body excerpt content present (first ~50 chars)
+    assert "Apple reported quarterly results" in block
+
+
+def test_render_news_block_omits_body_for_tier_3(db_engine):
+    """Tier-3 (retail / opinion) articles must NOT render a BODY line
+    so Motley Fool / Benzinga don't bloat the briefing."""
+    now = datetime.now(timezone.utc)
+    long_body = (
+        "This is a 1500-character retail-opinion body about Apple, padded "
+        "with filler to ensure the >= 200-char gate would otherwise fire. "
+    ) * 12
+    _insert_article(
+        db_engine,
+        url="https://fool.com/aapl-opinion",
+        source="The Motley Fool",
+        headline="Why Apple stock could double in 2026 (retail opinion)",
+        published_at=now - timedelta(days=1),
+        related_symbols_hint="AAPL",
+        body_excerpt=long_body,
+    )
+    block = render_news_block("AAPL")
+    assert block is not None
+    # Headline still renders
+    assert "could double" in block
+    # But the BODY line must be suppressed for the T3 article
+    assert "BODY:" not in block
+
+
+def test_render_news_block_omits_body_when_missing(db_engine):
+    """A T1 article with body_excerpt=None must not render a BODY line."""
+    now = datetime.now(timezone.utc)
+    _insert_article(
+        db_engine,
+        url="https://reuters.com/aapl-no-body",
+        source="Reuters",
+        headline="Apple confirms supplier change for camera modules",
+        published_at=now - timedelta(days=1),
+        related_symbols_hint="AAPL",
+        body_excerpt=None,
+    )
+    block = render_news_block("AAPL")
+    assert block is not None
+    assert "supplier change" in block
+    assert "BODY:" not in block
+
+
+def test_render_news_block_omits_body_when_too_short(db_engine):
+    """body_excerpt < 200 chars is treated as headline-equivalent and
+    skipped (avoids re-rendering ~headline length text)."""
+    now = datetime.now(timezone.utc)
+    _insert_article(
+        db_engine,
+        url="https://reuters.com/aapl-short-body",
+        source="Reuters",
+        headline="Apple short headline about ASP guidance refresh",
+        published_at=now - timedelta(days=1),
+        related_symbols_hint="AAPL",
+        body_excerpt="Short body well under the gate.",  # ~32 chars
+    )
+    block = render_news_block("AAPL")
+    assert block is not None
+    assert "BODY:" not in block
+
+
+def test_render_news_block_truncates_body_at_1200_chars(db_engine):
+    """Long T1 bodies must be capped at 1200 chars in the briefing
+    block to keep the LA prompt size bounded."""
+    now = datetime.now(timezone.utc)
+    # 3000-char body
+    long_body = "A" * 3000
+    _insert_article(
+        db_engine,
+        url="https://reuters.com/aapl-long-body",
+        source="Reuters",
+        headline="Apple long-form deep-dive into iPhone supply chain shifts",
+        published_at=now - timedelta(days=1),
+        related_symbols_hint="AAPL",
+        body_excerpt=long_body,
+    )
+    block = render_news_block("AAPL")
+    assert block is not None
+    # Body should appear but truncated. `_shorten` appends "…" when
+    # truncating, so we check the rendered chunk is shorter than the
+    # original input.
+    body_line = next((ln for ln in block.split("\n") if ln.strip().startswith("BODY:")), None)
+    assert body_line is not None
+    # The line starts with "   BODY: " (9 chars) + body content. Total
+    # length should be roughly 9 + 1200 = ~1210 chars after truncation.
+    assert len(body_line) <= 1230  # small slack for truncation marker
+    assert len(body_line) >= 1100  # but actually used the long body

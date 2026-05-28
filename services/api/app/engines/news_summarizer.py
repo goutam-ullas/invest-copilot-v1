@@ -265,6 +265,18 @@ def render_news_block(
                 lines.append(f"   INSIGHT ({sent}): {reason}")
             else:
                 lines.append(f"   INSIGHT ({sent})")
+        # B3.c Phase 0 — surface body_excerpt / full_text for higher-tier
+        # articles so the LA reads the actual reporting, not just the
+        # headline + Polygon insight. Gate on credibility_tier <= 2 so
+        # Motley Fool / Benzinga / PR wires don't bloat the block. Prefer
+        # full_text (Phase 1 trafilatura output) over body_excerpt when
+        # both present. Cap at 1200 chars per article; ~6 articles ×
+        # 1200ch ≈ 7 KB extra context (~1.5 K Opus tokens).
+        tier = a.get("credibility_tier", 4)
+        if tier <= 2:
+            body = (a.get("full_text") or a.get("body_excerpt") or "").strip()
+            if body and len(body) >= 200:
+                lines.append(f"   BODY: {_shorten(body, 1200)}")
     lines.append("")
     # Closing guidance — same temporal-anchor + staleness discipline as
     # the LA's other tool results (D1 carries the same `today` framing).
