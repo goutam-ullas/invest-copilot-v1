@@ -400,6 +400,19 @@ have expired earlier than 30 days — refresh immediately.
   file from a different browser profile.
 - **Worker compute.** Each browser fetch is ~2s wall time + ~200 MB
   RAM. Cap defaults to 100/run; raise carefully on slow workers.
+- **Barrons + MarketWatch are NOT covered** despite being included in
+  the WSJ Digital subscription. Verified 2026-05-29: WSJ uses
+  PerimeterX (defeatable via `channel="chrome"` + stealth flags) but
+  Barrons + MarketWatch use **DataDome**, a materially harder bot
+  defense (TLS fingerprinting + behavioral + canvas fingerprinting).
+  Even with valid subscriber cookies + real Chrome, DataDome serves
+  a 1.5 KB CAPTCHA stub. Bypassing DataDome reliably requires either
+  (a) a paid bypass API like ScrapingBee/ZenRows (~$50-100/mo on top
+  of subscription), (b) manual session refresh via remote-debugging
+  port, or (c) `undetected-chromedriver` (Selenium-based, ~50% reliable
+  and an ongoing arms race). Decision 2026-05-29: ship WSJ + Bloomberg
+  only; Phase 1 trafilatura still attempts the public path for any
+  non-paywalled Barrons/MW content.
 
 ### Rollback
 

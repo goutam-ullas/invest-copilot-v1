@@ -48,21 +48,27 @@ log = logging.getLogger(__name__)
 _PUBLISHER_SELECTORS = {
     "wsj.com": "article",
     "bloomberg.com": "[data-component='ArticleBody']",
-    "barrons.com": "article",
-    "marketwatch.com": "article",
 }
 
 # Cookie env-var names per publisher domain.
-# Note: barrons.com + marketwatch.com share the Dow Jones SSO session
-# with wsj.com — a single WSJ Digital subscription covers all three
-# under the same authentication. We map all three to WSJ_COOKIE_JSON so
-# the user only needs to export one cookie file from the Dow Jones
-# login flow. (Verified: dowjones.com sets a session cookie shared
-# across the three properties when logged in via accounts.wsj.com.)
+#
+# Note on Barrons + MarketWatch: a WSJ Digital subscription nominally
+# covers all three Dow Jones properties via shared SSO. We initially
+# included barrons.com + marketwatch.com here. Verified 2026-05-29:
+# DJ uses DIFFERENT bot detection on the sister sites — WSJ uses
+# PerimeterX (defeatable with real Chrome via `channel="chrome"`),
+# but Barrons + MarketWatch use DataDome which is materially harder
+# to evade (TLS fingerprinting + behavioral analysis + canvas
+# fingerprinting). Even with valid subscriber cookies + real Chrome,
+# DataDome served a 1.5 KB CAPTCHA challenge page instead of the
+# article body. Without an active bypass strategy (paid API, manual
+# session refresh, etc.), automated extraction from these domains is
+# not reliable. Removing from the publisher list so the engine
+# doesn't waste browser cycles on URLs that will return None.
+# Phase 1 trafilatura still attempts the public-HTTP path for any
+# non-paywalled portions (op-eds, free articles).
 _PUBLISHER_COOKIE_ENV = {
     "wsj.com": "WSJ_COOKIE_JSON",
-    "barrons.com": "WSJ_COOKIE_JSON",
-    "marketwatch.com": "WSJ_COOKIE_JSON",
     "bloomberg.com": "BLOOMBERG_COOKIE_JSON",
 }
 
