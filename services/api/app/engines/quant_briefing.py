@@ -364,6 +364,65 @@ class QuantBriefing:
         except Exception as _e:
             log.debug("quant_briefing regulatory failed for %s: %s", self.symbol, _e)
 
+        # ── DEF 14A proxy governance (B2.b — SELF_REPORTED but distinct
+        # category from Item 1A; the proxy reveals governance / comp /
+        # voting-record signals that financials don't carry). Renders only
+        # when there's a fresh row + a meaningful summary.
+        try:
+            from .proxy_governance_engine import fetch_governance_signal
+            gov = fetch_governance_signal(self.symbol)
+            if gov and (gov.get("summary") or gov.get("red_flags") or gov.get("anti_takeover_provisions")):
+                fy = gov.get("fiscal_year")
+                fy_str = f"FY{fy}" if fy else "most recent"
+                lines.append(
+                    f"\n### GOVERNANCE (DEF 14A, {fy_str}, filed {gov.get('filing_date') or 'n/a'})"
+                )
+                if gov.get("summary"):
+                    lines.append(f"  {gov['summary']}")
+                # Quick-glance numerics
+                bits: list[str] = []
+                if gov.get("board_size"):
+                    indep = gov.get("board_independence_pct")
+                    if indep is not None:
+                        bits.append(f"Board: {gov['board_size']} ({indep:.0f}% independent)")
+                    else:
+                        bits.append(f"Board: {gov['board_size']}")
+                if gov.get("ceo_chair_combined") is True:
+                    if gov.get("lead_independent_director_present"):
+                        bits.append("CEO/Chair combined (LID present)")
+                    else:
+                        bits.append("CEO/Chair combined (NO LID)")
+                pay_ratio = gov.get("ceo_pay_ratio")
+                if pay_ratio is not None:
+                    bits.append(f"CEO pay ratio {int(pay_ratio):,}x")
+                sop = gov.get("say_on_pay_opposition_pct")
+                if sop is not None and sop > 10:
+                    bits.append(f"Say-on-pay opposition {sop:.0f}%")
+                if bits:
+                    lines.append("  " + " | ".join(bits))
+                atps = gov.get("anti_takeover_provisions") or []
+                if atps:
+                    lines.append(
+                        f"  Anti-takeover provisions: {', '.join(str(x) for x in atps[:5])}"
+                    )
+                red = gov.get("red_flags") or []
+                if red:
+                    lines.append("  Governance red flags:")
+                    for rf in red[:5]:
+                        if isinstance(rf, dict):
+                            cat = rf.get("category") or "?"
+                            sev = rf.get("severity") or ""
+                            note = (rf.get("note") or "")[:180]
+                            lines.append(f"    - [{sev}] {cat}: {note}")
+                        else:
+                            lines.append(f"    - {rf}")
+                url = gov.get("source_url")
+                if url:
+                    lines.append(f"  (Source: {url})")
+                _dyn_present["proxy_governance"] = True
+        except Exception as _e:
+            log.debug("quant_briefing proxy_governance failed for %s: %s", self.symbol, _e)
+
         # ── Schedule 13D / 13D-A activist filings (B2.a — INDEPENDENT) ──
         # Activist 5%+ stakes WITH intent-to-influence (13D, not the passive
         # 13G). Knowing an Elliott / Starboard / ValueAct letter dropped TODAY

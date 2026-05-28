@@ -883,6 +883,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0157",
         module="app.migrations.versions.v20260528_0158_activist_filings",
     ),
+    # B2.b — DEF 14A proxy governance signals (board composition, exec comp,
+    # voting record, anti-takeover provisions). Haiku-extracted from the
+    # most recent annual proxy statement; pre-fraud red flags hide here.
+    Migration(
+        revision="20260528_0159",
+        down_revision="20260528_0158",
+        module="app.migrations.versions.v20260528_0159_proxy_governance",
+    ),
 ]
 
 

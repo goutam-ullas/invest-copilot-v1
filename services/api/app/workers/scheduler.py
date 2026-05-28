@@ -2266,6 +2266,22 @@ def job_short_seller_refresh():
         log.exception("scheduler: short_seller_refresh failed: %s", e)
 
 
+def job_proxy_governance_refresh():
+    """B2.b — weekly refresh of DEF 14A governance signals (Haiku-extracted
+    board composition, exec comp, voting record, anti-takeover provisions,
+    red flags). No-op unless PROXY_GOVERNANCE_ENABLED. Uses entity_resolution
+    profiles for the coverage universe; idempotent via UNIQUE(symbol,
+    accession_no) so weekly re-runs only spend Haiku on NEW proxies."""
+    log.info("scheduler: proxy_governance_refresh starting")
+    try:
+        from app.engines.proxy_governance_engine import run_proxy_governance_refresh
+        from app.engines.entity_resolution import iter_override_profiles
+        result = run_proxy_governance_refresh(iter_override_profiles(), region="us")
+        log.info("scheduler: proxy_governance_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: proxy_governance_refresh failed: %s", e)
+
+
 def job_activist_refresh():
     """B2.a — daily EDGAR search for new Schedule 13D / 13D-A filings. No-op
     unless ACTIVIST_ENGINE_ENABLED. Persists matched (subject CIK → ticker)
@@ -2891,6 +2907,17 @@ def start_scheduler():
         job_alt_demand_refresh,
         CronTrigger(day_of_week="sun", hour=4, minute=50),
         id="alt_demand_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # B2.b — weekly DEF 14A proxy governance Haiku extraction (Sun 06:50).
+    # Proxies file annually so weekly cadence catches new filings within
+    # one week; idempotent via UNIQUE(symbol, accession_no).
+    sched.add_job(
+        job_proxy_governance_refresh,
+        CronTrigger(day_of_week="sun", hour=6, minute=50),
+        id="proxy_governance_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
