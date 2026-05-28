@@ -124,11 +124,12 @@ def _call_haiku_extraction(text_blob: str) -> dict | None:
     """One Haiku tool-use call. Returns the structured payload dict or None
     on any failure."""
     try:
-        from ..integrations.anthropic_client import get_client
-    except Exception:
+        from ..integrations.anthropic_client import get_anthropic_client
+    except Exception as e:
+        log.debug("proxy_governance Anthropic client import failed: %s", e)
         return None
     try:
-        client = get_client()
+        client = get_anthropic_client()
         resp = client.messages.create(
             model=PROXY_GOVERNANCE_MODEL,
             max_tokens=1500,
@@ -138,7 +139,7 @@ def _call_haiku_extraction(text_blob: str) -> dict | None:
             messages=[{"role": "user", "content": text_blob}],
         )
     except Exception as e:
-        log.debug("proxy_governance Haiku call failed: %s", e)
+        log.warning("proxy_governance Haiku call failed: %s", e)
         return None
     for block in (getattr(resp, "content", None) or []):
         if (getattr(block, "type", None) == "tool_use"

@@ -197,13 +197,14 @@ def _extract_pdufa_from_article(headline: str, body: str) -> dict | None:
     """One Haiku call extracting structured PDUFA fields. Returns None on
     any failure (network, validation, low confidence). Never raises."""
     try:
-        from ..integrations.anthropic_client import get_client
-    except Exception:
+        from ..integrations.anthropic_client import get_anthropic_client
+    except Exception as e:
+        log.debug("pdufa Anthropic client import failed: %s", e)
         return None
     body_clipped = (body or "")[:3000]  # cap input cost
     user = f"# Headline\n{headline}\n\n# Body\n{body_clipped}"
     try:
-        client = get_client()
+        client = get_anthropic_client()
         resp = client.messages.create(
             model=os.getenv("PDUFA_EXTRACT_MODEL", "claude-haiku-4-5"),
             max_tokens=400,
