@@ -237,6 +237,28 @@ class QuantBriefing:
                     f"consensus. Cite verbatim or omit; never paraphrase or "
                     f"substitute internal model targets here."
                 )
+            # Analyst signals that should SHAPE scenarios (not just the PT).
+            # Co-locate the forward analyst views — revision momentum, beat
+            # track record, rating skew — so the LA cites them in the matching
+            # bull/base/bear scenario (WS2 requires ≥1 such citation).
+            c = self.consensus or {}
+            ss_signals: list[str] = []
+            if c.get("revision_momentum_90d"):
+                ss_signals.append(f"estimate revisions (90d): {c['revision_momentum_90d']}")
+            if c.get("beat_rate_8q") is not None:
+                ss_signals.append(f"beat rate (8Q): {c['beat_rate_8q']:.0%}")
+            if counts:
+                _tot = sum(counts.values())
+                _buy = counts.get("strong_buy", 0) + counts.get("buy", 0)
+                _sell = counts.get("sell", 0) + counts.get("strong_sell", 0)
+                if _tot:
+                    ss_signals.append(f"rating skew: {_buy} buy / {_sell} sell of {_tot}")
+            if ss_signals:
+                lines.append(
+                    "  Analyst signals to weigh INTO the scenarios "
+                    "(rising revisions/upgrades → lift base/bull; cuts/downgrades → "
+                    f"weight bear): {'; '.join(ss_signals)}."
+                )
 
         # ── Technical ───────────────────────────────────────────────
         if self.technicals:
@@ -258,10 +280,13 @@ class QuantBriefing:
 
         # ── Filing Sentiment ────────────────────────────────────────
         if self.filing_sentiment:
-            lines.append(f"\n### FILING SENTIMENT")
+            lines.append(f"\n### FILING SENTIMENT (company's own framing — cross-check vs independent signals)")
             fs = self.filing_sentiment
             if fs.get("management_tone"):
-                lines.append(f"  Management tone: {fs['management_tone']}")
+                lines.append(
+                    f"  Management tone (company framing, NOT a verdict input on its own): "
+                    f"{fs['management_tone']}"
+                )
             if fs.get("guidance_direction"):
                 lines.append(f"  Guidance: {fs['guidance_direction']}")
             if fs.get("key_themes"):

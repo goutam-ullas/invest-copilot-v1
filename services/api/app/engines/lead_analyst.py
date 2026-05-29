@@ -134,6 +134,23 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
   interest, insider, 13F vs guidance), news, peer cross-read, and price/technical action. When
   market positioning DIVERGES from management's narrative, weigh the independent signal — do not
   anchor on the company's framing.
+- **Conservative filing tone is NOT a bear signal**: Large, well-covered, mature companies write
+  deliberately cautious, legalistic risk-factor and MD&A language for liability reasons — a
+  "cautious" or "defensive" filing tone reflects disclosure convention, NOT a weaker business, and
+  must not skew the verdict negative. A small company with optimistic prose is not therefore
+  stronger. NEVER let filing tone, risk-factor wording, or `filing_sentiment` ALONE drive or
+  size the bear case — require at least one INDEPENDENT or MARKET-DERIVED signal (sell-side
+  revision, short interest, insider, 13F, peer cross-read, price action, news) to corroborate any
+  tone-based bear argument. Default to weighting independent/market evidence ABOVE self-reported
+  filing framing.
+- **Let sell-side analysts CO-AUTHOR the scenarios, not just cross-check the price target**: The
+  `### SELL-SIDE ANALYST CONSENSUS` + `### CONSENSUS ESTIMATES` blocks carry the rating
+  distribution, estimate-revision momentum, dispersion, and beat-rate track record — these are
+  forward views from people who model this company professionally. USE them to shape the
+  scenarios: rising estimate revisions / upgrades → lift base/bull growth and probability;
+  cuts / downgrades → weight the bear; wide analyst dispersion → widen the bull-bear spread. At
+  least one scenario must cite a sell-side analyst signal (revision, rating change, dispersion,
+  beat rate) — the bare consensus price target alone does not count.
 - **Express disagreement through the numbers, not the label**: If you believe the DCF is too bullish,
   LOWER the growth/margin assumptions, RAISE the WACC premium, or SKEW bear probability — do NOT
   override the view afterward. The view is DERIVED from `expected_price`; move the inputs until
@@ -667,8 +684,8 @@ Step 6: `finalize_report` → DO NOT pass `view`. Include target_low/base/high f
         CENTRAL (base) case is the most-likely outcome (durable demand,
         installed-base recurring revenue, margin structure, balance-sheet
         strength, contracted backlog). These are NOT bull upside drivers or
-        bear risks — they explain why the expected path holds. Same {title,
-        body} shape as bull_cases/bear_cases; may carry inline [^E0xx]
+        bear risks — they explain why the expected path holds. Same {{title,
+        body}} shape as bull_cases/bear_cases; may carry inline [^E0xx]
         citations. (Unlike bull/bear cases this is not reconciler-gated, but
         a complete report should anchor the base case just as it does the
         tails.)

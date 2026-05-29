@@ -5459,6 +5459,49 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
             f"Bear scenarios carry higher risk premium than bull."
         )
 
+    # WS2 \u2014 sell-side analysts must CO-AUTHOR the scenarios, not just serve as
+    # an end-of-pipeline price-target cross-check. Require that at least one
+    # scenario across the triad cites a sell-side analyst signal beyond the
+    # bare consensus PT: an estimate revision, a rating change/distribution,
+    # analyst dispersion, or analyst thesis. Forces the LA to actually use the
+    # (now-enriched) SELL-SIDE briefing block in its scenario reasoning.
+    # Env-gated so it can be relaxed if it proves too strict.
+    if os.getenv("LA_SCENARIO_REQUIRE_SELLSIDE", "1").lower() in ("1", "true", "yes"):
+        _ss_tokens = (
+            "sell_side", "sell-side", "analyst", "consensus", "revision",
+            "upgrade", "downgrade", "rating", "estimate", "price target",
+            "beat rate", "beat streak", "dispersion",
+        )
+        _all_cites: list = []
+        for _name in ("bear", "base", "bull"):
+            _bnd = stored_bundles.get(_name) or {}
+            if not isinstance(_bnd, dict):
+                continue
+            _all_cites += list(_bnd.get("evidence_citations") or [])
+            for _blk in ("forward_pe", "peer_multiples"):
+                _b = _bnd.get(_blk)
+                if isinstance(_b, dict):
+                    _all_cites += list(_b.get("evidence_citations") or [])
+
+        def _cite_text(c) -> str:
+            if isinstance(c, str):
+                return c.lower()
+            if isinstance(c, dict):
+                return f"{c.get('claim', '')} {c.get('evidence_id', '')} {c.get('source', '')}".lower()
+            return str(c).lower()
+
+        if _all_cites and not any(
+            tok in _cite_text(c) for c in _all_cites for tok in _ss_tokens
+        ):
+            all_errors.append(
+                "At least one scenario must cite a SELL-SIDE ANALYST signal \u2014 an "
+                "estimate revision, rating change/distribution, analyst dispersion, "
+                "or beat-rate track record (see the ### SELL-SIDE ANALYST CONSENSUS "
+                "briefing block) \u2014 NOT merely the consensus price target. Analysts "
+                "should shape the scenario(s) their estimates point to (e.g. rising "
+                "revisions \u2192 lift the base/bull growth; downgrades \u2192 weight the bear)."
+            )
+
     # Phase X2 \u2014 cross-scenario monotonicity for custom forward_pe /
     # peer_multiples submitted across bear/base/bull. The finalize-time
     # check at `_reconcile_scenario_pipeline_checks` fires only at Stage 6,

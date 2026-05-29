@@ -39,7 +39,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-_MAX_LEDGER_SIZE = int(os.getenv("EVIDENCE_LEDGER_MAX_SIZE", "14"))
+_MAX_LEDGER_SIZE = int(os.getenv("EVIDENCE_LEDGER_MAX_SIZE", "24"))
 _EXCERPT_CHARS = int(os.getenv("EVIDENCE_LEDGER_EXCERPT_CHARS", "300"))
 _NEWS_LOOKBACK_DAYS = int(os.getenv("EVIDENCE_LEDGER_NEWS_DAYS", "90"))
 _NEWS_MAX = int(os.getenv("EVIDENCE_LEDGER_NEWS_MAX", "3"))
@@ -141,7 +141,10 @@ def build_evidence_ledger(
             items = block.get("items") or []
             if not isinstance(items, list):
                 continue
-            for item in items[:3]:
+            # Cap filings at 2 per side (was 3) so company-filing excerpts
+            # don't dominate the ledger — the independent/market datapoints
+            # below now carry comparable weight.
+            for item in items[:2]:
                 if not isinstance(item, dict):
                     continue
                 title = (item.get("title") or "").strip()
@@ -399,3 +402,177 @@ def _append_datapoints(ledger, _append, verdict, sym, conn) -> None:
             "label": f"Insider {direction} (90d)",
             "source_line": "Insider transactions from SEC Form 4 filings",
         })
+
+    # The Sources panel is the *evidence base*, not just what the LA cited —
+    # so enumerate EVERY wired independent/market/company signal that has data
+    # for this symbol, via each engine's own fetcher (resilient to table/col
+    # drift). Each is best-effort; a failing pull logs a WARNING (no silent
+    # drop) and is skipped. A small adapter turns each fetcher's dict into a
+    # ledger datapoint entry.
+    sector = (verdict.get("sector") or (verdict.get("_tool_derived") or {}).get("sector") or "")
+
+    def _try(label_for_log, fn):
+        try:
+            return fn()
+        except Exception as e:
+            log.warning("evidence_ledger: %s pull failed for %s: %s", label_for_log, sym, e)
+            return None
+
+    # 13F institutional ownership (market-derived).
+    inst = _try("13f", lambda: _fetch("institutional_engine", "fetch_institutional_signal", sym))
+    if isinstance(inst, dict) and inst.get("holder_count"):
+        net_chg = inst.get("net_change_pct")
+        if net_chg is not None:
+            lbl = f"13F institutional holders ({'+' if net_chg >= 0 else ''}{net_chg:.1%} shares QoQ)"
+            val = round(net_chg, 4)
+            unit = "QoQ"
+        else:
+            lbl = "13F institutional holders"
+            val = inst.get("holder_count")
+            unit = "filers"
+        _append({
+            "kind": "institutional", "source_type": "institutional",
+            "provenance_class": "market_derived", "source_name": "13F institutional filings",
+            "source_url": None, "as_of": str(inst.get("as_of"))[:10] if inst.get("as_of") else None,
+            "excerpt": None,
+            "datapoint": {"label": lbl, "value": val, "unit": unit},
+            "trust_tier": 1, "label": "13F institutional flow",
+            "source_line": f"{inst.get('holder_count')} institutional filers (SEC 13F)",
+        })
+
+    # Short interest (market-derived).
+    si = _try("short_interest", lambda: _fetch("short_interest", "fetch_short_interest_signal", sym))
+    if isinstance(si, dict) and si.get("pct_of_shares_outstanding") is not None:
+        pct = float(si["pct_of_shares_outstanding"])
+        dtc = si.get("days_to_cover")
+        _append({
+            "kind": "short_interest", "source_type": "short_interest",
+            "provenance_class": "market_derived", "source_name": "Short interest (FINRA)",
+            "source_url": None, "as_of": str(si.get("settlement_date"))[:10] if si.get("settlement_date") else None,
+            "excerpt": None,
+            "datapoint": {"label": "Short interest, % of shares outstanding"
+                          + (f"; {dtc} days to cover" if dtc is not None else ""),
+                          "value": round(pct, 2), "unit": "%"},
+            "trust_tier": 1, "label": "Short interest",
+            "source_line": "FINRA consolidated short interest",
+        })
+
+    # Guidance consistency / management track record (self-reported track record).
+    gc = _try("guidance_consistency", lambda: _fetch("guidance_consistency_engine", "fetch_guidance_consistency", sym))
+    if isinstance(gc, dict) and gc.get("band") and gc.get("band") != "INSUFFICIENT":
+        _append({
+            "kind": "guidance_consistency", "source_type": "guidance_consistency",
+            "provenance_class": "self_reported", "source_name": "Management guidance track record",
+            "source_url": None, "as_of": str(gc.get("as_of"))[:10] if gc.get("as_of") else None,
+            "excerpt": None,
+            "datapoint": {"label": f"Guidance credibility ({gc.get('hits_count')}/"
+                          f"{(gc.get('hits_count') or 0) + (gc.get('misses_count') or 0)} quarters hit)",
+                          "value": gc.get("credibility_score"), "unit": f"/100 ({gc.get('band')})"},
+            "trust_tier": 2, "label": "Guidance consistency",
+            "source_line": f"{gc.get('n_quarters_analyzed')}Q guide-vs-outturn track record",
+        })
+
+    # Peer cross-read (independent triangulation).
+    pc = _try("peer_crossread", lambda: _fetch("peer_crossread", "fetch_peer_crossread", sym, conn=conn))
+    if isinstance(pc, dict) and pc.get("growth_vs_peers"):
+        _append({
+            "kind": "peer_crossread", "source_type": "peer_crossread",
+            "provenance_class": "independent", "source_name": "Peer cross-read",
+            "source_url": None, "as_of": None, "excerpt": None,
+            "datapoint": {"label": f"Growth vs peers ({pc.get('growth_vs_peers')}, n={pc.get('peer_count')})"
+                          + (" — guidance DIVERGES from peers" if pc.get("guidance_divergence") else ""),
+                          "value": pc.get("subject_growth_5y"), "unit": "5y CAGR"},
+            "trust_tier": 2, "label": "Peer cross-read",
+            "source_line": "Independent peer-relative growth + guidance triangulation",
+        })
+
+    # Activist filings (independent).
+    av = _try("activist", lambda: _fetch("activist_engine", "fetch_activist_signal", sym))
+    if isinstance(av, dict) and (av.get("known_activist_count") or 0) > 0:
+        filers = ", ".join((av.get("known_activist_filers") or [])[:3])
+        _append({
+            "kind": "activist", "source_type": "activist",
+            "provenance_class": "independent", "source_name": "Activist 13D filings",
+            "source_url": None, "as_of": None, "excerpt": None,
+            "datapoint": {"label": f"Recognized activist filers: {filers}" if filers else "Activist 13D filings",
+                          "value": av.get("known_activist_count"), "unit": "filers"},
+            "trust_tier": 1, "label": "Activist filings",
+            "source_line": "Schedule 13D/13D-A activist positions (SEC EDGAR)",
+        })
+
+    # Short-seller reports (independent).
+    ssr = _try("short_seller", lambda: _fetch("short_seller_engine", "fetch_short_seller_signal", sym))
+    if isinstance(ssr, dict) and (ssr.get("report_count") or ssr.get("reports")):
+        n_rep = ssr.get("report_count") or len(ssr.get("reports") or [])
+        if n_rep:
+            _append({
+                "kind": "short_seller", "source_type": "short_seller",
+                "provenance_class": "independent", "source_name": "Short-seller reports",
+                "source_url": (ssr.get("reports") or [{}])[0].get("url") if ssr.get("reports") else None,
+                "as_of": None, "excerpt": None,
+                "datapoint": {"label": "Activist short-seller report(s) published", "value": n_rep, "unit": "reports"},
+                "trust_tier": 2, "label": "Short-seller reports",
+                "source_line": "Published short-seller research (Hindenburg / Muddy Waters / etc.)",
+            })
+
+    # Proxy governance (company-reported DEF 14A).
+    gov = _try("governance", lambda: _fetch("proxy_governance_engine", "fetch_governance_signal", sym))
+    if isinstance(gov, dict) and (gov.get("summary") or gov.get("board_independence_pct") is not None):
+        indep = gov.get("board_independence_pct")
+        _append({
+            "kind": "proxy_governance", "source_type": "proxy_governance",
+            "provenance_class": "self_reported", "source_name": "Governance (DEF 14A proxy)",
+            "source_url": gov.get("source_url") or None,
+            "as_of": str(gov.get("filing_date"))[:10] if gov.get("filing_date") else None,
+            "excerpt": _clean_excerpt(gov.get("summary")),
+            "datapoint": ({"label": "Board independence", "value": round(float(indep), 0), "unit": "%"}
+                          if indep is not None else None),
+            "trust_tier": 2, "label": "Governance (DEF 14A)",
+            "source_line": "DEF 14A proxy statement governance review",
+        })
+
+    # Alt-demand nowcast (independent).
+    ad = _try("alt_demand", lambda: _fetch("alt_demand_engine", "fetch_alt_demand_signal", sym))
+    if isinstance(ad, dict) and ad.get("note"):
+        _append({
+            "kind": "alt_demand", "source_type": "alt_demand",
+            "provenance_class": "independent", "source_name": "Alt-demand nowcast",
+            "source_url": None, "as_of": str(ad.get("as_of"))[:10] if ad.get("as_of") else None,
+            "excerpt": _clean_excerpt(ad.get("note")), "datapoint": None,
+            "trust_tier": 3, "label": "Alt-demand nowcast",
+            "source_line": "Independent alt-demand nowcast (web/app activity)",
+        })
+
+    # Clinical pipeline (independent, pharma-gated inside the fetcher).
+    ct = _try("clinical", lambda: _fetch("clinical_trials_engine", "fetch_clinical_signal", sym))
+    if isinstance(ct, dict) and ct.get("note") and ct.get("note") != "no active clinical-trial signal":
+        _append({
+            "kind": "clinical_trials", "source_type": "clinical_trials",
+            "provenance_class": "independent", "source_name": "Clinical trial pipeline (ClinicalTrials.gov)",
+            "source_url": None, "as_of": str(ct.get("as_of"))[:10] if ct.get("as_of") else None,
+            "excerpt": _clean_excerpt(ct.get("note")), "datapoint": None,
+            "trust_tier": 1, "label": "Clinical pipeline",
+            "source_line": "ClinicalTrials.gov active-trial pipeline",
+        })
+
+    # Energy macro (independent, energy-sector-gated by us — it's a global panel).
+    if any(k in (sector or "").lower() for k in ("energy", "oil", "gas")):
+        em = _try("energy_macro", lambda: _fetch("energy_macro_engine", "fetch_energy_macro_signal", region="us"))
+        if isinstance(em, dict) and em.get("summary"):
+            _append({
+                "kind": "energy_macro", "source_type": "energy_macro",
+                "provenance_class": "independent", "source_name": "Energy macro panel (Baker Hughes / EIA / OPEC)",
+                "source_url": None, "as_of": str(em.get("as_of"))[:10] if em.get("as_of") else None,
+                "excerpt": _clean_excerpt(em.get("summary")), "datapoint": None,
+                "trust_tier": 2, "label": "Energy market conditions",
+                "source_line": "Baker Hughes rig count + EIA petroleum + OPEC",
+            })
+
+
+def _fetch(module_name: str, fn_name: str, *args, **kwargs):
+    """Import an engine fetcher lazily + call it. Isolated so a missing
+    module/function never breaks the ledger build."""
+    import importlib
+    mod = importlib.import_module(f".{module_name}", package=__package__)
+    fn = getattr(mod, fn_name)
+    return fn(*args, **kwargs)
