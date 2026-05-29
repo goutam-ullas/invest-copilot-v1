@@ -18,6 +18,79 @@ log = logging.getLogger(__name__)
 QUANT_BRIEFING_ENABLED = os.getenv("QUANT_BRIEFING_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
+# ── Phase A2: narrative ↔ cash-flow contradiction tunables ──────────────────
+def _narrative_cashflow_enabled() -> bool:
+    return os.getenv("FQ_NARRATIVE_CASHFLOW_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _f(env: str, default: float) -> float:
+    try:
+        return float(os.getenv(env, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _growth_narrative_is_positive(filing_sentiment: dict | None,
+                                   consensus: dict | None) -> str | None:
+    """Return a short description of the positive growth narrative if one is
+    present (guidance raised, or estimate-revision momentum positive), else None.
+    Used to gate the cash-flow contradiction check — a divergence only matters
+    when management/Street are framing growth UP."""
+    fs = filing_sentiment or {}
+    c = consensus or {}
+    gd = str(fs.get("guidance_direction") or "").lower()
+    if gd in ("raised", "raise", "up", "positive", "increased"):
+        return "management guidance raised"
+    rev = str(c.get("revision_momentum_90d") or "").lower()
+    if any(k in rev for k in ("positive", "up", "rising", "upward")):
+        return "estimate revisions trending up"
+    return None
+
+
+def _narrative_cashflow_tension(forensic: dict | None,
+                                filing_sentiment: dict | None,
+                                consensus: dict | None) -> list[str]:
+    """Deterministic narrative-vs-cash-flow contradiction detector.
+
+    Emits a human-readable tension string for each cash-flow / accrual red flag
+    that co-occurs with a positive growth narrative. Pure function; returns []
+    when there is no data or no divergence. Never raises.
+    """
+    out: list[str] = []
+    f = forensic or {}
+    narrative = _growth_narrative_is_positive(filing_sentiment, consensus)
+    if not narrative:
+        return out
+
+    cfo_ni = f.get("cash_conversion_ratio")
+    if isinstance(cfo_ni, (int, float)) and cfo_ni < _f("FQ_CFO_NI_MIN", 0.80):
+        out.append(
+            f"{narrative}, but cash conversion is weak (CFO/NI {cfo_ni:.2f}x) — "
+            f"earnings are not converting to cash."
+        )
+
+    arg = f.get("receivables_vs_revenue_growth")
+    if isinstance(arg, (int, float)) and arg > _f("FQ_AR_REV_GAP_BPS", 0.08):
+        out.append(
+            f"{narrative}, but receivables are growing {arg*100:+.1f}pp faster than "
+            f"revenue — possible channel stuffing / pull-forward."
+        )
+
+    if str(f.get("inventory_trend") or "").lower() == "building":
+        out.append(
+            f"{narrative}, but inventory is building — at odds with an efficiency / "
+            f"demand-strength framing."
+        )
+
+    es = f.get("earnings_sustainability")
+    if isinstance(es, (int, float)) and es < _f("FQ_EARN_SUST_MIN", 0.50):
+        out.append(
+            f"{narrative}, but earnings sustainability is low ({es:.2f}) — the "
+            f"earnings base is accrual-reliant."
+        )
+    return out
+
+
 @dataclass
 class QuantBriefing:
     """Structured quant data package for LLM analyst consumption."""
@@ -48,6 +121,7 @@ class QuantBriefing:
 
     # ── Sentiment & Insider ─────────────────────────────────────────────
     filing_sentiment: dict | None = None
+    risk_factor_diff: dict | None = None
     insider: dict | None = None
 
     # ── Sector context ──────────────────────────────────────────────────
@@ -160,7 +234,77 @@ class QuantBriefing:
             if f.get("accruals_ratio") is not None:
                 lines.append(f"  Accruals ratio: {f['accruals_ratio']:.3f}")
             if f.get("cash_conversion_ratio") is not None:
-                lines.append(f"  Cash conversion: {f['cash_conversion_ratio']:.2f}x")
+                lines.append(
+                    f"  Cash conversion (CFO/NI): {f['cash_conversion_ratio']:.2f}x"
+                    + ("  ⚠ earnings not fully backed by cash"
+                       if f["cash_conversion_ratio"] < 0.8 else "")
+                )
+            # Phase A1 — surface the extended earnings-quality / working-capital
+            # metrics that fetch_forensic_signals already returns but the briefing
+            # previously dropped. These are the cash-flow-vs-narrative tells a
+            # professional analyst reads.
+            arg = f.get("receivables_vs_revenue_growth")
+            if arg is not None:
+                lines.append(
+                    f"  Receivables vs revenue growth: {arg*100:+.1f}pp"
+                    + ("  ⚠ AR outpacing sales (revenue-quality risk)"
+                       if arg > 0.08 else "")
+                )
+            if f.get("inventory_trend"):
+                days = f.get("inventory_days")
+                days_str = f" ({days:.0f}d)" if isinstance(days, (int, float)) else ""
+                lines.append(f"  Inventory trend: {f['inventory_trend']}{days_str}")
+            if f.get("cash_conversion_cycle") is not None:
+                lines.append(f"  Cash conversion cycle: {f['cash_conversion_cycle']:.0f} days")
+            if f.get("earnings_sustainability") is not None:
+                lines.append(
+                    f"  Earnings sustainability: {f['earnings_sustainability']:.2f}"
+                    f"  [0–1; lower = more accrual-reliant]"
+                )
+
+        # ── Narrative vs. cash flow (Phase A2) ──────────────────────
+        # Deterministic cross-check: does the company's growth NARRATIVE
+        # (guidance direction, estimate-revision momentum) match the cash-flow
+        # REALITY (CFO/NI, receivables vs revenue, inventory build)? A confirmed
+        # divergence is a market/forensic-grounded bear signal — NOT filing tone.
+        if _narrative_cashflow_enabled():
+            tensions = _narrative_cashflow_tension(
+                self.forensic, self.filing_sentiment, self.consensus
+            )
+            lines.append("\n### NARRATIVE vs. CASH FLOW")
+            if tensions:
+                for t in tensions:
+                    lines.append(f"  ⚠ {t}")
+            else:
+                lines.append(
+                    "  No narrative/cash-flow divergence detected "
+                    "(growth framing and cash-flow quality are consistent, "
+                    "or insufficient data)."
+                )
+
+        # ── Risk-factor evolution YoY (Phase B) ─────────────────────
+        # Newly-added / escalated risk factors are higher-signal than risks that
+        # persist verbatim filing-to-filing (boilerplate). A high boilerplate
+        # ratio means the risk section carries little incremental information.
+        rfd = self.risk_factor_diff
+        if rfd and rfd.get("ok") and rfd.get("has_prior"):
+            lines.append("\n### RISK-FACTOR EVOLUTION (YoY)")
+            lines.append(
+                f"  vs prior filing ({rfd.get('prior_as_of','?')[:10]}): "
+                f"{rfd.get('n_new',0)} new, {rfd.get('n_escalated',0)} escalated, "
+                f"{rfd.get('n_dropped',0)} dropped; "
+                f"boilerplate ratio {rfd.get('boilerplate_ratio',0)*100:.0f}% "
+                f"(share of risks unchanged year-over-year — high = low new disclosure value)."
+            )
+            for nr in (rfd.get("new_risks") or [])[:6]:
+                lines.append(
+                    f"  NEW risk [{nr.get('category')}/{nr.get('severity')}]: {nr.get('title')}"
+                )
+            for es in (rfd.get("escalated") or [])[:4]:
+                lines.append(
+                    f"  ESCALATED [{es.get('category')}]: {es.get('title')} "
+                    f"({es.get('from')} → {es.get('to')})"
+                )
 
         # ── Fundamentals ────────────────────────────────────────────
         if self.fundamentals:
@@ -1160,6 +1304,14 @@ def build_quant_briefing(
     except Exception as e:
         log.debug("quant_briefing: filing_sentiment fetch failed for %s: %s", symbol, e)
 
+    # ── Risk-factor YoY diff (Phase B) ──────────────────────────────
+    risk_diff = None
+    try:
+        from .risk_factor_diff import fetch_risk_factor_diff
+        risk_diff = fetch_risk_factor_diff(symbol)
+    except Exception as e:
+        log.debug("quant_briefing: risk_factor_diff fetch failed for %s: %s", symbol, e)
+
     # ── Insider ─────────────────────────────────────────────────────
     insider = None
     try:
@@ -1230,6 +1382,7 @@ def build_quant_briefing(
         sell_side=sell_side if isinstance(sell_side, dict) else None,
         technicals=technicals if isinstance(technicals, dict) else {},
         filing_sentiment=filing_sent,
+        risk_factor_diff=risk_diff,
         insider=insider,
         sector_medians=sector_medians or {},
         forward_model=forward_model,

@@ -151,6 +151,17 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
   cuts / downgrades → weight the bear; wide analyst dispersion → widen the bull-bear spread. At
   least one scenario must cite a sell-side analyst signal (revision, rating change, dispersion,
   beat rate) — the bare consensus price target alone does not count.
+- **Test the growth narrative against the cash flow**: the briefing's `### NARRATIVE vs. CASH FLOW`
+  block flags when a positive growth narrative (raised guidance, rising revisions) co-occurs with a
+  cash-flow/accrual red flag (weak CFO/NI, receivables outpacing revenue, building inventory, low
+  earnings sustainability). A flagged tension is a MARKET/FORENSIC-grounded signal (NOT filing tone) —
+  the bear case should address it explicitly, and it qualifies as the independent corroboration the
+  filing-tone rule above requires. If the block reports no divergence, do NOT manufacture one.
+- **Weight NEW risk factors over boilerplate**: the `### RISK-FACTOR EVOLUTION (YoY)` block shows
+  which risks management ADDED or ESCALATED this filing vs which persist verbatim year-over-year.
+  Newly-added / escalated risks are the decision-useful disclosure — they can seed or strengthen the
+  bear case. A high boilerplate ratio means the risk section is mostly recycled language carrying
+  little incremental information, so do NOT treat its length or severity wording as a fresh signal.
 - **Express disagreement through the numbers, not the label**: If you believe the DCF is too bullish,
   LOWER the growth/margin assumptions, RAISE the WACC premium, or SKEW bear probability — do NOT
   override the view afterward. The view is DERIVED from `expected_price`; move the inputs until
