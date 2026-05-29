@@ -16,7 +16,9 @@
 import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
 import { CitationPill } from "./CitationPill";
+import { SourceBuckets } from "./SourceCard";
 import type { GlossaryTerm } from "@/lib/glossary";
+import type { EvidenceBuckets } from "@/lib/symbolTypes";
 import { TYPE, RADIUS, SPACE, SURFACE, tone } from "../system/tokens";
 
 // Collapse repeat blocks (the LA often cites the same source under one
@@ -79,16 +81,22 @@ const CLASS_ORDER = ["independent", "market_derived", "self_reported", "derived"
 
 export function SourcesIndependencePanel({
   ledger,
+  buckets,
   embedded = false,
 }: {
   ledger?: EvidenceLedger | null;
+  /** Evidence Ledger v2 — rich per-claim source cards grouped into the three
+   *  reader-facing buckets. When present, the panel renders SourceCards with
+   *  verbatim excerpts / concrete datapoints instead of bare label pills. */
+  buckets?: EvidenceBuckets | null;
   /** When inside a <Section> that already renders the title, skip the
    *  panel's own title + outer border so it doesn't double up. */
   embedded?: boolean;
 }) {
-  if (!ledger || !ledger.total_blocks) return null;
-  const ratio = Math.round((ledger.independence_ratio || 0) * 100);
-  const blocks = ledger.blocks || [];
+  const hasV2 = !!(buckets && buckets.buckets && buckets.buckets.length);
+  if (!hasV2 && (!ledger || !ledger.total_blocks)) return null;
+  const ratio = Math.round((ledger?.independence_ratio || 0) * 100);
+  const blocks = ledger?.blocks || [];
 
   const wrapStyle: React.CSSProperties = embedded
     ? { display: "flex", flexDirection: "column", gap: SPACE.md }
@@ -104,16 +112,18 @@ export function SourcesIndependencePanel({
   return (
     <div style={wrapStyle}>
       {!embedded && <div style={TYPE.cardTitle}>Sources &amp; independence</div>}
+      {ledger?.total_blocks ? (
       <div style={TYPE.body}>
         <strong>{ratio}%</strong> of the evidence behind this analysis is independent or market-derived
         <span style={{ color: "var(--muted)" }}>
           {" "}({ledger.independent_blocks ?? 0} of {ledger.total_blocks} sources)
         </span>
       </div>
+      ) : null}
 
       {/* Glanceable composition: one stacked bar + a counts legend, so the
           mix reads at a glance rather than as a sentence. */}
-      {(() => {
+      {ledger?.total_blocks ? (() => {
         const counts = ledger.counts || {};
         const total = ledger.total_blocks || 0;
         if (!total) return null;
@@ -139,8 +149,15 @@ export function SourcesIndependencePanel({
             </div>
           </div>
         );
-      })()}
+      })() : null}
 
+      {/* Evidence Ledger v2 — rich source cards grouped into the three
+          reader-facing buckets, each with a verbatim excerpt or concrete
+          datapoint + a working deep link. Legacy rows fall through to the
+          dedup pill rows below. */}
+      {hasV2 ? (
+        <SourceBuckets buckets={buckets!.buckets} />
+      ) : (
       <div style={{ display: "flex", flexDirection: "column", gap: SPACE.sm }}>
         {CLASS_ORDER.map((cls) => {
           const items = blocks.filter((b) => b.provenance === cls);
@@ -175,6 +192,7 @@ export function SourcesIndependencePanel({
           );
         })}
       </div>
+      )}
       <div style={TYPE.caption}>
         Independent = third parties with no company-narrative incentive (sell-side, news,
         regulators, peer cross-read). Company-reported = the company&apos;s own filings/guidance,

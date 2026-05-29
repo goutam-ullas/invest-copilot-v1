@@ -27,7 +27,9 @@
 
 import React from "react";
 import { CitationPill } from "../shared/CitationPill";
+import { SourceCard } from "../shared/SourceCard";
 import { kindLabel } from "@/lib/format";
+import type { EvidenceItem, EvidenceDatapoint } from "@/lib/symbolTypes";
 
 export type Citation = {
   id: number;
@@ -35,7 +37,38 @@ export type Citation = {
   label?: string | null;
   source_line?: string | null;
   source_url?: string | null;
+  // ── Evidence Ledger v2 — rich source fields. Present on rows analyzed with
+  // EVIDENCE_LEDGER_V2_ENABLED; absent on legacy rows (UI degrades to the
+  // kind + source_line one-liner). ──
+  source_name?: string | null;
+  source_type?: string | null;
+  provenance_class?: string | null;
+  as_of?: string | null;
+  excerpt?: string | null;
+  datapoint?: EvidenceDatapoint | null;
+  trust_tier?: number | null;
 };
+
+/** True when a citation carries Evidence Ledger v2 richness (a verbatim
+ *  excerpt or a concrete datapoint) → render it as a full SourceCard. */
+function isRichCitation(c: Citation): boolean {
+  return !!(c && (c.excerpt || c.datapoint || c.source_name));
+}
+
+/** Map a CitedProse Citation onto the EvidenceItem shape SourceCard expects. */
+function toEvidenceItem(c: Citation): EvidenceItem {
+  return {
+    id: c.id,
+    source_name: c.source_name || kindLabel(c.kind),
+    source_type: c.source_type ?? c.kind ?? null,
+    provenance_class: (c.provenance_class as EvidenceItem["provenance_class"]) ?? null,
+    source_url: c.source_url ?? null,
+    as_of: c.as_of ?? null,
+    excerpt: c.excerpt ?? null,
+    datapoint: c.datapoint ?? null,
+    trust_tier: c.trust_tier ?? null,
+  };
+}
 
 export type CitedProseProps = {
   prose: string;
@@ -382,6 +415,12 @@ function BibliographyEntry({
       tabIndex={-1}
       style={{ display: "flex", flexDirection: "column", gap: 3, outline: "none" }}
     >
+      {isRichCitation(c) ? (
+        // Evidence Ledger v2 — render the full source card (excerpt /
+        // datapoint + as-of + deep link) instead of the bare one-liner.
+        <SourceCard item={toEvidenceItem(c)} compact />
+      ) : (
+      <>
       <span style={{ color: "var(--text)" }}>
         {c.label || c.source_line || "Source"}
       </span>
@@ -413,6 +452,8 @@ function BibliographyEntry({
             compact
           />
         </span>
+      )}
+      </>
       )}
     </li>
   );
@@ -514,10 +555,34 @@ function CiteMarker({
           }}
         >
           {cited.map((c, k) => (
-            <div key={c.id} style={{ marginTop: k > 0 ? 6 : 0 }}>
-              <div style={{ fontWeight: 600 }}>{kindLabel(c.kind)}</div>
-              {(c.label || c.source_line) && (
-                <div style={{ color: "var(--muted)" }}>{c.label || c.source_line}</div>
+            <div key={c.id} style={{ marginTop: k > 0 ? 8 : 0 }}>
+              <div style={{ fontWeight: 600 }}>
+                {c.source_name || kindLabel(c.kind)}
+                {c.as_of && (
+                  <span style={{ fontWeight: 400, color: "var(--muted)" }}> · as of {c.as_of}</span>
+                )}
+              </div>
+              {/* Evidence Ledger v2 — preview the verbatim excerpt or the
+                  concrete datapoint right at the point of claim. */}
+              {c.excerpt ? (
+                <div style={{ color: "var(--text)", fontStyle: "italic", marginTop: 2 }}>
+                  “{c.excerpt.length > 220 ? c.excerpt.slice(0, 219) + "…" : c.excerpt}”
+                </div>
+              ) : c.datapoint ? (
+                <div style={{ color: "var(--muted)", marginTop: 2 }}>
+                  <strong style={{ color: "var(--text)" }}>
+                    {c.datapoint.unit === "$" ? "$" : ""}
+                    {typeof c.datapoint.value === "number"
+                      ? c.datapoint.value.toLocaleString()
+                      : c.datapoint.value}
+                    {c.datapoint.unit && c.datapoint.unit !== "$" ? c.datapoint.unit : ""}
+                  </strong>{" "}
+                  {c.datapoint.label}
+                </div>
+              ) : (
+                (c.label || c.source_line) && (
+                  <div style={{ color: "var(--muted)" }}>{c.label || c.source_line}</div>
+                )
               )}
               {c.source_url && (
                 <div style={{ color: "var(--accent-text, #1A8FD4)", marginTop: 2 }}>Open source →</div>

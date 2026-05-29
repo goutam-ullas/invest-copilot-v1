@@ -559,6 +559,47 @@ export type ResolvedCitation = {
   provider_url?: string | null;
 };
 
+/** A concrete numeric datapoint carried by an Evidence Ledger v2 source. */
+export type EvidenceDatapoint = {
+  label: string;
+  value: number | string | null;
+  unit?: string | null;
+  range?: (number | null)[] | null;
+};
+
+/**
+ * Evidence Ledger v2 — one rich, citable source card (backend
+ * `evidence_ledger.py`, surfaced as `data.evidence` / `data.evidence_buckets`).
+ * Each entry resolves a `[^N]` citation to a verbatim excerpt OR a concrete
+ * datapoint, with the source name, as-of date and a working deep link.
+ */
+export type EvidenceItem = {
+  id: number;
+  source_name: string;
+  source_type?: string | null;
+  provenance_class?: ProvenanceClass | null;
+  provenance_label?: string | null;
+  /** "independent" | "market" | "company" | "model". */
+  bucket?: string | null;
+  source_url?: string | null;
+  as_of?: string | null;
+  excerpt?: string | null;
+  datapoint?: EvidenceDatapoint | null;
+  trust_tier?: number | null;
+};
+
+/** Grouped buckets for the Sources rail (Independent / Market / Company / Model). */
+export type EvidenceBucket = {
+  key: string;
+  title: string;
+  blurb?: string;
+  items: EvidenceItem[];
+};
+export type EvidenceBuckets = {
+  buckets: EvidenceBucket[];
+  total: number;
+};
+
 /** Per-scenario independence summary (scenario_provenance.py). */
 export type ScenarioIndependence = {
   counts?: Record<string, number>;

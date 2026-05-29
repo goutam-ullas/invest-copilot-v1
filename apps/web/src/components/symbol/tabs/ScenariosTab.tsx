@@ -318,14 +318,18 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
       })()}
 
       {/* Sources & independence — secondary detail, collapsed by default. */}
-      {data?.evidence_provenance && (
+      {(data?.evidence_provenance || data?.evidence_buckets) && (
         <Section
           title="Sources & independence"
           subtitle="What the analysis is built on, and how independent it is."
           collapsible
           defaultCollapsed
         >
-          <SourcesIndependencePanel ledger={data.evidence_provenance} embedded />
+          <SourcesIndependencePanel
+            ledger={data.evidence_provenance}
+            buckets={data.evidence_buckets}
+            embedded
+          />
         </Section>
       )}
     </div>
