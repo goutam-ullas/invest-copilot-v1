@@ -48,6 +48,28 @@ class TestNewsSymbolScoping:
     def test_primary_empty(self):
         assert ns.is_primary_symbol("", "AAPL") is False
 
+    def test_headline_relevance_drops_off_symbol(self, monkeypatch):
+        # An Intel article mistagged under an AAPL feed must be rejected for
+        # the cited path: the headline resolves to INTC, not AAPL.
+        monkeypatch.setattr(
+            "app.engines.company_name_index.match_companies_in_text",
+            lambda h, **k: {"INTC"} if "Intel" in h else ({"AAPL"} if "Apple" in h else set()),
+        )
+        assert ns.headline_about_symbol("Intel Has Tripled in 2026.", "AAPL") is False
+        assert ns.headline_about_symbol("Apple Stock Hits All-Time High", "AAPL") is True
+
+    def test_headline_relevance_forget_guard(self):
+        # "Forget X, buy Y" pieces are never cited as evidence for X.
+        assert ns.headline_about_symbol("Forget Apple: Buy This Instead", "AAPL") is False
+
+    def test_headline_relevance_keeps_when_unrecognized(self, monkeypatch):
+        # No company recognized (generic headline / index unavailable) → keep.
+        monkeypatch.setattr(
+            "app.engines.company_name_index.match_companies_in_text",
+            lambda h, **k: set(),
+        )
+        assert ns.headline_about_symbol("5 Stocks to Hold Forever", "AAPL") is True
+
 
 # ── Phase 3: friendly labels + jargon ────────────────────────────────────────
 

@@ -101,6 +101,31 @@ def is_primary_symbol(hint: Any, symbol: str) -> bool:
     return bool(toks) and toks[0] == sym
 
 
+def headline_about_symbol(headline: Any, symbol: str) -> bool:
+    """Content-relevance guard for a *cited* article. Even with token-exact +
+    primary-pinned hints, some feeds (e.g. Yahoo's per-symbol RSS) mistag an
+    off-topic piece under the symbol — an "Intel Has Tripled" article surfaced
+    under related_symbols_hint='AAPL'. Resolve the company names the headline
+    actually NAMES (via company_name_index) and require the subject to be one
+    of them; also drop "Forget {X}, buy {Y}" dismissive pieces. Degrades to
+    True (keep) when no company is recognized so we never over-filter."""
+    sym = (symbol or "").strip().upper()
+    h = str(headline or "")
+    if not h:
+        return False
+    # "Forget Apple: buy this other stock instead" — never cite as evidence.
+    if re.match(r"^\s*forget\s+", h, re.IGNORECASE):
+        return False
+    try:
+        from .company_name_index import match_companies_in_text
+        matched = match_companies_in_text(h)
+    except Exception:
+        return True
+    if not matched:
+        return True  # no company recognized — generic; don't over-reject
+    return sym in matched
+
+
 def get_recent_news(
     symbol: str,
     *,
@@ -171,8 +196,14 @@ def get_recent_news(
         # among many tickers but is primarily about a different company.
         if not symbol_in_hint(hint, sym):
             continue
-        if require_primary and not is_primary_symbol(hint, sym):
-            continue
+        if require_primary:
+            # Cited-source path: pin to the subject AND verify the headline is
+            # genuinely about it (catches feed mistags like an Intel article
+            # under an AAPL hint).
+            if not is_primary_symbol(hint, sym):
+                continue
+            if not headline_about_symbol(r[3], sym):
+                continue
         polygon_md_raw = r[7]
         polygon_md: dict[str, Any] = {}
         if polygon_md_raw:
