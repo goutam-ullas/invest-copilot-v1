@@ -110,12 +110,25 @@ def fetch_symbol_events(
 
     try:
         eng = get_engine()
-        with eng.connect() as conn:
-            events.extend(_earnings_events(conn, sym, start))
-            events.extend(_estimate_revision_events(conn, sym, start))
-            events.extend(_rating_target_events(conn, sym, reg, start))
-            events.extend(_filing_events(conn, sym, start))
-            events.extend(_news_events(conn, sym, start))
+        # Each sub-source runs on its OWN connection. On Postgres a failing
+        # query aborts the whole transaction ("InFailedSqlTransaction"), so a
+        # single shared connection would let the FIRST bad query silently sink
+        # every later source. Per-source connections isolate failures: a source
+        # whose table/column is absent simply contributes nothing while the
+        # rest still return their events.
+        sources = (
+            ("earnings", lambda c: _earnings_events(c, sym, start)),
+            ("estimate_revision", lambda c: _estimate_revision_events(c, sym, start)),
+            ("rating_target", lambda c: _rating_target_events(c, sym, reg, start)),
+            ("filing", lambda c: _filing_events(c, sym, start)),
+            ("news", lambda c: _news_events(c, sym, start)),
+        )
+        for name, fn in sources:
+            try:
+                with eng.connect() as conn:
+                    events.extend(fn(conn))
+            except Exception as e:
+                log.warning("symbol_events: source %s failed for %s: %s", name, sym, e)
     except Exception as e:
         log.exception("fetch_symbol_events(%s) failed: %s", sym, e)
         return {"ok": False, "error": str(e), "symbol": sym,
@@ -145,13 +158,19 @@ def fetch_symbol_events(
 def _earnings_events(conn, sym: str, start: str) -> list[dict]:
     """earnings_actuals → one marker per reported quarter."""
     try:
-        rows = conn.execute(text("""
+        # On Postgres `reported_at` is timestamptz and `period_end` is date —
+        # a bare COALESCE of the two raises a datatype-mismatch error, so cast
+        # the timestamp to date first. SQLite stores both as TEXT (no cast).
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        date_expr = ("COALESCE(reported_at, period_end)" if is_sqlite
+                     else "COALESCE(reported_at::date, period_end::date)")
+        rows = conn.execute(text(f"""
             SELECT period_end, actual_eps, estimated_eps, surprise_pct,
                    surprise_dir, reported_at
             FROM earnings_actuals
             WHERE symbol = :sym
-              AND COALESCE(reported_at, period_end) >= :start
-            ORDER BY COALESCE(reported_at, period_end) ASC
+              AND {date_expr} >= :start
+            ORDER BY {date_expr} ASC
         """), {"sym": sym, "start": start}).fetchall()
     except Exception as e:
         log.warning("symbol_events: earnings_actuals query failed for %s: %s", sym, e)
