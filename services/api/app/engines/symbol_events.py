@@ -52,7 +52,12 @@ SYMBOL_EVENTS_MAX = int(os.getenv("SYMBOL_EVENTS_MAX", "300"))
 # crowd out the rarer (and usually more decision-relevant) corporate events.
 SYMBOL_EVENTS_NEWS_MAX = int(os.getenv("SYMBOL_EVENTS_NEWS_MAX", "40"))
 # Minimum % move in consensus price target to count as a rating "event".
-SYMBOL_EVENTS_PT_CHANGE_PCT = float(os.getenv("SYMBOL_EVENTS_PT_CHANGE_PCT", "3.0"))
+SYMBOL_EVENTS_PT_CHANGE_PCT = float(os.getenv("SYMBOL_EVENTS_PT_CHANGE_PCT", "8.0"))
+# Backfilled consensus snapshots (synthetic monthly fills) wobble because each
+# samples a different/incomplete analyst panel — comparing them manufactures
+# spurious "price target raised/cut" markers. Exclude them from PT-change event
+# detection by default; only genuine live consensus prints drive markers.
+SYMBOL_EVENTS_PT_SKIP_BACKFILL = os.getenv("SYMBOL_EVENTS_PT_SKIP_BACKFILL", "1").lower() in ("1", "true", "yes")
 
 # SEC forms we surface as "filing" markers. company_docs also stores
 # narrative section rows (risk_factors, mdna, …) under doc_type — we only
@@ -271,7 +276,7 @@ def _rating_target_events(conn, sym: str, reg: str, start: str) -> list[dict]:
     """
     try:
         rows = conn.execute(text("""
-            SELECT run_ts, target_mean
+            SELECT run_ts, target_mean, source
             FROM sell_side_ratings
             WHERE symbol = :sym AND region = :reg AND run_ts >= :start
             ORDER BY run_ts ASC
@@ -280,10 +285,17 @@ def _rating_target_events(conn, sym: str, reg: str, start: str) -> list[dict]:
         log.warning("symbol_events: sell_side_ratings query failed for %s: %s", sym, e)
         return []
 
+    # Drop synthetic backfill snapshots so PT-change markers reflect only real
+    # consensus prints, not snapshot-to-snapshot panel noise (dialect-safe
+    # Python filter rather than ILIKE).
+    seq = list(rows)
+    if SYMBOL_EVENTS_PT_SKIP_BACKFILL:
+        seq = [r for r in seq if "backfill" not in str(r._mapping.get("source") or "").lower()]
+
     out: list[dict] = []
     prev: float | None = None
     threshold = SYMBOL_EVENTS_PT_CHANGE_PCT / 100.0
-    for r in rows:
+    for r in seq:
         m = r._mapping
         tm = m.get("target_mean")
         if not isinstance(tm, (int, float)) or tm <= 0:
