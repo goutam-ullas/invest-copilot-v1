@@ -6656,6 +6656,28 @@ def stock_price_history(
     }
 
 
+# ── Single-stock timeline events (chart annotations) ────────────────────────────
+
+@router.get("/stock/events")
+def stock_events(
+    symbol: str,
+    window: str = "year",
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """
+    Dated events for `symbol` over the same windows as /stock/price-history,
+    for overlaying annotation markers on the chart. Read-only over existing
+    tables; never raises. Returns an empty list (graceful) when nothing is
+    found so the chart renders unchanged. Window mirrors price-history so the
+    event dates line up with the (client-filtered) price series.
+    """
+    from ..engines.symbol_events import fetch_symbol_events
+    reg = (region or "us").strip().lower()
+    lookback = {"month": 35, "year": 380, "3y": 1100, "5y": 1850, "all": 5000}.get(window, 1850)
+    return fetch_symbol_events(symbol.strip().upper(), region=reg, lookback_days=lookback, window=window)
+
+
 # ── Single-stock chat ─────────────────────────────────────────────────────────
 
 class StockChatReq(BaseModel):

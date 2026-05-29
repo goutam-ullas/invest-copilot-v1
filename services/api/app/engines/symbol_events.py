@@ -1,0 +1,395 @@
+# app/engines/symbol_events.py
+"""
+Symbol timeline events — dated annotations for the price chart.
+
+Aggregates *already-persisted* events for a single symbol over a lookback
+window, drawn ONLY from existing tables (no fabrication, no LLM calls):
+
+  - earnings_actuals      → reported earnings + beat/miss + EPS surprise
+  - estimate_revisions    → forward-EPS revisions up/down (with dates)
+  - sell_side_ratings     → consensus price-target raises/cuts (diff of
+                            consecutive snapshots within the window)
+  - company_docs          → SEC filings (10-K / 10-Q / 8-K …) by published_at
+  - news_events (+link)   → material/severe classified news + regulatory
+                            actions (PDUFA/FDA), symbol-scoped via
+                            news_event_symbol_link
+
+Each event is a flat dict:
+
+    {
+      "date": "YYYY-MM-DD",
+      "type": "earnings" | "rating" | "filing" | "news" | "regulatory",
+      "title": str,                 # short factual summary, no causation
+      "description": str | None,    # concise factual detail
+      "impact_direction": "up" | "down" | "neutral" | "unknown",
+      "source": str,                # originating table, for provenance
+    }
+
+Descriptions are short factual summaries (an earnings beat figure, a
+filing form, a news headline) — never reproduced article text and never
+an inferred "X caused the move" claim.
+
+Follows the engine contract: never raises; returns {"ok": bool, ...}.
+Gated by SYMBOL_EVENTS_ENABLED (defaults safe-on).
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+# Tunables — env-driven, safe defaults, never crash if unset.
+SYMBOL_EVENTS_ENABLED = os.getenv("SYMBOL_EVENTS_ENABLED", "1").lower() in ("1", "true", "yes")
+# Hard cap on total events returned (newest kept first when truncating).
+SYMBOL_EVENTS_MAX = int(os.getenv("SYMBOL_EVENTS_MAX", "300"))
+# Material-news is the highest-volume source; cap it separately so it can't
+# crowd out the rarer (and usually more decision-relevant) corporate events.
+SYMBOL_EVENTS_NEWS_MAX = int(os.getenv("SYMBOL_EVENTS_NEWS_MAX", "40"))
+# Minimum % move in consensus price target to count as a rating "event".
+SYMBOL_EVENTS_PT_CHANGE_PCT = float(os.getenv("SYMBOL_EVENTS_PT_CHANGE_PCT", "3.0"))
+
+# SEC forms we surface as "filing" markers. company_docs also stores
+# narrative section rows (risk_factors, mdna, …) under doc_type — we only
+# want the actual filing forms, not internal section slices.
+_FILING_FORMS = {
+    "10-K", "10-Q", "8-K", "10-K/A", "10-Q/A", "8-K/A",
+    "20-F", "40-F", "6-K", "S-1", "S-3", "424B", "424B5", "DEF 14A", "DEFA14A",
+}
+
+# news_events.event_type values that we relabel as a regulatory marker
+# instead of generic news. Substring match (case-insensitive).
+_REGULATORY_HINTS = ("pdufa", "fda", "regulatory", "approval", "clinical", "ftc", "antitrust", "doj")
+
+
+def _date10(v) -> str | None:
+    """Coerce a TEXT/timestamptz/datetime value to a 'YYYY-MM-DD' string."""
+    if v is None:
+        return None
+    s = str(v)
+    if len(s) >= 10:
+        return s[:10]
+    return s or None
+
+
+def _start_date(lookback_days: int) -> str:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, lookback_days))
+    return cutoff.strftime("%Y-%m-%d")
+
+
+def fetch_symbol_events(
+    symbol: str,
+    region: str = "us",
+    lookback_days: int = 1850,
+    window: str | None = None,
+) -> dict:
+    """
+    Assemble dated events for `symbol` over the lookback window.
+
+    Returns {"ok": True, "symbol", "window", "count", "events": [...]} on
+    success (events sorted ascending by date), or {"ok": False, "error": ...}
+    on hard failure. Each sub-source is independently try/excepted so one
+    bad table never sinks the whole response. Never raises.
+    """
+    if not SYMBOL_EVENTS_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled",
+                "symbol": symbol, "window": window, "count": 0, "events": []}
+
+    sym = (symbol or "").strip().upper()
+    reg = (region or "us").strip().lower()
+    if not sym:
+        return {"ok": True, "symbol": sym, "window": window, "count": 0, "events": []}
+
+    start = _start_date(lookback_days)
+    events: list[dict] = []
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            events.extend(_earnings_events(conn, sym, start))
+            events.extend(_estimate_revision_events(conn, sym, start))
+            events.extend(_rating_target_events(conn, sym, reg, start))
+            events.extend(_filing_events(conn, sym, start))
+            events.extend(_news_events(conn, sym, start))
+    except Exception as e:
+        log.exception("fetch_symbol_events(%s) failed: %s", sym, e)
+        return {"ok": False, "error": str(e), "symbol": sym,
+                "window": window, "count": 0, "events": []}
+
+    # Sort ascending by date (stable secondary on type for determinism).
+    events.sort(key=lambda e: (e.get("date") or "", e.get("type") or ""))
+
+    # Global cap — keep the *newest* events when truncating (they're most
+    # likely inside the user's visible window) and log what was dropped so
+    # a silent truncation never reads as full coverage.
+    if len(events) > SYMBOL_EVENTS_MAX:
+        dropped = len(events) - SYMBOL_EVENTS_MAX
+        events = events[-SYMBOL_EVENTS_MAX:]
+        log.info("symbol_events(%s): capped at %d, dropped %d older events",
+                 sym, SYMBOL_EVENTS_MAX, dropped)
+
+    return {"ok": True, "symbol": sym, "window": window,
+            "count": len(events), "events": events}
+
+
+# ---------------------------------------------------------------------------
+# Per-source builders. Each returns a list[dict]; each is defensively
+# wrapped so a missing table / schema drift degrades to [] not an exception.
+# ---------------------------------------------------------------------------
+
+def _earnings_events(conn, sym: str, start: str) -> list[dict]:
+    """earnings_actuals → one marker per reported quarter."""
+    try:
+        rows = conn.execute(text("""
+            SELECT period_end, actual_eps, estimated_eps, surprise_pct,
+                   surprise_dir, reported_at
+            FROM earnings_actuals
+            WHERE symbol = :sym
+              AND COALESCE(reported_at, period_end) >= :start
+            ORDER BY COALESCE(reported_at, period_end) ASC
+        """), {"sym": sym, "start": start}).fetchall()
+    except Exception as e:
+        log.warning("symbol_events: earnings_actuals query failed for %s: %s", sym, e)
+        return []
+
+    out: list[dict] = []
+    for r in rows:
+        m = r._mapping
+        date = _date10(m.get("reported_at")) or _date10(m.get("period_end"))
+        if not date:
+            continue
+        sd = (m.get("surprise_dir") or "").lower()
+        spct = m.get("surprise_pct")
+        actual = m.get("actual_eps")
+        est = m.get("estimated_eps")
+        if sd == "beat" or (isinstance(spct, (int, float)) and spct > 1):
+            impact, word = "up", "beat"
+        elif sd == "miss" or (isinstance(spct, (int, float)) and spct < -1):
+            impact, word = "down", "missed"
+        else:
+            impact, word = "neutral", "reported"
+        title = f"Earnings {word}"
+        desc_bits = []
+        if isinstance(actual, (int, float)):
+            if isinstance(est, (int, float)) and est not in (0, None):
+                desc_bits.append(f"EPS ${actual:.2f} vs est ${est:.2f}")
+            else:
+                desc_bits.append(f"EPS ${actual:.2f}")
+        if isinstance(spct, (int, float)):
+            desc_bits.append(f"({spct:+.1f}% surprise)")
+        out.append({
+            "date": date,
+            "type": "earnings",
+            "title": title,
+            "description": " ".join(desc_bits) or None,
+            "impact_direction": impact,
+            "source": "earnings_actuals",
+        })
+    return out
+
+
+def _estimate_revision_events(conn, sym: str, start: str) -> list[dict]:
+    """estimate_revisions → forward-EPS revision markers."""
+    try:
+        rows = conn.execute(text("""
+            SELECT revision_date, period_end, eps_est_before, eps_est_after,
+                   revision_pct, direction
+            FROM estimate_revisions
+            WHERE symbol = :sym AND revision_date >= :start
+            ORDER BY revision_date ASC
+        """), {"sym": sym, "start": start}).fetchall()
+    except Exception as e:
+        log.warning("symbol_events: estimate_revisions query failed for %s: %s", sym, e)
+        return []
+
+    out: list[dict] = []
+    for r in rows:
+        m = r._mapping
+        date = _date10(m.get("revision_date"))
+        if not date:
+            continue
+        direction = (m.get("direction") or "").lower()
+        pct = m.get("revision_pct")
+        before = m.get("eps_est_before")
+        after = m.get("eps_est_after")
+        if direction == "up" or (isinstance(pct, (int, float)) and pct > 0):
+            impact, word = "up", "raised"
+        elif direction == "down" or (isinstance(pct, (int, float)) and pct < 0):
+            impact, word = "down", "lowered"
+        else:
+            impact, word = "neutral", "revised"
+        period = _date10(m.get("period_end"))
+        title = f"EPS estimate {word}"
+        desc_bits = []
+        if isinstance(before, (int, float)) and isinstance(after, (int, float)):
+            desc_bits.append(f"${before:.2f} → ${after:.2f}")
+        if isinstance(pct, (int, float)):
+            desc_bits.append(f"({pct:+.1f}%)")
+        if period:
+            desc_bits.append(f"for {period}")
+        out.append({
+            "date": date,
+            "type": "rating",
+            "title": title,
+            "description": " ".join(desc_bits) or None,
+            "impact_direction": impact,
+            "source": "estimate_revisions",
+        })
+    return out
+
+
+def _rating_target_events(conn, sym: str, reg: str, start: str) -> list[dict]:
+    """
+    sell_side_ratings snapshots → emit a marker whenever the consensus
+    price target moves >= SYMBOL_EVENTS_PT_CHANGE_PCT between consecutive
+    snapshots inside the window. Snapshots are point-in-time aggregates,
+    so the *change* is the event (not each snapshot).
+    """
+    try:
+        rows = conn.execute(text("""
+            SELECT run_ts, target_mean
+            FROM sell_side_ratings
+            WHERE symbol = :sym AND region = :reg AND run_ts >= :start
+            ORDER BY run_ts ASC
+        """), {"sym": sym, "reg": reg, "start": start}).fetchall()
+    except Exception as e:
+        log.warning("symbol_events: sell_side_ratings query failed for %s: %s", sym, e)
+        return []
+
+    out: list[dict] = []
+    prev: float | None = None
+    threshold = SYMBOL_EVENTS_PT_CHANGE_PCT / 100.0
+    for r in rows:
+        m = r._mapping
+        tm = m.get("target_mean")
+        if not isinstance(tm, (int, float)) or tm <= 0:
+            continue
+        if prev is not None and prev > 0:
+            change = (tm - prev) / prev
+            if abs(change) >= threshold:
+                date = _date10(m.get("run_ts"))
+                if date:
+                    raised = change > 0
+                    out.append({
+                        "date": date,
+                        "type": "rating",
+                        "title": f"Price target {'raised' if raised else 'cut'} to ${tm:.0f}",
+                        "description": f"Consensus target ${prev:.0f} → ${tm:.0f} ({change * 100:+.0f}%)",
+                        "impact_direction": "up" if raised else "down",
+                        "source": "sell_side_ratings",
+                    })
+        prev = float(tm)
+    return out
+
+
+def _filing_events(conn, sym: str, start: str) -> list[dict]:
+    """company_docs → SEC filing markers (one per form per published date)."""
+    try:
+        rows = conn.execute(text("""
+            SELECT doc_type, published_at, title
+            FROM company_docs
+            WHERE symbol = :sym AND published_at >= :start
+            ORDER BY published_at ASC
+        """), {"sym": sym, "start": start}).fetchall()
+    except Exception as e:
+        log.warning("symbol_events: company_docs query failed for %s: %s", sym, e)
+        return []
+
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()  # dedupe (form, date) across chunk rows
+    for r in rows:
+        m = r._mapping
+        form = (m.get("doc_type") or "").strip().upper()
+        if form not in _FILING_FORMS:
+            continue
+        date = _date10(m.get("published_at"))
+        if not date:
+            continue
+        key = (form, date)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "date": date,
+            "type": "filing",
+            "title": f"{form} filed",
+            "description": (m.get("title") or None) and str(m.get("title"))[:140] or None,
+            "impact_direction": "neutral",
+            "source": "company_docs",
+        })
+    return out
+
+
+def _news_events(conn, sym: str, start: str) -> list[dict]:
+    """
+    news_event_symbol_link → news_events → news_articles_raw.
+
+    Material classified news, symbol-scoped. event_type that looks
+    regulatory (PDUFA/FDA/antitrust …) is relabeled type="regulatory".
+    Capped at SYMBOL_EVENTS_NEWS_MAX, severity-then-recency ordered.
+    """
+    try:
+        rows = conn.execute(text("""
+            SELECT a.published_at AS published_at,
+                   a.headline     AS headline,
+                   a.source       AS source,
+                   e.event_type   AS event_type,
+                   e.severity     AS severity
+            FROM news_event_symbol_link l
+            JOIN news_events e ON e.article_id = l.article_id
+            JOIN news_articles_raw a ON a.id = l.article_id
+            WHERE l.symbol = :sym
+              AND e.is_material = 1
+              AND COALESCE(e.severity, '') <> 'low'
+              AND a.published_at >= :start
+            ORDER BY a.published_at ASC
+        """), {"sym": sym, "start": start}).fetchall()
+    except Exception as e:
+        log.warning("symbol_events: news join failed for %s: %s", sym, e)
+        return []
+
+    _sev_rank = {"critical": 3, "high": 2, "medium": 1}
+    built: list[tuple[int, dict]] = []
+    for r in rows:
+        m = r._mapping
+        date = _date10(m.get("published_at"))
+        headline = (m.get("headline") or "").strip()
+        if not date or not headline:
+            continue
+        etype = (m.get("event_type") or "").lower()
+        severity = (m.get("severity") or "").lower()
+        is_reg = any(h in etype for h in _REGULATORY_HINTS)
+        # Concise factual classification line — no inferred causation.
+        desc_bits = []
+        if etype:
+            desc_bits.append(etype.replace("_", " "))
+        if severity:
+            desc_bits.append(f"{severity} severity")
+        if m.get("source"):
+            desc_bits.append(str(m.get("source")))
+        built.append((
+            _sev_rank.get(severity, 0),
+            {
+                "date": date,
+                "type": "regulatory" if is_reg else "news",
+                "title": headline[:160],
+                "description": " · ".join(desc_bits) or None,
+                "impact_direction": "unknown",
+                "source": "news",
+            },
+        ))
+
+    # Cap: keep the most severe, then most recent.
+    if len(built) > SYMBOL_EVENTS_NEWS_MAX:
+        built.sort(key=lambda t: (t[0], t[1]["date"]), reverse=True)
+        kept = built[:SYMBOL_EVENTS_NEWS_MAX]
+        log.info("symbol_events(%s): news capped at %d, dropped %d",
+                 sym, SYMBOL_EVENTS_NEWS_MAX, len(built) - SYMBOL_EVENTS_NEWS_MAX)
+    else:
+        kept = built
+    return [ev for _, ev in kept]

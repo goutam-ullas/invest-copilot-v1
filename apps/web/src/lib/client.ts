@@ -1697,6 +1697,16 @@ export async function stockPriceHistory(symbol: string, window = "5y", region?: 
   return fetchJson<import("./types").StockPriceHistoryResponse>(`/engines/stock/price-history?${qs.toString()}`);
 }
 
+// Dated chart-annotation events for a symbol. Mirrors stockPriceHistory's
+// window (default "5y") so event dates line up with the client-filtered
+// price series. The chart degrades gracefully to no markers when this
+// returns an empty list (older rows / sparse data / endpoint disabled).
+export async function stockEvents(symbol: string, window = "5y", region?: string | null) {
+  const qs = new URLSearchParams({ symbol, window });
+  if (region) qs.set("region", region);
+  return fetchJson<import("./types").SymbolEventsResponse>(`/engines/stock/events?${qs.toString()}`);
+}
+
 export async function stockChat(symbol: string, query: string, window = "year", region?: string | null) {
   return fetchJson<import("./types").StockChatResponse>("/engines/stock/chat", {
     method: "POST",

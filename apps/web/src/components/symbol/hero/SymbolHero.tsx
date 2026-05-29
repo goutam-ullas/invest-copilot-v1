@@ -22,6 +22,7 @@ import {
   type PriceMarker,
   type PriceRow,
   type ChartRange,
+  type AxisEvent,
   computeRangeReturn,
 } from "./HeroPriceChart";
 import { buildPriceEvents } from "./priceEventClassifier";
@@ -35,7 +36,8 @@ import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { getConsensusTrend, type ConsensusTrendResponse } from "@/lib/client";
+import { getConsensusTrend, stockEvents, type ConsensusTrendResponse } from "@/lib/client";
+import type { SymbolEvent } from "@/lib/types";
 
 export type SymbolHeroProps = {
   symbol: string;
@@ -512,6 +514,39 @@ export function SymbolHero({
     return buildPriceEvents(earningsHistory || null, directions);
   }, [earningsHistory, guidanceTrajectory]);
 
+  // Phase J5 — broad timeline events (rating/filing/news/regulatory) for the
+  // chart's annotation lane. Self-fetched (same pattern as consensusTrend)
+  // off the widest window so every chart range has its markers for free.
+  // Soft-fails to [] so the chart renders unchanged when the endpoint is
+  // empty or unavailable.
+  const [symbolEvents, setSymbolEvents] = useState<SymbolEvent[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setSymbolEvents([]);
+    stockEvents(symbol, "5y")
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.ok && Array.isArray(res.events)) setSymbolEvents(res.events);
+      })
+      .catch(() => { /* graceful — no markers */ });
+    return () => { cancelled = true; };
+  }, [symbol]);
+
+  // Map to the chart's AxisEvent shape. Earnings are excluded here: they
+  // already render as classified on-line dots via `priceEvents`, so the
+  // lane carries only rating / filing / news / regulatory markers.
+  const axisEvents = useMemo<AxisEvent[]>(() => {
+    return symbolEvents
+      .filter((e) => e.type !== "earnings")
+      .map((e) => ({
+        date: e.date,
+        type: e.type,
+        title: e.title,
+        description: e.description ?? null,
+        impact: (e.impact_direction as AxisEvent["impact"]) || "unknown",
+      }));
+  }, [symbolEvents]);
+
   // Phase 7.25/B5 — consensus provenance. `sell_side_meta` is the
   // canonical shape once B8 aggregates; `ck.sell_side` is the legacy
   // field some rows carry. analyst_count + fetched_at make the
@@ -703,6 +738,7 @@ export function SymbolHero({
         variant={isDesktop ? "primary" : undefined}
         markers={priceMarkers}
         events={priceEvents}
+        axisEvents={axisEvents}
         error={priceSeriesError ?? null}
         range={chartRange}
         onRangeChange={setChartRange}

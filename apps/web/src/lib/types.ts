@@ -694,6 +694,27 @@ export type StockPriceHistoryResponse = {
   total_return_pct?: number | null;
 };
 
+/** A single dated annotation for the price chart (earnings, rating change,
+ *  SEC filing, material news, regulatory). Sourced only from persisted data
+ *  by the /engines/stock/events endpoint — never fabricated. */
+export type SymbolEvent = {
+  date: string; // "YYYY-MM-DD"
+  type: "earnings" | "rating" | "filing" | "news" | "regulatory" | string;
+  title: string;
+  description?: string | null;
+  impact_direction: "up" | "down" | "neutral" | "unknown";
+  source: string;
+};
+
+export type SymbolEventsResponse = {
+  ok: boolean;
+  symbol: string;
+  window?: string | null;
+  count: number;
+  events: SymbolEvent[];
+  skipped?: boolean;
+};
+
 export type StockChatResponse = {
   ok: boolean;
   explanation: string;

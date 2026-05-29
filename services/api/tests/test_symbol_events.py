@@ -1,0 +1,162 @@
+# tests/test_symbol_events.py
+"""Tests for the symbol_events engine (price-chart annotation source)."""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+from app.engines import symbol_events
+from app.engines.symbol_events import fetch_symbol_events
+
+
+def _create_company_docs(conn) -> None:
+    """company_docs is created at runtime (pgvector) outside migrations —
+    create a minimal SQLite stand-in carrying the columns the engine reads."""
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS company_docs (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol       TEXT NOT NULL,
+            doc_type     TEXT,
+            section      TEXT,
+            title        TEXT,
+            published_at TEXT
+        )
+    """))
+    conn.commit()
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    db_path = tmp_path / "test.db"
+    eng = create_engine(f"sqlite:///{db_path}")
+    run_migrations(engine=eng)
+    with eng.connect() as conn:
+        _create_company_docs(conn)
+    return eng
+
+
+def _seed(conn) -> None:
+    # earnings_actuals — a beat.
+    conn.execute(text("""
+        INSERT INTO earnings_actuals (symbol, period_end, actual_eps, estimated_eps,
+                                      surprise_pct, surprise_dir, reported_at, source)
+        VALUES ('AAPL', '2026-03-31', 2.18, 2.10, 3.8, 'beat', '2026-04-15', 'finnhub')
+    """))
+    # estimate_revisions — a downward revision.
+    conn.execute(text("""
+        INSERT INTO estimate_revisions (symbol, period_end, revision_date,
+                                        eps_est_before, eps_est_after, revision_pct, direction)
+        VALUES ('AAPL', '2026-09-30', '2026-04-20', 6.50, 6.20, -4.6, 'down')
+    """))
+    # sell_side_ratings — two snapshots so the target raise (+10%) is the event.
+    conn.execute(text("""
+        INSERT INTO sell_side_ratings (symbol, region, target_mean, run_ts, source)
+        VALUES ('AAPL', 'us', 200.0, '2026-02-01', 'finnhub')
+    """))
+    conn.execute(text("""
+        INSERT INTO sell_side_ratings (symbol, region, target_mean, run_ts, source)
+        VALUES ('AAPL', 'us', 220.0, '2026-04-10', 'finnhub')
+    """))
+    # company_docs — a 10-Q filing (and a narrative section that must NOT surface).
+    conn.execute(text("""
+        INSERT INTO company_docs (symbol, doc_type, section, title, published_at)
+        VALUES ('AAPL', '10-Q', NULL, 'Form 10-Q Q2 2026', '2026-05-02')
+    """))
+    conn.execute(text("""
+        INSERT INTO company_docs (symbol, doc_type, section, title, published_at)
+        VALUES ('AAPL', 'risk_factors', 'item_1a', 'Risk Factors', '2026-05-02')
+    """))
+    # news — one material product-launch (news) + one regulatory (FDA).
+    conn.execute(text("""
+        INSERT INTO news_articles_raw (id, url_hash, url, source, headline, published_at)
+        VALUES (1, 'h1', 'http://x/1', 'Reuters', 'Apple unveils new product line', '2026-04-25')
+    """))
+    conn.execute(text("""
+        INSERT INTO news_articles_raw (id, url_hash, url, source, headline, published_at)
+        VALUES (2, 'h2', 'http://x/2', 'BioPharma', 'FDA assigns PDUFA target date', '2026-05-10')
+    """))
+    conn.execute(text("""
+        INSERT INTO news_events (article_id, is_material, event_type, severity)
+        VALUES (1, 1, 'product_launch', 'high')
+    """))
+    conn.execute(text("""
+        INSERT INTO news_events (article_id, is_material, event_type, severity)
+        VALUES (2, 1, 'pdufa_target_date_assigned', 'critical')
+    """))
+    conn.execute(text("INSERT INTO news_event_symbol_link (article_id, symbol, relevance) VALUES (1, 'AAPL', 'direct')"))
+    conn.execute(text("INSERT INTO news_event_symbol_link (article_id, symbol, relevance) VALUES (2, 'AAPL', 'direct')"))
+    conn.commit()
+
+
+def test_empty_symbol_returns_ok(db_engine, monkeypatch):
+    monkeypatch.setattr(symbol_events, "get_engine", lambda: db_engine)
+    res = fetch_symbol_events("AAPL", lookback_days=1850)
+    assert res["ok"] is True
+    assert res["count"] == 0
+    assert res["events"] == []
+
+
+def test_feature_disabled(db_engine, monkeypatch):
+    monkeypatch.setattr(symbol_events, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(symbol_events, "SYMBOL_EVENTS_ENABLED", False)
+    res = fetch_symbol_events("AAPL", lookback_days=1850)
+    assert res["ok"] is True
+    assert res.get("skipped") is True
+    assert res["events"] == []
+
+
+def test_aggregates_all_sources(db_engine, monkeypatch):
+    monkeypatch.setattr(symbol_events, "get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed(conn)
+
+    res = fetch_symbol_events("AAPL", region="us", lookback_days=1850, window="all")
+    assert res["ok"] is True
+    events = res["events"]
+    assert res["count"] == len(events)
+
+    # Sorted ascending by date.
+    dates = [e["date"] for e in events]
+    assert dates == sorted(dates)
+
+    by_type: dict[str, list[dict]] = {}
+    for e in events:
+        by_type.setdefault(e["type"], []).append(e)
+
+    # Each source surfaced with the right type + impact direction.
+    assert len(by_type["earnings"]) == 1
+    assert by_type["earnings"][0]["impact_direction"] == "up"
+    assert by_type["earnings"][0]["date"] == "2026-04-15"
+
+    assert len(by_type["rating"]) == 2  # estimate revision (down) + PT raise (up)
+    impacts = {e["impact_direction"] for e in by_type["rating"]}
+    assert impacts == {"up", "down"}
+
+    assert len(by_type["filing"]) == 1  # only the 10-Q, not the risk_factors section
+    assert by_type["filing"][0]["title"] == "10-Q filed"
+    assert by_type["filing"][0]["impact_direction"] == "neutral"
+
+    assert len(by_type["news"]) == 1
+    assert by_type["news"][0]["impact_direction"] == "unknown"
+
+    assert len(by_type["regulatory"]) == 1
+    assert "pdufa" in by_type["regulatory"][0]["description"].lower()
+
+    # Every event carries the required keys.
+    for e in events:
+        assert set(e) >= {"date", "type", "title", "impact_direction", "source"}
+
+
+def test_window_excludes_old_events(db_engine, monkeypatch):
+    monkeypatch.setattr(symbol_events, "get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # A filing well outside a 35-day lookback window.
+        conn.execute(text("""
+            INSERT INTO company_docs (symbol, doc_type, title, published_at)
+            VALUES ('AAPL', '8-K', '8-K', '2020-01-15')
+        """))
+        conn.commit()
+    res = fetch_symbol_events("AAPL", lookback_days=35)
+    assert res["ok"] is True
+    assert res["count"] == 0

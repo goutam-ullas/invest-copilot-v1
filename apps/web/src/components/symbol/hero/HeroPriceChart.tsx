@@ -127,6 +127,46 @@ export type PriceMarker = {
   thick?: boolean;
 };
 
+/**
+ * Phase J5 — broad timeline events overlaid as a marker lane near the
+ * x-axis (distinct from the on-line earnings/guidance dots above). Sourced
+ * from /engines/stock/events: rating changes, SEC filings, material news,
+ * regulatory dates. Colored by `impact`; hover shows a factual popover.
+ * Plotted by date only (not snapped to the price line) so a dense cluster
+ * of corporate events doesn't clutter the price trace itself.
+ */
+export type AxisEvent = {
+  /** ISO "YYYY-MM-DD" — plotted at the closest priceSeries point. */
+  date: string;
+  /** Event family — drives the type glyph in the popover. */
+  type: "earnings" | "rating" | "filing" | "news" | "regulatory" | string;
+  /** Short factual title (e.g. "8-K filed", "Price target raised to $220"). */
+  title: string;
+  /** Concise factual detail; no inferred causation. */
+  description?: string | null;
+  /** Tone for the marker fill. */
+  impact: "up" | "down" | "neutral" | "unknown";
+};
+
+// Impact → marker fill. Mid-tone hues chosen to read on BOTH the dark
+// chart bg and light mode (the page supports a light theme); a dual ring
+// (dark inner border + light outer halo) keeps the dot defined on either.
+const AXIS_EVENT_COLOR: Record<string, string> = {
+  up: "#16a34a",
+  down: "#dc2626",
+  neutral: "#6b7280",
+  unknown: "#1A8FD4",
+  mixed: "#9ca3af",
+};
+
+const AXIS_EVENT_TYPE_LABEL: Record<string, string> = {
+  earnings: "Earnings",
+  rating: "Rating / estimate",
+  filing: "SEC filing",
+  news: "News",
+  regulatory: "Regulatory",
+};
+
 export type HeroPriceChartProps = {
   priceSeries: PriceRow[];
   targetLow?: number | null;
@@ -157,6 +197,13 @@ export type HeroPriceChartProps = {
    * defensively. Empty/undefined → no dots, no legend (graceful).
    */
   events?: PriceEvent[];
+  /**
+   * Phase J5 — broad timeline events (rating/filing/news/regulatory)
+   * rendered as a marker lane near the x-axis. Empty/undefined → no lane
+   * (graceful, chart unchanged). Earnings are intentionally excluded by
+   * the caller since they already render as on-line dots via `events`.
+   */
+  axisEvents?: AxisEvent[];
   /**
    * When the price-history fetch failed for a recoverable reason (e.g.
    * an expired Supabase session), the chart falls back to a re-auth
@@ -215,7 +262,7 @@ function daysBetween(aIso: string, bIso: string): number {
 export function HeroPriceChart(props: HeroPriceChartProps) {
   const {
     priceSeries, targetLow, targetBase, targetHigh, view, variant = "default",
-    markers, events, error,
+    markers, events, axisEvents, error,
     range: controlledRange, onRangeChange,
   } = props;
   // Controlled vs uncontrolled: when the parent passes range + onRangeChange,
@@ -511,6 +558,66 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     }
     return out;
   }, [events, filtered]);
+
+  // Phase J5 — snap axis events to the nearest visible date, then collapse
+  // events that land within MIN_GAP_PCT of each other into a single cluster
+  // marker (so a busy week of filings + news + revisions reads as one
+  // hoverable pin instead of a smear of overlapping dots).
+  const axisEventClusters = useMemo(() => {
+    if (!Array.isArray(axisEvents) || axisEvents.length === 0 || filtered.length === 0) {
+      return [] as Array<{ xPct: number; events: AxisEvent[]; impact: string }>;
+    }
+    const dates = filtered.map((r) => r.date);
+    const lastIdx = filtered.length - 1;
+    if (lastIdx <= 0) return [];
+
+    const snapped: Array<AxisEvent & { xPct: number }> = [];
+    for (const e of axisEvents) {
+      if (!e?.date) continue;
+      let lo = 0, hi = dates.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (dates[mid] < e.date) lo = mid + 1; else hi = mid;
+      }
+      let idx = lo;
+      const cand = dates[lo];
+      if (!cand) continue;
+      if (lo > 0) {
+        const prev = dates[lo - 1];
+        if (Math.abs(daysBetween(prev, e.date)) < Math.abs(daysBetween(cand, e.date))) idx = lo - 1;
+      }
+      // Drop events that fall outside the visible window (with a small slack).
+      if (Math.abs(daysBetween(dates[idx], e.date)) > 14) continue;
+      snapped.push({ ...e, xPct: (idx / lastIdx) * 100 });
+    }
+    if (snapped.length === 0) return [];
+
+    snapped.sort((a, b) => a.xPct - b.xPct);
+    const MIN_GAP_PCT = 2.4;
+    const clusters: Array<{ xPct: number; events: AxisEvent[]; impact: string }> = [];
+    for (const e of snapped) {
+      const last = clusters[clusters.length - 1];
+      if (last && Math.abs(e.xPct - last.xPct) <= MIN_GAP_PCT) {
+        last.events.push(e);
+        // Recenter on the cluster's mean x.
+        last.xPct = last.events.reduce((s, ev: any) => s + ev.xPct, 0) / last.events.length;
+      } else {
+        clusters.push({ xPct: e.xPct, events: [e], impact: "neutral" });
+      }
+    }
+    // Resolve a dominant impact tone per cluster: a clean directional cluster
+    // keeps its color; up+down in the same cluster reads as "mixed".
+    for (const c of clusters) {
+      let up = 0, down = 0, other = 0;
+      for (const ev of c.events) {
+        if (ev.impact === "up") up++;
+        else if (ev.impact === "down") down++;
+        else other++;
+      }
+      c.impact = up > 0 && down > 0 ? "mixed" : up > 0 ? "up" : down > 0 ? "down" : (c.events[0]?.impact || "neutral");
+    }
+    return clusters;
+  }, [axisEvents, filtered]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -836,6 +943,13 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             rightMargin={RIGHT_MARGIN}
           />
         )}
+        {filtered.length > 1 && axisEventClusters.length > 0 && (
+          <ChartAxisEventsOverlay
+            clusters={axisEventClusters}
+            chartHeight={chartHeight}
+            rightMargin={RIGHT_MARGIN}
+          />
+        )}
       </div>
 
       {/* 2026-05-17 — event-chip legend dropped. The in-line event dots
@@ -1155,6 +1269,156 @@ function ChartEventDotsOverlay({
               pointerEvents: "auto",
             }}
           />
+        );
+      })}
+    </div>
+  );
+}
+
+// Phase J5 — annotation lane near the x-axis. Each cluster is one hoverable
+// pin; hovering opens a factual popover listing the event(s) at that date.
+// pointerEvents are scoped to the pins so the chart tooltip still works
+// everywhere else.
+function ChartAxisEventsOverlay({
+  clusters,
+  chartHeight,
+  rightMargin,
+}: {
+  clusters: Array<{ xPct: number; events: AxisEvent[]; impact: string }>;
+  chartHeight: number;
+  rightMargin: number;
+}) {
+  const [active, setActive] = useState<number | null>(null);
+  // Lane sits just above the x-axis baseline.
+  const laneBottom = CHART_X_AXIS_HEIGHT - 6;
+
+  const fmtDate = (iso: string): string => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || "";
+    const [y, m, d] = iso.slice(0, 10).split("-");
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${months[Number(m) - 1] || m} ${Number(d)}, ${y}`;
+  };
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 0,
+        left: CHART_Y_AXIS_WIDTH,
+        right: rightMargin,
+        height: chartHeight,
+        pointerEvents: "none",
+        // Above the price line + marker overlays, below the Recharts tooltip.
+        zIndex: 3,
+      }}
+    >
+      {clusters.map((c, i) => {
+        const color = AXIS_EVENT_COLOR[c.impact] || AXIS_EVENT_COLOR.neutral;
+        const isActive = active === i;
+        const count = c.events.length;
+        // Edge-aware popover anchoring so it never clips off the plot.
+        const anchorRight = c.xPct > 68;
+        const anchorLeft = c.xPct < 32;
+        return (
+          <div
+            key={`axisev-${i}-${c.events[0]?.date}`}
+            style={{
+              position: "absolute",
+              bottom: laneBottom,
+              left: `${c.xPct}%`,
+              transform: "translateX(-50%)",
+              pointerEvents: "auto",
+            }}
+            onMouseEnter={() => setActive(i)}
+            onMouseLeave={() => setActive((prev) => (prev === i ? null : prev))}
+          >
+            {/* The pin */}
+            <div
+              role="button"
+              aria-label={`${count} event${count > 1 ? "s" : ""} on ${c.events[0]?.date}`}
+              style={{
+                width: count > 1 ? 15 : 11,
+                height: count > 1 ? 15 : 11,
+                borderRadius: count > 1 ? 5 : "50%",
+                background: color,
+                border: "1.5px solid rgba(0,0,0,0.55)",
+                boxShadow: isActive
+                  ? `0 0 0 2px rgba(255,255,255,0.85), 0 0 6px ${color}`
+                  : "0 0 0 1.5px rgba(255,255,255,0.55)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                transition: "box-shadow 0.12s ease",
+              }}
+            >
+              {count > 1 && (
+                <span style={{ fontSize: 8.5, fontWeight: 800, color: "#fff", lineHeight: 1 }}>
+                  {count}
+                </span>
+              )}
+            </div>
+
+            {/* Popover */}
+            {isActive && (
+              <div
+                style={{
+                  position: "absolute",
+                  bottom: 22,
+                  left: anchorLeft ? 0 : anchorRight ? "auto" : "50%",
+                  right: anchorRight ? 0 : "auto",
+                  transform: anchorLeft || anchorRight ? "none" : "translateX(-50%)",
+                  background: "#0e1014",
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  borderRadius: 8,
+                  padding: "8px 10px",
+                  width: 232,
+                  maxWidth: 232,
+                  boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
+                  zIndex: 1001,
+                  color: "#e8eaed",
+                  textAlign: "left",
+                  whiteSpace: "normal",
+                }}
+              >
+                <div style={{ color: "var(--muted)", fontSize: "0.66rem", marginBottom: 5 }}>
+                  {fmtDate(c.events[0]?.date)}
+                </div>
+                {c.events.slice(0, 6).map((ev, j) => {
+                  const evColor = AXIS_EVENT_COLOR[ev.impact] || AXIS_EVENT_COLOR.neutral;
+                  return (
+                    <div key={j} style={{ marginBottom: j < Math.min(c.events.length, 6) - 1 ? 7 : 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span
+                          aria-hidden
+                          style={{
+                            width: 7, height: 7, borderRadius: "50%", background: evColor,
+                            flexShrink: 0, boxShadow: "0 0 0 1px rgba(0,0,0,0.4)",
+                          }}
+                        />
+                        <span style={{ fontSize: "0.62rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.03em", fontWeight: 600 }}>
+                          {AXIS_EVENT_TYPE_LABEL[ev.type] || ev.type}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "#e8eaed", marginTop: 1, lineHeight: 1.3 }}>
+                        {ev.title}
+                      </div>
+                      {ev.description && (
+                        <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1, lineHeight: 1.35 }}>
+                          {ev.description}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {c.events.length > 6 && (
+                  <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 6 }}>
+                    +{c.events.length - 6} more
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         );
       })}
     </div>

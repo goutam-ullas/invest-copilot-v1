@@ -53,6 +53,10 @@ class Settings:
     # UI degrade gracefully to the legacy citation pool / pills for rows that
     # predate it. See app/engines/evidence_ledger.py.
     EVIDENCE_LEDGER_V2_ENABLED: bool = os.getenv("EVIDENCE_LEDGER_V2_ENABLED", "false").lower() in {"1", "true", "yes"}
+    # Price-chart event annotations — dated markers (earnings/rating/filing/
+    # news/regulatory) overlaid on the symbol price chart. Read-only over
+    # existing tables; safe-on. See app/engines/symbol_events.py.
+    SYMBOL_EVENTS_ENABLED: bool = os.getenv("SYMBOL_EVENTS_ENABLED", "1").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
