@@ -101,14 +101,19 @@ def is_primary_symbol(hint: Any, symbol: str) -> bool:
     return bool(toks) and toks[0] == sym
 
 
-def headline_about_symbol(headline: Any, symbol: str) -> bool:
+def headline_about_symbol(headline: Any, symbol: str, *, strict: bool = False) -> bool:
     """Content-relevance guard for a *cited* article. Even with token-exact +
     primary-pinned hints, some feeds (e.g. Yahoo's per-symbol RSS) mistag an
     off-topic piece under the symbol — an "Intel Has Tripled" article surfaced
-    under related_symbols_hint='AAPL'. Resolve the company names the headline
-    actually NAMES (via company_name_index) and require the subject to be one
-    of them; also drop "Forget {X}, buy {Y}" dismissive pieces. Degrades to
-    True (keep) when no company is recognized so we never over-filter."""
+    under related_symbols_hint='AAPL', an XRP/crypto piece under 'JPM'. Resolve
+    the company names the headline actually NAMES (via company_name_index) and
+    require the subject to be one of them; also drop "Forget {X}, buy {Y}"
+    dismissive pieces.
+
+    `strict=False` (briefing path): keep when NO company is recognized (don't
+    over-filter generic items). `strict=True` (cited/ledger path): the headline
+    MUST name this company — generic / off-topic pieces are dropped, because a
+    cited source demands precision over recall."""
     sym = (symbol or "").strip().upper()
     h = str(headline or "")
     if not h:
@@ -120,9 +125,11 @@ def headline_about_symbol(headline: Any, symbol: str) -> bool:
         from .company_name_index import match_companies_in_text
         matched = match_companies_in_text(h)
     except Exception:
-        return True
+        # Index unavailable — keep (lenient) unless strict demands a positive
+        # match we can't produce.
+        return not strict
     if not matched:
-        return True  # no company recognized — generic; don't over-reject
+        return not strict  # nothing recognized: keep only on the lenient path
     return sym in matched
 
 

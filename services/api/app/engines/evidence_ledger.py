@@ -118,6 +118,14 @@ def build_evidence_ledger(
         ledger.append(entry)
 
     sym = (symbol or "").strip().upper()
+    # bull_champion / adversarial_challenge / transcript_meta live under
+    # `_tool_derived` at composer time (they're only promoted to top-level
+    # checklist keys in persist_verdict). Read either location.
+    _td = verdict.get("_tool_derived") if isinstance(verdict.get("_tool_derived"), dict) else {}
+
+    def _get(key):
+        v = verdict.get(key)
+        return v if v is not None else _td.get(key)
 
     try:
         # 1 + 2: filing evidence (bull = Item 7 MD&A opportunities; bear =
@@ -127,7 +135,7 @@ def build_evidence_ledger(
             ("bull_champion", "filing_bull", "10-K management discussion"),
             ("adversarial_challenge", "filing_bear", "10-K risk factors"),
         ):
-            block = verdict.get(side_key)
+            block = _get(side_key)
             if not isinstance(block, dict):
                 continue
             items = block.get("items") or []
@@ -155,20 +163,37 @@ def build_evidence_ledger(
     except Exception as e:
         log.debug("evidence_ledger: filing items failed for %s: %s", sym, e)
 
-    # 3: recent NEWS — token-exact + primary-pinned so the cited article is
-    # genuinely about THIS symbol (fixes the Intel-on-AAPL bug).
+    # 3: recent NEWS — token-exact + primary-pinned + STRICT headline
+    # relevance (the headline must NAME this company) so the cited article is
+    # genuinely about THIS symbol. This is stricter than the briefing path:
+    # for a CITED source, precision beats recall — better no news than an
+    # off-topic piece (the JPM/XRP + Intel-on-AAPL bugs). Deduped by url +
+    # normalized headline.
     try:
-        from .news_summarizer import get_recent_news
+        from .news_summarizer import get_recent_news, headline_about_symbol
         arts = get_recent_news(
             sym, lookback_days=_NEWS_LOOKBACK_DAYS,
             include_pr_wires=False, limit=120, require_primary=True,
         )
-        for a in arts[:_NEWS_MAX]:
+        _seen_news: set[str] = set()
+        _added = 0
+        for a in arts:
+            if _added >= _NEWS_MAX:
+                break
             url = a.get("url")
             if not url:
                 continue
-            body = a.get("full_text") or a.get("body_excerpt") or ""
             headline = (a.get("headline") or "").strip()
+            # Strict: require the headline to resolve to THIS company (drop
+            # generic / off-topic pieces that name no recognized company).
+            if not headline_about_symbol(headline, sym, strict=True):
+                continue
+            dedup_key = (url or "").strip().lower() or " ".join(headline.lower().split())
+            if dedup_key in _seen_news:
+                continue
+            _seen_news.add(dedup_key)
+            _added += 1
+            body = a.get("full_text") or a.get("body_excerpt") or ""
             excerpt = _clean_excerpt(body) or _clean_excerpt(headline)
             tier = a.get("credibility_tier") or 3
             _append({
@@ -189,7 +214,7 @@ def build_evidence_ledger(
 
     # 4: transcript — exact earnings-call date when persisted.
     try:
-        tm = verdict.get("transcript_meta") or {}
+        tm = _get("transcript_meta") or {}
         if isinstance(tm, dict):
             call_date = tm.get("call_date") or tm.get("event_date")
             quarter = tm.get("quarter_label")
@@ -213,12 +238,30 @@ def build_evidence_ledger(
     except Exception as e:
         log.debug("evidence_ledger: transcript failed for %s: %s", sym, e)
 
-    # 5–8: concrete numeric datapoints from the signal tables (need a conn).
-    if conn is not None and sym:
+    # 5–8: concrete numeric datapoints from the signal tables. Use a FRESH
+    # connection (not the LA's `conn`, which at composer time may be inside an
+    # aborted transaction — that silently killed every datapoint query in the
+    # first live run). Falls back to the passed conn if a fresh one can't open.
+    if sym:
+        _dp_conn = None
+        _own = False
         try:
-            _append_datapoints(ledger, _append, verdict, sym, conn)
-        except Exception as e:
-            log.debug("evidence_ledger: datapoints failed for %s: %s", sym, e)
+            from ..db import get_engine
+            _dp_conn = get_engine().connect()
+            _own = True
+        except Exception:
+            _dp_conn = conn
+        if _dp_conn is not None:
+            try:
+                _append_datapoints(ledger, _append, verdict, sym, _dp_conn)
+            except Exception as e:
+                log.debug("evidence_ledger: datapoints failed for %s: %s", sym, e)
+            finally:
+                if _own:
+                    try:
+                        _dp_conn.close()
+                    except Exception:
+                        pass
 
     # 9: per-scenario catalysts — Dawo's own scenario analysis. Internal but
     # citeable so the composer can ground "the base case rests on [^N]".
