@@ -1,0 +1,358 @@
+from __future__ import annotations
+
+"""evidence_ledger — Evidence Ledger v2 (per-claim citable sources).
+
+Builds a numbered, RICH evidence ledger for a single Lead-Analyst verdict.
+Each entry is a self-contained source card a non-technical investor can trust:
+
+    {
+      "id": 1,                         # numbered superscript ([^1]) — what the
+                                       #   reader sees; the citation marker id
+      "evidence_id": "E001",           # internal id (never shown raw to users)
+      "kind": "filing_bull",           # internal source kind (composer-pool compat)
+      "source_type": "sec_filing",     # coarse type → friendly name mapping
+      "source_name": "10-K management discussion",   # user-facing
+      "provenance_class": "self_reported",            # independent|market_derived|self_reported|derived
+      "source_url": "https://www.sec.gov/...",        # working deep link (or null)
+      "as_of": "2025-09-28",           # the date the evidence is dated/filed/published
+      "excerpt": "verbatim quote ...", # for news / filings / transcripts (<=300 chars)
+      "datapoint": {"label": "Wall Street price target (mean of 32 analysts)",
+                    "value": 324.21, "unit": "$"},     # for numeric sources
+      "trust_tier": 1,                 # 1 = primary/high-trust ... 4 = low
+      "label": "...",                  # short label (composer-pool compat)
+      "source_line": "...",            # detailed line (composer-pool compat)
+    }
+
+This is a SUPERSET of `narrative_composer._build_source_pool`'s shape, so the
+composer can consume the ledger directly as its citation pool — every claim it
+writes resolves to a rich card. Reuses existing fetchers and the filing-evidence
+items the Lead Analyst already produced (which carry the verbatim filing excerpt
+in `body`). Gated by EVIDENCE_LEDGER_V2_ENABLED at the call site.
+
+Engine pattern: never raises; returns a list (possibly empty). No LLM calls.
+"""
+
+import logging
+import os
+import re
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+_MAX_LEDGER_SIZE = int(os.getenv("EVIDENCE_LEDGER_MAX_SIZE", "14"))
+_EXCERPT_CHARS = int(os.getenv("EVIDENCE_LEDGER_EXCERPT_CHARS", "300"))
+_NEWS_LOOKBACK_DAYS = int(os.getenv("EVIDENCE_LEDGER_NEWS_DAYS", "90"))
+_NEWS_MAX = int(os.getenv("EVIDENCE_LEDGER_NEWS_MAX", "3"))
+
+
+def v2_enabled() -> bool:
+    return (os.getenv("EVIDENCE_LEDGER_V2_ENABLED", "0") or "0").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
+# ── small helpers ───────────────────────────────────────────────────────────
+
+def _clean_excerpt(text: Any, n: int = _EXCERPT_CHARS) -> str | None:
+    """Collapse whitespace, trim to a sentence-ish window <= n chars. Returns
+    None when there's nothing meaningful (<40 chars)."""
+    if not text:
+        return None
+    s = " ".join(str(text).split())
+    if len(s) < 40:
+        return None
+    if len(s) <= n:
+        return s
+    # Trim to the last sentence boundary inside the window for a clean cut.
+    window = s[:n]
+    cut = max(window.rfind(". "), window.rfind("! "), window.rfind("? "))
+    if cut >= int(n * 0.5):
+        return window[: cut + 1]
+    return window.rstrip() + "…"
+
+
+def _as_of_from_source_line(source_line: str | None) -> str | None:
+    """Pull a `· filed YYYY-MM-DD` date out of a filing source_line."""
+    if not source_line:
+        return None
+    m = re.search(r"filed\s+(\d{4}-\d{2}-\d{2})", str(source_line))
+    return m.group(1) if m else None
+
+
+def _q1(conn, sql: str, params: dict):
+    try:
+        from sqlalchemy import text
+        return conn.execute(text(sql), params).fetchone()
+    except Exception as e:  # pragma: no cover - defensive
+        log.debug("evidence_ledger query failed: %s", e)
+        return None
+
+
+# ── the builder ──────────────────────────────────────────────────────────────
+
+def build_evidence_ledger(
+    verdict: dict[str, Any],
+    symbol: str,
+    conn=None,
+) -> list[dict[str, Any]]:
+    """Build the rich, numbered evidence ledger for one verdict. Never raises.
+
+    `conn` (optional open connection) lets us attach concrete datapoints from
+    the consensus / sell-side / forensic / insider tables. When None, the
+    ledger still carries the filing excerpts + news + scenario catalysts the
+    verdict already has.
+    """
+    from .friendly_labels import friendly_provider
+
+    ledger: list[dict[str, Any]] = []
+
+    def _append(entry: dict[str, Any]) -> None:
+        if len(ledger) >= _MAX_LEDGER_SIZE:
+            return
+        n = len(ledger) + 1
+        entry["id"] = n
+        entry["evidence_id"] = f"E{n:03d}"
+        # Compat fields for the narrative composer pool + frontend.
+        entry.setdefault("label", entry.get("source_name") or "Source")
+        entry.setdefault("source_line", entry.get("source_name") or "Source")
+        ledger.append(entry)
+
+    sym = (symbol or "").strip().upper()
+
+    try:
+        # 1 + 2: filing evidence (bull = Item 7 MD&A opportunities; bear =
+        # Item 1A risk factors). These items already carry the VERBATIM filing
+        # excerpt in `body` + a working EDGAR link in `source_url`.
+        for side_key, side_kind, side_name in (
+            ("bull_champion", "filing_bull", "10-K management discussion"),
+            ("adversarial_challenge", "filing_bear", "10-K risk factors"),
+        ):
+            block = verdict.get(side_key)
+            if not isinstance(block, dict):
+                continue
+            items = block.get("items") or []
+            if not isinstance(items, list):
+                continue
+            for item in items[:3]:
+                if not isinstance(item, dict):
+                    continue
+                title = (item.get("title") or "").strip()
+                body = item.get("body") or item.get("description") or ""
+                src_line = item.get("source_line") or ""
+                _append({
+                    "kind": side_kind,
+                    "source_type": "sec_filing",
+                    "provenance_class": "self_reported",
+                    "source_name": side_name,
+                    "source_url": item.get("source_url") or None,
+                    "as_of": _as_of_from_source_line(src_line),
+                    "excerpt": _clean_excerpt(f"{title}. {body}" if title else body),
+                    "datapoint": None,
+                    "trust_tier": 1,
+                    "label": title[:80] or _source_name(item.get("category"), "SEC filing"),
+                    "source_line": src_line or "SEC 10-K filing",
+                })
+    except Exception as e:
+        log.debug("evidence_ledger: filing items failed for %s: %s", sym, e)
+
+    # 3: recent NEWS — token-exact + primary-pinned so the cited article is
+    # genuinely about THIS symbol (fixes the Intel-on-AAPL bug).
+    try:
+        from .news_summarizer import get_recent_news
+        arts = get_recent_news(
+            sym, lookback_days=_NEWS_LOOKBACK_DAYS,
+            include_pr_wires=False, limit=120, require_primary=True,
+        )
+        for a in arts[:_NEWS_MAX]:
+            url = a.get("url")
+            if not url:
+                continue
+            body = a.get("full_text") or a.get("body_excerpt") or ""
+            headline = (a.get("headline") or "").strip()
+            excerpt = _clean_excerpt(body) or _clean_excerpt(headline)
+            tier = a.get("credibility_tier") or 3
+            _append({
+                "kind": "news",
+                "source_type": "news",
+                "provenance_class": "independent",
+                "source_name": friendly_provider(a.get("source")) or "News article",
+                "source_url": url,
+                "as_of": str(a.get("published_at"))[:10] if a.get("published_at") else None,
+                "excerpt": excerpt,
+                "datapoint": None,
+                "trust_tier": int(tier) if isinstance(tier, (int, float)) else 3,
+                "label": headline[:90] or "News article",
+                "source_line": headline[:160] or "Recent news",
+            })
+    except Exception as e:
+        log.debug("evidence_ledger: news failed for %s: %s", sym, e)
+
+    # 4: transcript — exact earnings-call date when persisted.
+    try:
+        tm = verdict.get("transcript_meta") or {}
+        if isinstance(tm, dict):
+            call_date = tm.get("call_date") or tm.get("event_date")
+            quarter = tm.get("quarter_label")
+            if call_date or quarter:
+                _append({
+                    "kind": "earnings_call",
+                    "source_type": "transcript",
+                    "provenance_class": "self_reported",
+                    "source_name": "Earnings call",
+                    "source_url": tm.get("url") or None,
+                    "as_of": str(call_date)[:10] if call_date else None,
+                    "excerpt": _clean_excerpt(tm.get("quote") or tm.get("excerpt")),
+                    "datapoint": None,
+                    "trust_tier": 1,
+                    "label": (f"{quarter} earnings call" if quarter else "Earnings call"),
+                    "source_line": (
+                        f"{quarter or 'Earnings'} call transcript"
+                        + (f", {str(call_date)[:10]}" if call_date else "")
+                    ),
+                })
+    except Exception as e:
+        log.debug("evidence_ledger: transcript failed for %s: %s", sym, e)
+
+    # 5–8: concrete numeric datapoints from the signal tables (need a conn).
+    if conn is not None and sym:
+        try:
+            _append_datapoints(ledger, _append, verdict, sym, conn)
+        except Exception as e:
+            log.debug("evidence_ledger: datapoints failed for %s: %s", sym, e)
+
+    # 9: per-scenario catalysts — Dawo's own scenario analysis. Internal but
+    # citeable so the composer can ground "the base case rests on [^N]".
+    try:
+        per_scen = verdict.get("per_scenario_assumptions") or {}
+        if isinstance(per_scen, dict):
+            for name in ("base", "bull", "bear"):
+                bundle = per_scen.get(name)
+                if not isinstance(bundle, dict):
+                    continue
+                catalyst = bundle.get("catalyst")
+                if not catalyst:
+                    continue
+                _append({
+                    "kind": f"scenario_{name}",
+                    "source_type": "scenario",
+                    "provenance_class": "derived",
+                    "source_name": "Dawo scenario analysis",
+                    "source_url": None,
+                    "as_of": None,
+                    "excerpt": None,
+                    "datapoint": {
+                        "label": f"{name.capitalize()}-case catalyst",
+                        "value": str(catalyst)[:160],
+                        "unit": None,
+                    },
+                    "trust_tier": 3,
+                    "label": f"{name.capitalize()}-case catalyst",
+                    "source_line": f"{name.capitalize()}-case scenario catalyst: {str(catalyst)[:120]}",
+                })
+    except Exception as e:
+        log.debug("evidence_ledger: scenarios failed for %s: %s", sym, e)
+
+    return ledger
+
+
+def _append_datapoints(ledger, _append, verdict, sym, conn) -> None:
+    """Attach concrete numeric datapoints from the signal tables. Each is a
+    self-contained, checkable figure with a plain-English label + as-of."""
+
+    # Sell-side price target (independent).
+    row = _q1(conn,
+        "SELECT target_mean, target_low, target_high, "
+        "buy_count, hold_count, sell_count, strong_buy_count, strong_sell_count, "
+        "source, fetched_at FROM sell_side_ratings "
+        "WHERE symbol = :s ORDER BY fetched_at DESC NULLS LAST LIMIT 1",
+        {"s": sym})
+    if row and row[0] is not None:
+        n_analysts = sum(int(x or 0) for x in row[3:8])
+        label = "Wall Street price target"
+        if n_analysts:
+            label = f"Wall Street price target (mean of {n_analysts} analysts)"
+        _append({
+            "kind": "sell_side_consensus",
+            "source_type": "sell_side",
+            "provenance_class": "independent",
+            "source_name": "Sell-side analysts",
+            "source_url": None,
+            "as_of": str(row[9])[:10] if row[9] else None,
+            "excerpt": None,
+            "datapoint": {"label": label, "value": round(float(row[0]), 2), "unit": "$",
+                          "range": [row[1], row[2]] if row[1] is not None and row[2] is not None else None},
+            "trust_tier": 1,
+            "label": label,
+            "source_line": (f"Sell-side consensus, {n_analysts} analysts" if n_analysts else "Sell-side consensus"),
+        })
+
+    # Forward consensus estimates (independent).
+    row = _q1(conn,
+        "SELECT eps_est_mean, rev_est_mean, num_analysts, period_end, fetched_at "
+        "FROM consensus_estimates WHERE symbol = :s "
+        "ORDER BY fetched_at DESC NULLS LAST LIMIT 1",
+        {"s": sym})
+    if row and (row[0] is not None or row[1] is not None):
+        n = int(row[2] or 0)
+        period = str(row[3])[:10] if row[3] else None
+        if row[0] is not None:
+            label = "Consensus forward EPS estimate"
+            if period:
+                label += f" (period ending {period})"
+            _append({
+                "kind": "consensus",
+                "source_type": "consensus",
+                "provenance_class": "independent",
+                "source_name": "Analyst consensus",
+                "source_url": None,
+                "as_of": str(row[4])[:10] if row[4] else None,
+                "excerpt": None,
+                "datapoint": {"label": label, "value": round(float(row[0]), 2), "unit": "$/sh"},
+                "trust_tier": 1,
+                "label": label,
+                "source_line": (f"Forward consensus, {n} analysts" if n else "Forward consensus estimate"),
+            })
+
+    # Accounting-quality forensic check (company-reported XBRL).
+    row = _q1(conn,
+        "SELECT piotroski_f, beneish_m, beneish_flag, run_ts FROM forensic_signals "
+        "WHERE symbol = :s ORDER BY run_ts DESC NULLS LAST LIMIT 1",
+        {"s": sym})
+    if row and row[0] is not None:
+        _append({
+            "kind": "forensic",
+            "source_type": "forensic",
+            "provenance_class": "self_reported",
+            "source_name": "Accounting-quality check",
+            "source_url": None,
+            "as_of": str(row[3])[:10] if row[3] else None,
+            "excerpt": None,
+            "datapoint": {"label": "Piotroski F-Score (financial-health, 0–9)",
+                          "value": int(row[0]), "unit": "/9"},
+            "trust_tier": 2,
+            "label": "Piotroski F-Score",
+            "source_line": "Forensic accounting-quality screen on the company's XBRL filings",
+        })
+
+    # Insider activity (market-derived).
+    row = _q1(conn,
+        "SELECT net_buy_90d_usd, exec_buy_count, exec_sell_count, run_ts "
+        "FROM insider_signals WHERE symbol = :s ORDER BY run_ts DESC NULLS LAST LIMIT 1",
+        {"s": sym})
+    if row and row[0] is not None and float(row[0]) != 0.0:
+        net = float(row[0])
+        direction = "net buying" if net > 0 else "net selling"
+        _append({
+            "kind": "insider",
+            "source_type": "insider",
+            "provenance_class": "market_derived",
+            "source_name": "Insider transactions",
+            "source_url": None,
+            "as_of": str(row[3])[:10] if row[3] else None,
+            "excerpt": None,
+            "datapoint": {"label": f"Insider {direction}, trailing 90 days",
+                          "value": round(net, 0), "unit": "$"},
+            "trust_tier": 1,
+            "label": f"Insider {direction} (90d)",
+            "source_line": "Insider transactions from SEC Form 4 filings",
+        })

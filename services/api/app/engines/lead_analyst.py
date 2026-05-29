@@ -1669,11 +1669,27 @@ def run_lead_analyst(
             }
             verdict["_thesis_draft_agent"] = _draft
 
+            # Evidence Ledger v2 (flag-gated) — build the rich per-claim ledger
+            # (verbatim excerpts + concrete datapoints + working deep links) and
+            # pass it to the composer as the citation pool so every material
+            # claim resolves to a full source card. Off → composer uses its
+            # legacy structured pool (unchanged behavior).
+            _evidence_ledger_v2 = None
+            try:
+                from .evidence_ledger import build_evidence_ledger, v2_enabled
+                if v2_enabled():
+                    _evidence_ledger_v2 = build_evidence_ledger(verdict, symbol, conn=conn)
+                    if _evidence_ledger_v2:
+                        verdict["evidence_ledger_v2"] = _evidence_ledger_v2
+            except Exception as _ele:
+                log.warning("evidence_ledger v2 build failed for %s: %s", symbol, _ele)
+
             narrative = generate_final_narrative(
                 verdict=verdict,
                 symbol=symbol,
                 current_price=price,
                 sector=sector,
+                evidence_ledger=_evidence_ledger_v2,
             )
             if narrative.get("_narrative_ok"):
                 verdict["thesis"] = narrative["thesis"]
@@ -1974,6 +1990,13 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         # frontend CitedProse can render a numbered bibliography. Empty
         # on legacy rows; the UI degrades to plain prose when missing.
         "citations": verdict.get("citations"),
+        # Evidence Ledger v2 — the rich, numbered per-claim source ledger
+        # (excerpt / datapoint / source_name / as_of / provenance_class /
+        # trust_tier + working deep link). The API groups this into the three
+        # reader-facing buckets and the UI renders SourceCards. None on rows
+        # written before the flag was on → API + UI fall back to the legacy
+        # pills + citation pool.
+        "evidence_ledger_v2": verdict.get("evidence_ledger_v2"),
         # Phase DD2 Tier 4 — pass through LLM cost telemetry. Without this,
         # the analyst.py batch path strips _llm_usage and rows land in DB
         # without checklist_json.llm_usage, making eval_la_cost_per_symbol
@@ -2599,6 +2622,13 @@ def persist_verdict(
         # frontend CitedProse can render a numbered bibliography. Empty
         # on legacy rows; the UI degrades to plain prose when missing.
         "citations": verdict.get("citations"),
+        # Evidence Ledger v2 — the rich, numbered per-claim source ledger
+        # (excerpt / datapoint / source_name / as_of / provenance_class /
+        # trust_tier + working deep link). The API groups this into the three
+        # reader-facing buckets and the UI renders SourceCards. None on rows
+        # written before the flag was on → API + UI fall back to the legacy
+        # pills + citation pool.
+        "evidence_ledger_v2": verdict.get("evidence_ledger_v2"),
         # Phase 7.10c/d — deterministic finalize-time fallbacks. The LA's
         # direct persist path bypasses blend_analyst_verdict, so we
         # surface these directly from the verdict (attached by

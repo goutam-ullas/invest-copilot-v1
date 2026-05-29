@@ -46,6 +46,13 @@ class Settings:
     # Default OFF.
     BROWSER_EXTRACT_ENABLED: bool = os.getenv("BROWSER_EXTRACT_ENABLED", "false").lower() in {"1", "true", "yes"}
     BROWSER_EXTRACT_MAX_PER_RUN: int = int(os.getenv("BROWSER_EXTRACT_MAX_PER_RUN", "100"))
+    # Evidence Ledger v2 — per-claim citable evidence ledger with verbatim
+    # excerpts + concrete datapoints + working deep links, threaded into the
+    # narrative composer so every material claim cites a rich source card.
+    # Additive + default OFF: new analyses get the upgraded ledger; the API +
+    # UI degrade gracefully to the legacy citation pool / pills for rows that
+    # predate it. See app/engines/evidence_ledger.py.
+    EVIDENCE_LEDGER_V2_ENABLED: bool = os.getenv("EVIDENCE_LEDGER_V2_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.

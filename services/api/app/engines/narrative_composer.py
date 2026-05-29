@@ -115,6 +115,7 @@ def generate_final_narrative(
     symbol: str,
     current_price: float | None,
     sector: str | None = None,
+    evidence_ledger: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Regenerate publishable narrative using the reconciled verdict.
 
@@ -153,7 +154,14 @@ def generate_final_narrative(
     # payload builder (so the LLM sees it as a numbered list) and the
     # validator (so [^N] markers can be cross-checked against real ids).
     try:
-        source_pool = _build_source_pool(verdict, symbol)
+        # Evidence Ledger v2: when the caller passes a rich ledger (excerpts +
+        # datapoints + working links), use it as the citation pool directly so
+        # every claim resolves to a rich source card. Otherwise build the
+        # legacy structured pool from the verdict (backward-compatible).
+        if evidence_ledger:
+            source_pool = evidence_ledger
+        else:
+            source_pool = _build_source_pool(verdict, symbol)
         payload = _build_prompt_payload(
             verdict, symbol, current_price, sector, source_pool=source_pool,
         )
@@ -245,6 +253,7 @@ CRITICAL RULES:
    2d. variant_perception SCOPE: this field is for "what consensus is missing" qualitatively — NOT a place for sub-scenario what-if calculations. Do NOT introduce intermediate prices ("fair value if multiple compresses to 12x is $266"), what-if dollar amounts, or alternate scenarios with new percentages. The numeric anchors allowed here are exactly the same set as in thesis (Rules 2a/2b/2c). Talk about consensus mispricing in qualitative terms (which catalysts are underweighted, which methodology gaps consensus has missed); leave the numbers to thesis. The composer validator now enforces dollar-anchor matching on variant_perception just like thesis — fabricated $-amounts will be rejected.
 2e. COMMODITY SPOT PRICES ARE NOT PER-SHARE VALUES. For miners, energy, and commodity names, the underlying spot price ($/oz gold, $/bbl oil, $/lb copper) is an INPUT to the model, never a per-share anchor. NEVER write a bare "$NNNN" that is the spot price — if you must reference it, always attach the unit ("$2,800/oz gold"). A per-share target that is many times the current share price is an error.
 3. The view (POSITIVE / NEUTRAL / NEGATIVE) is a valuation assessment, NOT a trade recommendation. Never use the words BUY, SELL, or HOLD.
+3a. PLAIN ENGLISH ONLY — write for a smart non-technical investor. NEVER leak internal system vocabulary or naming conventions: do NOT write "Lead Analyst", "modeling_frame", "triad_source", "scenario_dcf", "blended_multi_method", "model_version", "evidence ledger", "checklist", or a raw ledger id like "E007". Refer to the analysis as "our analysis" / "we". Cite sources by their `[^N]` superscript only — never write the internal id text. When a SOURCES entry gives you a verbatim `excerpt` or a concrete `datapoint`, ground the relevant claim in that exact wording/number and cite it.
 4. Probability-weighted expected_price is the single most important headline number. Cite it at least once in the thesis.
 5. Style: crisp, declarative, sell-side analyst voice. No filler ("It's worth noting...", "I believe..."). No hedging adverbs unless the probabilities themselves warrant it.
 6. Length discipline is strict — respect the per-field char/sentence limits.
@@ -432,15 +441,35 @@ def _build_source_pool(verdict: dict[str, Any], symbol: str) -> list[dict[str, A
 
 
 def _format_source_pool_block(pool: list[dict[str, Any]]) -> str:
-    """Render the SOURCES block that goes into the composer prompt."""
+    """Render the SOURCES block that goes into the composer prompt.
+
+    For Evidence Ledger v2 entries (which carry `source_name` + `excerpt` /
+    `datapoint` + `as_of`), render the verbatim excerpt or the concrete
+    datapoint so the model can anchor each claim to a real source. Legacy
+    pool entries (just source_line) render as before.
+    """
     if not pool:
         return "(no structured sources attached to this verdict — cite sparingly)"
     lines: list[str] = []
     for src in pool:
-        line = f"  [^{src['id']}] ({src['kind']}) {src['source_line']}"
+        name = src.get("source_name") or src.get("source_line") or src.get("kind") or "Source"
+        head = f"  [^{src['id']}] {name}"
+        as_of = src.get("as_of")
+        if as_of:
+            head += f" (as of {as_of})"
+        lines.append(head)
+        excerpt = src.get("excerpt")
+        dp = src.get("datapoint")
+        if excerpt:
+            lines.append(f'        excerpt: "{str(excerpt)[:300]}"')
+        elif isinstance(dp, dict) and dp.get("label") is not None:
+            val = dp.get("value")
+            unit = dp.get("unit") or ""
+            lines.append(f"        datapoint: {dp.get('label')} = {val}{unit}".rstrip())
+        elif src.get("source_line") and src.get("source_line") != name:
+            lines.append(f"        detail: {src['source_line']}")
         if src.get("source_url"):
-            line += f" — {src['source_url']}"
-        lines.append(line)
+            lines.append(f"        link: {src['source_url']}")
     return "\n".join(lines)
 
 
@@ -638,6 +667,27 @@ def _normalize_narrative(
                 pool_by_id[src["id"]] = src
     enriched: list[dict[str, Any]] = []
     seen_ids: set[int] = set()
+
+    def _enrich_one(cid: int, src: dict[str, Any], fallback_kind: str | None = None) -> dict[str, Any]:
+        # Carry the rich Evidence Ledger v2 fields through to the frontend
+        # (excerpt / datapoint / source_name / as_of / provenance_class /
+        # trust_tier / source_type) so each citation resolves to a full
+        # source card. Legacy pool entries simply lack these keys → None.
+        return {
+            "id": cid,
+            "kind": src.get("kind") or fallback_kind or "source",
+            "label": src.get("label"),
+            "source_line": src.get("source_line"),
+            "source_url": src.get("source_url"),
+            "source_name": src.get("source_name"),
+            "source_type": src.get("source_type"),
+            "provenance_class": src.get("provenance_class"),
+            "as_of": src.get("as_of"),
+            "excerpt": src.get("excerpt"),
+            "datapoint": src.get("datapoint"),
+            "trust_tier": src.get("trust_tier"),
+        }
+
     # First: the LLM's declared citations[] (preferred — it's explicit intent).
     for c in citations_raw:
         if not isinstance(c, dict):
@@ -654,13 +704,7 @@ def _normalize_narrative(
             # validator below will catch any [^N] marker referencing it.
             continue
         seen_ids.add(cid)
-        enriched.append({
-            "id": cid,
-            "kind": src.get("kind") or c.get("kind") or "source",
-            "label": src.get("label"),
-            "source_line": src.get("source_line"),
-            "source_url": src.get("source_url"),
-        })
+        enriched.append(_enrich_one(cid, src, c.get("kind")))
     # Second: backfill any [^N] inline markers the LLM used but forgot to
     # include in the declared citations[]. Lenient — the validator logs
     # but doesn't reject on this drift. Ensures the frontend bibliography
@@ -675,13 +719,7 @@ def _normalize_narrative(
         if not src:
             continue
         seen_ids.add(cid)
-        enriched.append({
-            "id": cid,
-            "kind": src.get("kind") or "source",
-            "label": src.get("label"),
-            "source_line": src.get("source_line"),
-            "source_url": src.get("source_url"),
-        })
+        enriched.append(_enrich_one(cid, src))
     enriched.sort(key=lambda e: e.get("id") or 0)
     out["citations"] = enriched
     return out
@@ -853,6 +891,29 @@ def _validate_narrative(
                     )
                 continue
             raise NarrativeValidationError(f"forbidden keyword {kw!r} in narrative")
+
+    # Internal-jargon ban — no naming-convention leakage in any user-facing
+    # field. The reader must never see "modeling_frame", "lead_analyst", a raw
+    # "E007" ledger id, etc. Reject + fall back to the canonical template, which
+    # is written in plain English by construction.
+    try:
+        from .friendly_labels import contains_jargon
+        for fname, ftext in (
+            ("thesis", thesis),
+            ("variant_perception", variant),
+            ("why_now", why_now),
+            ("primary_risk", primary_risk),
+            ("explanation_short", explanation),
+        ):
+            hits = contains_jargon(ftext)
+            if hits:
+                raise NarrativeValidationError(
+                    f"{fname} leaks internal jargon {hits} — rewrite in plain English"
+                )
+    except NarrativeValidationError:
+        raise
+    except Exception:
+        pass
 
     # Dollar-figure consistency — enforced on `thesis` ONLY.
     #
