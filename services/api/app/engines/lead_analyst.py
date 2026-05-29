@@ -624,6 +624,17 @@ Call `finalize_report` with:
     8 of 8 quarters met or beat. North America segment recovered to
     6.5% margin from a -0.9% trough in FY22." — five concrete facts,
     zero tone words.
+  • `base_cases` — REQUIRED, 2-4 items. The structural arguments for why the
+    CENTRAL (base) case is the most-likely outcome (durable demand, installed-
+    base recurring revenue, margin structure, balance-sheet strength, contracted
+    backlog). These are NOT bull upside drivers or bear risks — they explain why
+    the expected path holds, and they give the base column the same supporting
+    depth the bull/bear columns get from bull_champion / adversarial_challenge.
+    Each `body` MUST be full-sentence prose (≥20 words, matching bull/bear depth)
+    AND cite the supporting base-scenario evidence inline with [^E0xx] markers
+    drawn from the EVIDENCE LEDGER / your base scenario's evidence_citations
+    (e.g. sell-side rating distribution, beat-rate track record, segment mix,
+    consensus trajectory). Do not leave base thinner or less-cited than the tails.
   • `conviction_score`
   • `thesis`, `why_now`, `explanation_short`, `primary_risk` — Draft these
     as your best-effort prose. A downstream narrative composer will
@@ -691,15 +702,16 @@ Step 5: `submit_valuation_scorecard` → Score 6 dimensions, get suggested view.
 Step 6: `finalize_report` → DO NOT pass `view`. Include target_low/base/high from
         canonical_targets, scenario_probabilities (sum to 1.0), caveats,
         variant_perception, risk_reward_ratio, time_to_catalyst_days.
-        Also submit 2-3 `base_cases` — the structural arguments for why the
+        Also submit 2-4 `base_cases` — the structural arguments for why the
         CENTRAL (base) case is the most-likely outcome (durable demand,
         installed-base recurring revenue, margin structure, balance-sheet
         strength, contracted backlog). These are NOT bull upside drivers or
         bear risks — they explain why the expected path holds. Same {{title,
-        body}} shape as bull_cases/bear_cases; may carry inline [^E0xx]
-        citations. (Unlike bull/bear cases this is not reconciler-gated, but
-        a complete report should anchor the base case just as it does the
-        tails.)
+        body}} shape as bull_cases/bear_cases; each `body` MUST be full-sentence
+        prose (≥20 words) AND cite supporting base-scenario evidence inline with
+        [^E0xx] markers (sell-side distribution, beat-rate track record, segment
+        mix, consensus trajectory). Anchor the base case with the same supporting
+        depth and citation discipline as the tails.
 
 ## Important
 

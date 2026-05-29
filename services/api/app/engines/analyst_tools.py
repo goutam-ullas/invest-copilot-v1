@@ -8632,14 +8632,20 @@ _register(
             "base_cases": {
                 "type": "array",
                 "description": (
-                    "2-3 structural arguments for why the CENTRAL (base) case "
-                    "holds — the durable supports that anchor the expected "
+                    "REQUIRED: 2-4 structural arguments for why the CENTRAL (base) "
+                    "case holds — the durable supports that anchor the expected "
                     "outcome (e.g. installed-base recurring revenue, durable "
-                    "demand, margin structure, balance-sheet strength, "
-                    "contracted backlog). Distinct from bull upside drivers "
-                    "and bear risks; these explain why the most-likely path "
-                    "is the most likely. Each: {title, body}. May carry "
-                    "inline [^E0xx] evidence citations like bull/bear cases."
+                    "demand, margin structure, balance-sheet strength, contracted "
+                    "backlog). Distinct from bull upside drivers and bear risks; "
+                    "these explain why the most-likely path is the most likely. "
+                    "Each `body` MUST be a full-sentence prose explanation (≥20 "
+                    "words, matching the depth of bull/bear case bodies — NOT a "
+                    "bare label), and MUST cite supporting base-scenario evidence "
+                    "inline with [^E0xx] markers drawn from the EVIDENCE LEDGER / "
+                    "your base scenario's evidence_citations (e.g. the sell-side "
+                    "rating distribution, beat-rate track record, segment mix, "
+                    "consensus trajectory). The base column must not be thinner "
+                    "or less-cited than bull/bear. Each: {title, body}."
                 ),
                 "items": {
                     "type": "object",

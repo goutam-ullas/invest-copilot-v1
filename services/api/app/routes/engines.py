@@ -1552,7 +1552,11 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
                     or cc.get("peer_analog")
                 )
                 if not has_citation:
-                    label = "Bull catalyst" if scenario_name == "bull" else "Bear catalyst"
+                    label = {
+                        "bull": "Bull catalyst",
+                        "bear": "Bear catalyst",
+                        "base": "Central-case path",
+                    }.get(scenario_name, "Catalyst")
                     cc["source_line"] = f"{label}: {catalyst}"
                     cc["_source_line_fallback"] = "scenario_catalyst"
                 out.append(cc)
@@ -1617,7 +1621,14 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
                     break
         return out
 
-    base_cases = _normalize_cases(_as_list(checklist.get("base_cases")))
+    # Prefer LA-authored base_cases (richer prose + inline [^E0xx] citations);
+    # enrich any lacking an explicit source pill with the base catalyst so the
+    # evidence floor is never lost. When the LA authored none, synthesize from
+    # the base scenario's evidence_citations (read-path fallback).
+    base_cases = _enrich_cases_with_scenario_fallback(
+        _normalize_cases(_as_list(checklist.get("base_cases"))),
+        "base",
+    )
     if not base_cases:
         base_cases = _normalize_cases(_as_list(_synthesize_base_cases()))
 
