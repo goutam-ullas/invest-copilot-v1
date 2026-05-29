@@ -1568,9 +1568,58 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         _normalize_cases(_as_list(checklist.get("bear_cases"))),
         "bear",
     )
-    # Base-case structural supports (LLM-authored on finalize_report). No
-    # precompute tool / scenario fallback — they stand on their own.
+
+    # Base-case structural supports. The LA *may* author `base_cases` on
+    # finalize_report, but it's an optional field (not reconciler-gated to avoid
+    # retries) so it is usually empty — unlike bull/bear, which the frontend
+    # backfills from the `bull_champion` / `adversarial_challenge` tool blocks.
+    # There is no "base champion" tool, so without a fallback the base card
+    # renders no supporting evidence. Synthesize supports from the base
+    # scenario's own assumptions (catalyst + evidence_citations) so the base
+    # column reaches parity with bull/bear. Read-path only — benefits every
+    # existing row with no re-run.
+    def _synthesize_base_cases() -> list[dict]:
+        psa = checklist.get("per_scenario_assumptions") or {}
+        base = psa.get("base") if isinstance(psa, dict) else None
+        if not isinstance(base, dict):
+            return []
+        catalyst = (base.get("catalyst") or "").strip()
+        attribution = f"Central-case path: {catalyst}" if catalyst else "Central-case assumption"
+        out: list[dict] = []
+        if catalyst:
+            out.append({
+                "title": "Most-likely path",
+                "body": catalyst,
+                "source_line": attribution,
+                "_base_fallback": "scenario_assumptions",
+            })
+        cites = base.get("evidence_citations")
+        if isinstance(cites, list):
+            for c in cites:
+                if isinstance(c, dict):
+                    claim = (c.get("claim") or c.get("text") or "").strip()
+                    src = c.get("source") or c.get("evidence_id")
+                elif isinstance(c, str):
+                    claim, src = c.strip(), None
+                else:
+                    continue
+                if not claim or len(claim) < 12:
+                    continue
+                words = claim.split()
+                title = " ".join(words[:8]) + ("…" if len(words) > 8 else "")
+                out.append({
+                    "title": title,
+                    "body": claim,
+                    "source_line": (f"Base-case evidence: {src}" if src else attribution),
+                    "_base_fallback": "scenario_assumptions",
+                })
+                if len(out) >= 5:
+                    break
+        return out
+
     base_cases = _normalize_cases(_as_list(checklist.get("base_cases")))
+    if not base_cases:
+        base_cases = _normalize_cases(_as_list(_synthesize_base_cases()))
 
     # Phase 7.10e — apply the same source_line fallback to
     # `bull_champion.items` / `adversarial_challenge.items` which the
