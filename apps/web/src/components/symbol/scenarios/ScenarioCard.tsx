@@ -539,11 +539,13 @@ function citationPillLabel(ev: ResolvedCitation): string {
 }
 
 // Plain-English explanation of WHAT a piece of evidence is, in lay terms,
-// naming the data provider (as an institutional source) + the as-of date.
-// No tiers, no enums, no homepage links — a sentence a non-expert follows.
+// + the as-of date. We deliberately do NOT name the raw market-data vendor
+// (Stooq / Polygon / Finnhub / etc.) — that is data plumbing, not an
+// analytical source. No tiers, no enums, no homepage links — a sentence a
+// non-expert follows.
 function explainEvidence(ev: ResolvedCitation): string {
   const lab = (ev.source_line || "").toLowerCase();
-  const via = ev.provider ? `, aggregated by ${ev.provider}` : "";
+  const via = "";
   const asof = ev.as_of ? `, as of ${ev.as_of}` : "";
   if (ev.provenance === "unclassified") {
     return "Dawo's own analytical read — a reasoning point, not an external source.";

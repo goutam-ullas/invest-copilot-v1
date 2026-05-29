@@ -135,20 +135,24 @@ def source_name(source_type: str | None, fallback: str | None = None) -> str:
 
 
 # ── Provider-name beautifier (raw provider strings → display names) ─────────
+# Raw market-data vendor brands (Stooq, Polygon, Finnhub, FMP, Alpha Vantage,
+# Yahoo, …) are data plumbing, not analytical sources — collapse them to a
+# generic "Market data" label so they never surface in user-facing copy.
+# Genuine citable sources (SEC EDGAR, transcripts) keep their real names.
 _PROVIDER_NAMES = {
-    "fmp+finnhub": "FMP + Finnhub",
-    "finnhub": "Finnhub",
-    "fmp": "FMP",
-    "polygon": "Polygon",
-    "massive": "Massive",
-    "stooq": "Stooq (delayed quotes)",
-    "stooq_delayed": "Stooq (delayed quotes)",
-    "alphavantage": "Alpha Vantage",
-    "yahoo": "Yahoo Finance",
+    "fmp+finnhub": "Market data",
+    "finnhub": "Market data",
+    "fmp": "Market data",
+    "polygon": "Market data",
+    "massive": "Market data",
+    "stooq": "Market data",
+    "stooq_delayed": "Market data",
+    "alphavantage": "Market data",
+    "yahoo": "Market data",
     "sec": "SEC EDGAR",
     "edgar": "SEC EDGAR",
-    "api ninjas": "API Ninjas",
-    "apininjas": "API Ninjas",
+    "api ninjas": "Earnings call transcript",
+    "apininjas": "Earnings call transcript",
 }
 
 

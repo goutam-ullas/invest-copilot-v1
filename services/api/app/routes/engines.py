@@ -1546,10 +1546,17 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         for c in cases:
             if isinstance(c, dict):
                 cc = dict(c)
+                # A case already carries its own attribution if it has a
+                # source_line / filing_evidence / peer_analog OR an inline
+                # [^E0xx] evidence marker in the body (LA-authored cases cite
+                # this way). In that case do NOT append a generic catalyst pill
+                # — it would be redundant and identical across sibling cases.
+                _body = str(cc.get("body") or "")
                 has_citation = bool(
                     cc.get("source_line")
                     or cc.get("filing_evidence")
                     or cc.get("peer_analog")
+                    or "[^E" in _body  # inline LA-authored evidence marker, e.g. [^E008]
                 )
                 if not has_citation:
                     label = {

@@ -492,15 +492,21 @@ def _links_enabled() -> bool:
 # Lay-friendly display names for raw provider source strings (the DB stores
 # "stooq_delayed", "fmp+finnhub", etc.). Avoids the naive .title() that
 # produced "Fmp+Finnhub" / "Stooq_Delayed".
+# We deliberately do NOT expose raw market-data vendor brands (Stooq, Polygon,
+# Finnhub, FMP, Alpha Vantage, Yahoo, …) in user-facing text — they are data
+# plumbing, not analytical sources. Any price/quote/estimate aggregator collapses
+# to a generic "Market data" label. Genuine citable sources (SEC EDGAR, news
+# outlets, analyst consensus, transcripts) are labeled by what they ARE elsewhere.
 _PROVIDER_NAMES = {
-    "fmp+finnhub": "FMP + Finnhub",
-    "finnhub": "Finnhub",
-    "fmp": "FMP",
-    "polygon": "Polygon",
-    "massive": "Massive",
-    "stooq": "Stooq (delayed quotes)",
-    "stooq_delayed": "Stooq (delayed quotes)",
-    "alphavantage": "Alpha Vantage",
+    "fmp+finnhub": "Market data",
+    "finnhub": "Market data",
+    "fmp": "Market data",
+    "polygon": "Market data",
+    "massive": "Market data",
+    "stooq": "Market data",
+    "stooq_delayed": "Market data",
+    "alphavantage": "Market data",
+    "yahoo": "Market data",
 }
 
 
@@ -510,8 +516,9 @@ def _friendly_provider(raw) -> str:
         return ""
     if s in _PROVIDER_NAMES:
         return _PROVIDER_NAMES[s]
-    # Unknown: humanize without a bare .title() mangling separators.
-    return s.replace("_", " ").replace("+", " + ").title()
+    # Unknown vendor string: default to the generic label rather than leak a
+    # raw provider brand into user-facing copy.
+    return "Market data"
 
 
 def _q1(conn, sql: str, params: dict):
