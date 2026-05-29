@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 # LEAD_ANALYST_MODEL default (which may itself be set to sonnet in some envs),
 # or the "opus" label could silently map to a non-opus model. Both overridable
 # via dedicated env vars.
-_MODEL_OPUS = os.getenv("LEAD_ANALYST_MODEL_OPUS", "claude-opus-4-7")
+_MODEL_OPUS = os.getenv("LEAD_ANALYST_MODEL_OPUS", "claude-opus-4-8")
 _MODEL_SONNET = os.getenv("LEAD_ANALYST_MODEL_SONNET", "claude-sonnet-4-6")
 
 

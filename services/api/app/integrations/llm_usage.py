@@ -39,6 +39,7 @@ LLM_USAGE_TRACKING_ENABLED = os.getenv("LLM_USAGE_TRACKING_ENABLED", "1").lower(
 # Mirrors openai_llm._PRICE_PER_MTOK; kept self-contained to avoid importing the
 # heavy agentic module at startup.
 _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
+    "claude-opus-4-8":          {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75},
     "claude-opus-4-7":          {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75},
     "claude-sonnet-4-20250514": {"input": 3.00,  "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75},
     "claude-sonnet-4-6":        {"input": 3.00,  "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75},
@@ -47,7 +48,7 @@ _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
 }
 # Family fallbacks for unrecognized exact model ids (prices drift / new snapshots).
 _FAMILY_PRICE: dict[str, dict[str, float]] = {
-    "opus":   _PRICE_PER_MTOK["claude-opus-4-7"],
+    "opus":   _PRICE_PER_MTOK["claude-opus-4-8"],
     "sonnet": _PRICE_PER_MTOK["claude-sonnet-4-20250514"],
     "haiku":  _PRICE_PER_MTOK["claude-haiku-4-5"],
 }

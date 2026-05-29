@@ -226,7 +226,7 @@ def _run_challenger(symbol: str, opus_model: str, region: str = "us") -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--opus-model", default="claude-opus-4-7",
+    parser.add_argument("--opus-model", default="claude-opus-4-8",
                         help="Anthropic model ID for the challenger")
     parser.add_argument("--baseline-model", default="claude-sonnet-4-20250514",
                         help="Reference label only (we read existing rows from DB)")

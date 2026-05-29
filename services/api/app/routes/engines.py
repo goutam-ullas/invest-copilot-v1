@@ -2368,7 +2368,7 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
             "n_total": 123,
             "window_start": "2026-04-13T...",
             "by_model": {
-                "claude-opus-4-7": {
+                "claude-opus-4-8": {
                     "n_symbols": 95,
                     "total_cost_usd": 243.15,
                     "mean_cost_usd": 2.560,

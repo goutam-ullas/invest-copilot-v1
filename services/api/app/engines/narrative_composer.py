@@ -58,7 +58,7 @@ NARRATIVE_COMPOSER_ENABLED = os.getenv(
 # Same model family as the Lead Analyst loop — narrative quality is the
 # user-facing surface and deserves the same reasoning tier. Override via
 # env var if cost-tiering becomes desirable.
-NARRATIVE_MODEL = os.getenv("NARRATIVE_MODEL", "claude-opus-4-7")
+NARRATIVE_MODEL = os.getenv("NARRATIVE_MODEL", "claude-opus-4-8")
 
 # How far a dollar figure in the THESIS field may stray from
 # target_low/base/high/expected_price/current_price/sell-side-PT before

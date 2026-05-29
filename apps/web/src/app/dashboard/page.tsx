@@ -203,7 +203,7 @@ export default function FounderDashboard() {
   const totalCost7d = llmCost?.by_model
     ? Object.values(llmCost.by_model).reduce((s: number, m: any) => s + (m?.total_cost_usd ?? 0), 0)
     : null;
-  const opusEntry = llmCost?.by_model?.["claude-opus-4-7"];
+  const opusEntry = llmCost?.by_model?.["claude-opus-4-8"] ?? llmCost?.by_model?.["claude-opus-4-7"];
   const opusCacheHit = opusEntry?.mean_cache_hit_rate;
 
   // Find Phase 7.12 scenario_rigor + valuation backtest per_method blocks

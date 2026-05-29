@@ -531,6 +531,12 @@ def call_claude_agentic(
 # log-level visibility).
 _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
     # model key: input / output / cache_read / cache_creation
+    # Opus 4.8 = current default reasoning tier. Pricing mirrors the stable
+    # Opus tier; verify against https://www.anthropic.com/pricing for billing.
+    "claude-opus-4-8": {
+        "input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75,
+    },
+    # Retained for historical cost attribution of pre-4.8 analyst_research rows.
     "claude-opus-4-7": {
         "input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75,
     },
@@ -549,7 +555,7 @@ def _estimate_cost_usd(usage: dict[str, int], model: str) -> float:
     prices = _PRICE_PER_MTOK.get(model)
     if not prices:
         # Fallback to opus pricing if unknown — conservative (usually higher)
-        prices = _PRICE_PER_MTOK["claude-opus-4-7"]
+        prices = _PRICE_PER_MTOK["claude-opus-4-8"]
     cost = (
         usage.get("input_tokens", 0) * prices["input"]
         + usage.get("output_tokens", 0) * prices["output"]

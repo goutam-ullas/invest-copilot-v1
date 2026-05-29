@@ -35,7 +35,7 @@ os.environ.setdefault("TRANSCRIPTS_ENABLED", "1")
 
 def main(symbol: str, model: str | None = None) -> int:
     # Resolve model with same precedence as test_la_ab
-    model = model or os.environ.get("LEAD_ANALYST_MODEL") or "claude-opus-4-7"
+    model = model or os.environ.get("LEAD_ANALYST_MODEL") or "claude-opus-4-8"
     os.environ["LEAD_ANALYST_MODEL"] = model
 
     from app.engines import lead_analyst as _la
