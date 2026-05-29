@@ -552,9 +552,26 @@ def _evidence_link_meta(provenance: str, label: str, symbol: str, conn, cache: d
                     meta = {"provider": (_friendly_provider(row[0]) or "Finnhub"),
                             "as_of": str(row[1])[:10] if row[1] else None}
             elif "news" in lab:
-                row = _q1(conn, "SELECT url, source, published_at FROM news_articles_raw "
-                          "WHERE related_symbols_hint LIKE :p ORDER BY published_at DESC LIMIT 1",
-                          {"p": f"%{sym}%"})
+                # Token-exact + primary-pinned: the LIKE is a coarse prefilter;
+                # the authoritative match is symbol_in_hint / is_primary_symbol
+                # so an AAPL claim never links to an Intel-primary article
+                # (the cross-symbol-bleed bug). Prefer the most-recent article
+                # where `sym` is the PRIMARY subject; fall back to any article
+                # that lists it as a whole token.
+                row = None
+                try:
+                    from sqlalchemy import text
+                    from .news_summarizer import symbol_in_hint, is_primary_symbol
+                    cand = conn.execute(text(
+                        "SELECT url, source, published_at, related_symbols_hint "
+                        "FROM news_articles_raw WHERE related_symbols_hint LIKE :p "
+                        "AND url IS NOT NULL ORDER BY published_at DESC LIMIT 40"
+                    ), {"p": f"%{sym}%"}).fetchall()
+                    primary = next((c for c in cand if is_primary_symbol(c[3], sym)), None)
+                    fallback = next((c for c in cand if symbol_in_hint(c[3], sym)), None)
+                    row = primary or fallback
+                except Exception:
+                    row = None
                 if row and row[0]:
                     meta = {"source_url": str(row[0]), "provider": str(row[1] or "News"),
                             "as_of": str(row[2])[:10] if row[2] else None}

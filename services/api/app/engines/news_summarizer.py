@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -46,6 +47,59 @@ _DEFAULT_LOOKBACK_DAYS = 90
 _DEFAULT_TOP_N = 6  # top N articles surfaced in narrative block
 _MIN_HEADLINE_LEN = 15  # filter out feed garbage
 
+# Split a related_symbols_hint into its constituent tickers. The DB stores
+# this field in several shapes depending on the ingest source:
+#   - a single bare symbol     "AAPL"
+#   - a comma-joined list      "INTC,AAPL,NVDA"   (Polygon — order = relevance)
+#   - a JSON-array stringified  '["AAPL","MSFT"]'
+#   - occasionally space- or pipe-delimited
+# We normalize all of them to an ordered, upper-cased token list. The FIRST
+# token is treated as the article's PRIMARY subject symbol.
+_HINT_SPLIT_RE = re.compile(r"[,\s|/]+")
+
+
+def parse_hint_symbols(hint: Any) -> list[str]:
+    """Return the ordered list of tickers in a related_symbols_hint, upper-cased.
+    Handles bare / comma-joined / JSON-array / space-delimited forms. Never
+    raises; returns [] on empty / unparseable input."""
+    if not hint:
+        return []
+    s = str(hint).strip()
+    if not s:
+        return []
+    # JSON-array form: '["AAPL","MSFT"]'
+    if s.startswith("[") and s.endswith("]"):
+        try:
+            arr = json.loads(s)
+            if isinstance(arr, list):
+                return [str(t).strip().upper() for t in arr if str(t).strip()]
+        except Exception:
+            pass
+    toks = [t.strip().upper() for t in _HINT_SPLIT_RE.split(s.strip("[]\"' ")) if t.strip()]
+    # Drop stray quote/bracket residue from sloppy stringifications.
+    return [re.sub(r"[^A-Z0-9.\-]", "", t) for t in toks if re.sub(r"[^A-Z0-9.\-]", "", t)]
+
+
+def symbol_in_hint(hint: Any, symbol: str) -> bool:
+    """Token-EXACT membership test — `symbol` must be a whole token in the hint,
+    not a substring. Fixes the `LIKE '%GOOG%'` class of false positives where
+    GOOG matched GOOGL, or AAPL matched an article whose hint merely *listed*
+    AAPL among many tickers under a different primary subject."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return False
+    return sym in parse_hint_symbols(hint)
+
+
+def is_primary_symbol(hint: Any, symbol: str) -> bool:
+    """True when `symbol` is the PRIMARY (first-listed) ticker in the hint.
+    Polygon orders related symbols by relevance, so the first token is the
+    article's main subject. Used to pin a *cited* news source to the subject
+    symbol — an AAPL claim must never cite an Intel-primary article."""
+    sym = (symbol or "").strip().upper()
+    toks = parse_hint_symbols(hint)
+    return bool(toks) and toks[0] == sym
+
 
 def get_recent_news(
     symbol: str,
@@ -53,13 +107,18 @@ def get_recent_news(
     lookback_days: int = _DEFAULT_LOOKBACK_DAYS,
     include_pr_wires: bool = False,
     limit: int = 200,
+    require_primary: bool = False,
 ) -> list[dict[str, Any]]:
     """Pull recent news articles for a symbol.
 
     Filters:
       - `published_at` within lookback window
-      - `related_symbols_hint` contains the symbol (substring match,
-        works for both array stringifications and comma-joined formats)
+      - `related_symbols_hint` contains the symbol as a WHOLE TOKEN (the SQL
+        `LIKE` is only a coarse index prefilter; the authoritative match is the
+        Python token-exact `symbol_in_hint` check below — this closes the
+        `%GOOG%`→GOOGL / cross-symbol bleed bug)
+      - when `require_primary=True`, the symbol must be the first-listed
+        (primary subject) ticker — used when picking a single article to CITE
       - headline length >= _MIN_HEADLINE_LEN
       - if include_pr_wires=False, drops Tier 4 publishers
 
@@ -105,6 +164,15 @@ def get_recent_news(
 
     out: list[dict[str, Any]] = []
     for r in rows:
+        hint = r[6]
+        # Authoritative token-exact match — the SQL LIKE above is only a coarse
+        # index prefilter. Reject rows where `sym` is a mere substring of some
+        # OTHER ticker (GOOG vs GOOGL) or where the article merely lists `sym`
+        # among many tickers but is primarily about a different company.
+        if not symbol_in_hint(hint, sym):
+            continue
+        if require_primary and not is_primary_symbol(hint, sym):
+            continue
         polygon_md_raw = r[7]
         polygon_md: dict[str, Any] = {}
         if polygon_md_raw:
