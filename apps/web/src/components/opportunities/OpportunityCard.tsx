@@ -339,7 +339,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             top: 10,
             left: 10,
             width: 20, height: 20, borderRadius: 4,
-            border: `1.5px solid ${compareSelected ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.18)"}`,
+            border: `1.5px solid ${compareSelected ? "var(--accent, #1A8FD4)" : "var(--border)"}`,
             background: compareSelected ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.02)",
             color: compareSelected ? "#fff" : "transparent",
             cursor: "pointer",
@@ -527,7 +527,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
           <span style={{ fontSize: "0.6rem", color: "var(--muted)", letterSpacing: "0.06em", textTransform: "uppercase" as const, fontWeight: 700, minWidth: 56 }}>
             Conviction
           </span>
-          <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 3, height: 6, overflow: "hidden" }}>
+          <div style={{ flex: 1, background: "var(--bg-inset)", borderRadius: 3, height: 6, overflow: "hidden" }}>
             <div style={{ width: `${Math.max(0, Math.min(100, conv))}%`, background: convictionColor(conv), height: "100%", borderRadius: 3 }} />
           </div>
           <span style={{ fontSize: "0.72rem", fontWeight: 700, color: convictionColor(conv), minWidth: 28 }}>{conv}%</span>
@@ -544,7 +544,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             gap: 6,
             margin: "12px 0 4px",
             padding: "8px 10px",
-            background: "rgba(255,255,255,0.025)",
+            background: "var(--bg-inset)",
             border: "1px solid var(--border, rgba(255,255,255,0.08))",
             borderRadius: 6,
           }}

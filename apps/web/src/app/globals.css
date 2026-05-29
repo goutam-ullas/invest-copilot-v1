@@ -59,6 +59,7 @@
   --tone-good: #4ade80;
   --tone-warn: #fbbf24;
   --tone-bad: #f87171;
+  --tone-info: #22d3ee;
   --bg-inset: rgba(255, 255, 255, 0.04);
   --shadow: none;
   --fg: #e8eaed;
@@ -94,9 +95,14 @@
   --accent-text: #1478B5;
   --brand-blue: #1478B5;
   --status-green: #1478B5;
-  --tone-good: #16a34a;
-  --tone-warn: #d97706;
-  --tone-bad: #dc2626;
+  /* Light-mode status tones darkened to clear WCAG AA (≥4.5:1 on #fff) for
+     small text use — the green/amber/red 600-shades render ~3-3.4:1 which
+     fails for badges, deltas and the conviction number. 700-shades pass and
+     remain perfectly legible as fills/dots. Dark-mode tones are untouched. */
+  --tone-good: #15803d;
+  --tone-warn: #b45309;
+  --tone-bad: #b91c1c;
+  --tone-info: #0e7490;
   --bg-inset: rgba(0, 0, 0, 0.03);
   --shadow: 0 1px 3px rgba(0,0,0,0.08);
   --fg: #1a1a2e;
@@ -8669,3 +8675,41 @@ html { scroll-behavior: smooth; }
   .portfolioSectionTabs { gap: 1px; padding: 8px 6px; }
   .portfolioSectionTab { font-size: 0.66rem; padding: 6px 2px; }
 }
+
+/* ── Light-mode contrast overrides ──────────────────────────────────────
+   These in-app classes hardcode dark-theme status colors (the bright
+   green/amber/red/blue shades tuned for the #0a0b0d background) directly as
+   `color:`. On the light (#fff) surface — and on their own pale tinted
+   badge backgrounds — those shades read at ~2.5-3.4:1 and fail WCAG AA.
+   Remap each to the darkened light-mode tone token (defined in the
+   [data-theme="light"] var block above). Higher selector specificity than
+   the base rule, so these win regardless of source order. Dark mode is
+   never matched by these selectors and is left untouched. */
+[data-theme="light"] .chatPctUp,
+[data-theme="light"] .chatVerdict--buy,
+[data-theme="light"] .chatVerdict--strongbuy,
+[data-theme="light"] .actionsPlanAction--buy,
+[data-theme="light"] .priorityBadge4 { color: var(--tone-good); }
+
+[data-theme="light"] .chatPctDown,
+[data-theme="light"] .chatVerdict--sell,
+[data-theme="light"] .chatVerdict--strongsell,
+[data-theme="light"] .actionsPlanAction--sell,
+[data-theme="light"] .actionsPlanRemove:hover,
+[data-theme="light"] .htRemoveBtn:hover,
+[data-theme="light"] .htConfirmLabel,
+[data-theme="light"] .csvModeWarning,
+[data-theme="light"] .priorityBadge1 { color: var(--tone-bad); }
+
+[data-theme="light"] .chatVerdict--hold,
+[data-theme="light"] .actionsPlanAction--trim,
+[data-theme="light"] .topNavDemoBadge,
+[data-theme="light"] .samplePortfolioBannerTag,
+[data-theme="light"] .priorityBadge2 { color: var(--tone-warn); }
+
+/* trim verdict uses a distinct orange (#fb923c); orange-700 keeps the
+   amber-vs-orange distinction while clearing AA on the pale tint. */
+[data-theme="light"] .chatVerdict--trim { color: #c2410c; }
+/* "add" verdict uses a light blue (#60a5fa); fall back to the brand accent
+   text color which is already AA-tuned for light backgrounds. */
+[data-theme="light"] .chatVerdict--add { color: var(--accent-text); }

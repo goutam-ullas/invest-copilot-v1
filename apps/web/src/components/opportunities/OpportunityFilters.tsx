@@ -38,7 +38,7 @@ const pillStyle = (active: boolean): React.CSSProperties => ({
   fontWeight: active ? 700 : 500,
   color: active ? "#fff" : "var(--muted)",
   background: active ? "rgba(26,143,212,0.2)" : "transparent",
-  border: active ? "1px solid rgba(26,143,212,0.35)" : "1px solid rgba(255,255,255,0.1)",
+  border: active ? "1px solid rgba(26,143,212,0.35)" : "1px solid var(--border)",
   borderRadius: 14,
   padding: "4px 10px",
   cursor: "pointer",

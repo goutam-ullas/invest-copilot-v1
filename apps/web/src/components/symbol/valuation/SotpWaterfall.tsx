@@ -150,9 +150,9 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
               fontSize: "0.72rem",
               color: "var(--muted)",
               padding: "8px 10px",
-              background: "rgba(255,255,255,0.04)",
+              background: "var(--bg-inset)",
               borderRadius: 6,
-              border: "1px dashed rgba(255,255,255,0.1)",
+              border: "1px dashed var(--border)",
             }}
           >
             Per-segment enterprise-value breakdown not modeled for this symbol.

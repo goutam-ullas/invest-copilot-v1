@@ -701,8 +701,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                     position: "absolute",
                     top: 4,
                     right: 4,
-                    background: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.08)",
+                    background: "var(--bg-inset)",
+                    border: "1px solid var(--border)",
                     color: "var(--muted)",
                     fontSize: "0.66rem",
                     padding: "2px 6px",
@@ -1035,7 +1035,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             onClick={() => stopStreaming()}
             style={{
               background: "transparent",
-              border: "1px solid rgba(255,255,255,0.18)",
+              border: "1px solid var(--border)",
               color: "var(--muted)",
               padding: "3px 10px",
               borderRadius: 5,
@@ -1118,7 +1118,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             border: "1px solid rgba(251,191,36,0.35)",
             borderRadius: 6,
             fontSize: "0.74rem",
-            color: "#fbbf24",
+            color: "var(--tone-warn)",
             lineHeight: 1.4,
           }}
         >
@@ -1134,7 +1134,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             border: "1px solid rgba(248,113,113,0.35)",
             borderRadius: 6,
             fontSize: "0.74rem",
-            color: "#f87171",
+            color: "var(--tone-bad)",
             lineHeight: 1.4,
           }}
         >
@@ -1162,7 +1162,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                 padding: "6px 12px",
                 fontSize: "0.66rem",
                 color: "var(--muted)",
-                borderTop: "1px solid rgba(255,255,255,0.06)",
+                borderTop: "1px solid var(--border)",
                 fontStyle: "italic",
               }}
             >

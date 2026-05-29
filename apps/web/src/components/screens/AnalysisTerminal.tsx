@@ -629,7 +629,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                       <td className="anTd"><span style={{ color: COLORS[i % COLORS.length], marginRight: 6 }}>●</span>{s.sector}</td>
                       <td className="anTd anTdRight">{s.weight.toFixed(0)}%</td>
                       <td className="anTd anTdRight" style={{ color: "var(--muted)" }}>{spWeight}%</td>
-                      <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "#1A8FD4" : "#ef4444", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "#1A8FD4" : "#ef4444" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
+                      <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "var(--accent-text)" : "var(--tone-bad)", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "var(--accent-text)" : "var(--tone-bad)" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
                     </tr>
                   );
                 })}
@@ -857,7 +857,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                         <td className="anTd"><span style={{ color: COLORS[i % COLORS.length], marginRight: 6 }}>●</span>{s.sector}</td>
                         <td className="anTd anTdRight">{s.weight.toFixed(0)}%</td>
                         <td className="anTd anTdRight" style={{ color: "var(--muted)" }}>{spWeight}%</td>
-                        <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "#1A8FD4" : "#ef4444", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "#1A8FD4" : "#ef4444" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
+                        <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "var(--accent-text)" : "var(--tone-bad)", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "var(--accent-text)" : "var(--tone-bad)" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
                       </tr>
                     );
                   })}
@@ -1656,7 +1656,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       {corrSymbols.length > 2 && (
         <>
           <p className="rptNarrative rptMuted" style={{ marginBottom: 8, marginTop: risk?.max_correlated_pair ? 12 : 24 }}>
-            Shows how your holdings move together. <span style={{ color: "rgba(34,197,94,0.9)" }}>Green</span> = low correlation (good diversification). <span style={{ color: "rgba(239,68,68,0.9)" }}>Red</span> = high correlation (move together, amplifying risk).
+            Shows how your holdings move together. <span style={{ color: "var(--tone-good)" }}>Green</span> = low correlation (good diversification). <span style={{ color: "var(--tone-bad)" }}>Red</span> = high correlation (move together, amplifying risk).
           </p>
           {!risk?.max_correlated_pair && <div className="rptChartLabel rptChartLabel--title">Correlation matrix</div>}
           <div className="anCorrGrid" style={{ gridTemplateColumns: `60px repeat(${corrSymbols.length}, 1fr)` }}>

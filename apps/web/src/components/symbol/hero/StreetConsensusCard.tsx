@@ -81,7 +81,7 @@ function Sparkline({ title, primary, secondary, children, tooltip, onClick }: Sp
         .dawo-street-sparkline-tile {
           display: flex;
           flex-direction: column;
-          background: rgba(255,255,255,0.02);
+          background: var(--bg-inset);
           border: 1px solid var(--border, rgba(255,255,255,0.06));
           border-radius: 6px;
           overflow: hidden;
@@ -93,7 +93,7 @@ function Sparkline({ title, primary, secondary, children, tooltip, onClick }: Sp
         .dawo-street-sparkline-tile.is-clickable:hover,
         .dawo-street-sparkline-tile.is-clickable:focus-visible {
           border-color: rgba(26,143,212,0.4);
-          background: rgba(255,255,255,0.04);
+          background: var(--bg-inset);
           outline: none;
         }
       `}</style>
@@ -175,7 +175,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
             padding: "8px 0",
           }}
         >
-          <div style={{ height: 14, background: "rgba(255,255,255,0.04)", borderRadius: 4, width: "70%" }} />
+          <div style={{ height: 14, background: "var(--bg-inset)", borderRadius: 4, width: "70%" }} />
           <div
             style={{
               display: "grid",
@@ -189,7 +189,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
                 key={i}
                 style={{
                   height: 56,
-                  background: "rgba(255,255,255,0.02)",
+                  background: "var(--bg-inset)",
                   border: "1px solid var(--border, rgba(255,255,255,0.06))",
                   borderRadius: 6,
                 }}

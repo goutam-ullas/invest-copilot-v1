@@ -575,7 +575,7 @@ export function PortfolioSummaryCard() {
             )}
           </div>
           {riskAnalytics.max_correlated_pair && (
-            <div style={{ marginTop: 10, fontSize: "0.78rem", color: "var(--muted)", padding: "8px 12px", background: "rgba(255,255,255,0.03)", borderRadius: 8 }}>
+            <div style={{ marginTop: 10, fontSize: "0.78rem", color: "var(--muted)", padding: "8px 12px", background: "var(--bg-inset)", borderRadius: 8 }}>
               Most correlated: <strong style={{ color: "var(--text)" }}>{riskAnalytics.max_correlated_pair.pair[0]}</strong> and <strong style={{ color: "var(--text)" }}>{riskAnalytics.max_correlated_pair.pair[1]}</strong> ({(riskAnalytics.max_correlated_pair.correlation * 100).toFixed(0)}% correlation)
             </div>
           )}
@@ -603,7 +603,7 @@ export function PortfolioSummaryCard() {
                 <span style={{ color: "var(--muted)" }}>Analyst Alignment</span>
                 <span style={{ color: "var(--text)", fontWeight: 700 }}>{health.alignment_pct.toFixed(0)}%</span>
               </div>
-              <div style={{ background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
+              <div style={{ background: "var(--bg-inset)", borderRadius: 6, height: 8, overflow: "hidden" }}>
                 <div style={{
                   width: `${Math.min(health.alignment_pct, 100)}%`,
                   background: health.alignment_pct >= 70 ? "var(--tone-good)" : health.alignment_pct >= 40 ? "var(--tone-warn)" : "var(--tone-bad)",
@@ -752,7 +752,7 @@ export function PortfolioSummaryCard() {
                         <div style={{ width: 110, fontSize: "0.78rem", color: "var(--muted)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {s.sector}
                         </div>
-                        <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
+                        <div style={{ flex: 1, height: 8, background: "var(--bg-inset)", borderRadius: 4, overflow: "hidden" }}>
                           <div style={{
                             width: `${Math.min(s.weight, 100)}%`,
                             height: "100%", borderRadius: 4,
@@ -785,7 +785,7 @@ export function PortfolioSummaryCard() {
                       <div style={{ width: 110, fontSize: "0.78rem", color: "var(--muted)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {g.country === "Unknown" ? "Unclassified" : g.country}
                       </div>
-                      <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
+                      <div style={{ flex: 1, height: 8, background: "var(--bg-inset)", borderRadius: 4, overflow: "hidden" }}>
                         <div style={{
                           width: `${Math.min(g.weight_pct, 100)}%`,
                           height: "100%", borderRadius: 4,
@@ -811,8 +811,8 @@ export function PortfolioSummaryCard() {
                     <div key={t.theme} style={{
                       padding: "6px 12px",
                       borderRadius: 8,
-                      background: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.08)",
+                      background: "var(--bg-inset)",
+                      border: "1px solid var(--border)",
                       fontSize: "0.78rem",
                     }}>
                       <span style={{ color: "var(--text)", fontWeight: 600 }}>{t.theme}</span>
@@ -1087,7 +1087,7 @@ export function PortfolioSummaryCard() {
                   borderBottom: i < topTrades.length - 1 ? "1px solid var(--border)" : "none",
                   transition: "background 0.15s",
                 }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.03)"; }}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--bg-inset)"; }}
                 onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
               >
                 {/* Symbol */}
@@ -1175,7 +1175,7 @@ export function PortfolioSummaryCard() {
                     borderBottom: i < sortedHoldings.length - 1 ? "1px solid var(--border)" : "none",
                     transition: "background 0.15s",
                   }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.03)"; }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--bg-inset)"; }}
                   onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -1277,9 +1277,9 @@ export function PortfolioSummaryCard() {
             return (
               <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 0" }}>
                 <div style={{ width: 80, fontSize: "0.82rem", color: "var(--muted)", flexShrink: 0 }}>{name}</div>
-                <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, position: "relative" }}>
+                <div style={{ flex: 1, height: 8, background: "var(--bg-inset)", borderRadius: 4, position: "relative" }}>
                   {/* Center line */}
-                  <div style={{ position: "absolute", left: "50%", top: 0, width: 1, height: "100%", background: "rgba(255,255,255,0.15)" }} />
+                  <div style={{ position: "absolute", left: "50%", top: 0, width: 1, height: "100%", background: "var(--bg-inset)" }} />
                   {/* Tilt bar */}
                   <div style={{
                     position: "absolute",

@@ -123,7 +123,7 @@ function Select({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       style={{
-        background: "rgba(255,255,255,0.04)",
+        background: "var(--bg-inset)",
         border: "1px solid var(--border, rgba(255,255,255,0.14))",
         borderRadius: 5,
         color: "var(--text)",
@@ -147,7 +147,7 @@ const muted: React.CSSProperties = {
 };
 
 const numberInputStyle: React.CSSProperties = {
-  background: "rgba(255,255,255,0.04)",
+  background: "var(--bg-inset)",
   border: "1px solid var(--border, rgba(255,255,255,0.14))",
   borderRadius: 5,
   color: "var(--text)",

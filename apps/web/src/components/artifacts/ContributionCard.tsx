@@ -30,7 +30,7 @@ function SectionHeader({ children }: { children: React.ReactNode }) {
       color: "var(--muted)",
       marginBottom: 12,
       paddingBottom: 6,
-      borderBottom: "1px solid rgba(255,255,255,0.06)",
+      borderBottom: "1px solid var(--border)",
     }}>
       {children}
     </div>
@@ -87,25 +87,25 @@ function AllocationCard({ alloc }: { alloc: NewMoneyAllocation }) {
         <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
           <span style={{
             fontSize: "0.72rem", fontWeight: 600, padding: "3px 8px", borderRadius: 5,
-            background: "rgba(255,255,255,0.06)", color: "var(--text)",
+            background: "var(--bg-inset)", color: "var(--text)",
           }}>
             {(alloc as any).etf_metadata.ticker}
           </span>
           <span style={{
             fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
-            background: "rgba(255,255,255,0.04)", color: "var(--muted)",
+            background: "var(--bg-inset)", color: "var(--muted)",
           }}>
             {(alloc as any).etf_metadata.expense_ratio.toFixed(2)}% expense
           </span>
           <span style={{
             fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
-            background: "rgba(255,255,255,0.04)", color: "var(--muted)",
+            background: "var(--bg-inset)", color: "var(--muted)",
           }}>
             {(alloc as any).etf_metadata.dividend_yield.toFixed(1)}% yield
           </span>
           <span style={{
             fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
-            background: "rgba(255,255,255,0.04)", color: "var(--muted)",
+            background: "var(--bg-inset)", color: "var(--muted)",
           }}>
             {(alloc as any).etf_metadata.risk_level} risk
           </span>
@@ -219,7 +219,7 @@ export default function ContributionCard({
             marginTop: 12,
             padding: "8px 16px",
             borderRadius: 6,
-            border: "1px solid rgba(255,255,255,0.1)",
+            border: "1px solid var(--border)",
             background: "transparent",
             color: "var(--text)",
             cursor: "pointer",
@@ -238,7 +238,7 @@ export default function ContributionCard({
     <div style={{
       padding: "20px 22px",
       borderRadius: 12,
-      border: "1px solid rgba(255,255,255,0.06)",
+      border: "1px solid var(--border)",
       background: "var(--card-bg, rgba(255,255,255,0.02))",
     }}>
       {/* Header */}
@@ -316,8 +316,8 @@ export default function ContributionCard({
                 width: "100%",
                 padding: "10px 12px 10px 24px",
                 borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.1)",
-                background: "rgba(255,255,255,0.03)",
+                border: "1px solid var(--border)",
+                background: "var(--bg-inset)",
                 color: "var(--text)",
                 fontSize: "0.95rem",
                 fontWeight: 600,
@@ -330,8 +330,8 @@ export default function ContributionCard({
             style={{
               padding: "10px 16px",
               borderRadius: 8,
-              border: "1px solid rgba(255,255,255,0.1)",
-              background: "rgba(255,255,255,0.05)",
+              border: "1px solid var(--border)",
+              background: "var(--bg-inset)",
               color: "var(--text)",
               cursor: "pointer",
               fontSize: "0.85rem",
@@ -353,7 +353,7 @@ export default function ContributionCard({
               style={{
                 padding: "4px 10px",
                 borderRadius: 6,
-                border: `1px solid ${amount === preset ? "var(--accent)" : "rgba(255,255,255,0.08)"}`,
+                border: `1px solid ${amount === preset ? "var(--accent)" : "var(--border)"}`,
                 background: amount === preset ? "rgba(10,132,255,0.1)" : "transparent",
                 color: amount === preset ? "var(--accent)" : "var(--muted)",
                 cursor: "pointer",
@@ -437,7 +437,7 @@ export default function ContributionCard({
               <div style={{
                 fontSize: "0.68rem", fontWeight: 600, textTransform: "uppercase",
                 letterSpacing: "0.06em", color: "var(--muted)", marginTop: 12, marginBottom: 6,
-                paddingBottom: 4, borderBottom: "1px solid rgba(255,255,255,0.04)",
+                paddingBottom: 4, borderBottom: "1px solid var(--border)",
               }}>
                 {cls}
               </div>
@@ -455,8 +455,8 @@ export default function ContributionCard({
             width: "100%",
             padding: "10px 16px",
             borderRadius: 8,
-            border: "1px solid rgba(255,255,255,0.1)",
-            background: "rgba(255,255,255,0.03)",
+            border: "1px solid var(--border)",
+            background: "var(--bg-inset)",
             color: "var(--muted)",
             cursor: "pointer",
             fontSize: "0.85rem",
@@ -464,11 +464,11 @@ export default function ContributionCard({
             transition: "background 0.15s, color 0.15s",
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+            e.currentTarget.style.background = "var(--bg-inset)";
             e.currentTarget.style.color = "var(--text)";
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.background = "rgba(255,255,255,0.03)";
+            e.currentTarget.style.background = "var(--bg-inset)";
             e.currentTarget.style.color = "var(--muted)";
           }}
         >

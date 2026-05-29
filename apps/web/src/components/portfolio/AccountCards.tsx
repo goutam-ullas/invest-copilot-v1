@@ -15,9 +15,9 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 const CLASSIFICATION_LABELS: Record<string, { color: string; label: string; tip: string }> = {
-  tax_free:           { color: "#22c55e", label: "Tax-free",           tip: "No tax on qualified gains or withdrawals (e.g., Roth IRA, ISA)" },
-  tax_deferred:       { color: "#eab308", label: "Tax-deferred",      tip: "Gains grow tax-deferred; taxed as income on withdrawal (e.g., 401k, Trad. IRA)" },
-  taxable:            { color: "#888",    label: "Taxable",            tip: "Gains are taxed in the year realized at your capital gains rate" },
+  tax_free:           { color: "var(--tone-good)", label: "Tax-free",           tip: "No tax on qualified gains or withdrawals (e.g., Roth IRA, ISA)" },
+  tax_deferred:       { color: "var(--tone-warn)", label: "Tax-deferred",      tip: "Gains grow tax-deferred; taxed as income on withdrawal (e.g., 401k, Trad. IRA)" },
+  taxable:            { color: "var(--muted)",    label: "Taxable",            tip: "Gains are taxed in the year realized at your capital gains rate" },
   foreign_retirement: { color: "#f97316", label: "Foreign retirement", tip: "Retirement account in a foreign jurisdiction; tax treaty rules may apply" },
   tax_advantaged:     { color: "#3b82f6", label: "Tax-advantaged",     tip: "Receives favorable tax treatment (e.g., HSA, 529)" },
 };

@@ -77,9 +77,9 @@ export function ScenarioBar({
           letterSpacing: "0.01em",
         }}
       >
-        <span style={{ color: "#f87171" }}>Bear {bearPct}%</span>
-        <span style={{ color: "#fbbf24" }}>Base {basePct}%</span>
-        <span style={{ color: "#4ade80" }}>Bull {bullPct}%</span>
+        <span style={{ color: "var(--tone-bad)" }}>Bear {bearPct}%</span>
+        <span style={{ color: "var(--tone-warn)" }}>Base {basePct}%</span>
+        <span style={{ color: "var(--tone-good)" }}>Bull {bullPct}%</span>
       </div>
 
       {/* Stacked segmented bar — Bear → Base → Bull (low → high) */}
@@ -89,7 +89,7 @@ export function ScenarioBar({
           height: barHeight,
           borderRadius: 3,
           overflow: "hidden",
-          background: "rgba(255,255,255,0.06)",
+          background: "var(--bg-inset)",
         }}
       >
         <div

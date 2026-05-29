@@ -177,7 +177,7 @@ export function ResearchSearchBar({
         style={{
           width: "100%", padding: "8px 12px", height: 36, lineHeight: "20px",
           boxSizing: "border-box", fontSize: "0.88rem", color: "var(--text)",
-          background: "rgba(255,255,255,0.03)",
+          background: "var(--bg-inset)",
           border: "1px solid var(--border, rgba(255,255,255,0.10))",
           borderRadius: 8, fontFamily: "inherit", outlineOffset: 2,
         }}
@@ -199,7 +199,7 @@ export function ResearchSearchBar({
               style={{
                 width: "100%", display: "flex", alignItems: "center", gap: 10,
                 padding: "10px 12px", minHeight: 44, background: "rgba(26,143,212,0.10)",
-                border: "none", borderBottom: "1px solid rgba(255,255,255,0.06)",
+                border: "none", borderBottom: "1px solid var(--border)",
                 cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "var(--text)",
               }}
             >
@@ -232,7 +232,7 @@ export function ResearchSearchBar({
                   width: "100%", display: "flex", alignItems: "center", gap: 10,
                   padding: "8px 12px", minHeight: 44,
                   background: isHi ? "rgba(26,143,212,0.10)" : "transparent",
-                  border: "none", borderBottom: "1px solid rgba(255,255,255,0.04)",
+                  border: "none", borderBottom: "1px solid var(--border)",
                   cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "var(--text)",
                 }}
               >
@@ -261,7 +261,7 @@ export function ResearchSearchBar({
               onClick={() => runScreen(p.query)}
               style={{
                 fontSize: "0.72rem", fontWeight: 500, color: "var(--text)",
-                background: "rgba(255,255,255,0.04)",
+                background: "var(--bg-inset)",
                 border: "1px solid var(--border, rgba(255,255,255,0.10))",
                 borderRadius: 14, padding: "4px 11px",
                 cursor: screening ? "default" : "pointer",

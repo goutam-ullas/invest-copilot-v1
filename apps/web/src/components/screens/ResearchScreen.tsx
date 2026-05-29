@@ -294,7 +294,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                     padding: "12px 12px", cursor: "pointer", borderRadius: 8,
                     transition: "background 0.12s",
                   }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.03)")}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-inset)")}
                   onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                 >
                   <button
@@ -405,7 +405,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                     {(screenResult.total_matches ?? screenResult.results?.length ?? 0)} matches
                   </span>
                   {(screenResult.filters_applied || []).map((f, i) => (
-                    <span key={i} style={{ fontSize: "0.66rem", color: "var(--muted)", background: "rgba(255,255,255,0.05)",
+                    <span key={i} style={{ fontSize: "0.66rem", color: "var(--muted)", background: "var(--bg-inset)",
                       borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap" }}>
                       {fmtFilterChip(f)}
                     </span>

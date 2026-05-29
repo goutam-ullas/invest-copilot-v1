@@ -154,7 +154,7 @@ export function AskUserCard({ data, onAnswer }: Props) {
             gap: 6,
             fontSize: "0.74rem",
             color: "var(--muted)",
-            background: "rgba(255,255,255,0.025)",
+            background: "var(--bg-inset)",
             border: "1px dashed var(--border, rgba(255,255,255,0.14))",
             borderRadius: 6,
             padding: "6px 10px",

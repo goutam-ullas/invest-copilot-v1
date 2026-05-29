@@ -123,8 +123,8 @@ export function HealthBeaconBanner() {
         onClick={() => window.location.reload()}
         style={{
           marginLeft: 8,
-          background: "rgba(255,255,255,0.08)",
-          border: "1px solid rgba(255,255,255,0.18)",
+          background: "var(--bg-inset)",
+          border: "1px solid var(--border)",
           borderRadius: 6,
           color: "var(--text)",
           padding: "3px 10px",

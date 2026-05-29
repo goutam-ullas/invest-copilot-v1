@@ -30,9 +30,9 @@ function inferAccountType(name: string): AccountType | null {
 
 /* ── Tax classification descriptions ───────────────────────────────────── */
 const TAX_DESCRIPTIONS: Record<string, { color: string; label: string; desc: string }> = {
-  tax_free:           { color: "#22c55e", label: "Tax-free",           desc: "No tax on gains or qualified withdrawals" },
-  tax_deferred:       { color: "#eab308", label: "Tax-deferred",      desc: "Tax paid on withdrawal, not on gains" },
-  taxable:            { color: "#888",    label: "Taxable",            desc: "Capital gains tax applies to realized gains" },
+  tax_free:           { color: "var(--tone-good)", label: "Tax-free",           desc: "No tax on gains or qualified withdrawals" },
+  tax_deferred:       { color: "var(--tone-warn)", label: "Tax-deferred",      desc: "Tax paid on withdrawal, not on gains" },
+  taxable:            { color: "var(--muted)",    label: "Taxable",            desc: "Capital gains tax applies to realized gains" },
   foreign_retirement: { color: "#f97316", label: "Foreign retirement", desc: "May not receive local tax relief" },
   tax_advantaged:     { color: "#3b82f6", label: "Tax-advantaged",     desc: "Partial tax benefits apply" },
 };

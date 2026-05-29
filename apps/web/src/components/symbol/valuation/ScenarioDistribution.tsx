@@ -116,7 +116,7 @@ function ProbLabel(props: any) {
     <text
       x={x}
       y={y}
-      fill={bold ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.55)"}
+      style={{ fill: bold ? "var(--text)" : "var(--muted)" }}
       fontSize={bold ? 11 : 10}
       fontWeight={bold ? 700 : 400}
       textAnchor={anchor}
@@ -304,8 +304,8 @@ export function ScenarioDistribution({
             color: MUTED,
             lineHeight: 1.5,
             padding: "8px 12px",
-            background: "rgba(255,255,255,0.02)",
-            border: "1px solid rgba(255,255,255,0.08)",
+            background: "var(--bg-inset)",
+            border: "1px solid var(--border)",
             borderLeft: `2px solid ${ACCENT}`,
             borderRadius: 6,
           }}
@@ -351,7 +351,7 @@ export function ScenarioDistribution({
               <Tooltip
                 contentStyle={{
                   background: "rgba(20,22,26,0.96)",
-                  border: "1px solid rgba(255,255,255,0.12)",
+                  border: "1px solid var(--border)",
                   borderRadius: 8,
                   fontSize: 12,
                   padding: "6px 10px",
@@ -587,8 +587,8 @@ function ProbTile({
   return (
     <div
       style={{
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(255,255,255,0.08)",
+        background: "var(--bg-inset)",
+        border: "1px solid var(--border)",
         borderRadius: 8,
         padding: "10px 12px",
       }}

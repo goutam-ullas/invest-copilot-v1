@@ -176,7 +176,7 @@ export function ScreenerResultsTable({
                 key={row.symbol}
                 onClick={() => onOpenResearch?.(row.symbol)}
                 style={{ cursor: onOpenResearch ? "pointer" : "default" }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.03)")}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-inset)")}
                 onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
               >
                 {COLUMNS.map((col) => (
@@ -185,7 +185,7 @@ export function ScreenerResultsTable({
                     style={{
                       textAlign: col.align,
                       padding: "5px 8px",
-                      borderBottom: "1px solid rgba(255,255,255,0.04)",
+                      borderBottom: "1px solid var(--border)",
                       color: col.key === "symbol" ? "var(--text)" : "var(--muted)",
                       fontWeight: col.key === "symbol" ? 600 : 400,
                     }}

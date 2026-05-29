@@ -72,7 +72,7 @@ export function IndicatorDetailDrawer({ indicator, onClose }: Props) {
           </div>
         )}
         {error && (
-          <div style={{ color: "#f87171", fontSize: "0.86rem" }}>
+          <div style={{ color: "var(--tone-bad)", fontSize: "0.86rem" }}>
             Failed to load: {error}
           </div>
         )}
@@ -181,7 +181,7 @@ export function IndicatorDetailDrawer({ indicator, onClose }: Props) {
                     <Tooltip
                       contentStyle={{
                         background: "#0e1014",
-                        border: "1px solid rgba(255,255,255,0.22)",
+                        border: "1px solid var(--border)",
                         borderRadius: 6,
                         fontSize: "0.78rem",
                         color: "#e8eaed",

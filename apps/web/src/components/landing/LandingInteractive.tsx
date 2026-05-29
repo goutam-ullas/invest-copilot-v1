@@ -174,7 +174,7 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
         {/* Conviction bar */}
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
           <span style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Conviction</span>
-          <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
+          <div style={{ flex: 1, background: "var(--border)", borderRadius: 6, height: 8, overflow: "hidden" }}>
             <div style={{ width: `${animConviction}%`, background: convColor, height: "100%", borderRadius: 6, transition: reducedMotion ? "none" : "width 0.6s ease, background 0.4s ease" }} />
           </div>
           <div style={{ fontSize: "1.1rem", fontWeight: 700, color: convColor, minWidth: 36, textAlign: "right" }}>{Math.round(animConviction)}</div>

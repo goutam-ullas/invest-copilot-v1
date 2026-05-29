@@ -207,7 +207,7 @@ function SensitivityRow({
                     top: 7,
                     width: "50%",
                     height: 4,
-                    background: "rgba(255,255,255,0.04)",
+                    background: "var(--bg-inset)",
                     borderRadius: 2,
                   }}
                 />
@@ -218,7 +218,7 @@ function SensitivityRow({
                     top: 7,
                     width: "50%",
                     height: 4,
-                    background: "rgba(255,255,255,0.04)",
+                    background: "var(--bg-inset)",
                     borderRadius: 2,
                   }}
                 />
@@ -292,7 +292,7 @@ function SensitivityRow({
               zIndex: 100,
               padding: "10px 12px",
               background: "var(--card2, #1a1c20)",
-              border: "1px solid rgba(255,255,255,0.14)",
+              border: "1px solid var(--border)",
               borderRadius: 6,
               boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
               fontSize: "0.78rem",
@@ -314,12 +314,12 @@ function SensitivityRow({
                 style={{
                   marginTop: 6,
                   paddingTop: 6,
-                  borderTop: "1px solid rgba(255,255,255,0.08)",
+                  borderTop: "1px solid var(--border)",
                   fontSize: "0.74rem",
-                  color: "rgba(255,255,255,0.65)",
+                  color: "var(--muted)",
                 }}
               >
-                <span style={{ color: "rgba(255,255,255,0.5)", fontWeight: 600 }}>
+                <span style={{ color: "var(--muted)", fontWeight: 600 }}>
                   Evidence:{" "}
                 </span>
                 {d.evidence}
@@ -330,11 +330,11 @@ function SensitivityRow({
                 style={{
                   marginTop: 8,
                   paddingTop: 6,
-                  borderTop: "1px solid rgba(255,255,255,0.08)",
+                  borderTop: "1px solid var(--border)",
                   display: "flex",
                   gap: 12,
                   fontSize: "0.7rem",
-                  color: "rgba(255,255,255,0.55)",
+                  color: "var(--muted)",
                   textTransform: "uppercase",
                   letterSpacing: "0.04em",
                 }}

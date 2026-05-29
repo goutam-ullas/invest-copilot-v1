@@ -36,7 +36,7 @@ export function TaxLotsList({
               style={{
                 display: "flex", justifyContent: "space-between",
                 padding: "8px 12px",
-                background: "rgba(255,255,255,0.03)",
+                background: "var(--bg-inset)",
                 borderRadius: 8, border: "1px solid var(--border)", fontSize: "0.78rem",
               }}
             >

@@ -261,7 +261,7 @@ function GroupedTooltip({ active, payload, label }: any) {
         // Literal hex so the card is reliably opaque (matches the price
         // chart tooltip treatment).
         background: "#0e1014",
-        border: "1px solid rgba(255,255,255,0.22)",
+        border: "1px solid var(--border)",
         borderRadius: 6,
         boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
         fontSize: "0.78rem",

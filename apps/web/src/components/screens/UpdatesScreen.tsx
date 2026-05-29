@@ -209,7 +209,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
             padding: "32px 16px",
             textAlign: "center",
             color: "var(--muted)",
-            background: "rgba(255,255,255,0.02)",
+            background: "var(--bg-inset)",
             border: "1px dashed var(--border, rgba(255,255,255,0.08))",
             borderRadius: 12,
           }}

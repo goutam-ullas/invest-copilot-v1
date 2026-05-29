@@ -446,7 +446,7 @@ export function AppLayout() {
         }}>
           {connectError}
           <button onClick={() => setConnectError(null)} style={{
-            marginLeft: 12, background: "rgba(255,255,255,0.2)", border: "none", color: "#fff",
+            marginLeft: 12, background: "var(--bg-inset)", border: "none", color: "#fff",
             borderRadius: 4, padding: "2px 8px", cursor: "pointer", fontSize: "0.78rem",
           }}>✕</button>
         </div>

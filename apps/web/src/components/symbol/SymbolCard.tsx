@@ -494,8 +494,8 @@ export function SymbolCard({
             return (
               <div style={{ marginBottom: 20 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                  <span style={{ fontSize: "0.72rem", color: "#4ade80", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bull {pct}%</span>
-                  <span style={{ fontSize: "0.72rem", color: "#f87171", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bear {100 - pct}%</span>
+                  <span style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bull {pct}%</span>
+                  <span style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bear {100 - pct}%</span>
                 </div>
                 <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden", background: "rgba(248,113,113,0.25)" }}>
                   <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, rgba(74,222,128,0.7), rgba(74,222,128,0.3))", borderRadius: "4px 0 0 4px" }} />
@@ -525,7 +525,7 @@ export function SymbolCard({
                       </div>
                     )}
                     {asStr(scenario.trigger) && (
-                      <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5, borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 8 }}>{asStr(scenario.trigger)}</div>
+                      <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5, borderTop: "1px solid var(--border)", paddingTop: 8 }}>{asStr(scenario.trigger)}</div>
                     )}
                   </div>
                 ))}
@@ -611,7 +611,7 @@ export function SymbolCard({
                   { label: "Top 10 Weight", value: etfData.top10_weight != null ? `${etfData.top10_weight.toFixed(1)}%` : "\u2014" },
                   { label: "Sharpe", value: etfData.sharpe_ratio != null ? etfData.sharpe_ratio.toFixed(2) : "\u2014" },
                 ].map(({ label, value, sub }) => (
-                  <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
+                  <div key={label} style={{ background: "var(--bg-inset)", borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
                     <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
                     <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{value}</div>
                     {sub && <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginTop: 2 }}>{sub}</div>}
@@ -619,7 +619,7 @@ export function SymbolCard({
                 ))}
               </div>
               {etfData.etf_score != null && (
-                <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8, marginBottom: 16 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", background: "var(--bg-inset)", border: "1px solid var(--border)", borderRadius: 8, marginBottom: 16 }}>
                   <div style={{ fontSize: "1.8rem", fontWeight: 700, color: scoreColor(etfData.etf_score), letterSpacing: "-0.02em" }}>{Math.round(etfData.etf_score)}</div>
                   <div>
                     <div style={{ fontSize: "0.82rem", fontWeight: 600, color: etfData.etf_rating === "Strong" ? "var(--tone-good)" : etfData.etf_rating === "Good" ? "var(--accent)" : etfData.etf_rating === "Weak" ? "var(--tone-bad)" : "var(--tone-warn)" }}>{etfData.etf_rating}</div>
@@ -635,7 +635,7 @@ export function SymbolCard({
                   { label: "Volatility", v: etfData.volatility_1y },
                   { label: "Max DD", v: etfData.max_drawdown_1y },
                 ].map(({ label, v }) => (
-                  <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
+                  <div key={label} style={{ background: "var(--bg-inset)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
                     <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginBottom: 3 }}>{label}</div>
                     <div style={{ fontSize: "0.85rem", fontWeight: 600, color: v != null ? (v >= 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--muted)" }}>
                       {v != null ? `${(v * 100).toFixed(1)}%` : "\u2014"}
@@ -652,7 +652,7 @@ export function SymbolCard({
                     {weights.slice(0, 8).map((s) => (
                       <div key={s.sector} style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0" }}>
                         <div style={{ width: 100, fontSize: "0.78rem", color: "var(--text)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.sector}</div>
-                        <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
+                        <div style={{ flex: 1, height: 8, background: "var(--border)", borderRadius: 4, overflow: "hidden" }}>
                           <div style={{ width: `${((s.weight_pct ?? 0) / maxW) * 100}%`, height: "100%", background: "var(--accent)", borderRadius: 4 }} />
                         </div>
                         <div style={{ width: 45, fontSize: "0.75rem", color: "var(--muted)", textAlign: "right" }}>{(s.weight_pct ?? 0).toFixed(1)}%</div>
@@ -703,7 +703,7 @@ export function SymbolCard({
                   style={{
                     display: "flex", alignItems: "center", justifyContent: "space-between",
                     padding: "8px 12px",
-                    background: "rgba(255,255,255,0.04)",
+                    background: "var(--bg-inset)",
                     border: "1px solid var(--border)",
                     borderRadius: 8,
                     gap: 10,
@@ -760,7 +760,7 @@ export function SymbolCard({
               }
               return (
                 <div key={label} style={{
-                  background: "rgba(255,255,255,0.04)",
+                  background: "var(--bg-inset)",
                   border: "1px solid var(--border)",
                   borderRadius: 8,
                   padding: "6px 10px",
@@ -803,7 +803,7 @@ export function SymbolCard({
             const whyItMatters = typeof q === "string" ? "" : asStr(q?.why_it_matters);
             if (!quoteText && !whyItMatters) return null;
             return (
-              <div key={i} style={{ marginBottom: 14, padding: "12px 16px", background: "rgba(255,255,255,0.03)", borderLeft: "3px solid var(--accent)", borderRadius: "0 8px 8px 0" }}>
+              <div key={i} style={{ marginBottom: 14, padding: "12px 16px", background: "var(--bg-inset)", borderLeft: "3px solid var(--accent)", borderRadius: "0 8px 8px 0" }}>
                 {quoteText && <blockquote style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.6, margin: 0, fontStyle: "italic" }}>&ldquo;{quoteText}&rdquo;</blockquote>}
                 {whyItMatters && (
                   <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8 }}>
@@ -842,13 +842,13 @@ export function SymbolCard({
                   { label: "Value", v: etfData.avg_value_score },
                   { label: "Momentum", v: etfData.avg_momentum_score },
                 ].filter(d => d.v != null).map(({ label, v }) => (
-                  <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
+                  <div key={label} style={{ background: "var(--bg-inset)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
                     <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginBottom: 3 }}>{label}</div>
                     <div style={{ fontSize: "0.92rem", fontWeight: 700, color: scoreColor((v! * 100)) }}>{(v! * 100).toFixed(0)}</div>
                   </div>
                 ))}
                 {etfData.pct_holdings_scored != null && (
-                  <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
+                  <div style={{ background: "var(--bg-inset)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
                     <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginBottom: 3 }}>Coverage</div>
                     <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{etfData.pct_holdings_scored.toFixed(0)}%</div>
                   </div>
@@ -919,7 +919,7 @@ export function SymbolCard({
                 { label: "Consensus", v: ck.sell_side_pt, color: "var(--accent)" },
                 { label: "High", v: ck.sell_side_pt_high, color: "var(--tone-good)" },
               ].map(({ label, v, color }) => (
-                <div key={label} style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8, textAlign: "center" }}>
+                <div key={label} style={{ padding: "14px 16px", background: "var(--bg-inset)", border: "1px solid var(--border)", borderRadius: 8, textAlign: "center" }}>
                   <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>{label}</div>
                   <div style={{ fontSize: "1.1rem", fontWeight: 700, color }}>
                     {v != null ? fmtC(Number(v), undefined, { maximumFractionDigits: 0 }) : "\u2014"}
@@ -949,13 +949,13 @@ export function SymbolCard({
             {sentiment && sentiment.management_tone ? (
               <>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-                  <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
+                  <div style={{ padding: "14px 16px", background: "var(--bg-inset)", border: "1px solid var(--border)", borderRadius: 8 }}>
                     <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
                     <div style={{ fontSize: "1.05rem", fontWeight: 700, color: sentiment.management_tone === "confident" ? "var(--tone-good)" : sentiment.management_tone === "defensive" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
                       {sentiment.management_tone}
                     </div>
                   </div>
-                  <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
+                  <div style={{ padding: "14px 16px", background: "var(--bg-inset)", border: "1px solid var(--border)", borderRadius: 8 }}>
                     <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
                     <div style={{ fontSize: "1.05rem", fontWeight: 700, color: sentiment.guidance_direction === "raised" ? "var(--tone-good)" : sentiment.guidance_direction === "lowered" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
                       {sentiment.guidance_direction === "raised" ? "Raised \u2191" : sentiment.guidance_direction === "lowered" ? "Lowered \u2193" : "Maintained \u2192"}

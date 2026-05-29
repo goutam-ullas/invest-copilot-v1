@@ -169,7 +169,7 @@ export function PortfolioMacroExposure() {
                   padding: "4px 10px",
                   fontSize: "0.78rem",
                   fontWeight: 600,
-                  background: "rgba(255,255,255,0.04)",
+                  background: "var(--bg-inset)",
                   border: "1px solid var(--border, rgba(255,255,255,0.08))",
                   borderRadius: 999,
                   color: "var(--text)",

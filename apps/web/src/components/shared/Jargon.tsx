@@ -114,8 +114,8 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
           height: 18,
           fontSize: "0.68rem",
           fontWeight: 600,
-          background: "rgba(255,255,255,0.06)",
-          border: "1px solid rgba(255,255,255,0.15)",
+          background: "var(--bg-inset)",
+          border: "1px solid var(--border)",
           color: "var(--muted)",
           borderRadius: "50%",
           cursor: "help",
@@ -166,7 +166,7 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
             maxWidth: "calc(100vw - 32px)",
             padding: "10px 12px",
             background: "var(--card2, #1a1c20)",
-            border: "1px solid rgba(255,255,255,0.14)",
+            border: "1px solid var(--border)",
             borderRadius: 6,
             boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
             fontSize: "0.78rem",
@@ -189,9 +189,9 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
               style={{
                 marginTop: 6,
                 paddingTop: 6,
-                borderTop: "1px solid rgba(255,255,255,0.08)",
+                borderTop: "1px solid var(--border)",
                 fontSize: "0.74rem",
-                color: "rgba(255,255,255,0.65)",
+                color: "var(--muted)",
               }}
             >
               {entry.why_it_matters}
@@ -202,10 +202,10 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
               style={{
                 marginTop: 6,
                 paddingTop: 6,
-                borderTop: "1px solid rgba(255,255,255,0.08)",
+                borderTop: "1px solid var(--border)",
                 fontSize: "0.74rem",
                 fontStyle: "italic",
-                color: "rgba(255,255,255,0.55)",
+                color: "var(--muted)",
               }}
             >
               {entry.range}
@@ -218,7 +218,7 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
             style={{
               marginTop: 8,
               paddingTop: 6,
-              borderTop: "1px solid rgba(255,255,255,0.08)",
+              borderTop: "1px solid var(--border)",
               fontSize: "0.72rem",
             }}
           >

@@ -152,7 +152,7 @@ export function MethodologyFrame({ frame, approachDescription }: MethodologyFram
               color: "var(--text)",
               lineHeight: 1.55,
               padding: "10px 12px",
-              background: "rgba(255,255,255,0.025)",
+              background: "var(--bg-inset)",
               borderLeft: "2px solid var(--border, rgba(255,255,255,0.15))",
               borderRadius: "0 6px 6px 0",
             }}
@@ -175,7 +175,7 @@ export function MethodologyFrame({ frame, approachDescription }: MethodologyFram
                   padding: "4px 10px",
                   fontSize: "0.72rem",
                   color: "var(--text)",
-                  background: "rgba(255,255,255,0.04)",
+                  background: "var(--bg-inset)",
                   border: "1px solid var(--border, rgba(255,255,255,0.1))",
                   borderRadius: 999,
                   lineHeight: 1.3,
@@ -202,7 +202,7 @@ export function MethodologyFrame({ frame, approachDescription }: MethodologyFram
               borderRadius: 6,
               overflow: "hidden",
               border: "1px solid var(--border, rgba(255,255,255,0.08))",
-              background: "rgba(255,255,255,0.015)",
+              background: "var(--bg-inset)",
               marginTop: 6,
             }}
           >
@@ -229,7 +229,7 @@ export function MethodologyFrame({ frame, approachDescription }: MethodologyFram
                     minWidth: 80,
                     height: 30,
                     background: bg,
-                    borderRight: "1px solid rgba(255,255,255,0.06)",
+                    borderRight: "1px solid var(--border)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",

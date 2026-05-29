@@ -107,7 +107,7 @@ function RatingsSection({ history }: { history: ConsensusTrendRatingSlot[] }) {
             const pct = (v / maxCount) * 100;
             return (
               <div key={idx} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <div style={{ flex: 1, background: "rgba(255,255,255,0.05)", borderRadius: 2, height: 14, overflow: "hidden" }}>
+                <div style={{ flex: 1, background: "var(--bg-inset)", borderRadius: 2, height: 14, overflow: "hidden" }}>
                   <div style={{ width: `${pct}%`, height: "100%", background: v > 0 ? "var(--accent, #1A8FD4)" : "transparent", opacity: slot.partial ? 0.4 : 0.85 }} />
                 </div>
                 <span style={{ fontSize: "0.74rem", color: "var(--text)", minWidth: 22, textAlign: "right" }}>{v}</span>
@@ -441,7 +441,7 @@ export function ConsensusTrendPanel({ symbol }: Props) {
         <TabSectionDivider label="Street consensus" />
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {[0, 1, 2].map((i) => (
-            <div key={i} style={{ height: 60, background: "rgba(255,255,255,0.03)", borderRadius: 8 }} />
+            <div key={i} style={{ height: 60, background: "var(--bg-inset)", borderRadius: 8 }} />
           ))}
         </div>
       </>

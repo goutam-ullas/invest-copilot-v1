@@ -185,8 +185,8 @@ export function EventDetailDrawer({ event, onClose }: Props) {
                   style={{
                     padding: "2px 8px",
                     fontSize: "0.72rem",
-                    background: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.10)",
+                    background: "var(--bg-inset)",
+                    border: "1px solid var(--border)",
                     borderRadius: 999,
                     color: "var(--text)",
                     fontWeight: 600,
@@ -220,8 +220,8 @@ export function EventDetailDrawer({ event, onClose }: Props) {
                   style={{
                     padding: "2px 8px",
                     fontSize: "0.72rem",
-                    background: "rgba(255,255,255,0.02)",
-                    border: "1px solid rgba(255,255,255,0.08)",
+                    background: "var(--bg-inset)",
+                    border: "1px solid var(--border)",
                     borderRadius: 999,
                     color: "var(--muted)",
                   }}

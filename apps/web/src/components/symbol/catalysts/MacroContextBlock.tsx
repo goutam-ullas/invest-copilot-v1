@@ -44,15 +44,15 @@ export type MacroContextBlockProps = {
 };
 
 const REGIME_TONE: Record<string, { color: string; bg: string; label: string }> = {
-  expansion:   { color: "#4ade80", bg: "rgba(74,222,128,0.10)",  label: "Expansion" },
-  late_cycle:  { color: "#fbbf24", bg: "rgba(251,191,36,0.10)",  label: "Late cycle" },
-  recession:   { color: "#f87171", bg: "rgba(248,113,113,0.12)", label: "Recession" },
-  recovery:    { color: "#22d3ee", bg: "rgba(34,211,238,0.10)",  label: "Recovery" },
+  expansion:   { color: "var(--tone-good)", bg: "rgba(74,222,128,0.10)",  label: "Expansion" },
+  late_cycle:  { color: "var(--tone-warn)", bg: "rgba(251,191,36,0.10)",  label: "Late cycle" },
+  recession:   { color: "var(--tone-bad)", bg: "rgba(248,113,113,0.12)", label: "Recession" },
+  recovery:    { color: "var(--tone-info)", bg: "rgba(34,211,238,0.10)",  label: "Recovery" },
 };
 
 function DirectionArrow({ direction }: { direction?: string | null }) {
-  if (direction === "rising") return <span style={{ color: "#fbbf24" }}>↑</span>;
-  if (direction === "falling") return <span style={{ color: "#4ade80" }}>↓</span>;
+  if (direction === "rising") return <span style={{ color: "var(--tone-warn)" }}>↑</span>;
+  if (direction === "falling") return <span style={{ color: "var(--tone-good)" }}>↓</span>;
   return null;
 }
 
@@ -136,7 +136,7 @@ export function MacroContextBlock({ macro }: MacroContextBlockProps) {
             <div
               key={i}
               style={{
-                background: "rgba(255,255,255,0.02)",
+                background: "var(--bg-inset)",
                 border: "1px solid var(--border, rgba(255,255,255,0.06))",
                 borderRadius: 8,
                 padding: isMobile ? "8px 10px" : "10px 12px",
@@ -174,7 +174,7 @@ export function MacroContextBlock({ macro }: MacroContextBlockProps) {
                 <div
                   style={{
                     fontSize: "0.6rem",
-                    color: "#f87171",
+                    color: "var(--tone-bad)",
                     fontWeight: 600,
                     textTransform: "uppercase",
                     letterSpacing: "0.04em",
@@ -221,7 +221,7 @@ export function MacroContextBlock({ macro }: MacroContextBlockProps) {
                   style={{
                     padding: "2px 8px",
                     fontSize: "0.66rem",
-                    background: "rgba(255,255,255,0.05)",
+                    background: "var(--bg-inset)",
                     border: "1px solid var(--border, rgba(255,255,255,0.08))",
                     borderRadius: 999,
                     color: "var(--text)",

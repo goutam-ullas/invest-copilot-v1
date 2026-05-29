@@ -1172,7 +1172,7 @@ function ChartMarkerOverlay({
                 <span style={{ color, fontWeight: m.thick ? 700 : 600, opacity: 0.85 }}>
                   ${m.value.toFixed(m.value < 100 ? 2 : 0)}
                 </span>
-                <span style={{ color: "rgba(255,255,255,0.5)", fontWeight: 400, marginLeft: 4 }}>
+                <span style={{ color: "var(--muted)", fontWeight: 400, marginLeft: 4 }}>
                   {m.label}
                 </span>
               </div>
@@ -1203,7 +1203,7 @@ function ChartMarkerOverlay({
                 <span style={{ color, fontWeight: m.thick ? 700 : 600, opacity: 0.95 }}>
                   ${m.value.toFixed(m.value < 100 ? 2 : 0)}
                 </span>
-                <span style={{ color: "rgba(255,255,255,0.6)", fontWeight: 500, marginLeft: 4 }}>
+                <span style={{ color: "var(--muted)", fontWeight: 500, marginLeft: 4 }}>
                   {m.label}
                 </span>
               </div>
@@ -1369,7 +1369,7 @@ function ChartAxisEventsOverlay({
                   right: anchorRight ? 0 : "auto",
                   transform: anchorLeft || anchorRight ? "none" : "translateX(-50%)",
                   background: "#0e1014",
-                  border: "1px solid rgba(255,255,255,0.22)",
+                  border: "1px solid var(--border)",
                   borderRadius: 8,
                   padding: "8px 10px",
                   width: 232,
@@ -1532,7 +1532,7 @@ function ChartTogglePill({
         fontWeight: on ? 700 : 500,
         color: on ? "var(--accent, #1A8FD4)" : "var(--muted)",
         background: on ? "rgba(26,143,212,0.12)" : "transparent",
-        border: "1px dashed rgba(255,255,255,0.18)",
+        border: "1px dashed var(--border)",
         borderRadius: 6,
         padding: isMobile ? "2px 6px" : "2px 8px",
         marginLeft: 4,
@@ -1619,7 +1619,7 @@ function PriceChartTooltip({
         // variable's not in scope); reduces risk of chart lines reading
         // through the tooltip card.
         background: "#0e1014",
-        border: "1px solid rgba(255,255,255,0.22)",
+        border: "1px solid var(--border)",
         borderRadius: 8,
         padding: "8px 10px",
         fontSize: "0.75rem",
@@ -1664,7 +1664,7 @@ function PriceChartTooltip({
             fontSize: "0.66rem",
             marginTop: 4,
             paddingTop: 4,
-            borderTop: "1px solid rgba(255,255,255,0.06)",
+            borderTop: "1px solid var(--border)",
             lineHeight: 1.4,
           }}
         >
@@ -1677,7 +1677,7 @@ function PriceChartTooltip({
             </span>
           )}
           {typeof row.sma50 === "number" && typeof row.sma200 === "number" && (
-            <span style={{ color: "rgba(255,255,255,0.25)", margin: "0 6px" }}>·</span>
+            <span style={{ color: "var(--muted)", margin: "0 6px" }}>·</span>
           )}
           {typeof row.sma200 === "number" && (
             <span>

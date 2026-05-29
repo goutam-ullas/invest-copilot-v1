@@ -172,7 +172,7 @@ export function MacroResearchPanel() {
             background: "rgba(248,113,113,0.08)",
             border: "1px solid rgba(248,113,113,0.30)",
             borderRadius: 10,
-            color: "#f87171",
+            color: "var(--tone-bad)",
             fontSize: "0.8rem",
           }}
         >

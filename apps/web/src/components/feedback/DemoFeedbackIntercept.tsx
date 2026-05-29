@@ -296,7 +296,7 @@ function interceptThumbStyle(kind: "up" | "down"): React.CSSProperties {
     justifyContent: "center",
     gap: 6,
     padding: "8px 10px",
-    background: "rgba(255,255,255,0.04)",
+    background: "var(--bg-inset)",
     border: `1px solid ${kind === "up" ? "rgba(74,222,128,0.35)" : "rgba(248,113,113,0.35)"}`,
     color: "var(--text)",
     borderRadius: 8,

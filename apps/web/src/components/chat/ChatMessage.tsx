@@ -265,7 +265,7 @@ export function ChatMessage({ msg }: { msg: ChatMessageType }) {
                   style={{
                     marginTop: 8,
                     paddingTop: 6,
-                    borderTop: "1px solid rgba(255,255,255,0.05)",
+                    borderTop: "1px solid var(--border)",
                     fontSize: "0.66rem",
                     color: "var(--muted)",
                     opacity: 0.7,

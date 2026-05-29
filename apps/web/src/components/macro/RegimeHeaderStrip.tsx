@@ -34,10 +34,10 @@ const LONG_RATE_BY_REGION: Record<string, { key: string; label: string }> = {
 };
 
 const REGIME_TONE: Record<string, { color: string; bg: string; label: string }> = {
-  expansion:  { color: "#4ade80", bg: "rgba(74,222,128,0.10)",  label: "EXPANSION" },
-  late_cycle: { color: "#fbbf24", bg: "rgba(251,191,36,0.10)",  label: "LATE CYCLE" },
-  recession:  { color: "#f87171", bg: "rgba(248,113,113,0.12)", label: "RECESSION" },
-  recovery:   { color: "#22d3ee", bg: "rgba(34,211,238,0.10)",  label: "RECOVERY" },
+  expansion:  { color: "var(--tone-good)", bg: "rgba(74,222,128,0.10)",  label: "EXPANSION" },
+  late_cycle: { color: "var(--tone-warn)", bg: "rgba(251,191,36,0.10)",  label: "LATE CYCLE" },
+  recession:  { color: "var(--tone-bad)", bg: "rgba(248,113,113,0.12)", label: "RECESSION" },
+  recovery:   { color: "var(--tone-info)", bg: "rgba(34,211,238,0.10)",  label: "RECOVERY" },
 };
 
 const SIGNAL_LABEL: Record<string, string> = {
@@ -148,7 +148,7 @@ export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: P
               {indCurve.value_fmt}
             </strong>
             {indCurve.value < 0 && (
-              <span style={{ marginLeft: 4, fontSize: "0.62rem", color: "#f87171", fontWeight: 600 }}>
+              <span style={{ marginLeft: 4, fontSize: "0.62rem", color: "var(--tone-bad)", fontWeight: 600 }}>
                 INVERTED
               </span>
             )}
@@ -171,7 +171,7 @@ export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: P
                 background: "rgba(248,113,113,0.10)",
                 border: "1px solid rgba(248,113,113,0.35)",
                 borderRadius: 999,
-                color: "#f87171",
+                color: "var(--tone-bad)",
                 fontWeight: 600,
               }}
             >

@@ -332,7 +332,7 @@ const dimHeaderStyle: React.CSSProperties = {
 };
 
 const symbolCellStyle: React.CSSProperties = {
-  background: "rgba(255,255,255,0.025)",
+  background: "var(--bg-inset)",
   border: "1px solid var(--border, rgba(255,255,255,0.06))",
   borderRadius: 6,
   padding: "6px 8px",
@@ -343,7 +343,7 @@ const symbolCellStyle: React.CSSProperties = {
 };
 
 const cellStyle: React.CSSProperties = {
-  background: "rgba(255,255,255,0.025)",
+  background: "var(--bg-inset)",
   border: "1px solid var(--border, rgba(255,255,255,0.06))",
   borderRadius: 6,
   padding: "6px 8px",
@@ -363,7 +363,7 @@ const errorStyle: React.CSSProperties = {
   fontSize: "0.78rem",
   color: "var(--muted)",
   padding: "8px 10px",
-  background: "rgba(255,255,255,0.02)",
+  background: "var(--bg-inset)",
   border: "1px solid var(--border, rgba(255,255,255,0.06))",
   borderRadius: 6,
   fontStyle: "italic",

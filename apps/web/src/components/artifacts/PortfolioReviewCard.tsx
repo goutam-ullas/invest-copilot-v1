@@ -52,7 +52,7 @@ function SectionHeader({ children }: { children: React.ReactNode }) {
       color: "var(--muted)",
       marginBottom: 12,
       paddingBottom: 6,
-      borderBottom: "1px solid rgba(255,255,255,0.06)",
+      borderBottom: "1px solid var(--border)",
     }}>
       {children}
     </div>
@@ -115,10 +115,10 @@ function AttentionItem({ item }: { item: PortfolioReviewAttentionItem }) {
             padding: "2px 7px",
             borderRadius: 4,
             ...(item.urgency === "act_now"
-              ? { background: "rgba(239,68,68,0.15)", color: "#ef4444" }
+              ? { background: "rgba(239,68,68,0.15)", color: "var(--tone-bad)" }
               : item.urgency === "monitor"
-              ? { background: "rgba(234,179,8,0.12)", color: "#eab308" }
-              : { background: "rgba(148,163,184,0.12)", color: "#94a3b8" }),
+              ? { background: "rgba(234,179,8,0.12)", color: "var(--tone-warn)" }
+              : { background: "rgba(148,163,184,0.12)", color: "var(--muted)" }),
           }}>
             {item.urgency === "act_now" ? "Act now" : item.urgency === "monitor" ? "Monitor" : "When convenient"}
           </span>
@@ -258,7 +258,7 @@ function StrategicInsightsSection({ insights }: { insights: Array<{ type: string
               color: "rgba(51,136,204,0.9)",
               lineHeight: 1.4,
               paddingTop: 6,
-              borderTop: "1px solid rgba(255,255,255,0.05)",
+              borderTop: "1px solid var(--border)",
             }}>
               {insight.suggestion}
             </div>
@@ -479,7 +479,7 @@ export default function PortfolioReviewCard({
             marginTop: 12,
             padding: "8px 16px",
             borderRadius: 6,
-            border: "1px solid rgba(255,255,255,0.1)",
+            border: "1px solid var(--border)",
             background: "transparent",
             color: "var(--text)",
             cursor: "pointer",
@@ -512,7 +512,7 @@ export default function PortfolioReviewCard({
     <div style={{
       padding: "20px 22px",
       borderRadius: 12,
-      border: "1px solid rgba(255,255,255,0.06)",
+      border: "1px solid var(--border)",
       background: "var(--card-bg, rgba(255,255,255,0.02))",
     }}>
       {/* Header */}
@@ -551,8 +551,8 @@ export default function PortfolioReviewCard({
             width: "100%",
             padding: "10px 16px",
             borderRadius: 8,
-            border: "1px solid rgba(255,255,255,0.1)",
-            background: "rgba(255,255,255,0.03)",
+            border: "1px solid var(--border)",
+            background: "var(--bg-inset)",
             color: "var(--muted)",
             cursor: "pointer",
             fontSize: "0.85rem",
@@ -560,11 +560,11 @@ export default function PortfolioReviewCard({
             transition: "background 0.15s, color 0.15s",
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+            e.currentTarget.style.background = "var(--bg-inset)";
             e.currentTarget.style.color = "var(--text)";
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.background = "rgba(255,255,255,0.03)";
+            e.currentTarget.style.background = "var(--bg-inset)";
             e.currentTarget.style.color = "var(--muted)";
           }}
         >

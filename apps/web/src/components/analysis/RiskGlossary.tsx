@@ -90,7 +90,7 @@ export function Interpretation({ children }: { children: React.ReactNode }) {
   return (
     <div style={{
       fontSize: "0.74rem",
-      color: "rgba(255, 255, 255, 0.55)",
+      color: "var(--muted)",
       fontStyle: "italic",
       marginTop: 2,
       lineHeight: 1.4,

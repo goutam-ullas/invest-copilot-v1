@@ -153,7 +153,7 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
                   fontSize: "0.74rem",
                   fontWeight: 500,
                   border: "1px solid var(--border, rgba(255,255,255,0.12))",
-                  background: "rgba(255,255,255,0.025)",
+                  background: "var(--bg-inset)",
                   color: "var(--text)",
                   cursor: onContinuationClick ? "pointer" : "default",
                   fontFamily: "inherit",

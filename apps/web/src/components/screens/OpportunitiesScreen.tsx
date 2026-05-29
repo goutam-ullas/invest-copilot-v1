@@ -128,7 +128,7 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
                   </span>
                   {(screenResult.filters_applied || []).map((f, i) => (
                     <span key={i} style={{ fontSize: "0.66rem", color: "var(--muted)",
-                      background: "rgba(255,255,255,0.05)", borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap" }}>
+                      background: "var(--bg-inset)", borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap" }}>
                       {fmtFilterChip(f)}
                     </span>
                   ))}

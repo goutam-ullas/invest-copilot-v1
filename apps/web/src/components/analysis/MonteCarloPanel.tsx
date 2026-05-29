@@ -73,7 +73,7 @@ export function MonteCarloPanel({ onAskDawo, onClose }: Props) {
     <div className="analysisResultPanel">
       {/* Controls */}
       <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", marginBottom: 16 }}>
-        <div style={{ display: "flex", gap: 4, padding: 2, background: "rgba(255,255,255,0.04)", borderRadius: 6 }}>
+        <div style={{ display: "flex", gap: 4, padding: 2, background: "var(--bg-inset)", borderRadius: 6 }}>
           {HORIZON_OPTIONS.map((opt) => (
             <button
               key={opt.days}
@@ -95,7 +95,7 @@ export function MonteCarloPanel({ onAskDawo, onClose }: Props) {
           ))}
         </div>
 
-        <div style={{ display: "flex", gap: 4, padding: 2, background: "rgba(255,255,255,0.04)", borderRadius: 6 }}>
+        <div style={{ display: "flex", gap: 4, padding: 2, background: "var(--bg-inset)", borderRadius: 6 }}>
           {SIM_OPTIONS.map((opt) => (
             <button
               key={opt.n}
@@ -117,7 +117,7 @@ export function MonteCarloPanel({ onAskDawo, onClose }: Props) {
           ))}
         </div>
 
-        <div style={{ display: "flex", gap: 4, padding: 2, background: "rgba(255,255,255,0.04)", borderRadius: 6 }}>
+        <div style={{ display: "flex", gap: 4, padding: 2, background: "var(--bg-inset)", borderRadius: 6 }}>
           <button
             type="button"
             onClick={() => setDriftMode("blended")}

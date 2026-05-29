@@ -56,7 +56,7 @@ export function RegionSelector({ value, onChange }: Props) {
               fontSize: "0.78rem",
               fontWeight: active ? 700 : 500,
               color: active ? "var(--text, #e8eaed)" : "var(--muted, #9ca3af)",
-              background: active ? "rgba(26,143,212,0.12)" : "rgba(255,255,255,0.02)",
+              background: active ? "rgba(26,143,212,0.12)" : "var(--bg-inset)",
               border: `1px solid ${active ? "var(--accent, #1A8FD4)" : "var(--border, rgba(255,255,255,0.08))"}`,
               borderRadius: 999,
               cursor: "pointer",

@@ -67,7 +67,7 @@ function ForensicCard({
       style={{
         position: "relative",
         padding: "14px 16px",
-        background: "rgba(255,255,255,0.03)",
+        background: "var(--bg-inset)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderRadius: 10,
         display: "flex",

@@ -150,7 +150,7 @@ export function CitationPill({
             maxWidth: 280,
             padding: "8px 10px",
             background: "var(--card2, #1a1c20)",
-            border: "1px solid rgba(255,255,255,0.14)",
+            border: "1px solid var(--border)",
             borderRadius: 6,
             boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
             fontSize: "0.74rem",
@@ -166,7 +166,7 @@ export function CitationPill({
             <div key={i} style={{ color: i === 0 ? "var(--text)" : "var(--muted)" }}>{ln}</div>
           ))}
           {url && (
-            <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid rgba(255,255,255,0.08)", color: "var(--accent-text, #1A8FD4)" }}>
+            <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--border)", color: "var(--accent-text, #1A8FD4)" }}>
               Opens source in a new tab →
             </div>
           )}

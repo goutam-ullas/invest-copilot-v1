@@ -28,9 +28,9 @@ const SECTOR_ORDER = [
 ];
 
 function elasticityTone(e: number): { color: string; label: string } {
-  if (e >= 0.9) return { color: "#f87171", label: "High" };
-  if (e >= 0.6) return { color: "#fbbf24", label: "Med" };
-  return { color: "#4ade80", label: "Low" };
+  if (e >= 0.9) return { color: "var(--tone-bad)", label: "High" };
+  if (e >= 0.6) return { color: "var(--tone-warn)", label: "Med" };
+  return { color: "var(--tone-good)", label: "Low" };
 }
 
 export function SectorImplicationsMatrix({ implications, isMobile }: Props) {

@@ -315,7 +315,7 @@ export function TaxSummaryCard() {
 
 function MetricBox({ label, value, color, badge }: { label: string; value: string; color: string; badge?: string }) {
   return (
-    <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "10px 12px", textAlign: "center" }}>
+    <div style={{ background: "var(--bg-inset)", borderRadius: 8, padding: "10px 12px", textAlign: "center" }}>
       <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 4 }}>
         {label} {badge && <span style={{ marginLeft: 4, fontSize: "0.6rem", opacity: 0.7 }}>{badge}</span>}
       </div>

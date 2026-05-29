@@ -190,8 +190,8 @@ export function InsightCard({ insight, positionInFeed, onOpenResearch, onDismiss
         position: "relative",
         padding: "10px 12px 10px 16px",
         borderRadius: 6,
-        background: hovered ? "rgba(255,255,255,0.02)" : "transparent",
-        borderTop: isFirstInGroup ? "none" : "1px solid rgba(255,255,255,0.04)",
+        background: hovered ? "var(--bg-inset)" : "transparent",
+        borderTop: isFirstInGroup ? "none" : "1px solid var(--border)",
         cursor: "pointer",
         transition: "background 0.12s ease",
       }}

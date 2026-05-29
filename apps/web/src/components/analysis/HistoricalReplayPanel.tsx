@@ -92,7 +92,7 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
     <div className="analysisResultPanel">
       {/* Scenario picker bar */}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 16 }}>
-        <div style={{ display: "flex", gap: 4, padding: 2, background: "rgba(255,255,255,0.04)", borderRadius: 6 }}>
+        <div style={{ display: "flex", gap: 4, padding: 2, background: "var(--bg-inset)", borderRadius: 6 }}>
           <button
             type="button"
             onClick={() => setMode("named")}
@@ -133,8 +133,8 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
             onChange={(e) => setSelected(e.target.value)}
             disabled={scenarios.length === 0}
             style={{
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.1)",
+              background: "var(--bg-inset)",
+              border: "1px solid var(--border)",
               color: "var(--text)",
               borderRadius: 6,
               padding: "6px 10px",
@@ -156,8 +156,8 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
               value={customStart}
               onChange={(e) => setCustomStart(e.target.value)}
               style={{
-                background: "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.1)",
+                background: "var(--bg-inset)",
+                border: "1px solid var(--border)",
                 color: "var(--text)",
                 borderRadius: 6,
                 padding: "5px 8px",
@@ -170,8 +170,8 @@ export function HistoricalReplayPanel({ onOpenResearch, initialScenario }: Props
               value={customEnd}
               onChange={(e) => setCustomEnd(e.target.value)}
               style={{
-                background: "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.1)",
+                background: "var(--bg-inset)",
+                border: "1px solid var(--border)",
                 color: "var(--text)",
                 borderRadius: 6,
                 padding: "5px 8px",

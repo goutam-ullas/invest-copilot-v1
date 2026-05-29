@@ -150,7 +150,7 @@ export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps)
           <div
             style={{
               padding: "12px 14px",
-              background: "rgba(255,255,255,0.025)",
+              background: "var(--bg-inset)",
               borderLeft: "2px solid var(--accent, #1A8FD4)",
               borderRadius: "0 6px 6px 0",
               fontSize: "0.84rem",

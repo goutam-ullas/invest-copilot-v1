@@ -59,8 +59,8 @@ export function RebalanceOverlayControls({ enabled, pct, symbol, onChange }: Pro
         })}
         style={{
           width: 60,
-          background: "rgba(255,255,255,0.04)",
-          border: "1px solid rgba(255,255,255,0.1)",
+          background: "var(--bg-inset)",
+          border: "1px solid var(--border)",
           color: enabled ? "var(--text)" : "var(--muted)",
           borderRadius: 6,
           padding: "4px 8px",
@@ -73,8 +73,8 @@ export function RebalanceOverlayControls({ enabled, pct, symbol, onChange }: Pro
         disabled={!enabled}
         onChange={(e) => onChange({ enabled, pct, symbol: e.target.value })}
         style={{
-          background: "rgba(255,255,255,0.04)",
-          border: "1px solid rgba(255,255,255,0.1)",
+          background: "var(--bg-inset)",
+          border: "1px solid var(--border)",
           color: enabled ? "var(--text)" : "var(--muted)",
           borderRadius: 6,
           padding: "4px 8px",

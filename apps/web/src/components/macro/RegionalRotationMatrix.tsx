@@ -181,7 +181,7 @@ export function RegionalRotationMatrix() {
                   <div
                     key={c.key}
                     style={{
-                      background: isBase ? "rgba(255,255,255,0.03)" : tone.bg,
+                      background: isBase ? "var(--bg-inset)" : tone.bg,
                       border: BORDER.faint,
                       borderRadius: RADIUS.cell,
                       padding: "6px 8px",

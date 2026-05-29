@@ -1143,11 +1143,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                       {isPro && taxSplitBySymbol[h.symbol] && (taxSplitBySymbol[h.symbol].st !== 0 || taxSplitBySymbol[h.symbol].lt !== 0) && (
                         <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1 }}>
                           {taxSplitBySymbol[h.symbol].st !== 0 && (
-                            <span style={{ color: "#fbbf24" }}>ST {taxSplitBySymbol[h.symbol].st >= 0 ? "+" : ""}{Math.round(taxSplitBySymbol[h.symbol].st).toLocaleString()}</span>
+                            <span style={{ color: "var(--tone-warn)" }}>ST {taxSplitBySymbol[h.symbol].st >= 0 ? "+" : ""}{Math.round(taxSplitBySymbol[h.symbol].st).toLocaleString()}</span>
                           )}
                           {taxSplitBySymbol[h.symbol].st !== 0 && taxSplitBySymbol[h.symbol].lt !== 0 && " / "}
                           {taxSplitBySymbol[h.symbol].lt !== 0 && (
-                            <span style={{ color: "#4ade80" }}>LT {taxSplitBySymbol[h.symbol].lt >= 0 ? "+" : ""}{Math.round(taxSplitBySymbol[h.symbol].lt).toLocaleString()}</span>
+                            <span style={{ color: "var(--tone-good)" }}>LT {taxSplitBySymbol[h.symbol].lt >= 0 ? "+" : ""}{Math.round(taxSplitBySymbol[h.symbol].lt).toLocaleString()}</span>
                           )}
                         </span>
                       )}

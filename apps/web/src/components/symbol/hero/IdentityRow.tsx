@@ -127,7 +127,7 @@ export function IdentityRow({
               marginRight: -4,
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+              e.currentTarget.style.background = "var(--bg-inset)";
               e.currentTarget.style.color = "var(--accent, #1A8FD4)";
             }}
             onMouseLeave={(e) => {
@@ -368,7 +368,7 @@ export function IdentityRow({
                 fontSize: "0.56rem",
                 fontWeight: 600,
                 color: "var(--muted)",
-                background: "rgba(255,255,255,0.04)",
+                background: "var(--bg-inset)",
                 border: "1px solid var(--border, rgba(255,255,255,0.08))",
                 borderRadius: 4,
                 padding: "1px 6px",

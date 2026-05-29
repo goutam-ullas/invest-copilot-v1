@@ -155,7 +155,7 @@ export function BrokerConnectCard() {
                   {c.last_sync_at && ` · Last sync: ${fmtD(c.last_sync_at)}`}
                 </div>
                 {c.last_error && (
-                  <div style={{ fontSize: "0.72rem", color: "#ef4444", marginTop: 2 }}>{c.last_error}</div>
+                  <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", marginTop: 2 }}>{c.last_error}</div>
                 )}
               </div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -173,7 +173,7 @@ export function BrokerConnectCard() {
                   onClick={() => handleDelete(c.connection_id)}
                   disabled={busy}
                   style={{
-                    background: "rgba(239,68,68,0.08)", color: "#ef4444", border: "none",
+                    background: "rgba(239,68,68,0.08)", color: "var(--tone-bad)", border: "none",
                     borderRadius: 6, padding: "6px 12px", fontSize: "0.78rem", fontWeight: 600, cursor: "pointer",
                   }}
                 >
@@ -263,7 +263,7 @@ export function BrokerConnectCard() {
             onClick={() => setShowCsvUpload(true)}
             disabled={busy}
             style={{
-              background: "rgba(255,255,255,0.06)", color: "var(--text)", border: "1px solid var(--border)",
+              background: "var(--bg-inset)", color: "var(--text)", border: "1px solid var(--border)",
               borderRadius: 8, padding: "10px 20px", fontSize: "0.88rem", fontWeight: 600,
               cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1,
             }}

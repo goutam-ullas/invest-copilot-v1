@@ -70,7 +70,7 @@ export function CorrelationMapView({ risk, onOpenResearch, onSwitchModule, onBac
                   <div
                     key={`${s1}-${s2}`}
                     className={`heatmapCell ${isDiagonal ? "heatmapCellDiag" : ""}`}
-                    style={{ background: isDiagonal ? "rgba(255,255,255,0.08)" : corrColor(val || 0) }}
+                    style={{ background: isDiagonal ? "var(--bg-inset)" : corrColor(val || 0) }}
                     title={`${s1} × ${s2}: ${val?.toFixed(2) ?? "N/A"}`}
                   >
                     {val != null ? (isDiagonal ? "" : val.toFixed(2)) : "—"}
@@ -86,7 +86,7 @@ export function CorrelationMapView({ risk, onOpenResearch, onSwitchModule, onBac
       <div className="heatmapScale">
         <div className="heatmapScaleBar">
           <span style={{ background: "rgba(59, 130, 246, 0.3)" }} />
-          <span style={{ background: "rgba(255,255,255,0.05)" }} />
+          <span style={{ background: "var(--bg-inset)" }} />
           <span style={{ background: "rgba(245, 158, 11, 0.15)" }} />
           <span style={{ background: "rgba(245, 158, 11, 0.35)" }} />
           <span style={{ background: "rgba(239, 68, 68, 0.5)" }} />

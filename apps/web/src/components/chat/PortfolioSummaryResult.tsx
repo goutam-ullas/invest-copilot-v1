@@ -323,7 +323,7 @@ export function PortfolioSummaryResult({ data }: Props) {
                   fontSize: "0.74rem",
                   color: "var(--muted)",
                   border: "1px solid var(--border, rgba(255,255,255,0.10))",
-                  background: "rgba(255,255,255,0.025)",
+                  background: "var(--bg-inset)",
                 }}
               >
                 {s}
@@ -376,7 +376,7 @@ function MetricTile({ label, value, tone }: { label: string; value: string; tone
   return (
     <div
       style={{
-        background: "rgba(255,255,255,0.025)",
+        background: "var(--bg-inset)",
         border: "1px solid var(--border, rgba(255,255,255,0.06))",
         borderRadius: 6,
         padding: "6px 10px",
@@ -433,7 +433,7 @@ function SectorBar({ weights }: { weights: Array<{ sector: string; weight: numbe
           borderRadius: 6,
           overflow: "hidden",
           border: "1px solid var(--border, rgba(255,255,255,0.06))",
-          background: "rgba(255,255,255,0.015)",
+          background: "var(--bg-inset)",
         }}
       >
         {weights.map((w, i) => {
@@ -458,7 +458,7 @@ function SectorBar({ weights }: { weights: Array<{ sector: string; weight: numbe
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
-                borderRight: "1px solid rgba(255,255,255,0.06)",
+                borderRight: "1px solid var(--border)",
               }}
             >
               {pct >= 6 ? `${w.sector} ${pct.toFixed(0)}%` : ""}

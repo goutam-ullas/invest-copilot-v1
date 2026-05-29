@@ -185,7 +185,7 @@ export function CompareTable({
               }
               return (
                 <tr key={row.label}>
-                  <td style={{ padding: "5px 10px", borderBottom: "1px solid rgba(255,255,255,0.04)", color: "var(--muted)", fontWeight: 500, fontSize: "0.75rem" }}>
+                  <td style={{ padding: "5px 10px", borderBottom: "1px solid var(--border)", color: "var(--muted)", fontWeight: 500, fontSize: "0.75rem" }}>
                     {row.label}
                   </td>
                   {symbols.map((s, i) => {
@@ -199,7 +199,7 @@ export function CompareTable({
                         style={{
                           textAlign: "right",
                           padding: "5px 10px",
-                          borderBottom: "1px solid rgba(255,255,255,0.04)",
+                          borderBottom: "1px solid var(--border)",
                           color,
                           fontWeight: isBest ? 600 : 400,
                         }}

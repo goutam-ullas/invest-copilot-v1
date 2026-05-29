@@ -182,7 +182,7 @@ function CapexTooltip({ active, payload, label }: any) {
       style={{
         padding: "10px 12px",
         background: "var(--card2, #1a1c20)",
-        border: "1px solid rgba(255,255,255,0.14)",
+        border: "1px solid var(--border)",
         borderRadius: 6,
         boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
         fontSize: "0.78rem",
@@ -215,7 +215,7 @@ function CapexTooltip({ active, payload, label }: any) {
         style={{
           marginTop: 8,
           paddingTop: 6,
-          borderTop: "1px solid rgba(255,255,255,0.08)",
+          borderTop: "1px solid var(--border)",
           display: "flex",
           justifyContent: "space-between",
           fontWeight: 700,

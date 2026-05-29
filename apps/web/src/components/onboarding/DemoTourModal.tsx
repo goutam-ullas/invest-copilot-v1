@@ -164,7 +164,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
                 gap: 12,
                 alignItems: "flex-start",
                 padding: "12px 14px",
-                background: "rgba(255, 255, 255, 0.02)",
+                background: "var(--bg-inset)",
                 border: "1px solid var(--border, rgba(255,255,255,0.08))",
                 borderRadius: 8,
                 cursor: "pointer",
@@ -178,7 +178,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
                 e.currentTarget.style.borderColor = "rgba(26, 143, 212, 0.32)";
               }}
               onMouseLeave={(e) => {
-                e.currentTarget.style.background = "rgba(255, 255, 255, 0.02)";
+                e.currentTarget.style.background = "var(--bg-inset)";
                 e.currentTarget.style.borderColor = "var(--border, rgba(255,255,255,0.08))";
               }}
             >

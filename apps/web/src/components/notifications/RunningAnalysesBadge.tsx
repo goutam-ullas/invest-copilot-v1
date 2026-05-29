@@ -79,7 +79,7 @@ export function RunningAnalysesBadge() {
             minWidth: 280,
             maxWidth: 360,
             background: "var(--surface, #11141a)",
-            border: "1px solid rgba(255, 255, 255, 0.10)",
+            border: "1px solid var(--border)",
             borderRadius: 8,
             padding: "8px 0",
             boxShadow: "0 10px 32px rgba(0,0,0,0.32)",
@@ -93,7 +93,7 @@ export function RunningAnalysesBadge() {
               letterSpacing: "0.08em",
               color: "var(--muted, rgba(255,255,255,0.55))",
               fontWeight: 700,
-              borderBottom: "1px solid rgba(255,255,255,0.06)",
+              borderBottom: "1px solid var(--border)",
             }}
           >
             Running analyses
@@ -131,7 +131,7 @@ export function RunningAnalysesBadge() {
                   color: "var(--text)",
                 }}
                 onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.05)";
+                  (e.currentTarget as HTMLElement).style.background = "var(--bg-inset)";
                 }}
                 onMouseLeave={(e) => {
                   (e.currentTarget as HTMLElement).style.background = "transparent";

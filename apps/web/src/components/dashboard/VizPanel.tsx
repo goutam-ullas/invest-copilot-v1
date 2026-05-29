@@ -229,7 +229,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
           </div>
           {insightsGated.gated ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: "0.82rem", color: "rgba(255,255,255,0.85)" }}>
+              <span style={{ fontSize: "0.82rem", color: "var(--text)" }}>
                 {insightsGated.count} alert{insightsGated.count !== 1 ? "s" : ""} today
               </span>
               <a
@@ -256,7 +256,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     : "var(--tone-warn, #eab308)",
                 }}
               />
-              <span style={{ color: "rgba(255,255,255,0.85)" }}>
+              <span style={{ color: "var(--text)" }}>
                 {insights.length} update{insights.length !== 1 ? "s" : ""} waiting
               </span>
             </div>
@@ -356,7 +356,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                       {onTrack ? "On track" : "Behind"}
                     </span>
                   </div>
-                  <div style={{ width: "100%", height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                  <div style={{ width: "100%", height: 4, borderRadius: 2, background: "var(--bg-inset)", overflow: "hidden" }}>
                     <div style={{ width: `${Math.min(pct, 100)}%`, height: "100%", borderRadius: 2, background: onTrack ? "var(--tone-good)" : "var(--tone-warn)" }} />
                   </div>
                   <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{pct.toFixed(0)}% of {fmtCurrency(g.target_amount)}</span>

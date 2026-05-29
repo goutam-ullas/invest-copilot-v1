@@ -121,7 +121,7 @@ export function NewsEventStrip({ region, onSelect }: Props) {
                 gap: 10,
                 padding: "8px 10px",
                 minHeight: 40,
-                background: "rgba(255,255,255,0.02)",
+                background: "var(--bg-inset)",
                 border: BORDER.faint,
                 borderRadius: 8,
                 cursor: onSelect ? "pointer" : "default",
@@ -134,7 +134,7 @@ export function NewsEventStrip({ region, onSelect }: Props) {
                 if (onSelect) ev.currentTarget.style.borderColor = "var(--accent, #1A8FD4)";
               }}
               onMouseLeave={(ev) => {
-                ev.currentTarget.style.borderColor = "rgba(255,255,255,0.06)";
+                ev.currentTarget.style.borderColor = "var(--border)";
               }}
             >
               <span

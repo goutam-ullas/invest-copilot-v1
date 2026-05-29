@@ -94,7 +94,7 @@ export function CallsTable({ title, description, calls, showHitColumn = true }: 
         }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
             <thead>
-              <tr style={{ background: "rgba(255,255,255,0.03)" }}>
+              <tr style={{ background: "var(--bg-inset)" }}>
                 <Th>Symbol</Th>
                 <Th>Date</Th>
                 <Th>View</Th>

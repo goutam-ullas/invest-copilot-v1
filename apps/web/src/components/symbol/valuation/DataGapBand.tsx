@@ -43,7 +43,7 @@ export function DataGapBand({ title, explains, gap }: DataGapBandProps) {
         gap: 12,
         alignItems: "flex-start",
         padding: "10px 14px",
-        background: "rgba(255,255,255,0.02)",
+        background: "var(--bg-inset)",
         border: "1px dashed var(--border, rgba(255,255,255,0.12))",
         borderRadius: 10,
       }}

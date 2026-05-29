@@ -108,8 +108,8 @@ export function RiskOverviewPanel({ onSwitchModule }: Props) {
         {/* Stress lens */}
         <div style={{
           padding: 14,
-          background: "rgba(255,255,255,0.03)",
-          border: "1px solid rgba(255,255,255,0.08)",
+          background: "var(--bg-inset)",
+          border: "1px solid var(--border)",
           borderRadius: 8,
         }}>
           <div style={{ fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)", marginBottom: 6 }}>
@@ -150,8 +150,8 @@ export function RiskOverviewPanel({ onSwitchModule }: Props) {
         {/* MC lens */}
         <div style={{
           padding: 14,
-          background: "rgba(255,255,255,0.03)",
-          border: "1px solid rgba(255,255,255,0.08)",
+          background: "var(--bg-inset)",
+          border: "1px solid var(--border)",
           borderRadius: 8,
         }}>
           <div style={{ fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)", marginBottom: 6 }}>
@@ -195,8 +195,8 @@ export function RiskOverviewPanel({ onSwitchModule }: Props) {
         {/* Replay lens */}
         <div style={{
           padding: 14,
-          background: "rgba(255,255,255,0.03)",
-          border: "1px solid rgba(255,255,255,0.08)",
+          background: "var(--bg-inset)",
+          border: "1px solid var(--border)",
           borderRadius: 8,
         }}>
           <div style={{ fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)", marginBottom: 6 }}>

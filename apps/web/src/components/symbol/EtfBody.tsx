@@ -70,7 +70,7 @@ function MetricTile({
   return (
     <div
       style={{
-        background: "rgba(255,255,255,0.04)",
+        background: "var(--bg-inset)",
         borderRadius: 8,
         padding: "12px 14px",
         textAlign: "center",
@@ -143,7 +143,7 @@ export function EtfBody({ symbol, etfData }: Props) {
               alignItems: "center",
               gap: 12,
               padding: "12px 16px",
-              background: "rgba(255,255,255,0.03)",
+              background: "var(--bg-inset)",
               border: `1px solid ${border}`,
               borderRadius: 8,
               marginBottom: 16,
@@ -206,7 +206,7 @@ export function EtfBody({ symbol, etfData }: Props) {
                 <div
                   key={label}
                   style={{
-                    background: "rgba(255,255,255,0.04)",
+                    background: "var(--bg-inset)",
                     borderRadius: 8,
                     padding: "10px 8px",
                     textAlign: "center",
@@ -282,7 +282,7 @@ export function EtfBody({ symbol, etfData }: Props) {
                       style={{
                         flex: 1,
                         height: 8,
-                        background: "rgba(255,255,255,0.06)",
+                        background: "var(--bg-inset)",
                         borderRadius: 4,
                         overflow: "hidden",
                       }}
@@ -347,7 +347,7 @@ export function EtfBody({ symbol, etfData }: Props) {
                       style={{
                         flex: 1,
                         height: 8,
-                        background: "rgba(255,255,255,0.06)",
+                        background: "var(--bg-inset)",
                         borderRadius: 4,
                         overflow: "hidden",
                       }}
@@ -443,7 +443,7 @@ export function EtfBody({ symbol, etfData }: Props) {
                   <div
                     key={label}
                     style={{
-                      background: "rgba(255,255,255,0.04)",
+                      background: "var(--bg-inset)",
                       borderRadius: 8,
                       padding: "10px 8px",
                       textAlign: "center",
@@ -466,7 +466,7 @@ export function EtfBody({ symbol, etfData }: Props) {
               {etfData.pct_holdings_scored != null && (
                 <div
                   style={{
-                    background: "rgba(255,255,255,0.04)",
+                    background: "var(--bg-inset)",
                     borderRadius: 8,
                     padding: "10px 8px",
                     textAlign: "center",
@@ -530,7 +530,7 @@ export function EtfBody({ symbol, etfData }: Props) {
             <div
               style={{
                 padding: "10px 12px",
-                background: "rgba(255,255,255,0.03)",
+                background: "var(--bg-inset)",
                 border: `1px solid ${border}`,
                 borderRadius: 8,
                 fontSize: "0.82rem",
@@ -570,7 +570,7 @@ export function EtfBody({ symbol, etfData }: Props) {
                     style={{
                       flex: 1,
                       height: 8,
-                      background: "rgba(255,255,255,0.06)",
+                      background: "var(--bg-inset)",
                       borderRadius: 4,
                       overflow: "hidden",
                     }}
@@ -616,7 +616,7 @@ export function EtfBody({ symbol, etfData }: Props) {
                   <div
                     key={r.rate_change_bps}
                     style={{
-                      background: "rgba(255,255,255,0.04)",
+                      background: "var(--bg-inset)",
                       borderRadius: 8,
                       padding: "10px 8px",
                       textAlign: "center",

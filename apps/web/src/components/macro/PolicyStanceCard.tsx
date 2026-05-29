@@ -59,7 +59,7 @@ function StanceBar({ score }: { score: number | null }) {
       style={{
         position: "relative",
         height: 16,
-        background: "rgba(255,255,255,0.04)",
+        background: "var(--bg-inset)",
         borderRadius: 8,
         overflow: "hidden",
       }}
@@ -73,7 +73,7 @@ function StanceBar({ score }: { score: number | null }) {
           top: 0,
           bottom: 0,
           width: 1,
-          background: "rgba(255,255,255,0.20)",
+          background: "var(--bg-inset)",
         }}
       />
       {score != null && (
