@@ -22,6 +22,7 @@ export type DebateAdjudication = {
   thesis?: string;
   bull_cases?: Array<{ title?: string; body?: string }>;
   bear_cases?: Array<{ title?: string; body?: string }>;
+  base_cases?: Array<{ title?: string; body?: string }>;
   // Legacy fields (backward compat)
   net_view?: string;
   net_thesis?: string;
@@ -369,6 +370,7 @@ export type AnalystResearchResponse = {
     red_flags?: string[] | null;
     bull_cases?: Array<{ title?: string; body?: string }> | null;
     bear_cases?: Array<{ title?: string; body?: string }> | null;
+    base_cases?: Array<{ title?: string; body?: string }> | null;
   } | null;
   signals?: Record<string, unknown> | null;
   price_snapshot?: PriceSnapshot | null;
@@ -428,6 +430,7 @@ export type AnalystIdea = {
   key_disagreements?: string[] | null;
   bull_cases?: Array<{ title?: string; body?: string }> | null;
   bear_cases?: Array<{ title?: string; body?: string }> | null;
+  base_cases?: Array<{ title?: string; body?: string }> | null;
   debate_used?: boolean;
 };
 

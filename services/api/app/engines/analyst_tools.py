@@ -8586,6 +8586,26 @@ _register(
                     },
                 },
             },
+            "base_cases": {
+                "type": "array",
+                "description": (
+                    "2-3 structural arguments for why the CENTRAL (base) case "
+                    "holds — the durable supports that anchor the expected "
+                    "outcome (e.g. installed-base recurring revenue, durable "
+                    "demand, margin structure, balance-sheet strength, "
+                    "contracted backlog). Distinct from bull upside drivers "
+                    "and bear risks; these explain why the most-likely path "
+                    "is the most likely. Each: {title, body}. May carry "
+                    "inline [^E0xx] evidence citations like bull/bear cases."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "body": {"type": "string"},
+                    },
+                },
+            },
             "risks": {"type": "array", "items": {"type": "string"}},
             "catalysts": {"type": "array", "items": {"type": "string"}},
             "quality_adjustment": {

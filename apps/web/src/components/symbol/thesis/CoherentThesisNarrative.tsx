@@ -121,23 +121,14 @@ export function CoherentThesisNarrative(props: CoherentThesisNarrativeProps) {
             highlightNumbers
             extraCitedIds={extraIds}
             excludeKinds={["internal scenario", "scenario_"]}
-            groupBibliographyByKind
-            bibliographyHeading="Cited evidence"
+            hideBibliography
           />
         )}
 
-        {/* If body is missing but we have variant/why-now with citations,
-            render an orphan bibliography under the lede so cited markers
-            still resolve. Rare edge — typically body is always present. */}
-        {!body && (variant || whyNow) && citations.length > 0 && (
-          <CitedProse
-            prose=""
-            citations={citations}
-            symbol={props.symbol}
-            extraCitedIds={extraIds}
-            bibliographyHeading="Cited evidence"
-          />
-        )}
+        {/* Inline [^N] chips carry their own source popover (CitationPill);
+            the full source cards live once in the canonical "Sources &
+            independence" section below. We deliberately do NOT render a
+            per-thesis bibliography here — that duplicated the same cards. */}
       </div>
     </ResearchSection>
   );

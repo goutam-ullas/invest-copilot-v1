@@ -1568,6 +1568,9 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         _normalize_cases(_as_list(checklist.get("bear_cases"))),
         "bear",
     )
+    # Base-case structural supports (LLM-authored on finalize_report). No
+    # precompute tool / scenario fallback — they stand on their own.
+    base_cases = _normalize_cases(_as_list(checklist.get("base_cases")))
 
     # Phase 7.10e — apply the same source_line fallback to
     # `bull_champion.items` / `adversarial_challenge.items` which the
@@ -2056,6 +2059,7 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
             "red_flags": red_flags,
             "bull_cases": bull_cases,
             "bear_cases": bear_cases,
+            "base_cases": base_cases,
             # Phase 7.26/D4 — inline citation bibliography used by
             # CitedProse (D5) to render numbered superscripts + a
             # "Sources" bibliography under the thesis paragraph. Empty

@@ -85,10 +85,16 @@ export function filterCasesToScenario(
 export function bucketCasesByScenario(
   bullCases: BullBearCase[],
   bearCases: BullBearCase[],
+  baseCases: BullBearCase[] = [],
 ): Record<ScenarioKind, BullBearCase[]> {
   const fromBull = (bullCases || []).map((c) => ({ ...c, _origin: "bull" as const }));
   const fromBear = (bearCases || []).map((c) => ({ ...c, _origin: "bear" as const }));
-  const all = [...fromBull, ...fromBear];
+  // Explicit LLM-authored base_cases — the structural supports for the
+  // central case. These route to the base bucket directly (they don't
+  // carry bull/bear categories, so the legacy category filter would have
+  // dropped them).
+  const fromBase = (baseCases || []).map((c) => ({ ...c, _origin: "base" as const }));
+  const all = [...fromBull, ...fromBear, ...fromBase];
 
   return {
     bull: all
@@ -104,14 +110,19 @@ export function bucketCasesByScenario(
 }
 
 function keepFor(
-  c: BullBearCase & { _origin: "bull" | "bear" },
+  c: BullBearCase & { _origin: "bull" | "bear" | "base" },
   kind: ScenarioKind,
-  origin: "bull" | "bear",
+  origin: "bull" | "bear" | "base",
 ): boolean {
   const cat = (c.category || "").toLowerCase();
   if (kind === "base") {
+    // Explicit base_cases always belong to base; otherwise fall back to
+    // a neutral/structural category match on a bull/bear-origin case.
+    if (origin === "base") return true;
     return cat.includes("neutral") || cat.includes("base") || cat.includes("structural");
   }
+  // base-origin cases never leak into the bull/bear buckets.
+  if (origin === "base") return false;
   if (kind === "bull") {
     if (cat.includes("bull") || cat.includes("tailwind") || cat.includes("opportunity") ||
         cat.includes("upside") || cat.includes("reinforcement")) return true;

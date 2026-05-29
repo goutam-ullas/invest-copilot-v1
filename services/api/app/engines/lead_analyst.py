@@ -663,6 +663,15 @@ Step 5: `submit_valuation_scorecard` → Score 6 dimensions, get suggested view.
 Step 6: `finalize_report` → DO NOT pass `view`. Include target_low/base/high from
         canonical_targets, scenario_probabilities (sum to 1.0), caveats,
         variant_perception, risk_reward_ratio, time_to_catalyst_days.
+        Also submit 2-3 `base_cases` — the structural arguments for why the
+        CENTRAL (base) case is the most-likely outcome (durable demand,
+        installed-base recurring revenue, margin structure, balance-sheet
+        strength, contracted backlog). These are NOT bull upside drivers or
+        bear risks — they explain why the expected path holds. Same {title,
+        body} shape as bull_cases/bear_cases; may carry inline [^E0xx]
+        citations. (Unlike bull/bear cases this is not reconciler-gated, but
+        a complete report should anchor the base case just as it does the
+        tails.)
 
 ## Important
 
@@ -1636,6 +1645,7 @@ def run_lead_analyst(
         verdict.setdefault("methodology_used", [])
         verdict.setdefault("bull_cases", [])
         verdict.setdefault("bear_cases", [])
+        verdict.setdefault("base_cases", [])
         verdict.setdefault("risks", [])
         verdict.setdefault("catalysts", [])
         verdict.setdefault("quality_adjustment", 0)
@@ -1898,6 +1908,7 @@ def _error_verdict(msg: str) -> dict:
         "methodology_used": ["error_fallback"],
         "bull_cases": [],
         "bear_cases": [],
+        "base_cases": [],
         "risks": ["Analysis did not complete successfully"],
         "catalysts": [],
         "quality_adjustment": 0,
@@ -1951,6 +1962,7 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         "time_to_catalyst_days": verdict.get("time_to_catalyst_days"),
         "bull_cases": verdict.get("bull_cases", []),
         "bear_cases": verdict.get("bear_cases", []),
+        "base_cases": verdict.get("base_cases", []),
         "target_upside_pct": None,  # Computed downstream from target_base vs price
         "methodology_used": verdict.get("methodology_used", []),
         # Phase 6.1b: pass through the agent-loop tool-derived diagnostics
@@ -2489,6 +2501,7 @@ def persist_verdict(
         "methodology_used": _resolve_methodology_used(verdict),
         "bull_cases": verdict.get("bull_cases", []),
         "bear_cases": verdict.get("bear_cases", []),
+        "base_cases": verdict.get("base_cases", []),
         "catalysts": verdict.get("catalysts", []),
         "quality_adjustment": verdict.get("quality_adjustment", 0),
         "variant_perception": verdict.get("variant_perception"),

@@ -99,6 +99,12 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
     ck?.adversarial_challenge,
     narrative?.bear_cases,
   );
+  // Base case has no precompute tool (no base_champion) — the analyst
+  // authors base_cases directly on finalize_report. Fallback-only extract.
+  const baseCases: BullBearCase[] = extractCases(
+    null,
+    narrative?.base_cases,
+  );
 
   // ─── Thesis prose (rebased when needed) ──────────────────────────
   const rebasedThesisProse: string = (() => {
@@ -145,7 +151,8 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
     !!data?.scenarios?.base?.price ||
     !!data?.scenarios?.bear?.price ||
     bullCases.length > 0 ||
-    bearCases.length > 0;
+    bearCases.length > 0 ||
+    baseCases.length > 0;
 
   // Methodology one-liner — bridges to the full breakdown on Valuation.
   const modelingFrame = data?.scenario_detail?.modeling_frame || null;
@@ -210,6 +217,7 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
           <ScenarioWalkthrough
             bullCases={bullCases}
             bearCases={bearCases}
+            baseCases={baseCases}
             scenarioDetail={data?.scenario_detail || null}
             legacyScenarios={data?.scenarios || null}
             checklist={ck}
@@ -317,13 +325,15 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         );
       })()}
 
-      {/* Sources & independence — secondary detail, collapsed by default. */}
+      {/* Sources & independence — the single canonical home for the full
+          source cards (the thesis prose now carries inline citation chips
+          only, no duplicate bibliography). Expanded by default so the
+          evidence behind every claim is one scroll away. */}
       {(data?.evidence_provenance || data?.evidence_buckets) && (
         <Section
           title="Sources & independence"
-          subtitle="What the analysis is built on, and how independent it is."
+          subtitle="Every source behind this analysis — with the exact excerpt or datapoint, and how independent each one is."
           collapsible
-          defaultCollapsed
         >
           <SourcesIndependencePanel
             ledger={data.evidence_provenance}

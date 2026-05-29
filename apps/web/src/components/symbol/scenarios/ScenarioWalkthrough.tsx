@@ -33,6 +33,7 @@ import type { ScenarioDetail, Caveat } from "@/lib/symbolTypes";
 export type ScenarioWalkthroughProps = {
   bullCases: BullBearCase[];
   bearCases: BullBearCase[];
+  baseCases?: BullBearCase[];
   scenarioDetail: ScenarioDetail | null;
   legacyScenarios: any;
   checklist: any;
@@ -45,6 +46,7 @@ export type ScenarioWalkthroughProps = {
 export function ScenarioWalkthrough({
   bullCases,
   bearCases,
+  baseCases,
   scenarioDetail,
   legacyScenarios,
   checklist,
@@ -53,7 +55,7 @@ export function ScenarioWalkthrough({
   caveats,
   symbol,
 }: ScenarioWalkthroughProps) {
-  const bucketed = bucketCasesByScenario(bullCases, bearCases);
+  const bucketed = bucketCasesByScenario(bullCases, bearCases, baseCases);
   const probs = pickProbabilities(checklist, legacyScenarios);
 
   // "What changes this scenario" framing per kind:
