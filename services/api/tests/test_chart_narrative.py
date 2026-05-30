@@ -38,7 +38,7 @@ def _fake_history(dates, stock, spy):
 
 
 def _fake_events(dates):
-    def _fn(symbol, region="us", lookback_days=1850, window=None):
+    def _fn(symbol, region="us", lookback_days=1850, window=None, news_max=None):
         return {"ok": True, "events": [
             {"date": dates[10], "type": "earnings", "title": "Q1 earnings beat", "impact_direction": "up"},
             {"date": dates[20], "type": "earnings", "title": "Q2 earnings", "impact_direction": "neutral"},
@@ -83,11 +83,18 @@ def test_idiosyncratic_move_without_event_has_no_catalyst(monkeypatch):
     assert "no clear news" in m["explanation"].lower()
 
 
-def test_earnings_move_not_double_counted_as_move_annotation(monkeypatch):
-    # The day-10 move is explained by the earnings event → must NOT also appear
-    # as a catalyst-less move annotation.
+def test_explained_move_names_the_catalyst(monkeypatch):
+    # The day-10 move is explained by the earnings event → it stays visible as a
+    # move annotation, but NAMES the driver (so the catalyst survives even when
+    # the event is outside the display path's news cap) rather than reading
+    # "no clear news".
     dates, r = _build(monkeypatch)
-    assert all(x["date"] != dates[10] for x in r["move_annotations"]), r["move_annotations"]
+    m = next((x for x in r["move_annotations"] if x["date"] == dates[10]), None)
+    assert m is not None, r["move_annotations"]
+    assert m.get("explained_by") == "Q1 earnings beat"
+    assert m["market_driven"] is False
+    assert "driven by" in m["explanation"].lower()
+    assert "no clear news" not in m["explanation"].lower()
 
 
 def test_consecutive_days_stitched_into_one_run(monkeypatch):

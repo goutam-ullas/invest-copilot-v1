@@ -152,6 +152,7 @@ def fetch_symbol_events(
     region: str = "us",
     lookback_days: int = 1850,
     window: str | None = None,
+    news_max: int | None = None,
 ) -> dict:
     """
     Assemble dated events for `symbol` over the lookback window.
@@ -186,7 +187,7 @@ def fetch_symbol_events(
             ("estimate_revision", lambda c: _estimate_revision_events(c, sym, start)),
             ("rating_target", lambda c: _rating_target_events(c, sym, reg, start)),
             ("filing", lambda c: _filing_events(c, sym, start)),
-            ("news", lambda c: _news_events(c, sym, start, reg)),
+            ("news", lambda c: _news_events(c, sym, start, reg, news_max=news_max)),
         )
         for name, fn in sources:
             try:
@@ -416,13 +417,17 @@ def _filing_events(conn, sym: str, start: str) -> list[dict]:
     return out
 
 
-def _news_events(conn, sym: str, start: str, region: str = "us") -> list[dict]:
+def _news_events(conn, sym: str, start: str, region: str = "us",
+                 news_max: int | None = None) -> list[dict]:
     """
     news_event_symbol_link → news_events → news_articles_raw.
 
     Material classified news, symbol-scoped. event_type that looks
     regulatory (PDUFA/FDA/antitrust …) is relabeled type="regulatory".
-    Capped at SYMBOL_EVENTS_NEWS_MAX, severity-then-recency ordered.
+    Capped at `news_max` (default SYMBOL_EVENTS_NEWS_MAX), severity-then-
+    recency ordered. The chart-narrative attribution path passes a high
+    `news_max` so older in-window catalysts aren't truncated by newer
+    high-severity events (which would leave real moves looking catalyst-less).
     """
     # Restrict to the configured relevance tiers (default direct-only) so the
     # chart never shows a sector/peer article as if it were about this symbol.
@@ -493,11 +498,12 @@ def _news_events(conn, sym: str, start: str, region: str = "us") -> list[dict]:
         ))
 
     # Cap: keep the most severe, then most recent.
-    if len(built) > SYMBOL_EVENTS_NEWS_MAX:
+    cap = int(news_max) if news_max else SYMBOL_EVENTS_NEWS_MAX
+    if len(built) > cap:
         built.sort(key=lambda t: (t[0], t[1]["date"]), reverse=True)
-        kept = built[:SYMBOL_EVENTS_NEWS_MAX]
+        kept = built[:cap]
         log.info("symbol_events(%s): news capped at %d, dropped %d",
-                 sym, SYMBOL_EVENTS_NEWS_MAX, len(built) - SYMBOL_EVENTS_NEWS_MAX)
+                 sym, cap, len(built) - cap)
     else:
         kept = built
     return [ev for _, ev in kept]

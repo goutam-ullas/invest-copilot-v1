@@ -40,6 +40,11 @@ _TOP_N = int(os.getenv("CHART_NARRATIVE_TOP_N", "8"))
 # if its CUMULATIVE move clears the full floor. RUN_GAP tolerates a flat day mid-run.
 _PER_DAY_FRAC = float(os.getenv("CHART_NARRATIVE_PER_DAY_FRAC", "0.5"))
 _RUN_GAP = int(os.getenv("CHART_NARRATIVE_RUN_GAP", "1"))
+# Attribution needs ALL material events in the window, not just the newest-severe
+# top-N the display path shows — otherwise an older in-window catalyst (e.g. a
+# 9-month-old earnings/regulatory event) gets truncated and its move reads as
+# "no clear news". So the narrative fetches events with a high news cap.
+_NARRATIVE_NEWS_MAX = int(os.getenv("CHART_NARRATIVE_NEWS_MAX", "500"))
 
 _MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -231,7 +236,8 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
             })
 
         # ── events: reaction + classification + (best) annotation per date ──
-        ev = fetch_symbol_events(sym, region=reg, lookback_days=lookback, window=window)
+        ev = fetch_symbol_events(sym, region=reg, lookback_days=lookback,
+                                 window=window, news_max=_NARRATIVE_NEWS_MAX)
         events = (ev or {}).get("events") or []
         event_annotations: dict[str, dict] = {}
         event_idx: dict[str, int] = {}   # date -> trading-day index of its reaction window start
@@ -265,22 +271,42 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
         # ── moves with no explaining event → move_annotations ──
         # An event "explains" a move when it sits within MATCH_DAYS trading days
         # and itself drove a significant reaction.
-        explained_idx = {
-            event_idx[d] for d, a in event_annotations.items()
+        # trading-day index → the "drove" event at that index, for attribution.
+        drove_by_idx = {
+            event_idx[d]: (d, a) for d, a in event_annotations.items()
             if a["reaction_class"] == "drove" and d in event_idx
         }
         move_annotations = []
         n_market = 0
+        n_explained = 0
         for m in moves:
             s_i, e_i = m["_s"], m["_e"]
-            # explained if a "drove" event sits within MATCH_DAYS of the run span
-            if any(s_i - _MATCH_DAYS <= ei <= e_i + _MATCH_DAYS for ei in explained_idx):
-                continue
             raw_p, idio_p = round(m["raw_pct"], 1), round(m["idio_pct"], 1)
-            market_driven = abs(idio_p) < _IDIO_MIN_PCT and abs(idio_p) < abs(raw_p) * 0.6
             # "Over N days (Aug 6–Aug 8), " prefix for stitched runs; nothing for 1-day.
             lead = (f"Over {m['n_days']} days ({_md(m['start_date'])}–{_md(m['end_date'])}), the stock moved"
                     if m["n_days"] > 1 else "Moved")
+            # The biggest "drove" event within MATCH_DAYS of the run span explains it.
+            best = None
+            for ei, (ed, ea) in drove_by_idx.items():
+                if s_i - _MATCH_DAYS <= ei <= e_i + _MATCH_DAYS:
+                    if best is None or abs(ea["reaction_pct"]) > abs(best[1]["reaction_pct"]):
+                        best = (ed, ea)
+            if best is not None:
+                # Explained move: keep it visible and NAME the catalyst, so the
+                # attribution survives even when the driving event is outside the
+                # display path's news cap (and thus not shown as its own marker).
+                ed, ea = best
+                n_explained += 1
+                expl = (f"{lead} {raw_p:+.1f}% — driven by: {ea['title']} "
+                        f"({_md(ed)}, {ea['reaction_pct']:+.1f}% market-adjusted that session).")
+                move_annotations.append({
+                    "date": m["date"], "move_pct": raw_p, "idio_pct": idio_p,
+                    "start_date": m["start_date"], "end_date": m["end_date"], "n_days": m["n_days"],
+                    "market_driven": False, "explained_by": ea["title"],
+                    "explained_date": ed, "explanation": expl,
+                })
+                continue
+            market_driven = abs(idio_p) < _IDIO_MIN_PCT and abs(idio_p) < abs(raw_p) * 0.6
             if market_driven:
                 n_market += 1
                 expl = (f"{lead} {raw_p:+.1f}% along with the broader market "
@@ -294,10 +320,10 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
                 "market_driven": market_driven, "explanation": expl,
             })
 
-        n_drove = sum(1 for a in event_annotations.values() if a["reaction_class"] == "drove")
+        n_unexplained = sum(1 for a in move_annotations if not a.get("explained_by"))
         n_muted = sum(1 for a in event_annotations.values() if a["reaction_class"] == "muted")
         summary = (f"{len(moves)} notable move(s) over the period: "
-                   f"{n_drove} event-driven, {len(move_annotations)} without a clear catalyst "
+                   f"{n_explained} attributed to an event, {n_unexplained} without a clear catalyst "
                    f"({n_market} tracked the market). {n_muted} event(s) drew little reaction.")
 
         # strip the internal priority key
