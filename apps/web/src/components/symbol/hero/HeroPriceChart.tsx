@@ -623,7 +623,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     if (snapped.length === 0) return [];
 
     snapped.sort((a, b) => a.xPct - b.xPct);
-    const MIN_GAP_PCT = 2.4;
+    // Tier 4 — merge more aggressively on narrow screens so pins don't cram.
+    const MIN_GAP_PCT = isMobile ? 4.0 : 2.4;
     const clusters: Array<{ xPct: number; events: AxisEvent[]; impact: string }> = [];
     for (const e of snapped) {
       const last = clusters[clusters.length - 1];
@@ -647,7 +648,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
       c.impact = up > 0 && down > 0 ? "mixed" : up > 0 ? "up" : down > 0 ? "down" : (c.events[0]?.impact || "neutral");
     }
     return clusters;
-  }, [axisEvents, filtered, hiddenCats]);
+  }, [axisEvents, filtered, hiddenCats, isMobile]);
 
   // Which filter categories actually have events in the data (so we only show
   // chips that do something). Computed from the unfiltered inputs.
@@ -1366,90 +1367,120 @@ function ChartEventDotsOverlay({
         zIndex: 4,
       }}
     >
-      {events.map((e, i) => {
-        const idx = dateIndex.get(e.snappedDate);
-        if (idx == null || lastIdx <= 0) return null;
-        const xPct = (idx / lastIdx) * 100;
-        const yPx = valueToYPx(e.snappedClose, yDomain, chartHeight) - CHART_PLOT_TOP;
-        const color = EVENT_COLOR[e.classification] || EVENT_COLOR.reported;
-        const fill = reactionFill(e.reactionClass, color);
-        const isActive = active === i;
-        // Popover above the dot, unless the dot sits near the top → flip below.
-        const below = yPx < 96;
-        const anchorRight = xPct > 68;
-        const anchorLeft = xPct < 32;
-        return (
-          <div
-            key={e.id}
-            style={{
-              position: "absolute",
-              top: yPx,
-              left: `${xPct}%`,
-              transform: "translate(-50%, -50%)",
-              pointerEvents: "auto",
-            }}
-            onMouseEnter={() => setActive(i)}
-            onMouseLeave={() => setActive((prev) => (prev === i ? null : prev))}
-          >
+      {(() => {
+        // Tier 4 — group dots by snapped date so a same-date earnings + guidance
+        // pair reads as ONE marker with a count badge, not overlapping dots.
+        const groups = new Map<string, Array<PriceEvent & { snappedDate: string; snappedClose: number }>>();
+        for (const e of events) {
+          const arr = groups.get(e.snappedDate);
+          if (arr) arr.push(e);
+          else groups.set(e.snappedDate, [e]);
+        }
+        return Array.from(groups.values()).map((grp, i) => {
+          const head = grp[0];
+          const idx = dateIndex.get(head.snappedDate);
+          if (idx == null || lastIdx <= 0) return null;
+          const xPct = (idx / lastIdx) * 100;
+          const yPx = valueToYPx(head.snappedClose, yDomain, chartHeight) - CHART_PLOT_TOP;
+          const count = grp.length;
+          const color = EVENT_COLOR[head.classification] || EVENT_COLOR.reported;
+          // Group reaction emphasis: any drove → halo; all muted → hollow. A
+          // multi-count marker stays solid so its count badge reads cleanly.
+          const hasDrove = grp.some((e) => e.reactionClass === "drove");
+          const allMuted = grp.every((e) => e.reactionClass === "muted");
+          const groupClass = hasDrove ? "drove" : allMuted ? "muted" : null;
+          const fill = reactionFill(count > 1 ? (hasDrove ? "drove" : null) : groupClass, color);
+          const isActive = active === i;
+          const below = yPx < 96;
+          const anchorRight = xPct > 68;
+          const anchorLeft = xPct < 32;
+          const size = count > 1 ? 15 : 12;
+          return (
             <div
-              role="button"
-              aria-label={`${e.date} ${legendLabelFor(e)}`}
+              key={head.snappedDate}
               style={{
-                width: 12,
-                height: 12,
-                borderRadius: "50%",
-                background: fill.background,
-                border: fill.border,
-                boxShadow: isActive
-                  ? `0 0 0 2px rgba(255,255,255,0.85), 0 0 6px ${color}`
-                  : fill.ring
-                  ? `0 0 0 2px ${fill.ring}66, 0 0 0 3px rgba(0,0,0,0.45)`
-                  : "0 0 0 2px rgba(0,0,0,0.45)",
-                cursor: "pointer",
-                transition: "box-shadow 0.12s ease",
+                position: "absolute",
+                top: yPx,
+                left: `${xPct}%`,
+                transform: "translate(-50%, -50%)",
+                pointerEvents: "auto",
               }}
-            />
-            {isActive && (
+              onMouseEnter={() => setActive(i)}
+              onMouseLeave={() => setActive((prev) => (prev === i ? null : prev))}
+            >
               <div
+                role="button"
+                aria-label={`${head.date}${count > 1 ? ` (${count} events)` : ` ${legendLabelFor(head)}`}`}
                 style={{
-                  position: "absolute",
-                  [below ? "top" : "bottom"]: 16,
-                  left: anchorLeft ? 0 : anchorRight ? "auto" : "50%",
-                  right: anchorRight ? 0 : "auto",
-                  transform: anchorLeft || anchorRight ? "none" : "translateX(-50%)",
-                  background: "#0e1014",
-                  border: "1px solid var(--border)",
-                  borderRadius: 8,
-                  padding: "8px 10px",
-                  width: 232,
-                  maxWidth: 232,
-                  boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
-                  zIndex: 1001,
-                  color: "#e8eaed",
-                  textAlign: "left",
-                  whiteSpace: "normal",
+                  width: size,
+                  height: size,
+                  borderRadius: count > 1 ? 5 : "50%",
+                  background: fill.background,
+                  border: fill.border,
+                  boxShadow: isActive
+                    ? `0 0 0 2px rgba(255,255,255,0.85), 0 0 6px ${color}`
+                    : fill.ring
+                    ? `0 0 0 2px ${fill.ring}66, 0 0 0 3px rgba(0,0,0,0.45)`
+                    : "0 0 0 2px rgba(0,0,0,0.45)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  transition: "box-shadow 0.12s ease",
                 }}
               >
-                <div style={{ color: "var(--muted)", fontSize: "0.66rem", marginBottom: 4 }}>
-                  {fmtDate(e.date)}
-                </div>
-                <div style={{ fontSize: "0.62rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.03em", fontWeight: 600 }}>
-                  {e.kind === "guidance" ? "Guidance" : "Earnings"}
-                </div>
-                <div style={{ fontSize: "0.74rem", fontWeight: 600, marginTop: 1, lineHeight: 1.3 }}>
-                  {legendLabelFor(e)}
-                </div>
-                {e.detail && (
-                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1, lineHeight: 1.35 }}>
-                    {e.detail}
-                  </div>
+                {count > 1 && (
+                  <span style={{ fontSize: 8.5, fontWeight: 800, color: "#fff", lineHeight: 1 }}>
+                    {count}
+                  </span>
                 )}
-                {reactionChip(e.reactionPct, e.reactionClass)}
               </div>
-            )}
-          </div>
-        );
-      })}
+              {isActive && (
+                <div
+                  style={{
+                    position: "absolute",
+                    [below ? "top" : "bottom"]: 16,
+                    left: anchorLeft ? 0 : anchorRight ? "auto" : "50%",
+                    right: anchorRight ? 0 : "auto",
+                    transform: anchorLeft || anchorRight ? "none" : "translateX(-50%)",
+                    background: "#0e1014",
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    padding: "8px 10px",
+                    width: 232,
+                    maxWidth: 232,
+                    boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
+                    zIndex: 1001,
+                    color: "#e8eaed",
+                    textAlign: "left",
+                    whiteSpace: "normal",
+                  }}
+                >
+                  <div style={{ color: "var(--muted)", fontSize: "0.66rem", marginBottom: 4 }}>
+                    {fmtDate(head.date)}
+                  </div>
+                  {grp.map((e, j) => (
+                    <div key={e.id} style={{ marginBottom: j < count - 1 ? 7 : 0 }}>
+                      <div style={{ fontSize: "0.62rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.03em", fontWeight: 600 }}>
+                        {e.kind === "guidance" ? "Guidance" : "Earnings"}
+                      </div>
+                      <div style={{ fontSize: "0.74rem", fontWeight: 600, marginTop: 1, lineHeight: 1.3 }}>
+                        {legendLabelFor(e)}
+                      </div>
+                      {e.detail && (
+                        <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1, lineHeight: 1.35 }}>
+                          {e.detail}
+                        </div>
+                      )}
+                      {reactionChip(e.reactionPct, e.reactionClass)}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        });
+      })()}
     </div>
   );
 }
