@@ -139,7 +139,7 @@ def _attach_sonnet_rank(conn, items: list[dict]) -> None:
         ph = ", ".join(f":s{i}" for i in range(len(syms)))
         params = {f"s{i}": s for i, s in enumerate(syms)}
         rows = conn.execute(text(
-            f"SELECT symbol, view, conviction, target_range, price_snapshot, upside_pct, run_ts "
+            f"SELECT symbol, view, conviction, target_range, price_snapshot, run_ts "
             f"FROM analyst_research "
             f"WHERE model_version = 'lead_analyst:sonnet:v1' AND symbol IN ({ph}) "
             f"ORDER BY run_ts DESC"
@@ -152,12 +152,15 @@ def _attach_sonnet_rank(conn, items: list[dict]) -> None:
             tr = _loads(m["target_range"]) or {}
             ps = _loads(m["price_snapshot"]) or {}
             tb, px = tr.get("target_base"), ps.get("price")
-            upside = m["upside_pct"]
-            if upside is None and isinstance(tb, (int, float)) and isinstance(px, (int, float)) and px > 0:
+            # Upside to the central (base) target, as a clean percent. We do NOT
+            # read the persisted `upside_pct` column — it stores a fraction off
+            # the probability-weighted EXPECTED price (a different, easily
+            # mis-scaled number); computing from target_base is unambiguous.
+            upside = None
+            if isinstance(tb, (int, float)) and isinstance(px, (int, float)) and px > 0:
                 upside = round((tb - px) / px * 100.0, 1)
             latest[m["symbol"]] = {
-                "view": m["view"], "conviction": m["conviction"],
-                "upside_pct": round(upside, 1) if isinstance(upside, (int, float)) else None,
+                "view": m["view"], "conviction": m["conviction"], "upside_pct": upside,
             }
         for it in items:
             if it.get("source") in SCREENING_SOURCES and it["symbol"] in latest:
