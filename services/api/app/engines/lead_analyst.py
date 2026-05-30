@@ -1195,6 +1195,72 @@ def _precompute_adversarial_briefs(
 # Main entry point
 # ---------------------------------------------------------------------------
 
+_REACTION_LABELS = {
+    "earnings": "Earnings",
+    "regulatory_action": "Regulatory news",
+    "product_launch": "Product launches",
+    "litigation": "Litigation",
+    "m_and_a": "M&A",
+    "management_change": "Management changes",
+    "supply_disruption": "Supply disruptions",
+    "customer_event": "Customer events",
+    "geopolitical": "Geopolitical news",
+    "macro_pivot": "Macro pivots",
+    "cyber_incident": "Cyber incidents",
+    "other_news": "Other material news",
+}
+
+
+def _build_reaction_priors_section(symbol: str, region: str = "us") -> str:
+    """Phase 1 — ## HISTORICAL CATALYST REACTIONS block. How the stock has
+    actually reacted (market-adjusted) to each catalyst type over ~2y, so the
+    LA sizes scenario catalysts from realized history and spots priced-in
+    events. Empty string when disabled or no priors. Never raises."""
+    try:
+        from .event_study import EVENT_STUDY_ENABLED, fetch_reaction_priors
+        if not EVENT_STUDY_ENABLED:
+            return ""
+        priors = fetch_reaction_priors(symbol, region)
+        if not priors:
+            return ""
+        # earnings first, then by sample size
+        items = sorted(priors.items(),
+                       key=lambda kv: (kv[0] != "earnings", -(kv[1].get("n") or 0)))
+        lines = []
+        for et, p in items:
+            label = _REACTION_LABELS.get(et, et.replace("_", " ").title())
+            ma = p.get("median_abs_idio_pct")
+            ms = p.get("median_signed_idio_pct")
+            dr = p.get("drove_rate")
+            mu = p.get("muted_rate")
+            n = p.get("n")
+            if ma is None or n is None:
+                continue
+            skew = ""
+            if isinstance(ms, (int, float)) and abs(ms) >= 1.0:
+                skew = f", typically {ms:+.1f}%"
+            dr_s = f"{dr*100:.0f}%" if isinstance(dr, (int, float)) else "n/a"
+            mu_s = f"{mu*100:.0f}%" if isinstance(mu, (int, float)) else "n/a"
+            lines.append(
+                f"- {label}: median ±{ma:.1f}% market-adjusted reaction"
+                f"{skew} (drove the price {dr_s} of the time / muted {mu_s}, n={n})"
+            )
+        if not lines:
+            return ""
+        return (
+            "\n## HISTORICAL CATALYST REACTIONS\n"
+            f"How {symbol.upper()} has actually moved (market-adjusted, "
+            "next-session) on each catalyst type over ~2 years:\n"
+            + "\n".join(lines)
+            + "\n\nSize scenario catalyst magnitudes against these realized "
+            "reactions rather than round numbers, and treat a high muted-rate as "
+            "evidence that catalyst type is already priced in (discount it).\n"
+        )
+    except Exception as _e:
+        log.debug("lead_analyst reaction_priors section failed: %s", _e)
+        return ""
+
+
 def run_lead_analyst(
     symbol: str,
     quant_briefing_text: str,
@@ -1333,6 +1399,10 @@ def run_lead_analyst(
                 "guidance should be discounted (~50%).\n"
             )
         )
+
+    # Phase 1 — Historical catalyst reactions (event-study priors). Empty
+    # unless EVENT_STUDY_ENABLED and the symbol has computed priors.
+    reaction_priors_section = _build_reaction_priors_section(symbol)
 
     # 2026-05-16 — Quality Trajectory block. Anchors the
     # `quality_narrative` field in finalize_report with concrete multi-
@@ -1521,6 +1591,7 @@ def run_lead_analyst(
         f"{evidence_context or 'No filing evidence available.'}\n"
         f"{catalysts_section}"
         f"{track_section}"
+        f"{reaction_priors_section}"
         f"{quality_trajectory_section}"
         f"{candidates_section}"
         f"{bear_bull_section}"

@@ -127,6 +127,27 @@ def _classify(react_pct: float) -> str:
     return "modest"
 
 
+def compute_event_reaction(
+    dates: list[str], r_idio: list[float], event_date: str,
+    react_days: int = _REACT_DAYS,
+) -> tuple[float, str] | None:
+    """Market-adjusted (idiosyncratic) price reaction to a dated event.
+
+    Returns (reaction_pct, class) where class ∈ {drove, muted, modest} — the
+    cumulative idio return over the [event_day, event_day+react_days] window —
+    or None when the event date falls outside the series. Standalone so the
+    event-study engine can reuse the exact reaction math without re-running the
+    whole chart narrative. Never raises."""
+    try:
+        j = _idx_on_or_after(dates, event_date)
+        if j is None:
+            return None
+        react = _cum_idio_pct(r_idio, j, j + react_days)
+        return react, _classify(react)
+    except Exception:
+        return None
+
+
 def _event_explanation(title: str, react_pct: float, cls: str) -> str:
     p = f"{react_pct:+.1f}%"
     days = _REACT_DAYS + 1
@@ -221,8 +242,10 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
             j = _idx_on_or_after(dates, d)
             if j is None:
                 continue
-            react = _cum_idio_pct(r_idio, j, j + _REACT_DAYS)
-            cls = _classify(react)
+            rc = compute_event_reaction(dates, r_idio, d)
+            if rc is None:
+                continue
+            react, cls = rc
             prev = event_annotations.get(d)
             # keep the highest-priority event's wording for a shared date
             pr = _TYPE_PRIORITY.get(e.get("type"), 0)

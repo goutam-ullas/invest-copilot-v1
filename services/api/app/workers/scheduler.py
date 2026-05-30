@@ -494,6 +494,28 @@ def job_segments_refresh():
         log.exception("scheduler: segments_refresh failed: %s", e)
 
 
+def job_reaction_priors_refresh():
+    """Phase 1 — recompute per-symbol event-study reaction priors (how the
+    stock has historically reacted, market-adjusted, to each catalyst type)
+    for the analysis-eligible universe; upsert into `reaction_priors`.
+    Deterministic — reads classified news + price history only, ~$0 cost.
+    No-op when EVENT_STUDY_ENABLED is unset. Read by the LA's
+    ## HISTORICAL CATALYST REACTIONS briefing block.
+    """
+    log.info("scheduler: starting reaction_priors_refresh")
+    try:
+        from ..engines.event_study import run_reaction_priors, EVENT_STUDY_ENABLED
+        if not EVENT_STUDY_ENABLED:
+            log.info("scheduler: reaction_priors_refresh flag off, skipping")
+            return
+        from ..engines.coverage_manager import get_all_active_coverage_symbols
+        symbols = get_all_active_coverage_symbols(region="us")
+        result = run_reaction_priors(symbols=symbols, region="us")
+        log.info("scheduler: reaction_priors_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: reaction_priors_refresh failed: %s", e)
+
+
 def job_informational_segments_refresh():
     """Phase H4 follow-up (2026-05-17) — informational alternate-axis
     revenue breakdowns (TSM technology nodes, JD product lines, NIO
@@ -2922,6 +2944,17 @@ def start_scheduler():
         job_segments_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=50),
         id="segments_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 1 — weekly event-study reaction priors over active coverage.
+    # Deterministic / ~$0; no-op when EVENT_STUDY_ENABLED is unset.
+    sched.add_job(
+        job_reaction_priors_refresh,
+        CronTrigger(day_of_week="sun", hour=5, minute=10),
+        id="reaction_priors_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

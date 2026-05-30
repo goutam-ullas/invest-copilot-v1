@@ -917,6 +917,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0161",
         module="app.migrations.versions.v20260528_0162_news_articles_full_text",
     ),
+    # Phase 1 — per-symbol event-study reaction priors (how the stock has
+    # historically reacted, market-adjusted, to each catalyst type). Read by
+    # the LA's ## HISTORICAL CATALYST REACTIONS briefing block.
+    Migration(
+        revision="20260530_0163",
+        down_revision="20260528_0162",
+        module="app.migrations.versions.v20260530_0163_reaction_priors",
+    ),
 ]
 
 
