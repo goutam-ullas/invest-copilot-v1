@@ -578,6 +578,7 @@ export function SymbolHero({
           impact: (e.impact_direction as AxisEvent["impact"]) || "unknown",
           reactionPct: a?.reaction_pct ?? null,
           reactionClass: a?.reaction_class ?? null,
+          url: e.url ?? null,
         };
       });
     // Significant moves with no explaining event → their own lane markers, so a

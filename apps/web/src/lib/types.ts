@@ -704,6 +704,8 @@ export type SymbolEvent = {
   description?: string | null;
   impact_direction: "up" | "down" | "neutral" | "unknown";
   source: string;
+  /** Source article URL (news events only) — for chart popover click-through. */
+  url?: string | null;
 };
 
 export type SymbolEventsResponse = {

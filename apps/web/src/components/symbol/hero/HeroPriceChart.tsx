@@ -149,6 +149,8 @@ export type AxisEvent = {
   /** Market-adjusted price reaction to this event (chart_narrative). */
   reactionPct?: number | null;
   reactionClass?: "drove" | "muted" | "modest" | null;
+  /** Source article URL (news events) — popover title links out when present. */
+  url?: string | null;
 };
 
 // Impact → marker fill. Mid-tone hues chosen to read on BOTH the dark
@@ -170,6 +172,19 @@ const AXIS_EVENT_TYPE_LABEL: Record<string, string> = {
   regulatory: "Regulatory",
   move: "Price move",
 };
+
+// Phase J8 — coarse filter categories so a dense chart can be focused. Maps the
+// fine event types onto the toggle-pill chips (earnings/guidance dots → Earnings;
+// news+regulatory → News; rating → Ratings; filing → Filings; move → Moves).
+const AXIS_EVENT_CAT: Record<string, string> = {
+  news: "News",
+  regulatory: "News",
+  rating: "Ratings",
+  filing: "Filings",
+  move: "Moves",
+};
+const axisEventCat = (t: string): string => AXIS_EVENT_CAT[t] || "News";
+const EVENT_CAT_ORDER = ["Earnings", "News", "Ratings", "Filings", "Moves"];
 
 export type HeroPriceChartProps = {
   priceSeries: PriceRow[];
@@ -293,6 +308,15 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   const [showSpy, setShowSpy] = useState<boolean>(false);
   const [showSma, setShowSma] = useState<boolean>(false);
   const [showVolume, setShowVolume] = useState<boolean>(false);
+  // Phase J8 — hidden event-filter categories (empty = all shown).
+  const [hiddenCats, setHiddenCats] = useState<Set<string>>(() => new Set());
+  const toggleCat = (cat: string) =>
+    setHiddenCats((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
@@ -524,6 +548,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   // attach the close price for dot Y. Drops events outside the visible
   // range; defensive against unsorted input.
   const eventsInRange = useMemo(() => {
+    if (hiddenCats.has("Earnings")) return [];
     if (!Array.isArray(events) || events.length === 0 || filtered.length === 0) return [];
     const dateToClose = new Map<string, number>();
     const dates: string[] = [];
@@ -561,7 +586,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
       out.push({ ...e, snappedDate: snapped, snappedClose: close });
     }
     return out;
-  }, [events, filtered]);
+  }, [events, filtered, hiddenCats]);
 
   // Phase J5 — snap axis events to the nearest visible date, then collapse
   // events that land within MIN_GAP_PCT of each other into a single cluster
@@ -578,6 +603,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     const snapped: Array<AxisEvent & { xPct: number }> = [];
     for (const e of axisEvents) {
       if (!e?.date) continue;
+      if (hiddenCats.has(axisEventCat(e.type))) continue;
       let lo = 0, hi = dates.length - 1;
       while (lo < hi) {
         const mid = (lo + hi) >>> 1;
@@ -621,7 +647,16 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
       c.impact = up > 0 && down > 0 ? "mixed" : up > 0 ? "up" : down > 0 ? "down" : (c.events[0]?.impact || "neutral");
     }
     return clusters;
-  }, [axisEvents, filtered]);
+  }, [axisEvents, filtered, hiddenCats]);
+
+  // Which filter categories actually have events in the data (so we only show
+  // chips that do something). Computed from the unfiltered inputs.
+  const availableCats = useMemo(() => {
+    const present = new Set<string>();
+    if (Array.isArray(events) && events.length > 0) present.add("Earnings");
+    for (const e of axisEvents || []) present.add(axisEventCat(e.type));
+    return EVENT_CAT_ORDER.filter((c) => present.has(c));
+  }, [events, axisEvents]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -682,6 +717,17 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               isMobile={isMobile}
             >Markers</ChartTogglePill>
           )}
+          {/* Phase J8 — per-category event filters (only when there's >1 type to filter). */}
+          {availableCats.length >= 2 &&
+            availableCats.map((cat) => (
+              <ChartTogglePill
+                key={`evfilter-${cat}`}
+                on={!hiddenCats.has(cat)}
+                onClick={() => toggleCat(cat)}
+                title={hiddenCats.has(cat) ? `Show ${cat} markers` : `Hide ${cat} markers`}
+                isMobile={isMobile}
+              >{cat}</ChartTogglePill>
+            ))}
         </div>
       </div>
 
@@ -1540,9 +1586,28 @@ function ChartAxisEventsOverlay({
                           {AXIS_EVENT_TYPE_LABEL[ev.type] || ev.type}
                         </span>
                       </div>
-                      <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "#e8eaed", marginTop: 1, lineHeight: 1.3 }}>
-                        {ev.title}
-                      </div>
+                      {ev.url ? (
+                        <a
+                          href={ev.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: "block",
+                            fontSize: "0.74rem",
+                            fontWeight: 600,
+                            color: "#7cc6f0",
+                            marginTop: 1,
+                            lineHeight: 1.3,
+                            textDecoration: "none",
+                          }}
+                        >
+                          {ev.title} <span aria-hidden style={{ opacity: 0.7 }}>↗</span>
+                        </a>
+                      ) : (
+                        <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "#e8eaed", marginTop: 1, lineHeight: 1.3 }}>
+                          {ev.title}
+                        </div>
+                      )}
                       {ev.description && (
                         <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1, lineHeight: 1.35 }}>
                           {ev.description}

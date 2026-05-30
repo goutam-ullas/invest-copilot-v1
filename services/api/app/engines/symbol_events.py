@@ -440,6 +440,7 @@ def _news_events(conn, sym: str, start: str, region: str = "us",
             SELECT a.published_at AS published_at,
                    a.headline     AS headline,
                    a.source       AS source,
+                   a.url          AS url,
                    e.event_type   AS event_type,
                    e.severity     AS severity
             FROM news_event_symbol_link l
@@ -494,6 +495,7 @@ def _news_events(conn, sym: str, start: str, region: str = "us",
                 "description": " · ".join(desc_bits) or None,
                 "impact_direction": "unknown",
                 "source": "news",
+                "url": (m.get("url") or None),
             },
         ))
 
