@@ -174,19 +174,23 @@ def _material_view(**overrides) -> dict[str, Any]:
 # Seed helpers
 # ---------------------------------------------------------------------------
 
-def _seed_pending_article(eng, *, article_id: int = 1, headline: str = "Headline") -> int:
+def _seed_pending_article(eng, *, article_id: int = 1, headline: str = "Headline",
+                          hint: str | None = None,
+                          published_at: str = "2026-05-01T12:00:00+00:00") -> int:
     with eng.connect() as conn:
         conn.execute(text("""
             INSERT INTO news_articles_raw
               (id, url_hash, url, source, headline, body_excerpt,
                published_at, related_symbols_hint, classification_status)
-            VALUES (:id, :h, :url, 'yahoo', :title, 'body', '2026-05-01T12:00:00+00:00',
-                    NULL, 'pending')
+            VALUES (:id, :h, :url, 'yahoo', :title, 'body', :pub,
+                    :hint, 'pending')
         """), {
             "id": article_id,
             "h": f"hash{article_id}",
             "url": f"https://example.com/news/{article_id}",
             "title": headline,
+            "hint": hint,
+            "pub": published_at,
         })
         conn.commit()
     return article_id
@@ -703,3 +707,34 @@ def test_news_event_symbol_link_table_schema(eng):
         }
         assert "idx_news_link_symbol" in idx_names
         assert "idx_news_link_relevance" in idx_names
+
+
+# ---------------------------------------------------------------------------
+# Symbol-targeted classification (historical backfill drain)
+# ---------------------------------------------------------------------------
+
+def test_symbol_filter_classifies_only_target_ticker(monkeypatch, eng):
+    """run_news_classification(symbol=...) must only touch pending rows whose
+    related_symbols_hint contains that ticker (whole-token), leaving others
+    pending — so a per-symbol backfill drain doesn't burn budget on the
+    newest-first global firehose."""
+    nc = _reload_classifier(monkeypatch, eng=eng)
+    _seed_analyst_research(eng, [("AAPL", "Technology Hardware, Storage & Peripherals")])
+    # AAPL row is OLDER than the MSFT row — proves the filter beats the
+    # published_at DESC ordering (MSFT would be picked first without it).
+    _seed_pending_article(eng, article_id=1, headline="Apple news", hint="AAPL",
+                          published_at="2025-08-08T12:00:00+00:00")
+    _seed_pending_article(eng, article_id=2, headline="Microsoft news", hint="MSFT",
+                          published_at="2026-05-20T12:00:00+00:00")
+    # 'V' must NOT match 'NVDA'/'AAPL' (whole-token guard).
+    _seed_pending_article(eng, article_id=3, headline="Visa news", hint="NVDA,V",
+                          published_at="2026-05-21T12:00:00+00:00")
+
+    client = _FakeClient(_material_view(affected_symbols=["AAPL"]))
+    res = nc.run_news_classification(client=client, symbol="AAPL")
+
+    assert res["ok"] is True
+    assert res["processed"] == 1                  # only the AAPL row
+    assert _status_of(eng, 1) == "classified"     # AAPL classified
+    assert _status_of(eng, 2) == "pending"        # MSFT untouched
+    assert _status_of(eng, 3) == "pending"        # 'V' substring not matched

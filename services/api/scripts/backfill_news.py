@@ -42,13 +42,24 @@ def main() -> int:
 
     from app.engines.news_backfill import ensure_symbol_news, drain_classification
 
+    syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+
     if args.drain_only:
-        print("draining classification backlog …")
-        r = drain_classification()
-        print(f"  classified: {r.get('classified')}")
+        if syms:
+            print(f"draining classification for {len(syms)} symbol(s) …")
+            tot = 0
+            for sym in syms:
+                r = drain_classification(symbol=sym)
+                c = r.get("classified", 0)
+                tot += c
+                print(f"  {sym}: classified={c}")
+            print(f"  total classified: {tot}")
+        else:
+            print("draining classification backlog (global, newest-first) …")
+            r = drain_classification()
+            print(f"  classified: {r.get('classified')}")
         return 0
 
-    syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     if args.active:
         syms = list(dict.fromkeys(syms + _active_symbols(args.region)))
     if not syms:

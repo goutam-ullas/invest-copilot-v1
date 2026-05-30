@@ -874,8 +874,14 @@ def run_news_classification(
     batch_size: int | None = None,
     client: Any | None = None,
     model: str | None = None,
+    symbol: str | None = None,
 ) -> dict[str, Any]:
     """Process up to `batch_size` pending rows from news_articles_raw.
+
+    When `symbol` is supplied, only pending rows whose `related_symbols_hint`
+    contains that ticker are classified — used by the historical backfill so a
+    per-symbol drain surfaces that symbol's older articles instead of burning
+    the budget on the newest-first global firehose.
 
     Short-circuits to skipped=True when NEWS_CLASSIFIER_ENABLED is off.
 
@@ -922,15 +928,27 @@ def run_news_classification(
         canonical_industries = _load_canonical_industries(conn)
         canonical_symbols = _load_canonical_symbols(conn)
 
+        sym_filter = (symbol or "").strip().upper()
+        params: dict[str, Any] = {"lim": bs}
+        sym_clause = ""
+        if sym_filter:
+            # Polygon tags each article with its tickers in related_symbols_hint
+            # (comma-joined). Match the ticker as a whole token to avoid e.g.
+            # 'V' matching 'NVDA'. Cross-dialect: wrap both sides in commas.
+            sym_clause = (
+                " AND (',' || REPLACE(UPPER(COALESCE(related_symbols_hint,'')), ' ', '') || ',') "
+                "LIKE :symtok"
+            )
+            params["symtok"] = f"%,{sym_filter},%"
         try:
-            rows = conn.execute(text("""
+            rows = conn.execute(text(f"""
                 SELECT id, url, source, headline, body_excerpt,
                        published_at, related_symbols_hint
                 FROM news_articles_raw
-                WHERE classification_status = 'pending'
+                WHERE classification_status = 'pending'{sym_clause}
                 ORDER BY published_at DESC
                 LIMIT :lim
-            """), {"lim": bs}).fetchall()
+            """), params).fetchall()
         except Exception as e:
             log.warning("news_classifier select pending failed: %s", e)
             return {

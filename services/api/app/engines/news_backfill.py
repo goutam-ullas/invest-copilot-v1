@@ -66,8 +66,10 @@ def ensure_symbol_news(symbol: str, region: str = "us", years: float | None = No
             written = int(pr.get("written") or 0)
 
         classified = 0
-        if classify and written:
-            classified = drain_classification().get("classified", 0)
+        if classify:
+            # Targeted drain (this symbol's pending rows only) is cheap even when
+            # `written == 0` — a prior backfill may have left rows un-classified.
+            classified = drain_classification(symbol=sym).get("classified", 0)
 
         mark_refreshed(sym, _SOURCE, region=region)
         log.info("news_backfill(%s): fetched=%d written=%d classified=%d", sym, len(rows), written, classified)
@@ -77,10 +79,14 @@ def ensure_symbol_news(symbol: str, region: str = "us", years: float | None = No
         return {"ok": False, "error": str(e), "symbol": sym}
 
 
-def drain_classification(max_batches: int = 60) -> dict:
+def drain_classification(max_batches: int = 60, symbol: str | None = None) -> dict:
     """Flush the `pending` classification backlog (A0). Runs the existing
     classifier in batches until the queue is empty or no progress / budget hit.
-    Budget-capped internally by NEWS_CLASSIFIER_QUARTERLY_BUDGET_USD."""
+    Budget-capped internally by NEWS_CLASSIFIER_QUARTERLY_BUDGET_USD.
+
+    When `symbol` is given, only that ticker's pending rows are classified —
+    used by the per-symbol historical backfill so the budget isn't spent on the
+    newest-first global firehose before reaching the symbol's older articles."""
     try:
         from .news_classifier import run_news_classification
     except Exception as e:
@@ -88,7 +94,7 @@ def drain_classification(max_batches: int = 60) -> dict:
     total = 0
     for _ in range(max(1, max_batches)):
         try:
-            r = run_news_classification() or {}
+            r = run_news_classification(symbol=symbol) or {}
         except Exception as e:
             log.warning("news_backfill: classify batch failed: %s", e)
             break
