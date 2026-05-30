@@ -30,6 +30,7 @@ import { IdentityRow } from "./IdentityRow";
 import { PositionStrip } from "./PositionStrip";
 import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
+import ChartMovesPanel from "./ChartMovesPanel";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
@@ -789,6 +790,11 @@ export function SymbolHero({
         range={chartRange}
         onRangeChange={setChartRange}
       />
+
+      {/* Tier 3 — "What moved the stock": browsable move-attribution timeline,
+          co-located under the chart it explains. Collapsed by default; renders
+          nothing when there's no attribution data. */}
+      <ChartMovesPanel narrative={chartNarrative} />
 
       {/* Row 4 — Dawo's call vs Street consensus, side-by-side on desktop,
           stacked on mobile. Replaces the prior TargetStrip / ViewRibbon /
