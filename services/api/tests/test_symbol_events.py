@@ -89,6 +89,44 @@ def _seed(conn) -> None:
     conn.commit()
 
 
+def _news_article(conn, aid, headline, relevance):
+    conn.execute(text(
+        "INSERT INTO news_articles_raw (id, url_hash, url, source, headline, published_at) "
+        "VALUES (:i, :h, :u, 'Reuters', :hl, '2026-05-01')"
+    ), {"i": aid, "h": f"h{aid}", "u": f"http://x/{aid}", "hl": headline})
+    conn.execute(text(
+        "INSERT INTO news_events (article_id, is_material, event_type, severity) "
+        "VALUES (:i, 1, 'general', 'high')"
+    ), {"i": aid})
+    conn.execute(text(
+        "INSERT INTO news_event_symbol_link (article_id, symbol, relevance) VALUES (:i, 'AAPL', :r)"
+    ), {"i": aid, "r": relevance})
+
+
+def test_news_relevance_filters_non_direct(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.symbol_events.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed(conn)
+        _news_article(conn, 30, "Sector roundup: tech stocks rally broadly", "sector_wide")
+        conn.commit()
+    titles = [e["title"] for e in fetch_symbol_events("AAPL")["events"]]
+    assert not any("Sector roundup" in t for t in titles), titles
+    assert any("Apple unveils" in t for t in titles)
+
+
+def test_news_requires_company_name_when_available(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.symbol_events.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS universe_us (symbol TEXT, name TEXT)"))
+        conn.execute(text("INSERT INTO universe_us (symbol, name) VALUES ('AAPL', 'Apple Inc. - Common Stock')"))
+        _news_article(conn, 40, "Apple cuts iPhone prices ahead of festival", "direct")
+        _news_article(conn, 41, "Why are Intel shares soaring today", "direct")
+        conn.commit()
+    titles = [e["title"] for e in fetch_symbol_events("AAPL")["events"]]
+    assert any("Apple cuts" in t for t in titles), titles
+    assert not any("Intel" in t for t in titles), titles
+
+
 def test_empty_symbol_returns_ok(db_engine, monkeypatch):
     monkeypatch.setattr(symbol_events, "get_engine", lambda: db_engine)
     res = fetch_symbol_events("AAPL", lookback_days=1850)

@@ -51,6 +51,50 @@ SYMBOL_EVENTS_MAX = int(os.getenv("SYMBOL_EVENTS_MAX", "300"))
 # Material-news is the highest-volume source; cap it separately so it can't
 # crowd out the rarer (and usually more decision-relevant) corporate events.
 SYMBOL_EVENTS_NEWS_MAX = int(os.getenv("SYMBOL_EVENTS_NEWS_MAX", "40"))
+# Which news→symbol relevance tiers to surface on the chart. The link table
+# tags each article as `direct` (actually about this company), `adjacent`, or
+# `sector_wide`. Default to direct-only so a chart marker is always genuinely
+# about the symbol — not a sector/peer article (e.g. an Intuit headline on AAPL).
+SYMBOL_EVENTS_NEWS_RELEVANCE = {
+    x.strip().lower() for x in os.getenv("SYMBOL_EVENTS_NEWS_RELEVANCE", "direct").split(",") if x.strip()
+}
+# Even within the `direct` tier the classifier over-tags peers (e.g. an Intel
+# or Berkshire headline linked to AAPL). As a second guard, require the headline
+# to actually NAME the company (or its ticker). Degrades gracefully: when no
+# company name is on file we don't filter (can't reliably match).
+SYMBOL_EVENTS_NEWS_REQUIRE_NAME = os.getenv("SYMBOL_EVENTS_NEWS_REQUIRE_NAME", "1").lower() in ("1", "true", "yes")
+# Generic corporate / industry words that are NOT distinctive enough to match on
+# their own (so "First Solar" doesn't match every headline containing "first").
+_NAME_STOPWORDS = {
+    "inc", "incorporated", "corp", "corporation", "company", "co", "ltd", "limited",
+    "plc", "holdings", "holding", "group", "the", "and", "technologies", "technology",
+    "systems", "solutions", "international", "industries", "industry", "common", "stock",
+    "class", "american", "united", "national", "global", "general", "first", "new",
+    "resources", "materials", "energy", "financial", "capital", "partners", "motors",
+    "electric", "pharmaceuticals", "pharma", "therapeutics", "bio", "biosciences",
+    "services", "products", "enterprises", "communications", "networks", "digital",
+}
+
+
+def _company_match_tokens(conn, sym: str, region: str) -> set[str]:
+    """Lowercased strings whose presence in a headline signals it is genuinely
+    about `sym`: the ticker + the distinctive token(s) of the company name.
+    Returns just {ticker} (→ no effective name filter) when no name is on file."""
+    import re
+    name = ""
+    try:
+        tbl = "universe_india" if region == "in" else "universe_us"
+        row = conn.execute(text(f"SELECT name FROM {tbl} WHERE symbol = :s LIMIT 1"), {"s": sym}).fetchone()
+        name = str(row[0]) if row and row[0] else ""
+    except Exception:
+        name = ""
+    toks = {sym.lower()}
+    lead = name.split(" - ")[0]  # drop "- Common Stock" / share-class tail
+    for w in re.sub(r"[^A-Za-z0-9 ]", " ", lead).split():
+        wl = w.lower()
+        if len(wl) >= 4 and wl not in _NAME_STOPWORDS:
+            toks.add(wl)
+    return toks
 # Minimum % move in consensus price target to count as a rating "event".
 SYMBOL_EVENTS_PT_CHANGE_PCT = float(os.getenv("SYMBOL_EVENTS_PT_CHANGE_PCT", "8.0"))
 # Backfilled consensus snapshots (synthetic monthly fills) wobble because each
@@ -126,7 +170,7 @@ def fetch_symbol_events(
             ("estimate_revision", lambda c: _estimate_revision_events(c, sym, start)),
             ("rating_target", lambda c: _rating_target_events(c, sym, reg, start)),
             ("filing", lambda c: _filing_events(c, sym, start)),
-            ("news", lambda c: _news_events(c, sym, start)),
+            ("news", lambda c: _news_events(c, sym, start, reg)),
         )
         for name, fn in sources:
             try:
@@ -356,7 +400,7 @@ def _filing_events(conn, sym: str, start: str) -> list[dict]:
     return out
 
 
-def _news_events(conn, sym: str, start: str) -> list[dict]:
+def _news_events(conn, sym: str, start: str, region: str = "us") -> list[dict]:
     """
     news_event_symbol_link → news_events → news_articles_raw.
 
@@ -364,8 +408,14 @@ def _news_events(conn, sym: str, start: str) -> list[dict]:
     regulatory (PDUFA/FDA/antitrust …) is relabeled type="regulatory".
     Capped at SYMBOL_EVENTS_NEWS_MAX, severity-then-recency ordered.
     """
+    # Restrict to the configured relevance tiers (default direct-only) so the
+    # chart never shows a sector/peer article as if it were about this symbol.
+    rels = SYMBOL_EVENTS_NEWS_RELEVANCE or {"direct"}
+    rel_ph = ", ".join(f":rel{i}" for i in range(len(rels)))
+    params = {"sym": sym, "start": start}
+    params.update({f"rel{i}": r for i, r in enumerate(sorted(rels))})
     try:
-        rows = conn.execute(text("""
+        rows = conn.execute(text(f"""
             SELECT a.published_at AS published_at,
                    a.headline     AS headline,
                    a.source       AS source,
@@ -375,14 +425,22 @@ def _news_events(conn, sym: str, start: str) -> list[dict]:
             JOIN news_events e ON e.article_id = l.article_id
             JOIN news_articles_raw a ON a.id = l.article_id
             WHERE l.symbol = :sym
+              AND LOWER(COALESCE(l.relevance, 'direct')) IN ({rel_ph})
               AND e.is_material = 1
               AND COALESCE(e.severity, '') <> 'low'
               AND a.published_at >= :start
             ORDER BY a.published_at ASC
-        """), {"sym": sym, "start": start}).fetchall()
+        """), params).fetchall()
     except Exception as e:
         log.warning("symbol_events: news join failed for %s: %s", sym, e)
         return []
+
+    # Headline-must-name-the-company guard (only when we have a real name token).
+    name_toks: set[str] = set()
+    if SYMBOL_EVENTS_NEWS_REQUIRE_NAME:
+        toks = _company_match_tokens(conn, sym, region)
+        if toks - {sym.lower()}:        # at least one distinctive name token present
+            name_toks = toks
 
     _sev_rank = {"critical": 3, "high": 2, "medium": 1}
     built: list[tuple[int, dict]] = []
@@ -392,6 +450,8 @@ def _news_events(conn, sym: str, start: str) -> list[dict]:
         headline = (m.get("headline") or "").strip()
         if not date or not headline:
             continue
+        if name_toks and not any(t in headline.lower() for t in name_toks):
+            continue  # direct-tagged but the headline isn't about this company
         etype = (m.get("event_type") or "").lower()
         severity = (m.get("severity") or "").lower()
         is_reg = any(h in etype for h in _REGULATORY_HINTS)
