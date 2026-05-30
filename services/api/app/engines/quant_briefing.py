@@ -16,6 +16,14 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 QUANT_BRIEFING_ENABLED = os.getenv("QUANT_BRIEFING_ENABLED", "1").lower() in ("1", "true", "yes")
+# Phase 3 — surface forward-dated material news events (PDUFA targets, launches,
+# regulatory decisions) as catalysts alongside earnings. Default off.
+CATALYSTS_FROM_NEWS_ENABLED = os.getenv("CATALYSTS_FROM_NEWS_ENABLED", "0").lower() in ("1", "true", "yes")
+# news event_types whose horizon implies a forward, datable catalyst
+_FORWARD_NEWS_TYPES = (
+    "pdufa_target_date_assigned", "product_launch", "regulatory_action",
+    "m_and_a", "litigation", "customer_event",
+)
 
 
 # ── Phase A2: narrative ↔ cash-flow contradiction tunables ──────────────────
@@ -1444,6 +1452,73 @@ def get_upcoming_catalysts(
             "type": "earnings",
             "description": desc,
             "days_out": days_out,
+        })
+
+    # Phase 3 — merge in forward-dated material news events (non-earnings
+    # catalysts the earnings_calendar can't know about). implied_date =
+    # published_at + horizon_impact_days; keep only future ones. Flag-gated.
+    if CATALYSTS_FROM_NEWS_ENABLED:
+        try:
+            out.extend(_news_forward_catalysts(symbol, conn, today=today))
+        except Exception as e:
+            log.debug("get_upcoming_catalysts news(%s) failed: %s", symbol, e)
+
+    # sort by soonest (None days_out last); dedup same date+type; cap to limit
+    out.sort(key=lambda c: (c.get("days_out") is None, c.get("days_out") or 0))
+    seen: set[tuple] = set()
+    deduped: list[dict[str, Any]] = []
+    for c in out:
+        key = (str(c.get("date")), c.get("type"))
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(c)
+    return deduped[:int(limit)]
+
+
+def _news_forward_catalysts(symbol: str, conn: Any, *, today: Any) -> list[dict[str, Any]]:
+    """Forward-dated material, direct news events as catalysts. Computes
+    implied_date = published_at + horizon_impact_days in Python (dialect-safe)
+    and keeps only future dates. Recency-bounds source articles to the last
+    180 days so stale horizons don't resurface. Never raises."""
+    from datetime import date as _date, timedelta as _td
+    from sqlalchemy import text, bindparam
+
+    cutoff = (today - _td(days=180)).isoformat()
+    stmt = text("""
+        SELECT a.published_at, e.horizon_impact_days, e.event_type, e.rationale
+        FROM news_event_symbol_link l
+        JOIN news_events e ON e.article_id = l.article_id
+        JOIN news_articles_raw a ON a.id = l.article_id
+        WHERE l.symbol = :s
+          AND l.relevance = 'direct'
+          AND e.is_material = 1
+          AND e.horizon_impact_days IS NOT NULL
+          AND e.horizon_impact_days > 0
+          AND e.event_type IN :types
+          AND a.published_at >= :cutoff
+    """).bindparams(bindparam("types", expanding=True))
+    rows = conn.execute(stmt, {"s": symbol, "cutoff": cutoff,
+                               "types": list(_FORWARD_NEWS_TYPES)}).fetchall()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        pub, horizon, et, rationale = r[0], r[1], r[2], r[3]
+        try:
+            pub_d = _date.fromisoformat(str(pub)[:10])
+            implied = pub_d + _td(days=int(horizon))
+        except Exception:
+            continue
+        days_out = (implied - today).days
+        if days_out <= 0:
+            continue
+        desc = (rationale or et or "material news event").strip()
+        out.append({
+            "date": implied.isoformat(),
+            "type": (et or "news").replace("_", " "),
+            "description": desc[:160],
+            "days_out": days_out,
+            "source": "news",
         })
     return out
 
