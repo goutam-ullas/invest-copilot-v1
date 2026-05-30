@@ -22,6 +22,7 @@ _DEFAULT_LIMIT = 100
 def fetch_polygon_news(
     *,
     since: datetime | None = None,
+    until: datetime | None = None,
     symbols: list[str] | None = None,
     limit: int = _DEFAULT_LIMIT,
     fetch_fn: Any | None = None,
@@ -56,9 +57,27 @@ def fetch_polygon_news(
     if cutoff.tzinfo is None:
         cutoff = cutoff.replace(tzinfo=timezone.utc)
     since_iso = cutoff.date().isoformat()
+    # Optional upper bound — enables bounded historical windows for backfill.
+    until_iso = None
+    if until is not None:
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=timezone.utc)
+        until_iso = until.date().isoformat()
 
     rows: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
+
+    def _base(extra: dict) -> dict:
+        p = {
+            "limit": max(1, int(limit)),
+            "sort": "published_utc",
+            "order": "desc",
+            "published_utc.gte": since_iso,
+        }
+        if until_iso:
+            p["published_utc.lte"] = until_iso
+        p.update(extra)
+        return p
 
     queries: list[dict[str, Any]] = []
     if symbols:
@@ -66,20 +85,9 @@ def fetch_polygon_news(
             sym = (raw_sym or "").strip().upper()
             if not sym:
                 continue
-            queries.append({
-                "ticker": sym,
-                "limit": max(1, int(limit)),
-                "sort": "published_utc",
-                "order": "desc",
-                "published_utc.gte": since_iso,
-            })
+            queries.append(_base({"ticker": sym}))
     else:
-        queries.append({
-            "limit": max(1, int(limit)),
-            "sort": "published_utc",
-            "order": "desc",
-            "published_utc.gte": since_iso,
-        })
+        queries.append(_base({}))
 
     for params in queries:
         try:

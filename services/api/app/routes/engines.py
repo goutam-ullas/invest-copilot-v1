@@ -6681,6 +6681,7 @@ def stock_events(
 @router.get("/stock/chart-narrative")
 def stock_chart_narrative(
     symbol: str,
+    background_tasks: BackgroundTasks,
     window: str = "year",
     region: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
@@ -6692,8 +6693,18 @@ def stock_chart_narrative(
     /stock/price-history so dates line up. Read-only; never raises.
     """
     from ..engines.chart_narrative import build_chart_narrative
+    sym = symbol.strip().upper()
     reg = (region or "us").strip().lower()
-    return build_chart_narrative(symbol.strip().upper(), region=reg, window=window)
+    # A3 — lazily backfill this symbol's historical news in the background (once;
+    # idempotent + freshness-gated). Persist-only here; the classifier cron turns
+    # raw articles into markers. Markers populate on a later load.
+    if os.getenv("NEWS_BACKFILL_ON_DEMAND", "0").lower() in ("1", "true", "yes"):
+        try:
+            from ..engines.news_backfill import ensure_symbol_news
+            background_tasks.add_task(ensure_symbol_news, sym, region=reg, classify=False)
+        except Exception:
+            pass
+    return build_chart_narrative(sym, region=reg, window=window)
 
 
 # ── Single-stock chat ─────────────────────────────────────────────────────────
