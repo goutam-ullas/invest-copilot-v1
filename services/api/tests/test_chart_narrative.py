@@ -90,6 +90,39 @@ def test_earnings_move_not_double_counted_as_move_annotation(monkeypatch):
     assert all(x["date"] != dates[10] for x in r["move_annotations"]), r["move_annotations"]
 
 
+def test_consecutive_days_stitched_into_one_run(monkeypatch):
+    """A 3-session same-direction rally must read as ONE move spanning the run,
+    not three (or one biggest-day) markers."""
+    from datetime import date, timedelta
+    base = date(2025, 1, 1)
+    dates = [(base + timedelta(days=i)).isoformat() for i in range(40)]
+    stock = [100.0] * 40
+    spy = [400.0] * 40
+    # days 20,21,22: +4% each, market flat → one up-run, idio ≈ +12.5%
+    for k, mult in ((20, 1.04), (21, 1.04 * 1.04), (22, 1.04 ** 3)):
+        for i in range(k, 40 if k == 22 else k + 1):
+            stock[i] = round(100.0 * mult, 4)
+    # fix the plateau so 20/21/22 step up then hold
+    for i in range(20, 40):
+        if i >= 22:
+            stock[i] = round(100.0 * 1.04 ** 3, 4)
+        elif i >= 21:
+            stock[i] = round(100.0 * 1.04 ** 2, 4)
+        elif i >= 20:
+            stock[i] = round(100.0 * 1.04, 4)
+
+    monkeypatch.setattr(cn.market_data, "fetch_daily_history", _fake_history(dates, stock, spy))
+    monkeypatch.setattr(cn, "fetch_symbol_events", lambda *a, **k: {"ok": True, "events": []})
+    r = cn.build_chart_narrative("AAPL", "us", "year")
+    runs = [m for m in r["move_annotations"] if m["n_days"] >= 2]
+    assert len(runs) == 1, r["move_annotations"]
+    m = runs[0]
+    assert m["n_days"] == 3
+    assert m["start_date"] == dates[20] and m["end_date"] == dates[22]
+    assert m["move_pct"] > 11.0   # cumulative, not a single day
+    assert "over 3 days" in m["explanation"].lower()
+
+
 def test_disabled_flag_skips(monkeypatch):
     monkeypatch.setattr(cn, "CHART_NARRATIVE_ENABLED", False)
     r = cn.build_chart_narrative("AAPL", "us", "year")

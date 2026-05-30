@@ -34,6 +34,23 @@ _MUTED_PCT = float(os.getenv("CHART_NARRATIVE_MUTED_PCT", "1.5"))         # perc
 _REACT_DAYS = int(os.getenv("CHART_NARRATIVE_REACT_DAYS", "1"))           # trading days after the event
 _MATCH_DAYS = int(os.getenv("CHART_NARRATIVE_MATCH_DAYS", "2"))           # event↔move proximity
 _TOP_N = int(os.getenv("CHART_NARRATIVE_TOP_N", "8"))
+# A run of consecutive same-direction days is stitched into ONE move. A day
+# "participates" when its raw daily move clears PER_DAY_FRAC of the absolute
+# floor (so a multi-session grind of 3-5% days qualifies); the run is kept only
+# if its CUMULATIVE move clears the full floor. RUN_GAP tolerates a flat day mid-run.
+_PER_DAY_FRAC = float(os.getenv("CHART_NARRATIVE_PER_DAY_FRAC", "0.5"))
+_RUN_GAP = int(os.getenv("CHART_NARRATIVE_RUN_GAP", "1"))
+
+_MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _md(d: str) -> str:
+    """'2025-08-06' → 'Aug 6'."""
+    try:
+        _, mm, dd = d.split("-")
+        return f"{_MONTHS[int(mm)]} {int(dd)}"
+    except Exception:
+        return d
 # A move counts as "company-specific" (vs market-driven) when its market-adjusted
 # component is at least this fraction of the absolute floor.
 _IDIO_MIN_PCT = _MOVE_ABS_PCT * float(os.getenv("CHART_NARRATIVE_IDIO_MIN_FRAC", "0.5"))
@@ -60,6 +77,8 @@ def _series(symbol: str, region: str, lookback: int) -> dict | None:
     spy_map = {str(r["ts"])[:10]: float(r["close"]) for r in spy_rows
                if isinstance(r.get("close"), (int, float)) and r["close"]}
 
+    # Collapse to one close per calendar date — market_price_daily can carry
+    # duplicate rows per date, which would inflate day counts / move spans.
     dates: list[str] = []
     prices: list[float] = []
     for r in rows:
@@ -67,8 +86,12 @@ def _series(symbol: str, region: str, lookback: int) -> dict | None:
             c = float(r["close"])
             if c <= 0:
                 continue
-            dates.append(str(r["ts"])[:10])
-            prices.append(c)
+            d = str(r["ts"])[:10]
+            if dates and dates[-1] == d:
+                prices[-1] = c          # keep the latest close for that date
+            else:
+                dates.append(d)
+                prices.append(c)
         except (TypeError, ValueError, KeyError):
             continue
     n = len(prices)
@@ -136,33 +159,55 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
         n = len(dates)
         raw_daily = [0.0] + [prices[i] / prices[i - 1] - 1.0 for i in range(1, n)]
         vol = _stddev(raw_daily[1:])
-        thr = max(_MOVE_ABS_PCT / 100.0, _K_STDDEV * vol)
+        per_day_bar = max(_MOVE_ABS_PCT / 100.0 * _PER_DAY_FRAC, _K_STDDEV * vol)
 
-        # ── significant visible (raw) moves, 1-2 day, deduped to local peaks ──
-        best = []  # (abs_raw, i, raw_pct, idio_pct)
-        for i in range(1, n):
-            br, bw = 0.0, 1
-            for w in (1, 2):
-                if i - w < 0:
-                    continue
-                raw = prices[i] / prices[i - w] - 1.0
-                if abs(raw) > abs(br):
-                    br, bw = raw, w
-            if abs(br) >= thr:
-                idio_pct = _cum_idio_pct(r_idio, i - bw + 1, i)
-                best.append((abs(br), i, br * 100.0, idio_pct))
-        # Strongest first; on ties prefer the EARLIER day so a move isn't
-        # anchored to a trailing flat session (2-day window == 1-day move).
-        best.sort(key=lambda t: (-t[0], t[1]))
-        moves = []  # deduped, top-N
-        taken: list[int] = []
-        for ab, i, raw_pct, idio_pct in best:
-            if any(abs(i - j) <= 2 for j in taken):
+        # ── significant moves: stitch consecutive same-direction days into runs ──
+        # so a 3-session rally (e.g. +5.1% / +3.2% / +4.2%) reads as ONE +13% move,
+        # not just its biggest single day.
+        runs: list[tuple[int, int]] = []   # (start_idx, end_idx) inclusive
+        i = 1
+        while i < n:
+            if abs(raw_daily[i]) < per_day_bar:
+                i += 1
                 continue
-            taken.append(i)
-            moves.append({"i": i, "date": dates[i], "raw_pct": raw_pct, "idio_pct": idio_pct})
-            if len(moves) >= _TOP_N:
-                break
+            up = raw_daily[i] > 0
+            s_idx = e_idx = i
+            gaps = 0
+            j = i + 1
+            while j < n:
+                rj = raw_daily[j]
+                participates = abs(rj) >= per_day_bar
+                if participates and (rj > 0) == up:
+                    e_idx = j               # extend run
+                    gaps = 0
+                elif participates:
+                    break                   # an opposite significant day ends it
+                elif gaps < _RUN_GAP:
+                    gaps += 1               # tolerate one flat day mid-run
+                else:
+                    break
+                j += 1
+            runs.append((s_idx, e_idx))
+            i = e_idx + 1
+
+        cand = []   # (abs_idio, s_idx, e_idx, raw_pct, idio_pct, peak_idx)
+        for s_idx, e_idx in runs:
+            raw_pct = (prices[e_idx] / prices[s_idx - 1] - 1.0) * 100.0
+            idio_pct = _cum_idio_pct(r_idio, s_idx, e_idx)
+            if abs(raw_pct) < _MOVE_ABS_PCT:
+                continue                    # full move didn't clear the floor
+            peak = max(range(s_idx, e_idx + 1), key=lambda k: abs(raw_daily[k]))
+            cand.append((abs(idio_pct), s_idx, e_idx, raw_pct, idio_pct, peak))
+        cand.sort(key=lambda t: (-t[0], t[1]))
+        moves = []   # top-N, anchored at the biggest day of each run
+        for _ab, s_idx, e_idx, raw_pct, idio_pct, peak in cand[:_TOP_N]:
+            moves.append({
+                "i": peak, "date": dates[peak],
+                "start_date": dates[s_idx], "end_date": dates[e_idx],
+                "n_days": e_idx - s_idx + 1,
+                "raw_pct": raw_pct, "idio_pct": idio_pct,
+                "_s": s_idx, "_e": e_idx,
+            })
 
         # ── events: reaction + classification + (best) annotation per date ──
         ev = fetch_symbol_events(sym, region=reg, lookback_days=lookback, window=window)
@@ -204,22 +249,26 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
         move_annotations = []
         n_market = 0
         for m in moves:
-            i = m["i"]
-            if any(abs(i - ei) <= _MATCH_DAYS for ei in explained_idx):
-                continue  # an event already explains it (its tooltip carries the why)
-            raw_p, idio_p = m["raw_pct"], m["idio_pct"]
+            s_i, e_i = m["_s"], m["_e"]
+            # explained if a "drove" event sits within MATCH_DAYS of the run span
+            if any(s_i - _MATCH_DAYS <= ei <= e_i + _MATCH_DAYS for ei in explained_idx):
+                continue
+            raw_p, idio_p = round(m["raw_pct"], 1), round(m["idio_pct"], 1)
             market_driven = abs(idio_p) < _IDIO_MIN_PCT and abs(idio_p) < abs(raw_p) * 0.6
+            # "Over N days (Aug 6–Aug 8), " prefix for stitched runs; nothing for 1-day.
+            lead = (f"Over {m['n_days']} days ({_md(m['start_date'])}–{_md(m['end_date'])}), the stock moved"
+                    if m["n_days"] > 1 else "Moved")
             if market_driven:
                 n_market += 1
-                expl = (f"Moved {raw_p:+.1f}% along with the broader market "
+                expl = (f"{lead} {raw_p:+.1f}% along with the broader market "
                         f"(only {idio_p:+.1f}% was specific to the company) — no company-specific news.")
             else:
-                expl = (f"Moved {raw_p:+.1f}% ({idio_p:+.1f}% beyond the market's move) "
+                expl = (f"{lead} {raw_p:+.1f}% ({idio_p:+.1f}% beyond the market's move) "
                         f"with no clear news behind it.")
             move_annotations.append({
-                "date": m["date"], "move_pct": round(raw_p, 1),
-                "idio_pct": round(idio_p, 1), "market_driven": market_driven,
-                "explanation": expl,
+                "date": m["date"], "move_pct": raw_p, "idio_pct": idio_p,
+                "start_date": m["start_date"], "end_date": m["end_date"], "n_days": m["n_days"],
+                "market_driven": market_driven, "explanation": expl,
             })
 
         n_drove = sum(1 for a in event_annotations.values() if a["reaction_class"] == "drove")
