@@ -6678,6 +6678,24 @@ def stock_events(
     return fetch_symbol_events(symbol.strip().upper(), region=reg, lookback_days=lookback, window=window)
 
 
+@router.get("/stock/chart-narrative")
+def stock_chart_narrative(
+    symbol: str,
+    window: str = "year",
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """
+    Market-adjusted move attribution for the price chart: which event drove each
+    significant move, how each event's price reacted (or didn't), and which moves
+    just tracked the market. Same window mapping as /stock/events and
+    /stock/price-history so dates line up. Read-only; never raises.
+    """
+    from ..engines.chart_narrative import build_chart_narrative
+    reg = (region or "us").strip().lower()
+    return build_chart_narrative(symbol.strip().upper(), region=reg, window=window)
+
+
 # ── Single-stock chat ─────────────────────────────────────────────────────────
 
 class StockChatReq(BaseModel):

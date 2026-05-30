@@ -36,8 +36,8 @@ import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { getConsensusTrend, stockEvents, type ConsensusTrendResponse } from "@/lib/client";
-import type { SymbolEvent } from "@/lib/types";
+import { getConsensusTrend, stockEvents, stockChartNarrative, type ConsensusTrendResponse } from "@/lib/client";
+import type { SymbolEvent, ChartNarrativeResponse } from "@/lib/types";
 
 export type SymbolHeroProps = {
   symbol: string;
@@ -505,14 +505,35 @@ export function SymbolHero({
   // earnings_events rows (beat/miss/in-line) with guidance_trajectory
   // directions (raise/cut) by index alignment. Returns [] when neither
   // is loaded — chart renders without dots.
+  // Phase J6 — market-adjusted move attribution. Self-fetched off the widest
+  // window (same as symbolEvents); enriches the existing event tooltips with
+  // "what the price did" and surfaces catalyst-less / market-driven moves.
+  // Soft-fails to null so the chart renders unchanged.
+  const [chartNarrative, setChartNarrative] = useState<ChartNarrativeResponse | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setChartNarrative(null);
+    stockChartNarrative(symbol, "5y")
+      .then((res) => { if (!cancelled && res?.ok) setChartNarrative(res); })
+      .catch(() => { /* graceful — tooltips stay factual-only */ });
+    return () => { cancelled = true; };
+  }, [symbol]);
+
   const priceEvents = useMemo(() => {
     const directions: string[] = Array.isArray(guidanceTrajectory?.trajectory?.directions)
       ? guidanceTrajectory.trajectory.directions
       : Array.isArray(guidanceTrajectory?.directions)
       ? guidanceTrajectory.directions
       : [];
-    return buildPriceEvents(earningsHistory || null, directions);
-  }, [earningsHistory, guidanceTrajectory]);
+    const evs = buildPriceEvents(earningsHistory || null, directions);
+    const ann = chartNarrative?.event_annotations || {};
+    // Append the market-adjusted reaction to each earnings dot's detail.
+    return evs.map((e) => {
+      const a = ann[e.date];
+      if (!a?.explanation) return e;
+      return { ...e, detail: [e.detail, a.explanation].filter(Boolean).join(" · ") };
+    });
+  }, [earningsHistory, guidanceTrajectory, chartNarrative]);
 
   // Phase J5 — broad timeline events (rating/filing/news/regulatory) for the
   // chart's annotation lane. Self-fetched (same pattern as consensusTrend)
@@ -536,16 +557,32 @@ export function SymbolHero({
   // already render as classified on-line dots via `priceEvents`, so the
   // lane carries only rating / filing / news / regulatory markers.
   const axisEvents = useMemo<AxisEvent[]>(() => {
-    return symbolEvents
+    const ann = chartNarrative?.event_annotations || {};
+    const base = symbolEvents
       .filter((e) => e.type !== "earnings")
-      .map((e) => ({
-        date: e.date,
-        type: e.type,
-        title: e.title,
-        description: e.description ?? null,
-        impact: (e.impact_direction as AxisEvent["impact"]) || "unknown",
-      }));
-  }, [symbolEvents]);
+      .map((e) => {
+        const a = ann[e.date];
+        // Append the consultant explanation (price reaction) to the factual detail.
+        const description = [e.description ?? null, a?.explanation].filter(Boolean).join(" — ") || null;
+        return {
+          date: e.date,
+          type: e.type,
+          title: e.title,
+          description,
+          impact: (e.impact_direction as AxisEvent["impact"]) || "unknown",
+        };
+      });
+    // Significant moves with no explaining event → their own lane markers, so a
+    // user can hover a price spike and learn "no public catalyst / market-driven".
+    const moves: AxisEvent[] = (chartNarrative?.move_annotations || []).map((m) => ({
+      date: m.date,
+      type: "move",
+      title: `${m.move_pct >= 0 ? "+" : ""}${m.move_pct}% move`,
+      description: m.explanation,
+      impact: (m.move_pct >= 0 ? "up" : "down") as AxisEvent["impact"],
+    }));
+    return [...base, ...moves];
+  }, [symbolEvents, chartNarrative]);
 
   // Phase 7.25/B5 — consensus provenance. `sell_side_meta` is the
   // canonical shape once B8 aggregates; `ck.sell_side` is the legacy

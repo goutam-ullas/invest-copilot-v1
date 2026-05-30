@@ -1707,6 +1707,15 @@ export async function stockEvents(symbol: string, window = "5y", region?: string
   return fetchJson<import("./types").SymbolEventsResponse>(`/engines/stock/events?${qs.toString()}`);
 }
 
+// Market-adjusted move attribution for the chart: which event drove each move,
+// how each event's price reacted (or didn't), and which moves just tracked the
+// market. Used to enrich the existing event tooltips.
+export async function stockChartNarrative(symbol: string, window = "5y", region?: string | null) {
+  const qs = new URLSearchParams({ symbol, window });
+  if (region) qs.set("region", region);
+  return fetchJson<import("./types").ChartNarrativeResponse>(`/engines/stock/chart-narrative?${qs.toString()}`);
+}
+
 export async function stockChat(symbol: string, query: string, window = "year", region?: string | null) {
   return fetchJson<import("./types").StockChatResponse>("/engines/stock/chat", {
     method: "POST",

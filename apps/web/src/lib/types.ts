@@ -715,6 +715,33 @@ export type SymbolEventsResponse = {
   skipped?: boolean;
 };
 
+// Market-adjusted move attribution overlay for the price chart.
+export type ChartEventAnnotation = {
+  type?: string | null;
+  title?: string | null;
+  impact_direction?: string | null;
+  reaction_pct: number;                     // market-adjusted price reaction (%)
+  reaction_class: "drove" | "muted" | "modest";
+  explanation: string;
+};
+export type ChartMoveAnnotation = {
+  date: string;
+  move_pct: number;                         // raw price move (%)
+  idio_pct: number;                         // market-adjusted component (%)
+  market_driven: boolean;
+  explanation: string;
+};
+export type ChartNarrativeResponse = {
+  ok: boolean;
+  symbol: string;
+  region?: string | null;
+  window?: string | null;
+  event_annotations: Record<string, ChartEventAnnotation>;   // keyed by "YYYY-MM-DD"
+  move_annotations: ChartMoveAnnotation[];
+  summary?: string | null;
+  skipped?: boolean;
+};
+
 export type StockChatResponse = {
   ok: boolean;
   explanation: string;

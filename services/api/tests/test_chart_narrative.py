@@ -1,0 +1,102 @@
+"""Chart move-attribution engine — deterministic, market-adjusted.
+
+DB-free: we monkeypatch the two data sources (market_data.fetch_daily_history
+for the stock + SPY series, and fetch_symbol_events) with synthetic data, then
+assert the attribution: an earnings-day idio jump → "drove"; a flat earnings day
+→ "muted"; a market-wide move (stock moves with SPY) → market_driven
+move-annotation; an idiosyncratic move with no event → "no catalyst".
+"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import app.engines.chart_narrative as cn
+
+
+def _mk_series():
+    """40 calendar days, flat except engineered spikes (see test docstring)."""
+    base = date(2025, 1, 1)
+    dates = [(base + timedelta(days=i)).isoformat() for i in range(40)]
+    stock = [100.0] * 40
+    spy = [400.0] * 40
+    for i in range(10, 40):
+        stock[i] = 108.0                      # day10: +8% idio jump (earnings)
+    # day20 stays 108 (flat earnings → muted)
+    for i in range(30, 40):
+        stock[i] = round(108.0 * 1.07, 4)     # day30: +7% with the market
+        spy[i] = 428.0                         # SPY +7% same day → idio ~0
+    for i in range(35, 40):
+        stock[i] = round(108.0 * 1.07 * 1.06, 4)  # day35: +6% idio, no event
+    return dates, stock, spy
+
+
+def _fake_history(dates, stock, spy):
+    def _fn(symbol, lookback_days=400, region="us"):
+        series = spy if symbol.upper() == "SPY" else stock
+        return [{"ts": d, "close": c, "volume": 1_000_000} for d, c in zip(dates, series)]
+    return _fn
+
+
+def _fake_events(dates):
+    def _fn(symbol, region="us", lookback_days=1850, window=None):
+        return {"ok": True, "events": [
+            {"date": dates[10], "type": "earnings", "title": "Q1 earnings beat", "impact_direction": "up"},
+            {"date": dates[20], "type": "earnings", "title": "Q2 earnings", "impact_direction": "neutral"},
+        ]}
+    return _fn
+
+
+def _build(monkeypatch):
+    dates, stock, spy = _mk_series()
+    monkeypatch.setattr(cn.market_data, "fetch_daily_history", _fake_history(dates, stock, spy))
+    monkeypatch.setattr(cn, "fetch_symbol_events", _fake_events(dates))
+    return dates, cn.build_chart_narrative("AAPL", "us", "year")
+
+
+def test_earnings_jump_attributed_as_drove(monkeypatch):
+    dates, r = _build(monkeypatch)
+    assert r["ok"] is True
+    a = r["event_annotations"].get(dates[10])
+    assert a is not None and a["reaction_class"] == "drove", r["event_annotations"]
+    assert a["reaction_pct"] >= 5.0
+
+
+def test_flat_earnings_is_muted(monkeypatch):
+    dates, r = _build(monkeypatch)
+    a = r["event_annotations"].get(dates[20])
+    assert a is not None and a["reaction_class"] == "muted", a
+
+
+def test_market_wide_move_flagged_market_driven(monkeypatch):
+    dates, r = _build(monkeypatch)
+    m = next((x for x in r["move_annotations"] if x["date"] == dates[30]), None)
+    assert m is not None, r["move_annotations"]
+    assert m["market_driven"] is True
+    assert "market" in m["explanation"].lower()
+
+
+def test_idiosyncratic_move_without_event_has_no_catalyst(monkeypatch):
+    dates, r = _build(monkeypatch)
+    m = next((x for x in r["move_annotations"] if x["date"] == dates[35]), None)
+    assert m is not None, r["move_annotations"]
+    assert m["market_driven"] is False
+    assert "catalyst" in m["explanation"].lower()
+
+
+def test_earnings_move_not_double_counted_as_move_annotation(monkeypatch):
+    # The day-10 move is explained by the earnings event → must NOT also appear
+    # as a catalyst-less move annotation.
+    dates, r = _build(monkeypatch)
+    assert all(x["date"] != dates[10] for x in r["move_annotations"]), r["move_annotations"]
+
+
+def test_disabled_flag_skips(monkeypatch):
+    monkeypatch.setattr(cn, "CHART_NARRATIVE_ENABLED", False)
+    r = cn.build_chart_narrative("AAPL", "us", "year")
+    assert r["ok"] is True and r.get("skipped") is True
+
+
+def test_no_data_graceful(monkeypatch):
+    monkeypatch.setattr(cn.market_data, "fetch_daily_history", lambda *a, **k: [])
+    r = cn.build_chart_narrative("ZZZZ", "us", "year")
+    assert r["ok"] is True and r["event_annotations"] == {} and r["move_annotations"] == []

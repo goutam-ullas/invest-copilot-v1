@@ -165,6 +165,7 @@ const AXIS_EVENT_TYPE_LABEL: Record<string, string> = {
   filing: "SEC filing",
   news: "News",
   regulatory: "Regulatory",
+  move: "Price move",
 };
 
 export type HeroPriceChartProps = {
