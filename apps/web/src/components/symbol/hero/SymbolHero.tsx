@@ -527,11 +527,13 @@ export function SymbolHero({
       : [];
     const evs = buildPriceEvents(earningsHistory || null, directions);
     const ann = chartNarrative?.event_annotations || {};
-    // Append the market-adjusted reaction to each earnings dot's detail.
+    // Attach the market-adjusted reaction so the dot can render the drove/muted
+    // chip + emphasis. When present the chip conveys it, so `detail` stays
+    // factual (no prose append).
     return evs.map((e) => {
       const a = ann[e.date];
-      if (!a?.explanation) return e;
-      return { ...e, detail: [e.detail, a.explanation].filter(Boolean).join(" · ") };
+      if (!a) return e;
+      return { ...e, reactionPct: a.reaction_pct, reactionClass: a.reaction_class };
     });
   }, [earningsHistory, guidanceTrajectory, chartNarrative]);
 
@@ -562,14 +564,20 @@ export function SymbolHero({
       .filter((e) => e.type !== "earnings")
       .map((e) => {
         const a = ann[e.date];
-        // Append the consultant explanation (price reaction) to the factual detail.
-        const description = [e.description ?? null, a?.explanation].filter(Boolean).join(" — ") || null;
+        // When we have a reaction class, the chip conveys "what the price did",
+        // so keep the description factual; otherwise fall back to appending the
+        // prose explanation.
+        const description = a?.reaction_class
+          ? (e.description ?? null)
+          : [e.description ?? null, a?.explanation].filter(Boolean).join(" — ") || null;
         return {
           date: e.date,
           type: e.type,
           title: e.title,
           description,
           impact: (e.impact_direction as AxisEvent["impact"]) || "unknown",
+          reactionPct: a?.reaction_pct ?? null,
+          reactionClass: a?.reaction_class ?? null,
         };
       });
     // Significant moves with no explaining event → their own lane markers, so a

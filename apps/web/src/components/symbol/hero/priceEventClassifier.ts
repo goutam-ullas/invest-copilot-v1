@@ -37,6 +37,9 @@ export type PriceEvent = {
   label: string;
   /** Tooltip detail (e.g. "Reported $2.18 vs consensus $2.10 — +3.8%"). */
   detail?: string | null;
+  /** Market-adjusted price reaction to this event (chart_narrative). */
+  reactionPct?: number | null;
+  reactionClass?: "drove" | "muted" | "modest" | null;
 };
 
 const BEAT_THRESHOLD_PCT = 0.02; // > +2% surprise → "beat"

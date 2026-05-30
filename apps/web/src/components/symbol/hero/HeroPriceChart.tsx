@@ -146,6 +146,9 @@ export type AxisEvent = {
   description?: string | null;
   /** Tone for the marker fill. */
   impact: "up" | "down" | "neutral" | "unknown";
+  /** Market-adjusted price reaction to this event (chart_narrative). */
+  reactionPct?: number | null;
+  reactionClass?: "drove" | "muted" | "modest" | null;
 };
 
 // Impact → marker fill. Mid-tone hues chosen to read on BOTH the dark
@@ -1216,6 +1219,69 @@ function ChartMarkerOverlay({
   );
 }
 
+// Phase J7 — surface the market-adjusted reaction the attribution engine
+// computes. A `drove` event gets a bold ± chip ("moved the price"); a `muted`
+// event reads "priced in" (the key insight — a beat the market shrugged off
+// looks identical to one that ran, without this). Returns null when there's no
+// reaction data so older rows render unchanged.
+function reactionChip(
+  pct?: number | null,
+  cls?: "drove" | "muted" | "modest" | null,
+): React.ReactNode {
+  if (cls == null || pct == null || !Number.isFinite(pct)) return null;
+  const p = `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+  let bg: string, fg: string, text: string;
+  if (cls === "drove") {
+    const up = pct >= 0;
+    bg = up ? "rgba(22,163,74,0.18)" : "rgba(220,38,38,0.18)";
+    fg = up ? "#4ade80" : "#f87171";
+    text = `${up ? "▲" : "▼"} ${p} · moved the price`;
+  } else if (cls === "muted") {
+    bg = "rgba(255,255,255,0.06)";
+    fg = "var(--muted)";
+    text = `≈ flat (${p}) · priced in`;
+  } else {
+    bg = "rgba(255,255,255,0.06)";
+    fg = "rgba(232,234,237,0.82)";
+    text = `${p} · modest reaction`;
+  }
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        marginTop: 4,
+        padding: "1px 6px",
+        borderRadius: 5,
+        fontSize: "0.62rem",
+        fontWeight: 700,
+        background: bg,
+        color: fg,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </span>
+  );
+}
+
+// A muted reaction → hollow marker (de-emphasized: "priced in"); a drove
+// reaction → solid + halo ring. Returns the partial style overrides applied to
+// the marker fill so both the on-line dots and the axis pins speak the same
+// visual language.
+function reactionFill(cls: "drove" | "muted" | "modest" | null | undefined, color: string): {
+  background: string;
+  border: string;
+  ring: string | null;
+} {
+  if (cls === "muted") {
+    return { background: "transparent", border: `1.5px solid ${color}`, ring: null };
+  }
+  if (cls === "drove") {
+    return { background: color, border: "1.5px solid rgba(0,0,0,0.55)", ring: color };
+  }
+  return { background: color, border: "1.5px solid rgba(0,0,0,0.5)", ring: null };
+}
+
 function ChartEventDotsOverlay({
   events,
   filtered,
@@ -1229,10 +1295,18 @@ function ChartEventDotsOverlay({
   chartHeight: number;
   rightMargin: number;
 }) {
+  const [active, setActive] = useState<number | null>(null);
   // Build a date → index map once for O(1) lookup.
   const dateIndex = new Map<string, number>();
   filtered.forEach((row, i) => dateIndex.set(row.date, i));
   const lastIdx = filtered.length - 1;
+
+  const fmtDate = (iso: string): string => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || "";
+    const [y, m, d] = iso.slice(0, 10).split("-");
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${months[Number(m) - 1] || m} ${Number(d)}, ${y}`;
+  };
 
   return (
     <div
@@ -1243,33 +1317,91 @@ function ChartEventDotsOverlay({
         right: rightMargin,
         height: plotBottomPx(chartHeight) - CHART_PLOT_TOP,
         pointerEvents: "none",
-        zIndex: 1,
+        zIndex: 4,
       }}
     >
-      {events.map((e) => {
+      {events.map((e, i) => {
         const idx = dateIndex.get(e.snappedDate);
         if (idx == null || lastIdx <= 0) return null;
         const xPct = (idx / lastIdx) * 100;
         const yPx = valueToYPx(e.snappedClose, yDomain, chartHeight) - CHART_PLOT_TOP;
         const color = EVENT_COLOR[e.classification] || EVENT_COLOR.reported;
+        const fill = reactionFill(e.reactionClass, color);
+        const isActive = active === i;
+        // Popover above the dot, unless the dot sits near the top → flip below.
+        const below = yPx < 96;
+        const anchorRight = xPct > 68;
+        const anchorLeft = xPct < 32;
         return (
           <div
             key={e.id}
-            title={`${e.date} · ${legendLabelFor(e)}${e.detail ? "\n" + e.detail : ""}`}
             style={{
               position: "absolute",
               top: yPx,
               left: `${xPct}%`,
               transform: "translate(-50%, -50%)",
-              width: 12,
-              height: 12,
-              borderRadius: "50%",
-              background: color,
-              border: "1.5px solid rgba(0,0,0,0.5)",
-              boxShadow: "0 0 0 2px rgba(0,0,0,0.45)",
               pointerEvents: "auto",
             }}
-          />
+            onMouseEnter={() => setActive(i)}
+            onMouseLeave={() => setActive((prev) => (prev === i ? null : prev))}
+          >
+            <div
+              role="button"
+              aria-label={`${e.date} ${legendLabelFor(e)}`}
+              style={{
+                width: 12,
+                height: 12,
+                borderRadius: "50%",
+                background: fill.background,
+                border: fill.border,
+                boxShadow: isActive
+                  ? `0 0 0 2px rgba(255,255,255,0.85), 0 0 6px ${color}`
+                  : fill.ring
+                  ? `0 0 0 2px ${fill.ring}66, 0 0 0 3px rgba(0,0,0,0.45)`
+                  : "0 0 0 2px rgba(0,0,0,0.45)",
+                cursor: "pointer",
+                transition: "box-shadow 0.12s ease",
+              }}
+            />
+            {isActive && (
+              <div
+                style={{
+                  position: "absolute",
+                  [below ? "top" : "bottom"]: 16,
+                  left: anchorLeft ? 0 : anchorRight ? "auto" : "50%",
+                  right: anchorRight ? 0 : "auto",
+                  transform: anchorLeft || anchorRight ? "none" : "translateX(-50%)",
+                  background: "#0e1014",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  padding: "8px 10px",
+                  width: 232,
+                  maxWidth: 232,
+                  boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
+                  zIndex: 1001,
+                  color: "#e8eaed",
+                  textAlign: "left",
+                  whiteSpace: "normal",
+                }}
+              >
+                <div style={{ color: "var(--muted)", fontSize: "0.66rem", marginBottom: 4 }}>
+                  {fmtDate(e.date)}
+                </div>
+                <div style={{ fontSize: "0.62rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.03em", fontWeight: 600 }}>
+                  {e.kind === "guidance" ? "Guidance" : "Earnings"}
+                </div>
+                <div style={{ fontSize: "0.74rem", fontWeight: 600, marginTop: 1, lineHeight: 1.3 }}>
+                  {legendLabelFor(e)}
+                </div>
+                {e.detail && (
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1, lineHeight: 1.35 }}>
+                    {e.detail}
+                  </div>
+                )}
+                {reactionChip(e.reactionPct, e.reactionClass)}
+              </div>
+            )}
+          </div>
         );
       })}
     </div>
@@ -1317,6 +1449,11 @@ function ChartAxisEventsOverlay({
         const color = AXIS_EVENT_COLOR[c.impact] || AXIS_EVENT_COLOR.neutral;
         const isActive = active === i;
         const count = c.events.length;
+        // drove/muted visual language (shared with the on-line dots): a cluster
+        // with any market-moving event gets a halo; an all-muted cluster reads
+        // hollow ("priced in").
+        const hasDrove = c.events.some((e) => e.reactionClass === "drove");
+        const allMuted = count > 0 && c.events.every((e) => e.reactionClass === "muted");
         // Edge-aware popover anchoring so it never clips off the plot.
         const anchorRight = c.xPct > 68;
         const anchorLeft = c.xPct < 32;
@@ -1341,10 +1478,12 @@ function ChartAxisEventsOverlay({
                 width: count > 1 ? 15 : 11,
                 height: count > 1 ? 15 : 11,
                 borderRadius: count > 1 ? 5 : "50%",
-                background: color,
-                border: "1.5px solid rgba(0,0,0,0.55)",
+                background: allMuted ? "transparent" : color,
+                border: allMuted ? `1.5px solid ${color}` : "1.5px solid rgba(0,0,0,0.55)",
                 boxShadow: isActive
                   ? `0 0 0 2px rgba(255,255,255,0.85), 0 0 6px ${color}`
+                  : hasDrove
+                  ? `0 0 0 2px ${color}66, 0 0 0 3px rgba(255,255,255,0.5)`
                   : "0 0 0 1.5px rgba(255,255,255,0.55)",
                 display: "flex",
                 alignItems: "center",
@@ -1409,6 +1548,7 @@ function ChartAxisEventsOverlay({
                           {ev.description}
                         </div>
                       )}
+                      {reactionChip(ev.reactionPct, ev.reactionClass)}
                     </div>
                   );
                 })}

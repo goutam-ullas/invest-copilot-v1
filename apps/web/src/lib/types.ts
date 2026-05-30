@@ -730,6 +730,12 @@ export type ChartMoveAnnotation = {
   idio_pct: number;                         // market-adjusted component (%)
   market_driven: boolean;
   explanation: string;
+  // Run-stitching + attribution (backend may omit on older rows).
+  start_date?: string | null;
+  end_date?: string | null;
+  n_days?: number | null;
+  explained_by?: string | null;             // driving event title, when attributed
+  explained_date?: string | null;
 };
 export type ChartNarrativeResponse = {
   ok: boolean;
