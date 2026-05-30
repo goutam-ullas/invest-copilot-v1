@@ -7195,6 +7195,19 @@ html { scroll-behavior: smooth; }
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 8px; margin-bottom: 12px;
 }
+/* Let cards shrink to their grid track instead of their content
+   min-width. Without this, a card's intrinsic min-width inflates the
+   "1fr" column past the container and clips off the right edge at
+   375px. No effect on desktop, where the track is already wide enough. */
+.researchCardGrid > * { min-width: 0; }
+
+/* OpportunitiesScreen page gutter. 28px on desktop (matches the
+   original inline padding); tightened on mobile so the single-column
+   card grid keeps full width and doesn't push content past 375px. */
+.opportunitiesScreenRoot { padding-left: 28px; padding-right: 28px; }
+@media (max-width: 768px) {
+  .opportunitiesScreenRoot { padding-left: 14px; padding-right: 14px; }
+}
 
 /* Report preview card */
 .researchReportCard {
@@ -7264,6 +7277,12 @@ html { scroll-behavior: smooth; }
     font-size: 0.72rem;
     text-align: center;
     white-space: nowrap;
+    /* Ellipsize rather than let a long label (Exposure/Findings/
+       Holdings) spill past its equal-width cell and clip the last tab
+       off the right edge on sub-375px screens. At 375px+ all six fit
+       without truncating. */
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .holdingsTableHeader { flex-direction: column; align-items: flex-start; }
   /* The action buttons + view toggle + search add up to ~676px and

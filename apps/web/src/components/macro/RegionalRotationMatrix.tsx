@@ -115,6 +115,11 @@ export function RegionalRotationMatrix() {
         display: "flex",
         flexDirection: "column",
         gap: 12,
+        // Allow this card to shrink below its content min-width when it
+        // sits in a parent grid/flex track (e.g. MacroResearchPanel's
+        // "1fr 1fr" → "1fr" mobile grid). Without this, the data matrix
+        // inflates the shared track and clips past a 375px viewport.
+        minWidth: 0,
       }}
     >
       <CardHeader
@@ -122,14 +127,27 @@ export function RegionalRotationMatrix() {
         jargonTerm="regional_rotation"
         right={formatAsof(asof) || undefined}
       />
+      {/* Horizontal-scroll wrapper: on a narrow viewport the matrix can
+          exceed the card width; let it scroll inside the card instead of
+          overflowing the page. min-width:0 keeps it from inflating the
+          card's own track. */}
+      <div
+        style={{
+          overflowX: "auto",
+          WebkitOverflowScrolling: "touch",
+          scrollbarWidth: "none",
+          minWidth: 0,
+        }}
+      >
       <div
         style={{
           display: "grid",
           gridTemplateColumns: isMobile
-            ? `100px repeat(${visibleColumns.length}, 1fr)`
+            ? `100px repeat(${visibleColumns.length}, minmax(56px, 1fr))`
             : "160px repeat(3, 1fr)",
           gap: 6,
           fontVariantNumeric: "tabular-nums",
+          minWidth: isMobile ? "min-content" : undefined,
         }}
       >
         <div />
@@ -198,6 +216,7 @@ export function RegionalRotationMatrix() {
             </React.Fragment>
           );
         })}
+      </div>
       </div>
       <div
         style={{

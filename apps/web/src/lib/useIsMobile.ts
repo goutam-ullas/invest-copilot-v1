@@ -40,6 +40,8 @@ export function useIsMobile(breakpoint: number = BREAKPOINT_MOBILE): boolean {
     if (typeof window === "undefined") return;
 
     let frame = 0;
+    // Debounced handler for the resize stream — coalesces rapid
+    // resize events to one re-render per animation frame.
     const check = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -47,8 +49,12 @@ export function useIsMobile(breakpoint: number = BREAKPOINT_MOBILE): boolean {
       });
     };
 
-    // Initial sync — runs on mount so we correct the SSR default
-    check();
+    // Initial sync — runs on mount so we correct the SSR default.
+    // Done SYNCHRONOUSLY (not via rAF) so the correct layout paints on
+    // the first client render. rAF can be throttled to never-fire in
+    // backgrounded tabs / headless renderers, which previously left
+    // this stuck on the desktop default and overflowed mobile tab bars.
+    setIsMobile(window.innerWidth < breakpoint);
     window.addEventListener("resize", check, { passive: true });
     return () => {
       cancelAnimationFrame(frame);

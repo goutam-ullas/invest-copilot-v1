@@ -78,7 +78,7 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
   }, []);
 
   return (
-    <div style={{ padding: "24px 28px 48px", maxWidth: 1280, margin: "0 auto" }}>
+    <div className="opportunitiesScreenRoot" style={{ paddingTop: 24, paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
       <header style={{ marginBottom: 16 }}>
         <h1 style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--text)", margin: 0,
           display: "flex", alignItems: "center", gap: 8 }}>

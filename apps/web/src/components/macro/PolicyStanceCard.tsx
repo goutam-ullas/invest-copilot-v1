@@ -148,6 +148,10 @@ export function PolicyStanceCard() {
         display: "flex",
         flexDirection: "column",
         gap: 12,
+        // Shrink below content min-width inside MacroResearchPanel's
+        // mobile "1fr" grid so the sibling matrix can't push this card
+        // (and the page) past a 375px viewport.
+        minWidth: 0,
       }}
     >
       <CardHeader
