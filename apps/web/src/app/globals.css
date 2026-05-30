@@ -6013,6 +6013,23 @@ html { scroll-behavior: smooth; }
   font-weight: 600;
 }
 
+/* Mobile (≤768px): give the section-tab strip the full row width so the
+   equal-width distribution (see the `flex: 1 1 0` tab rule in the ≤768px
+   block lower down) spreads the 6 tabs evenly across the viewport instead
+   of left-packing them, and let the multi-account selector wrap to its
+   own line rather than squeezing the tabs into overflow. Touch targets
+   are raised to 44px. Desktop is untouched. */
+@media (max-width: 768px) {
+  .portfolioTabRow { flex-wrap: wrap; gap: 8px; }
+  .portfolioSectionTabs { flex: 1 1 100%; min-width: 0; }
+  .portfolioSectionTab {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
 /* ── Copilot Header Icons ──────────────────────────────────────── */
 .copilotHeaderActions {
   display: flex;
@@ -7249,8 +7266,12 @@ html { scroll-behavior: smooth; }
     white-space: nowrap;
   }
   .holdingsTableHeader { flex-direction: column; align-items: flex-start; }
-  .holdingsHeaderRight { width: 100%; }
-  .holdingsSearch { flex: 1; width: auto; }
+  /* The action buttons + view toggle + search add up to ~676px and
+     overflow the 375px viewport. Let the toolbar wrap onto multiple
+     rows instead of clipping off the right edge. */
+  .holdingsHeaderRight { width: 100%; flex-wrap: wrap; }
+  .portfolioActionBtns { flex-wrap: wrap; }
+  .holdingsSearch { flex: 1 1 100%; width: auto; min-width: 0; }
   .strategyScreenRoot { margin: -16px -16px 0; padding: 0 16px; }
   .strategyStickyNav { margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
   .strategyHealthHeader { flex-direction: column; gap: 12px; }

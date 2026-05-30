@@ -75,8 +75,10 @@ export function OpportunityFilters({
 
   return (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 14 }}>
-      {/* Channel filter pills */}
-      <div style={{ display: "flex", gap: 4 }}>
+      {/* Channel filter pills — wrap on narrow viewports so the 5 pills
+          don't clip off the right edge at 375px (desktop keeps them on
+          one line since they fit). */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
         {CHANNEL_OPTIONS.map((opt) => (
           <button
             key={opt.value}
