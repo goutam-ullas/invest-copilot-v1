@@ -3275,6 +3275,20 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
         except Exception:
             pass
 
+        # Phase 4 — news-flow momentum (price-independent). Flag-gated; degrades
+        # to nothing when disabled or no material news.
+        try:
+            from .news_momentum import NEWS_MOMENTUM_ENABLED, get_news_momentum
+            if NEWS_MOMENTUM_ENABLED:
+                nm = get_news_momentum(symbol, conn)
+                if nm:
+                    signals_data["news_flow_trend"] = nm.get("trend")
+                    signals_data["news_net_sentiment_pct"] = nm.get("net_sentiment_pct")
+                    w90 = (nm.get("windows") or {}).get(90) or {}
+                    signals_data["news_material_count_90d"] = w90.get("n")
+        except Exception:
+            pass
+
         # Technical signals — compute from price history
         # (no technical_signals table exists; RSI/SMA/momentum computed on-the-fly)
         try:

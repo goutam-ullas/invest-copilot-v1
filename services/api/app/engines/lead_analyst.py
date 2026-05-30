@@ -1303,6 +1303,39 @@ def _build_material_news_section(symbol: str, conn: Any) -> str:
         return ""
 
 
+def _build_news_flow_section(symbol: str, conn: Any) -> str:
+    """Phase 4 — ## NEWS FLOW block. Price-independent news intensity + trend +
+    net sentiment. Empty when disabled or no material news. Never raises."""
+    try:
+        from .news_momentum import NEWS_MOMENTUM_ENABLED, get_news_momentum
+        if not NEWS_MOMENTUM_ENABLED:
+            return ""
+        m = get_news_momentum(symbol, conn)
+        if not m:
+            return ""
+        w = m.get("windows") or {}
+        n30 = (w.get(30) or {}).get("n", 0)
+        n90 = (w.get(90) or {}).get("n", 0)
+        ns = m.get("net_sentiment_pct")
+        ns_s = (f"{ns:+.0f}% net sentiment" if isinstance(ns, (int, float))
+                else "no sentiment tags")
+        lines = [
+            f"- Material news flow: {n30} in last 30d / {n90} in last 90d "
+            f"({m.get('trend')})",
+            f"- Polygon sentiment: {ns_s} across tagged items",
+        ]
+        for it in (m.get("notable") or []):
+            lines.append(f"- Notable ({it['severity']}, {it['date']}): {it['headline']}")
+        return (
+            "\n## NEWS FLOW\n" + "\n".join(lines)
+            + "\n\nTreat an accelerating negative flow as a momentum/risk signal "
+            "independent of price; a fading flow can mean a passing overhang.\n"
+        )
+    except Exception as _e:
+        log.debug("lead_analyst news_flow section failed: %s", _e)
+        return ""
+
+
 def run_lead_analyst(
     symbol: str,
     quant_briefing_text: str,
@@ -1449,6 +1482,9 @@ def run_lead_analyst(
     # Phase 2 — Material-news digest. Empty unless LA_MATERIAL_NEWS_BLOCK_ENABLED
     # and the symbol has recent material news.
     material_news_section = _build_material_news_section(symbol, conn)
+
+    # Phase 4 — News-flow momentum. Empty unless NEWS_MOMENTUM_ENABLED.
+    news_flow_section = _build_news_flow_section(symbol, conn)
 
     # 2026-05-16 — Quality Trajectory block. Anchors the
     # `quality_narrative` field in finalize_report with concrete multi-
@@ -1639,6 +1675,7 @@ def run_lead_analyst(
         f"{track_section}"
         f"{reaction_priors_section}"
         f"{material_news_section}"
+        f"{news_flow_section}"
         f"{quality_trajectory_section}"
         f"{candidates_section}"
         f"{bear_bull_section}"
