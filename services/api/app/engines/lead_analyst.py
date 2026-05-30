@@ -1261,6 +1261,48 @@ def _build_reaction_priors_section(symbol: str, region: str = "us") -> str:
         return ""
 
 
+def _build_material_news_section(symbol: str, conn: Any) -> str:
+    """Phase 2 — ## MATERIAL NEWS block. Recent direct, material news grouped
+    into a dominant narrative + top items with sentiment, so the LA can contrast
+    consensus against actual threads when authoring variant_perception. Empty
+    when disabled or nothing material. Never raises."""
+    try:
+        from .quant_briefing import (
+            LA_MATERIAL_NEWS_BLOCK_ENABLED, get_material_news_digest,
+        )
+        if not LA_MATERIAL_NEWS_BLOCK_ENABLED or conn is None:
+            return ""
+        dig = get_material_news_digest(symbol, conn)
+        if not dig or not dig.get("items"):
+            return ""
+        sc = dig.get("sentiment_counts") or {}
+        dom = (dig.get("dominant_narrative") or "").replace("_", " ")
+        lines = []
+        for it in dig["items"]:
+            sent = it.get("sentiment")
+            sent_s = f" [{sent}]" if sent else ""
+            lines.append(
+                f"- {it['date']} ({it['severity']}, {it['event_type'].replace('_',' ')})"
+                f"{sent_s}: {it['headline']}"
+            )
+        header = f"\n## MATERIAL NEWS (last 90d) — {dig.get('n')} items"
+        if dom:
+            header += f"; dominant thread: {dom}"
+        sent_line = (
+            f"\nPolygon sentiment across items: "
+            f"{sc.get('positive',0)} positive / {sc.get('neutral',0)} neutral / "
+            f"{sc.get('negative',0)} negative.\n"
+        )
+        return (
+            header + "\n" + "\n".join(lines) + "\n" + sent_line
+            + "When authoring `variant_perception`, contrast consensus against "
+            "the dominant news thread above where relevant.\n"
+        )
+    except Exception as _e:
+        log.debug("lead_analyst material_news section failed: %s", _e)
+        return ""
+
+
 def run_lead_analyst(
     symbol: str,
     quant_briefing_text: str,
@@ -1403,6 +1445,10 @@ def run_lead_analyst(
     # Phase 1 — Historical catalyst reactions (event-study priors). Empty
     # unless EVENT_STUDY_ENABLED and the symbol has computed priors.
     reaction_priors_section = _build_reaction_priors_section(symbol)
+
+    # Phase 2 — Material-news digest. Empty unless LA_MATERIAL_NEWS_BLOCK_ENABLED
+    # and the symbol has recent material news.
+    material_news_section = _build_material_news_section(symbol, conn)
 
     # 2026-05-16 — Quality Trajectory block. Anchors the
     # `quality_narrative` field in finalize_report with concrete multi-
@@ -1592,6 +1638,7 @@ def run_lead_analyst(
         f"{catalysts_section}"
         f"{track_section}"
         f"{reaction_priors_section}"
+        f"{material_news_section}"
         f"{quality_trajectory_section}"
         f"{candidates_section}"
         f"{bear_bull_section}"

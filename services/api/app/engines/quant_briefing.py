@@ -1524,6 +1524,88 @@ def _news_forward_catalysts(symbol: str, conn: Any, *, today: Any) -> list[dict[
 
 
 # ---------------------------------------------------------------------------
+# Phase 2 — material-news digest (variant-perception evidence)
+# ---------------------------------------------------------------------------
+
+LA_MATERIAL_NEWS_BLOCK_ENABLED = os.getenv("LA_MATERIAL_NEWS_BLOCK_ENABLED", "0").lower() in ("1", "true", "yes")
+_MATERIAL_SEV = {"medium": 1, "high": 2, "severe": 3}
+
+
+def get_material_news_digest(
+    symbol: str,
+    conn: Any,
+    *,
+    lookback_days: int = 90,
+    top_n: int = 6,
+) -> dict[str, Any] | None:
+    """Recent direct, material (severity ≥ medium) news events for `symbol`,
+    grouped into a dominant narrative + top items with Polygon sentiment — so
+    the LA can contrast consensus against actual recent threads when authoring
+    `variant_perception`. Returns None when there's nothing material. Never
+    raises."""
+    import json as _json
+    from datetime import date as _date, timedelta as _td
+    from sqlalchemy import text
+
+    cutoff = (_date.today() - _td(days=int(lookback_days))).isoformat()
+    try:
+        rows = conn.execute(text("""
+            SELECT a.published_at, a.headline, a.polygon_metadata,
+                   e.event_type, e.severity, e.rationale
+            FROM news_event_symbol_link l
+            JOIN news_events e ON e.article_id = l.article_id
+            JOIN news_articles_raw a ON a.id = l.article_id
+            WHERE l.symbol = :s
+              AND l.relevance = 'direct'
+              AND e.is_material = 1
+              AND e.severity IN ('medium','high','severe')
+              AND a.published_at >= :cutoff
+            ORDER BY a.published_at DESC
+        """), {"s": symbol, "cutoff": cutoff}).fetchall()
+    except Exception as e:
+        log.debug("get_material_news_digest(%s) failed: %s", symbol, e)
+        return None
+    if not rows:
+        return None
+
+    type_counts: dict[str, int] = {}
+    sent_counts = {"positive": 0, "negative": 0, "neutral": 0}
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        pub, headline, meta, et, sev, rationale = r[0], r[1], r[2], r[3], r[4], r[5]
+        et = (et or "news").strip().lower()
+        type_counts[et] = type_counts.get(et, 0) + 1
+        sentiment = None
+        try:
+            md = _json.loads(meta) if isinstance(meta, str) else (meta or {})
+            for ins in (md.get("insights") or []):
+                if isinstance(ins, dict) and (ins.get("ticker") or "").upper() == symbol.upper():
+                    sentiment = (ins.get("sentiment") or "").lower() or None
+                    break
+        except Exception:
+            sentiment = None
+        if sentiment in sent_counts:
+            sent_counts[sentiment] += 1
+        items.append({
+            "date": str(pub)[:10],
+            "severity": sev,
+            "event_type": et,
+            "headline": (headline or "")[:160],
+            "sentiment": sentiment,
+        })
+
+    # rank items by severity (desc) then recency (desc); cap to top_n
+    items.sort(key=lambda it: (_MATERIAL_SEV.get(it["severity"], 0), it["date"]), reverse=True)
+    dominant = max(type_counts.items(), key=lambda kv: kv[1])[0] if type_counts else None
+    return {
+        "n": len(rows),
+        "dominant_narrative": dominant,
+        "sentiment_counts": sent_counts,
+        "items": items[:int(top_n)],
+    }
+
+
+# ---------------------------------------------------------------------------
 # Phase 5.5e — Management guidance delivery track record
 # ---------------------------------------------------------------------------
 
