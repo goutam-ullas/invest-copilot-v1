@@ -80,7 +80,7 @@ def test_idiosyncratic_move_without_event_has_no_catalyst(monkeypatch):
     m = next((x for x in r["move_annotations"] if x["date"] == dates[35]), None)
     assert m is not None, r["move_annotations"]
     assert m["market_driven"] is False
-    assert "catalyst" in m["explanation"].lower()
+    assert "no clear news" in m["explanation"].lower()
 
 
 def test_earnings_move_not_double_counted_as_move_annotation(monkeypatch):

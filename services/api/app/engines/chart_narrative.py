@@ -106,11 +106,13 @@ def _classify(react_pct: float) -> str:
 
 def _event_explanation(title: str, react_pct: float, cls: str) -> str:
     p = f"{react_pct:+.1f}%"
+    days = _REACT_DAYS + 1
+    when = "that day" if days <= 1 else f"over the next {days} days"
     if cls == "drove":
-        return f"{title} → {p} over {_REACT_DAYS + 1}d (market-adjusted)."
+        return f"{title}. The stock moved {p} vs. the market {when}."
     if cls == "muted":
-        return f"{title}, but the stock barely reacted ({p} market-adjusted) — already priced in / no surprise."
-    return f"{title} → modest {p} (market-adjusted)."
+        return f"{title}, but the stock barely moved ({p} vs. the market) — looks like it was already priced in."
+    return f"{title}. A modest {p} move vs. the market {when}."
 
 
 def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -> dict:
@@ -209,11 +211,11 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
             market_driven = abs(idio_p) < _IDIO_MIN_PCT and abs(idio_p) < abs(raw_p) * 0.6
             if market_driven:
                 n_market += 1
-                expl = (f"{raw_p:+.1f}% move that largely tracked the market "
-                        f"(stock-specific {idio_p:+.1f}%) — no company driver.")
+                expl = (f"Moved {raw_p:+.1f}% along with the broader market "
+                        f"(only {idio_p:+.1f}% was specific to the company) — no company-specific news.")
             else:
-                expl = (f"{raw_p:+.1f}% move ({idio_p:+.1f}% market-adjusted) "
-                        f"with no identified public catalyst.")
+                expl = (f"Moved {raw_p:+.1f}% ({idio_p:+.1f}% beyond the market's move) "
+                        f"with no clear news behind it.")
             move_annotations.append({
                 "date": m["date"], "move_pct": round(raw_p, 1),
                 "idio_pct": round(idio_p, 1), "market_driven": market_driven,

@@ -172,14 +172,15 @@ def test_aggregates_all_sources(db_engine, monkeypatch):
     assert impacts == {"up", "down"}
 
     assert len(by_type["filing"]) == 1  # only the 10-Q, not the risk_factors section
-    assert by_type["filing"][0]["title"] == "10-Q filed"
+    assert by_type["filing"][0]["title"] == "Quarterly financial report"
     assert by_type["filing"][0]["impact_direction"] == "neutral"
 
     assert len(by_type["news"]) == 1
     assert by_type["news"][0]["impact_direction"] == "unknown"
 
     assert len(by_type["regulatory"]) == 1
-    assert "pdufa" in by_type["regulatory"][0]["description"].lower()
+    assert "regulatory" in by_type["regulatory"][0]["description"].lower()
+    assert "pdufa" in by_type["regulatory"][0]["title"].lower()  # headline preserved
 
     # Every event carries the required keys.
     for e in events:

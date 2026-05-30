@@ -111,6 +111,22 @@ _FILING_FORMS = {
     "20-F", "40-F", "6-K", "S-1", "S-3", "424B", "424B5", "DEF 14A", "DEFA14A",
 }
 
+# Plain-English names for SEC form types — users don't know what a "10-Q" is.
+_FILING_FRIENDLY = {
+    "10-K": "Annual financial report", "10-K/A": "Annual financial report (amended)",
+    "10-Q": "Quarterly financial report", "10-Q/A": "Quarterly financial report (amended)",
+    "8-K": "Company announcement", "8-K/A": "Company announcement (amended)",
+    "20-F": "Annual financial report", "40-F": "Annual financial report",
+    "6-K": "Interim financial update", "S-1": "IPO registration",
+    "S-3": "Securities registration", "424B": "Securities offering",
+    "424B5": "Securities offering", "DEF 14A": "Proxy statement (shareholder vote)",
+    "DEFA14A": "Proxy statement (shareholder vote)",
+}
+
+
+def _friendly_form(form: str) -> str:
+    return _FILING_FRIENDLY.get(form, "Regulatory filing")
+
 # news_events.event_type values that we relabel as a regulatory marker
 # instead of generic news. Substring match (case-insensitive).
 _REGULATORY_HINTS = ("pdufa", "fda", "regulatory", "approval", "clinical", "ftc", "antitrust", "doj")
@@ -236,20 +252,19 @@ def _earnings_events(conn, sym: str, start: str) -> list[dict]:
         actual = m.get("actual_eps")
         est = m.get("estimated_eps")
         if sd == "beat" or (isinstance(spct, (int, float)) and spct > 1):
-            impact, word = "up", "beat"
+            impact, title = "up", "Earnings beat expectations"
         elif sd == "miss" or (isinstance(spct, (int, float)) and spct < -1):
-            impact, word = "down", "missed"
+            impact, title = "down", "Earnings missed expectations"
         else:
-            impact, word = "neutral", "reported"
-        title = f"Earnings {word}"
+            impact, title = "neutral", "Quarterly earnings reported"
         desc_bits = []
         if isinstance(actual, (int, float)):
             if isinstance(est, (int, float)) and est not in (0, None):
-                desc_bits.append(f"EPS ${actual:.2f} vs est ${est:.2f}")
+                desc_bits.append(f"Earnings per share ${actual:.2f} vs ${est:.2f} expected")
             else:
-                desc_bits.append(f"EPS ${actual:.2f}")
+                desc_bits.append(f"Earnings per share ${actual:.2f}")
         if isinstance(spct, (int, float)):
-            desc_bits.append(f"({spct:+.1f}% surprise)")
+            desc_bits.append(f"({spct:+.1f}% vs forecast)")
         out.append({
             "date": date,
             "type": "earnings",
@@ -292,14 +307,12 @@ def _estimate_revision_events(conn, sym: str, start: str) -> list[dict]:
         else:
             impact, word = "neutral", "revised"
         period = _date10(m.get("period_end"))
-        title = f"EPS estimate {word}"
+        title = f"Analysts {word} their earnings forecast"
         desc_bits = []
         if isinstance(before, (int, float)) and isinstance(after, (int, float)):
-            desc_bits.append(f"${before:.2f} → ${after:.2f}")
+            desc_bits.append(f"Earnings-per-share forecast ${before:.2f} → ${after:.2f}")
         if isinstance(pct, (int, float)):
             desc_bits.append(f"({pct:+.1f}%)")
-        if period:
-            desc_bits.append(f"for {period}")
         out.append({
             "date": date,
             "type": "rating",
@@ -353,8 +366,8 @@ def _rating_target_events(conn, sym: str, reg: str, start: str) -> list[dict]:
                     out.append({
                         "date": date,
                         "type": "rating",
-                        "title": f"Price target {'raised' if raised else 'cut'} to ${tm:.0f}",
-                        "description": f"Consensus target ${prev:.0f} → ${tm:.0f} ({change * 100:+.0f}%)",
+                        "title": f"Analysts {'raised' if raised else 'cut'} their price target to ${tm:.0f}",
+                        "description": f"Average analyst price target ${prev:.0f} → ${tm:.0f} ({change * 100:+.0f}%)",
                         "impact_direction": "up" if raised else "down",
                         "source": "sell_side_ratings",
                     })
@@ -389,11 +402,14 @@ def _filing_events(conn, sym: str, start: str) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
+        # Plain-English form name. The raw company_docs.title is internal
+        # jargon (accession numbers, "Item 2 MD&A (backfilled)") — drop it.
+        friendly = _friendly_form(form)
         out.append({
             "date": date,
             "type": "filing",
-            "title": f"{form} filed",
-            "description": (m.get("title") or None) and str(m.get("title"))[:140] or None,
+            "title": friendly,
+            "description": f"Filed with the SEC ({form}).",
             "impact_direction": "neutral",
             "source": "company_docs",
         })
@@ -455,14 +471,15 @@ def _news_events(conn, sym: str, start: str, region: str = "us") -> list[dict]:
         etype = (m.get("event_type") or "").lower()
         severity = (m.get("severity") or "").lower()
         is_reg = any(h in etype for h in _REGULATORY_HINTS)
-        # Concise factual classification line — no inferred causation.
+        # Plain-English attribution: the publisher only. The headline (title)
+        # already says what happened; internal tags (event_type enum, severity)
+        # are not shown to the user.
+        publisher = str(m.get("source") or "").strip()
         desc_bits = []
-        if etype:
-            desc_bits.append(etype.replace("_", " "))
-        if severity:
-            desc_bits.append(f"{severity} severity")
-        if m.get("source"):
-            desc_bits.append(str(m.get("source")))
+        if is_reg:
+            desc_bits.append("Regulatory news")
+        if publisher:
+            desc_bits.append(f"via {publisher}")
         built.append((
             _sev_rank.get(severity, 0),
             {
