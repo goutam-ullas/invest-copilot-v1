@@ -121,6 +121,54 @@ def enqueue_candidates(
         return {"ok": False, "error": str(e)}
 
 
+# Queue sources that represent PROACTIVE screening candidates (we think these
+# are worth analyzing) vs reactive event triggers (something changed on an
+# existing name). The dashboard renders these as two separate views.
+SCREENING_SOURCES = {"sonnet_prescreen", "new_eligible"}
+EVENT_SOURCES = {"event_driven", "event_monitor"}
+
+
+def _attach_sonnet_rank(conn, items: list[dict]) -> None:
+    """For screening-sourced queue items, attach the latest Sonnet pre-screen
+    verdict (view / conviction / upside%) so the dashboard can rank view 1 by
+    Sonnet's own call. Mutates `items` in place. Never raises."""
+    syms = sorted({it["symbol"] for it in items if it.get("source") in SCREENING_SOURCES})
+    if not syms:
+        return
+    try:
+        ph = ", ".join(f":s{i}" for i in range(len(syms)))
+        params = {f"s{i}": s for i, s in enumerate(syms)}
+        rows = conn.execute(text(
+            f"SELECT symbol, view, conviction, target_range, price_snapshot, upside_pct, run_ts "
+            f"FROM analyst_research "
+            f"WHERE model_version = 'lead_analyst:sonnet:v1' AND symbol IN ({ph}) "
+            f"ORDER BY run_ts DESC"
+        ), params).fetchall()
+        latest: dict[str, dict] = {}
+        for r in rows:
+            m = r._mapping
+            if m["symbol"] in latest:
+                continue  # rows are newest-first; keep the first per symbol
+            tr = _loads(m["target_range"]) or {}
+            ps = _loads(m["price_snapshot"]) or {}
+            tb, px = tr.get("target_base"), ps.get("price")
+            upside = m["upside_pct"]
+            if upside is None and isinstance(tb, (int, float)) and isinstance(px, (int, float)) and px > 0:
+                upside = round((tb - px) / px * 100.0, 1)
+            latest[m["symbol"]] = {
+                "view": m["view"], "conviction": m["conviction"],
+                "upside_pct": round(upside, 1) if isinstance(upside, (int, float)) else None,
+            }
+        for it in items:
+            if it.get("source") in SCREENING_SOURCES and it["symbol"] in latest:
+                s = latest[it["symbol"]]
+                it["sonnet_view"] = s["view"]
+                it["sonnet_conviction"] = s["conviction"]
+                it["sonnet_upside_pct"] = s["upside_pct"]
+    except Exception as e:
+        log.warning("reanalysis_queue: sonnet-rank enrichment failed: %s", e)
+
+
 def list_queue(status: str = "pending", region: str | None = None, limit: int = 200) -> dict:
     """Return queue rows (newest first). status='all' returns everything."""
     try:
@@ -159,6 +207,11 @@ def list_queue(status: str = "pending", region: str | None = None, limit: int = 
                 "run_id": m["run_id"],
                 "result": _loads(m["result"]),
             })
+        # Attach Sonnet pre-screen rank/upside to screening-sourced items so the
+        # dashboard can show + sort the "screening candidates" view by Sonnet's
+        # own verdict. Event-triggered items are left untouched.
+        with eng.connect() as conn:
+            _attach_sonnet_rank(conn, out)
         return {"ok": True, "count": len(out), "items": out}
     except Exception as e:
         log.exception("reanalysis_queue.list_queue failed: %s", e)

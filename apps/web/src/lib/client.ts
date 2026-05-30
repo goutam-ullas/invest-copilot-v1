@@ -1975,6 +1975,11 @@ export type ReanalysisQueueItem = {
   model_used: string | null;
   run_id: string | null;
   result: any;
+  // Sonnet pre-screen rank/upside — present only on screening-sourced items
+  // (source = sonnet_prescreen | new_eligible).
+  sonnet_view?: string | null;
+  sonnet_conviction?: number | null;
+  sonnet_upside_pct?: number | null;
 };
 
 export async function opsReanalysisQueue(status = "pending", region?: string | null, limit = 200) {

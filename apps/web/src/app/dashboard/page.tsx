@@ -17,7 +17,7 @@
  */
 
 import "@/app/app.css";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   opsHealth,
   opsDataFreshness,
@@ -117,6 +117,33 @@ export default function FounderDashboard() {
   const [reanalysisQueue, setReanalysisQueue] = useState<ReanalysisQueueItem[]>([]);
   const [reanalysisActive, setReanalysisActive] = useState<ReanalysisQueueItem[]>([]);
   const [reanalysisBusy, setReanalysisBusy] = useState<Record<number, boolean>>({});
+
+  // Split the pending queue into two views:
+  //  1) proactive screening candidates (Sonnet pre-screen / screener / new-eligible)
+  //     ranked by Sonnet's own verdict, and
+  //  2) reactive event-triggered reanalysis of existing names.
+  const SCREENING_SRC = useMemo(() => new Set(["sonnet_prescreen", "new_eligible"]), []);
+  const reanalysisScreening = useMemo(() => {
+    const vw = (v?: string | null) => (v === "POSITIVE" ? 2 : v === "NEGATIVE" ? 0 : 1);
+    return reanalysisQueue
+      .filter((i) => SCREENING_SRC.has(i.source))
+      .sort((a, b) => {
+        // Sonnet's rank: directional view → conviction → upside. Un-screened
+        // (no Sonnet verdict yet) sink to the bottom.
+        const hasA = a.sonnet_conviction != null ? 1 : 0;
+        const hasB = b.sonnet_conviction != null ? 1 : 0;
+        if (hasA !== hasB) return hasB - hasA;
+        const dv = vw(b.sonnet_view) - vw(a.sonnet_view);
+        if (dv !== 0) return dv;
+        const dc = (b.sonnet_conviction ?? -1) - (a.sonnet_conviction ?? -1);
+        if (dc !== 0) return dc;
+        return (b.sonnet_upside_pct ?? -1e9) - (a.sonnet_upside_pct ?? -1e9);
+      });
+  }, [reanalysisQueue, SCREENING_SRC]);
+  const reanalysisEvents = useMemo(
+    () => reanalysisQueue.filter((i) => !SCREENING_SRC.has(i.source)),
+    [reanalysisQueue, SCREENING_SRC],
+  );
   // Phase 7.21: defaults to "G1" (held data freshness) — the gate that
   // previously held the G2 slot. Clicking a different pill swaps; clicking
   // the active pill collapses.
@@ -704,15 +731,33 @@ export default function FounderDashboard() {
         )}
       </section>
 
-      {/* ─── Section 3.5: Reanalysis queue (manual gate) ─────────────────── */}
+      {/* ─── Section 3.5a: Screening candidates (Sonnet-ranked) ──────────── */}
       <SectionHeader
-        title="Reanalysis queue"
-        subtitle="Event-driven + net-new-eligible crons surface triggered symbols here — approve to run the Lead Analyst, or dismiss. Nothing runs automatically."
+        title={`Screening candidates${reanalysisScreening.length ? ` (${reanalysisScreening.length})` : ""}`}
+        subtitle="Flagged by the Sonnet pre-screen / screener — ranked by Sonnet's conviction & upside. Approve to run the deep Lead Analyst, or dismiss."
       />
       <section className="opsPanel" style={{ marginBottom: 20 }}>
         <ReanalysisQueuePanel
-          items={reanalysisQueue}
+          variant="screening"
+          items={reanalysisScreening}
           active={reanalysisActive}
+          busy={reanalysisBusy}
+          onApprove={reanalysisApprove}
+          onDismiss={reanalysisDismiss}
+          onRefresh={refreshReanalysisQueue}
+        />
+      </section>
+
+      {/* ─── Section 3.5b: Event-triggered reanalysis ────────────────────── */}
+      <SectionHeader
+        title={`Event-triggered reanalysis${reanalysisEvents.length ? ` (${reanalysisEvents.length})` : ""}`}
+        subtitle="Existing names where something changed (price move, earnings, filing, estimate/rating revision, news). Approve to refresh the verdict."
+      />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <ReanalysisQueuePanel
+          variant="events"
+          items={reanalysisEvents}
+          active={[]}
           busy={reanalysisBusy}
           onApprove={reanalysisApprove}
           onDismiss={reanalysisDismiss}
@@ -749,6 +794,7 @@ function ReanalysisQueuePanel({
   onApprove,
   onDismiss,
   onRefresh,
+  variant = "events",
 }: {
   items: ReanalysisQueueItem[];
   active: ReanalysisQueueItem[];
@@ -756,7 +802,10 @@ function ReanalysisQueuePanel({
   onApprove: (id: number, model: "opus" | "sonnet") => void;
   onDismiss: (id: number) => void;
   onRefresh: () => void;
+  variant?: "screening" | "events";
 }) {
+  const viewColor = (v?: string | null) =>
+    v === "POSITIVE" ? "opsPill-pos" : v === "NEGATIVE" ? "opsPill-neg" : "opsPill-neutral";
   const btn = (bg: string): CSSProperties => ({
     fontSize: "0.76rem", fontWeight: 600, padding: "5px 10px", borderRadius: 6,
     border: "1px solid rgba(255,255,255,0.12)", background: bg, color: "#fff", cursor: "pointer",
@@ -794,7 +843,9 @@ function ReanalysisQueuePanel({
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
           <button className="opsBtn" onClick={onRefresh} style={{ fontSize: "0.78rem" }}>Refresh</button>
         </div>
-        <EmptyState label="No symbols awaiting approval. The crons enqueue triggered symbols here." />
+        <EmptyState label={variant === "screening"
+          ? "No screening candidates pending. The Sonnet pre-screen / screener enqueues new ideas here."
+          : "No event-triggered names pending. Triggers (price move, earnings, filing, revision, news) enqueue here."} />
       </div>
     );
   }
@@ -819,13 +870,39 @@ function ReanalysisQueuePanel({
               }}
             >
               <span style={{ fontWeight: 700, fontSize: "0.95rem", minWidth: 64 }}>{it.symbol}</span>
-              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flex: 1 }}>
-                {(it.trigger_names.length ? it.trigger_names : [it.source]).map((t) => (
-                  <span key={t} className="opsPill opsPill-warn" style={{ fontSize: "0.68rem" }}>
-                    {t.replace(/_/g, " ")}
-                  </span>
-                ))}
-              </div>
+              {variant === "screening" ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: 1, alignItems: "center" }}>
+                  {it.sonnet_view ? (
+                    <>
+                      <span className={`opsPill ${viewColor(it.sonnet_view)}`} style={{ fontSize: "0.68rem" }}>
+                        {it.sonnet_view}
+                      </span>
+                      {typeof it.sonnet_conviction === "number" && (
+                        <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+                          conviction {it.sonnet_conviction}
+                        </span>
+                      )}
+                      {typeof it.sonnet_upside_pct === "number" && (
+                        <span style={{ fontSize: "0.72rem", color: it.sonnet_upside_pct >= 0 ? "var(--pos, #16a34a)" : "var(--neg, #dc2626)" }}>
+                          {it.sonnet_upside_pct >= 0 ? "+" : ""}{it.sonnet_upside_pct}% upside
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+                      {it.source === "new_eligible" ? "newly eligible · not yet pre-screened" : "awaiting Sonnet pre-screen"}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flex: 1 }}>
+                  {(it.trigger_names.length ? it.trigger_names : [it.source]).map((t) => (
+                    <span key={t} className="opsPill opsPill-warn" style={{ fontSize: "0.68rem" }}>
+                      {t.replace(/_/g, " ")}
+                    </span>
+                  ))}
+                </div>
+              )}
               <span style={{ color: "var(--muted)", fontSize: "0.72rem" }}>{ago(it.detected_at)}</span>
               <div style={{ display: "flex", gap: 6 }}>
                 <button
