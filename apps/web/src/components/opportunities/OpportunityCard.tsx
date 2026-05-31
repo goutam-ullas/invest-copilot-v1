@@ -298,6 +298,16 @@ function HeaderUpside({
 
 // ── Main card ────────────────────────────────────────────────────────────────
 
+// universe_us names carry exchange boilerplate ("Adobe Inc. - Common Stock",
+// "Roblox Corporation Class A Common Stock") — strip it for a clean label.
+function cleanCompanyName(n: string): string {
+  const cleaned = n
+    .replace(/\s*[-–—]?\s*(Class\s+[A-Z]\s+)?(Common Stock|Ordinary Shares?|Common Shares?|American Depositary Shares?|Depositary Shares?)\b.*$/i, "")
+    .replace(/[\s,\-–—]+$/, "")
+    .trim();
+  return cleaned || n;
+}
+
 export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare, isWatched, onToggleWatchlist }: Props) {
   const conv = o.conviction ?? null;
   const currentPrice = o.live_price ?? o.price_snapshot?.price ?? null;
@@ -362,20 +372,32 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
 
       {/* 1. Header — symbol + sector left, UPSIDE callout right */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 10, paddingLeft: onToggleCompare ? 22 : 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
-          {o.data_depth === "deep" && (
-            <span
-              aria-hidden
-              title="Deep analysis"
-              style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--tone-good)", flexShrink: 0 }}
-            />
-          )}
-          {o.sector && (
-            <span style={{ fontSize: "0.72rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {o.sector}
+        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
+            {o.data_depth === "deep" && (
+              <span
+                aria-hidden
+                title="Deep analysis"
+                style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--tone-good)", flexShrink: 0 }}
+              />
+            )}
+            {o.sector && (
+              <span style={{ fontSize: "0.72rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {o.sector}
+              </span>
+            )}
+          </div>
+          {o.name && (
+            <span style={{ fontSize: "0.72rem", color: "var(--muted)", overflow: "hidden",
+              textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
+              {cleanCompanyName(o.name)}
             </span>
           )}
+          {/* Research CTA moved to the top so the click-through is obvious. */}
+          <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", marginTop: 1 }}>
+            Research &rarr;
+          </span>
         </div>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flexShrink: 0 }}>
           {onToggleWatchlist && (
@@ -620,10 +642,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         </div>
       )}
 
-      {/* 10. CTA */}
-      <div style={{ textAlign: "right", marginTop: 12 }}>
-        <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--accent, #1A8FD4)" }}>Research &rarr;</span>
-      </div>
+      {/* CTA moved to the header (top, under the symbol/name) — 2026-05-31. */}
     </div>
   );
 }

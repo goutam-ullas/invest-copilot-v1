@@ -475,6 +475,7 @@ export type GoalAlignment = {
 
 export type UnifiedOpportunity = AnalystIdea & {
   opportunity_score: number;
+  name?: string | null;        // company name (from universe_us), when available
   channel: OpportunityChannel;
   channel_reason: string;
   data_depth: "deep" | "enriched" | "quant";

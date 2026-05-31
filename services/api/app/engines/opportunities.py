@@ -1207,6 +1207,24 @@ def get_unified_opportunities(
         for k in ("_source", "_data_depth", "_short_interest_pct"):
             c.pop(k, None)
 
+    # 12b. Attach company names from universe_us (best-effort, one batch query).
+    try:
+        syms = [c.get("symbol") for c in ranked if c.get("symbol")]
+        if syms:
+            from ..db import get_engine
+            from sqlalchemy import text, bindparam
+            stmt = text("SELECT symbol, name FROM universe_us WHERE symbol IN :syms") \
+                .bindparams(bindparam("syms", expanding=True))
+            with get_engine().connect() as _nc:
+                _rows = _nc.execute(stmt, {"syms": syms}).fetchall()
+            _names = {r[0]: r[1] for r in _rows if r[1]}
+            for c in ranked:
+                nm = _names.get(c.get("symbol"))
+                if nm:
+                    c["name"] = nm
+    except Exception as _e:
+        log.debug("opportunities name-enrich failed: %s", _e)
+
     return _json_safe({
         "ok": True,
         "opportunities": ranked,
