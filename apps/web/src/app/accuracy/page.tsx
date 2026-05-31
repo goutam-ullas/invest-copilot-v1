@@ -494,7 +494,7 @@ export default function BenchmarksPage() {
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="/#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/login" className="landingNavCta">Get started free</a>
+          <a href="/signup" className="landingNavCta">Get started free</a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -527,16 +527,19 @@ export default function BenchmarksPage() {
             </div>
           )}
 
-          {/* Summary stats */}
+          {/* Summary stats — computational-validation framing only. A single
+              "100% pass rate" hero stat read as a tautology (we wrote the tests
+              against our own engine); the honest claim is the count of
+              computational tests against published academic references. Forward
+              predictive accuracy lives on /track-record (dated, "Maturing"). */}
           <div style={{ display: "flex", justifyContent: "center", gap: 32, flexWrap: "wrap" }}>
             {[
-              { value: String(totalTests), label: "Benchmark Tests" },
-              { value: `${passRate}%`, label: "Pass Rate", color: passRate >= 95 ? "#22c55e" : "#eab308" },
-              { value: String(totalMetrics), label: "Metrics Validated" },
-              { value: String(BENCHMARKS.length), label: "Academic References" },
+              { value: String(totalTests), label: "Computational tests" },
+              { value: String(BENCHMARKS.length), label: "Academic references" },
+              { value: String(totalMetrics), label: "Metrics validated" },
             ].map((s) => (
               <div key={s.label} style={{ textAlign: "center" }}>
-                <div style={{ fontSize: "2rem", fontWeight: 700, color: s.color || "var(--text)" }}>{s.value}</div>
+                <div style={{ fontSize: "2rem", fontWeight: 700, color: "var(--text)" }}>{s.value}</div>
                 <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{s.label}</div>
               </div>
             ))}
