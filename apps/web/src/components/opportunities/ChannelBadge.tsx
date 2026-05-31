@@ -23,38 +23,38 @@ const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string;
   highest_upside: {
     label: "Highest Upside",
     color: "var(--tone-good, #4ade80)",
-    bg: "rgba(255,255,255,0.04)",
+    bg: "var(--bg-inset)",
     explanation: "Largest probability-weighted scenario-base upside in the universe \u2014 research output, not a buy call",
   },
   goal_alignment: {
     label: "Style Match",
     color: "#7c8aa6",
-    bg: "rgba(255,255,255,0.04)",
+    bg: "var(--bg-inset)",
     explanation: "Names whose risk / horizon profile overlaps with the strategy archetype you selected \u2014 a research-methodology filter, not a recommendation that they fit your individual circumstances",
   },
   portfolio_fit: {
     label: "Sector Gap",
     color: "var(--accent, #1A8FD4)",
-    bg: "rgba(255,255,255,0.04)",
+    bg: "var(--bg-inset)",
     explanation: "Companies in sectors you don't currently hold \u2014 surfaced for coverage diversification, not as a recommendation to add a position",
   },
   contrarian: {
     label: "Contrarian",
     color: "var(--tone-warn, #fbbf24)",
-    bg: "rgba(255,255,255,0.04)",
+    bg: "var(--bg-inset)",
     explanation: "POSITIVE verdict despite bearish market signals \u2014 potential mispricing, research output only",
   },
   // Legacy aliases \u2014 same visuals as their Phase 7.23g successors.
   high_conviction: {
     label: "Highest Upside",
     color: "var(--tone-good, #4ade80)",
-    bg: "rgba(255,255,255,0.04)",
+    bg: "var(--bg-inset)",
     explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
   },
   momentum: {
     label: "Highest Upside",
     color: "var(--tone-good, #4ade80)",
-    bg: "rgba(255,255,255,0.04)",
+    bg: "var(--bg-inset)",
     explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
   },
 };
@@ -62,7 +62,7 @@ const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string;
 const DEFAULT_CHANNEL = {
   label: "Opportunity",
   color: "var(--muted)",
-  bg: "rgba(255,255,255,0.04)",
+  bg: "var(--bg-inset)",
   explanation: "Investment opportunity identified by our analysis pipeline",
 };
 

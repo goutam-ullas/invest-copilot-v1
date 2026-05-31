@@ -25,6 +25,7 @@
  */
 
 import React from "react";
+import { getChartColors } from "@/components/charts/theme";
 import {
   Area,
   ComposedChart,
@@ -52,7 +53,7 @@ export type ScenarioDistributionProps = {
 const TONE_GOOD = "#4ade80";
 const TONE_BAD = "#f87171";
 const ACCENT = "#1A8FD4";
-const MUTED = "rgba(255,255,255,0.55)";
+const MUTED = "#64748b"; /* theme-neutral slate: readable on dark + light */
 
 function fmtPrice(n: number | null | undefined, decimals = 0): string {
   if (n == null || !Number.isFinite(n)) return "—";
@@ -209,6 +210,7 @@ export function ScenarioDistribution({
   bearPrice,
 }: ScenarioDistributionProps) {
   const isMobile = useIsMobile();
+  const cc = getChartColors();
   const xs = distribution.kde.x;
   const ys = distribution.kde.y;
   if (xs.length === 0 || ys.length === 0 || xs.length !== ys.length) {
@@ -344,8 +346,8 @@ export function ScenarioDistribution({
                 ticks={ticks}
                 tickFormatter={(v) => fmtPrice(v)}
                 tick={{ fill: MUTED, fontSize: 11 }}
-                axisLine={{ stroke: "rgba(255,255,255,0.12)" }}
-                tickLine={{ stroke: "rgba(255,255,255,0.12)" }}
+                axisLine={{ stroke: cc.grid }}
+                tickLine={{ stroke: cc.grid }}
               />
               <YAxis hide domain={[0, "dataMax"]} />
               <Tooltip
@@ -376,7 +378,7 @@ export function ScenarioDistribution({
                 y1={0}
                 y2={0}
                 strokeOpacity={0}
-                fill="rgba(255,255,255,0.025)"
+                fill={cc.cardBg}
                 fillOpacity={1}
               />
 
@@ -410,7 +412,7 @@ export function ScenarioDistribution({
                   fall within a tight band. */}
               <ReferenceLine
                 x={distribution.p10}
-                stroke="rgba(255,255,255,0.25)"
+                stroke={cc.referenceLine}
                 strokeDasharray="3 3"
                 label={
                   <ProbLabel
@@ -422,7 +424,7 @@ export function ScenarioDistribution({
               />
               <ReferenceLine
                 x={distribution.p50}
-                stroke="rgba(255,255,255,0.45)"
+                stroke={cc.gridStrong}
                 strokeDasharray="3 3"
                 label={
                   <ProbLabel
@@ -434,7 +436,7 @@ export function ScenarioDistribution({
               />
               <ReferenceLine
                 x={distribution.p90}
-                stroke="rgba(255,255,255,0.25)"
+                stroke={cc.referenceLine}
                 strokeDasharray="3 3"
                 label={
                   <ProbLabel
