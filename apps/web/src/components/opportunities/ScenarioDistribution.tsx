@@ -1,0 +1,107 @@
+"use client";
+
+/**
+ * Probability-distribution-over-price for the opportunity card.
+ *
+ * Replaces the old segmented ScenarioBar (which sized segments by probability
+ * but laid them out by scenario order, hiding the actual price spread/skew).
+ * Here the x-axis IS price: the three LA scenarios (bear/base/bull) are placed
+ * at their dollar targets, their probabilities drive the curve height, and a
+ * dashed line marks the current price — so the card shows *where the
+ * probability mass sits across price* and how skewed the risk/reward is.
+ *
+ * Returns null unless both scenario_probabilities and per_scenario_blended_prices
+ * are present and valid (same contract as ScenarioBar).
+ */
+
+import { useId } from "react";
+import type { ScenarioProbabilities, PerScenarioBlendedPrices } from "@/lib/types";
+
+type Props = {
+  probabilities?: ScenarioProbabilities | null;
+  prices?: PerScenarioBlendedPrices | null;
+  currentPrice?: number | null;
+  formatPrice?: (v: number) => string;
+};
+
+const DEFAULT_FMT = (v: number) => `$${v.toFixed(v < 10 ? 2 : 0)}`;
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+// Catmull-Rom → cubic-bezier smoothing through the points.
+function smooth(p: [number, number][]): string {
+  if (p.length < 2) return "";
+  let d = `M ${p[0][0]},${p[0][1]}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const p0 = p[i - 1] || p[i];
+    const p1 = p[i];
+    const p2 = p[i + 1];
+    const p3 = p[i + 2] || p2;
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C ${c1x},${c1y} ${c2x},${c2y} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+
+export function ScenarioDistribution({ probabilities, prices, currentPrice, formatPrice = DEFAULT_FMT }: Props) {
+  const gid = useId();
+  if (!probabilities || !prices) return null;
+  const { bull: pb, base: pba, bear: pbe } = probabilities;
+  const { bull: bullP, base: baseP, bear: bearP } = prices;
+  if (![pb, pba, pbe, bullP, baseP, bearP].every(isNum)) return null;
+  const sum = pb + pba + pbe;
+  if (sum < 0.95 || sum > 1.05) return null;
+
+  const W = 240, H = 42, PADX = 6, BASE = H - 4, TOP = 5;
+  const lo = Math.min(bearP, currentPrice ?? bearP);
+  const hi = Math.max(bullP, currentPrice ?? bullP);
+  const span = hi - lo || 1;
+  const d0 = lo - span * 0.08;
+  const d1 = hi + span * 0.08;
+  const x = (price: number) => PADX + ((price - d0) / (d1 - d0)) * (W - 2 * PADX);
+  const maxP = Math.max(pb, pba, pbe) || 1;
+  const y = (prob: number) => BASE - (prob / maxP) * (BASE - TOP);
+
+  const peaks = [
+    { price: bearP, prob: pbe },
+    { price: baseP, prob: pba },
+    { price: bullP, prob: pb },
+  ].sort((a, b) => a.price - b.price);
+
+  const curve: [number, number][] = [
+    [x(d0), BASE],
+    ...peaks.map((p) => [x(p.price), y(p.prob)] as [number, number]),
+    [x(d1), BASE],
+  ];
+  const area = `${smooth(curve)} Z`;
+  const cx = currentPrice != null ? x(currentPrice) : null;
+  const pct = (v: number) => Math.round(v * 100);
+
+  return (
+    <div style={{ margin: "8px 0" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none"
+        style={{ display: "block", overflow: "visible" }}>
+        <defs>
+          <linearGradient id={gid} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#f87171" stopOpacity="0.4" />
+            <stop offset="50%" stopColor="#fbbf24" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="#4ade80" stopOpacity="0.4" />
+          </linearGradient>
+        </defs>
+        <path d={area} fill={`url(#${gid})`} stroke="rgba(255,255,255,0.35)" strokeWidth="0.75" />
+        {cx != null && (
+          <line x1={cx} y1={TOP - 3} x2={cx} y2={BASE} stroke="var(--text)" strokeWidth="1"
+            strokeDasharray="2 2" opacity="0.55" />
+        )}
+      </svg>
+      {/* Scenario legend — price + probability, low → high left to right */}
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3, fontSize: "0.64rem", fontWeight: 600 }}>
+        <span style={{ color: "var(--tone-bad, #f87171)" }}>{formatPrice(bearP)} · {pct(pbe)}%</span>
+        <span style={{ color: "var(--tone-warn, #fbbf24)" }}>{formatPrice(baseP)} · {pct(pba)}%</span>
+        <span style={{ color: "var(--tone-good, #4ade80)" }}>{formatPrice(bullP)} · {pct(pb)}%</span>
+      </div>
+    </div>
+  );
+}

@@ -28,7 +28,7 @@
 
 import type { UnifiedOpportunity } from "@/lib/types";
 import { ChannelBadge } from "./ChannelBadge";
-import { ScenarioBar } from "./ScenarioBar";
+import { ScenarioDistribution } from "./ScenarioDistribution";
 import { convictionColor, convictionLabel, streetRatingLabel } from "@/lib/signals";
 
 export type ResearchContext = {
@@ -454,10 +454,12 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         </p>
       )}
 
-      {/* 5. Scenario bar — Bear / Base / Bull with $ targets */}
-      <ScenarioBar
+      {/* 5. Probability-distribution-over-price (bear/base/bull placed at their
+             $ targets; curve height = probability; dashed line = current price) */}
+      <ScenarioDistribution
         probabilities={o.scenario_probabilities}
         prices={o.per_scenario_blended_prices}
+        currentPrice={currentPrice}
       />
 
       {/* 6. Dawo + Street comparison */}
