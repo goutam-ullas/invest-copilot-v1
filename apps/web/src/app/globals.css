@@ -2272,7 +2272,7 @@ html { scroll-behavior: smooth; }
   align-items: center;
   justify-content: center;
   padding: 48px 36px;
-  background: rgba(12, 15, 20, 0.5);
+  background: var(--card);
 }
 .authFormInner { width: 100%; max-width: 340px; }
 .authFormTitle {
@@ -2347,9 +2347,9 @@ html { scroll-behavior: smooth; }
   border-radius: 9px;
   line-height: 1.4;
 }
-.authMsgInfo { background: rgba(91, 143, 185, 0.10); color: #9ecbff; border: 1px solid rgba(91, 143, 185, 0.2); }
-.authMsgError { background: rgba(255, 80, 80, 0.08); color: #ff9090; border: 1px solid rgba(255, 80, 80, 0.18); }
-.authMsgSuccess { background: rgba(91, 143, 185, 0.10); color: #7edc9a; border: 1px solid rgba(91, 143, 185, 0.18); }
+.authMsgInfo { background: var(--accent-bg); color: var(--accent-text); border: 1px solid var(--accent-border); }
+.authMsgError { background: var(--tone-bad-bg); color: var(--tone-bad); border: 1px solid var(--tone-bad-border); }
+.authMsgSuccess { background: var(--tone-good-bg); color: var(--tone-good); border: 1px solid var(--tone-good-border); }
 .authSwitchRow {
   margin-top: 20px;
   text-align: center;
@@ -2373,7 +2373,7 @@ html { scroll-behavior: smooth; }
   font-size: 11px;
   color: rgba(166, 176, 192, 0.5);
 }
-.authFooter a { color: rgba(166, 176, 192, 0.6); text-decoration: none; }
+.authFooter a { color: var(--muted); text-decoration: none; }
 .authFooter a:hover { color: var(--muted); }
 .authPageCentered {
   min-height: 100vh; /* fallback for older browsers */
@@ -2386,7 +2386,7 @@ html { scroll-behavior: smooth; }
     var(--bg);
 }
 .authPageCentered .authFormPanel {
-  background: rgba(12, 15, 20, 0.6);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 18px;
   padding: 40px 36px;

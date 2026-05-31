@@ -531,7 +531,7 @@ function SettingsPageInner() {
                   className="small"
                   style={{
                     padding: "3px 10px", borderRadius: 20, fontWeight: 700,
-                    background: isPro ? "rgba(10,132,255,0.15)" : "rgba(255,255,255,0.07)",
+                    background: isPro ? "rgba(10,132,255,0.15)" : "var(--card2)",
                     color: isPro ? "#4a9eff" : "var(--muted)",
                   }}
                 >
@@ -847,7 +847,7 @@ function SettingsPageInner() {
                         </button>
 
                         {showRateOverrides && (
-                          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 8, padding: "10px", background: "rgba(255,255,255,0.02)", borderRadius: 6 }}>
+                          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 8, padding: "10px", background: "var(--bg-inset)", borderRadius: 6 }}>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                               <span className="small settingsMuted">Federal rate</span>
                               <input type="number" step="0.01" min="0" max="0.5" value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
