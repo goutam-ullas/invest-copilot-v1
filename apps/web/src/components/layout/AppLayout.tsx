@@ -5,7 +5,6 @@ import { useChat } from "@/providers/ChatProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
-import { ResearchScreen } from "@/components/screens/ResearchScreen";
 // 2026-05-20 — UpdatesScreen import retired. The screen lives in the
 // repo but is no longer mounted from AppLayout while we redesign it.
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
@@ -622,9 +621,8 @@ export function AppLayout() {
               onAnalysisDataReady={handleAnalysisDataReady}
             />
           )}
-          {screen === "research" && (
-            <ResearchScreen key={refreshKey} onOpenResearch={openResearch} />
-          )}
+          {/* Research tab retired 2026-05-31 — `#research*` aliases to
+              Opportunities (which absorbed Saved + Market-backdrop). */}
           {screen === "opportunities" && (
             <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
           )}
@@ -872,7 +870,7 @@ export function AppLayout() {
       <nav className="mobileBottomBar">
         {/* 2026-05-20 — Updates mobile tab retired with the desktop
             entry while the Updates surface is being redesigned. */}
-        {(["portfolio", "opportunities", "research"] as Screen[]).map((s) => (
+        {(["portfolio", "opportunities"] as Screen[]).map((s) => (
           <button
             key={s}
             className={`mobileTab ${screen === s && !chatDrawerOpen ? "mobileTabActive" : ""}`}

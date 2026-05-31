@@ -28,7 +28,7 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
 **Forward-looking pipeline (Phases 1–6.1, shipped 2026-04-18 in commits `d76b1ed3` → `333f8b5a`)**: structurally fixes the original bear bias (11/43/46 → 25/40/35-ish target) and brings the LA up to professional-parity sell-side framing. See `ROADMAP.md` Sprint 8 for the full per-phase breakdown.
 
-**Frontend**: Screen-based layout with hash routing (`#`, `#strategy`, `#research`). Three screens: Portfolio, Analysis, Research. Ask Dawo (AI copilot) is a resizable left panel. ActionsPanel (recommendations, simulations) is a collapsible right panel.
+**Frontend**: Screen-based layout with hash routing. **Two top-level tabs** (2026-05-31): **Portfolio** (`#`/`#portfolio` — holdings with verdict+conviction lens, diagnostics, risk; absorbed the old Analysis tab) and **Opportunities** (`#opportunities` — ideas feed + hybrid search/screener + **Saved** (watchlist) segment + collapsible **Market backdrop** macro section). The old **Research** tab was retired; `#research`, `#research/macro`, `#research/watchlist`, `#analysis`, `#strategy` all alias to their new homes. Single-symbol deep-dive at `#symbol/<TICKER>`. Ask Dawo (AI copilot) is a resizable left panel. ActionsPanel (recommendations, simulations) is a collapsible right panel.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -605,7 +605,7 @@ Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 
 Three-column layout: CopilotPanel (left, resizable) | Content Zone (center, 1fr) | ActionsPanel (right, collapsible).
 
-**Routing**: Hash-based — `#` = Portfolio, `#strategy` = Analysis, `#research` = Research.
+**Routing**: Hash-based — `#`/`#portfolio` = Portfolio, `#opportunities` = Opportunities, `#symbol/<TICKER>` = deep-dive. Legacy `#strategy`/`#analysis` → Portfolio; `#research`/`#research/*` → Opportunities (Research tab retired 2026-05-31).
 
 **Entry point**: `page.tsx` → `AuthGate` → `AppLayout` (the production layout component).
 

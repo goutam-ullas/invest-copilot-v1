@@ -14,24 +14,37 @@
  */
 
 import { useEffect, useState, useMemo, useCallback } from "react";
-import { opportunities } from "@/lib/client";
-import type { UnifiedOpportunity, OpportunitiesResponse } from "@/lib/types";
+import { opportunities, watchlistGet } from "@/lib/client";
+import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem } from "@/lib/types";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { CompareTable } from "@/components/shared/CompareTable";
+import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
+
+type OppView = "ideas" | "saved";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+  // Deep-link landing (legacy #research/watchlist + #research/macro → here).
+  initialView?: OppView;
+  openMacro?: boolean;
 };
 
-export function OpportunitiesScreen({ onOpenResearch }: Props) {
+export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", openMacro = false }: Props) {
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
   const [meta, setMeta] = useState<OpportunitiesResponse["meta"]>({});
   const [loading, setLoading] = useState(true);
+
+  // Ideas | Saved segment + the Market-backdrop (macro) collapsible — absorbed
+  // from the retired Research tab (its Watchlist + Macro sub-tabs).
+  const [view, setView] = useState<OppView>(initialView);
+  const [showMacro, setShowMacro] = useState<boolean>(openMacro);
+  const [wlItems, setWlItems] = useState<WatchlistItem[]>([]);
+  const [wlLoading, setWlLoading] = useState(false);
 
   // NL screener (search bar) state
   const [screenResult, setScreenResult] = useState<NlScreenResult | null>(null);
@@ -46,7 +59,7 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
   // Compare mode
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
   const [showCompare, setShowCompare] = useState(false);
-  const { isWatched, toggle: toggleWatch } = useWatchlist();
+  const { isWatched, toggle: toggleWatch, watched } = useWatchlist();
 
   const toggleCompare = useCallback((symbol: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -76,6 +89,19 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
+
+  // Enriched watchlist (price · day-change · verdict) — loaded only when the
+  // Saved view is open; re-fetches when the shared watched set changes.
+  useEffect(() => {
+    if (view !== "saved") return;
+    let cancelled = false;
+    setWlLoading(true);
+    watchlistGet()
+      .then((r) => { if (!cancelled) setWlItems(r?.items || []); })
+      .catch(() => { if (!cancelled) setWlItems([]); })
+      .finally(() => { if (!cancelled) setWlLoading(false); });
+    return () => { cancelled = true; };
+  }, [view, watched]);
 
   return (
     <div className="opportunitiesScreenRoot" style={{ paddingTop: 24, paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
@@ -151,8 +177,33 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
         </div>
       )}
 
+      {/* ── Ideas | Saved segment (Saved = watchlist, from retired Research) ── */}
+      <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4 }}>
+        {(["ideas", "saved"] as OppView[]).map((v) => (
+          <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
+            {v === "ideas" ? "Ideas" : "Saved"}
+          </button>
+        ))}
+      </div>
+
+      {/* ── Saved (watchlist) ────────────────────────────────────── */}
+      {view === "saved" &&
+        (wlLoading && wlItems.length === 0 ? (
+          <div style={{ padding: "24px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>Loading saved…</div>
+        ) : wlItems.length === 0 ? (
+          <div style={{ padding: "32px 4px", color: "var(--muted)", fontSize: "0.86rem" }}>
+            Nothing saved yet. Tap the ☆ on any idea or symbol page to save it here.
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 1, marginTop: 12 }}>
+            {wlItems.map((it) => (
+              <SavedRow key={it.symbol} it={it} onOpen={onOpenResearch} onRemove={toggleWatch} />
+            ))}
+          </div>
+        ))}
+
       {/* ── Ideas feed (filters + compare + grid) ────────────────── */}
-      {opps.length > 0 ? (
+      {view === "ideas" && (opps.length > 0 ? (
         <section style={{ marginTop: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <h2 style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", margin: 0 }}>
@@ -208,7 +259,76 @@ export function OpportunitiesScreen({ onOpenResearch }: Props) {
               ? "No ranked ideas right now — try a screen above."
               : "No ideas yet. Use the search above to screen for stocks."}
         </div>
+      ))}
+
+      {/* ── Market backdrop (macro) — collapsible; absorbed from Research ── */}
+      <section style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+        <button
+          onClick={() => setShowMacro((v) => !v)}
+          aria-expanded={showMacro}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            width: "100%", background: "transparent", border: "none", cursor: "pointer",
+            padding: "4px 0", color: "inherit", textAlign: "left",
+          }}
+        >
+          <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>
+            Market backdrop
+          </span>
+          <span style={{ fontSize: "0.7rem", color: "var(--muted)",
+            transform: showMacro ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>▾</span>
+        </button>
+        {showMacro && <div style={{ marginTop: 12 }}><MacroResearchPanel /></div>}
+      </section>
+    </div>
+  );
+}
+
+const segBtn = (active: boolean): React.CSSProperties => ({
+  fontSize: "0.78rem", fontWeight: 600, padding: "5px 14px", borderRadius: 8, cursor: "pointer",
+  border: "1px solid " + (active ? "var(--accent, #1A8FD4)" : "var(--border)"),
+  background: active ? "rgba(51,136,204,0.12)" : "transparent",
+  color: active ? "var(--accent, #1A8FD4)" : "var(--muted)",
+});
+
+function SavedRow({ it, onOpen, onRemove }: {
+  it: WatchlistItem;
+  onOpen: (sym: string) => void;
+  onRemove: (sym: string) => void;
+}) {
+  const dc = it.day_change_pct;
+  const dcColor = dc == null ? "var(--muted)" : dc >= 0 ? "var(--tone-good, #34d399)" : "var(--tone-bad, #f87171)";
+  const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`);
+  return (
+    <div
+      onClick={() => onOpen(it.symbol)}
+      style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px",
+        cursor: "pointer", borderRadius: 8, transition: "background 0.12s" }}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-inset)")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+    >
+      <button
+        onClick={(e) => { e.stopPropagation(); onRemove(it.symbol); }}
+        title="Remove from saved" aria-label="Remove from saved"
+        style={{ background: "none", border: "none", cursor: "pointer", padding: 0,
+          fontSize: "1rem", lineHeight: 1, color: "var(--accent, #1A8FD4)", flexShrink: 0 }}
+      >★</button>
+      <span style={{ fontWeight: 700, color: "var(--text)", minWidth: 64 }}>{it.symbol}</span>
+      <span style={{ flex: 1 }} />
+      {it.analyst_view && (
+        <span style={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.03em",
+          color: it.analyst_view === "POSITIVE" ? "var(--tone-good, #34d399)"
+            : it.analyst_view === "NEGATIVE" ? "var(--tone-bad, #f87171)" : "var(--muted)" }}>
+          {it.analyst_view === "POSITIVE" ? "Undervalued"
+            : it.analyst_view === "NEGATIVE" ? "Overvalued" : "Fair value"}
+        </span>
       )}
+      <span style={{ minWidth: 88, textAlign: "right", color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+        {it.price == null ? "—" : `$${it.price.toFixed(2)}`}
+      </span>
+      <span style={{ minWidth: 72, textAlign: "right", color: dcColor, fontVariantNumeric: "tabular-nums" }}>
+        {fmtPct(dc)}
+      </span>
     </div>
   );
 }

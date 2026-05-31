@@ -28,11 +28,12 @@ describe('TopNav', () => {
     expect(screen.getByText('Dawo')).toBeInTheDocument()
   })
 
-  it('renders all three nav items', () => {
+  it('renders the two nav items', () => {
     render(<TopNav {...defaultProps} />)
     expect(screen.getByText('Portfolio')).toBeInTheDocument()
     expect(screen.getByText('Opportunities')).toBeInTheDocument()
-    expect(screen.getByText('Research')).toBeInTheDocument()
+    // 2026-05-31 — Research tab retired.
+    expect(screen.queryByText('Research')).not.toBeInTheDocument()
   })
 
   it('shows PRO badge for pro tier', () => {
@@ -54,12 +55,7 @@ describe('TopNav', () => {
     expect(onNavigate).toHaveBeenCalledWith('opportunities')
   })
 
-  it('navigates to research on click', () => {
-    const onNavigate = vi.fn()
-    render(<TopNav {...defaultProps} onNavigate={onNavigate} />)
-    fireEvent.click(screen.getByText('Research'))
-    expect(onNavigate).toHaveBeenCalledWith('research')
-  })
+  // 2026-05-31 — Research tab retired (folded into Portfolio + Opportunities).
 
   it('shows action buttons when handlers provided', () => {
     render(<TopNav {...defaultProps} />)

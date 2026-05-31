@@ -26,12 +26,15 @@ describe('parseHash', () => {
     expect(parseHash('#thesis')).toEqual({ screen: null, symbol: null })
   })
 
-  it('aliases legacy #analysis to portfolio, recognises research + opportunities', () => {
+  it('aliases legacy #analysis + #research to their new homes, recognises opportunities', () => {
     // 2026-05-19 — Portfolio + Analysis merged; #analysis aliases to portfolio.
     expect(parseHash('analysis')).toMatchObject({ screen: 'portfolio', symbol: null })
     expect(parseHash('#analysis')).toMatchObject({ screen: 'portfolio', symbol: null })
-    expect(parseHash('research')).toMatchObject({ screen: 'research', symbol: null })
-    expect(parseHash('#research')).toMatchObject({ screen: 'research', symbol: null })
+    // 2026-05-31 — Research retired; #research + #research/<sub> alias to opportunities.
+    expect(parseHash('research')).toMatchObject({ screen: 'opportunities', symbol: null })
+    expect(parseHash('#research')).toMatchObject({ screen: 'opportunities', symbol: null })
+    expect(parseHash('#research/macro')).toMatchObject({ screen: 'opportunities' })
+    expect(parseHash('#research/watchlist')).toMatchObject({ screen: 'opportunities' })
     expect(parseHash('opportunities')).toMatchObject({ screen: 'opportunities', symbol: null })
   })
 
@@ -78,7 +81,7 @@ describe('screenFromHash', () => {
 
   it('passes through known screen hashes', () => {
     expect(screenFromHash('analysis')).toBe('portfolio')  // legacy alias
-    expect(screenFromHash('research')).toBe('research')
+    expect(screenFromHash('research')).toBe('opportunities')  // 2026-05-31 alias
     expect(screenFromHash('opportunities')).toBe('opportunities')
     expect(screenFromHash('portfolio')).toBe('portfolio')
   })

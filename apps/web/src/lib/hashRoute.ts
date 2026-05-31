@@ -74,8 +74,14 @@ export function parseHash(raw?: string): HashState {
     const sym = (symRaw || "").trim().toUpperCase();
     return { screen: null, symbol: sym || null };
   }
-  if (h === "portfolio" || h === "research" || h === "opportunities") {
+  if (h === "portfolio" || h === "opportunities") {
     return { screen: h as Screen, symbol: null, researchTab: null };
+  }
+  // 2026-05-31 — Research tab retired. `#research` aliases to Opportunities
+  // (its ideas feed duplicated Opportunities; holdings-with-verdict lives in
+  // the Portfolio holdings table; Watchlist + Macro folded into Opportunities).
+  if (h === "research") {
+    return { screen: "opportunities", symbol: null, researchTab: null };
   }
   // 2026-05-19 — Portfolio + Analysis merged. `#analysis` is a legacy
   // alias for `#portfolio`.
@@ -88,11 +94,14 @@ export function parseHash(raw?: string): HashState {
   // `research/macro` (or any future research/<tab>) routes to the Research
   // screen with a sub-tab selected. Unknown sub-tabs fall through to null
   // (the screen treats null as the default Stocks tab).
+  // `#research/macro` + `#research/watchlist` alias to Opportunities; the sub
+  // is carried in researchTab so AppLayout lands on the right segment
+  // (watchlist → Saved view, macro → Market-backdrop open).
   if (h.startsWith("research/")) {
     const sub = h.slice("research/".length).split("/", 1)[0].toLowerCase().trim();
     const tab: ResearchTab | null =
-      sub === "macro" || sub === "stocks" || sub === "watchlist" ? (sub as ResearchTab) : null;
-    return { screen: "research", symbol: null, researchTab: tab };
+      sub === "macro" || sub === "watchlist" ? (sub as ResearchTab) : null;
+    return { screen: "opportunities", symbol: null, researchTab: tab };
   }
   if (h === "strategy") {
     return { screen: "analysis", symbol: null };

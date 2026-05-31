@@ -31,12 +31,13 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   // to `#portfolio` in hashRoute for legacy URLs.
   { key: "portfolio", label: "Portfolio" },
   // 2026-05-19 — Opportunities promoted from buried sub-sections in
-  // Portfolio + Analysis to a first-class top-level tab. Sits before
-  // Research because the natural reading flow is curated-feed first
-  // ("what should I look at"), freeform exploration second ("tell me
-  // more about NVDA").
+  // Portfolio + Analysis to a first-class top-level tab.
+  // 2026-05-31 — Research tab retired: its ideas feed duplicated
+  // Opportunities, its holdings-with-verdict view already lives in the
+  // Portfolio holdings table, and its Watchlist + Macro sub-tabs were
+  // folded into Opportunities (Saved segment + Market-backdrop section).
+  // `#research`/`#research/*` alias to Opportunities in hashRoute.
   { key: "opportunities", label: "Opportunities" },
-  { key: "research", label: "Research" },
 ];
 
 export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
