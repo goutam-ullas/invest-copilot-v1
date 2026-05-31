@@ -194,7 +194,7 @@ input[type="number"]::-webkit-inner-spin-button {
   padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: #14191f;
+  background: var(--card2);
   font-size: 13px;
   color: var(--muted);
 }
@@ -291,7 +291,7 @@ input[type="number"]::-webkit-inner-spin-button {
 .table th {
   color: #aeb9c4;
   font-weight: 700;
-  background: #10151b;
+  background: var(--card2);
   position: sticky;
   top: 0;
   z-index: 1;
@@ -662,7 +662,7 @@ input[type="number"]::-webkit-inner-spin-button {
   padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: #161d24;
+  background: var(--card2);
   font-size: 11px;
   color: var(--muted);
 }
@@ -701,7 +701,7 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .drawer {
-  background: #11161d;
+  background: var(--surface);
   color: var(--text);
   border-left: 1px solid var(--border);
 }
@@ -4114,7 +4114,7 @@ select.input,
 .modalBackdrop {
   position: fixed;
   inset: 0;
-  background: rgba(5, 7, 10, 0.72);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4123,7 +4123,7 @@ select.input,
 }
 
 .modalCard {
-  background: #131920;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 24px;
@@ -4131,7 +4131,7 @@ select.input,
   max-width: 680px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--elev-3);
 }
 
 /* ── CSV Upload Modal ── */
@@ -4184,7 +4184,7 @@ select.input,
 .csvPasteArea {
   width: 100%;
   box-sizing: border-box;
-  background: rgba(0,0,0,0.3);
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
