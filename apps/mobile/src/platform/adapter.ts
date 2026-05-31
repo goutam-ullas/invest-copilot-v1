@@ -11,7 +11,8 @@
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
-import * as FileSystem from "expo-file-system";
+// SDK 53+ moved the string-file helpers to the /legacy entry point.
+import * as FileSystem from "expo-file-system/legacy";
 import Constants from "expo-constants";
 import { configureCore, type KVStore, type PlatformAdapter } from "@dawo/core";
 
