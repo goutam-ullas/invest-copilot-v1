@@ -338,42 +338,38 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(26,143,212,0.4)")}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
     >
-      {/* Compare checkbox (float top-left when onToggleCompare is provided). */}
-      {onToggleCompare && (
-        <button
-          onClick={(e) => { e.stopPropagation(); onToggleCompare(o.symbol, e); }}
-          title={compareSelected ? "Remove from comparison" : "Add to comparison"}
-          aria-label={compareSelected ? "Remove from comparison" : "Add to comparison"}
-          style={{
-            position: "absolute",
-            top: 10,
-            left: 10,
-            width: 20, height: 20, borderRadius: 4,
-            border: `1.5px solid ${compareSelected ? "var(--accent, #1A8FD4)" : "var(--border)"}`,
-            background: compareSelected ? "var(--accent, #1A8FD4)" : "var(--bg-inset)",
-            color: compareSelected ? "#fff" : "transparent",
-            cursor: "pointer",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: "0.65rem",
-            fontWeight: 700,
-            padding: 0,
-            opacity: compareSelected ? 1 : 0.55,
-            transition: "opacity 0.15s, border-color 0.15s",
-            zIndex: 1,
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.opacity = compareSelected ? "1" : "0.55"; }}
-        >
-          {compareSelected ? "✓" : ""}
-        </button>
-      )}
-
       {/* 1. Header — symbol + sector left, UPSIDE callout right */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 10, paddingLeft: onToggleCompare ? 22 : 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 10 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            {/* Compare checkbox — small, inline beside the symbol name. */}
+            {onToggleCompare && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onToggleCompare(o.symbol, e); }}
+                title={compareSelected ? "Remove from comparison" : "Add to comparison"}
+                aria-label={compareSelected ? "Remove from comparison" : "Add to comparison"}
+                style={{
+                  width: 14, height: 14, borderRadius: 3,
+                  border: `1.5px solid ${compareSelected ? "var(--accent, #1A8FD4)" : "var(--border)"}`,
+                  background: compareSelected ? "var(--accent, #1A8FD4)" : "var(--bg-inset)",
+                  color: compareSelected ? "#fff" : "transparent",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "0.5rem",
+                  fontWeight: 700,
+                  padding: 0,
+                  flexShrink: 0,
+                  opacity: compareSelected ? 1 : 0.55,
+                  transition: "opacity 0.15s, border-color 0.15s",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.opacity = compareSelected ? "1" : "0.55"; }}
+              >
+                {compareSelected ? "✓" : ""}
+              </button>
+            )}
             <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
             {o.data_depth === "deep" && (
               <span
