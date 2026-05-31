@@ -40,6 +40,14 @@ _TOP_N = int(os.getenv("CHART_NARRATIVE_TOP_N", "8"))
 # if its CUMULATIVE move clears the full floor. RUN_GAP tolerates a flat day mid-run.
 _PER_DAY_FRAC = float(os.getenv("CHART_NARRATIVE_PER_DAY_FRAC", "0.5"))
 _RUN_GAP = int(os.getenv("CHART_NARRATIVE_RUN_GAP", "1"))
+# Trend-leg (swing/ZigZag) detection — catches slow multi-week drifts that the
+# per-day spike detector misses (a 7-week −12% slide of <3.5% days never trips
+# the spike bar). A new pivot forms when price reverses _TREND_THRESH% off the
+# last extreme; legs kept only if long + large enough to be a real "trend".
+_TREND_THRESH = float(os.getenv("CHART_NARRATIVE_TREND_THRESH_PCT", "8.0"))   # reversal %
+_TREND_MIN_DAYS = int(os.getenv("CHART_NARRATIVE_TREND_MIN_DAYS", "10"))      # trading days
+_TREND_MIN_MOVE = float(os.getenv("CHART_NARRATIVE_TREND_MIN_MOVE_PCT", "8.0"))  # leg %
+_TREND_TOP_N = int(os.getenv("CHART_NARRATIVE_TREND_TOP_N", "6"))
 # Attribution needs ALL material events in the window, not just the newest-severe
 # top-N the display path shows — otherwise an older in-window catalyst (e.g. a
 # 9-month-old earnings/regulatory event) gets truncated and its move reads as
@@ -164,6 +172,72 @@ def _event_explanation(title: str, react_pct: float, cls: str) -> str:
     return f"{title}. A modest {p} move vs. the market {when}."
 
 
+def _weeks(n_days: int) -> str:
+    w = max(1, round(n_days / 5.0))   # ~5 trading days/week
+    return f"{w} week{'s' if w != 1 else ''}"
+
+
+def _trend_legs(dates: list[str], prices: list[float], r_idio: list[float]) -> list[dict]:
+    """Percent-reversal ZigZag → major directional legs (the slow multi-week
+    trends the per-day spike detector misses). A pivot forms when price reverses
+    `_TREND_THRESH`% off the running extreme; legs are kept only when long + large
+    enough to be a real trend. The final in-progress leg is included so a current
+    trend surfaces. Returns trend-annotation dicts. Never raises."""
+    n = len(prices)
+    if n < max(3, _TREND_MIN_DAYS):
+        return []
+    raw: list[tuple[int, int, int]] = []   # (s_idx, e_idx, direction)
+    last_pivot = 0
+    hi_idx = lo_idx = 0
+    trend = 0   # 0 unknown, +1 up, -1 down
+    for i in range(1, n):
+        if prices[i] > prices[hi_idx]:
+            hi_idx = i
+        if prices[i] < prices[lo_idx]:
+            lo_idx = i
+        # reversal DOWN off the running high → confirm a top (ends an up-leg)
+        if (trend >= 0 and hi_idx > last_pivot and prices[i] > 0
+                and (prices[hi_idx] / prices[i] - 1.0) * 100.0 >= _TREND_THRESH):
+            raw.append((last_pivot, hi_idx, 1))
+            last_pivot, lo_idx, trend = hi_idx, i, -1
+            continue
+        # reversal UP off the running low → confirm a bottom (ends a down-leg)
+        if (trend <= 0 and lo_idx > last_pivot and prices[lo_idx] > 0
+                and (prices[i] / prices[lo_idx] - 1.0) * 100.0 >= _TREND_THRESH):
+            raw.append((last_pivot, lo_idx, -1))
+            last_pivot, hi_idx, trend = lo_idx, i, 1
+            continue
+    if (n - 1) > last_pivot:
+        d = 1 if prices[n - 1] >= prices[last_pivot] else -1
+        raw.append((last_pivot, n - 1, d))
+
+    legs: list[dict] = []
+    for s, e, _d in raw:
+        ndays = e - s
+        if ndays < _TREND_MIN_DAYS:
+            continue
+        mv = (prices[e] / prices[s] - 1.0) * 100.0
+        if abs(mv) < _TREND_MIN_MOVE:
+            continue
+        idio = _cum_idio_pct(r_idio, s + 1, e)
+        up = mv >= 0
+        in_progress = e == n - 1
+        verb = ("climbing" if up else "sliding") if in_progress else ("climbed" if up else "slid")
+        lead = (f"Since {_md(dates[s])}" if in_progress
+                else f"Over {_weeks(ndays)} ({_md(dates[s])}–{_md(dates[e])})")
+        expl = (f"{lead}, the stock {verb} {mv:+.1f}% "
+                f"({idio:+.1f}% beyond the market) — a sustained "
+                f"{'up' if up else 'down'}trend{' (ongoing)' if in_progress else ''}.")
+        legs.append({
+            "start_date": dates[s], "end_date": dates[e], "n_days": ndays,
+            "move_pct": round(mv, 1), "idio_pct": round(idio, 1),
+            "direction": "up" if up else "down", "in_progress": in_progress,
+            "explanation": expl,
+        })
+    legs.sort(key=lambda L: -abs(L["move_pct"]))
+    return legs[:_TREND_TOP_N]
+
+
 def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -> dict:
     """Per-symbol chart narration. Returns event_annotations (keyed by date) +
     move_annotations (significant moves with no explaining event) + a summary.
@@ -171,7 +245,8 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
     sym = (symbol or "").strip().upper()
     reg = (region or "us").strip().lower()
     base = {"ok": True, "symbol": sym, "region": reg, "window": window,
-            "event_annotations": {}, "move_annotations": [], "summary": None}
+            "event_annotations": {}, "move_annotations": [],
+            "trend_annotations": [], "summary": None}
     if not CHART_NARRATIVE_ENABLED:
         return {**base, "skipped": True, "reason": "feature_disabled"}
     if not sym:
@@ -330,8 +405,12 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
         for a in event_annotations.values():
             a.pop("_prio", None)
 
+        # ── trend legs: slow multi-week drifts the spike detector misses ──
+        trend_annotations = _trend_legs(dates, prices, r_idio)
+
         out = {**base, "event_annotations": event_annotations,
-               "move_annotations": move_annotations, "summary": summary}
+               "move_annotations": move_annotations,
+               "trend_annotations": trend_annotations, "summary": summary}
         return _maybe_polish(out)
     except Exception as e:
         log.exception("build_chart_narrative(%s) failed: %s", sym, e)

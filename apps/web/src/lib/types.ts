@@ -739,6 +739,18 @@ export type ChartMoveAnnotation = {
   explained_by?: string | null;             // driving event title, when attributed
   explained_date?: string | null;
 };
+// A multi-week directional leg (ZigZag swing) — the slow trends the per-day
+// spike detector misses.
+export type ChartTrendAnnotation = {
+  start_date: string;
+  end_date: string;
+  n_days: number;
+  move_pct: number;       // cumulative price move over the leg (%)
+  idio_pct: number;       // market-adjusted component (%)
+  direction: "up" | "down";
+  in_progress: boolean;   // the final, still-running leg
+  explanation: string;
+};
 export type ChartNarrativeResponse = {
   ok: boolean;
   symbol: string;
@@ -746,6 +758,7 @@ export type ChartNarrativeResponse = {
   window?: string | null;
   event_annotations: Record<string, ChartEventAnnotation>;   // keyed by "YYYY-MM-DD"
   move_annotations: ChartMoveAnnotation[];
+  trend_annotations?: ChartTrendAnnotation[];
   summary?: string | null;
   skipped?: boolean;
 };

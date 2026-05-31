@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ChartNarrativeResponse, ChartMoveAnnotation } from "@/lib/types";
+import type { ChartNarrativeResponse, ChartMoveAnnotation, ChartTrendAnnotation } from "@/lib/types";
 
 // Tier 3 — "What moved the stock". Lifts the move-attribution out of the chart's
 // hover-only tooltips into a browsable, collapsible timeline: the narrative
@@ -31,6 +31,18 @@ function attribution(m: ChartMoveAnnotation): { tag: string; tone: "event" | "ma
   return { tag: "No clear catalyst", tone: "none" };
 }
 
+function weeksLabel(n: number): string {
+  const w = Math.max(1, Math.round((n || 0) / 5));
+  return `${w} week${w === 1 ? "" : "s"}`;
+}
+function trendDateLabel(t: ChartTrendAnnotation): string {
+  return t.in_progress ? `Since ${md(t.start_date)}` : `${md(t.start_date)}–${md(t.end_date)}`;
+}
+const subHeader: React.CSSProperties = {
+  fontSize: "0.62rem", fontWeight: 700, textTransform: "uppercase",
+  letterSpacing: "0.05em", color: "var(--muted)", padding: "8px 14px 2px",
+};
+
 export default function ChartMovesPanel({
   narrative,
 }: {
@@ -42,9 +54,13 @@ export default function ChartMovesPanel({
     .slice()
     // most-recent first by anchor date
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const trends = (narrative?.trend_annotations || [])
+    .slice()
+    .sort((a, b) => (b.end_date || "").localeCompare(a.end_date || ""));   // most-recent first
   const summary = narrative?.summary || null;
+  const hasRows = moves.length > 0 || trends.length > 0;
 
-  if (!narrative || (moves.length === 0 && !summary)) return null;
+  if (!narrative || (!hasRows && !summary)) return null;
 
   return (
     <div
@@ -67,7 +83,7 @@ export default function ChartMovesPanel({
           padding: "10px 14px",
           background: "transparent",
           border: "none",
-          cursor: moves.length ? "pointer" : "default",
+          cursor: hasRows ? "pointer" : "default",
           textAlign: "left",
           color: "inherit",
         }}
@@ -95,7 +111,7 @@ export default function ChartMovesPanel({
             </div>
           )}
         </div>
-        {moves.length > 0 && (
+        {hasRows && (
           <span
             aria-hidden
             style={{
@@ -111,8 +127,42 @@ export default function ChartMovesPanel({
         )}
       </button>
 
-      {open && moves.length > 0 && (
-        <div style={{ borderTop: "1px solid var(--border)", padding: "4px 0" }}>
+      {open && hasRows && (
+        <div style={{ borderTop: "1px solid var(--border)" }}>
+          {/* Trends — slow multi-week legs (the shape of the chart) */}
+          {trends.length > 0 && (
+            <div style={{ padding: "4px 0" }}>
+              <div style={subHeader}>Trends</div>
+              {trends.map((t, i) => {
+                const up = t.direction === "up";
+                return (
+                  <div key={`tr-${i}`} style={{ display: "flex", gap: 12, padding: "9px 14px",
+                    borderTop: i === 0 ? "none" : "1px solid rgba(255,255,255,0.05)", alignItems: "baseline" }}>
+                    <div style={{ flexShrink: 0, width: 86, fontSize: "0.7rem", color: "var(--muted)", lineHeight: 1.3 }}>
+                      {trendDateLabel(t)}
+                    </div>
+                    <div style={{ flexShrink: 0, width: 58, fontSize: "0.82rem", fontWeight: 800,
+                      color: up ? "#4ade80" : "#f87171", textAlign: "right" }}>
+                      {up ? "+" : ""}{t.move_pct}%
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.3 }}>
+                        {up ? "Uptrend" : "Downtrend"}{t.in_progress ? " (ongoing)" : ""} · {weeksLabel(t.n_days)}
+                      </div>
+                      <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 2, lineHeight: 1.4 }}>
+                        {t.idio_pct >= 0 ? "+" : ""}{t.idio_pct}% beyond the market
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Notable moves — sharp event-driven spikes within those legs */}
+          {moves.length > 0 && (
+          <div style={{ padding: "4px 0", borderTop: trends.length > 0 ? "1px solid rgba(255,255,255,0.07)" : "none" }}>
+          <div style={subHeader}>Notable moves</div>
           {moves.map((m, i) => {
             const up = (m.move_pct ?? 0) >= 0;
             const att = attribution(m);
@@ -173,6 +223,8 @@ export default function ChartMovesPanel({
               </div>
             );
           })}
+          </div>
+          )}
         </div>
       )}
     </div>
