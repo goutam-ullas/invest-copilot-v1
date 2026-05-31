@@ -25,6 +25,12 @@ async function needsOnboarding(_userId: string): Promise<boolean> {
 
 type Mode = "signin" | "signup" | "reset";
 
+/** Google/Apple OAuth buttons. The handlers are wired (signInWithOAuth), but
+ *  keep this OFF until the providers + redirect URLs are configured in the
+ *  Supabase dashboard — otherwise the buttons error on click. Flip to true once
+ *  the dashboard side is done. */
+const OAUTH_ENABLED = false;
+
 function getInitialMode(fallback: Mode = "signin"): Mode {
   if (typeof window === "undefined") return fallback;
   const p = new URLSearchParams(window.location.search).get("mode");
@@ -215,9 +221,9 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
           </div>
           <h2 className="authFormTitle">{title}</h2>
 
-          {/* OAuth buttons (Google + Apple). Requires the providers to be
-              configured in the Supabase dashboard with redirect URLs. */}
-          {mode !== "reset" && (
+          {/* OAuth buttons (Google + Apple). Gated by OAUTH_ENABLED until the
+              providers are configured in the Supabase dashboard. */}
+          {mode !== "reset" && OAUTH_ENABLED && (
             <>
               <button
                 type="button"
