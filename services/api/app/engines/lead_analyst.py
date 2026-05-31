@@ -1861,7 +1861,7 @@ def run_lead_analyst(
         # template already attached by _handle_finalize_report) → preserve
         # agent draft (only as a last resort; logged loudly).
         try:
-            from .narrative_composer import generate_final_narrative
+            from .narrative_composer import generate_final_narrative, _latest_live_price
 
             # Preserve the agent's draft before we overwrite — kept for
             # ops / debug via `checklist_json._thesis_draft_agent`.
@@ -1889,10 +1889,22 @@ def run_lead_analyst(
             except Exception as _ele:
                 log.warning("evidence_ledger v2 build failed for %s: %s", symbol, _ele)
 
+            # #7 — anchor the thesis prose percentages to the LIVE price. `price`
+            # is the analysis-time anchor (used for the $ targets, which are
+            # absolute and unchanged); but the upside % in the prose must match
+            # what the symbol page / opportunity cards show (both recompute vs
+            # the live close), else the paragraph reads as internally
+            # contradictory (e.g. "+39.3% vs $63.17" while live is $47.15).
+            _live_anchor = _latest_live_price(symbol)
+            _composer_price = (
+                _live_anchor
+                if isinstance(_live_anchor, (int, float)) and _live_anchor > 0
+                else price
+            )
             narrative = generate_final_narrative(
                 verdict=verdict,
                 symbol=symbol,
-                current_price=price,
+                current_price=_composer_price,
                 sector=sector,
                 evidence_ledger=_evidence_ledger_v2,
             )

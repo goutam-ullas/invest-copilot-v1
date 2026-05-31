@@ -148,25 +148,6 @@ def generate_final_narrative(
     if not (isinstance(current_price, (int, float)) and current_price > 0):
         current_price = _derive_current_price_from_verdict(verdict)
 
-    # #7 — anchor every upside % in the prose to the LIVE price. The passed /
-    # derived price can be the analysis-time snapshot, which may be stale; the
-    # symbol page + opportunity cards already recompute upside against the live
-    # close, so a stale composer anchor made the thesis percentages read as
-    # internally contradictory (e.g. "+39.3% vs $63.17" while live was $47.15).
-    # Prefer the freshest market close; fall back to the passed/derived price.
-    _live = _latest_live_price(symbol)
-    if isinstance(_live, (int, float)) and _live > 0:
-        if (
-            isinstance(current_price, (int, float))
-            and current_price > 0
-            and abs(_live - current_price) / current_price >= 0.02
-        ):
-            log.info(
-                "narrative_composer: re-anchored %s current_price %.2f -> live %.2f",
-                symbol, current_price, _live,
-            )
-        current_price = _live
-
     # Build the structured input payload. All numbers here are the
     # FINAL reconciled ones — the whole point of this module.
     # Phase 7.26/D1 — build the source pool ONCE and pass to both the
