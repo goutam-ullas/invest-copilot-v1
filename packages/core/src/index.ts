@@ -1,11 +1,11 @@
 /**
  * @dawo/core public surface.
  *
- * P0: the platform-adapter seam is in place. P1 will move the following from
- * apps/web/src/lib into this package (routed through the adapter):
- *   - api/client.ts         (283 fns; localStorage/window/document → adapter)
- *   - types/*.ts            (types.ts, symbolTypes.ts, chat-types.ts — as-is)
- *   - lib/*                 (format, glossary, signals, labels, screenerFilters)
- *   - state/*               (chat/watchlist/auth/runs state-machines, React-free)
+ * P1 (in progress): self-contained logic now lives here (types + pure libs),
+ * shared by web + mobile. The 283-fn API client moves next, routed through the
+ * PlatformAdapter (see adapter.ts; `getAuthToken` keeps @supabase out of core).
  */
 export * from "./adapter";
+export * from "./types";
+export * from "./lib";
+export * from "./api/http";

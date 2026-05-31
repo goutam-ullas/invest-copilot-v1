@@ -23,6 +23,13 @@ export interface PlatformAdapter {
   kv: KVStore;
   /** Sensitive persistence (auth/demo tokens). Web may alias this to `kv`. */
   secure: KVStore;
+  /**
+   * Resolve the current auth Bearer token (Supabase session JWT or demo token).
+   * Keeps `@supabase/supabase-js` out of core: web reads the session +
+   * localStorage demo token; mobile reads the session + SecureStore demo token.
+   * Returns null when unauthenticated.
+   */
+  getAuthToken(): Promise<string | null>;
   /** Base URL for normal API calls. Web: "/api". Mobile: absolute backend URL. */
   getBaseUrl(): string;
   /** Base URL for streaming (bypasses any proxy timeout). */

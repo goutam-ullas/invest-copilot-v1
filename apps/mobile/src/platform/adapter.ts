@@ -37,10 +37,22 @@ export function setAuthExpiredHandler(fn: () => void): void {
   onAuthExpiredHandler = fn;
 }
 
+/** Resolves the Bearer token: SecureStore demo token first, else Supabase session.
+ *  P2 injects the Supabase client via setSupabaseSessionGetter(). */
+let getSupabaseToken: () => Promise<string | null> = async () => null;
+export function setSupabaseSessionGetter(fn: () => Promise<string | null>): void {
+  getSupabaseToken = fn;
+}
+
 export function buildMobileAdapter(): PlatformAdapter {
   return {
     kv: asyncKV,
     secure: secureKV,
+    async getAuthToken() {
+      const demo = await SecureStore.getItemAsync("dawo_demo_token");
+      if (demo) return demo;
+      return getSupabaseToken();
+    },
     getBaseUrl: () => BACKEND_URL,
     getStreamUrl: () => BACKEND_URL,
     isLocalhost: () => false,
