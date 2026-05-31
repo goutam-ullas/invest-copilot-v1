@@ -63,6 +63,27 @@
   --bg-inset: rgba(255, 255, 255, 0.04);
   --shadow: none;
   --fg: #e8eaed;
+  /* ── Design-system v2 tokens (2026-05-31) — additive; dark values chosen
+     to keep existing dark output identical. Light overrides below. ── */
+  --text-2: #b4bac4;                          /* secondary text, between --text and --muted */
+  --border-strong: rgba(255, 255, 255, 0.12); /* emphasis dividers */
+  /* Elevation ladder — cards adopt elev-2, dialogs elev-3 */
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.40);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.55);
+  /* Theme-aware semantic tints — fill (-bg) + outline (-border); the solid
+     --tone-* above stays the AA text/dot color on top of the tint */
+  --tone-good-bg: rgba(74, 222, 128, 0.14);   --tone-good-border: rgba(74, 222, 128, 0.30);
+  --tone-warn-bg: rgba(251, 191, 36, 0.14);   --tone-warn-border: rgba(251, 191, 36, 0.30);
+  --tone-bad-bg: rgba(248, 113, 113, 0.14);   --tone-bad-border: rgba(248, 113, 113, 0.30);
+  --tone-info-bg: rgba(34, 211, 238, 0.14);   --tone-info-border: rgba(34, 211, 238, 0.30);
+  --accent-bg: rgba(21, 120, 181, 0.16);      --accent-border: rgba(21, 120, 181, 0.34);
+  /* Overlay scrim for modal/drawer backdrops */
+  --scrim: rgba(0, 0, 0, 0.62);
+  /* Tooltip / popover surface */
+  --tooltip-bg: #1b1d22;
+  --tooltip-text: #e8eaed;
+  --tooltip-border: rgba(255, 255, 255, 0.10);
   /* ── Typography: system-first, clean ── */
   --title: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --sans: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
@@ -75,20 +96,25 @@
   --fs-caption: 0.82rem;
 }
 
-/* ── Light theme overrides ── */
+/* ── Light theme overrides (bolder v2, 2026-05-31) ──
+   Page moves off pure white to a soft cool-gray so white --card surfaces
+   float with real elevation. Slate-tinted neutrals + solid pale tints. */
 [data-theme="light"] {
-  --bg: #ffffff;
-  --bg-rgb: 255, 255, 255;
-  --card: #f5f6f8;
-  --card2: #eceef1;
-  --card-hover: #e8eaed;
-  --input-bg: #f0f1f3;
-  --border: rgba(0, 0, 0, 0.12);
-  --border-soft: rgba(0, 0, 0, 0.08);
+  --bg: #f1f3f6;              /* soft cool-gray page (was #ffffff) */
+  --bg-rgb: 241, 243, 246;
+  --card: #ffffff;           /* pure white now reads as elevated (was #f5f6f8) */
+  --card2: #f5f7fa;          /* inset surface (was #eceef1) */
+  --card-hover: #eef1f5;     /* (was #e8eaed) */
+  --surface: #ffffff;        /* overlay/popover surface = white card (override the dark var(--card2) map) */
+  --input-bg: #ffffff;       /* white field on gray page (was #f0f1f3) */
+  --border: rgba(15, 23, 42, 0.12);     /* slate hairline (was rgba(0,0,0,0.12)) */
+  --border-soft: rgba(15, 23, 42, 0.07);
+  --border-strong: rgba(15, 23, 42, 0.18);
   --overlay-rgb: 0, 0, 0;
-  --text: #1a1a2e;
+  --text: #0f172a;           /* slate-900 (was #1a1a2e) */
+  --text-2: #475569;         /* slate-600 secondary, ~7:1 on #fff */
   --text-inv: #e8eaed;
-  --muted: #4b5563;
+  --muted: #64748b;          /* slate-500, AA on white surfaces (was #4b5563) */
   --accent: #1478B5;
   --accent-2: #1478B5;
   --accent-subtle: rgba(20, 120, 181, 0.10);
@@ -103,9 +129,25 @@
   --tone-warn: #b45309;
   --tone-bad: #b91c1c;
   --tone-info: #0e7490;
-  --bg-inset: rgba(0, 0, 0, 0.03);
+  /* Solid pale tint fills — translucent washes vanish on the gray page, so
+     light tints are near-white pastels; the 700-shade tone text clears AA. */
+  --tone-good-bg: #e7f6ec;   --tone-good-border: #b7e3c4;
+  --tone-warn-bg: #fdf0dc;   --tone-warn-border: #f3d9a8;
+  --tone-bad-bg: #fde8e8;    --tone-bad-border: #f4bcbc;
+  --tone-info-bg: #e0f2f7;   --tone-info-border: #b3dfeb;
+  --accent-bg: #e3f0f8;      --accent-border: #b8dcf0;
+  --bg-inset: rgba(15, 23, 42, 0.04);
   --shadow: 0 1px 3px rgba(0,0,0,0.08);
-  --fg: #1a1a2e;
+  --fg: #0f172a;
+  /* Elevation — soft slate shadows that lift white cards off the gray page */
+  --elev-1: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --elev-2: 0 6px 16px -4px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --elev-3: 0 18px 40px -8px rgba(15, 23, 42, 0.18), 0 4px 10px rgba(15, 23, 42, 0.08);
+  /* Scrim + tooltip — dark tooltip on light is a deliberate contrast pop */
+  --scrim: rgba(15, 23, 42, 0.45);
+  --tooltip-bg: #0f172a;
+  --tooltip-text: #f8fafc;
+  --tooltip-border: rgba(15, 23, 42, 0.18);
 }
 
 html {
