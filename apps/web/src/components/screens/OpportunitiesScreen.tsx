@@ -101,7 +101,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
   }, [view, watched]);
 
   return (
-    <div className="opportunitiesScreenRoot" style={{ paddingTop: 20, paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
+    <div className="opportunitiesScreenRoot" style={{ paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
       {/* Search/research a ticker OR describe a screen — the prominent top entry. */}
       <div style={{ position: "relative", marginBottom: 4 }}>
         <ResearchSearchBar
