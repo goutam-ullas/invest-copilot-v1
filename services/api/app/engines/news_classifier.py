@@ -875,6 +875,7 @@ def run_news_classification(
     client: Any | None = None,
     model: str | None = None,
     symbol: str | None = None,
+    since: str | None = None,
 ) -> dict[str, Any]:
     """Process up to `batch_size` pending rows from news_articles_raw.
 
@@ -940,12 +941,20 @@ def run_news_classification(
                 "LIKE :symtok"
             )
             params["symtok"] = f"%,{sym_filter},%"
+        # Optional recency floor — classify only articles newer than `since`
+        # (ISO date/datetime). Used by the cost-capped backfill to limit a
+        # symbol's classification to a 1-year horizon instead of its full
+        # history, so a fixed budget covers more symbols.
+        since_clause = ""
+        if since:
+            since_clause = " AND published_at >= :since"
+            params["since"] = since
         try:
             rows = conn.execute(text(f"""
                 SELECT id, url, source, headline, body_excerpt,
                        published_at, related_symbols_hint
                 FROM news_articles_raw
-                WHERE classification_status = 'pending'{sym_clause}
+                WHERE classification_status = 'pending'{sym_clause}{since_clause}
                 ORDER BY published_at DESC
                 LIMIT :lim
             """), params).fetchall()

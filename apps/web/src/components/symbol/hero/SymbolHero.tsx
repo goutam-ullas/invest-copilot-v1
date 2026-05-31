@@ -514,7 +514,9 @@ export function SymbolHero({
   useEffect(() => {
     let cancelled = false;
     setChartNarrative(null);
-    stockChartNarrative(symbol, "5y")
+    // 1-year window: our classified-news coverage is a ~12-month horizon, so
+    // attributing moves beyond that would falsely read as "no clear catalyst".
+    stockChartNarrative(symbol, "year")
       .then((res) => { if (!cancelled && res?.ok) setChartNarrative(res); })
       .catch(() => { /* graceful — tooltips stay factual-only */ });
     return () => { cancelled = true; };
@@ -547,7 +549,7 @@ export function SymbolHero({
   useEffect(() => {
     let cancelled = false;
     setSymbolEvents([]);
-    stockEvents(symbol, "5y")
+    stockEvents(symbol, "year")
       .then((res) => {
         if (cancelled) return;
         if (res?.ok && Array.isArray(res.events)) setSymbolEvents(res.events);

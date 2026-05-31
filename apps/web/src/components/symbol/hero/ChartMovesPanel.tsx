@@ -74,7 +74,10 @@ export default function ChartMovesPanel({
       >
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: "0.82rem", fontWeight: 700, letterSpacing: "0.01em" }}>
-            What moved the stock
+            What moved the stock{" "}
+            <span style={{ fontSize: "0.66rem", fontWeight: 500, color: "var(--muted)" }}>
+              · last 12 months
+            </span>
           </div>
           {summary && (
             <div
