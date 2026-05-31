@@ -582,6 +582,7 @@ Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 - JSONB columns in PostgreSQL → TEXT columns in SQLite (use `json_type` variable)
 - Brand name is **Dawo** everywhere (company and AI advisor are the same entity)
 - Accent color: `#1A8FD4` (vivid navy)
+- **Theming (design-system v2, 2026-05-31)**: Both dark + light themes are driven by CSS variables in `globals.css` (`:root` = dark, `[data-theme="light"]` = light override; toggled via Settings, persisted as `dawo_theme`, bootstrapped in `layout.tsx`). **Always use tokens, never hardcoded colors** — hardcoded `rgba(255,255,255,..)`/dark hex break in light mode. Token vocabulary: surfaces `--bg`/`--card`/`--card2`/`--surface`/`--input-bg`; text `--text`/`--text-2`/`--muted`; lines `--border`/`--border-soft`/`--border-strong`; elevation `--elev-1/2/3`; semantic tints `--tone-{good,warn,bad,info}` (solid text/dot) + `--tone-*-bg`/`--tone-*-border` (fill+outline) + `--accent-bg`/`--accent-border`; `--scrim` (modal backdrops); `--tooltip-bg/text/border`. For **charts** (Recharts SVG attrs can't resolve `var()`), import from `components/charts/theme.ts` and call `getChartColors()`/`getLabelStyle()`/`getGridColors()`/`getSeriesColors()` at render; the static `CHART_COLORS` export is a theme-aware Proxy. Light mode is a bolder slate ramp (soft gray `--bg`, white cards float with elevation).
 
 ---
 
