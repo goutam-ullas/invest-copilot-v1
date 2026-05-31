@@ -30,6 +30,16 @@ npx expo run:ios                  # build + iOS simulator  (needs Xcode)
 npx expo run:android              # build + Android emulator (needs Android Studio)
 ```
 
+### ⚠️ Toolchain gotchas (this machine: Xcode 26.5 / Ruby 4.0 / Node 25)
+- **Empty `LANG` breaks `pod install`** (`Unicode Normalization not appropriate for
+  ASCII-8BIT`). Always build with a UTF-8 locale (add to `~/.zshrc`):
+  ```bash
+  export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+  npx expo run:ios
+  ```
+- **No iOS simulator runtime** (`No iOS devices available`) →
+  `xcodebuild -downloadPlatform iOS` (one-time ~7GB), or Xcode → Settings → Components.
+
 ## EAS (cloud builds + store submission) — when ready for P8
 ```bash
 npm i -g eas-cli && eas login
