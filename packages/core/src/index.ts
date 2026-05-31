@@ -9,3 +9,4 @@ export * from "./adapter";
 export * from "./types";
 export * from "./lib";
 export * from "./api/http";
+export * from "./api/endpoints";
