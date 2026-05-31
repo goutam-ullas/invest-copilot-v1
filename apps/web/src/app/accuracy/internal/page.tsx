@@ -985,7 +985,7 @@ export default function BenchmarksPage() {
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
             <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "#1578B5", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
-              Start 30-day free trial
+              Unlock Pro — free in beta
             </a>
             <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid #3f3f46", color: "#d4d4d8", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
               or start free

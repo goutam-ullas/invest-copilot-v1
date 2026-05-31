@@ -123,9 +123,10 @@ export function LandingPage() {
           <a href="#sample" className="landingNavLink">Sample</a>
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
+          <a href="/track-record" className="landingNavLink">Track record</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/login" className="landingNavCta">Get started free</a>
+          <a href="/signup" className="landingNavCta">Get started free</a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -142,8 +143,8 @@ export function LandingPage() {
           Research any stock. Analyze your whole portfolio. Every call backed by an evidence trail.
         </p>
         <div className="landingCtas">
-          <a href="/login" className="landingCtaPrimary">Get started free</a>
-          <a href="/demo" className="landingCtaSecondary">Try demo</a>
+          <a href="/demo" className="landingCtaPrimary">Try demo</a>
+          <a href="/signup" className="landingCtaPrimary landingCtaAlt">Get started free</a>
         </div>
         <p style={{ marginTop: 10, fontSize: "0.78rem", color: "var(--muted)" }}>
           Free during beta · No credit card required
@@ -164,13 +165,13 @@ export function LandingPage() {
               <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score - grounded in SEC filings.</p>
             </div>
             <DemoCycler stocks={DEMO_STOCKS} />
-            <p className="landingDemoDisclaimer">Illustrative examples — not real companies. Run Dawo on any ticker for live output.</p>
+            <p className="landingDemoDisclaimer">Sample layout, illustrative companies. <a href="/demo">Run Dawo live on AAPL, NVDA, or any ticker →</a></p>
           </div>
 
-          {/* RHS — every portfolio, scored across six dimensions */}
+          {/* RHS — every portfolio, scored across six health dimensions */}
           <div className="landingSampleCol">
             <div className="landingSampleColHeader">
-              <h2 className="landingSampleColTitle">Every portfolio, scored across six dimensions</h2>
+              <h2 className="landingSampleColTitle">Every portfolio, scored across six health dimensions</h2>
               <p className="landingSampleColSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk - plus stress tests for real scenarios.</p>
             </div>
             <div className="landingHealthGrid">
@@ -379,8 +380,8 @@ export function LandingPage() {
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
         <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>See it on your portfolio.</h2>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started free</a>
-          <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Try demo</a>
+          <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Try demo</a>
+          <a href="/signup" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--card2)", border: "1px solid var(--border-strong)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started free</a>
         </div>
       </section>
 
@@ -440,8 +441,9 @@ export function LandingPage() {
       {/* ── Footer ──────────────────────────────────────────────── */}
       <footer className="landingFooter">
         <div className="landingFooterLinks">
-          <a href="#sample">Sample</a>
+          <a href="/#sample">Sample</a>
           <a href="/accuracy">Accuracy</a>
+          <a href="/track-record">Track record</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
@@ -453,6 +455,10 @@ export function LandingPage() {
           <span className="landingFooterBetaTag">BETA</span>
           <span>Feedback shapes the roadmap.</span>
           <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
+        </div>
+        {/* Award credential. */}
+        <div className="landingFooterCredential">
+          Best Project — Product Faculty AI PM Demo Day · judged by product leaders from OpenAI, Anthropic &amp; Menlo Ventures.
         </div>
         <p className="landingDisclaimer">
           Dawo provides data-driven portfolio analysis for informational and educational purposes only.

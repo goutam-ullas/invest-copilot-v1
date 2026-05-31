@@ -1071,7 +1071,7 @@ export function SymbolCard({
             Forensic analysis, management sentiment, insider activity, forward models, and more.
           </div>
           <a href="#upgrade" style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--tone-good)" }}>
-            Start 30-day free trial &rarr;
+            Unlock Pro — free in beta &rarr;
           </a>
         </div>
       )}

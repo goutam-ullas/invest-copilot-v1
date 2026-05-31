@@ -530,6 +530,15 @@ html { scroll-behavior: smooth; }
   transition: opacity 0.15s;
 }
 .landingCtaPrimary:hover { opacity: 0.88; }
+/* Equal-weight second CTA — same size/weight as the accent primary but a
+   solid neutral fill so the two hero CTAs read co-equal (demo-first for cold
+   HN/PH traffic) rather than primary/secondary. */
+.landingCtaAlt {
+  background: var(--card2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.landingCtaAlt:hover { opacity: 1; background: var(--card-hover); }
 
 .landingCtaSecondary {
   padding: 13px 30px;
@@ -1260,6 +1269,15 @@ html { scroll-behavior: smooth; }
 .landingFooterCopy {
   font-size: 0.8rem;
   color: var(--muted);
+}
+/* Award credential line in the marketing footer. */
+.landingFooterCredential {
+  font-size: 0.72rem;
+  color: var(--text-2);
+  max-width: 640px;
+  margin: 6px auto 0;
+  text-align: center;
+  line-height: 1.5;
 }
 
 /* Phase 7.53 — beta tag adjacent to the FAQ section heading. */

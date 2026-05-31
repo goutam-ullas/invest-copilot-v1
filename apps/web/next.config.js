@@ -32,6 +32,13 @@ const nextConfig = {
         destination: "/accuracy",
         permanent: true,
       },
+      {
+        // /sample is not a route — the nav scrolls to the #sample section on
+        // the home page. Anyone bookmarking/sharing/typing /sample hit a 404.
+        source: "/sample",
+        destination: "/#sample",
+        permanent: true,
+      },
     ];
   },
   async headers() {

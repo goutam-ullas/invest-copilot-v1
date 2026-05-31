@@ -197,7 +197,7 @@ export default function UpgradeGate({
             style={{ fontSize: "0.85rem" }}
             onClick={(e) => { e.stopPropagation(); openModal(); }}
           >
-            {copy.cta} — start free trial
+            {copy.cta} — free during beta
           </button>
         </div>
       </div>
@@ -262,7 +262,7 @@ export default function UpgradeGate({
                   onTrial?.("pro");
                 }}
               >
-                Start 30-day free trial — no credit card
+                Unlock Pro — free during beta
               </button>
               <button
                 className="btn"

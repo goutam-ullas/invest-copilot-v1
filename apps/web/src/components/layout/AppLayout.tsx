@@ -456,8 +456,8 @@ export function AppLayout() {
           <span className="demoBannerText">
             You&apos;re exploring sample data&ensp;·&ensp;Sign up to analyze your real portfolio (Esc to exit)
           </span>
-          <a href="/login" onClick={() => endDemoSession()} className="demoBannerBtn">Sign up free</a>
-          <a href="/login?plan=pro" onClick={() => endDemoSession()} className="demoBannerBtnPro">Start 30-day Pro trial</a>
+          <a href="/signup" onClick={() => endDemoSession()} className="demoBannerBtn">Sign up free</a>
+          <a href="/signup?plan=pro" onClick={() => endDemoSession()} className="demoBannerBtnPro">Unlock Pro — free in beta</a>
           {/* 2026-05-15 — demo users had the LEAST obvious feedback path
               (icon-only FAB tucked in the corner) while signed-in beta
               users got an explicit "Send feedback →" link. Mirror that

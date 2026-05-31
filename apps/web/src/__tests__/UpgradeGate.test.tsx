@@ -51,7 +51,7 @@ describe('UpgradeGate', () => {
     fireEvent.click(cta)
     // Modal should now show the Pro badge and trial button
     expect(screen.getByText('Pro')).toBeInTheDocument()
-    expect(screen.getByText(/Start 30-day free trial/i)).toBeInTheDocument()
+    expect(screen.getByText(/Unlock Pro — free during beta/i)).toBeInTheDocument()
     expect(screen.getByText(/Upgrade to Pro/i)).toBeInTheDocument()
   })
 
@@ -65,7 +65,7 @@ describe('UpgradeGate', () => {
     // Open modal
     fireEvent.click(screen.getByText(/Unlock full research/i))
     // Click trial button
-    fireEvent.click(screen.getByText(/Start 30-day free trial/i))
+    fireEvent.click(screen.getByText(/Unlock Pro — free during beta/i))
     expect(onTrial).toHaveBeenCalledWith('pro')
   })
 })
