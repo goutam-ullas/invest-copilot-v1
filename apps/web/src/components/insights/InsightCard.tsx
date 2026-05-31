@@ -103,7 +103,7 @@ function typeIcon(type: string) {
 
 function accentColor(urgency: string): string {
   if (urgency === "high") return "var(--tone-bad, #ef4444)";
-  if (urgency === "low") return "rgba(255,255,255,0.10)";
+  if (urgency === "low") return "var(--bg-inset)";
   return "var(--tone-warn, #eab308)";
 }
 

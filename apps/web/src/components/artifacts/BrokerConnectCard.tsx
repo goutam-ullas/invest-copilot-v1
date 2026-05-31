@@ -203,7 +203,7 @@ export function BrokerConnectCard() {
                 onClick={() => setAccountMode("existing")}
                 style={{
                   padding: "6px 14px", borderRadius: 6, fontSize: "0.78rem", fontWeight: 600, cursor: "pointer",
-                  background: accountMode === "existing" ? "var(--accent)" : "rgba(255,255,255,0.06)",
+                  background: accountMode === "existing" ? "var(--accent)" : "var(--bg-inset)",
                   color: accountMode === "existing" ? "#fff" : "var(--muted)",
                   border: accountMode === "existing" ? "none" : "1px solid var(--border)",
                 }}
@@ -214,7 +214,7 @@ export function BrokerConnectCard() {
                 onClick={() => setAccountMode("new")}
                 style={{
                   padding: "6px 14px", borderRadius: 6, fontSize: "0.78rem", fontWeight: 600, cursor: "pointer",
-                  background: accountMode === "new" ? "var(--accent)" : "rgba(255,255,255,0.06)",
+                  background: accountMode === "new" ? "var(--accent)" : "var(--bg-inset)",
                   color: accountMode === "new" ? "#fff" : "var(--muted)",
                   border: accountMode === "new" ? "none" : "1px solid var(--border)",
                 }}

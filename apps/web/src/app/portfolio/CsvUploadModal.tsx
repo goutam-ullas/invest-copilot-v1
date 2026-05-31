@@ -815,7 +815,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 gap: 12,
                 marginBottom: 8,
                 padding: "8px 10px",
-                background: "rgba(255,255,255,0.03)",
+                background: "var(--bg-inset)",
                 border: "1px solid var(--border, rgba(255,255,255,0.08))",
                 borderRadius: 6,
                 fontSize: "0.74rem",
@@ -1074,7 +1074,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           <div className="csvUploadAdvanced">
             {/* Account targeting — holdings tab only */}
             {!isTransactions && (
-              <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8, border: "1px solid var(--border-soft, #222)" }}>
+              <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "var(--bg-inset)", borderRadius: 8, border: "1px solid var(--border-soft, #222)" }}>
                 <div style={{ fontSize: "0.72rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8, fontWeight: 600 }}>
                   Import to
                 </div>

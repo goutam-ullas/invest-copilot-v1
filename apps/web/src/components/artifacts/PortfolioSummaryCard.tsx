@@ -1006,12 +1006,12 @@ export function PortfolioSummaryCard() {
                 })}
                 margin={{ top: 8, right: 8, left: -10, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
                 <XAxis
                   dataKey="date"
                   tick={{ fontSize: 10, fill: "var(--muted)" }}
                   tickLine={false}
-                  axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
+                  axisLine={{ stroke: "rgba(148,163,184,0.3)" }}
                   tickFormatter={(v: string) => fmtDS(v)}
                   interval="preserveStartEnd"
                   minTickGap={40}

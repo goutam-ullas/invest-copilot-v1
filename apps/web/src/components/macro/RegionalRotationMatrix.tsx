@@ -44,7 +44,7 @@ const COLUMNS: { key: CellKey; label: string }[] = [
 ];
 
 function cellTone(rs: number | null): { bg: string; fg: string } {
-  if (rs == null) return { bg: "rgba(255,255,255,0.04)", fg: "var(--muted)" };
+  if (rs == null) return { bg: "var(--bg-inset)", fg: "var(--muted)" };
   // ±10pp is the practical hot/cold band for regional RS over 3-12mo.
   const clamped = Math.max(-15, Math.min(15, rs));
   const intensity = Math.abs(clamped) / 15; // 0..1

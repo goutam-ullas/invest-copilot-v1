@@ -162,12 +162,12 @@ export function IndicatorDetailDrawer({ indicator, onClose }: Props) {
               <div style={{ width: "100%", height: isMobile ? 240 : 300 }}>
                 <ResponsiveContainer>
                   <LineChart data={detail.history} margin={{ top: 6, right: 12, bottom: 4, left: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.08)" />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.2)" />
                     <XAxis
                       dataKey="date"
                       tick={{ fontSize: 10, fill: "#9ca3af" }}
                       tickLine={false}
-                      axisLine={{ stroke: "rgba(255,255,255,0.18)" }}
+                      axisLine={{ stroke: "rgba(148,163,184,0.32)" }}
                       tickFormatter={shortDate}
                       minTickGap={40}
                     />

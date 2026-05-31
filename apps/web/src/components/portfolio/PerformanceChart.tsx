@@ -327,7 +327,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
         ) : (
           <ResponsiveContainer width="100%" height={220}>
             <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
               <XAxis
                 dataKey="date"
                 tick={{ fontSize: 11, fill: "#6b7280" }}

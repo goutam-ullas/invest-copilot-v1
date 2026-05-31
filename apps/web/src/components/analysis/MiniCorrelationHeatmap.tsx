@@ -9,7 +9,7 @@ function corrColor(v: number): string {
   if (v >= 0.8) return "rgba(239, 68, 68, 0.7)";    // high positive — red
   if (v >= 0.5) return "rgba(245, 158, 11, 0.5)";   // moderate — amber
   if (v >= 0.2) return "rgba(245, 158, 11, 0.25)";  // low positive — light amber
-  if (v >= -0.2) return "rgba(255, 255, 255, 0.05)"; // near zero — neutral
+  if (v >= -0.2) return "var(--bg-inset)"; // near zero — neutral
   return "rgba(59, 130, 246, 0.4)";                  // negative — blue
 }
 

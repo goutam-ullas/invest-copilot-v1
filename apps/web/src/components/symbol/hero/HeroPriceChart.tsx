@@ -251,7 +251,7 @@ const TONE_COLORS: Record<PriceMarker["tone"], string> = {
   good: "#4ade80",
   warn: "#fbbf24",
   bad: "#f87171",
-  muted: "rgba(255,255,255,0.35)",
+  muted: "rgba(148,163,184,0.55)",
   neutral: "#1A8FD4",
 };
 
@@ -267,7 +267,7 @@ const EVENT_COLOR: Record<string, string> = {
   beat: "#4ade80",
   raised: "#4ade80",
   in_line: "#fbbf24",
-  reported: "rgba(255,255,255,0.7)",
+  reported: "rgba(148,163,184,0.85)",
   miss: "#f87171",
   lowered: "#f87171",
 };
@@ -1286,11 +1286,11 @@ function reactionChip(
     fg = up ? "#4ade80" : "#f87171";
     text = `${up ? "▲" : "▼"} ${p} · moved the price`;
   } else if (cls === "muted") {
-    bg = "rgba(255,255,255,0.06)";
+    bg = "rgba(148,163,184,0.14)";
     fg = "var(--muted)";
     text = `≈ flat (${p}) · priced in`;
   } else {
-    bg = "rgba(255,255,255,0.06)";
+    bg = "rgba(148,163,184,0.14)";
     fg = "rgba(232,234,237,0.82)";
     text = `${p} · modest reaction`;
   }
@@ -1420,7 +1420,7 @@ function ChartEventDotsOverlay({
                   background: fill.background,
                   border: fill.border,
                   boxShadow: isActive
-                    ? `0 0 0 2px rgba(255,255,255,0.85), 0 0 6px ${color}`
+                    ? `0 0 0 2px rgba(148,163,184,0.9), 0 0 6px ${color}`
                     : fill.ring
                     ? `0 0 0 2px ${fill.ring}66, 0 0 0 3px rgba(0,0,0,0.45)`
                     : "0 0 0 2px rgba(0,0,0,0.45)",
@@ -1560,10 +1560,10 @@ function ChartAxisEventsOverlay({
                 background: allMuted ? "transparent" : color,
                 border: allMuted ? `1.5px solid ${color}` : "1.5px solid rgba(0,0,0,0.55)",
                 boxShadow: isActive
-                  ? `0 0 0 2px rgba(255,255,255,0.85), 0 0 6px ${color}`
+                  ? `0 0 0 2px rgba(148,163,184,0.9), 0 0 6px ${color}`
                   : hasDrove
-                  ? `0 0 0 2px ${color}66, 0 0 0 3px rgba(255,255,255,0.5)`
-                  : "0 0 0 1.5px rgba(255,255,255,0.55)",
+                  ? `0 0 0 2px ${color}66, 0 0 0 3px rgba(148,163,184,0.6)`
+                  : "0 0 0 1.5px rgba(148,163,184,0.6)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",

@@ -399,7 +399,7 @@ export function FactorRadar({
         <div style={{ height: radarHeight }}>
           <ResponsiveContainer width="100%" height={radarHeight}>
             <RadarChart data={data} cx="50%" cy="50%" outerRadius="72%">
-              <PolarGrid stroke="rgba(255,255,255,0.1)" />
+              <PolarGrid stroke="rgba(148,163,184,0.22)" />
               <PolarAngleAxis
                 dataKey="factor"
                 tick={{ fontSize: 13, fill: "#cbd5e1", fontWeight: 600 }}
@@ -436,7 +436,7 @@ export function FactorRadar({
               chart viewbox. */}
           <ResponsiveContainer width="100%" height={radarHeight}>
             <RadarChart data={data} cx="50%" cy="50%" outerRadius="78%">
-              <PolarGrid stroke="rgba(255,255,255,0.1)" />
+              <PolarGrid stroke="rgba(148,163,184,0.22)" />
               <PolarAngleAxis
                 dataKey="factor"
                 tick={{ fontSize: 10, fill: "#9ca3af" }}

@@ -130,7 +130,7 @@ export function AskUserCard({ data, onAnswer }: Props) {
                     ? "var(--accent, #1A8FD4)"
                     : isDimmed
                     ? "transparent"
-                    : "rgba(255,255,255,0.04)",
+                    : "var(--bg-inset)",
                   color: isSelected ? "#fff" : isDimmed ? "var(--muted)" : "var(--text)",
                   cursor: answered !== null ? "default" : "pointer",
                   opacity: isDimmed ? 0.55 : 1,

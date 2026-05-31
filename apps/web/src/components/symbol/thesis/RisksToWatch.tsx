@@ -71,7 +71,7 @@ function severityBg(severity: string): string {
   const s = String(severity || "").toUpperCase();
   if (s === "HIGH") return "rgba(248,113,113,0.1)";
   if (s === "MEDIUM") return "rgba(251,191,36,0.1)";
-  return "rgba(255,255,255,0.04)";
+  return "var(--bg-inset)";
 }
 
 export function RisksToWatch({ caveats }: RisksToWatchProps) {

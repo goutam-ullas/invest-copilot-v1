@@ -397,7 +397,7 @@ export default function TrackRecordPage() {
                         {threshold > 0 && (
                           <div style={{
                             height: 4, borderRadius: 2,
-                            background: "rgba(255,255,255,0.06)",
+                            background: "var(--bg-inset)",
                             overflow: "hidden", marginBottom: 6,
                           }}>
                             <div style={{
@@ -525,7 +525,7 @@ export default function TrackRecordPage() {
                           <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{bucket}</div>
                           <div style={{
                             height: 5, borderRadius: 3,
-                            background: "rgba(255,255,255,0.06)",
+                            background: "var(--bg-inset)",
                             overflow: "hidden", marginBottom: 4,
                           }}>
                             <div style={{ width: `${Math.min(100, hr * 100)}%`, height: "100%", background: barColor }} />

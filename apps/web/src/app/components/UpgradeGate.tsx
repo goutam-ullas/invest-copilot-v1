@@ -188,7 +188,7 @@ export default function UpgradeGate({
           }}
         >
           {teaserText && (
-            <span style={{ fontSize: "0.95rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
+            <span style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--text)" }}>
               {teaserText}
             </span>
           )}

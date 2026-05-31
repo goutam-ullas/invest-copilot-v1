@@ -98,7 +98,7 @@ export function ScenarioBars(props: ScenarioBarsProps) {
             margin={{ top: isMobile ? 14 : 18, right: isMobile ? 8 : 16, bottom: 6, left: isMobile ? 0 : 8 }}
             barCategoryGap="22%"
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" horizontal vertical={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" horizontal vertical={false} />
             <XAxis
               dataKey="name"
               tick={{ fontSize: isMobile ? 10 : 11, fill: "#9ca3af" }}
@@ -119,7 +119,7 @@ export function ScenarioBars(props: ScenarioBarsProps) {
               // read as a stark grey "ghost" bar obscuring the colored
               // scenario bar. Replace with a faint white tint that
               // matches the rest of the app's hover idiom.
-              cursor={{ fill: "rgba(255,255,255,0.04)" }}
+              cursor={{ fill: "rgba(148,163,184,0.1)" }}
               contentStyle={{
                 background: "var(--card2, #1a1c20)",
                 border: "1px solid var(--border, rgba(255,255,255,0.1))",

@@ -133,7 +133,7 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
               fontWeight: 700,
               padding: "2px 8px",
               borderRadius: 999,
-              background: `${badge.color === "var(--muted)" ? "rgba(255,255,255,0.08)" : "rgba(26,143,212,0.12)"}`,
+              background: `${badge.color === "var(--muted)" ? "var(--bg-inset)" : "rgba(26,143,212,0.12)"}`,
               color: badge.color,
               textTransform: "uppercase",
               letterSpacing: "0.06em",

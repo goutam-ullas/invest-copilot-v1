@@ -90,7 +90,7 @@ export function ScenarioDistribution({ probabilities, prices, currentPrice, form
             <stop offset="100%" stopColor="#4ade80" stopOpacity="0.4" />
           </linearGradient>
         </defs>
-        <path d={area} fill={`url(#${gid})`} stroke="rgba(255,255,255,0.35)" strokeWidth="0.75" />
+        <path d={area} fill={`url(#${gid})`} stroke="rgba(148,163,184,0.5)" strokeWidth="0.75" />
         {cx != null && (
           <line x1={cx} y1={TOP - 3} x2={cx} y2={BASE} stroke="var(--text)" strokeWidth="1"
             strokeDasharray="2 2" opacity="0.55" />

@@ -213,7 +213,7 @@ export function MethodologyFrame({ frame, approachDescription }: MethodologyFram
               );
               const baseColor = methodBarColor(k);
               const bg = isFlagged
-                ? `repeating-linear-gradient(45deg, ${baseColor} 0 4px, rgba(255,255,255,0.02) 4px 8px)`
+                ? `repeating-linear-gradient(45deg, ${baseColor} 0 4px, var(--bg-inset) 4px 8px)`
                 : baseColor;
               return (
                 <div

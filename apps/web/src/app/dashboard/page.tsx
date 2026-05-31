@@ -808,7 +808,7 @@ function ReanalysisQueuePanel({
     v === "POSITIVE" ? "opsPill-pos" : v === "NEGATIVE" ? "opsPill-neg" : "opsPill-neutral";
   const btn = (bg: string): CSSProperties => ({
     fontSize: "0.76rem", fontWeight: 600, padding: "5px 10px", borderRadius: 6,
-    border: "1px solid rgba(255,255,255,0.12)", background: bg, color: "#fff", cursor: "pointer",
+    border: "1px solid var(--border)", background: bg, color: "#fff", cursor: "pointer",
   });
 
   // In-progress strip — approved/running symbols currently being analyzed.
@@ -865,7 +865,7 @@ function ReanalysisQueuePanel({
               style={{
                 display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap",
                 padding: "10px 12px", borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.02)",
+                border: "1px solid var(--border)", background: "var(--bg-inset)",
                 opacity: isBusy ? 0.55 : 1,
               }}
             >

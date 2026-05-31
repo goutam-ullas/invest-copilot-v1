@@ -285,10 +285,10 @@ function ActionCard({ action }: { action: PortfolioReviewAction }) {
     ? "rgba(148,163,184,0.15)"
     : isContribution
     ? "rgba(34,197,94,0.25)"
-    : "rgba(255,255,255,0.08)";
+    : "var(--card2)";
   const bgColor = isContribution
     ? "rgba(34,197,94,0.04)"
-    : "rgba(255,255,255,0.02)";
+    : "var(--bg-inset)";
   const advisorBadge = isHold
     ? { label: "Hold", color: "rgba(148,163,184,0.7)" }
     : isContribution

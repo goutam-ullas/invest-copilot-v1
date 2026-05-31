@@ -100,7 +100,7 @@ function DawoScenarioRail({
           y1={railY}
           x2={W - padX}
           y2={railY}
-          stroke="rgba(255,255,255,0.16)"
+          stroke="rgba(148,163,184,0.3)"
           strokeWidth={1}
           strokeLinecap="round"
         />

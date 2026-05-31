@@ -83,7 +83,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
   }));
 
   const portColor = portReturn >= 0 ? "var(--tone-good)" : "var(--tone-bad)";
-  const benchColor = "rgba(255,255,255,0.4)";
+  const benchColor = "rgba(148,163,184,0.6)";
 
   const ddBadge =
     maxDD < -0.001
@@ -214,7 +214,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
                 dot={false}
                 isAnimationActive={false}
               />
-              <ReferenceLine yAxisId="left" y={totalValue} stroke="rgba(255,255,255,0.15)" strokeDasharray="2 4" />
+              <ReferenceLine yAxisId="left" y={totalValue} stroke="rgba(148,163,184,0.35)" strokeDasharray="2 4" />
             </ComposedChart>
           </ResponsiveContainer>
         </div>

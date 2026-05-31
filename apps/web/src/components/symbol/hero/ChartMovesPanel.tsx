@@ -67,7 +67,7 @@ export default function ChartMovesPanel({
       style={{
         border: "1px solid var(--border)",
         borderRadius: 12,
-        background: "rgba(255,255,255,0.02)",
+        background: "var(--bg-inset)",
         overflow: "hidden",
       }}
     >
@@ -137,7 +137,7 @@ export default function ChartMovesPanel({
                 const up = t.direction === "up";
                 return (
                   <div key={`tr-${i}`} style={{ display: "flex", gap: 12, padding: "9px 14px",
-                    borderTop: i === 0 ? "none" : "1px solid rgba(255,255,255,0.05)", alignItems: "baseline" }}>
+                    borderTop: i === 0 ? "none" : "1px solid var(--border-soft)", alignItems: "baseline" }}>
                     <div style={{ flexShrink: 0, width: 86, fontSize: "0.7rem", color: "var(--muted)", lineHeight: 1.3 }}>
                       {trendDateLabel(t)}
                     </div>
@@ -161,7 +161,7 @@ export default function ChartMovesPanel({
 
           {/* Notable moves — sharp event-driven spikes within those legs */}
           {moves.length > 0 && (
-          <div style={{ padding: "4px 0", borderTop: trends.length > 0 ? "1px solid rgba(255,255,255,0.07)" : "none" }}>
+          <div style={{ padding: "4px 0", borderTop: trends.length > 0 ? "1px solid var(--border-soft)" : "none" }}>
           <div style={subHeader}>Notable moves</div>
           {moves.map((m, i) => {
             const up = (m.move_pct ?? 0) >= 0;
@@ -175,7 +175,7 @@ export default function ChartMovesPanel({
                   display: "flex",
                   gap: 12,
                   padding: "9px 14px",
-                  borderTop: i === 0 ? "none" : "1px solid rgba(255,255,255,0.05)",
+                  borderTop: i === 0 ? "none" : "1px solid var(--border-soft)",
                   alignItems: "baseline",
                 }}
               >

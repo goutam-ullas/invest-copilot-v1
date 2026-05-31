@@ -107,7 +107,7 @@ function viewChipStyles(view: string | null | undefined): {
   const v = view.toUpperCase();
   if (v === "POSITIVE") return { bg: "rgba(34,197,94,0.10)", fg: "var(--tone-good)", arrow: "↑" };
   if (v === "NEGATIVE") return { bg: "rgba(248,113,113,0.10)", fg: "var(--tone-bad)", arrow: "↓" };
-  if (v === "NEUTRAL") return { bg: "rgba(255,255,255,0.05)", fg: "var(--muted)", arrow: "→" };
+  if (v === "NEUTRAL") return { bg: "var(--bg-inset)", fg: "var(--muted)", arrow: "→" };
   return null;
 }
 
@@ -350,7 +350,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             left: 10,
             width: 20, height: 20, borderRadius: 4,
             border: `1.5px solid ${compareSelected ? "var(--accent, #1A8FD4)" : "var(--border)"}`,
-            background: compareSelected ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.02)",
+            background: compareSelected ? "var(--accent, #1A8FD4)" : "var(--bg-inset)",
             color: compareSelected ? "#fff" : "transparent",
             cursor: "pointer",
             display: "inline-flex",

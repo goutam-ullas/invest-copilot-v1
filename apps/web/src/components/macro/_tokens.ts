@@ -40,7 +40,7 @@ export const BORDER = {
   // Standard card border. Honour CSS var when available.
   card: "1px solid var(--border, rgba(255,255,255,0.08))",
   // Faint internal border (cells, secondary rows).
-  faint: "1px solid rgba(255,255,255,0.06)",
+  faint: "1px solid var(--border-soft)",
 } as const;
 
 // Severity palette — used in NewsEventStrip, RegimeHeaderStrip,

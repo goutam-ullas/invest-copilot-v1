@@ -251,7 +251,7 @@ export function PlanCard({ data, messageId }: Props) {
                       ? "rgba(74,222,128,0.14)"
                       : step.status === "skipped"
                       ? "rgba(251,191,36,0.14)"
-                      : "rgba(255,255,255,0.04)",
+                      : "var(--bg-inset)",
                   color: TONE[step.status],
                   fontSize: "0.74rem",
                   fontWeight: 700,

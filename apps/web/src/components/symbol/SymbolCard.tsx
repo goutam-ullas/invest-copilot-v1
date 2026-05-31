@@ -392,7 +392,7 @@ export function SymbolCard({
                     and added both horizontal and vertical strokes. */}
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="rgba(255,255,255,0.12)"
+                  stroke="rgba(148,163,184,0.22)"
                   horizontal={true}
                   vertical={true}
                 />
@@ -404,8 +404,8 @@ export function SymbolCard({
                 <XAxis
                   dataKey="date"
                   tick={{ fontSize: 11, fill: "#9ca3af" }}
-                  tickLine={{ stroke: "rgba(255,255,255,0.2)" }}
-                  axisLine={{ stroke: "rgba(255,255,255,0.2)" }}
+                  tickLine={{ stroke: "rgba(148,163,184,0.32)" }}
+                  axisLine={{ stroke: "rgba(148,163,184,0.32)" }}
                   minTickGap={30}
                   tickFormatter={(d: string) => {
                     // d is "YYYY-MM-DD"
@@ -425,8 +425,8 @@ export function SymbolCard({
                 <YAxis
                   domain={["auto", "auto"]}
                   tick={{ fontSize: 11, fill: "#9ca3af" }}
-                  tickLine={{ stroke: "rgba(255,255,255,0.2)" }}
-                  axisLine={{ stroke: "rgba(255,255,255,0.2)" }}
+                  tickLine={{ stroke: "rgba(148,163,184,0.32)" }}
+                  axisLine={{ stroke: "rgba(148,163,184,0.32)" }}
                   width={55}
                   tickFormatter={(v: number) => `$${Math.round(v)}`}
                 />

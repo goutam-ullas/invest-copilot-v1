@@ -31,7 +31,7 @@ const BAND_COLOR_BY_TONE = {
   good: { fg: "var(--tone-good, #4ade80)", bg: "rgba(74,222,128,0.07)", border: "rgba(74,222,128,0.25)" },
   warn: { fg: "var(--tone-warn, #fbbf24)", bg: "rgba(251,191,36,0.07)", border: "rgba(251,191,36,0.25)" },
   bad: { fg: "var(--tone-bad, #f87171)", bg: "rgba(248,113,113,0.07)", border: "rgba(248,113,113,0.25)" },
-  muted: { fg: "var(--muted, #9ca3af)", bg: "rgba(255,255,255,0.03)", border: "rgba(255,255,255,0.08)" },
+  muted: { fg: "var(--muted, #9ca3af)", bg: "var(--bg-inset)", border: "var(--border-soft)" },
 } as const;
 
 type Tone = keyof typeof BAND_COLOR_BY_TONE;

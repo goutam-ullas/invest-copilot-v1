@@ -495,7 +495,7 @@ export default function BenchmarksPage() {
   return (
     <div style={{ background: "#09090b", minHeight: "100vh", color: "#d4d4d8", fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" }}>
       {/* Nav */}
-      <nav style={{ position: "sticky", top: 0, zIndex: 100, background: "rgba(10,12,16,0.85)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <nav style={{ position: "sticky", top: 0, zIndex: 100, background: "rgba(10,12,16,0.85)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", borderBottom: "1px solid var(--border-soft)", padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <a href="/" style={{ color: "#e4e4e7", fontWeight: 700, fontSize: "1.3rem", textDecoration: "none", letterSpacing: "-0.02em" }}>Dawo</a>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <a href="/#how" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>How it works</a>
@@ -994,7 +994,7 @@ export default function BenchmarksPage() {
         </div>
 
         {/* Footer */}
-        <footer style={{ textAlign: "center", padding: "24px 0", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+        <footer style={{ textAlign: "center", padding: "24px 0", borderTop: "1px solid var(--border-soft)" }}>
           <div style={{ display: "flex", justifyContent: "center", gap: 24, fontSize: "0.82rem", color: "#52525b", marginBottom: 8 }}>
             <a href="/" style={{ color: "#52525b", textDecoration: "none" }}>Home</a>
             <a href="/terms" style={{ color: "#52525b", textDecoration: "none" }}>Terms</a>

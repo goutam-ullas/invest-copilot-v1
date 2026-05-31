@@ -51,7 +51,7 @@ function consensusColor(rating: number | null): string {
 function trendChipStyles(trend: string): { bg: string; fg: string; arrow: string; label: string } {
   if (trend === "raising") return { bg: "rgba(34,197,94,0.10)", fg: "var(--tone-good)", arrow: "▲", label: "Raising" };
   if (trend === "cutting") return { bg: "rgba(248,113,113,0.10)", fg: "var(--tone-bad)", arrow: "▼", label: "Cutting" };
-  return { bg: "rgba(255,255,255,0.05)", fg: "var(--muted)", arrow: "▬", label: "Stable" };
+  return { bg: "var(--bg-inset)", fg: "var(--muted)", arrow: "▬", label: "Stable" };
 }
 
 // Surprise → dot color, matching consensus_engine._surprise_dir (±2%).
@@ -281,8 +281,8 @@ function EarningsRangeChart({
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} preserveAspectRatio="xMidYMid meet">
         {/* y-axis baseline */}
-        <line x1={padX} y1={padY} x2={padX} y2={H - padY} stroke="rgba(255,255,255,0.10)" />
-        <line x1={padX} y1={H - padY} x2={W - padX} y2={H - padY} stroke="rgba(255,255,255,0.10)" />
+        <line x1={padX} y1={padY} x2={padX} y2={H - padY} stroke="rgba(148,163,184,0.28)" />
+        <line x1={padX} y1={H - padY} x2={W - padX} y2={H - padY} stroke="rgba(148,163,184,0.28)" />
         {/* y-axis labels (min/max only — keep it minimal) */}
         <text x={padX - 6} y={padY + 4} fontSize={10} textAnchor="end" fill="var(--muted)">
           ${yMax.toFixed(2)}

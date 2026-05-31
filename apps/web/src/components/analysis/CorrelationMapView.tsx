@@ -15,7 +15,7 @@ function corrColor(v: number): string {
   if (v >= 0.8) return "rgba(239, 68, 68, 0.5)";
   if (v >= 0.5) return "rgba(245, 158, 11, 0.35)";
   if (v >= 0.2) return "rgba(245, 158, 11, 0.15)";
-  if (v >= -0.2) return "rgba(255, 255, 255, 0.05)";
+  if (v >= -0.2) return "var(--bg-inset)";
   return "rgba(59, 130, 246, 0.3)";
 }
 

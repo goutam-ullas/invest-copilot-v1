@@ -274,7 +274,7 @@ export function RiskHeatmap({
               Top + right gutters are smaller but matched (no axis titles
               there). */}
           <ScatterChart margin={{ top: 28, right: 36, bottom: 56, left: 70 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.10)" />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
             {/* Quadrant tints — top-right is the "act on this" zone */}
             <ReferenceArea
               x1={1.5}
@@ -292,7 +292,7 @@ export function RiskHeatmap({
               x2={0.5}
               y1={-0.4}
               y2={0.5}
-              fill="rgba(255,255,255,0.015)"
+              fill="rgba(148,163,184,0.05)"
               fillOpacity={1}
               stroke="none"
               ifOverflow="extendDomain"

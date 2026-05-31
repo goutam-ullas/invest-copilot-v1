@@ -27,7 +27,7 @@ export type HeroCardProps = {
 
 export function HeroCard({ title, subtitle, accent, headerLink, children }: HeroCardProps) {
   const stripeColor =
-    accent === "dawo" ? "var(--accent-text, #1A8FD4)" : "rgba(255,255,255,0.16)";
+    accent === "dawo" ? "var(--accent-text, #1A8FD4)" : "var(--border-strong)";
   return (
     <div
       style={{
