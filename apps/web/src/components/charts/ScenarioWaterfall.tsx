@@ -58,7 +58,7 @@ export function ScenarioWaterfall({ data, height = CHART_HEIGHTS.medium }: Props
         <YAxis
           type="category"
           dataKey="name"
-          tick={{ fontSize: isMobile ? 10 : 12, fill: "#e5e7eb" }}
+          tick={{ fontSize: isMobile ? 10 : 12, fill: CHART_COLORS.axis }}
           axisLine={false}
           tickLine={false}
           width={isMobile ? 70 : 85}
@@ -66,7 +66,7 @@ export function ScenarioWaterfall({ data, height = CHART_HEIGHTS.medium }: Props
         <Tooltip
           {...getTooltipStyle()}
           formatter={(value: number, name: string) => [`${value.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]}
-          cursor={{ fill: "rgba(255,255,255,0.03)" }}
+          cursor={{ fill: CHART_COLORS.cursor }}
         />
         <ReferenceLine x={0} stroke={CHART_COLORS.grid} />
         <Bar dataKey="benchmark" name="benchmark" radius={[4, 4, 4, 4]} barSize={isMobile ? 8 : 10}>

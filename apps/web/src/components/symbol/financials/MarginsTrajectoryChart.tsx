@@ -122,7 +122,7 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
                 tickLine={ax.tickLine}
                 width={getYAxisWidth("percent", isMobile)}
               />
-              <Tooltip cursor={{ stroke: "rgba(255,255,255,0.12)" }} content={<MarginTooltip />} />
+              <Tooltip cursor={{ stroke: cc.cursor }} content={<MarginTooltip />} />
               {SERIES.map((s) => (
                 <Line
                   key={s.key}
@@ -198,7 +198,7 @@ function LatestPointLabel({ x, y, index, rows, seriesKey, color }: any) {
         fontWeight={700}
         fill={color}
         fontFamily="var(--mono, ui-monospace, monospace)"
-        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}
+        style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}
       >
         {`${(v * 100).toFixed(1)}%`}
       </text>

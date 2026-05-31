@@ -116,7 +116,7 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
                 tickLine={ax.tickLine}
                 width={getYAxisWidth("money", isMobile)}
               />
-              <ReferenceLine y={0} stroke="rgba(255,255,255,0.20)" strokeDasharray="2 2" />
+              <ReferenceLine y={0} stroke={cc.referenceLine} strokeDasharray="2 2" />
               <Tooltip cursor={false} content={<FCFTooltip />} wrapperStyle={{ zIndex: 1000, outline: "none" }} />
               <Bar dataKey="fcf" maxBarSize={48}>
                 {rows.map((r, i) => {
@@ -270,13 +270,13 @@ function LatestBarLabel({ x, y, width, index, rows, seriesKey, color }: any) {
     <g style={{ pointerEvents: "none" }}>
       <text x={cx} y={cy} textAnchor="middle" fontSize={10} fontWeight={700} fill={color}
         fontFamily="var(--mono, ui-monospace, monospace)"
-        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+        style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}>
         {fmtUsdShort(curr)}
       </text>
       {yoy && (
         <text x={cx} y={cy - 11} textAnchor="middle" fontSize={8.5} fontWeight={600} fill={yoyColor}
           fontFamily="var(--mono, ui-monospace, monospace)"
-          style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+          style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}>
           {yoy}
         </text>
       )}
@@ -294,7 +294,7 @@ function LatestPointLabel({ x, y, index, rows, seriesKey, color }: any) {
     <g style={{ pointerEvents: "none" }}>
       <text x={(x ?? 0) + 6} y={(y ?? 0) + 4} fontSize={10} fontWeight={700} fill={color}
         fontFamily="var(--mono, ui-monospace, monospace)"
-        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+        style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}>
         {fmtUsdShort(v)}
       </text>
     </g>

@@ -259,13 +259,13 @@ function LatestStackTotalLabel({ x, y, width, index, rows }: any) {
     <g style={{ pointerEvents: "none" }}>
       <text x={cx} y={cy} textAnchor="middle" fontSize={10} fontWeight={700} fill="#e8eaed"
         fontFamily="var(--mono, ui-monospace, monospace)"
-        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+        style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}>
         {fmtUsdShort(total)}
       </text>
       {yoy && (
         <text x={cx} y={cy - 11} textAnchor="middle" fontSize={8.5} fontWeight={600} fill={yoyColor}
           fontFamily="var(--mono, ui-monospace, monospace)"
-          style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}>
+          style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}>
           {yoy}
         </text>
       )}

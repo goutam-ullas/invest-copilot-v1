@@ -115,8 +115,8 @@ export function BalanceSheetTrajectoryChart({ data }: BalanceSheetTrajectoryChar
                 tickLine={ax.tickLine}
                 width={64}
               />
-              <ReferenceLine y={0} stroke="rgba(255,255,255,0.20)" strokeDasharray="2 2" />
-              <Tooltip cursor={{ stroke: "rgba(255,255,255,0.12)" }} content={<BSTooltip />} />
+              <ReferenceLine y={0} stroke={cc.referenceLine} strokeDasharray="2 2" />
+              <Tooltip cursor={{ stroke: cc.cursor }} content={<BSTooltip />} />
               {SERIES.map((s) => (
                 <Line
                   key={s.key}

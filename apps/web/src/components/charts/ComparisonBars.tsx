@@ -45,7 +45,7 @@ export function ComparisonBars({ data, height = CHART_HEIGHTS.compact }: Props) 
         <YAxis
           type="category"
           dataKey="metric"
-          tick={{ fontSize: isMobile ? 10 : 12, fill: "#e5e7eb" }}
+          tick={{ fontSize: isMobile ? 10 : 12, fill: CHART_COLORS.axis }}
           axisLine={false}
           tickLine={false}
           width={isMobile ? 60 : 75}
@@ -56,12 +56,12 @@ export function ComparisonBars({ data, height = CHART_HEIGHTS.compact }: Props) 
             value.toLocaleString(undefined, { maximumFractionDigits: 1 }),
             name === "before" ? "Before" : "After",
           ]}
-          cursor={{ fill: "rgba(255,255,255,0.03)" }}
+          cursor={{ fill: CHART_COLORS.cursor }}
         />
         <Legend
           verticalAlign="top"
           height={24}
-          formatter={(v: string) => <span style={{ color: "#9ca3af", fontSize: 11 }}>{v === "before" ? "Before" : "After"}</span>}
+          formatter={(v: string) => <span style={{ color: CHART_COLORS.axis, fontSize: 11 }}>{v === "before" ? "Before" : "After"}</span>}
         />
         <Bar dataKey="before" name="before" fill={CHART_COLORS.mutedBar} radius={[4, 4, 4, 4]} barSize={12}>
         </Bar>

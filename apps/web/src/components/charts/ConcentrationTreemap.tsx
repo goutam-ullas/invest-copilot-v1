@@ -27,7 +27,7 @@ function TreemapContent({ x, y, width, height, name, size }: any) {
       <text
         x={x + width / 2}
         y={y + height / 2 - (showPct ? 5 : 0)}
-        fill="#e5e7eb"
+        fill={CHART_COLORS.axis}
         fontSize={fs}
         fontWeight={600}
         textAnchor="middle"

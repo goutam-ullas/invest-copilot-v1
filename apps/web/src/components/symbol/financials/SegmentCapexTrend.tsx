@@ -130,7 +130,7 @@ export function SegmentCapexTrend({ history }: SegmentCapexTrendProps) {
                 tickLine={ax.tickLine}
                 width={56}
               />
-              <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} content={<CapexTooltip />} />
+              <Tooltip cursor={{ fill: cc.cursor }} content={<CapexTooltip />} />
               {allSegments.map((seg) => (
                 <Bar
                   key={seg}

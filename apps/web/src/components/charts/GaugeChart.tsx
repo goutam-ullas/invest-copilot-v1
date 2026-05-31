@@ -36,7 +36,7 @@ export function GaugeChart({ value, max = 4000, label, sublabel, height = 140, t
           cx="50%"
           cy="55%"
         >
-          <RadialBar background={{ fill: "rgba(255,255,255,0.04)" }} dataKey="value" cornerRadius={6} />
+          <RadialBar background={{ fill: CHART_COLORS.mutedBar }} dataKey="value" cornerRadius={6} />
         </RadialBarChart>
       </ResponsiveContainer>
       <div style={{

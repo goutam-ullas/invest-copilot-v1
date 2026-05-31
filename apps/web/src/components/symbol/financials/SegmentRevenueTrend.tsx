@@ -169,7 +169,7 @@ export function SegmentRevenueTrend({ history }: SegmentRevenueTrendProps) {
                 width={56}
               />
               <Tooltip
-                cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                cursor={{ fill: cc.cursor }}
                 content={<SegmentTooltip allSegments={allSegments} />}
               />
               {allSegments.map((seg) => (

@@ -230,7 +230,7 @@ function LatestBarLabel({
         fontWeight={700}
         fill={color}
         fontFamily="var(--mono, ui-monospace, monospace)"
-        style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}
+        style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}
       >
         {valueStr}
       </text>
@@ -243,7 +243,7 @@ function LatestBarLabel({
           fontWeight={600}
           fill={yoyColor}
           fontFamily="var(--mono, ui-monospace, monospace)"
-          style={{ paintOrder: "stroke", stroke: "#0a0b0d", strokeWidth: 3, strokeLinejoin: "round" }}
+          style={{ paintOrder: "stroke", stroke: getChartColors().labelStroke, strokeWidth: 3, strokeLinejoin: "round" }}
         >
           {yoy}
         </text>

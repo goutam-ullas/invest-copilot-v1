@@ -140,8 +140,8 @@ export function SegmentOperatingIncomeTrend({ history }: SegmentOperatingIncomeT
                 tickLine={ax.tickLine}
                 width={56}
               />
-              <ReferenceLine y={0} stroke="rgba(255,255,255,0.20)" strokeDasharray="2 2" />
-              <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} content={<OITooltip />} />
+              <ReferenceLine y={0} stroke={cc.referenceLine} strokeDasharray="2 2" />
+              <Tooltip cursor={{ fill: cc.cursor }} content={<OITooltip />} />
               {allSegments.map((seg) => (
                 <Bar
                   key={seg}

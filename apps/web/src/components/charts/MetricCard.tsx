@@ -38,7 +38,7 @@ export function MetricCard({ label, value, sublabel, delta, deltaDirection, seve
       <div
         className="vizMetricValue"
         style={{
-          color: severityColor || "#e5e7eb",
+          color: severityColor || CHART_COLORS.labelFill,
           fontSize: compact ? "1rem" : "1.25rem",
         }}
       >

@@ -31,6 +31,7 @@ import {
 import type { PriceEvent } from "./priceEventClassifier";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { legendLabelFor, weeksAgo } from "./priceEventClassifier";
+import { getChartColors } from "@/components/charts/theme";
 
 export type PriceRow = {
   date: string; // ISO "YYYY-MM-DD"
@@ -295,6 +296,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
   };
   const isPrimary = variant === "primary";
   const isMobile = useIsMobile();
+  const cc = getChartColors(); // theme-aware chart palette (SVG attrs can't use var())
   const chartHeight = isPrimary ? (isMobile ? 200 : 260) : (isMobile ? 160 : 200);
 
   // 2026-05-17 — declutter pass. The chart used to render every supplied
@@ -745,7 +747,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             >
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="rgba(255,255,255,0.09)"
+                stroke={cc.grid}
                 horizontal={true}
                 vertical={false}
               />
@@ -760,22 +762,22 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 dataKey="ts"
                 domain={["dataMin", "dataMax"]}
                 scale="time"
-                tick={{ fontSize: 10, fill: "#9ca3af" }}
+                tick={{ fontSize: 10, fill: cc.axis }}
                 tickLine={false}
-                axisLine={{ stroke: "rgba(255,255,255,0.18)" }}
+                axisLine={{ stroke: cc.gridStrong }}
                 ticks={xTicks}
                 tickFormatter={(t: any) => formatTickFromTs(Number(t), range)}
               />
               <YAxis
                 domain={yDomain}
-                tick={{ fontSize: 10, fill: "#9ca3af" }}
+                tick={{ fontSize: 10, fill: cc.axis }}
                 tickLine={false}
                 axisLine={false}
                 width={44}
                 tickFormatter={(v: number) => `$${Math.round(v)}`}
               />
               <Tooltip
-                cursor={{ stroke: "rgba(255,255,255,0.18)", strokeWidth: 1 }}
+                cursor={{ stroke: cc.cursor, strokeWidth: 1 }}
                 // 2026-05-17 — z-index 1000 lifts the Recharts tooltip
                 // wrapper above our HTML marker overlay (which is a
                 // later DOM sibling in the chart container and was
@@ -862,7 +864,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 <Line
                   type="monotone"
                   dataKey="spyRebased"
-                  stroke="rgba(255,255,255,0.55)"
+                  stroke={cc.seriesMuted}
                   strokeWidth={1.1}
                   strokeDasharray="4 3"
                   dot={false}
@@ -901,7 +903,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               {showVolume && (
                 <Bar
                   dataKey="volumePriceY"
-                  fill="rgba(255,255,255,0.20)"
+                  fill={cc.volumeBar}
                   isAnimationActive={false}
                   barSize={Math.max(1, Math.floor(180 / Math.max(1, chartData.length)))}
                   name="Volume"

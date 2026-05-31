@@ -124,7 +124,7 @@ export function SegmentMarginTrend({ history }: SegmentMarginTrendProps) {
                 tickLine={ax.tickLine}
                 width={48}
               />
-              <Tooltip cursor={{ stroke: "rgba(255,255,255,0.12)" }} content={<MarginTooltip />} />
+              <Tooltip cursor={{ stroke: cc.cursor }} content={<MarginTooltip />} />
               {allSegments.map((seg) => (
                 <Line
                   key={seg}
