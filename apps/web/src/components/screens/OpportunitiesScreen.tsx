@@ -52,7 +52,6 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
   const [oppChannel, setOppChannel] = useState<string>("all");
   const [oppSort, setOppSort] = useState<string>("upside");
   const [oppSector, setOppSector] = useState<string>("all");
-  const [oppDeepOnly, setOppDeepOnly] = useState(false);
 
   // Compare mode
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
@@ -70,8 +69,8 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
   }, []);
 
   const filteredOpps = useMemo(
-    () => filterAndSortOpportunities(opps, oppChannel as any, oppSort as any, oppSector, oppDeepOnly),
-    [opps, oppChannel, oppSort, oppSector, oppDeepOnly]
+    () => filterAndSortOpportunities(opps, oppChannel as any, oppSort as any, oppSector),
+    [opps, oppChannel, oppSort, oppSector]
   );
 
   useEffect(() => {
@@ -217,8 +216,6 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
             onSortChange={(s) => setOppSort(s)}
             activeSector={oppSector}
             onSectorChange={(s) => setOppSector(s)}
-            deepOnly={oppDeepOnly}
-            onDeepOnlyChange={setOppDeepOnly}
           />
           {showCompare && compareSet.size >= 2 && (
             <CompareTable

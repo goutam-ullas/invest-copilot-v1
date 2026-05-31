@@ -12,8 +12,6 @@ type Props = {
   onSortChange: (field: SortField) => void;
   activeSector: string | "all";
   onSectorChange: (sector: string | "all") => void;
-  deepOnly: boolean;
-  onDeepOnlyChange: (v: boolean) => void;
 };
 
 const CHANNEL_OPTIONS: Array<{ value: OpportunityChannel | "all"; label: string }> = [
@@ -65,8 +63,6 @@ export function OpportunityFilters({
   onSortChange,
   activeSector,
   onSectorChange,
-  deepOnly,
-  onDeepOnlyChange,
 }: Props) {
   // Derive unique sectors from opportunities
   const sectors = Array.from(
@@ -117,14 +113,9 @@ export function OpportunityFilters({
           ))}
         </select>
       )}
-
-      {/* Deep only toggle */}
-      <button
-        onClick={() => onDeepOnlyChange(!deepOnly)}
-        style={pillStyle(deepOnly)}
-      >
-        Deep only
-      </button>
+      {/* "Deep only" toggle removed 2026-05-31 — every opportunity in the feed
+          is now Lead-Analyst deep-analyzed (no tiered depth), so the filter was
+          a no-op. */}
     </div>
   );
 }
@@ -155,7 +146,6 @@ export function filterAndSortOpportunities(
   channel: OpportunityChannel | "all",
   sortField: SortField,
   sector: string | "all",
-  deepOnly: boolean,
 ): UnifiedOpportunity[] {
   let filtered = [...opps];
 
@@ -164,9 +154,6 @@ export function filterAndSortOpportunities(
   }
   if (sector !== "all") {
     filtered = filtered.filter((o) => o.sector === sector);
-  }
-  if (deepOnly) {
-    filtered = filtered.filter((o) => o.data_depth === "deep");
   }
 
   filtered.sort((a, b) => {
