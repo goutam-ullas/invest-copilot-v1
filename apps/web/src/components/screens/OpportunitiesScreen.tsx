@@ -25,24 +25,22 @@ import { CompareTable } from "@/components/shared/CompareTable";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
-type OppView = "ideas" | "saved";
+type OppView = "ideas" | "saved" | "macro";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
-  // Deep-link landing (legacy #research/watchlist + #research/macro → here).
+  // Deep-link landing (legacy #research/watchlist → saved, #research/macro → macro).
   initialView?: OppView;
-  openMacro?: boolean;
 };
 
-export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", openMacro = false }: Props) {
+export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: Props) {
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
   const [meta, setMeta] = useState<OpportunitiesResponse["meta"]>({});
   const [loading, setLoading] = useState(true);
 
-  // Ideas | Saved segment + the Market-backdrop (macro) collapsible — absorbed
-  // from the retired Research tab (its Watchlist + Macro sub-tabs).
+  // Ideas · Saved · Market backdrop — one segmented view. Saved + Market
+  // backdrop were absorbed from the retired Research tab.
   const [view, setView] = useState<OppView>(initialView);
-  const [showMacro, setShowMacro] = useState<boolean>(openMacro);
   const [wlItems, setWlItems] = useState<WatchlistItem[]>([]);
   const [wlLoading, setWlLoading] = useState(false);
 
@@ -104,23 +102,8 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", ope
   }, [view, watched]);
 
   return (
-    <div className="opportunitiesScreenRoot" style={{ paddingTop: 24, paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
-      <header style={{ marginBottom: 16 }}>
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--text)", margin: 0,
-          display: "flex", alignItems: "center", gap: 8 }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-          </svg>
-          Opportunities
-        </h1>
-        <p style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: 4, marginBottom: 0, lineHeight: 1.5 }}>
-          Search a stock or describe a screen, or browse ideas surfaced by Dawo's
-          pipeline alongside the Street's view. Research output, not personalized buy calls.
-        </p>
-      </header>
-
-      {/* ── Hybrid search / screener ─────────────────────────────── */}
+    <div className="opportunitiesScreenRoot" style={{ paddingTop: 20, paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
+      {/* Search/research a ticker OR describe a screen — the prominent top entry. */}
       <div style={{ position: "relative", marginBottom: 4 }}>
         <ResearchSearchBar
           onSelectSymbol={(ticker) => onOpenResearch(ticker)}
@@ -177,11 +160,11 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", ope
         </div>
       )}
 
-      {/* ── Ideas | Saved segment (Saved = watchlist, from retired Research) ── */}
-      <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4 }}>
-        {(["ideas", "saved"] as OppView[]).map((v) => (
+      {/* ── Ideas · Saved · Market backdrop segment ──────────────── */}
+      <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
+        {(["ideas", "saved", "macro"] as OppView[]).map((v) => (
           <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-            {v === "ideas" ? "Ideas" : "Saved"}
+            {v === "ideas" ? "Ideas" : v === "saved" ? "Saved" : "Market backdrop"}
           </button>
         ))}
       </div>
@@ -201,6 +184,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", ope
             ))}
           </div>
         ))}
+
+      {/* ── Market backdrop (macro) ──────────────────────────────── */}
+      {view === "macro" && (
+        <div style={{ marginTop: 12 }}>
+          <MacroResearchPanel />
+        </div>
+      )}
 
       {/* ── Ideas feed (filters + compare + grid) ────────────────── */}
       {view === "ideas" && (opps.length > 0 ? (
@@ -260,26 +250,6 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", ope
               : "No ideas yet. Use the search above to screen for stocks."}
         </div>
       ))}
-
-      {/* ── Market backdrop (macro) — collapsible; absorbed from Research ── */}
-      <section style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-        <button
-          onClick={() => setShowMacro((v) => !v)}
-          aria-expanded={showMacro}
-          style={{
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            width: "100%", background: "transparent", border: "none", cursor: "pointer",
-            padding: "4px 0", color: "inherit", textAlign: "left",
-          }}
-        >
-          <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>
-            Market backdrop
-          </span>
-          <span style={{ fontSize: "0.7rem", color: "var(--muted)",
-            transform: showMacro ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>▾</span>
-        </button>
-        {showMacro && <div style={{ marginTop: 12 }}><MacroResearchPanel /></div>}
-      </section>
     </div>
   );
 }
