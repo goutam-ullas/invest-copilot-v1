@@ -516,7 +516,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           role="note"
           title="Outputs depend on the data and assumptions visible to you."
           style={{
-            flex: "1 1 auto",
+            flex: "0 1 auto",
             minWidth: 0,
             margin: "0 10px",
             padding: "3px 8px",
