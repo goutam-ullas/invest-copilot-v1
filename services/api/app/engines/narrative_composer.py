@@ -148,6 +148,25 @@ def generate_final_narrative(
     if not (isinstance(current_price, (int, float)) and current_price > 0):
         current_price = _derive_current_price_from_verdict(verdict)
 
+    # #7 — anchor every upside % in the prose to the LIVE price. The passed /
+    # derived price can be the analysis-time snapshot, which may be stale; the
+    # symbol page + opportunity cards already recompute upside against the live
+    # close, so a stale composer anchor made the thesis percentages read as
+    # internally contradictory (e.g. "+39.3% vs $63.17" while live was $47.15).
+    # Prefer the freshest market close; fall back to the passed/derived price.
+    _live = _latest_live_price(symbol)
+    if isinstance(_live, (int, float)) and _live > 0:
+        if (
+            isinstance(current_price, (int, float))
+            and current_price > 0
+            and abs(_live - current_price) / current_price >= 0.02
+        ):
+            log.info(
+                "narrative_composer: re-anchored %s current_price %.2f -> live %.2f",
+                symbol, current_price, _live,
+            )
+        current_price = _live
+
     # Build the structured input payload. All numbers here are the
     # FINAL reconciled ones — the whole point of this module.
     # Phase 7.26/D1 — build the source pool ONCE and pass to both the
@@ -1233,6 +1252,37 @@ def _derive_current_price_from_verdict(verdict: dict[str, Any]) -> float | None:
             and (1 + upside) > 0
             and target_base > 0):
         return target_base / (1 + upside)
+    return None
+
+
+def _latest_live_price(symbol: str, region: str = "us") -> float | None:
+    """Freshest market close for the symbol — used to anchor every upside %
+    in the thesis prose to the LIVE price rather than the analysis-time
+    snapshot (which can be stale). Mixing a stale anchor with the live price
+    shown elsewhere made the prose read as internally contradictory (e.g.
+    "+39.3% vs $63.17" while the live price was $47.15). Mirrors
+    opportunities._refresh_live_prices_and_upside. Never raises."""
+    sym = str(symbol or "").upper().strip()
+    if not sym:
+        return None
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT close FROM market_price_daily "
+                    "WHERE symbol = :sym AND region = :reg "
+                    "ORDER BY ts DESC LIMIT 1"
+                ),
+                {"sym": sym, "reg": region},
+            ).fetchone()
+        if row and row[0] is not None:
+            v = float(row[0])
+            return v if v > 0 else None
+    except Exception as e:  # pragma: no cover - defensive
+        log.warning("narrative_composer: live-price lookup failed for %s: %s", symbol, e)
     return None
 
 
