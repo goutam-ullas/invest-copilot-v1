@@ -4338,7 +4338,7 @@ html { scroll-behavior: smooth; }
 .copilotChip:hover { color: var(--text); border-color: var(--accent); }
 .copilotChip:disabled { opacity: 0.4; }
 .copilotImportChoices { display: flex; gap: 8px; padding: 8px 16px; }
-.copilotImportChoice { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card-bg); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.copilotImportChoice { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
 .copilotImportChoice:hover { border-color: var(--accent); background: rgba(51,136,204,0.06); }
 .copilotImportChoice strong { font-size: 0.82rem; color: var(--text); }
 .copilotImportChoice span { font-size: 0.7rem; color: var(--muted); }

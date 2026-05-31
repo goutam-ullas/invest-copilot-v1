@@ -181,7 +181,7 @@ export default function UpgradeGate({
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            background: "rgba(10,14,24,0.65)",
+            background: "var(--scrim)",
             borderRadius: 8,
             gap: 8,
             padding: 16,
@@ -219,8 +219,8 @@ export default function UpgradeGate({
         >
           <div
             style={{
-              background: "#131926",
-              border: "1px solid rgba(255,255,255,0.1)",
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
               borderRadius: 12,
               padding: 32,
               maxWidth: 440,

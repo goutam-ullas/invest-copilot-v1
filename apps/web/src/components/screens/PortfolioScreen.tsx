@@ -1629,7 +1629,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     padding: "8px 12px 4px", marginTop: 8,
                     borderBottom: "1px solid var(--border-soft, #333)",
                   }}>
-                    <span style={{ fontWeight: 600, fontSize: "0.82rem", color: "var(--text-primary)" }}>{acctName}</span>
+                    <span style={{ fontWeight: 600, fontSize: "0.82rem", color: "var(--text)" }}>{acctName}</span>
                     <span style={{
                       fontSize: "0.68rem", fontWeight: 500, padding: "1px 8px",
                       borderRadius: 10, border: `1px solid ${badgeColor}33`,
@@ -1637,7 +1637,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     }}>
                       {TYPE_LABEL[acctType] || acctType}
                     </span>
-                    <span style={{ marginLeft: "auto", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-primary)" }}>
+                    <span style={{ marginLeft: "auto", fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>
                       ${acctTotal.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                     </span>
                   </div>

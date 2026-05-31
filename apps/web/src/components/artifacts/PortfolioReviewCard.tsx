@@ -513,7 +513,7 @@ export default function PortfolioReviewCard({
       padding: "20px 22px",
       borderRadius: 12,
       border: "1px solid var(--border)",
-      background: "var(--card-bg, rgba(255,255,255,0.02))",
+      background: "var(--card2)",
     }}>
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>

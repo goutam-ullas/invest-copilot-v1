@@ -168,7 +168,7 @@ const cardStyle: React.CSSProperties = {
   padding: "10px 12px",
   borderRadius: 10,
   border: "1px solid var(--border-soft, #333)",
-  background: "var(--card-bg, #1a1a2e)",
+  background: "var(--card)",
   cursor: "pointer",
   display: "flex",
   flexDirection: "column",
@@ -185,7 +185,7 @@ const selectedCardStyle: React.CSSProperties = {
 const cardNameStyle: React.CSSProperties = {
   fontSize: "0.78rem",
   fontWeight: 600,
-  color: "var(--text-primary, #e0e0e0)",
+  color: "var(--text)",
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -194,7 +194,7 @@ const cardNameStyle: React.CSSProperties = {
 const cardValueStyle: React.CSSProperties = {
   fontSize: "0.9rem",
   fontWeight: 700,
-  color: "var(--text-primary, #e0e0e0)",
+  color: "var(--text)",
 };
 
 const cardMetaStyle: React.CSSProperties = {

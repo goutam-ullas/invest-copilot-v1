@@ -797,7 +797,7 @@ function SettingsPageInner() {
               <>
                 <div style={{ borderTop: "1px solid var(--border-soft, #333)", margin: "16px 0", opacity: 0.5 }} />
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-                  <h3 style={{ fontSize: "0.95rem", color: "var(--text-primary)", margin: 0 }}>Rate Configuration</h3>
+                  <h3 style={{ fontSize: "0.95rem", color: "var(--text)", margin: 0 }}>Rate Configuration</h3>
                   <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", marginLeft: "auto" }}>
                     <span className="small settingsMuted">Enable</span>
                     <input type="checkbox" checked={taxAwareEnabled} onChange={(e) => setTaxAwareEnabled(e.target.checked)} />

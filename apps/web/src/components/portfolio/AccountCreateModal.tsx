@@ -138,13 +138,14 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
     >
       <div
         style={{
-          background: "var(--card-bg, #1a1a2e)",
-          border: "1px solid var(--border-soft, #333)",
+          background: "var(--surface)",
+          border: "1px solid var(--border)",
           borderRadius: 12, padding: 24, width: 400, maxWidth: "90vw",
+          boxShadow: "var(--elev-3)",
         }}
         onClick={e => e.stopPropagation()}
       >
-        <h3 style={{ margin: "0 0 16px", fontSize: "1.1rem", color: "var(--text-primary, #e0e0e0)" }}>
+        <h3 style={{ margin: "0 0 16px", fontSize: "1.1rem", color: "var(--text)" }}>
           Add Account
         </h3>
 
@@ -158,8 +159,8 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
             autoFocus
             style={{
               display: "block", width: "100%", marginTop: 4, padding: "8px 10px",
-              background: "var(--input-bg, #0d0d1a)", border: "1px solid var(--border-soft, #333)",
-              borderRadius: 6, color: "var(--text-primary, #e0e0e0)", fontSize: "0.9rem",
+              background: "var(--input-bg)", border: "1px solid var(--border)",
+              borderRadius: 6, color: "var(--text)", fontSize: "0.9rem",
             }}
           />
         </label>
@@ -171,8 +172,8 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
             onChange={e => setAccountType(e.target.value as AccountType)}
             style={{
               display: "block", width: "100%", marginTop: 4, padding: "8px 10px",
-              background: "var(--input-bg, #0d0d1a)", border: "1px solid var(--border-soft, #333)",
-              borderRadius: 6, color: "var(--text-primary, #e0e0e0)", fontSize: "0.9rem",
+              background: "var(--input-bg)", border: "1px solid var(--border)",
+              borderRadius: 6, color: "var(--text)", fontSize: "0.9rem",
             }}
           >
             {Object.entries(ACCOUNT_TYPE_GROUPS).map(([group, types]) => (
@@ -213,8 +214,8 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
           <button
             onClick={onClose}
             style={{
-              padding: "8px 16px", borderRadius: 6, border: "1px solid var(--border-soft, #333)",
-              background: "transparent", color: "var(--muted, #888)", cursor: "pointer", fontSize: "0.85rem",
+              padding: "8px 16px", borderRadius: 6, border: "1px solid var(--border)",
+              background: "transparent", color: "var(--muted)", cursor: "pointer", fontSize: "0.85rem",
             }}
           >
             Cancel
@@ -224,7 +225,7 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
             disabled={busy || !name.trim()}
             style={{
               padding: "8px 16px", borderRadius: 6, border: "none",
-              background: "#1578B5", color: "#fff", cursor: busy ? "wait" : "pointer",
+              background: "var(--accent)", color: "#fff", cursor: busy ? "wait" : "pointer",
               fontSize: "0.85rem", opacity: busy || !name.trim() ? 0.5 : 1,
             }}
           >

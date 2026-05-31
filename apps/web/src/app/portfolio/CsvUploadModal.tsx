@@ -1098,7 +1098,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                     <option value="__new__">+ Create new account</option>
                   </select>
                 ) : (
-                  <div style={{ fontSize: "0.85rem", color: "var(--text-primary, #e0e0e0)", marginBottom: 8 }}>
+                  <div style={{ fontSize: "0.85rem", color: "var(--text)", marginBottom: 8 }}>
                     My Portfolio
                   </div>
                 )}
