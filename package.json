@@ -1,4 +1,12 @@
 {
+  "name": "dawo-monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Dawo monorepo root. apps/web (Next.js) is built standalone by Vercel and is intentionally NOT a workspace member; apps/mobile (Expo) + packages/* form the cross-platform workspace.",
+  "workspaces": [
+    "apps/mobile",
+    "packages/*"
+  ],
   "dependencies": {
     "@supabase/supabase-js": "^2.87.1",
     "react": "^19.2.3",

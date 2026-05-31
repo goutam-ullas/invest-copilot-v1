@@ -1,0 +1,9 @@
+{
+  "name": "@dawo/tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dawo design-system v2 tokens (light + dark) as a platform-agnostic JS theme. Mirrors apps/web globals.css :root / [data-theme=light].",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": false
+}
