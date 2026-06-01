@@ -8222,17 +8222,21 @@ _FINALIZE_DOLLAR_RE = re.compile(r"\$\s?([0-9][0-9,]*(?:\.[0-9]+)?)(?![\w%/.])")
 
 
 def _synthesize_drivers_from_frame(run_overrides, current_price):
-    """Build valid narrative_sensitivity_drivers from modeling_frame's
-    key_risks_to_model (downside) + key_opportunities_to_model /
-    primary_value_drivers (upside). Deterministic fallback for when the
-    filing-derived seed candidates are thin (the ENVX/TOST class). Returns
-    cleaned drivers (>=4, mixed direction) validated by the shared helper, or
-    None when it can't construct a valid set."""
+    """Build valid narrative_sensitivity_drivers from loop data — the
+    modeling_frame's key_risks / key_opportunities / primary_value_drivers AND
+    the bull/bear scenario bundles (always present after propose_scenarios).
+
+    This is the deterministic finalize safety net for when the agent submits 0
+    drivers and the filing seed is thin. The scenario-bundle sources matter
+    because some symbols declare risks but ZERO key_opportunities (the ENVX/
+    PRCT class), so a frame-only synth couldn't build the required upside
+    driver. Returns cleaned drivers (>=4, mixed direction) validated by the
+    shared helper, or None only when even this can't build a valid set."""
     if not isinstance(run_overrides, dict):
         return None
     frame = run_overrides.get("modeling_frame") or {}
     if not isinstance(frame, dict):
-        return None
+        frame = {}
     try:
         px = float(current_price) if current_price else 0.0
     except (TypeError, ValueError):
@@ -8244,7 +8248,8 @@ def _synthesize_drivers_from_frame(run_overrides, current_price):
     def _push(item, direction, source):
         if not isinstance(item, dict):
             return
-        name = (item.get("name") or item.get("driver") or "").strip()
+        name = (item.get("name") or item.get("driver")
+                or item.get("catalyst") or "").strip()
         if len(name.split()) < 2:
             name = (name + (" downside risk" if direction == "down"
                             else " upside driver")).strip()
@@ -8252,10 +8257,10 @@ def _synthesize_drivers_from_frame(run_overrides, current_price):
         if not name or key in seen:
             return
         mech = (item.get("mechanism") or item.get("magnitude_hint")
-                or item.get("description") or "").strip()
+                or item.get("rationale") or item.get("description") or "").strip()
         if len(mech) < 20:
-            mech = (mech + " — driver derived from the modeling frame's key "
-                    "risk/opportunity set for sensitivity attribution.").strip()
+            mech = (mech + " — sensitivity driver derived from this symbol's "
+                    "scenario / risk-opportunity set.").strip()
         seen.add(key)
         drivers.append({
             "name": name[:80],
@@ -8265,13 +8270,32 @@ def _synthesize_drivers_from_frame(run_overrides, current_price):
             "source": source,
         })
 
+    def _ndir(d):
+        return sum(1 for x in drivers if x["direction"] == d)
+
+    _bull = run_overrides.get("scenario_bull")
+    _bear = run_overrides.get("scenario_bear")
+
+    # Downside: frame risks → bear scenario bundle as fallback.
     for it in (frame.get("key_risks_to_model") or [])[:4]:
         _push(it, "down", "risk_factor")
+    if _ndir("down") == 0:
+        _push(_bear, "down", "scenario_delta")
+
+    # Upside: frame opportunities → primary value drivers → bull scenario.
     for it in (frame.get("key_opportunities_to_model") or [])[:3]:
         _push(it, "up", "opportunity")
-    if sum(1 for d in drivers if d["direction"] == "up") == 0:
+    if _ndir("up") == 0:
         for it in (frame.get("primary_value_drivers") or [])[:3]:
             _push(it, "up", "opportunity")
+    if _ndir("up") == 0:
+        _push(_bull, "up", "scenario_delta")
+
+    # Pad toward the >=4 floor with the scenario bundles (dedupe-safe).
+    if len(drivers) < 4:
+        _push(_bull, "up", "scenario_delta")
+        _push(_bear, "down", "scenario_delta")
+
     drivers = drivers[:8]
     cleaned, err = _validate_narrative_drivers(drivers)
     if cleaned and not err and len(cleaned) >= 4:

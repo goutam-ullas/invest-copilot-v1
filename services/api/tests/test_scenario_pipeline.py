@@ -2374,6 +2374,38 @@ def test_fix1_synthesize_drivers_from_frame_yields_valid_mixed_set():
     assert d2 and all(abs(x["magnitude_dollar"]) >= 0.5 for x in d2)
 
 
+def test_synth_drivers_uses_scenario_bundles_when_no_opportunities():
+    """ENVX/PRCT class: the frame declares risks but ZERO key_opportunities,
+    so a frame-only synth couldn't build the required upside driver. The synth
+    must fall back to the bull scenario bundle for upside (and bear for
+    downside) and still produce a valid >=4 mixed-direction set."""
+    import app.engines.analyst_tools as at
+    ro = {
+        "modeling_frame": {
+            "key_risks_to_model": [
+                {"name": "Battery cell yield ramp",
+                 "mechanism": "Fab-2 yield below plan delays revenue recognition and burns cash"},
+                {"name": "Customer concentration",
+                 "mechanism": "Top-2 OEM design wins slip, pushing the volume inflection out a year"},
+            ],
+            "key_opportunities_to_model": [],  # the ENVX gap
+        },
+        "scenario_bull": {
+            "catalyst": "EX-2F qualification with a tier-1 OEM",
+            "rationale": "Qualification unlocks high-volume orders and a margin step-up across the platform",
+        },
+        "scenario_bear": {
+            "catalyst": "Dilutive equity raise at a depressed price",
+            "rationale": "Cash runway forces a raise that resets the share count materially lower",
+        },
+    }
+    d = at._synthesize_drivers_from_frame(ro, 7.98)
+    assert d is not None and len(d) >= 4
+    assert {x["direction"] for x in d} == {"up", "down"}
+    cleaned, err = at._validate_narrative_drivers(d)
+    assert err is None and cleaned
+
+
 def test_fix2_synthesize_caveats_from_frame_meets_floor():
     """#2 — caveats synthesized from frame risks + primary_risk/bear_cases
     meet the reconciler's >=3 floor with the schema fields the UI reads."""
