@@ -60,6 +60,11 @@ NARRATIVE_COMPOSER_ENABLED = os.getenv(
 # env var if cost-tiering becomes desirable.
 NARRATIVE_MODEL = os.getenv("NARRATIVE_MODEL", "claude-opus-4-8")
 
+# Max prose-generation attempts (1 initial + N-1 retries on validation
+# failure). The retry feeds the specific anchor/spot-leak error back so the
+# model self-corrects instead of dropping to the deterministic template.
+NARRATIVE_MAX_ATTEMPTS = int(os.getenv("NARRATIVE_MAX_ATTEMPTS", "2"))
+
 # How far a dollar figure in the THESIS field may stray from
 # target_low/base/high/expected_price/current_price/sell-side-PT before
 # we reject the prose and fall back. 2% = matches eval_numeric_consistency
@@ -169,52 +174,85 @@ def generate_final_narrative(
         log.warning("narrative: payload build failed for %s: %s", symbol, e)
         return _fallback(f"payload_build_failed: {e}")
 
-    # LLM call.
-    try:
-        schema_hint = _SCHEMA_HINT
-        if NARRATIVE_MODEL.startswith("claude-") and settings.ANTHROPIC_API_KEY:
-            raw = _call_claude(
-                system=_SYSTEM_PROMPT,
-                user=payload,
-                schema_hint=schema_hint,
-                model=NARRATIVE_MODEL,
-            )
-        elif settings.OPENAI_API_KEY:
-            fallback_model = getattr(
-                settings, "OPENAI_FALLBACK_MODEL", "gpt-4o"
-            )
-            raw = _call_openai(
-                system=_SYSTEM_PROMPT,
-                user=payload,
-                schema_hint=schema_hint,
-                model=fallback_model,
-            )
-        else:
-            return _fallback("no_llm_api_key")
-    except LLMError as e:
-        log.warning("narrative: LLM error for %s: %s", symbol, e)
-        return _fallback(f"llm_error: {e}")
-    except Exception as e:
-        log.warning("narrative: unexpected LLM exception for %s: %s", symbol, e)
-        return _fallback(f"llm_exception: {e}")
+    # LLM call + validate, with one retry on validation failure (2026-06-02).
+    # Pre-fix: a single off-anchor figure or a leaked commodity-spot price
+    # ($/bbl, $/oz mistaken for per-share) dropped the whole prose to the
+    # deterministic template — the EOG/TOST/LULU narrative-drift case. Now we
+    # feed the specific validation error back and let the model self-correct
+    # ONCE before falling back, so we keep LLM-rich prose on the common case.
+    schema_hint = _SCHEMA_HINT
+    narrative = None
+    last_val_err = None
+    retry_note = ""
+    n_attempts = 0
+    for _attempt in range(NARRATIVE_MAX_ATTEMPTS):
+        n_attempts = _attempt + 1
+        try:
+            _user = payload + retry_note
+            if NARRATIVE_MODEL.startswith("claude-") and settings.ANTHROPIC_API_KEY:
+                raw = _call_claude(
+                    system=_SYSTEM_PROMPT, user=_user,
+                    schema_hint=schema_hint, model=NARRATIVE_MODEL,
+                )
+            elif settings.OPENAI_API_KEY:
+                fallback_model = getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o")
+                raw = _call_openai(
+                    system=_SYSTEM_PROMPT, user=_user,
+                    schema_hint=schema_hint, model=fallback_model,
+                )
+            else:
+                return _fallback("no_llm_api_key")
+        except LLMError as e:
+            log.warning("narrative: LLM error for %s: %s", symbol, e)
+            return _fallback(f"llm_error: {e}")
+        except Exception as e:
+            log.warning("narrative: unexpected LLM exception for %s: %s", symbol, e)
+            return _fallback(f"llm_exception: {e}")
 
-    # Normalize + validate.
-    try:
-        narrative = _normalize_narrative(raw, source_pool=source_pool)
-        _validate_narrative(
-            narrative,
-            verdict,
-            symbol,
-            current_price=current_price,
-            source_pool=source_pool,
-        )
-    except NarrativeValidationError as e:
-        log.warning("narrative: validation failed for %s: %s", symbol, e)
-        return _fallback(f"validation_failed: {e}")
-    except Exception as e:
-        log.warning("narrative: normalize failed for %s: %s", symbol, e)
-        return _fallback(f"normalize_failed: {e}")
+        # Normalize + validate.
+        try:
+            narrative = _normalize_narrative(raw, source_pool=source_pool)
+            _validate_narrative(
+                narrative,
+                verdict,
+                symbol,
+                current_price=current_price,
+                source_pool=source_pool,
+            )
+            break  # passed validation
+        except NarrativeValidationError as e:
+            last_val_err = e
+            narrative = None
+            if n_attempts < NARRATIVE_MAX_ATTEMPTS:
+                log.info(
+                    "narrative: validation failed for %s (attempt %d/%d), "
+                    "retrying with correction: %s",
+                    symbol, n_attempts, NARRATIVE_MAX_ATTEMPTS, e,
+                )
+                retry_note = (
+                    "\n\n## CORRECTION REQUIRED — your previous draft was rejected\n"
+                    f"Reason: {e}\n"
+                    "Fix ONLY that issue and resubmit the SAME thesis otherwise. "
+                    "Rules: every $ figure must match target_low/base/high/"
+                    "expected_price/current_price within ±2%; every +/-N% must "
+                    "match a reconciled upside/downside anchor within ±1pp; NEVER "
+                    "cite a commodity spot price ($/bbl, $/oz, $/lb) as a per-share "
+                    "value — attach the unit (e.g. '$70/bbl') or omit it."
+                )
+                continue
+            log.warning(
+                "narrative: validation failed for %s after %d attempts: %s",
+                symbol, n_attempts, e,
+            )
+            return _fallback(f"validation_failed: {e}")
+        except Exception as e:
+            log.warning("narrative: normalize failed for %s: %s", symbol, e)
+            return _fallback(f"normalize_failed: {e}")
 
+    if narrative is None:
+        return _fallback(f"validation_failed: {last_val_err}")
+
+    narrative["_narrative_retries"] = n_attempts - 1
     narrative["_narrative_model"] = NARRATIVE_MODEL
     narrative["_narrative_ok"] = True
     log.info(

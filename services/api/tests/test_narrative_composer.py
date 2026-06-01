@@ -961,3 +961,43 @@ def test_validator_allows_per_share_ratios_in_why_now(reconciled_pypl_verdict, l
     # Should NOT raise.
     _validate_narrative(ok, reconciled_pypl_verdict, "PYPL", current_price=40.29)
 
+
+def test_generate_final_narrative_retries_then_succeeds(
+    reconciled_pypl_verdict, llm_success_output
+):
+    """A validation failure on the first draft now triggers ONE corrective
+    retry before the template fallback — recovering LLM-rich prose (the
+    EOG/TOST/LULU drift fix). First draft leaks a stale $104; second is clean."""
+    stale_output = {
+        "thesis": (
+            "PYPL is undervalued at $40.29 with blended target of $104 "
+            "representing major upside versus current. Base case delivers "
+            "$49.33 anchored on stable branded share, while bear is $28.86."
+        ),
+        "explanation_short": "POSITIVE",
+        "why_now": "Near-term catalyst",
+        "primary_risk": "Momentum drag",
+        "variant_perception": (
+            "Street underprices branded checkout optionality and Venmo "
+            "monetization pathway, both of which underwrite the base case."
+        ),
+    }
+    with patch(
+        "app.engines.narrative_composer._call_claude",
+        side_effect=[stale_output, llm_success_output],
+    ) as m, patch.object(
+        narrative_composer, "settings",
+        SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None),
+    ):
+        result = generate_final_narrative(
+            verdict=reconciled_pypl_verdict,
+            symbol="PYPL",
+            current_price=40.29,
+            sector="Financial Services",
+        )
+
+    assert m.call_count == 2  # initial draft + one corrective retry
+    assert result["_narrative_ok"] is True  # recovered LLM prose, not template
+    assert result.get("_narrative_retries") == 1
+    assert "$104" not in result["thesis"]
+
