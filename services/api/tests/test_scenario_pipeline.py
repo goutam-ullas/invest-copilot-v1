@@ -2340,3 +2340,72 @@ def test_scenario_valuation_captures_full_method_breakdown(monkeypatch):
     # Captured blend matches the tool's returned blend (consistency).
     assert cap["blended_price"] == res["blended_price"]
     assert "weights_used" in cap
+
+
+_FRAME_FIXTURE = {
+    "modeling_frame": {
+        "key_risks_to_model": [
+            {"name": "GenAI feature parity", "mechanism": "Canva/Figma erode pricing power and ARPU, compressing growth"},
+            {"name": "Subscription cancellation litigation", "mechanism": "forced easier cancellation raises churn materially through FY27"},
+        ],
+        "key_opportunities_to_model": [
+            {"name": "Firefly monetization", "mechanism": "GenStudio ARPU expansion and net-new subscribers reaccelerate growth"},
+            {"name": "Acrobat AI attach", "mechanism": "AI assistant attach lifts Document Cloud ARPU across the installed base"},
+        ],
+    }
+}
+
+
+def test_fix1_synthesize_drivers_from_frame_yields_valid_mixed_set():
+    """#1 — when filing seed candidates are thin, drivers can be synthesized
+    deterministically from the modeling frame and pass the strict validator
+    (>=4, both directions). Prevents the ENVX/TOST dropped-row hard-fail."""
+    import app.engines.analyst_tools as at
+    d = at._synthesize_drivers_from_frame(_FRAME_FIXTURE, 259.0)
+    assert d is not None and len(d) >= 4
+    assert {x["direction"] for x in d} == {"up", "down"}
+    # must pass the same validator finalize uses
+    cleaned, err = at._validate_narrative_drivers(d)
+    assert err is None and cleaned
+    # returns None gracefully when there's no frame to work from
+    assert at._synthesize_drivers_from_frame({}, 259.0) is None
+    # low-priced names still clear the |magnitude_dollar| >= 0.5 floor
+    d2 = at._synthesize_drivers_from_frame(_FRAME_FIXTURE, 6.0)
+    assert d2 and all(abs(x["magnitude_dollar"]) >= 0.5 for x in d2)
+
+
+def test_fix2_synthesize_caveats_from_frame_meets_floor():
+    """#2 — caveats synthesized from frame risks + primary_risk/bear_cases
+    meet the reconciler's >=3 floor with the schema fields the UI reads."""
+    import app.engines.analyst_tools as at
+    cv = at._synthesize_caveats_from_frame(
+        {"primary_risk": "AI disruption compresses Creative Cloud pricing power through FY27",
+         "bear_cases": ["Net-new ARR softness persists as enterprises pause seat expansion"]},
+        _FRAME_FIXTURE,
+    )
+    assert len(cv) >= 3
+    for c in cv:
+        assert set(c) >= {"severity", "category", "description", "signal_source"}
+        assert c["severity"] in ("HIGH", "MEDIUM", "LOW")
+
+
+def test_fix3_commodity_spot_guard_flags_only_implausible():
+    """#3 — flags a bare $-figure >8x current price (TOST $499/$26 class),
+    but not legitimate near-price figures or unit/scale-suffixed numbers."""
+    import app.engines.analyst_tools as at
+    # TOST class: $499 on a $26 stock → flagged
+    assert at._variant_commodity_spot_errors(
+        {"variant_perception": "Street underprices the platform; fair value ~$499"}, 26.0
+    )
+    # legitimate near-price target → not flagged
+    assert not at._variant_commodity_spot_errors(
+        {"variant_perception": "target $120 vs $100 spot, peers at 12x"}, 100.0
+    )
+    # unit/scale-suffixed figures (TAM, commodity-with-unit) → not flagged
+    assert not at._variant_commodity_spot_errors(
+        {"variant_perception": "a $50B TAM with oil at $70/bbl supports the thesis"}, 26.0
+    )
+    # no current price → no-op (can't judge implausibility)
+    assert not at._variant_commodity_spot_errors(
+        {"variant_perception": "fair value ~$499"}, None
+    )
