@@ -842,6 +842,37 @@ def main():
         mcap = float(mcap) if mcap else None
         print(f"\n[{i+1}/{len(real_rows)}] {sym} (sector={sector})")
 
+        # ── Price freshness ─────────────────────────────────────────────────
+        # `screen_results.price` is the WEEKLY screener snapshot and can be
+        # days-to-weeks stale. Because the LA anchors its entire valuation
+        # (briefing price line, scenario targets, upside%) to this number, a
+        # stale price silently skews every result — worst exactly on a
+        # news-driven move (e.g. BSX: screener $57.78 vs live ~$48 after a
+        # recall). The production path (analyst._compute_price_bundle, Phase Q7)
+        # already force-refreshes before analysis; this standalone batch path
+        # did not. Refresh the live close HERE, before the briefing is built,
+        # so the LLM and all scenario math reason against the current price.
+        # Falls back to the screener price on any failure (strictly additive).
+        if price:
+            try:
+                from app.engines.pipeline_orchestrator import ensure_fresh as _ensure_fresh
+                _ensure_fresh(sym, sources=["price"], region="us")
+            except Exception as _pf_e:
+                print(f"  warn: price ensure_fresh failed: {_pf_e}")
+            try:
+                from app.data import market_data as _md
+                _ps = _md.fetch_price_snapshot(sym, region="us", max_stored_age_hours=4)
+                if _ps and getattr(_ps, "price", None):
+                    _live = float(_ps.price)
+                    if abs(_live - price) / max(price, 1e-6) > 0.02:
+                        print(
+                            f"  price refresh: screener ${price:.2f} → live ${_live:.2f} "
+                            f"({(_live - price) / price * 100:+.1f}%)"
+                        )
+                    price = _live
+            except Exception as _pf_e:
+                print(f"  warn: price snapshot refresh failed: {_pf_e}")
+
         # Build rich briefing + fetch upcoming catalysts + guidance track
         # record so the LA's Phase 5.5c/e blocks render and
         # time_to_catalyst_days resolves on the persisted row. Production
