@@ -317,6 +317,10 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
   const view = o.view ?? null;
   const vChip = viewChipStyles(view);
   const street = streetSummary(o, currentPrice);
+  // Whether the probability-distribution chart has data to render. Used to
+  // reserve a fixed-height slot (chart or placeholder) so the chart and every
+  // row below it line up across cards in the grid.
+  const hasScenario = !!(o.scenario_probabilities && o.per_scenario_blended_prices);
 
   const dawoUpsideTooltip =
     o.upside_pct != null &&
@@ -395,12 +399,13 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
               </span>
             )}
           </div>
-          {o.name && (
-            <span style={{ fontSize: "0.72rem", color: "var(--muted)", overflow: "hidden",
-              textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
-              {cleanCompanyName(o.name)}
-            </span>
-          )}
+          {/* Always render this line (nbsp fallback) so the header is the
+              same height whether or not a company name is present — keeps the
+              sections below aligned across cards. */}
+          <span style={{ fontSize: "0.72rem", color: "var(--muted)", overflow: "hidden",
+            textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
+            {o.name ? cleanCompanyName(o.name) : " "}
+          </span>
           {/* Research CTA moved to the top so the click-through is obvious. */}
           <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", marginTop: 1 }}>
             Research &rarr;
@@ -437,37 +442,60 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
       {/* 2. Channel badge */}
       <ChannelBadge channel={o.channel} />
 
-      {/* 3. Why Now callout */}
-      {o.why_now && (
-        <div style={{
-          margin: "10px 0",
-          padding: "8px 12px",
-          background: "rgba(26,143,212,0.06)",
-          border: "1px solid rgba(26,143,212,0.15)",
-          borderRadius: 8,
-          fontSize: "0.78rem",
-          color: "var(--text)",
-          lineHeight: 1.5,
-        }}>
-          <span style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", letterSpacing: "0.08em", textTransform: "uppercase" as const, display: "block", marginBottom: 3 }}>Why Now</span>
-          {o.why_now}
-        </div>
-      )}
+      {/* 3. Why Now callout — fixed-height slot (body clamped to 2 lines) so
+             the chart and rows below align across cards. When there's no
+             why_now, the slot is reserved as blank space. */}
+      <div style={{ height: 72, margin: "10px 0" }}>
+        {o.why_now && (
+          <div style={{
+            height: "100%",
+            boxSizing: "border-box",
+            padding: "8px 12px",
+            background: "rgba(26,143,212,0.06)",
+            border: "1px solid rgba(26,143,212,0.15)",
+            borderRadius: 8,
+            fontSize: "0.78rem",
+            color: "var(--text)",
+            lineHeight: 1.4,
+            overflow: "hidden",
+          }}>
+            <span style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", letterSpacing: "0.08em", textTransform: "uppercase" as const, display: "block", marginBottom: 3 }}>Why Now</span>
+            <span style={{
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical" as const,
+              overflow: "hidden",
+            }}>{o.why_now}</span>
+          </div>
+        )}
+      </div>
 
-      {/* 4. Channel reason / Summary */}
-      {(o.channel_reason || o.summary) && (
-        <p style={{ fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.5, margin: "8px 0", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const }}>
-          {o.channel_reason || o.summary}
-        </p>
-      )}
+      {/* 4. Channel reason / Summary — fixed 3-line height, always rendered,
+             so the chart below starts at the same place on every card. */}
+      <p style={{ fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.5, margin: "8px 0", height: "3.6rem", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const }}>
+        {o.channel_reason || o.summary || " "}
+      </p>
 
       {/* 5. Probability-distribution-over-price (bear/base/bull placed at their
-             $ targets; curve height = probability; dashed line = current price) */}
-      <ScenarioDistribution
-        probabilities={o.scenario_probabilities}
-        prices={o.per_scenario_blended_prices}
-        currentPrice={currentPrice}
-      />
+             $ targets; curve height = probability; dashed line = current price).
+             Wrapped in a fixed-height slot — with a placeholder when scenario
+             data is absent — so the chart and every row below it align across
+             cards. */}
+      <div style={{ height: 76, overflow: "hidden", display: "flex", alignItems: "center" }}>
+        {hasScenario ? (
+          <div style={{ width: "100%" }}>
+            <ScenarioDistribution
+              probabilities={o.scenario_probabilities}
+              prices={o.per_scenario_blended_prices}
+              currentPrice={currentPrice}
+            />
+          </div>
+        ) : (
+          <span style={{ width: "100%", textAlign: "center", fontSize: "0.66rem", color: "var(--muted)", fontStyle: "italic" }}>
+            Scenario distribution unavailable
+          </span>
+        )}
+      </div>
 
       {/* 6. Dawo + Street comparison */}
       <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 12 }}>
