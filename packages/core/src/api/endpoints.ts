@@ -22,6 +22,7 @@ import type {
   MacroSnapshot,
   EnrichedHolding,
   PortfolioRiskAnalyticsResponse,
+  StockPriceHistoryResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -118,6 +119,11 @@ export function fetchSegments(symbol: string, n = 4) {
 }
 export function fetchFinancialsHistory(symbol: string, years = 8) {
   return request<unknown>(`/engines/analyst/financials-history${qs({ symbol, years })}`);
+}
+export function stockPriceHistory(symbol: string, window = "year", region?: string | null) {
+  return request<StockPriceHistoryResponse>(
+    `/engines/stock/price-history${qs({ symbol, window, region })}`,
+  );
 }
 
 /* ── Macro ────────────────────────────────────────────────────────── */

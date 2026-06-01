@@ -1,9 +1,15 @@
-import { ScrollView, View, ActivityIndicator } from "react-native";
+import { useState } from "react";
+import { ScrollView, View, ActivityIndicator, Pressable, StyleSheet } from "react-native";
 import { useLocalSearchParams, Stack } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { analystResearch, type AnalystResearchResponse } from "@dawo/core";
-import { space } from "@dawo/tokens";
+import {
+  analystResearch,
+  stockPriceHistory,
+  type AnalystResearchResponse,
+} from "@dawo/core";
+import { radius, space } from "@dawo/tokens";
 import { Screen, Section, Card, Txt, Pill, useTheme } from "../../ui";
+import { Sparkline } from "../../components/Sparkline";
 
 type Tone = "good" | "warn" | "bad";
 function viewTone(view?: string | null): { tone: Tone; label: string } {
@@ -15,6 +21,81 @@ function viewTone(view?: string | null): { tone: Tone; label: string } {
 const money = (v?: number | null) => (typeof v === "number" ? `$${v.toFixed(v < 10 ? 2 : 0)}` : "—");
 const pct = (v?: number | null) =>
   typeof v === "number" ? `${v * 100 >= 0 ? "+" : ""}${(v * 100).toFixed(0)}%` : "—";
+const pctRaw = (v?: number | null) =>
+  typeof v === "number" ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%` : "—";
+
+const WINDOWS: { key: string; label: string }[] = [
+  { key: "month", label: "1M" },
+  { key: "year", label: "1Y" },
+  { key: "3y", label: "3Y" },
+  { key: "5y", label: "5Y" },
+];
+
+function PriceChart({ symbol }: { symbol: string }) {
+  const t = useTheme();
+  const [window, setWindow] = useState("year");
+  const q = useQuery({
+    queryKey: ["price-history", symbol, window],
+    queryFn: () => stockPriceHistory(symbol, window),
+    enabled: !!symbol,
+  });
+  const series = q.data?.price_series ?? [];
+  const totalReturn = q.data?.total_return_pct ?? null;
+  const current = q.data?.current_price ?? null;
+  const up = typeof totalReturn === "number" ? totalReturn >= 0 : undefined;
+
+  return (
+    <Card>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+        <View>
+          <Txt variant="caption" tone="muted">Price</Txt>
+          <Txt variant="title" weight="800">{money(current)}</Txt>
+        </View>
+        <View style={{ alignItems: "flex-end" }}>
+          <Txt variant="caption" tone="muted">Return ({WINDOWS.find((w) => w.key === window)?.label})</Txt>
+          <Txt variant="label" weight="800" tone={up === undefined ? "warn" : up ? "good" : "bad"}>
+            {pctRaw(totalReturn)}
+          </Txt>
+        </View>
+      </View>
+
+      {q.isLoading ? (
+        <View style={{ height: 120, alignItems: "center", justifyContent: "center" }}>
+          <ActivityIndicator color={t.accent} />
+        </View>
+      ) : series.length >= 2 ? (
+        <Sparkline data={series} height={120} trendUp={up} />
+      ) : (
+        <View style={{ height: 80, alignItems: "center", justifyContent: "center" }}>
+          <Txt variant="caption" tone="muted">No price history</Txt>
+        </View>
+      )}
+
+      <View style={{ flexDirection: "row", gap: 6, marginTop: 12 }}>
+        {WINDOWS.map((w) => {
+          const active = w.key === window;
+          return (
+            <Pressable
+              key={w.key}
+              onPress={() => setWindow(w.key)}
+              style={{
+                flex: 1,
+                alignItems: "center",
+                paddingVertical: 6,
+                borderRadius: radius.md,
+                backgroundColor: active ? t.accentBg : "transparent",
+                borderColor: active ? t.accentBorder : t.border,
+                borderWidth: StyleSheet.hairlineWidth,
+              }}
+            >
+              <Txt variant="caption" weight="700" tone={active ? "accent" : "muted"}>{w.label}</Txt>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Card>
+  );
+}
 
 function ScenarioRow({ label, tone, price, triggers }: { label: string; tone: Tone; price?: number; triggers?: string[] }) {
   return (
@@ -59,6 +140,11 @@ export default function SymbolScreen() {
           {r ? <Pill tone={view.tone}>{view.label}</Pill> : null}
         </View>
 
+        {/* Price chart renders independently of the research verdict. */}
+        <Section title="Price">
+          <PriceChart symbol={symbol} />
+        </Section>
+
         {q.isLoading ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <ActivityIndicator color={t.accent} />
@@ -67,11 +153,12 @@ export default function SymbolScreen() {
         ) : q.isError || !r ? (
           <Card>
             <Txt tone="bad" weight="700" style={{ marginBottom: 4 }}>
-              {q.isError ? "Not signed in yet" : "No research yet"}
+              {q.isError ? "Couldn’t load research" : "No research yet"}
             </Txt>
             <Txt tone="muted" variant="small">
-              The full deep-dive (verdict, scenario valuation, thesis, charts) loads from
-              @dawo/core once auth is wired (P2).
+              {q.isError
+                ? `The request failed — ${String((q.error as Error)?.message ?? "error")}.`
+                : "Dawo hasn’t published a verdict for this symbol yet. Pull to refresh shortly."}
             </Txt>
           </Card>
         ) : (
