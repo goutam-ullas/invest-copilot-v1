@@ -792,6 +792,25 @@ export default function BenchmarksPage() {
               returns to accumulate after each prediction. Our assessment history starts March 2026;
               metrics will publish as they reach statistical significance.
             </p>
+            <a
+              href="/track-record"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                marginTop: 16,
+                padding: "8px 16px",
+                background: "var(--accent-bg)",
+                border: "1px solid var(--accent-border)",
+                borderRadius: 8,
+                color: "var(--accent-text)",
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                textDecoration: "none",
+              }}
+            >
+              View the live track record →
+            </a>
           </div>
         </div>
 

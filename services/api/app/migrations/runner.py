@@ -925,6 +925,14 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260528_0162",
         module="app.migrations.versions.v20260530_0163_reaction_priors",
     ),
+    # Cached company business descriptions (FMP /stable/profile) — read by
+    # company_profile.fetch_company_profile, surfaced in the Opportunity-card
+    # "what is this company" hover explainer.
+    Migration(
+        revision="20260601_0164",
+        down_revision="20260530_0163",
+        module="app.migrations.versions.v20260601_0164_company_profiles",
+    ),
 ]
 
 

@@ -34,6 +34,7 @@ import {
 } from "@/lib/client";
 import { HitRateTile, type Bucket } from "@/components/track-record/HitRateTile";
 import { CallsTable, type Call } from "@/components/track-record/CallsTable";
+import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
 // Phase 7.42 — predictive-accuracy metric definitions moved from /accuracy.
 // Backend /engines/ops/eval/predictive-accuracy populates these with live
@@ -203,7 +204,24 @@ export default function TrackRecordPage() {
   const empty = !data || data.predictions_evaluated === 0;
 
   return (
-    <main style={{
+    <div className="landing">
+      {/* Nav — identical structure + ordering to LandingPage.tsx / accuracy
+          so the sticky header (brand, links, mobile hamburger) matches across
+          all external-facing pages. */}
+      <nav className="landingNav">
+        <a href="/" className="landingBrand">Dawo</a>
+        <div className="landingNavLinks">
+          <a href="/#how" className="landingNavLink">How it works</a>
+          <a href="/#sample" className="landingNavLink">Sample</a>
+          <a href="/accuracy" className="landingNavLink">Accuracy</a>
+          <a href="/#faq" className="landingNavLink">FAQ</a>
+          <a href="/login" className="landingNavLink">Sign in</a>
+          <a href="/signup" className="landingNavCta">Get started free</a>
+        </div>
+        <MobileMenuToggle />
+      </nav>
+
+      <main style={{
       maxWidth: 1080,
       margin: "0 auto",
       padding: "48px 24px 96px",
@@ -213,8 +231,8 @@ export default function TrackRecordPage() {
       <div style={{
         marginBottom: 24,
         padding: "12px 14px",
-        background: "rgba(78, 161, 211, 0.08)",
-        border: "1px solid rgba(78, 161, 211, 0.25)",
+        background: "var(--accent-bg)",
+        border: "1px solid var(--accent-border)",
         borderRadius: 8,
         fontSize: "0.8rem",
         lineHeight: 1.55,
@@ -246,7 +264,7 @@ export default function TrackRecordPage() {
               padding: "6px 14px",
               borderRadius: 6,
               border: `1px solid ${horizon === h ? "var(--accent-text, #4ea1d3)" : "var(--border, rgba(255,255,255,0.12))"}`,
-              background: horizon === h ? "rgba(78, 161, 211, 0.12)" : "transparent",
+              background: horizon === h ? "var(--accent-bg)" : "transparent",
               color: horizon === h ? "var(--accent-text, #4ea1d3)" : "var(--muted)",
               fontSize: "0.78rem",
               fontWeight: 600,
@@ -688,6 +706,29 @@ export default function TrackRecordPage() {
           </footer>
         </>
       )}
-    </main>
+      </main>
+
+      {/* Footer — uses landing page CSS classes for consistency with the
+          other external-facing pages. */}
+      <footer className="landingFooter">
+        <div className="landingFooterLinks">
+          <a href="/">Home</a>
+          <a href="/accuracy">Accuracy</a>
+          <a href="/contact">Contact</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+        </div>
+        <div className="landingFooterCopy">&copy; 2026 Dawo</div>
+        <div className="landingFooterBeta">
+          <span className="landingFooterBetaTag">BETA</span>
+          <span>Feedback shapes the roadmap.</span>
+          <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
+        </div>
+        <p className="landingDisclaimer">
+          Dawo provides data-driven portfolio analysis for informational and educational purposes only.
+          Nothing on this page constitutes investment advice. Past performance does not guarantee future results.
+        </p>
+      </footer>
+    </div>
   );
 }

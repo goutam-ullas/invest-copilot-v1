@@ -515,10 +515,10 @@ class Settings:
                 "Set ALLOW_INSECURE_USER_ID_HEADER=false in any deployment where auth is enabled."
             )
 
-        if self.PLAID_ENABLED or self.SCHWAB_ENABLED:
+        if self.PLAID_ENABLED or self.SCHWAB_ENABLED or self.SNAPTRADE_ENABLED:
             if not self.BROKER_ENCRYPTION_KEY:
                 raise RuntimeError(
-                    "BROKER_ENCRYPTION_KEY must be set when PLAID_ENABLED or SCHWAB_ENABLED is true. "
+                    "BROKER_ENCRYPTION_KEY must be set when PLAID_ENABLED, SCHWAB_ENABLED or SNAPTRADE_ENABLED is true. "
                     "Generate one with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
                 )
             try:

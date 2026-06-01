@@ -28,6 +28,7 @@
 
 import type { UnifiedOpportunity } from "@/lib/types";
 import { ChannelBadge } from "./ChannelBadge";
+import { CompanyHoverCard } from "@/components/shared/CompanyHoverCard";
 import { ScenarioDistribution } from "./ScenarioDistribution";
 import { convictionColor, convictionLabel, streetRatingLabel } from "@/lib/signals";
 
@@ -371,7 +372,16 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
                 {compareSelected ? "✓" : ""}
               </button>
             )}
-            <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>{o.symbol}</span>
+            <CompanyHoverCard
+              symbol={o.symbol}
+              fallback={{ name: o.name, sector: o.sector, industry: o.industry, market_cap: o.market_cap }}
+            >
+              <span style={{
+                fontSize: "0.95rem", fontWeight: 700, color: "var(--text)",
+                textDecoration: "underline dotted", textUnderlineOffset: 3,
+                textDecorationColor: "var(--border-strong, var(--muted))",
+              }}>{o.symbol}</span>
+            </CompanyHoverCard>
             {o.data_depth === "deep" && (
               <span
                 aria-hidden

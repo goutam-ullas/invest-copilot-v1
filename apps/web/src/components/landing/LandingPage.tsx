@@ -123,7 +123,6 @@ export function LandingPage() {
           <a href="#sample" className="landingNavLink">Sample</a>
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="/accuracy" className="landingNavLink">Accuracy</a>
-          <a href="/track-record" className="landingNavLink">Track record</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
           <a href="/signup" className="landingNavCta">Get started free</a>
@@ -443,7 +442,6 @@ export function LandingPage() {
         <div className="landingFooterLinks">
           <a href="/#sample">Sample</a>
           <a href="/accuracy">Accuracy</a>
-          <a href="/track-record">Track record</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>

@@ -9018,7 +9018,7 @@ async def ops_filing_sentiment_run(
     return {"ok": True, "message": f"Filing sentiment analysis started (top_n={top_n})"}
 
 
-@router.get("/engines/filing-sentiment/{symbol}")
+@router.get("/filing-sentiment/{symbol}")
 async def get_filing_sentiment(
     symbol: str,
 ):
@@ -9026,6 +9026,18 @@ async def get_filing_sentiment(
     result = fetch_filing_sentiment(symbol.upper())
     if result is None:
         raise HTTPException(status_code=404, detail=f"No sentiment data for {symbol}")
+    return result
+
+
+@router.get("/company-profile/{symbol}")
+async def get_company_profile(symbol: str, region: str = "us"):
+    """Plain-English company introduction (business description + sector/industry/
+    market cap), cached from FMP. Powers the Opportunity-card hover explainer.
+    Public — available to anonymous + Starter + Pro users."""
+    from app.engines.company_profile import fetch_company_profile
+    result = fetch_company_profile(symbol.upper(), region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No profile for {symbol}")
     return result
 
 
@@ -9100,7 +9112,7 @@ def trigger_universe_scoring(
     return {"ok": True, "message": "Universe scoring started"}
 
 
-@router.get("/engines/factor-scores/{symbol}")
+@router.get("/factor-scores/{symbol}")
 def get_factor_scores(symbol: str):
     """Per-symbol factor scores (beta, value, growth, momentum, quality, risk, style_box)."""
     from ..engines.factor_exposure import fetch_symbol_factor_scores
@@ -9348,7 +9360,7 @@ def _cached_public_research(symbol: str) -> dict | None:
         return None
 
 
-@router.get("/engines/research/public/{symbol}")
+@router.get("/research/public/{symbol}")
 async def get_public_research(symbol: str):
     """Public (no auth) endpoint returning basic research data for SEO pages."""
     if not _PUBLIC_RESEARCH_ENABLED:

@@ -473,6 +473,22 @@ export type GoalAlignment = {
   rationale: string;
 };
 
+// Cached company profile for the "what is this company" hover explainer.
+export type CompanyProfile = {
+  symbol: string;
+  region?: string;
+  name?: string | null;
+  description?: string | null;
+  sector?: string | null;
+  industry?: string | null;
+  ceo?: string | null;
+  website?: string | null;
+  country?: string | null;
+  employees?: number | null;
+  market_cap?: number | null;
+  image_url?: string | null;
+};
+
 export type UnifiedOpportunity = AnalystIdea & {
   opportunity_score: number;
   name?: string | null;        // company name (from universe_us), when available

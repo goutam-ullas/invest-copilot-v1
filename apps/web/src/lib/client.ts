@@ -2969,6 +2969,24 @@ export async function filingSentiment(symbol: string) {
   return fetchJson<import("./types").FilingSentimentResponse>(`/engines/filing-sentiment/${symbol}`);
 }
 
+// Company profile — plain-English business description for the "what is this
+// company" hover explainer. Public endpoint; resolves to null on miss/error so
+// callers can fall back to whatever metadata they already have.
+export async function getCompanyProfile(
+  symbol: string,
+  region = "us",
+): Promise<import("./types").CompanyProfile | null> {
+  try {
+    return await fetchJson<import("./types").CompanyProfile>(
+      `/engines/company-profile/${encodeURIComponent(symbol)}?region=${encodeURIComponent(region)}`,
+      undefined,
+      { requireAuth: false },
+    );
+  } catch {
+    return null;
+  }
+}
+
 // Portfolio risk analytics (VaR, CVaR, correlation, diversification)
 export async function portfolioRiskAnalytics(accountId?: string) {
   const q = accountId ? `?account_id=${accountId}` : "";
