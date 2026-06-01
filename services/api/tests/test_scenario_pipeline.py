@@ -2303,3 +2303,40 @@ def test_reconciler_method_monotonic_constants_present():
     assert hasattr(at, "_RECONCILE_METHOD_MONOTONIC")
     assert hasattr(at, "_MIN_TRIAD_SPREAD")
     assert at._MIN_TRIAD_SPREAD > 0
+
+
+def test_scenario_valuation_captures_full_method_breakdown(monkeypatch):
+    """run_scenario_valuation must persist EVERY method's price (incl. peer)
+    into run_overrides['scenario_valuation_<name>'] — not just the subset the
+    LLM later echoes into finalize_report. Enables valuation-drift RCA."""
+    import app.engines.analyst_tools as at
+
+    monkeypatch.setattr(at, "_handle_run_custom_dcf", lambda params, **kw: {"implied_price": 100.0})
+    monkeypatch.setattr(at, "_run_forward_pe_for_scenario", lambda *a, **k: 90.0)
+    monkeypatch.setattr(at, "_run_peer_multiples_for_scenario", lambda *a, **k: 80.0)
+    monkeypatch.setattr(at, "_run_consensus_pt_for_scenario", lambda *a, **k: 70.0)
+
+    run_overrides = {
+        "scenario_base": {"catalyst": "test catalyst"},
+        "modeling_frame": {
+            "valuation_method_weights": {
+                "dcf": 0.25, "forward_pe": 0.25, "peer": 0.25, "consensus_pt": 0.25,
+            }
+        },
+    }
+    res = at._handle_run_scenario_valuation(
+        {"scenario": "base"}, run_overrides=run_overrides, symbol="TEST",
+    )
+
+    cap = run_overrides.get("scenario_valuation_base")
+    assert cap is not None, "full per-scenario breakdown not captured to run_overrides"
+    # The whole point of the fix: peer (and every other method) is persisted.
+    assert cap["peer_price"] == 80.0
+    assert cap["dcf_price"] == 100.0
+    assert cap["forward_pe_price"] == 90.0
+    assert cap["consensus_pt_price"] == 70.0
+    methods = {m["method"] for m in (cap["methods"] or [])}
+    assert methods == {"dcf", "forward_pe", "peer", "consensus_pt"}
+    # Captured blend matches the tool's returned blend (consistency).
+    assert cap["blended_price"] == res["blended_price"]
+    assert "weights_used" in cap

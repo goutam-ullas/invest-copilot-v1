@@ -5910,6 +5910,31 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
     if len(active_prices) >= 2:
         disagreement_pct = round((max(active_prices) / min(active_prices) - 1.0) * 100, 1)
 
+    # Capture the FULL authoritative per-method breakdown for this scenario
+    # into run_overrides so it survives to persistence. The LLM-authored
+    # `per_scenario_method_prices` in finalize_report is only a hand-typed
+    # subset (typically dcf/forward_pe/consensus_pt) — it drops peer/segment/
+    # optionality, which makes post-hoc valuation-drift debugging impossible.
+    # This deterministic capture records every method's price + weight +
+    # contribution exactly as blended. Surfaced as
+    # checklist_json.per_scenario_method_prices_full by persist_verdict.
+    try:
+        run_overrides[f"scenario_valuation_{scenario_name}"] = {
+            "scenario": scenario_name,
+            "dcf_price": dcf_price,
+            "forward_pe_price": fwd_pe_price,
+            "peer_price": peer_price,
+            "consensus_pt_price": consensus_pt_price,
+            "blended_price": blend.get("blended_price"),
+            "pre_optionality_price": blend.get("pre_optionality_price"),
+            "optionality_added": blend.get("optionality_added"),
+            "methods": blend.get("methods"),
+            "weights_used": _normalize_method_weights(weights),
+            "method_disagreement_pct": disagreement_pct,
+        }
+    except Exception:
+        pass  # never let observability capture break the valuation path
+
     return {
         "scenario": scenario_name,
         "catalyst": bundle.get("catalyst"),

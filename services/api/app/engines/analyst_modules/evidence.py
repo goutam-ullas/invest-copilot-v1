@@ -592,6 +592,20 @@ def blend_analyst_verdict(
             and "reconciliation_insights" not in checklist):
         checklist["reconciliation_insights"] = json_safe(verdict["reconciliation_insights"])
 
+    # Full per-scenario method breakdown (deterministic, captured by
+    # run_scenario_valuation into run_overrides). Every method's price +
+    # weight + contribution, for ALL methods (dcf/forward_pe/peer/
+    # consensus_pt/optionality) — not just the subset the LLM echoes into
+    # per_scenario_method_prices. Enables post-hoc valuation-drift RCA.
+    if isinstance(_run_ov, dict):
+        _scv = {
+            _sc: _run_ov[f"scenario_valuation_{_sc}"]
+            for _sc in ("bear", "base", "bull")
+            if _run_ov.get(f"scenario_valuation_{_sc}") is not None
+        }
+        if _scv:
+            checklist["per_scenario_method_prices_full"] = json_safe(_scv)
+
     # Phase 7.10a — canonical thesis (deterministic template fallback)
     # travels on the verdict. Persist so the narrative composer fallback
     # path has something to fall back to downstream.
