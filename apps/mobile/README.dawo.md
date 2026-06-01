@@ -39,6 +39,17 @@ npx expo run:android              # build + Android emulator (needs Android Stud
   ```
 - **No iOS simulator runtime** (`No iOS devices available`) →
   `xcodebuild -downloadPlatform iOS` (one-time ~7GB), or Xcode → Settings → Components.
+- **Expo SDK 56 precompiled `ExpoModulesJSI` xcframework fails to build on Xcode 26.5.**
+  The default (prebuilt) path AND `RCT_USE_PREBUILT_RNCORE=0` alone both fail, because
+  precompiled Expo modules stay ON and mismatch a from-source RN core. Fix: build
+  **fully from source** — disable precompiled modules *and* prebuilt RN core together:
+  ```bash
+  rm -rf ios
+  EXPO_USE_PRECOMPILED_MODULES=0 RCT_USE_PREBUILT_RNCORE=0 \
+    LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx expo run:ios
+  ```
+  If local still fails, use **EAS cloud build** (known-good Xcode image, `eas.json`
+  `development` profile is simulator-enabled): `eas login && eas build --profile development --platform ios`.
 
 ## EAS (cloud builds + store submission) — when ready for P8
 ```bash
