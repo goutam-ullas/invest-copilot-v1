@@ -17,6 +17,11 @@ import type {
   PortfolioXrayResponse,
   WatchlistSymbolsResponse,
   WatchlistResponse,
+  ForensicSignalsResponse,
+  ForwardModelResponse,
+  MacroSnapshot,
+  EnrichedHolding,
+  PortfolioRiskAnalyticsResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -89,5 +94,47 @@ export function watchlistRemove(symbol: string, region?: string | null) {
   return request<{ ok: boolean; deleted: boolean }>(
     `/portfolio/watchlist/${encodeURIComponent(symbol)}${qs({ region })}`,
     { method: "DELETE" },
+  );
+}
+
+/* ── Symbol deep-dive enrichment (financials / valuation / risk tabs) ── */
+export function stockForensic(symbol: string) {
+  return request<ForensicSignalsResponse>(`/engines/forensic/${symbol.toUpperCase()}`);
+}
+export function stockForwardModel(symbol: string, region = "us") {
+  return request<ForwardModelResponse>(`/engines/forward-model/${symbol.toUpperCase()}${qs({ region })}`);
+}
+export function fetchEarningsHistory(symbol: string) {
+  return request<unknown>(`/engines/earnings/${encodeURIComponent(symbol)}/history`);
+}
+export function fetchFilingRisks(symbol: string) {
+  return request<unknown>(`/engines/analyst/filing-risks${qs({ symbol })}`);
+}
+export function fetchGuidanceTrajectory(symbol: string, n = 4) {
+  return request<unknown>(`/engines/analyst/guidance-trajectory${qs({ symbol, n })}`);
+}
+export function fetchSegments(symbol: string, n = 4) {
+  return request<unknown>(`/engines/analyst/segments${qs({ symbol, n })}`);
+}
+export function fetchFinancialsHistory(symbol: string, years = 8) {
+  return request<unknown>(`/engines/analyst/financials-history${qs({ symbol, years })}`);
+}
+
+/* ── Macro ────────────────────────────────────────────────────────── */
+export function fetchMacroSnapshot(region = "US") {
+  return request<MacroSnapshot>(`/engines/macro/snapshot${qs({ region })}`);
+}
+
+/* ── Portfolio enrichment ─────────────────────────────────────────── */
+export function enrichedHoldings(region = "us", accountId?: string | null) {
+  return request<{ ok: boolean; holdings: EnrichedHolding[] }>(
+    `/portfolio/enriched-holdings${qs({ region, account_id: accountId })}`,
+    { timeoutMs: 90_000 },
+  );
+}
+export function portfolioRiskAnalytics(accountId?: string | null) {
+  return request<PortfolioRiskAnalyticsResponse>(
+    `/portfolio/risk-analytics${qs({ account_id: accountId })}`,
+    { timeoutMs: 45_000 },
   );
 }
