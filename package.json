@@ -7,6 +7,9 @@
     "apps/mobile",
     "packages/*"
   ],
+  "scripts": {
+    "postinstall": "patch-package"
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.87.1",
     "react": "^19.2.3",
@@ -14,6 +17,7 @@
   },
   "devDependencies": {
     "@types/react": "^19.2.7",
-    "@types/react-dom": "^19.2.3"
+    "@types/react-dom": "^19.2.3",
+    "patch-package": "^8.0.1"
   }
 }
