@@ -1014,16 +1014,20 @@ def _validate_narrative(
             if isinstance(v, (int, float)) and v > 0:
                 anchors.append(float(v))
 
-    # Sell-side consensus targets — legitimately citeable in the thesis
-    # (e.g., "our $49 target vs street high of $58"). These live either
-    # on the verdict directly or in checklist/consensus payload.
-    for k in ("sell_side_pt_mean", "sell_side_pt_high", "sell_side_pt_low"):
+    # Sell-side consensus targets — legitimately citeable in the thesis /
+    # variant_perception (e.g., "our $49 target vs street low of $36"). These
+    # live on the verdict directly or in a checklist/consensus payload.
+    # NOTE: the LA persists the MEAN under the key `sell_side_pt` (not
+    # `sell_side_pt_mean`), so we accept BOTH — the prior omission rejected
+    # legitimate Street-PT citations (the ENOV $36 = PT-low drift case).
+    _pt_keys = ("sell_side_pt_mean", "sell_side_pt", "sell_side_pt_high", "sell_side_pt_low")
+    for k in _pt_keys:
         v = verdict.get(k)
         if isinstance(v, (int, float)) and v > 0:
             anchors.append(float(v))
     cons = verdict.get("consensus") or {}
     if isinstance(cons, dict):
-        for k in ("sell_side_pt_mean", "sell_side_pt_high", "sell_side_pt_low"):
+        for k in _pt_keys:
             v = cons.get(k)
             if isinstance(v, (int, float)) and v > 0:
                 anchors.append(float(v))

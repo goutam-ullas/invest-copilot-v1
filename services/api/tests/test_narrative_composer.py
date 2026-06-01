@@ -212,6 +212,47 @@ def test_validator_rejects_stale_dollar_figure(reconciled_pypl_verdict):
         )
 
 
+def test_validator_anchors_on_sell_side_pt(reconciled_pypl_verdict):
+    """A legitimate Street-PT citation must validate when the sell-side PT is
+    an anchor — the ENOV $36 (=PT-low) drift fix. Covers BOTH the LA's mean
+    key `sell_side_pt` and the canonical `sell_side_pt_*` keys."""
+    import copy
+    narr = {
+        "thesis": (
+            "PYPL base case is $49.33 with bull $60.55 and bear $28.86; we frame "
+            "it constructively. Street's high target of $58 sits between our base "
+            "and bull cases."
+        ),
+        "explanation_short": "POSITIVE",
+        "why_now": "Catalyst landing soon",
+        "primary_risk": "Execution risk",
+        "variant_perception": (
+            "Street misses that branded checkout and Venmo both have durable "
+            "monetization paths that underwrite the base case."
+        ),
+    }
+    # Without the PT as an anchor, the $58 Street target is rejected.
+    with pytest.raises(NarrativeValidationError, match="58"):
+        _validate_narrative(
+            narr, copy.deepcopy(reconciled_pypl_verdict), "PYPL", current_price=40.29
+        )
+    # With the PT present under the LA mean key `sell_side_pt`, the $58
+    # dollar-anchor rejection must NOT fire (other unrelated checks aside).
+    v = copy.deepcopy(reconciled_pypl_verdict)
+    v["sell_side_pt"] = 58.0
+    try:
+        _validate_narrative(narr, v, "PYPL", current_price=40.29)
+    except NarrativeValidationError as e:
+        assert "58" not in str(e), f"sell_side_pt not honored as anchor: {e}"
+    # And under the canonical high key.
+    v2 = copy.deepcopy(reconciled_pypl_verdict)
+    v2["sell_side_pt_high"] = 58.0
+    try:
+        _validate_narrative(narr, v2, "PYPL", current_price=40.29)
+    except NarrativeValidationError as e:
+        assert "58" not in str(e), f"sell_side_pt_high not honored as anchor: {e}"
+
+
 def test_validator_rejects_forbidden_buy_keyword(
     reconciled_pypl_verdict, llm_success_output
 ):

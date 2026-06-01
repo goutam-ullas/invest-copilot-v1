@@ -1889,6 +1889,25 @@ def run_lead_analyst(
             except Exception as _ele:
                 log.warning("evidence_ledger v2 build failed for %s: %s", symbol, _ele)
 
+            # Inject the sell-side consensus PT onto the verdict BEFORE the
+            # narrative validator runs, so a legitimate "Street targets $X"
+            # citation in thesis/variant_perception anchors instead of being
+            # rejected → template fallback (the ENOV $36 = PT-low drift case).
+            # persist_verdict sets these too, but that runs AFTER the narrative.
+            try:
+                if (verdict.get("sell_side_pt") is None
+                        and verdict.get("sell_side_pt_mean") is None):
+                    from .consensus_engine import fetch_consensus_signals as _fcs
+                    _cs = _fcs(symbol) or {}
+                    if _cs.get("sell_side_pt_mean") is not None:
+                        verdict["sell_side_pt"] = _cs.get("sell_side_pt_mean")
+                    if _cs.get("sell_side_pt_high") is not None:
+                        verdict["sell_side_pt_high"] = _cs.get("sell_side_pt_high")
+                    if _cs.get("sell_side_pt_low") is not None:
+                        verdict["sell_side_pt_low"] = _cs.get("sell_side_pt_low")
+            except Exception as _cse:
+                log.debug("narrative: sell-side PT inject failed for %s: %s", symbol, _cse)
+
             # #7 — anchor the thesis prose percentages to the LIVE price. `price`
             # is the analysis-time anchor (used for the $ targets, which are
             # absolute and unchanged); but the upside % in the prose must match
