@@ -61,12 +61,15 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 
-# Coarse candidate prefilter: a tag (`<…>`) or an entity (`&…;`) in either
-# text field. Authoritative decision is made in Python by comparing the
-# strip_html output to the stored value.
+# Coarse candidate prefilter: ANY `<` (a complete `<…>` tag OR a truncated
+# unclosed `<a href="…` with no closing `>` — Google News excerpts capped
+# mid-tag) or an entity (`&…;`) in either text field. We match a lone `<`
+# rather than `<…>` so truncated tags aren't missed; the authoritative
+# decision is still made in Python by comparing strip_html() to the stored
+# value (plain-text "rev < cost" rows scan-and-skip as unchanged).
 _CANDIDATE_WHERE = (
-    "(headline LIKE '%<%>%' OR headline LIKE '%&%;%' "
-    " OR body_excerpt LIKE '%<%>%' OR body_excerpt LIKE '%&%;%')"
+    "(headline LIKE '%<%' OR headline LIKE '%&%;%' "
+    " OR body_excerpt LIKE '%<%' OR body_excerpt LIKE '%&%;%')"
 )
 
 
