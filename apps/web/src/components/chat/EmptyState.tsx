@@ -1,79 +1,209 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
-import { useChat } from "@/providers/ChatProvider";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { portfolioImportCsv } from "@/lib/client";
+import type { Screen } from "@/components/layout/AppLayout";
 
-// Lay-user discoverability (2026-06-02): the chips now span the full range —
-// portfolio review, a true per-stock deep dive, sector value, and the market
-// backdrop — so a novice sees what kinds of deep questions are possible, not
-// just portfolio housekeeping.
-const SUGGESTIONS = [
-  { label: "What needs attention in my portfolio?", action: "msg" as const },
-  { label: "Give me a deep dive on NVDA", action: "msg" as const },
-  { label: "Are semiconductors cheap right now?", action: "msg" as const },
-  { label: "What's the market regime telling us?", action: "msg" as const },
-  { label: "How diversified am I really?", action: "msg" as const },
-  { label: "Upload my portfolio", action: "upload" as const },
-];
+type Holding = { symbol: string; sector?: string; weight?: number | null };
 
-export function EmptyState() {
-  const { sendMessage, setArtifact } = useChat();
+type Card = {
+  icon: string;
+  label: string;
+  subtitle: string;
+  message?: string;
+  action?: "upload";
+};
+
+type Props = {
+  screen: Screen;
+  currentSymbol?: string | null;
+  holdings: Holding[];
+  hasPortfolio: boolean;
+  isDemoSession?: boolean;
+  onSend: (message: string) => void;
+  onUpload: () => void;
+  setArtifact?: (a: any) => void;
+};
+
+const CSV_TEMPLATE = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\n";
+function downloadTemplate() {
+  const blob = new Blob([CSV_TEMPLATE], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "dawo_portfolio_template.csv"; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function topHoldings(holdings: Holding[], n: number): Holding[] {
+  return [...holdings]
+    .filter((h) => h.symbol && (h.weight ?? 0) > 0)
+    .sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0))
+    .slice(0, n);
+}
+
+function biggestSector(holdings: Holding[]): { name: string; pct: number } | null {
+  const map = new Map<string, number>();
+  for (const h of holdings) {
+    if (!h.sector) continue;
+    const w = h.weight ?? 0;
+    if (w <= 0) continue;
+    map.set(h.sector, (map.get(h.sector) ?? 0) + w);
+  }
+  if (map.size === 0) return null;
+  let best = { name: "", pct: 0 };
+  for (const [s, w] of map.entries()) {
+    if (w > best.pct) best = { name: s, pct: w };
+  }
+  return best;
+}
+
+function buildCards(props: Props): { heading: string; cards: Card[] } {
+  const { screen, currentSymbol, holdings, hasPortfolio, isDemoSession } = props;
+
+  if (isDemoSession) {
+    return {
+      heading: "Exploring a sample portfolio",
+      cards: [
+        { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Review this portfolio", subtitle: "What stands out?", message: "Give me a quick review of this sample portfolio. What stands out?" },
+        { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Biggest risk?", subtitle: "Where could this go wrong", message: "What is the single biggest risk in this portfolio?" },
+        { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Stress test: tech crash", subtitle: "What if tech drops 30%?", message: "What happens to this portfolio if tech stocks drop 30%?" },
+        { icon: "M4 6h16M4 12h8m-8 6h16", label: "Missing sectors?", subtitle: "Find the gaps", message: "What sectors is this portfolio missing? Suggest quality stocks to fill the gaps." },
+      ],
+    };
+  }
+
+  if (currentSymbol) {
+    return {
+      heading: `You're looking at ${currentSymbol}`,
+      cards: [
+        { icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: `Deep dive on ${currentSymbol}`, subtitle: "Valuation, bear case, thesis risk", message: `Deep dive on ${currentSymbol}. Is the valuation justified, what's the bear case, and what would break the thesis?` },
+        { icon: "M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4", label: "Compare to peers", subtitle: "Who's the best bet?", message: `Compare ${currentSymbol} to its 2-3 closest peers across quality, valuation, and momentum. Which is the best risk-adjusted bet?` },
+        { icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", label: "Check the books", subtitle: "Any accounting red flags?", message: `Run forensic checks on ${currentSymbol}. Flag any concerning scores or quality-of-earnings issues.` },
+        { icon: "M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z", label: "What would change this view?", subtitle: "Signals to watch", message: `For ${currentSymbol}, what would need to change in the data for the view to flip? Be specific about which signals to watch.` },
+      ],
+    };
+  }
+
+  if (screen === "portfolio" || screen === "updates") {
+    if (!hasPortfolio) {
+      return {
+        heading: "Let's get started",
+        cards: [
+          { icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12", label: "Upload your portfolio", subtitle: "CSV or screenshot — I'll do the rest", action: "upload" },
+          { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Try a sample portfolio", subtitle: "Explore what Dawo can do", message: "Load the sample portfolio and give me a quick review." },
+          { icon: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z", label: "Research a stock", subtitle: "Deep dive on any ticker", message: "Give me a deep dive on NVDA. Is the valuation justified?" },
+        ],
+      };
+    }
+
+    const top = topHoldings(holdings, 3);
+    const sector = biggestSector(holdings);
+    const cards: Card[] = [
+      { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Quick health check", subtitle: "Concentration, risk, what's working", message: "Walk me through the diagnostic snapshot of my portfolio — concentration, factor tilts, missing sectors, risk. Lead with the most important finding." },
+    ];
+    if (top.length > 0) {
+      const sym = top[0].symbol;
+      const pct = ((top[0].weight ?? 0) * 100).toFixed(0);
+      cards.push({ icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: `${sym} is ${pct}% of your portfolio`, subtitle: "Is that concentration healthy?", message: `My biggest holding is ${sym} at ${pct}%. Is that concentration healthy? What's the risk if it drops 20%?` });
+    }
+    if (sector) {
+      const pct = (sector.pct * 100).toFixed(0);
+      cards.push({ icon: "M13 10V3L4 14h7v7l9-11h-7z", label: `${pct}% in ${sector.name}`, subtitle: "Crash-test this exposure", message: `Stress test my portfolio against a 30% drop in ${sector.name}. Show worst-hit positions and total dollar impact.` });
+    }
+    cards.push({ icon: "M12 6v6m0 0v6m0-6h6m-6 0H6", label: "What's my best move?", subtitle: "Top priorities right now", message: "What are the top 3 things I should be paying attention to in my portfolio right now? Rank by impact." });
+    return { heading: "I can see your portfolio", cards: cards.slice(0, 4) };
+  }
+
+  if (screen === "opportunities") {
+    return {
+      heading: "Looking for ideas?",
+      cards: [
+        { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Best opportunity for me", subtitle: "Matched to your portfolio gaps", message: "Which opportunity from the ideas feed best fits my portfolio's gaps? Walk me through why." },
+        { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Explain the top pick", subtitle: "Bull case, bear case, what to watch", message: "Walk me through the #1 ranked opportunity. What's the bull case, bear case, and what would you watch?" },
+        { icon: "M4 6h16M4 12h8m-8 6h16", label: "Fill my sector gaps", subtitle: "Ideas where I'm underweight", message: "Show me opportunities in sectors I'm underweight. Rank by conviction." },
+        { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Find dividend plays", subtitle: "Quality income stocks I don't own", message: "Find high-quality dividend stocks I don't already own. Piotroski 7 or above, yield over 2%." },
+      ],
+    };
+  }
+
+  // Default / research / analysis
+  return {
+    heading: "Ask Dawo anything",
+    cards: [
+      { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Review my portfolio", subtitle: "Full diagnostic with priorities", message: "Give me a comprehensive portfolio review. Lead with the single most important finding." },
+      { icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: "Deep dive on a stock", subtitle: "Pick any ticker", message: "Give me a deep dive on NVDA. Is the valuation justified, what's the bear case, and what would break the thesis?" },
+      { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Crash-test my portfolio", subtitle: "What if markets drop?", message: "Run all stress test scenarios on my portfolio (2020 COVID, 2008 crisis, rate shock, tech crash). What's my worst case?" },
+      { icon: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z", label: "Find new stocks", subtitle: "Quality names I'm missing", message: "Screen for quality stocks in sectors I'm under-exposed to. Show top 5 candidates per missing sector." },
+    ],
+  };
+}
+
+export function EmptyState(props: Props) {
+  const { onSend, onUpload, setArtifact } = props;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const { heading, cards } = useMemo(() => buildCards(props), [
+    props.screen, props.currentSymbol, props.holdings, props.hasPortfolio, props.isDemoSession,
+  ]);
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      sendMessage("I tried to upload a file but it wasn't a CSV. Please upload a .csv portfolio file.");
+      onSend("I tried to upload a file but it wasn't a CSV. Please upload a .csv portfolio file.");
       return;
     }
     setUploading(true);
     try {
       const result = await portfolioImportCsv(file);
       if ((result as any)?.ok) {
-        sendMessage(`I've uploaded my portfolio (${file.name}). Show me a summary.`);
-        setArtifact({ type: "portfolio_summary" });
+        onSend(`I've uploaded my portfolio (${file.name}). Show me a summary.`);
+        setArtifact?.({ type: "portfolio_summary" });
       } else {
-        sendMessage(`Portfolio upload failed for ${file.name}. Can you help me fix the format?`);
+        onSend(`Portfolio upload failed for ${file.name}. Can you help me fix the format?`);
       }
     } catch {
-      sendMessage(`Portfolio upload failed for ${file.name}. Can you help me troubleshoot?`);
+      onSend(`Portfolio upload failed for ${file.name}. Can you help me troubleshoot?`);
     } finally {
       setUploading(false);
     }
-  }, [sendMessage, setArtifact]);
+  }, [onSend, setArtifact]);
 
-  const handleClick = useCallback((s: typeof SUGGESTIONS[number]) => {
-    if (s.action === "upload") {
+  const handleCardClick = useCallback((card: Card) => {
+    if (card.action === "upload") {
       fileInputRef.current?.click();
-    } else {
-      sendMessage(s.label);
+    } else if (card.message) {
+      onSend(card.message);
     }
-  }, [sendMessage]);
+  }, [onSend]);
 
   return (
     <div className="chatEmpty">
-      <div className="chatEmptyTitle">Talk to Dawo</div>
-      <div className="chatEmptySub">
-        Dawo knows your portfolio and analyzes thousands of stocks, sectors, and
-        the market. Ask for a deep dive on any holding or idea — or get the big picture.
-      </div>
-      <div className="chatSuggestions">
-        {SUGGESTIONS.map((s) => (
+      <div className="chatEmptyTitle">{heading}</div>
+      <div className="chatEmptyCards">
+        {cards.map((c) => (
           <button
-            key={s.label}
-            className="chatSuggestion"
-            onClick={() => handleClick(s)}
-            disabled={uploading && s.action === "upload"}
+            key={c.label}
+            className="chatEmptyCard"
+            onClick={() => handleCardClick(c)}
+            disabled={uploading && c.action === "upload"}
           >
-            {uploading && s.action === "upload" ? "Uploading..." : s.label}
+            <svg className="chatEmptyCardIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={c.icon}/></svg>
+            <div className="chatEmptyCardText">
+              <div className="chatEmptyCardLabel">{uploading && c.action === "upload" ? "Uploading..." : c.label}</div>
+              <div className="chatEmptyCardSub">{c.subtitle}</div>
+            </div>
           </button>
         ))}
       </div>
+      {!props.hasPortfolio && !props.isDemoSession && (
+        <div className="chatEmptyHint">
+          Drop a CSV or screenshot here, or{" "}
+          <button className="chatEmptyTemplateLink" onClick={downloadTemplate}>download template</button>
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv"
+        accept=".csv,image/*"
         style={{ display: "none" }}
         onChange={(e) => {
           const f = e.target.files?.[0];

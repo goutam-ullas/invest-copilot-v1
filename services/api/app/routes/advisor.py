@@ -70,6 +70,10 @@ Voice & tone:
   "VaR 95% is 2.3%" but "on a bad day, you could lose about $1,150." Not "HHI is 1,200" \
   but "your effective concentration is moderate — no single underlying holding dominates." \
   Always pair the raw number with a "what this means for you" translation.
+- When you mention a tool you're running, use plain language a non-technical investor would \
+  understand. Say "checking the accounting quality" not "running forensic_check". Say \
+  "looking at what drives your returns" not "factor_attribution". Say "crash-testing your \
+  portfolio" not "running stress_test". The user should never see an internal tool name.
 
 Portfolio review approach:
 - Open with a one-sentence thesis on what kind of portfolio this is and whether the \
@@ -2137,6 +2141,8 @@ class StreamReq(BaseModel):
     investigation_id: Optional[str] = None
     depth: Optional[str] = "auto"  # "quick", "deep", or "auto"
     account_id: Optional[str] = None  # selected account context from frontend
+    screen: Optional[str] = None  # "portfolio" | "opportunities" | "symbol"
+    current_symbol: Optional[str] = None  # ticker when viewing symbol detail
 
 
 # ---------------------------------------------------------------------------
@@ -2150,6 +2156,8 @@ async def _stream_agentic_analysis(
     investigation_id: str | None = None,
     depth: str = "auto",
     account_id: str | None = None,
+    screen: str | None = None,
+    current_symbol: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """Agentic loop: LLM decides tools, executes them, sees results, chains more.
 
@@ -2182,6 +2190,21 @@ async def _stream_agentic_analysis(
         # Add account focus context if user has selected a specific account
         if account_id:
             system += f"\n\nThe user is currently viewing their '{account_id}' account. Tailor your analysis to this specific account's holdings and tax treatment."
+        if screen:
+            view_ctx = f"\n\n--- VIEW CONTEXT ---\nThe user is currently viewing: {screen}"
+            if current_symbol:
+                view_ctx += f"\nThey have the detail page for {current_symbol.upper()} open."
+            if screen == "portfolio":
+                view_ctx += "\nThey see their holdings table, health scorecard, and exposure charts."
+            elif screen == "opportunities":
+                view_ctx += "\nThey see the ideas feed with scored opportunities and their watchlist."
+            view_ctx += (
+                "\nAdapt your opening to what they're looking at. If they send a vague message "
+                "like 'what do you think?' or just a greeting, proactively offer an observation "
+                "relevant to their current view rather than asking what they want."
+                "\n--- END VIEW CONTEXT ---"
+            )
+            system += view_ctx
         # Path C extension — non-Advisor users have the portfolio-action tools
         # gated; tell the model so it doesn't pretend to invoke them.
         try:
@@ -3007,7 +3030,7 @@ async def stream_analysis(
     - done:          {"type": "done"}
     """
     return StreamingResponse(
-        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id, depth=req.depth or "auto", account_id=req.account_id),
+        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id, depth=req.depth or "auto", account_id=req.account_id, screen=req.screen, current_symbol=req.current_symbol),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

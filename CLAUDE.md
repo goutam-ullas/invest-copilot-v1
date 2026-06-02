@@ -24,7 +24,7 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 **Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-**Backend**: 113 engines, 104 migrations, 148 test files (~1,950 tests passing). Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + FMP segmentation + Polygon price history + API Ninjas transcripts → Haiku-extracted forward signals (`risk_factors_engine`, `opportunities_engine`, `transcript_extraction`, `segment_engine`) → Assumptions Researcher (Sonnet, calibrated DCF inputs — **DISABLED in prod/shelved**, see status note below) → Lead Analyst agent (agentic Sonnet with **13 tools**: framework selection, DCF + reverse DCF, scenario stress + tornado, sum-of-parts segment model, cross-signals, historical accuracy, bull/bear challengers, deep comps, scorecard, finalize) → POSITIVE/NEUTRAL/NEGATIVE verdict with `variant_perception` + `risk_reward_ratio` + `time_to_catalyst_days` → user recommendations.
+**Backend**: 192 engines, 162 migrations, 289 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + FMP segmentation + Polygon price history + API Ninjas transcripts → Haiku-extracted forward signals (`risk_factors_engine`, `opportunities_engine`, `transcript_extraction`, `segment_engine`) → Assumptions Researcher (Sonnet, calibrated DCF inputs — **DISABLED in prod/shelved**, see status note below) → Lead Analyst agent (agentic Sonnet with **23 tools**: framework selection, DCF + reverse DCF, scenario stress + tornado, sum-of-parts segment model, cross-signals, historical accuracy, bull/bear challengers, deep comps, scorecard, scenario proposal + valuation + reconciliation, narrative sensitivity, news/events query, regional rotation, policy stance, consensus verification, assumption override, understand-symbol, finalize) → POSITIVE/NEUTRAL/NEGATIVE verdict with `variant_perception` + `risk_reward_ratio` + `time_to_catalyst_days` → user recommendations.
 
 **Forward-looking pipeline (Phases 1–6.1, shipped 2026-04-18 in commits `d76b1ed3` → `333f8b5a`)**: structurally fixes the original bear bias (11/43/46 → 25/40/35-ish target) and brings the LA up to professional-parity sell-side framing. See `ROADMAP.md` Sprint 8 for the full per-phase breakdown.
 
@@ -32,13 +32,13 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│  TopNav: Dawo [PRO]  Portfolio | Analysis | Research   Goal Import Connect │
+│  TopNav: Dawo [PRO]  Portfolio | Opportunities     Goal Import Connect    │
 ├───────────────┬─────────────────────────────┬───────────────────┤
 │ CopilotPanel  │      Content Zone (1fr)     │   ActionsPanel    │
 │ (resizable,   │  ┌───────────────────────┐  │   (collapsible,   │
 │  280-700px)   │  │  PortfolioScreen      │  │    collapsed by   │
-│  Ask Dawo     │  │  AnalysisTerminal     │  │    default)       │
-│  chat + quick │  │  ResearchScreen       │  │   Recommend,      │
+│  Ask Dawo     │  │  OpportunitiesScreen  │  │    default)       │
+│  chat + quick │  │  (+ symbol deep-dive) │  │   Recommend,      │
 │  actions      │  └───────────────────────┘  │   Simulate, Screen│
 ├───────────────┴─────────────────────────────┴───────────────────┤
 │  SlideOver (modal): Research | HoldingDetail | BrokerConnect | GoalForm  │
@@ -180,8 +180,8 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **Location**: `services/api/app/migrations/versions/`
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
-Current migration count: 97 (v20260213_0001 through v20260415_0097).
-Next migration: **v20260415_0098**. Use today's date for the version prefix.
+Current migration count: 162 (v20260213_0001 through v20260615_0122).
+Next migration: **v20260602_0165**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py
@@ -222,10 +222,13 @@ def upgrade(conn) -> None:
 
 Register in `runner.py` — append to the MIGRATIONS list:
 ```python
-from .versions.v20260228_0025_my_table import upgrade as v0025
-MIGRATIONS = [
+MIGRATIONS: list[Migration] = [
     ...existing entries...,
-    ("v20260228_0025", v0025),
+    Migration(
+        revision="v20260228_0025",
+        down_revision="<previous_revision>",
+        module="app.migrations.versions.v20260228_0025_my_table",
+    ),
 ]
 ```
 
@@ -278,11 +281,11 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 
 ## Analysis Policy: Lead Analyst Agent + Event-Driven Refresh
 
-**Every symbol gets the same deep analysis** — a single agentic Sonnet loop (Lead Analyst v2) with 10 deterministic + LLM tools. There is no tiered analysis depth. Analysis quality is uniform across the entire universe.
+**Every symbol gets the same deep analysis** — a single agentic Sonnet loop (Lead Analyst v2) with 23 tools. There is no tiered analysis depth. Analysis quality is uniform across the entire universe.
 
 **Primary analysis path** — Lead Analyst (`lead_analyst.py`): single Sonnet 4 agent with mandatory 6-step tool sequence (DCF → cross-signal → stress/comps → adversarial → scorecard → finalize). Produces POSITIVE / NEUTRAL / NEGATIVE valuation assessments with conviction (0–100) and persists rows with `model_version='lead_analyst:v1'`. Env: `LEAD_ANALYST_ENABLED=1`, `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514`.
 
-**Cold fallback** — `debate_agent.py` remains behind `ANALYST_ADVERSARIAL_DEBATE=1` only as a cold fallback when Lead Analyst fails to finalize. Removal target **2026-05-13**.
+**Cold fallback** — `debate_agent.py` remains behind `ANALYST_ADVERSARIAL_DEBATE=1` only as a cold fallback when Lead Analyst fails to finalize. Removal target was 2026-05-13 (overdue — still present as comments in `lead_analyst.py`).
 
 **Batch runner**: `scripts/run_lead_analyst_batch.py` runs all `active_coverage` symbols through the Lead Analyst. Supports `--symbols=X,Y`, `--tier=watching`, `--all` flags.
 
@@ -300,7 +303,7 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 - `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514` — model for agentic loop
 - `LEAD_ANALYST_MAX_ITERATIONS=12` — max tool-use iterations per symbol
 - `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS=7` — freshness cutoff for read paths
-- `ANALYST_ADVERSARIAL_DEBATE=1` — legacy debate kept as cold fallback (removal 2026-05-13)
+- `ANALYST_ADVERSARIAL_DEBATE=1` — legacy debate kept as cold fallback (removal overdue)
 - `EVENT_MONITOR_ENABLED=1` — 15-min intraday price polling + EDGAR watch
 
 **Freshness tracking** (`data_freshness` table):
@@ -350,7 +353,7 @@ Cached for 5 min. Falls back to generic plan if LLM fails.
 
 ## Integration Points in analyst.py
 
-`analyst.py` is 5000+ LOC. Read it before touching. Make surgical additions only.
+`analyst.py` is 6500+ LOC. Read it before touching. Make surgical additions only.
 
 **Where new signals integrate** — search for these landmarks:
 - `# --- evidence assembly` or `prepare_symbol_inputs` → where to call `fetch_my_signal(symbol)`
@@ -381,7 +384,7 @@ are additive and guarded by env vars that default to the safe/disabled state.
 
 ## Analyst Pipeline: Lead Analyst Agent (v2 + Phases 1–6.1)
 
-The Lead Analyst (`lead_analyst.py`) is a single agentic Sonnet loop that uses **13 tools** to build customized valuations per company. It produces **valuation assessments** (POSITIVE/NEUTRAL/NEGATIVE), not action recommendations — this framing eliminates the LLM's natural caution bias.
+The Lead Analyst (`lead_analyst.py`) is a single agentic Sonnet loop that uses **23 tools** to build customized valuations per company. It produces **valuation assessments** (POSITIVE/NEUTRAL/NEGATIVE), not action recommendations — this framing eliminates the LLM's natural caution bias.
 
 **Mandatory 6-step tool sequence:**
 1. `run_custom_dcf` → Blended valuation (DCF + Forward PE + PEG + sell-side + peer regression). Supports `wacc_risk_premium_bps` scalar OR `wacc_risk_premium_curve` per-year array (Phase 6.1e — decaying/intensifying risk profiles).
@@ -412,7 +415,7 @@ The Lead Analyst (`lead_analyst.py`) is a single agentic Sonnet loop that uses *
 | File | Purpose |
 |------|---------|
 | `app/engines/lead_analyst.py` | Agentic loop, system prompt, persistence |
-| `app/engines/analyst_tools.py` | 13 tool definitions + handlers (~2,400 LOC) |
+| `app/engines/analyst_tools.py` | 23 tool definitions + handlers (~9,700 LOC) |
 | `app/engines/analyst_calibration.py` | Prediction tracking + accuracy measurement |
 | `app/engines/forward_model.py` | DCF model with `wacc_curve_bps` per-year premium |
 | `app/engines/segment_engine.py` | FMP-fed `company_segments` + `get_segment_historicals` helper (Phase 6.1a) |
@@ -590,14 +593,14 @@ Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 
 | File | Size | Rule |
 |---|---|---|
-| `app/engines/analyst.py` | ~5000 LOC | Read all 5000 lines before touching. Additive edits only. |
-| `app/engines/analyst_tools.py` | ~1900 LOC | 10 tool definitions + handlers for Lead Analyst. Read fully before adding tools. |
-| `app/engines/lead_analyst.py` | ~550 LOC | Lead Analyst agent loop + system prompt. Prompt changes affect all analysis. |
-| `app/routes/engines.py` | ~6000 LOC | Append new endpoints only. Never remove existing routes. |
-| `app/migrations/runner.py` | ~290 LOC | Only append to MIGRATIONS list. Never reorder. |
-| `app/workers/scheduler.py` | ~900 LOC | Only add jobs. Never remove existing scheduled jobs. |
+| `app/engines/analyst.py` | ~6,500 LOC | Read fully before touching. Additive edits only. |
+| `app/engines/analyst_tools.py` | ~9,700 LOC | 23 tool definitions + handlers for Lead Analyst. Read fully before adding tools. |
+| `app/engines/lead_analyst.py` | ~3,150 LOC | Lead Analyst agent loop + system prompt. Prompt changes affect all analysis. |
+| `app/routes/engines.py` | ~9,450 LOC | Append new endpoints only. Never remove existing routes. |
+| `app/migrations/runner.py` | ~1,050 LOC | Only append to MIGRATIONS list. Never reorder. |
+| `app/workers/scheduler.py` | ~3,600 LOC | Only add jobs. Never remove existing scheduled jobs. |
 | `app/core/config.py` | — | Only add new Settings fields. Never remove or rename existing. |
-| `app/engines/advisor.py` | ~700 LOC | Chat logic. Additive only. |
+| `app/engines/advisor.py` | ~2,800 LOC | Chat logic. Additive only. |
 | `app/engines/symbol_lifecycle.py` | ~850 LOC | Unified lifecycle. Read fully before changing transitions or plan limits. |
 
 ---
@@ -618,14 +621,15 @@ Three-column layout: CopilotPanel (left, resizable) | Content Zone (center, 1fr)
 |---|---|
 | `apps/web/src/app/page.tsx` | Main page, AuthGate → AppLayout |
 | `apps/web/src/app/globals.css` | Design system (dark theme + #1A8FD4 accent) |
-| `apps/web/src/lib/client.ts` | All API functions (1,500+ lines) |
+| `apps/web/src/lib/client.ts` | All API functions (~3,450 lines) |
 | `apps/web/src/lib/types.ts` | TypeScript type definitions |
 | `apps/web/src/providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking |
 | `apps/web/src/components/layout/AppLayout.tsx` | Production 3-column layout (CopilotPanel + Content + ActionsPanel) |
 | `apps/web/src/components/layout/TopNav.tsx` | Top navigation bar with screen tabs + action buttons (Goal, Import, Connect) |
-| `apps/web/src/components/copilot/CopilotPanel.tsx` | Left panel — Ask Dawo chat (resizable 280-700px) |
+| `apps/web/src/components/chat/CopilotPanel.tsx` | Left panel — Ask Dawo chat (resizable 280-700px) |
 | `apps/web/src/components/actions/ActionsPanel.tsx` | Right panel — recommendations, simulations, screener (collapsible) |
 | `apps/web/src/components/screens/PortfolioScreen.tsx` | Portfolio holdings, P&L, sectors, risk |
+| `apps/web/src/components/screens/OpportunitiesScreen.tsx` | Ideas feed, search/screener, watchlist, market backdrop |
 | `apps/web/src/components/screens/AnalysisTerminal.tsx` | Narrative analyst brief, screener, earnings |
 | `apps/web/src/components/screens/ResearchScreen.tsx` | Deep stock research with full signal depth |
 | `apps/web/src/app/portfolio/CsvUploadModal.tsx` | CSV import modal (holdings + transaction history tabs) |
@@ -674,7 +678,7 @@ npx vercel env add KEY production
 - Institutional: 13F flow, top holders (via SEC EDGAR)
 - Portfolio: Risk analytics (VaR, CVaR, diversification, correlation matrix)
 - Pipeline: Demand-driven data refresh (Hot/Warm/Cold tiers) + event-driven Lead Analyst reanalysis + 15-min intraday price polling during market hours
-- Lead Analyst v2: Agentic Sonnet 4 loop with 13 tools + 6-step mandatory sequence (DCF/segment → cross-signal → stress/comps/tornado/reverse-DCF → adversarial+bull → 6-dim scorecard → finalize with variant_perception/risk_reward/time_to_catalyst) for ALL eligible symbols
+- Lead Analyst v2: Agentic Sonnet 4 loop with 23 tools + 6-step mandatory sequence (DCF/segment → cross-signal → stress/comps/tornado/reverse-DCF → adversarial+bull → 6-dim scorecard → finalize with variant_perception/risk_reward/time_to_catalyst) for ALL eligible symbols
 - Forward-looking pipeline (Phase 1–6.1, shipped 2026-04-18): symmetric bull/bear data extraction (`risk_factors_engine` + `opportunities_engine` + 4-quarter `transcript_extraction`), expected-value framework (probability×magnitude+peer_analog), base-rate-anchored priors, probability-weighted scenarios, WACC term-structure curve, segment-level DCF (FMP-fed), segment-aware stress, deterministic consensus-delta suppression, multi-quarter durable-raise/cut detection
 - Model-version gating: All read paths filter `model_version='lead_analyst:v1'` AND 7-day freshness; legacy `analyst.py:v5` writes retired
 - Event-driven refresh: Hourly market-hours (6h off-hours) reanalysis on earnings, ≥10% price move, new filing, estimate revision, rating change — with 4-hour dedup guard

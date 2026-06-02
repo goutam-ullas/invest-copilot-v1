@@ -27,7 +27,13 @@ export function ChatShell() {
         </button>
       </div>
       {messages.length === 0 ? (
-        <EmptyState />
+        <EmptyState
+          screen="portfolio"
+          holdings={[]}
+          hasPortfolio={false}
+          onSend={(msg) => {/* ChatShell is legacy; no-op */}}
+          onUpload={() => {}}
+        />
       ) : (
         <div className="chatMessages">
           {messages

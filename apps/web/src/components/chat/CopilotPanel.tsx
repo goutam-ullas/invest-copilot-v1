@@ -13,6 +13,7 @@ import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
 import { CompareResultCard } from "./CompareResultCard";
 import { contextualSuggestions } from "./contextualSuggestions";
+import { EmptyState } from "./EmptyState";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -50,11 +51,11 @@ type Props = {
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
-  updates: "Ask Dawo about what changed today...",
-  portfolio: "Ask about your portfolio...",
-  analysis: "Ask about what to do next...",
-  research: "Ask about any stock or ETF...",
-  opportunities: "Ask about an opportunity or filter the feed...",
+  updates: "Ask about what changed today...",
+  portfolio: "'Is my portfolio too risky?' or 'What should I do with NVDA?'",
+  analysis: "'What are my top priorities?' or 'Analyze a rebalance'",
+  research: "'Is AAPL expensive?' or 'Find me dividend stocks'",
+  opportunities: "'Why this stock?' or 'Find me something safer'",
 };
 
 // 2026-05-15 (Phase 8.1 Day 4) — QUICK_ACTIONS + DEMO_QUICK_ACTIONS
@@ -70,23 +71,26 @@ type QuickAction = {
 };
 
 const TOOL_LABELS: Record<string, string> = {
-  concentration_analysis: "Concentration Analysis",
-  peer_comparison: "Peer Comparison",
-  forensic_check: "Forensic Check",
-  factor_attribution: "Factor Attribution",
-  stress_test: "Stress Test",
-  estimate_momentum: "Momentum Estimate",
-  valuation_deep_dive: "Valuation Deep Dive",
-  portfolio_summary: "Portfolio Summary",
-  monte_carlo_simulation: "Monte Carlo Simulation",
-  position_sizing: "Position Sizing",
-  natural_language_screen: "Stock Screen",
-  earnings_prediction: "Earnings Prediction",
-  portfolio_what_if: "Portfolio What-If",
-  historical_scenario_replay: "Historical Replay",
-  create_finding: "Creating Finding",
-  propose_change: "Proposing Change",
-  conclude_investigation: "Concluding Investigation",
+  concentration_analysis: "Checking diversification",
+  peer_comparison: "Comparing to similar stocks",
+  forensic_check: "Checking the books",
+  factor_attribution: "Understanding what drives returns",
+  stress_test: "Crash-testing your portfolio",
+  estimate_momentum: "Checking earnings expectations",
+  valuation_deep_dive: "Figuring out fair value",
+  portfolio_summary: "Analyzing your portfolio",
+  monte_carlo_simulation: "Modeling possible outcomes",
+  position_sizing: "Calculating the right amount",
+  natural_language_screen: "Searching for stocks",
+  earnings_prediction: "Predicting earnings surprise",
+  portfolio_what_if: "Modeling your change",
+  historical_scenario_replay: "Replaying past crises",
+  compare_symbols: "Comparing stocks side by side",
+  market_pulse: "Reading the market",
+  sector_lens: "Analyzing the sector",
+  create_finding: "Creating finding",
+  propose_change: "Proposing change",
+  conclude_investigation: "Wrapping up",
 };
 function toolLabel(raw: string): string {
   return TOOL_LABELS[raw] || raw.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -110,14 +114,14 @@ const TOOL_SHORTCUTS: {
   actionType: "stress_test" | "what_if" | "screen" | "forensics";
   tip: string;
 }[] = [
-  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Stress Test", actionType: "stress_test",
-    tip: "See how your portfolio would hold up in a crash, rate spike, or recession." },
-  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What-If", actionType: "what_if",
-    tip: "Model a change (buy, sell, trim) and compare before vs after." },
-  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Screen", actionType: "screen",
-    tip: "Find stocks matching what you describe, in plain English." },
-  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", actionType: "forensics",
-    tip: "Check a stock's accounting quality for red flags." },
+  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Crash test", actionType: "stress_test",
+    tip: "What would happen to my portfolio in a downturn?" },
+  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What if...", actionType: "what_if",
+    tip: "See what happens if I buy, sell, or change a position" },
+  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Find stocks", actionType: "screen",
+    tip: "Describe what you want and I'll find matching stocks" },
+  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Check the books", actionType: "forensics",
+    tip: "Look for red flags in a company's financials" },
 ];
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv }: Props) {
@@ -166,6 +170,24 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   // results, defeating the user's Hide toggle.
   const autoExpandedRef = useRef<Set<string>>(new Set());
   const [chatSendCount, setChatSendCount] = useState(0);
+
+  // Derive current symbol from artifact (what symbol detail is open)
+  const currentSymbolForChat =
+    artifact && artifact.type === "stock_research" && (artifact as any).symbol
+      ? String((artifact as any).symbol).toUpperCase()
+      : null;
+
+  // Build sendMessage opts with view context automatically attached
+  const sendWithContext = useCallback(
+    (text: string, extra?: { hidden?: boolean; depth?: string }) => {
+      sendMessage(text, {
+        ...extra,
+        screen,
+        currentSymbol: currentSymbolForChat ?? undefined,
+      });
+    },
+    [sendMessage, screen, currentSymbolForChat],
+  );
 
   // Toggle a tool row's expanded details. Records the toolId as a
   // user-initiated toggle so the post-streaming auto-collapse leaves it alone.
@@ -476,7 +498,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       onOpenResearch(tickerMatch[1].toUpperCase());
     }
 
-    sendMessage(text, depth !== "auto" ? { depth } : undefined);
+    sendWithContext(text, depth !== "auto" ? { depth } : undefined);
     setChatSendCount((c) => c + 1);
     trackEvent("chat_message_sent");
   };
@@ -515,7 +537,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         is_demo: isDemoSession,
       });
       setInput("");
-      sendMessage(a.message);
+      sendWithContext(a.message);
       setChatSendCount((c) => c + 1);
     }
   };
@@ -656,36 +678,16 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             warm-cache switches from flashing the "Ask Dawo" empty
             state for a frame. */}
         {messages.length === 0 && !sessionLoading && (
-          <div className="copilotEmpty">
-            Ask Dawo anything about your portfolio, strategy, or any stock.
-            <div className="copilotSuggestPrompts">
-              {(portfolioSymbols.length > 0
-                ? [
-                    "What's my biggest concentration risk?",
-                    "Rate my portfolio's quality",
-                    "What should I add to balance my sectors?",
-                  ]
-                : [
-                    "What's the most overvalued mega-cap right now?",
-                    "Compare AAPL vs MSFT",
-                    "How do I diversify a tech-heavy portfolio?",
-                  ]
-              ).map((prompt) => (
-                <button
-                  key={prompt}
-                  className="copilotSuggestChip"
-                  onClick={() => { sendMessage(prompt); setChatSendCount((c) => c + 1); }}
-                  disabled={streaming}
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
-            <div className="copilotEmptyHint">
-              Drop a CSV or screenshot of your portfolio here, or{" "}
-              <button className="copilotTemplateLink" onClick={downloadTemplate}>download template</button>
-            </div>
-          </div>
+          <EmptyState
+            screen={screen}
+            currentSymbol={currentSymbolForChat}
+            holdings={portfolioSymbols}
+            hasPortfolio={portfolioSymbols.length > 0}
+            isDemoSession={isDemoSession}
+            onSend={(msg) => { sendWithContext(msg); setChatSendCount((c) => c + 1); }}
+            onUpload={() => fileInputRef.current?.click()}
+            setArtifact={setArtifact}
+          />
         )}
         {messages.map((m: UnifiedMessage) => {
           if (m.type === "user") return (
@@ -778,7 +780,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                 <SynthesisCard
                   key={m.id}
                   data={(m as any).result || {}}
-                  onContinuationClick={(q) => sendMessage(q)}
+                  onContinuationClick={(q) => sendWithContext(q)}
                 />
               );
             }
@@ -787,7 +789,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                 <AskUserCard
                   key={m.id}
                   data={(m as any).result || {}}
-                  onAnswer={(reply) => sendMessage(reply)}
+                  onAnswer={(reply) => sendWithContext(reply)}
                 />
               );
             }
@@ -853,7 +855,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                       tool={toolName}
                       result={toolResult}
                       onOpenResearch={onOpenResearch}
-                      onAskDawo={(q: string) => sendMessage(q)}
+                      onAskDawo={(q: string) => sendWithContext(q)}
                     />
                   ) : (
                     <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
@@ -906,7 +908,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           if (m.type === "suggestions") return (
             <div key={m.id} className="copilotChips" style={{ padding: "4px 0" }}>
               {(m as any).items.map((s: string, i: number) => (
-                <button key={i} className="copilotChip" onClick={() => { sendMessage(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
+                <button key={i} className="copilotChip" onClick={() => { sendWithContext(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
               ))}
             </div>
           );
@@ -1201,7 +1203,9 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           placeholder={
             streaming
               ? "Dawo is replying — click ◼ to stop, or wait to send a follow-up"
-              : PLACEHOLDERS[screen]
+              : currentSymbolForChat
+                ? `Ask about ${currentSymbolForChat} — 'Is it fairly valued?' or 'What's the risk?'`
+                : PLACEHOLDERS[screen]
           }
           value={input}
           onChange={handleInputChange}
@@ -1314,7 +1318,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           <ActionPanel
             actionType={openAction}
             holdings={portfolioSymbols}
-            onSubmit={(prompt) => { setInput(""); sendMessage(prompt); }}
+            onSubmit={(prompt) => { setInput(""); sendWithContext(prompt); }}
             onClose={() => setOpenAction(null)}
           />
         </div>

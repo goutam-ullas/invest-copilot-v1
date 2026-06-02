@@ -3733,6 +3733,69 @@ html { scroll-behavior: smooth; }
   background: rgba(91, 143, 185, 0.05);
 }
 
+/* ── Context-aware empty state cards ── */
+.chatEmptyCards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 440px;
+}
+.chatEmptyCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+.chatEmptyCard:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+.chatEmptyCardIcon {
+  flex-shrink: 0;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.chatEmptyCard:hover .chatEmptyCardIcon { color: var(--text); }
+.chatEmptyCardText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.chatEmptyCardLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+.chatEmptyCardSub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  line-height: 1.3;
+}
+.chatEmptyHint {
+  font-size: 0.76rem;
+  color: var(--muted);
+  text-align: center;
+}
+.chatEmptyTemplateLink {
+  background: none;
+  border: none;
+  color: var(--text-2);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: inherit;
+  font-family: inherit;
+  padding: 0;
+}
+
 /* ── Artifact panel (now renders inside CardStage center column) ── */
 .artifactPanel {
   height: 100%;
