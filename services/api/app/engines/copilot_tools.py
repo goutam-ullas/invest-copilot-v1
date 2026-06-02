@@ -3712,31 +3712,50 @@ _MARKET_TOOLS_ENABLED = os.getenv("COPILOT_MARKET_TOOLS_ENABLED", "1").lower() i
 
 
 def _market_pulse(params: dict, user_id: str | None = None) -> dict:
-    """Current market regime + active macro signals (cycle, recession prob,
-    rate trend) so the agent can frame the backdrop. Read-only, cheap."""
+    """The market read in one call: macro regime (cycle, recession prob, rate
+    trend, active signals) + BREADTH (how broad the move is) + sector ROTATION
+    (what's leading/lagging). Breadth/rotation are computed on-demand from the
+    daily screener's ~500 liquid US names. Read-only, cheap."""
+    reg = breadth = rotation = None
     try:
         from ..db import get_engine
         from .macro_regime import get_latest_regime
+        from .market_breadth import compute_breadth, compute_sector_rotation
         with get_engine().connect() as conn:
             reg = get_latest_regime(conn)
+            breadth = compute_breadth(conn)
+            rotation = compute_sector_rotation(conn)
     except Exception as e:
         log.warning("market_pulse failed: %s", e)
-        reg = None
-    if not reg:
+
+    have_breadth = bool(breadth and breadth.get("available"))
+    have_rotation = bool(rotation and rotation.get("available"))
+    if not (reg or have_breadth or have_rotation):
         return {"type": "market_pulse", "available": False,
-                "message": "No market-regime read on file."}
-    return {
-        "type": "market_pulse", "available": True,
-        "as_of": str(reg.get("asof_date")),
-        "regime": reg.get("regime"),
-        "recession_prob": reg.get("recession_prob"),
-        "expansion_score": reg.get("expansion_score"),
-        "rate_trend": reg.get("rate_trend"),
-        "active_signals": reg.get("active_signals"),
-        "guidance": ("Current market regime (expansion / late_cycle / recession / recovery) + the "
-                     "active macro signals. Use to frame whether the backdrop is risk-on/off and which "
-                     "sectors are favored; cite the as_of date. Not a forecast."),
-    }
+                "message": "No market read on file."}
+
+    out: dict[str, Any] = {"type": "market_pulse", "available": True}
+    if reg:
+        out.update({
+            "as_of": str(reg.get("asof_date")),
+            "regime": reg.get("regime"),
+            "recession_prob": reg.get("recession_prob"),
+            "expansion_score": reg.get("expansion_score"),
+            "rate_trend": reg.get("rate_trend"),
+            "active_signals": reg.get("active_signals"),
+        })
+    if have_breadth:
+        out["breadth"] = breadth
+    if have_rotation:
+        out["rotation"] = rotation
+    out["guidance"] = (
+        "The market read: regime (cycle stage + recession prob + active macro signals), trend BREADTH "
+        "(% of names in positive 12-month momentum — broad uptrend vs narrow/weak), and sector ROTATION "
+        "(which sectors lead/lag by momentum). Use to frame risk-on/off and which sectors are favored. "
+        "Cite the as_of date, and note breadth/rotation are a TREND read across the ~500 most liquid US "
+        "names we track (not an intraday advance/decline line, not the entire market). Not a forecast."
+    )
+    return out
 
 
 # Map common GICS / colloquial sector names → the Yahoo-style labels stored in
@@ -3886,11 +3905,14 @@ if _MARKET_TOOLS_ENABLED:
     _register(
         name="market_pulse",
         description=(
-            "Read the current MARKET REGIME — cycle stage (expansion / late_cycle / recession / "
-            "recovery), recession probability, rate trend, and the active macro signals (curve "
-            "inversion, credit spreads, VIX, etc.). Use for 'where are we in the cycle', 'what's the "
-            "market telling us', 'is it risk-on or risk-off', or to frame the macro backdrop before a "
-            "sector/stock call. Cheap, read-only; cite the as_of date."
+            "The MARKET READ in one call: (1) regime — cycle stage (expansion / late_cycle / recession "
+            "/ recovery), recession probability, rate trend, active macro signals; (2) trend BREADTH — "
+            "how broad the uptrend is (% of names in positive 12-month momentum); (3) sector ROTATION — "
+            "which sectors are leading vs lagging by momentum. Use for 'where are we in the "
+            "cycle', 'what's the market telling us', 'is it risk-on or risk-off', 'how's market breadth', "
+            "'what sectors are leading / rotation', or to frame the backdrop before a sector/stock call. "
+            "Cheap, read-only; cite the as_of date (breadth/rotation are across the ~500 most liquid US "
+            "names, not the whole market)."
         ),
         parameters={"type": "object", "properties": {}},
         handler=_market_pulse,

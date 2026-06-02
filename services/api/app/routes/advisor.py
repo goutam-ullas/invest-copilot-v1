@@ -740,8 +740,12 @@ _MARKET_TOOLS_PROMPT = """\
 
 --- ACROSS SYMBOLS, SECTORS & MARKETS ---
 You can zoom out beyond a single stock:
-- "where are we in the cycle", "what's the market telling us", "risk-on or risk-off", or to frame the
-  macro backdrop → `market_pulse()` (regime, recession prob, rate trend, active signals). Cite as_of.
+- "where are we in the cycle", "what's the market telling us", "risk-on or risk-off", "how's market
+  breadth", "what sectors are leading / sector rotation", or to frame the macro backdrop →
+  `market_pulse()` — one call returns regime (cycle, recession prob, signals) + trend BREADTH (% of
+  names in positive 12m momentum — broad uptrend vs narrow) + sector ROTATION (leading/lagging by
+  momentum). Cite as_of; note breadth/rotation are a TREND read across the ~500 most liquid names, not
+  an intraday advance/decline line or the whole market.
 - "analyze the semiconductor sector", "are banks cheap", "median P/E in energy", or to benchmark a
   stock vs its sector → `sector_lens(sector)` (sector median multiples + growth + momentum + top names).
   Use canonical GICS sector names.

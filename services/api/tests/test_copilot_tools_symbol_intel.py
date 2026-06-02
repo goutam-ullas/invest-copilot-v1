@@ -292,3 +292,74 @@ def test_sector_lens_unknown_lists_available(screen_db, monkeypatch):
     out = ct._sector_lens({"sector": "Crypto"})
     assert out["available"] is False
     assert "Information Technology" in out["available_sectors"]
+
+
+# ---------------------------------------------------------------------------
+# market breadth + sector rotation (engine + market_pulse extension)
+# ---------------------------------------------------------------------------
+from app.engines import market_breadth as mb
+
+
+@pytest.fixture
+def breadth_db(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path/'b.db'}")
+    with eng.connect() as c:
+        c.execute(text("""CREATE TABLE screen_results (
+            symbol TEXT, sector TEXT, price REAL, mom_12m REAL,
+            score_momentum REAL, run_ts TEXT)"""))
+        # prior run (yesterday)
+        prior = [("AAA","Technology",100,0.3,70),("BBB","Technology",100,0.2,60),
+                 ("CCC","Energy",100,-0.1,30),("DDD","Energy",100,0.0,40)]
+        for s,sec,p,m,sm in prior:
+            c.execute(text("INSERT INTO screen_results VALUES (:s,:sec,:p,:m,:sm,'2026-06-01')"),
+                      dict(s=s,sec=sec,p=p,m=m,sm=sm))
+        # latest run (today): AAA/BBB up (Tech advancing), CCC down/DDD flat (Energy weak)
+        latest = [("AAA","Technology",110,0.35,72),("BBB","Technology",105,0.25,62),
+                  ("CCC","Energy",95,-0.15,28),("DDD","Energy",100,0.0,38)]
+        for s,sec,p,m,sm in latest:
+            c.execute(text("INSERT INTO screen_results VALUES (:s,:sec,:p,:m,:sm,'2026-06-02')"),
+                      dict(s=s,sec=sec,p=p,m=m,sm=sm))
+        c.commit()
+    return eng
+
+
+def test_compute_breadth(breadth_db):
+    with breadth_db.connect() as conn:
+        b = mb.compute_breadth(conn)
+    assert b["available"] is True and b["as_of"] == "2026-06-02"
+    assert b["universe_count"] == 4
+    # latest mom_12m 0.35/0.25/-0.15/0.0 → 2 of 4 positive
+    assert b["pct_positive_mom_12m"] == 50.0
+    # score_momentum 72/62/28/38 → median 50
+    assert b["median_score_momentum"] == 50.0
+
+
+def test_compute_sector_rotation(breadth_db):
+    with breadth_db.connect() as conn:
+        r = mb.compute_sector_rotation(conn)
+    assert r["available"] is True
+    # Technology (median score_momentum 67) leads Energy (33)
+    assert r["leading"][0] == "Technology"
+    assert "Energy" in r["lagging"]
+    tech = next(s for s in r["sectors"] if s["sector"] == "Technology")
+    assert tech["rank"] == 1 and tech["pct_positive_mom_12m"] == 100.0
+
+
+def test_market_pulse_includes_breadth_and_rotation(breadth_db, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: breadth_db)
+    monkeypatch.setattr("app.engines.macro_regime.get_latest_regime",
+        lambda conn=None: {"asof_date": "2026-06-02", "regime": "expansion",
+                           "recession_prob": 0.2, "expansion_score": 60, "rate_trend": "stable",
+                           "active_signals": []})
+    out = ct._market_pulse({})
+    assert out["available"] is True and out["regime"] == "expansion"
+    assert out["breadth"]["pct_positive_mom_12m"] == 50.0
+    assert out["rotation"]["leading"][0] == "Technology"
+
+
+def test_market_pulse_breadth_only_when_no_regime(breadth_db, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: breadth_db)
+    monkeypatch.setattr("app.engines.macro_regime.get_latest_regime", lambda conn=None: None)
+    out = ct._market_pulse({})
+    assert out["available"] is True            # breadth/rotation still make it available
+    assert "regime" not in out and "breadth" in out
