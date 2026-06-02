@@ -2202,6 +2202,10 @@ async def _stream_agentic_analysis(
                 "\nAdapt your opening to what they're looking at. If they send a vague message "
                 "like 'what do you think?' or just a greeting, proactively offer an observation "
                 "relevant to their current view rather than asking what they want."
+                "\nGround your analysis in what's visually in front of them. Reference their "
+                "holdings by name and weight when on the portfolio screen. When they're viewing "
+                "a symbol detail page, reference the verdict and conviction you see in the data. "
+                "When on the opportunities screen, reference the top-ranked ideas."
             )
             if screen == "portfolio" and history is not None and len(history) == 0:
                 view_ctx += (

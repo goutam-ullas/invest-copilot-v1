@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { UnifiedMessage, ChatArtifact, ChatSession } from "@/lib/chat-types";
+import type { UnifiedMessage, ChatArtifact, ChatSession, ArtifactType } from "@/lib/chat-types";
 import { streamAnalysis, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
@@ -550,6 +550,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               ? { id: m.id, type: "tool_complete" as const, tool, toolId: id, result, summary, ts: Date.now() }
               : m
           ));
+
+          // Phase 9 — auto-surface tool results in the visual panel so
+          // the user sees evidence of what the agent is describing.
+          const TOOL_TO_ARTIFACT: Record<string, ArtifactType> = {
+            portfolio_summary: "portfolio_summary",
+            portfolio_what_if: "portfolio_summary",
+            factor_attribution: "portfolio_summary",
+            concentration_analysis: "portfolio_summary",
+          };
+          const artifactType = TOOL_TO_ARTIFACT[tool];
+          if (artifactType) {
+            setArtifactRaw({ type: artifactType, data: result ? { [tool]: result } : undefined });
+          }
+          if (tool === "peer_comparison" || tool === "valuation_deep_dive" || tool === "forensic_check") {
+            const sym = (result as any)?.symbol;
+            if (sym) {
+              setArtifactRaw({ type: "stock_research", symbol: String(sym).toUpperCase() });
+            }
+          }
         },
         // onToolError
         (tool, id, error) => {

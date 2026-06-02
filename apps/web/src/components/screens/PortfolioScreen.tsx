@@ -19,6 +19,7 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
+import { useChat } from "@/providers/ChatProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
@@ -86,6 +87,11 @@ const SECTIONS: { id: SectionId; label: string }[] = [
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady }: Props) {
   const { planTier, isDemoSession } = useAuth();
   const { isWatched, toggle: toggleWatch } = useWatchlist();
+  const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
+  const askDawo = useCallback((prompt: string) => {
+    toggleChatDrawer();
+    _chatSend(prompt, { screen: "portfolio" });
+  }, [_chatSend, toggleChatDrawer]);
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [risk, setRisk] = useState<any>(null);
@@ -1182,6 +1188,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     </div>
                   ) : (
                     <div className="htActionBtns">
+                      <button className="htActionBtn" title={`Ask Dawo about ${h.symbol}`} onClick={() => askDawo(`Deep dive on ${h.symbol}. How does it look in my portfolio at ${weight.toFixed(1)}%?`)}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      </button>
                       <button className="htActionBtn htEditBtn" title="Edit position" onClick={() => handleInlineEdit(h)}>
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                       </button>

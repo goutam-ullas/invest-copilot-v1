@@ -18,6 +18,7 @@ import { opportunities, watchlistGet } from "@/lib/client";
 import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem } from "@/lib/types";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
+import { useChat } from "@/providers/ChatProvider";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
@@ -34,6 +35,11 @@ type Props = {
 };
 
 export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: Props) {
+  const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
+  const askDawo = useCallback((prompt: string) => {
+    toggleChatDrawer();
+    _chatSend(prompt, { screen: "opportunities" });
+  }, [_chatSend, toggleChatDrawer]);
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
   const [meta, setMeta] = useState<OpportunitiesResponse["meta"]>({});
   const [loading, setLoading] = useState(true);
@@ -234,6 +240,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
                 onToggleCompare={toggleCompare}
                 isWatched={isWatched(o.symbol)}
                 onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
+                onAskDawo={askDawo}
               />
             ))}
           </div>

@@ -57,6 +57,7 @@ type Props = {
   /** Watchlist toggle (rendered only when onToggleWatchlist is provided). */
   isWatched?: boolean;
   onToggleWatchlist?: (symbol: string, e: React.MouseEvent) => void;
+  onAskDawo?: (prompt: string) => void;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -310,7 +311,7 @@ function cleanCompanyName(n: string): string {
   return cleaned || n;
 }
 
-export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare, isWatched, onToggleWatchlist }: Props) {
+export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare, isWatched, onToggleWatchlist, onAskDawo }: Props) {
   const conv = o.conviction ?? null;
   const currentPrice = o.live_price ?? o.price_snapshot?.price ?? null;
   const targetBase = o.target_range?.target_base ?? null;
@@ -406,10 +407,23 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
             {o.name ? cleanCompanyName(o.name) : " "}
           </span>
-          {/* Research CTA moved to the top so the click-through is obvious. */}
-          <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", marginTop: 1 }}>
-            Research &rarr;
-          </span>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 1 }}>
+            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--accent, #1A8FD4)" }}>
+              Research &rarr;
+            </span>
+            {onAskDawo && (
+              <span
+                role="button"
+                onClick={(e) => { e.stopPropagation(); onAskDawo(`Walk me through the case for ${o.symbol}. What's the conviction based on and what are the risks?`); }}
+                style={{ fontSize: "0.68rem", fontWeight: 600, color: "var(--muted)", cursor: "pointer", opacity: 0.7 }}
+                onMouseEnter={(e) => { (e.target as HTMLElement).style.opacity = "1"; (e.target as HTMLElement).style.color = "var(--text)"; }}
+                onMouseLeave={(e) => { (e.target as HTMLElement).style.opacity = "0.7"; (e.target as HTMLElement).style.color = "var(--muted)"; }}
+                title={`Ask Dawo about ${o.symbol}`}
+              >
+                Ask Dawo
+              </span>
+            )}
+          </div>
         </div>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flexShrink: 0 }}>
           {onToggleWatchlist && (
