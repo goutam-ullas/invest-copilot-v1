@@ -6438,6 +6438,18 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
         suggested_view = "NEUTRAL"
         rank_low, rank_high = 35, 65
 
+    # Stash the suggested rank range so finalize_report can propagate a
+    # view-consistent valuation_rank onto the persisted verdict. The agent
+    # rarely sets valuation_rank itself and `view` is server-derived, so
+    # without this the field shipped NULL on nearly every row. Only used by
+    # _resolve_valuation_rank when the scorecard's suggested_view ends up
+    # matching the (independently derived) finalize view.
+    _ro = kwargs.get("run_overrides")
+    if isinstance(_ro, dict):
+        _ro["_scorecard_rank_low"] = rank_low
+        _ro["_scorecard_rank_high"] = rank_high
+        _ro["_scorecard_suggested_view"] = suggested_view
+
     # Conviction guidance (scaled for 6 dimensions).
     if positive_count >= 5 or negative_count >= 5:
         conviction_guidance = "High conviction (75-90) — near-unanimous across dimensions"
@@ -7120,6 +7132,116 @@ def _derive_view(expected_price: float, current_price: float) -> str:
     if pct <= -_VIEW_BAND_PCT:
         return "NEGATIVE"
     return "NEUTRAL"
+
+
+# ---------------------------------------------------------------------------
+# valuation_rank derivation (Phase 7.27 — never-NULL, view-consistent rank)
+# ---------------------------------------------------------------------------
+#
+# `valuation_rank` is a 1–100 relative valuation-attractiveness percentile
+# ("rank 80 = more attractively valued than ~80% of the universe"). The
+# finalize_report schema asks the agent to set it consistent with the view
+# (POSITIVE → >70, NEUTRAL → 30–70, NEGATIVE → <30), but on the Phase 7.5+
+# scenario pipeline the agent almost never supplies it — and `view` is now
+# server-derived, so the schema hint no longer binds. The result was NULL
+# ranks on nearly every lead_analyst:v1 row. We resolve the rank
+# deterministically at finalize so every persisted verdict carries one that
+# agrees with its view.
+#
+# Bands match the schema doc + the scorecard's suggested_rank_range. They are
+# disjoint (no overlap at the edges) so `view` ⇒ band is unambiguous.
+_RANK_BANDS: dict[str, tuple[int, int]] = {
+    "POSITIVE": (71, 100),
+    "NEUTRAL": (30, 70),
+    "NEGATIVE": (1, 29),
+}
+
+
+def _rank_consistent_with_view(rank, view) -> bool:
+    """True when `rank` falls inside the band implied by `view`.
+
+    The reconciler consistency check: a POSITIVE verdict must not ship a rank
+    of 20, etc. Non-numeric / None ranks are treated as inconsistent so the
+    caller derives a replacement.
+    """
+    try:
+        r = int(rank)
+    except (TypeError, ValueError):
+        return False
+    lo, hi = _RANK_BANDS.get((view or "NEUTRAL").upper(), (30, 70))
+    return lo <= r <= hi
+
+
+def _derive_valuation_rank(view, expected_price, current_price) -> int:
+    """Deterministic valuation_rank in [1, 100], always consistent with `view`.
+
+    Maps the probability-weighted expected upside onto the view's band so the
+    rank carries magnitude (a +45% POSITIVE ranks higher than a +12% POSITIVE)
+    while never contradicting the headline view. When upside can't be computed
+    (missing prices) it returns the band midpoint-ish default.
+    """
+    v = (view or "NEUTRAL").upper()
+    lo, hi = _RANK_BANDS.get(v, (30, 70))
+    pct = None
+    try:
+        cp = float(current_price)
+        ep = float(expected_price)
+        if cp > 0:
+            pct = (ep - cp) / cp
+    except (TypeError, ValueError):
+        pct = None
+
+    if v == "NEUTRAL":
+        if pct is None:
+            return 50
+        # ±10% band maps linearly onto 30..70 (0% → 50).
+        frac = max(-1.0, min(1.0, pct / _VIEW_BAND_PCT))
+        return int(round(50 + frac * 20))
+    if v == "POSITIVE":
+        if pct is None:
+            return 80
+        # Upside beyond the +10% threshold scales 71..100 (saturates at +50%).
+        extra = max(0.0, min(1.0, (pct - _VIEW_BAND_PCT) / 0.40))
+        return int(round(lo + extra * (hi - lo)))
+    # NEGATIVE — downside beyond -10% scales 29..1 (saturates at -50%).
+    if pct is None:
+        return 20
+    extra = max(0.0, min(1.0, (-pct - _VIEW_BAND_PCT) / 0.40))
+    return int(round(hi - extra * (hi - lo)))
+
+
+def _resolve_valuation_rank(
+    params: dict, view: str, expected_price, current_price, run_overrides,
+) -> tuple[int, str]:
+    """Pick a final valuation_rank that is ALWAYS populated and consistent with
+    the (server-derived) view. Resolution order:
+      1. Agent-submitted `valuation_rank`, if consistent with the view band.
+      2. The scorecard's suggested rank-range midpoint, when the scorecard's
+         suggested_view matches the derived view (stashed in run_overrides by
+         `_handle_submit_valuation_scorecard`).
+      3. Deterministic derivation from view + probability-weighted upside.
+    The result is clamped into the view band so it can never contradict view.
+    Returns (rank, source).
+    """
+    v = (view or "NEUTRAL").upper()
+    lo, hi = _RANK_BANDS.get(v, (30, 70))
+
+    agent_rank = params.get("valuation_rank") if isinstance(params, dict) else None
+    if agent_rank is not None and _rank_consistent_with_view(agent_rank, v):
+        return int(agent_rank), "agent"
+
+    ro = run_overrides if isinstance(run_overrides, dict) else {}
+    sc_lo = ro.get("_scorecard_rank_low")
+    sc_hi = ro.get("_scorecard_rank_high")
+    sc_view = ro.get("_scorecard_suggested_view")
+    if (
+        sc_view and str(sc_view).upper() == v
+        and isinstance(sc_lo, (int, float)) and isinstance(sc_hi, (int, float))
+    ):
+        mid = max(lo, min(hi, int(round((sc_lo + sc_hi) / 2))))
+        return mid, "scorecard"
+
+    return _derive_valuation_rank(v, expected_price, current_price), "derived_upside"
 
 
 def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
@@ -8554,6 +8676,15 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
         _div = _compute_view_target_divergence(params, kwargs.get("current_price"))
         if _div:
             params["_view_target_divergence"] = _div
+        # Ensure valuation_rank is populated + view-consistent even on the
+        # legacy (non-reconcile) path. View is agent-chosen here; derive from
+        # it + target_base (the legacy expected-price proxy) when the agent's
+        # rank is missing or out-of-band.
+        _legacy_view = params.get("view") or "NEUTRAL"
+        if not _rank_consistent_with_view(params.get("valuation_rank"), _legacy_view):
+            params["valuation_rank"] = _derive_valuation_rank(
+                _legacy_view, params.get("target_base"), kwargs.get("current_price"),
+            )
         return {
             "ok": True, "finalized": True,
             "reconciliation_ok": True,  # always ok in legacy mode
@@ -8630,6 +8761,28 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     enriched = dict(params)
     enriched["view"] = derived_view
     enriched["expected_price"] = result["expected_price_computed"]
+
+    # Phase 7.27 — guarantee valuation_rank is populated + consistent with the
+    # server-derived view. Historically the scenario-pipeline finalize left
+    # this NULL (the agent rarely set it, and `view` is now server-derived so
+    # the schema's "POSITIVE → rank>70" hint no longer binds the agent), making
+    # the field vestigial. Resolve it deterministically so every lead_analyst:v1
+    # row carries a rank that agrees with its view.
+    _vr, _vr_src = _resolve_valuation_rank(
+        params, derived_view, result["expected_price_computed"],
+        current_price, run_overrides,
+    )
+    # Defensive: the resolver already clamps into the band, but assert the
+    # invariant so a future change can't silently ship an inconsistent rank.
+    if not _rank_consistent_with_view(_vr, derived_view):
+        _lo, _hi = _RANK_BANDS.get(derived_view, (30, 70))
+        log.warning(
+            "LA_RECONCILE: valuation_rank %s inconsistent with view %s — clamped",
+            _vr, derived_view,
+        )
+        _vr = max(_lo, min(_hi, int(_vr)))
+    enriched["valuation_rank"] = _vr
+    enriched["_valuation_rank_source"] = _vr_src
 
     # Log if the agent tried to pass a view (observability — how often does
     # the agent try to override the derivation?).
