@@ -361,11 +361,30 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
             lead = (f"Over {m['n_days']} days ({_md(m['start_date'])}–{_md(m['end_date'])}), the stock moved"
                     if m["n_days"] > 1 else "Moved")
             # The biggest "drove" event within MATCH_DAYS of the run span explains it.
+            # Directional gate (2026-06-02): an event may only explain a move when
+            # their directions AGREE. Pre-fix the matcher took the largest-|reaction|
+            # drove-event by date-proximity alone, producing contradictory
+            # attributions like "+8.8% driven by [Why RDDT Is Nosediving]" (a
+            # down-event pinned to an up-move) and "-11.9% driven by [Earnings beat
+            # expectations]" (a quarter-end 'beat' label, impact=up, on a down move).
+            # Event direction: labeled `impact_direction` when known, else the sign
+            # of its market-adjusted reaction. Move direction: the displayed raw_pct.
+            move_up = m["raw_pct"] >= 0
             best = None
             for ei, (ed, ea) in drove_by_idx.items():
-                if s_i - _MATCH_DAYS <= ei <= e_i + _MATCH_DAYS:
-                    if best is None or abs(ea["reaction_pct"]) > abs(best[1]["reaction_pct"]):
-                        best = (ed, ea)
+                if not (s_i - _MATCH_DAYS <= ei <= e_i + _MATCH_DAYS):
+                    continue
+                _imp = str(ea.get("impact_direction") or "").lower()
+                if _imp in ("up", "positive", "bullish"):
+                    ev_up = True
+                elif _imp in ("down", "negative", "bearish"):
+                    ev_up = False
+                else:
+                    ev_up = (ea.get("reaction_pct") or 0) >= 0
+                if ev_up != move_up:
+                    continue  # contradictory direction — not a valid explanation
+                if best is None or abs(ea["reaction_pct"]) > abs(best[1]["reaction_pct"]):
+                    best = (ed, ea)
             if best is not None:
                 # Explained move: keep it visible and NAME the catalyst, so the
                 # attribution survives even when the driving event is outside the

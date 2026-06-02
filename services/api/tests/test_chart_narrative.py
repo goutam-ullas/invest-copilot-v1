@@ -97,6 +97,36 @@ def test_explained_move_names_the_catalyst(monkeypatch):
     assert "no clear news" not in m["explanation"].lower()
 
 
+def test_contradictory_direction_event_not_attributed(monkeypatch):
+    """Directional gate (2026-06-02): an UP-labeled event ('Earnings beat',
+    impact=up) must NOT explain a DOWN move. Pre-fix this produced the absurd
+    '-11.9% driven by: Earnings beat expectations' RDDT case."""
+    base = date(2025, 1, 1)
+    dates = [(base + timedelta(days=i)).isoformat() for i in range(40)]
+    stock = [100.0] * 40
+    spy = [400.0] * 40
+    for i in range(10, 40):
+        stock[i] = 92.0  # day10: -8% idiosyncratic DROP (SPY flat)
+    monkeypatch.setattr(cn.market_data, "fetch_daily_history", _fake_history(dates, stock, spy))
+
+    def _ev(symbol, region="us", lookback_days=1850, window=None, news_max=None):
+        # 'beat' (impact=up) sitting on the down day — the contradiction.
+        return {"ok": True, "events": [
+            {"date": dates[10], "type": "earnings",
+             "title": "Earnings beat expectations", "impact_direction": "up"},
+        ]}
+    monkeypatch.setattr(cn, "fetch_symbol_events", _ev)
+
+    r = cn.build_chart_narrative("AAPL", "us", "year")
+    m = next((x for x in r["move_annotations"] if x["date"] == dates[10]), None)
+    assert m is not None, r["move_annotations"]
+    assert m["move_pct"] < 0  # it is a down move
+    # The UP-labeled "beat" must NOT be attributed to the DOWN move.
+    assert m.get("explained_by") is None, m
+    assert "earnings beat" not in m["explanation"].lower()
+    assert "driven by" not in m["explanation"].lower()
+
+
 def test_consecutive_days_stitched_into_one_run(monkeypatch):
     """A 3-session same-direction rally must read as ONE move spanning the run,
     not three (or one biggest-day) markers."""
