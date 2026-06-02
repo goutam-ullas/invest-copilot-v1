@@ -64,7 +64,7 @@ export function AskUserCard({ data, onAnswer }: Props) {
       style={{
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.10))",
-        borderLeft: "3px solid var(--tone-warn, #fbbf24)",
+        borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
         padding: "12px 14px",
         display: "flex",
@@ -75,11 +75,10 @@ export function AskUserCard({ data, onAnswer }: Props) {
     >
       <div
         style={{
-          fontSize: "0.62rem",
-          fontWeight: 800,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: "var(--tone-warn, #fbbf24)",
+          fontSize: "0.66rem",
+          fontWeight: 700,
+          letterSpacing: "0.04em",
+          color: "var(--muted)",
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
@@ -124,14 +123,14 @@ export function AskUserCard({ data, onAnswer }: Props) {
                   fontSize: "0.78rem",
                   fontWeight: 600,
                   border: isSelected
-                    ? "1px solid var(--accent, #1A8FD4)"
+                    ? "1px solid var(--text-2)"
                     : "1px solid var(--border, rgba(255,255,255,0.16))",
                   background: isSelected
-                    ? "var(--accent, #1A8FD4)"
+                    ? "var(--card2)"
                     : isDimmed
                     ? "transparent"
                     : "var(--bg-inset)",
-                  color: isSelected ? "#fff" : isDimmed ? "var(--muted)" : "var(--text)",
+                  color: isSelected ? "var(--text)" : isDimmed ? "var(--muted)" : "var(--text)",
                   cursor: answered !== null ? "default" : "pointer",
                   opacity: isDimmed ? 0.55 : 1,
                   fontFamily: "inherit",

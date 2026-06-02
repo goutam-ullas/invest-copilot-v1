@@ -3283,6 +3283,36 @@ html { scroll-behavior: smooth; }
   color: var(--text);
 }
 
+/* ───────────────────────────────────────────────────────────────────────────
+   CHAT MINIMALIST PALETTE (2026-06-02) — scoped, chat-only.
+   Goal: Codex/Claude-Code-style restraint. The chrome is monochrome; the ONLY
+   standing color is quieted finance semantics (P&L, verdicts, good/warn/bad).
+   The accent returns only on :hover / :focus (handled in the rules below).
+
+   This override block neutralizes accent FILLS/tints and desaturates the tone
+   family for every descendant of the chat surfaces — so token-based components
+   (user bubble, card stripes, selected tints) calm down without per-file edits.
+   It is scoped to .copilotPanel / .chatMessages, so the rest of the app — its
+   global --accent / --tone-* — is untouched.
+   ─────────────────────────────────────────────────────────────────────────── */
+.copilotPanel, .chatMessages {
+  /* accent fills/tints at rest → neutral surfaces (accent kept for hover/focus) */
+  --accent-bg: var(--card2);
+  --accent-border: var(--border);
+  --accent-subtle: transparent;
+  /* finance tones — same hue, ~35% less chroma, still clearly green/red */
+  --tone-good: #6fae84;  --tone-good-bg: rgba(111,174,132,0.12);  --tone-good-border: rgba(111,174,132,0.26);
+  --tone-warn: #c9a86a;  --tone-warn-bg: rgba(201,168,106,0.12);  --tone-warn-border: rgba(201,168,106,0.26);
+  --tone-bad:  #cf8a86;  --tone-bad-bg:  rgba(207,138,134,0.12);  --tone-bad-border:  rgba(207,138,134,0.26);
+  --tone-info: #8fb2bb;  --tone-info-bg: rgba(143,178,187,0.12);  --tone-info-border: rgba(143,178,187,0.26);
+}
+[data-theme="light"] .copilotPanel, [data-theme="light"] .chatMessages {
+  --tone-good: #3f7a52;  --tone-good-bg: #eef4ef;  --tone-good-border: #cfe0d4;
+  --tone-warn: #8a6d2f;  --tone-warn-bg: #f6f0e4;  --tone-warn-border: #e4d6b8;
+  --tone-bad:  #a85a5a;  --tone-bad-bg:  #f6ecec;  --tone-bad-border:  #e3c9c9;
+  --tone-info: #4a7a86;  --tone-info-bg: #eaf1f3;  --tone-info-border: #cadde2;
+}
+
 /* ── Chat panel (right drawer) ── */
 .chatPanel {
   display: flex;
@@ -3363,8 +3393,8 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Financial coloring in chat ─────────────────────────────────────── */
-.chatPctUp { color: #4ade80; font-weight: 600; }
-.chatPctDown { color: #f87171; font-weight: 600; }
+.chatPctUp { color: var(--tone-good); font-weight: 600; }
+.chatPctDown { color: var(--tone-bad); font-weight: 600; }
 .chatDollar { font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Verdict badges */
@@ -3377,11 +3407,11 @@ html { scroll-behavior: smooth; }
   letter-spacing: 0.04em;
   vertical-align: middle;
 }
-.chatVerdict--buy, .chatVerdict--strongbuy { background: rgba(74,222,128,0.15); color: #4ade80; }
-.chatVerdict--sell, .chatVerdict--strongsell { background: rgba(248,113,113,0.15); color: #f87171; }
-.chatVerdict--hold { background: rgba(251,191,36,0.15); color: #fbbf24; }
-.chatVerdict--trim { background: rgba(251,146,60,0.15); color: #fb923c; }
-.chatVerdict--add { background: rgba(96,165,250,0.15); color: #60a5fa; }
+.chatVerdict--buy, .chatVerdict--strongbuy { background: var(--tone-good-bg); color: var(--tone-good); }
+.chatVerdict--sell, .chatVerdict--strongsell { background: var(--tone-bad-bg); color: var(--tone-bad); }
+.chatVerdict--hold { background: var(--tone-warn-bg); color: var(--tone-warn); }
+.chatVerdict--trim { background: var(--tone-warn-bg); color: var(--tone-warn); }
+.chatVerdict--add { background: var(--card2); color: var(--text); }
 
 /* Section divider in chat */
 .chatMsg.assistant .chatDivider {
@@ -3438,14 +3468,16 @@ html { scroll-behavior: smooth; }
  * lets the eye find citations without dominating the prose. The ↗
  * suffix is added inline by the renderer. */
 .chatInlineLink {
-  color: var(--accent, #4ea1d3);
+  color: var(--text);
   text-decoration: underline;
-  text-decoration-color: rgba(78, 161, 211, 0.4);
+  text-decoration-color: var(--border-strong, rgba(128,128,128,0.5));
   text-underline-offset: 2px;
   text-decoration-thickness: 1px;
+  transition: color 0.15s, text-decoration-color 0.15s;
 }
 .chatInlineLink:hover {
-  text-decoration-color: rgba(78, 161, 211, 0.9);
+  color: var(--accent-text);
+  text-decoration-color: var(--accent);
 }
 
 /* Tables in chat */
@@ -4185,14 +4217,16 @@ html { scroll-behavior: smooth; }
 .copilotSendBtn {
   padding: 8px 16px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  border: none;
+  background: var(--card2);
+  color: var(--text);
+  border: 1px solid var(--border);
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s;
 }
+.copilotSendBtn:not(:disabled):hover { border-color: var(--accent); color: var(--accent-text); }
 .copilotSendIcon {
   padding: 8px;
   border-radius: 6px;
@@ -4279,11 +4313,12 @@ html { scroll-behavior: smooth; }
   color: var(--text);
 }
 .copilotDepthActive {
-  background: var(--accent);
-  color: #fff;
+  background: var(--card2);
+  color: var(--text);
+  border-color: var(--text-2);
 }
 .copilotDepthActive:hover {
-  color: #fff;
+  color: var(--text);
 }
 .copilotUsage {
   font-size: 0.68rem;
@@ -4329,9 +4364,9 @@ html { scroll-behavior: smooth; }
 /* 2026-05-15 — "active" state shows the chip is currently driving an
    open inline ActionPanel. Same accent color as hover but persistent. */
 .copilotToolShortcutActive {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: rgba(26, 143, 212, 0.10);
+  border-color: var(--text-2);
+  color: var(--text);
+  background: var(--card2);
 }
 .copilotToolShortcut svg {
   flex-shrink: 0;
@@ -4357,7 +4392,7 @@ html { scroll-behavior: smooth; }
 .copilotChip:disabled { opacity: 0.4; }
 .copilotImportChoices { display: flex; gap: 8px; padding: 8px 16px; }
 .copilotImportChoice { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
-.copilotImportChoice:hover { border-color: var(--accent); background: rgba(51,136,204,0.06); }
+.copilotImportChoice:hover { border-color: var(--accent); background: var(--card); }
 .copilotImportChoice strong { font-size: 0.82rem; color: var(--text); }
 .copilotImportChoice span { font-size: 0.7rem; color: var(--muted); }
 .copilotSessions {
@@ -4392,7 +4427,7 @@ html { scroll-behavior: smooth; }
   border-bottom: 1px solid var(--border-soft);
 }
 .copilotSession:hover { background: var(--card2); }
-.copilotSessionActive { background: var(--accent-subtle); }
+.copilotSessionActive { background: var(--card2); }
 .copilotSessionTitle { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copilotSessionDelete {
   background: none; border: none; color: var(--muted); cursor: pointer;
@@ -8809,7 +8844,6 @@ html { scroll-behavior: smooth; }
 
 /* trim verdict uses a distinct orange (#fb923c); orange-700 keeps the
    amber-vs-orange distinction while clearing AA on the pale tint. */
-[data-theme="light"] .chatVerdict--trim { color: #c2410c; }
-/* "add" verdict uses a light blue (#60a5fa); fall back to the brand accent
-   text color which is already AA-tuned for light backgrounds. */
-[data-theme="light"] .chatVerdict--add { color: var(--accent-text); }
+[data-theme="light"] .chatVerdict--trim { color: var(--tone-warn); }
+/* "add" verdict — monochrome in the minimalist chat (no standing accent). */
+[data-theme="light"] .chatVerdict--add { color: var(--text); }

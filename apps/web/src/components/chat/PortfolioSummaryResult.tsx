@@ -142,7 +142,7 @@ export function PortfolioSummaryResult({ data }: Props) {
     const cur2 = order[worst] ?? 3;
     return cur < cur2 ? f.level || worst : worst;
   }, "green");
-  const accentColor = FLAG_COLOR[worstLevel] || "var(--accent, #1A8FD4)";
+  const accentColor = FLAG_COLOR[worstLevel] || "var(--border-strong, var(--border))";
 
   return (
     <div
@@ -410,15 +410,18 @@ function MetricTile({ label, value, tone }: { label: string; value: string; tone
   );
 }
 
+// Minimalist: a single neutral grayscale ramp (stepped opacity) instead of an
+// 8-hue palette. --overlay-rgb flips per theme (light-on-dark / dark-on-light),
+// so segments stay distinguishable in both modes without any standing color.
 const SECTOR_COLORS = [
-  "rgba(26, 143, 212, 0.55)",   // accent blue
-  "rgba(74, 222, 128, 0.50)",   // green
-  "rgba(251, 191, 36, 0.50)",   // amber
-  "rgba(168, 139, 250, 0.50)",  // violet
-  "rgba(248, 113, 113, 0.50)",  // red
-  "rgba(96, 165, 250, 0.50)",   // light blue
-  "rgba(244, 114, 182, 0.50)",  // pink
-  "rgba(156, 163, 175, 0.45)",  // muted grey
+  "rgba(var(--overlay-rgb), 0.55)",
+  "rgba(var(--overlay-rgb), 0.45)",
+  "rgba(var(--overlay-rgb), 0.37)",
+  "rgba(var(--overlay-rgb), 0.30)",
+  "rgba(var(--overlay-rgb), 0.24)",
+  "rgba(var(--overlay-rgb), 0.19)",
+  "rgba(var(--overlay-rgb), 0.15)",
+  "rgba(var(--overlay-rgb), 0.11)",
 ];
 
 function SectorBar({ weights }: { weights: Array<{ sector: string; weight: number }> }) {

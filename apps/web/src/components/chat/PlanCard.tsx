@@ -30,7 +30,7 @@ type Props = {
 
 const TONE = {
   pending: "var(--muted)",
-  running: "var(--accent, #1A8FD4)",
+  running: "var(--text-2)",
   done: "var(--tone-good, #4ade80)",
   skipped: "var(--tone-warn, #fbbf24)",
 } as const;
@@ -140,9 +140,9 @@ export function PlanCard({ data, messageId }: Props) {
                 fontWeight: 700,
                 letterSpacing: "0.04em",
                 textTransform: "uppercase",
-                color: "var(--accent, #1A8FD4)",
-                background: "rgba(26,143,212,0.10)",
-                border: "1px solid rgba(26,143,212,0.3)",
+                color: "var(--text-2)",
+                background: "var(--card2)",
+                border: "1px solid var(--border)",
                 padding: "2px 7px",
                 borderRadius: 4,
               }}
@@ -153,8 +153,8 @@ export function PlanCard({ data, messageId }: Props) {
                   width: 6,
                   height: 6,
                   borderRadius: 3,
-                  background: "var(--accent, #1A8FD4)",
-                  animation: "agentPulse 1.2s ease-in-out infinite",
+                  background: "var(--muted)",
+                  animation: "agentPulse 1.4s ease-in-out infinite",
                 }}
               />
               Working
@@ -168,8 +168,8 @@ export function PlanCard({ data, messageId }: Props) {
                 letterSpacing: "0.04em",
                 textTransform: "uppercase",
                 color: "var(--tone-warn, #fbbf24)",
-                background: "rgba(251,191,36,0.10)",
-                border: "1px solid rgba(251,191,36,0.3)",
+                background: "var(--tone-warn-bg)",
+                border: "1px solid var(--tone-warn-border)",
                 padding: "2px 7px",
                 borderRadius: 4,
               }}
@@ -246,11 +246,11 @@ export function PlanCard({ data, messageId }: Props) {
                   borderRadius: 9,
                   background:
                     step.status === "running"
-                      ? "rgba(26,143,212,0.16)"
+                      ? "var(--card2)"
                       : step.status === "done"
-                      ? "rgba(74,222,128,0.14)"
+                      ? "var(--tone-good-bg)"
                       : step.status === "skipped"
-                      ? "rgba(251,191,36,0.14)"
+                      ? "var(--tone-warn-bg)"
                       : "var(--bg-inset)",
                   color: TONE[step.status],
                   fontSize: "0.74rem",

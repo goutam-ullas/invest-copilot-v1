@@ -192,7 +192,7 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
       style={{
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: "3px solid var(--accent, #1A8FD4)",
+        borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
         padding: "12px 14px",
         display: "flex",
@@ -236,10 +236,10 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
                 style={{
                   ...symbolCellStyle,
                   cursor: onOpenResearch ? "pointer" : "default",
-                  color: onOpenResearch ? "var(--accent, #1A8FD4)" : "var(--text)",
+                  color: "var(--text)",
                   textDecoration: onOpenResearch ? "underline" : "none",
                   textUnderlineOffset: 2,
-                  textDecorationColor: "rgba(26,143,212,0.4)",
+                  textDecorationColor: "var(--border-strong, var(--border))",
                 }}
               >
                 {sym}

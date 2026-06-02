@@ -120,10 +120,10 @@ export function ChatInput() {
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        style={dragging ? { outline: "2px dashed var(--accent)", outlineOffset: 4 } : undefined}
+        style={dragging ? { outline: "2px dashed var(--text-2)", outlineOffset: 4 } : undefined}
       >
         {uploading && (
-          <div style={{ fontSize: "0.82rem", color: "var(--accent)", marginBottom: 8 }}>Uploading portfolio...</div>
+          <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: 8 }}>Uploading portfolio...</div>
         )}
         <textarea
           ref={textareaRef}

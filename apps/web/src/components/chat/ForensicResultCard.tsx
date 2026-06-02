@@ -201,14 +201,14 @@ export function ForensicResultCard({ data, onOpenResearch }: Props) {
             background: "none",
             border: "none",
             padding: 0,
-            color: onOpenResearch ? "var(--accent, #1A8FD4)" : "var(--text)",
+            color: "var(--text)",
             fontSize: "0.92rem",
             fontWeight: 700,
             cursor: onOpenResearch ? "pointer" : "default",
             fontFamily: "inherit",
             textDecoration: onOpenResearch ? "underline" : "none",
             textUnderlineOffset: 2,
-            textDecorationColor: "rgba(26,143,212,0.4)",
+            textDecorationColor: "var(--border-strong, var(--border))",
           }}
         >
           {symbol}

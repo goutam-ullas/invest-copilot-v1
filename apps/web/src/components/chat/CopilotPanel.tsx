@@ -526,10 +526,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             fontSize: "0.66rem",
             lineHeight: 1.2,
             color: "var(--muted)",
-            background:
-              "linear-gradient(rgba(234,179,8,0.10), rgba(234,179,8,0.10)), var(--card, #15171a)",
-            backgroundColor: "var(--card, #15171a)",
-            border: "1px solid rgba(234,179,8,0.35)",
+            background: "var(--card2)",
+            border: "1px solid var(--border)",
             borderRadius: 999,
             whiteSpace: "nowrap",
             overflow: "hidden",
@@ -861,8 +859,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
                   flexDirection: "column",
                   gap: 4,
                   padding: "8px 12px",
-                  background: "rgba(248,113,113,0.08)",
-                  border: "1px solid rgba(248,113,113,0.30)",
+                  background: "var(--tone-bad-bg)",
+                  border: "1px solid var(--tone-bad-border)",
                   borderRadius: 6,
                 }}
               >
@@ -895,7 +893,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             </div>
           );
           if (m.type === "system") return (
-            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--accent)" }}>
+            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
               {m.content}
             </div>
           );
@@ -973,11 +971,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
               fontSize: "0.74rem",
               fontWeight: 600,
               color: "var(--text)",
-              background: "var(--accent, #1A8FD4)",
-              border: "none",
+              background: "var(--card2)",
+              border: "1px solid var(--border)",
               borderRadius: 999,
               cursor: "pointer",
-              boxShadow: "0 4px 12px rgba(0,0,0,0.30)",
+              boxShadow: "0 2px 8px rgba(0,0,0,0.18)",
               fontFamily: "inherit",
             }}
             aria-label="Jump to latest message"
@@ -1011,8 +1009,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             gap: 10,
             padding: "8px 12px",
             margin: "0 12px 8px",
-            background: "rgba(26, 143, 212, 0.08)",
-            border: "1px solid rgba(26, 143, 212, 0.25)",
+            background: "var(--card2)",
+            border: "1px solid var(--border)",
             borderRadius: 8,
             fontSize: "0.78rem",
             color: "var(--text)",
@@ -1022,11 +1020,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             aria-hidden="true"
             style={{
               display: "inline-block",
-              width: 8,
-              height: 8,
+              width: 7,
+              height: 7,
               borderRadius: 4,
-              background: "var(--accent, #1A8FD4)",
-              animation: "agentPulse 1.2s ease-in-out infinite",
+              background: "var(--muted)",
+              animation: "agentPulse 1.4s ease-in-out infinite",
             }}
           />
           <span style={{ flex: 1 }}>Dawo is working…</span>
@@ -1049,8 +1047,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           </button>
           <style>{`
             @keyframes agentPulse {
-              0%, 100% { opacity: 0.4; transform: scale(0.85); }
-              50%      { opacity: 1;   transform: scale(1.0); }
+              0%, 100% { opacity: 0.3; }
+              50%      { opacity: 0.85; }
             }
           `}</style>
         </div>
@@ -1114,15 +1112,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           style={{
             margin: "0 12px 6px",
             padding: "6px 10px",
-            background: "rgba(251,191,36,0.10)",
-            border: "1px solid rgba(251,191,36,0.35)",
+            background: "var(--tone-warn-bg)",
+            border: "1px solid var(--tone-warn-border)",
             borderRadius: 6,
             fontSize: "0.74rem",
             color: "var(--tone-warn)",
             lineHeight: 1.4,
           }}
         >
-          Last free message today — <a href="/pricing" style={{ color: "var(--accent, #1A8FD4)", textDecoration: "none" }}>upgrade to Pro</a> for unlimited.
+          Last free message today — <a href="/pricing" style={{ color: "var(--text)", textDecoration: "underline" }}>upgrade to Pro</a> for unlimited.
         </div>
       )}
       {isStarter && chatUsage && chatUsage.remaining === 0 && !streaming && (
@@ -1130,15 +1128,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           style={{
             margin: "0 12px 6px",
             padding: "6px 10px",
-            background: "rgba(248,113,113,0.10)",
-            border: "1px solid rgba(248,113,113,0.35)",
+            background: "var(--tone-bad-bg)",
+            border: "1px solid var(--tone-bad-border)",
             borderRadius: 6,
             fontSize: "0.74rem",
             color: "var(--tone-bad)",
             lineHeight: 1.4,
           }}
         >
-          Out of free messages — <a href="/pricing" style={{ color: "var(--accent, #1A8FD4)", textDecoration: "none" }}>upgrade to Pro</a> or come back tomorrow.
+          Out of free messages — <a href="/pricing" style={{ color: "var(--text)", textDecoration: "underline" }}>upgrade to Pro</a> or come back tomorrow.
         </div>
       )}
 

@@ -54,7 +54,7 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
       style={{
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: "3px solid var(--accent, #1A8FD4)",
+        borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
         padding: "14px 16px",
         display: "flex",
@@ -66,10 +66,10 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
       <div
         style={{
           fontSize: "0.62rem",
-          fontWeight: 800,
+          fontWeight: 700,
           letterSpacing: "0.08em",
           textTransform: "uppercase",
-          color: "var(--accent, #1A8FD4)",
+          color: "var(--muted)",
         }}
       >
         Bottom line
@@ -103,10 +103,11 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
                     minWidth: 18,
                     height: 18,
                     borderRadius: 4,
-                    background: "rgba(26,143,212,0.14)",
-                    color: "var(--accent, #1A8FD4)",
+                    background: "var(--card2)",
+                    color: "var(--text-2)",
+                    border: "1px solid var(--border)",
                     fontSize: "0.66rem",
-                    fontWeight: 800,
+                    fontWeight: 700,
                     marginTop: 1,
                   }}
                 >

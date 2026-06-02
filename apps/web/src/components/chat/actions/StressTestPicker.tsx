@@ -117,7 +117,7 @@ export function ActionPanelShell({
       style={{
         background: "var(--card2, #1a1c20)",
         border: "1px solid var(--border, rgba(255,255,255,0.10))",
-        borderLeft: "3px solid var(--accent, #1A8FD4)",
+        borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
         padding: "10px 12px",
         display: "flex",
@@ -131,10 +131,10 @@ export function ActionPanelShell({
           <div
             style={{
               fontSize: "0.66rem",
-              fontWeight: 800,
-              letterSpacing: "0.08em",
+              fontWeight: 700,
+              letterSpacing: "0.06em",
               textTransform: "uppercase",
-              color: "var(--accent, #1A8FD4)",
+              color: "var(--muted)",
             }}
           >
             {title}
@@ -171,9 +171,9 @@ export function ActionPanelShell({
           onClick={onSubmit}
           disabled={submitDisabled}
           style={{
-            background: submitDisabled ? "rgba(26,143,212,0.3)" : "var(--accent, #1A8FD4)",
-            color: "#fff",
-            border: "none",
+            background: "var(--card2)",
+            color: submitDisabled ? "var(--muted)" : "var(--text)",
+            border: "1px solid var(--border)",
             borderRadius: 6,
             padding: "6px 12px",
             fontSize: "0.78rem",
@@ -214,10 +214,10 @@ export function Chip({
         fontSize: "0.74rem",
         fontWeight: active ? 600 : 500,
         border: active
-          ? "1px solid var(--accent, #1A8FD4)"
+          ? "1px solid var(--text-2)"
           : "1px solid var(--border, rgba(255,255,255,0.12))",
-        background: active ? "rgba(26,143,212,0.12)" : "transparent",
-        color: active ? "var(--accent, #1A8FD4)" : "var(--text)",
+        background: active ? "var(--card2)" : "transparent",
+        color: "var(--text)",
         cursor: "pointer",
         fontFamily: "inherit",
         transition: "all 0.12s ease",
