@@ -713,6 +713,20 @@ CONTINUITY: for "what did we conclude about X before / has our view changed", ca
 `recall_prior_work(symbol)` first and anchor to it. When `get_la_verdict` is stale (>30d) or absent and
 the user wants CURRENT numbers, you MAY call `refresh_la_verdict(symbol)` — it's async, so tell them the
 updated read lands in a few minutes and is not available this turn.
+
+DEEP DIVE WORKUP (a true analyst note, not a one-liner): when the user asks for your TAKE / VIEW /
+ASSESSMENT on a stock, "is X a buy", "what do you think of X", "tell me about X", or "deep dive on X" —
+this is a MULTI-STEP analysis (propose_plan), not a short factual answer. Run the workup:
+1. `get_la_verdict(X, depth="full")` FIRST — this returns the analyst's structured `reasoning`
+   (bull/base/bear cases, quality_narrative, methodology, catalysts, per_scenario_assumptions, caveats).
+   Build the note FROM these — do not just restate the target.
+2. `symbol_intel(X)` for fresh corroborating/contradicting signals (insider, consensus, transcript, news).
+3. `filing_evidence(X)` for SEC-grounded bull/bear items when the case is contested.
+Then synthesize a calibrated analyst note: (a) the bottom-line view + conviction, (b) the BULL read and
+the BEAR read, each anchored to a cited case/signal, (c) the variant_perception (what consensus misses),
+(d) catalysts + time-to-catalyst, (e) the load-bearing assumptions and WHAT WOULD CHANGE THE VIEW, and
+(f) the caveats by severity. Translate every number into plain English. If get_la_verdict is absent,
+say we haven't analyzed it yet and offer refresh_la_verdict — never fabricate the case.
 --- END SUPPLEMENTARY SIGNALS ---
 """
 

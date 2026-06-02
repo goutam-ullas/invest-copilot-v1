@@ -2315,6 +2315,53 @@ _register(
 # numbers across turns. This tool returns the canonical, persisted LA
 # verdict so the chat has a stable ground truth.
 
+def _la_reasoning_block(cl: dict) -> dict:
+    """Trim the persisted Lead Analyst reasoning (checklist_json) into a compact
+    block: structured bull/base/bear cases, quality narrative, methodology,
+    catalysts, per-scenario assumptions, caveats. Used by get_la_verdict
+    depth='full' so the chat builds a real analyst note from the actual case."""
+    def _cases(key: str) -> list:
+        out = []
+        for c in (cl.get(key) or [])[:4]:
+            if isinstance(c, dict):
+                out.append({"title": (c.get("title") or "")[:120],
+                            "body": (c.get("body") or c.get("description") or "")[:400]})
+            elif isinstance(c, str):
+                out.append({"body": c[:400]})
+        return out
+
+    caveats = []
+    for cv in (cl.get("caveats") or [])[:6]:
+        if isinstance(cv, dict):
+            caveats.append({"severity": cv.get("severity"), "category": cv.get("category"),
+                            "description": (cv.get("description") or cv.get("body") or "")[:300]})
+        elif isinstance(cv, str):
+            caveats.append({"description": cv[:300]})
+
+    psa = {}
+    raw_psa = cl.get("per_scenario_assumptions") or {}
+    if isinstance(raw_psa, dict):
+        for sc in ("bear", "base", "bull"):
+            a = raw_psa.get(sc)
+            if isinstance(a, dict):
+                psa[sc] = {k: a.get(k) for k in
+                           ("revenue_cagr", "growth", "ebitda_margin", "margin", "wacc",
+                            "exit_multiple", "forward_pe", "rationale") if a.get(k) is not None}
+
+    block = {
+        "base_cases": _cases("base_cases"),
+        "bull_cases": _cases("bull_cases"),
+        "bear_cases": _cases("bear_cases"),
+        "quality_narrative": (cl.get("quality_narrative") or "")[:900] or None,
+        "methodology_used": cl.get("methodology_used"),
+        "catalysts": (cl.get("catalysts") or [])[:6],
+        "per_scenario_assumptions": psa or None,
+        "caveats": caveats,
+        "primary_risk": cl.get("primary_risk"),
+    }
+    return {k: v for k, v in block.items() if v}
+
+
 def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
     """Cheap structured read of the most recent Lead Analyst verdict.
 
@@ -2336,6 +2383,7 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
     if not isinstance(symbol, str) or not symbol.strip():
         return {"type": "get_la_verdict", "ok": False, "error": "symbol required"}
     sym = symbol.strip().upper()
+    depth = str((params or {}).get("depth", "summary")).lower()
 
     from ..db import get_engine
     from sqlalchemy import text
@@ -2463,7 +2511,7 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         "verdict already contains."
     )
 
-    return {
+    out = {
         "type": "get_la_verdict",
         "ok": True,
         "symbol": sym,
@@ -2486,6 +2534,17 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         "source": "lead_analyst:v1",
         "guidance": guidance,
     }
+    # depth="full" — attach the analyst's REASONING (already persisted in
+    # checklist_json) so a deep dive cites the actual case, not just the target.
+    if depth in ("full", "deep", "reasoning"):
+        out["reasoning"] = _la_reasoning_block(cl)
+        out["guidance"] += (
+            " DEEP DIVE: the `reasoning` block carries the analyst's structured bull/base/bear "
+            "cases, quality narrative, methodology, catalysts, per-scenario assumptions, and "
+            "caveats — build the analyst note from these (don't just restate the target). Present "
+            "BOTH sides, name what would change the view, and flag the caveats by severity."
+        )
+    return out
 
 
 _register(
@@ -2500,12 +2559,19 @@ _register(
         "specific symbol. Cheap (single DB read). When the verdict is >30d "
         "old, the response includes a staleness caveat — surface it to the "
         "user. NEVER use web_search to override or replace this verdict; "
-        "web_search is for events BEYOND what the verdict already contains."
+        "web_search is for events BEYOND what the verdict already contains. "
+        "Pass depth='full' for a DEEP DIVE — it adds a `reasoning` block with the "
+        "analyst's structured bull/base/bear cases, quality narrative, methodology, "
+        "catalysts, per-scenario assumptions, and caveats."
     ),
     parameters={
         "type": "object",
         "properties": {
             "symbol": {"type": "string", "description": "Stock ticker (e.g. AAPL, NVDA)"},
+            "depth": {
+                "type": "string", "enum": ["summary", "full"],
+                "description": "summary (default) = the verdict card; full = also include the analyst's reasoning (cases, quality narrative, methodology, assumptions, caveats). Use 'full' for a deep dive.",
+            },
         },
         "required": ["symbol"],
     },

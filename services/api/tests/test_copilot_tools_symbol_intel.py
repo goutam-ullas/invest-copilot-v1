@@ -173,3 +173,34 @@ def test_summarize_symbol_intel_oneliner():
     assert "NVDA intel:" in s and "consensus" in s and "insider" in s
     s2 = adv._summarize_tool_result("symbol_intel", {"symbol": "ABC", "signals": {"news": {"available": False}}})
     assert "no supplementary data" in s2
+
+
+# ---------------------------------------------------------------------------
+# get_la_verdict depth="full" — surface the analyst's reasoning
+# ---------------------------------------------------------------------------
+
+def test_la_reasoning_block_trims_and_drops_empties():
+    cl = {
+        "base_cases": [{"title": "Moat", "body": "Network effects compound."}],
+        "bull_cases": [],                                  # empty → dropped
+        "bear_cases": [{"description": "Regulatory overhang."}],
+        "quality_narrative": "Durable high-ROIC franchise.",
+        "methodology_used": ["dcf", "peer", "reverse_dcf"],
+        "catalysts": ["Q2 earnings", "product launch"],
+        "caveats": [{"severity": "high", "category": "reg", "description": "Antitrust suit pending."}],
+        "per_scenario_assumptions": {"base": {"revenue_cagr": 0.12, "wacc": 0.09, "junk": "x"}},
+        "primary_risk": "competition",
+    }
+    r = ct._la_reasoning_block(cl)
+    assert "bull_cases" not in r                            # empty dropped by the truthy filter
+    assert r["base_cases"][0]["title"] == "Moat"
+    assert r["bear_cases"][0]["body"] == "Regulatory overhang."
+    assert r["caveats"][0]["severity"] == "high"
+    assert r["per_scenario_assumptions"]["base"] == {"revenue_cagr": 0.12, "wacc": 0.09}  # junk trimmed
+    assert r["quality_narrative"] and r["methodology_used"] == ["dcf", "peer", "reverse_dcf"]
+
+
+def test_get_la_verdict_has_depth_param():
+    gv = [t for t in ct.TOOLS if t["name"] == "get_la_verdict"][0]
+    assert "depth" in gv["parameters"]["properties"]
+    assert gv["parameters"]["properties"]["depth"]["enum"] == ["summary", "full"]
