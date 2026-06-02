@@ -3430,7 +3430,7 @@ html { scroll-behavior: smooth; }
   content: attr(data-num) ".";
   position: absolute;
   left: 0;
-  color: var(--accent);
+  color: var(--muted);
   font-weight: 600;
   font-size: 0.82rem;
 }
@@ -3440,7 +3440,7 @@ html { scroll-behavior: smooth; }
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--muted);
   border-top-color: transparent;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -3524,16 +3524,16 @@ html { scroll-behavior: smooth; }
   padding: 5px 12px;
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--accent-text);
-  background: var(--accent-subtle);
-  border: 1px solid rgba(100, 149, 185, 0.2);
+  color: var(--text-2);
+  background: var(--card2);
+  border: 1px solid var(--border);
   border-radius: 16px;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .artifactPill:hover {
-  background: rgba(100, 149, 185, 0.15);
+  background: var(--card);
   border-color: var(--accent);
 }
 
@@ -3629,16 +3629,17 @@ html { scroll-behavior: smooth; }
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--accent);
-  border: none;
-  color: #fff;
+  background: var(--card2);
+  border: 1px solid var(--border);
+  color: var(--text);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity 0.15s;
+  transition: border-color 0.15s, color 0.15s;
   flex-shrink: 0;
 }
+.chatSendBtn:not(:disabled):hover { border-color: var(--accent); color: var(--accent-text); }
 .chatAttachBtn {
   width: 32px;
   height: 32px;
@@ -3748,7 +3749,7 @@ html { scroll-behavior: smooth; }
   display: inline-block;
   width: 2px;
   height: 1em;
-  background: var(--accent);
+  background: var(--muted);
   margin-left: 2px;
   animation: cursorBlink 1s step-end infinite;
   vertical-align: text-bottom;
@@ -3766,15 +3767,20 @@ html { scroll-behavior: smooth; }
   gap: 4px;
   padding: 4px 0;
 }
-.thinkingDot {
+/* Scoped to the chat panel so the global `.narThinking .thinkingDot`
+   (accent, later in source order) can't repaint the chat dots blue. */
+.copilotPanel .thinkingDot,
+.chatMsg .thinkingDot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--muted);
   animation: thinkingPulse 1.4s ease-in-out infinite;
 }
-.thinkingDot:nth-child(2) { animation-delay: 0.2s; }
-.thinkingDot:nth-child(3) { animation-delay: 0.4s; }
+.copilotPanel .thinkingDot:nth-child(2),
+.chatMsg .thinkingDot:nth-child(2) { animation-delay: 0.2s; }
+.copilotPanel .thinkingDot:nth-child(3),
+.chatMsg .thinkingDot:nth-child(3) { animation-delay: 0.4s; }
 .thinkingLabel {
   font-size: 0.78rem;
   color: var(--muted);
@@ -4325,8 +4331,8 @@ html { scroll-behavior: smooth; }
   color: var(--muted);
 }
 .copilotUsageUpgrade {
-  color: var(--accent);
-  text-decoration: none;
+  color: var(--text);
+  text-decoration: underline;
   font-weight: 600;
   margin-left: 4px;
 }
@@ -4414,7 +4420,7 @@ html { scroll-behavior: smooth; }
 .copilotNewConvBtn {
   padding: 12px 16px; border-top: 1px solid var(--border);
   background: transparent; border-left: none; border-right: none; border-bottom: none;
-  color: var(--accent); font-size: 0.82rem; font-weight: 500;
+  color: var(--text-2); font-size: 0.82rem; font-weight: 500;
   cursor: pointer; text-align: left; flex-shrink: 0;
 }
 .copilotSession {
@@ -4508,7 +4514,7 @@ html { scroll-behavior: smooth; }
   margin-right: 8px;
   vertical-align: -2px;
   border: 1.5px solid rgba(var(--overlay-rgb), 0.18);
-  border-top-color: var(--accent, #4ea1d3);
+  border-top-color: var(--muted);
   border-radius: 50%;
   animation: copilotSpin 0.7s linear infinite;
 }
@@ -4545,7 +4551,7 @@ html { scroll-behavior: smooth; }
 .copilotTemplateLink {
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--text);
   cursor: pointer;
   font-size: 0.76rem;
   text-decoration: underline;
