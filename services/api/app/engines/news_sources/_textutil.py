@@ -21,6 +21,13 @@ import re
 # Drop every tag (`<a …>`, `<p>`, `<br/>`, `<!-- … -->`, etc.) → single space.
 _TAG_RE = re.compile(r"<[^>]*>")
 
+# An UNTERMINATED tag running to end-of-string — e.g. a Google News
+# `…<a href="https://…long-url…` description truncated at the excerpt-length
+# cap before its closing `>`. _TAG_RE can't match it (no `>`), so without this
+# the dangling `<a href="…` survives. Require a tag-like first char
+# ([a-zA-Z/!]) so a stray comparison "<" ("rev < cost", "P<0.05") is untouched.
+_TRAILING_OPEN_TAG_RE = re.compile(r"<[a-zA-Z/!][^>]*$")
+
 # Named entities we decode explicitly (case-insensitive). Mirrors sanitize.ts.
 _NAMED_ENTITIES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"&nbsp;", re.IGNORECASE), " "),
@@ -51,6 +58,7 @@ def strip_html(s: str | None) -> str:
         return ""
     try:
         out = _TAG_RE.sub(" ", str(s))
+        out = _TRAILING_OPEN_TAG_RE.sub(" ", out)  # truncated `…<a href="…`
         for pat, repl in _NAMED_ENTITIES:
             out = pat.sub(repl, out)
         out = _NUMERIC_ENTITY_RE.sub("", out)

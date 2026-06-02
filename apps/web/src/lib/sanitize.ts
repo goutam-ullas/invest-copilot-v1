@@ -12,7 +12,12 @@
 /** Strip HTML tags + decode the common entities, collapse whitespace. */
 export function stripHtml(s: string | null | undefined): string {
   if (s == null) return "";
-  let out = String(s).replace(/<[^>]*>/g, " "); // drop all tags
+  let out = String(s).replace(/<[^>]*>/g, " "); // drop all complete tags
+  // An UNTERMINATED tag running to end-of-string — a Google News
+  // `…<a href="https://…` description truncated before its closing `>`. The
+  // rule above can't match it (no `>`). Require a tag-like first char so a
+  // stray comparison "<" ("rev < cost", "P<0.05") is left untouched.
+  out = out.replace(/<[a-zA-Z/!][^>]*$/, " ");
   out = out
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")

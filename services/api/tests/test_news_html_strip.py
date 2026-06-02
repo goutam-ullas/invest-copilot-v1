@@ -47,6 +47,19 @@ def test_strip_html_decodes_named_entities():
     assert strip_html("a&nbsp;b") == "a b"
 
 
+def test_strip_html_drops_truncated_trailing_anchor():
+    # A Google News `<a href="…base64…">` truncated at the excerpt-length cap,
+    # i.e. NO closing `>`. The complete-tag rule can't match it; the
+    # trailing-open-tag rule must drop the dangling anchor.
+    raw = 'Lululemon ends proxy battle <a href="https://news.google.com/rss/articles/CBMixAFBVV95cUx'
+    assert strip_html(raw) == "Lululemon ends proxy battle"
+    # A leading-only `<p` with no close at end of a short field.
+    assert strip_html("Headline text <p") == "Headline text"
+    # A bare comparison "<" must NOT be eaten (first char is not tag-like).
+    assert strip_html("revenue < cost next year") == "revenue < cost next year"
+    assert strip_html("trial result P<0.05 significant") == "trial result P<0.05 significant"
+
+
 def test_strip_html_drops_remaining_numeric_entities():
     # Matches the frontend's conservative behavior (only common named set
     # decoded; other numeric entities dropped).
