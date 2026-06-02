@@ -1042,3 +1042,221 @@ def test_generate_final_narrative_retries_then_succeeds(
     assert result.get("_narrative_retries") == 1
     assert "$104" not in result["thesis"]
 
+
+# ---------------------------------------------------------------------------
+# Phase II1 (2026-06-02) — thesis FIRST-LINE headline-upside anchor.
+#
+# Follow-up to the CHTR chat-review P0 fix (commit 973337c1). The displayed
+# card upside anchors on the probability-weighted `expected_price`. The thesis
+# FIRST LINE (surfaced verbatim by analyst._summary_from_thesis()) is authored
+# in prose and could state a DIFFERENT upside — e.g. the target_base upside —
+# which the general percent check accepts (target_base upside is a valid
+# anchor) but which diverges from the headline the card shows. Prod case: BSX
+# thesis implied ~+14% (target_base) while expected-vs-live was +37.7%.
+# ---------------------------------------------------------------------------
+
+
+from app.engines.narrative_composer import (  # noqa: E402
+    _extract_parenthetical_upside,
+    _thesis_first_line,
+)
+
+
+@pytest.fixture
+def reconciled_bsx_verdict():
+    """BSX-shaped: expected_price gives +37.7% vs live, but target_base only
+    +14%. The card header anchors on expected (the P0 fix); the thesis first
+    line must agree with expected, not target_base.
+
+    current (live) = 100.0 → expected $137.70 = +37.7%, base $114 = +14%,
+    bull $160 = +60%, bear $90 = -10%.
+    """
+    return {
+        "symbol": "BSX",
+        "view": "POSITIVE",
+        "conviction_score": 64,
+        "target_low": 90.0,
+        "target_base": 114.0,
+        "target_high": 160.0,
+        "expected_price": 137.70,
+        "scenario_probabilities": {"bull": 0.45, "base": 0.40, "bear": 0.15},
+        "per_scenario_assumptions": {
+            "bull": {"catalyst": "Farapulse PFA adoption accelerates", "growth_cagr": 0.16},
+            "base": {"catalyst": "Steady cardiology share gains", "growth_cagr": 0.11},
+            "bear": {"catalyst": "Reimbursement pressure on devices", "growth_cagr": 0.05},
+        },
+        "per_scenario_blended_prices": {"bull": 160.0, "base": 114.0, "bear": 90.0},
+    }
+
+
+def test_extract_parenthetical_upside_signed_only():
+    """Captures the signed "$NN (+Y%)" headline construct; ignores unsigned
+    parentheticals (margins/yields/growth written as "(30%)")."""
+    assert _extract_parenthetical_upside("base case $114 (+14%) anchors the view") == [14.0]
+    assert _extract_parenthetical_upside("downside to $90 (-10%) near term") == [-10.0]
+    assert _extract_parenthetical_upside("$137.70 (+37.7% vs $100)") == [37.7]
+    # Unsigned → ignored (operating margin, not an upside).
+    assert _extract_parenthetical_upside("trades at $114 (30% margin)") == []
+    # Aggregate suffix breaks the adjacency ("$25B (..." has B between).
+    assert _extract_parenthetical_upside("revenue $25B (+12%)") == []
+    assert _extract_parenthetical_upside("") == []
+
+
+def test_thesis_first_line_mirrors_summary_logic():
+    """First non-empty line, leading bullet stripped — same as
+    analyst._summary_from_thesis()."""
+    assert _thesis_first_line("- POSITIVE headline.\nSecond line.") == "POSITIVE headline."
+    assert _thesis_first_line("\n\n  First real line  \nthen more") == "First real line"
+    assert _thesis_first_line("") == ""
+    assert _thesis_first_line(None) == ""
+
+
+def test_validator_rejects_first_line_upside_off_expected(reconciled_bsx_verdict):
+    """BSX-shaped drift: first line cites the target_base upside (+14%) via
+    upside-language, but the card anchors on the expected upside (+37.7%).
+    The general percent check accepts +14% (it's a valid base anchor); the
+    first-line headline check must still reject it for disagreeing with
+    expected."""
+    bad = {
+        "thesis": (
+            "BSX screens POSITIVE; our base case of $114 implies +14% upside "
+            "from current levels. The bull case reaches $160 while the bear "
+            "case sits at $90, with device approvals and margin expansion as "
+            "the principal catalysts over the next year."
+        ),
+        "explanation_short": "POSITIVE: base case $114.",
+        "why_now": "Device approval cycle plus margin expansion near term.",
+        "primary_risk": "Reimbursement pressure could compress device pricing.",
+        "variant_perception": (
+            "The Street underweights Farapulse PFA adoption and steady "
+            "cardiology share gains, both of which underwrite the base case."
+        ),
+    }
+    with pytest.raises(NarrativeValidationError, match="expected"):
+        _validate_narrative(bad, reconciled_bsx_verdict, "BSX", current_price=100.0)
+
+
+def test_validator_rejects_first_line_parenthetical_off_expected(reconciled_bsx_verdict):
+    """Same drift in the terse parenthetical form "$114 (+14%)" — caught by
+    the parenthetical extractor that the general percent block misses (it
+    requires explicit upside-language)."""
+    bad = {
+        "thesis": (
+            "BSX screens POSITIVE with a base case of $114 (+14%) that anchors "
+            "our constructive view; the bull case reaches $160 and the bear "
+            "case at $90 bounds the downside over the coming year."
+        ),
+        "explanation_short": "POSITIVE: base case $114.",
+        "why_now": "Device approval cycle near term.",
+        "primary_risk": "Reimbursement pressure on device pricing.",
+        "variant_perception": (
+            "The Street underweights Farapulse PFA adoption and steady "
+            "cardiology share gains, both of which underwrite the base case."
+        ),
+    }
+    with pytest.raises(NarrativeValidationError, match="expected"):
+        _validate_narrative(bad, reconciled_bsx_verdict, "BSX", current_price=100.0)
+
+
+def test_validator_accepts_first_line_upside_on_expected(reconciled_bsx_verdict):
+    """When the first line states the expected (probability-weighted) upside
+    (+37.7%), the headline check passes — all three numbers agree."""
+    ok = {
+        "thesis": (
+            "BSX screens POSITIVE; our probability-weighted expected price of "
+            "$137.70 implies +38% upside from current levels. The bull case "
+            "reaches $160 on Farapulse PFA adoption, the base case sits at "
+            "$114, and the bear case at $90 reflects reimbursement pressure."
+        ),
+        "explanation_short": "POSITIVE: $137.70 expected (+38%).",
+        "why_now": "Farapulse PFA adoption cycle accelerating near term.",
+        "primary_risk": "Reimbursement pressure could compress device pricing.",
+        "variant_perception": (
+            "The Street underweights Farapulse PFA adoption and steady "
+            "cardiology share gains, both of which underwrite the upside."
+        ),
+    }
+    # Should not raise — first-line upside matches the expected anchor.
+    _validate_narrative(ok, reconciled_bsx_verdict, "BSX", current_price=100.0)
+
+
+def test_validator_first_line_check_anchors_on_target_base_when_no_expected(
+    reconciled_bsx_verdict,
+):
+    """When expected_price is absent, the card headline falls back to
+    target_base (mirrors analyst._la_target_range_from_verdict). The
+    first-line check must follow the SAME fallback so it agrees with what
+    the card shows. Here target_base $114 = +14%, so +14% is now correct
+    and +38% (the old expected) would be wrong."""
+    import copy
+    v = copy.deepcopy(reconciled_bsx_verdict)
+    v.pop("expected_price")
+    ok = {
+        "thesis": (
+            "BSX screens POSITIVE; our base case of $114 implies +14% upside "
+            "from current levels, with the bull case reaching $160 and the "
+            "bear case at $90 bounding the downside over the coming year."
+        ),
+        "explanation_short": "POSITIVE: base case $114 (+14%).",
+        "why_now": "Device approval cycle near term.",
+        "primary_risk": "Reimbursement pressure on device pricing.",
+        "variant_perception": (
+            "The Street underweights Farapulse PFA adoption and steady "
+            "cardiology share gains, both of which underwrite the base case."
+        ),
+    }
+    # +14% now matches the target_base headline — should not raise.
+    _validate_narrative(ok, v, "BSX", current_price=100.0)
+    # And the error message, when it fires, names target_base (not expected).
+    # Lead with the BULL upside (+60%): it's a valid general percent anchor so
+    # the general check passes, but the headline must be target_base (+14%) —
+    # so the first-line check rejects it and names target_base.
+    bad = dict(ok)
+    bad["thesis"] = (
+        "BSX screens POSITIVE; the bull case reaching $160 implies +60% "
+        "upside from current levels, with the base case at $114 and the bear "
+        "case at $90 over the coming year."
+    )
+    with pytest.raises(NarrativeValidationError, match="target_base"):
+        _validate_narrative(bad, v, "BSX", current_price=100.0)
+
+
+def test_generate_final_narrative_falls_back_on_first_line_drift(
+    reconciled_bsx_verdict,
+):
+    """End-to-end: LLM emits a first line whose upside disagrees with the
+    expected anchor on BOTH attempts → composer rejects and returns the
+    fallback envelope (caller uses canonical template)."""
+    drifted = {
+        "thesis": (
+            "BSX screens POSITIVE; our base case of $114 implies +14% upside "
+            "from current levels. The bull case reaches $160 while the bear "
+            "case sits at $90, with device approvals and margin expansion as "
+            "the principal catalysts over the next year."
+        ),
+        "explanation_short": "POSITIVE: base case $114.",
+        "why_now": "Device approval cycle near term.",
+        "primary_risk": "Reimbursement pressure on device pricing.",
+        "variant_perception": (
+            "The Street underweights Farapulse PFA adoption and steady "
+            "cardiology share gains, both of which underwrite the base case."
+        ),
+    }
+    with patch(
+        "app.engines.narrative_composer._call_claude",
+        return_value=drifted,
+    ), patch.object(
+        narrative_composer, "settings",
+        SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None),
+    ):
+        result = generate_final_narrative(
+            verdict=reconciled_bsx_verdict,
+            symbol="BSX",
+            current_price=100.0,
+            sector="Healthcare",
+        )
+
+    assert result["_narrative_ok"] is False
+    assert "validation_failed" in result["_fallback_reason"]
+    assert "expected" in result["_fallback_reason"]
+

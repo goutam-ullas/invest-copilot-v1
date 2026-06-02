@@ -880,6 +880,55 @@ def _extract_citation_ids(text: str) -> list[int]:
     return ids
 
 
+def _thesis_first_line(thesis: str | None) -> str:
+    """Return the first non-empty line of the thesis.
+
+    Mirrors `analyst._summary_from_thesis()` exactly — that function surfaces
+    this same line verbatim as the card summary, so the headline upside it
+    states is one of the three numbers the user sees (alongside the computed
+    `expected` upside and `target_base`). Validating it against the same
+    `expected` anchor the card displays keeps all three consistent.
+    """
+    if not thesis:
+        return ""
+    for ln in thesis.strip().splitlines():
+        s = ln.strip().lstrip("-").strip()
+        if s:
+            return s
+    return ""
+
+
+# Phase II1 (2026-06-02) — headline parenthetical-upside extractor.
+# The canonical template and most LLM theses state the headline upside as a
+# SIGNED parenthetical right after the headline price: "$72 (+14%)" /
+# "$95.40 (+37.7% vs $69.30)". The general `_extract_upside_percent_figures`
+# extractor only fires on explicit upside-LANGUAGE ("implies", "+N% upside")
+# and would miss this terse form. The leading sign is REQUIRED so we never
+# pick up an unsigned margin/growth figure ("(30% margin)") as an upside.
+_PAREN_UPSIDE_RE = re.compile(
+    r"\$\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?\s*\(\s*([+−\-]\d+(?:\.\d+)?)\s*%"
+)
+
+
+def _extract_parenthetical_upside(text: str) -> list[float]:
+    """Capture the signed upside in a "$NN (+Y%)" headline construct.
+
+    Returns floats: "$72 (+14%)" → 14.0, "$60 (-8%)" → -8.0. Only signed
+    parentheticals are matched, so unsigned figures (margins, growth rates,
+    yields written as "(30%)") are deliberately ignored.
+    """
+    if not text:
+        return []
+    out: list[float] = []
+    for m in _PAREN_UPSIDE_RE.finditer(text):
+        s = (m.group(1) or "").replace("−", "-")
+        try:
+            out.append(float(s))
+        except ValueError:
+            continue
+    return out
+
+
 def _validate_narrative(
     narrative: dict[str, Any],
     verdict: dict[str, Any],
@@ -1153,6 +1202,66 @@ def _validate_narrative(
                         f"{fname} cites upside/return {pct:+.1f}% which "
                         f"is not within 1pp of any reconciled percent "
                         f"anchor {[round(a, 1) for a in pct_anchors]}"
+                    )
+
+    # Phase II1 (2026-06-02) — THESIS FIRST-LINE headline-upside anchor.
+    #
+    # Follow-up to the CHTR chat-review P0 fix (commit 973337c1). The
+    # displayed/refreshed card upside now anchors on the probability-weighted
+    # `expected_price` (see analyst._la_target_range_from_verdict: headline =
+    # expected when present, else target_base). But the thesis FIRST LINE is
+    # authored in prose by the LLM and surfaced verbatim by
+    # analyst._summary_from_thesis() as the card summary. The general percent
+    # check above accepts a match against ANY reconciled anchor — including
+    # target_low/base/high upside — so a first line that leads with the
+    # target_base upside (prod case: BSX prose "~+14%") passes validation
+    # while the card header shows the expected upside (+37.7%). The three
+    # numbers (#1 prose first line, #2 expected, #3 target_base) diverge.
+    #
+    # This narrower check enforces that the FIRST LINE's headline upside
+    # agrees with the SAME number the card anchors on — `expected` when
+    # present, else `target_base`. It does NOT constrain upside figures
+    # elsewhere in the thesis (bull/bear framing stays free, validated by the
+    # general block above). Only fires when the first line actually states a
+    # signed upside ("$72 (+14%)") or an upside-language figure ("implies
+    # +14%"); a qualitative opener is left to the system-prompt requirement,
+    # not hard-rejected (avoids false positives).
+    if isinstance(current_price, (int, float)) and current_price > 0:
+        headline_price = verdict.get("expected_price")
+        anchored_on_expected = (
+            isinstance(headline_price, (int, float)) and headline_price > 0
+        )
+        if not anchored_on_expected:
+            headline_price = verdict.get("target_base")
+        if isinstance(headline_price, (int, float)) and headline_price > 0:
+            upside_headline = (headline_price - current_price) / current_price * 100.0
+            first_line = _thesis_first_line(thesis)
+            first_line_upsides = list(_extract_upside_percent_figures(first_line))
+            first_line_upsides.extend(_extract_parenthetical_upside(first_line))
+            material = [p for p in first_line_upsides if abs(p) >= 0.5]
+            if material:
+                def _matches_headline(p: float) -> bool:
+                    if abs(p - upside_headline) <= 1.0:
+                        return True
+                    if (
+                        upside_headline != 0
+                        and abs(p - upside_headline) / abs(upside_headline) <= 0.02
+                    ):
+                        return True
+                    return False
+
+                if not any(_matches_headline(p) for p in material):
+                    anchor_label = (
+                        "expected (probability-weighted)"
+                        if anchored_on_expected
+                        else "target_base"
+                    )
+                    raise NarrativeValidationError(
+                        f"thesis first line cites headline upside "
+                        f"{material[0]:+.1f}% which does not match the card's "
+                        f"{anchor_label} upside {upside_headline:+.1f}% "
+                        f"(within 1pp / 2%) — the prose headline must agree with "
+                        f"the probability-weighted upside the card displays"
                     )
 
     # Phase 7.26/D3 — citation validation. Every [^N] marker in thesis or
