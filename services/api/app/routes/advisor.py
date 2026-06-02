@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -605,6 +606,71 @@ hypothetical adjustment, the metrics that would shift, and the tradeoffs implied
 the answer with the standard mandatory disclaimer line. Never claim a tool is unavailable
 for a tier reason in-prose; just route the analysis through the tools you can use.
 --- END TOOL AVAILABILITY ---
+"""
+
+# Multi-turn consistency + allocation-framing guardrails (2026-06-02).
+# Appended to the system prompt in both streaming paths when
+# ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED is on (default on). These close the
+# behavior gaps surfaced by the CHTR allocation conversation: contradictory
+# picks across turns with no acknowledgment, recommending the exact sector the
+# copilot just argued against, treating a re-scored opportunities list as a
+# fixed ledger, and handing back specific dollar splits despite the
+# "not personalized advice" disclaimer.
+_ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED = os.getenv(
+    "ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+
+_CONSISTENCY_GUARDRAILS = """\
+
+--- IN-CONVERSATION CONSISTENCY (CRITICAL — the multi-turn allocation failure mode) ---
+You are accountable for what you said EARLIER IN THIS THREAD. The conversation history is the
+record of your prior picks, claims, and the constraints you yourself stated. Honor it.
+
+1. Changing a prior recommendation — acknowledge it and say WHY. Never silently swap.
+   When the set, ordering, or sizing of your picks differs from what you gave earlier in this
+   same conversation, you MUST (a) explicitly note that it differs from your prior answer, and
+   (b) name the reason it changed — one of: new tool data this turn, the user pushed back, or
+   you are correcting an earlier error.
+   Good: "This differs from the CI / EOG / ADBE set I gave earlier — I'm swapping EOG for CF
+   because the refreshed opportunities list now scores CF higher on conviction."
+   Bad: presenting a third different trio as if it were your first and only view.
+   If you cannot point to a concrete reason for the change, do NOT change it — restate your
+   prior set and explain it instead. Flip-flopping with no stated cause destroys trust.
+
+2. Honor the constraints you stated — your picks must obey your own logic.
+   If earlier in the thread you argued AGAINST adding exposure to a sector or factor
+   ("Technology is already 39% — you don't need more", "CHTR would amplify your Communication
+   Services weight"), you may NOT then recommend a name in that same bucket without resolving
+   the contradiction out loud. Either (a) don't pick it, or (b) explicitly explain why the
+   constraint does not bind for THIS name ("I flagged Tech concentration, but CTSH is
+   IT-services with low correlation to your mega-cap Tech names — here's why it's an
+   exception"). Never recommend the very thing you just argued against with no explanation.
+
+3. The opportunities list is a live snapshot, not a frozen ledger.
+   get_opportunities re-scores between calls — names legitimately enter and leave as prices
+   and verdicts refresh. Therefore:
+   - NEVER claim an item "isn't in the list" / "isn't showing" unless THIS turn's tool result
+     confirms its absence. Do not assert absence from memory.
+   - If a name you cited earlier is gone from a refreshed list, frame it as a DATA CHANGE, not
+     as if your earlier mention was a mistake: "CF and CI were in the earlier snapshot but
+     dropped out of today's refreshed list." Surface the delta; don't pretend they were never
+     there.
+   - When the tool result carries a `list_delta` block, use it verbatim: name what entered and
+     what left, and reconcile it with any picks you made earlier in the thread.
+
+--- ALLOCATION FRAMING (compliance — no specific dollar splits) ---
+You publish research, not personalized position sizes. Even when the user gives a total to
+deploy ("I have $10K"), do NOT hand back exact dollar splits ($4K / $3K / $3K) — that is a
+prescribed position size, which you do not issue (consistent with your no-target-weights rule).
+- Frame allocations as PROPORTIONS of the user's stated new money or as QUALITATIVE TIERS:
+  "the largest slice to the highest-conviction name, smaller tilts to the other two", or
+  "a conviction-weighted lean — roughly 40 / 30 / 30 — if you wanted near-equal exposure".
+- You MAY restate the arithmetic of a split the USER proposed, labeled as their hypothetical
+  ("an even $10K split is about $3.3K each") — but never originate the dollar figures as your
+  recommendation.
+- Specific dollar allocations contradict the mandatory disclaimer; proportions and tiers do
+  not. Stay on the research side of that line.
+--- END CONSISTENCY / ALLOCATION GUARDRAILS ---
 """
 
 class AskReq(BaseModel):
@@ -1743,6 +1809,8 @@ async def _stream_dawo_response(
         logger.warning("advisor stream: user context build failed (non-blocking): %s", ctx_err)
         user_ctx = None
     system = _DAWO_SYSTEM_PROMPT
+    if _ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED:
+        system += _CONSISTENCY_GUARDRAILS
 
     # --- Copilot tools: detect and run analytical tools before LLM call ---
     tool_results = None
@@ -1945,6 +2013,8 @@ async def _stream_agentic_analysis(
 
     # Build system prompt with user context
     system = _DAWO_SYSTEM_PROMPT
+    if _ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED:
+        system += _CONSISTENCY_GUARDRAILS
     try:
         user_ctx = _build_full_user_context(user_id)
         if user_ctx:

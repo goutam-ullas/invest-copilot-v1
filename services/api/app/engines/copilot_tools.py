@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -2505,6 +2506,51 @@ _register(
 # Tool: get_opportunities
 # ---------------------------------------------------------------------------
 
+# Session-scoped opportunities snapshot tracking. The curated list legitimately
+# re-scores between calls (prices + verdicts refresh), so within one conversation
+# the same get_opportunities call can return a different set across turns. Rather
+# than freeze the list, we record the user's previous snapshot and compute what
+# entered/left, then surface that delta in the tool `note` so the copilot frames
+# changes as a data refresh ("CF dropped out of the refreshed list") instead of
+# claiming an earlier pick was never there (the CHTR-conversation failure mode).
+# Keyed by user_id with a short TTL that approximates a chat session window.
+_OPPORTUNITIES_DELTA_ENABLED = os.getenv(
+    "ADVISOR_OPPORTUNITIES_DELTA_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+_OPPORTUNITIES_SNAPSHOT_TTL_S = int(os.getenv("ADVISOR_OPPORTUNITIES_SNAPSHOT_TTL_S", "1800"))
+# user_id -> {"ts": float, "symbols": [SYM, ...]}
+_opportunities_snapshots: dict[str, dict] = {}
+
+
+def _track_opportunities_delta(user_id: str | None, opps: list[dict]) -> dict | None:
+    """Compare the current opportunities symbol set to the user's previous snapshot
+    (within TTL) and return {entered, left, previous} when it changed. Records the
+    new snapshot as a side effect. Never raises."""
+    if not _OPPORTUNITIES_DELTA_ENABLED or not user_id:
+        return None
+    try:
+        now = time.time()
+        cur_syms = [str(o.get("symbol") or "").upper() for o in opps if o.get("symbol")]
+        prev = _opportunities_snapshots.get(user_id)
+        delta: dict | None = None
+        if prev and (now - float(prev.get("ts") or 0)) <= _OPPORTUNITIES_SNAPSHOT_TTL_S:
+            prev_syms = prev.get("symbols") or []
+            entered = [s for s in cur_syms if s not in prev_syms]
+            left = [s for s in prev_syms if s not in cur_syms]
+            if entered or left:
+                delta = {"entered": entered, "left": left, "previous": prev_syms}
+        _opportunities_snapshots[user_id] = {"ts": now, "symbols": cur_syms}
+        # Opportunistic prune so the cache can't grow unbounded across users.
+        if len(_opportunities_snapshots) > 500:
+            cutoff = now - _OPPORTUNITIES_SNAPSHOT_TTL_S
+            for k in [k for k, v in _opportunities_snapshots.items() if float(v.get("ts") or 0) < cutoff]:
+                _opportunities_snapshots.pop(k, None)
+        return delta
+    except Exception as e:
+        log.debug("opportunities delta tracking failed: %s", e)
+        return None
+
+
 def _get_opportunities_tool(params: dict, user_id: str | None = None) -> dict:
     """Return curated, portfolio-aware investment opportunities.
 
@@ -2552,10 +2598,29 @@ def _get_opportunities_tool(params: dict, user_id: str | None = None) -> dict:
     # Tally freshness summary so the chat can lead with it
     stale_count = sum(1 for o in opps if (o.get("verdict_age_days") or 0) > 30)
 
+    # Detect what entered/left vs the user's previous snapshot this session so the
+    # copilot can frame list churn as a data refresh rather than a hallucination.
+    list_delta = _track_opportunities_delta(user_id, opps)
+
     note = (
         "These are portfolio-aware curated opportunities — scored by conviction, "
         "upside potential, and portfolio fit. Not raw screener output."
     )
+    if list_delta and (list_delta.get("entered") or list_delta.get("left")):
+        delta_parts: list[str] = []
+        if list_delta.get("left"):
+            delta_parts.append(
+                f"{', '.join(list_delta['left'])} dropped out since the earlier list this session"
+            )
+        if list_delta.get("entered"):
+            delta_parts.append(f"{', '.join(list_delta['entered'])} newly entered")
+        note += (
+            " LIST DELTA vs your earlier snapshot this session: "
+            + "; ".join(delta_parts)
+            + ". The list re-scores between calls — if you cited any dropped name "
+            "earlier, frame it as the list refreshing (a data change), NOT as an "
+            "earlier mistake. Treat only the items present in THIS result as current picks."
+        )
     if refresh_stale and refreshed_syms:
         note += (
             f" Refresh-on-revise: kicked off fresh Lead Analyst runs for "
@@ -2576,6 +2641,7 @@ def _get_opportunities_tool(params: dict, user_id: str | None = None) -> dict:
         "count": len(opps),
         "stale_count": stale_count,
         "refreshed_symbols": refreshed_syms,
+        "list_delta": list_delta,
         "note": note,
     }
 
