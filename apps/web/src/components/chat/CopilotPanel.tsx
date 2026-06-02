@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useEffect, useState, useCallback } from "react";
+import React, { useRef, useEffect, useState, useCallback, useMemo } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv, portfolioExtractScreenshot, clearApiCache } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
@@ -177,6 +177,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       ? String((artifact as any).symbol).toUpperCase()
       : null;
 
+  // Track which tools have been run this session for progressive chips
+  const completedToolsSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of messages) {
+      if (m.type === "tool_complete") set.add((m as any).tool);
+    }
+    return set;
+  }, [messages]);
+
   // Build sendMessage opts with view context automatically attached
   const sendWithContext = useCallback(
     (text: string, extra?: { hidden?: boolean; depth?: string }) => {
@@ -188,6 +197,32 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     },
     [sendMessage, screen, currentSymbolForChat],
   );
+
+  // Proactive greeting: when creating a new session with a portfolio
+  // loaded on the portfolio screen, Dawo speaks first.
+  const proactiveGreetSentRef = useRef(false);
+  const handleNewSession = useCallback(() => {
+    newSession();
+    proactiveGreetSentRef.current = false;
+  }, [newSession]);
+
+  useEffect(() => {
+    if (
+      !proactiveGreetSentRef.current &&
+      messages.length === 0 &&
+      !sessionLoading &&
+      !streaming &&
+      !isDemoSession &&
+      portfolioSymbols.length > 0 &&
+      (screen === "portfolio" || screen === "updates")
+    ) {
+      proactiveGreetSentRef.current = true;
+      sendWithContext(
+        "Give me a quick read on my portfolio. Lead with the single most important observation, then suggest 2-3 specific things I could explore next.",
+        { hidden: true },
+      );
+    }
+  }, [messages.length, sessionLoading, streaming, isDemoSession, portfolioSymbols.length, screen, sendWithContext]);
 
   // Toggle a tool row's expanded details. Records the toolId as a
   // user-initiated toggle so the post-streaming auto-collapse leaves it alone.
@@ -585,7 +620,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         <div className="copilotHeaderActions">
           <button
             className="copilotIconBtn"
-            onClick={() => { newSession(); setShowSessions(false); }}
+            onClick={() => { handleNewSession(); setShowSessions(false); }}
             aria-label="New chat"
             title="New chat"
           >
@@ -641,7 +676,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
               <div style={{ padding: "16px", fontSize: "0.82rem", color: "var(--muted)" }}>No conversations yet. Start asking Dawo anything.</div>
             )}
           </div>
-          <button className="copilotNewConvBtn" onClick={() => { newSession(); setShowSessions(false); }}>+ New conversation</button>
+          <button className="copilotNewConvBtn" onClick={() => { handleNewSession(); setShowSessions(false); }}>+ New conversation</button>
         </div>
       ) : (
       <>
@@ -1076,25 +1111,16 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
 
       <div className="copilotChips">
         {contextualSuggestions({
-          // 2026-05-18 — the Updates screen reuses the portfolio chip
-          // set (diagnose-my-portfolio, top risks, stress test, etc.)
-          // because the natural follow-up to seeing an update is asking
-          // about the underlying portfolio context.
-          // 2026-05-19 — Opportunities reuses the research chip set
-          // (deep-dive a name, explore peers, etc.) since both surfaces
-          // are idea-driven rather than portfolio-state diagnostics.
           screen:
-            screen === "updates"
-              ? "portfolio"
-              : screen === "opportunities"
-              ? "research"
+            screen === "updates" ? "portfolio"
+              : screen === "opportunities" ? "opportunities"
               : screen,
           isDemoSession,
           holdings: portfolioSymbols,
-          currentSymbol:
-            artifact && artifact.type === "stock_research" && (artifact as any).symbol
-              ? String((artifact as any).symbol).toUpperCase()
-              : null,
+          currentSymbol: currentSymbolForChat,
+          messageCount: messages.length,
+          completedTools: completedToolsSet,
+          streaming,
         }).map((a) => (
           <button
             key={a.label}

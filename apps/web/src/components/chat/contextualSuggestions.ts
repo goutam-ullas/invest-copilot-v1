@@ -1,26 +1,16 @@
 /**
- * contextualSuggestions — produce 4-6 chat suggestion chips relevant
- * to the user's current context.
+ * contextualSuggestions — produce 4-5 chat suggestion chips relevant
+ * to the user's current context and conversation phase.
  *
- * Phase 8.1 / Day 4 (2026-05-15). Replaces the static
- * `QUICK_ACTIONS[Screen]` map with chips whose PROMPTS interpolate
- * real entities from the user's portfolio + currently-viewed artifact:
- *
- *   - "What if {biggestSector} drops 30%?"  uses the real biggest sector
- *   - "Compare {top3.join(', ')}"            uses the user's real top 3
- *   - "Deep dive on {currentSymbol}"        uses the symbol they're viewing
- *   - etc.
- *
- * Pure helper — no React, no side effects. Inputs are plain data;
- * output is a list of chips the caller renders.
+ * Phase 8.1 / Day 4 (2026-05-15) — initial context-aware chips.
+ * Phase 9 (2026-06-03) — progressive chips that evolve as the
+ * conversation progresses: empty → first exchange → mid-analysis →
+ * post-analysis. Added dedicated Opportunities chip set.
  */
 
 export type SuggestionChip = {
   label: string;
-  /** The natural-language prompt sent to chat on click. Omit `message`
-   *  for action chips (e.g. the upload-portfolio chip). */
   message?: string;
-  /** Reserved for non-chat actions (currently only "upload"). */
   action?: "upload";
 };
 
@@ -31,17 +21,13 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  /** "portfolio" / "analysis" / "research" */
-  screen: "portfolio" | "analysis" | "research";
-  /** Demo sessions get a fixed sample-portfolio chip slate (no real
-   *  context to interpolate from). */
+  screen: "portfolio" | "analysis" | "research" | "opportunities";
   isDemoSession?: boolean;
-  /** Holdings with weights (decimal, e.g. 0.12 for 12%). Used to
-   *  derive biggest sector + top holdings. */
   holdings: Holding[];
-  /** Symbol the user is currently viewing on a research panel, if any.
-   *  When present, the chip set pivots to symbol-specific prompts. */
   currentSymbol?: string | null;
+  messageCount?: number;
+  completedTools?: Set<string>;
+  streaming?: boolean;
 };
 
 // ─── Demo chips — sample portfolio, no real entities ────────────────
@@ -94,7 +80,7 @@ function symbolChips(symbol: string): SuggestionChip[] {
       message: `Compare ${symbol} to its 2-3 closest peers across quality, valuation, and momentum. Which is the best risk-adjusted bet?`,
     },
     {
-      label: `Forensic flags on ${symbol}`,
+      label: `Check the books on ${symbol}`,
       message: `Run forensic checks on ${symbol}. Flag any concerning Beneish, Piotroski, or Altman scores plus quality-of-earnings issues.`,
     },
     {
@@ -178,7 +164,7 @@ function analysisChips(holdings: Holding[]): SuggestionChip[] {
       message: "Run a Monte Carlo simulation on my portfolio for the next 12 months. Show the probability cone and the chance of a >10% drawdown.",
     },
     {
-      label: "Stress test all scenarios",
+      label: "Crash-test all scenarios",
       message: "Run all stress test scenarios on my portfolio (2020 COVID, 2008 crisis, rate shock, tech crash). What's my worst case?",
     },
     {
@@ -224,13 +210,84 @@ function researchChips(holdings: Holding[]): SuggestionChip[] {
   return out.slice(0, 5);
 }
 
+function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
+  return [
+    {
+      label: "Best opportunity for me",
+      message: "Which opportunity from the ideas feed best fits my portfolio's gaps? Walk me through why.",
+    },
+    {
+      label: "Explain the top pick",
+      message: "Walk me through the #1 ranked opportunity. What's the bull case, bear case, and what would you watch?",
+    },
+    {
+      label: "Fill my sector gaps",
+      message: "Show me opportunities in sectors I'm underweight. Rank by conviction.",
+    },
+    {
+      label: "Find dividend plays",
+      message: "Find high-quality dividend stocks I don't already own. Piotroski 7 or above, yield over 2%.",
+    },
+  ];
+}
+
+// ─── Post-analysis "what next" chips ──────────────────────────────
+function postAnalysisChips(completedTools: Set<string>, holdings: Holding[]): SuggestionChip[] {
+  const out: SuggestionChip[] = [];
+
+  if (!completedTools.has("stress_test") && !completedTools.has("monte_carlo_simulation")) {
+    out.push({
+      label: "Crash-test my portfolio",
+      message: "Now crash-test my portfolio — run stress tests and Monte Carlo simulation. What's my worst case?",
+    });
+  }
+  if (!completedTools.has("forensic_check")) {
+    out.push({
+      label: "Check the books",
+      message: "Run forensic checks on all my holdings. Flag any red flags in accounting quality.",
+    });
+  }
+  if (!completedTools.has("natural_language_screen")) {
+    out.push({
+      label: "Find stocks to add",
+      message: "Based on what you just found, screen for stocks that would improve my portfolio. Rank by fit.",
+    });
+  }
+  if (!completedTools.has("compare_symbols") && holdings.length >= 2) {
+    const top = topHoldingsByWeight(holdings, 3).map(h => h.symbol).join(", ");
+    out.push({
+      label: "Compare my top holdings",
+      message: `Now compare ${top} head to head — which is the strongest position and which is weakest?`,
+    });
+  }
+  out.push({
+    label: "What else should I know?",
+    message: "What else should I be paying attention to that we haven't covered? Any blind spots?",
+  });
+
+  return out.slice(0, 4);
+}
+
 // ─── Public entry ──────────────────────────────────────────────────
 
 export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] {
   if (ctx.isDemoSession) return DEMO_CHIPS;
 
-  // Symbol-context overrides screen — when the user is staring at a
-  // research panel, the chips should pivot to that symbol.
+  const mc = ctx.messageCount ?? 0;
+  const tools = ctx.completedTools ?? new Set<string>();
+
+  // Post-analysis: tools have run and we're not streaming — show "what next"
+  if (tools.size > 0 && !ctx.streaming && mc > 2) {
+    return postAnalysisChips(tools, ctx.holdings);
+  }
+
+  // Mid-analysis: streaming or tools running — hide static chips entirely,
+  // let [SUGGEST:] from LLM take over
+  if (ctx.streaming && mc > 0) {
+    return [];
+  }
+
+  // Symbol-context overrides screen
   if (ctx.currentSymbol) {
     return symbolChips(ctx.currentSymbol);
   }
@@ -240,6 +297,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.screen === "portfolio") return portfolioChips(holdings);
   if (ctx.screen === "analysis") return analysisChips(holdings);
   if (ctx.screen === "research") return researchChips(holdings);
+  if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
 
   return portfolioChips(holdings);
 }

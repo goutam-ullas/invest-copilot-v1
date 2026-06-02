@@ -2202,8 +2202,16 @@ async def _stream_agentic_analysis(
                 "\nAdapt your opening to what they're looking at. If they send a vague message "
                 "like 'what do you think?' or just a greeting, proactively offer an observation "
                 "relevant to their current view rather than asking what they want."
-                "\n--- END VIEW CONTEXT ---"
             )
+            if screen == "portfolio" and history is not None and len(history) == 0:
+                view_ctx += (
+                    "\nThis is the start of a new conversation. You're greeting the user. "
+                    "Lead with your single most important observation about their portfolio — "
+                    "the headline finding. Keep it to 2-3 short paragraphs. End with 2-3 "
+                    "specific follow-up paths as [SUGGEST: ...] markers so they know what "
+                    "to explore next."
+                )
+            view_ctx += "\n--- END VIEW CONTEXT ---"
             system += view_ctx
         # Path C extension — non-Advisor users have the portfolio-action tools
         # gated; tell the model so it doesn't pretend to invoke them.
