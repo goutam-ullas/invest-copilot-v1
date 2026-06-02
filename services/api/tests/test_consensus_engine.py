@@ -1,6 +1,8 @@
 # tests/test_consensus_engine.py
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import create_engine, text
 
@@ -203,16 +205,22 @@ def test_compute_beat_streak_miss_then_beats(db_engine, monkeypatch):
 def test_compute_revision_momentum_positive(db_engine, monkeypatch):
     """Two upward revisions → positive momentum sum."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    # Use revision dates relative to "now" so the 90-day lookback window in
+    # compute_revision_momentum always contains them — hardcoded calendar
+    # dates rot and silently fall out of the window over time.
+    now = datetime.now(tz=timezone.utc)
+    d1 = (now - timedelta(days=20)).strftime("%Y-%m-%d")
+    d2 = (now - timedelta(days=5)).strftime("%Y-%m-%d")
     with db_engine.connect() as conn:
-        conn.execute(text("""
+        conn.execute(text(f"""
             INSERT INTO estimate_revisions
               (symbol, period_end, revision_date, eps_est_before, eps_est_after, revision_pct, direction)
-            VALUES ('NVDA', '2026-12-31', '2026-02-01', 5.0, 5.5, 10.0, 'up')
+            VALUES ('NVDA', '2026-12-31', '{d1}', 5.0, 5.5, 10.0, 'up')
         """))
-        conn.execute(text("""
+        conn.execute(text(f"""
             INSERT INTO estimate_revisions
               (symbol, period_end, revision_date, eps_est_before, eps_est_after, revision_pct, direction)
-            VALUES ('NVDA', '2026-12-31', '2026-02-15', 5.5, 5.8, 5.45, 'up')
+            VALUES ('NVDA', '2026-12-31', '{d2}', 5.5, 5.8, 5.45, 'up')
         """))
         conn.commit()
 
@@ -226,11 +234,12 @@ def test_compute_revision_momentum_positive(db_engine, monkeypatch):
 def test_compute_revision_momentum_single_revision_returns_none(db_engine, monkeypatch):
     """Fewer than 2 revisions → None."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    recent = (datetime.now(tz=timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d")
     with db_engine.connect() as conn:
-        conn.execute(text("""
+        conn.execute(text(f"""
             INSERT INTO estimate_revisions
               (symbol, period_end, revision_date, eps_est_before, eps_est_after, revision_pct, direction)
-            VALUES ('AMD', '2026-12-31', '2026-02-01', 3.0, 3.1, 3.33, 'up')
+            VALUES ('AMD', '2026-12-31', '{recent}', 3.0, 3.1, 3.33, 'up')
         """))
         conn.commit()
 
