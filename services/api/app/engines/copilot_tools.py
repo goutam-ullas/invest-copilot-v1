@@ -3068,7 +3068,7 @@ _register(
 _register(
     name="compare_symbols",
     description=(
-        "Compare 2-4 symbols across one or more analytical dimensions. "
+        "Compare 2-8 symbols across one or more analytical dimensions. "
         "The tool runs per-symbol research IN PARALLEL (one thread per "
         "symbol) and returns a structured matrix the frontend renders "
         "as a comparison card. Dimensions:\n"
@@ -3077,18 +3077,19 @@ _register(
         "  • 'momentum'   — estimate_momentum (consensus revisions)\n"
         "  • 'risk'       — forensic_check (Altman Z, leverage)\n"
         "Call this for queries like 'compare NVDA / AMD / AVGO across "
-        "quality, valuation, momentum'. Max 4 symbols per call; "
-        "specify at least 1 dimension."
+        "quality, valuation, momentum'. Max 8 symbols per call; "
+        "specify at least 1 dimension. For a quick relative RANK of many "
+        "names on a single metric, prefer rank_symbols."
     ),
     parameters={
         "type": "object",
         "properties": {
             "symbols": {
                 "type": "array",
-                "description": "Ticker symbols to compare. Max 4. Lowercase or uppercase ok.",
+                "description": "Ticker symbols to compare. Max 8. Lowercase or uppercase ok.",
                 "items": {"type": "string"},
                 "minItems": 2,
-                "maxItems": 4,
+                "maxItems": 8,
             },
             "dimensions": {
                 "type": "array",
@@ -3125,7 +3126,7 @@ def _compare_symbols(params: dict, user_id: str | None = None) -> dict:
     if not isinstance(raw_symbols, list):
         return {"type": "compare_symbols", "error": "symbols must be a list"}
     symbols = [str(s).strip().upper() for s in raw_symbols if str(s).strip()]
-    symbols = list(dict.fromkeys(symbols))[:4]  # dedupe + cap at 4
+    symbols = list(dict.fromkeys(symbols))[:8]  # dedupe + cap at 8
     if len(symbols) < 2:
         return {
             "type": "compare_symbols",
@@ -3698,4 +3699,190 @@ if _SYMBOL_INTEL_ENABLED:
             "required": ["symbol"],
         },
         handler=_refresh_la_verdict,
+    )
+
+
+# ===========================================================================
+# Deep-analyst stage 2 (2026-06-02) — sector / market / cross-symbol tools.
+# Wires existing engines (macro_regime, screen_results) the copilot couldn't
+# reach: market regime, sector medians, and ranking a user-supplied list.
+# Gated by COPILOT_MARKET_TOOLS_ENABLED (default on).
+# ===========================================================================
+_MARKET_TOOLS_ENABLED = os.getenv("COPILOT_MARKET_TOOLS_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _market_pulse(params: dict, user_id: str | None = None) -> dict:
+    """Current market regime + active macro signals (cycle, recession prob,
+    rate trend) so the agent can frame the backdrop. Read-only, cheap."""
+    try:
+        from ..db import get_engine
+        from .macro_regime import get_latest_regime
+        with get_engine().connect() as conn:
+            reg = get_latest_regime(conn)
+    except Exception as e:
+        log.warning("market_pulse failed: %s", e)
+        reg = None
+    if not reg:
+        return {"type": "market_pulse", "available": False,
+                "message": "No market-regime read on file."}
+    return {
+        "type": "market_pulse", "available": True,
+        "as_of": str(reg.get("asof_date")),
+        "regime": reg.get("regime"),
+        "recession_prob": reg.get("recession_prob"),
+        "expansion_score": reg.get("expansion_score"),
+        "rate_trend": reg.get("rate_trend"),
+        "active_signals": reg.get("active_signals"),
+        "guidance": ("Current market regime (expansion / late_cycle / recession / recovery) + the "
+                     "active macro signals. Use to frame whether the backdrop is risk-on/off and which "
+                     "sectors are favored; cite the as_of date. Not a forecast."),
+    }
+
+
+def _sector_lens(params: dict, user_id: str | None = None) -> dict:
+    """Median forward multiples + growth + momentum for a sector, from the
+    latest screener run, plus the top names by composite score. Lets the agent
+    answer 'are banks cheap' / 'analyze semiconductors'."""
+    sector = (params.get("sector") or "").strip()
+    if not sector:
+        return {"type": "sector_lens", "error": "sector required (a GICS sector name)"}
+    import statistics
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        with get_engine().connect() as conn:
+            rows = conn.execute(text("""
+                SELECT symbol, pe_fwd, ps_fwd, ev_ebitda, rev_cagr_3y, mom_12m, score_total
+                FROM screen_results
+                WHERE LOWER(sector) = LOWER(:sec)
+                  AND run_ts = (SELECT MAX(run_ts) FROM screen_results)
+            """), {"sec": sector}).fetchall()
+    except Exception as e:
+        log.warning("sector_lens(%s) failed: %s", sector, e)
+        return {"type": "sector_lens", "sector": sector, "available": False, "error": str(e)}
+    if not rows:
+        return {"type": "sector_lens", "sector": sector, "available": False,
+                "message": f"No screened data for sector '{sector}'. Use a canonical GICS sector name "
+                           "(e.g. 'Information Technology', 'Financials', 'Energy', 'Health Care')."}
+
+    def _med(i: int):
+        vals = [r[i] for r in rows if r[i] is not None]
+        return round(statistics.median(vals), 2) if vals else None
+
+    ranked = sorted([r for r in rows if r[6] is not None], key=lambda r: r[6], reverse=True)
+    top = [{"symbol": r[0], "score": round(r[6], 1), "pe_fwd": r[1]} for r in ranked[:6]]
+    return {
+        "type": "sector_lens", "sector": sector, "available": True, "count": len(rows),
+        "medians": {"pe_fwd": _med(1), "ps_fwd": _med(2), "ev_ebitda": _med(3),
+                    "rev_cagr_3y": _med(4), "mom_12m": _med(5)},
+        "top_by_score": top,
+        "guidance": ("Sector medians (forward P/E, P/S, EV/EBITDA, 3y revenue CAGR, 12m momentum) from "
+                     "the latest screener run + the highest-scoring names. Compare a stock's multiples to "
+                     "these medians to call it cheap/rich vs its own sector; cite the medians."),
+    }
+
+
+_RANK_COLUMN = {
+    "value": "score_value", "growth": "score_growth", "quality": "score_quality",
+    "momentum": "score_momentum", "risk": "score_risk", "overall": "score_total",
+}
+
+
+def _rank_symbols(params: dict, user_id: str | None = None) -> dict:
+    """Rank a USER-SUPPLIED list of symbols on one dimension (value / growth /
+    quality / momentum / risk / overall) using the screener's factor scores —
+    'which of these is cheapest', 'rank my watchlist by quality'."""
+    syms = [str(s).strip().upper() for s in (params.get("symbols") or []) if str(s).strip()]
+    syms = list(dict.fromkeys(syms))[:20]
+    if len(syms) < 2:
+        return {"type": "rank_symbols", "error": "provide 2-20 symbols"}
+    by = (params.get("by") or "overall").lower()
+    col = _RANK_COLUMN.get(by, "score_total")
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text, bindparam
+        stmt = text(f"""
+            SELECT symbol, {col} AS rank_score, pe_fwd, rev_cagr_3y, mom_12m,
+                   score_value, score_growth, score_quality, score_momentum, score_total, run_ts
+            FROM screen_results
+            WHERE symbol IN :syms
+            ORDER BY run_ts DESC
+        """).bindparams(bindparam("syms", expanding=True))
+        with get_engine().connect() as conn:
+            raw = conn.execute(stmt, {"syms": syms}).fetchall()
+    except Exception as e:
+        log.warning("rank_symbols failed: %s", e)
+        return {"type": "rank_symbols", "available": False, "error": str(e)}
+    # latest row per symbol (rows are run_ts DESC)
+    seen, latest = set(), []
+    for r in raw:
+        if r[0] in seen:
+            continue
+        seen.add(r[0])
+        latest.append(r)
+    if not latest:
+        return {"type": "rank_symbols", "available": False,
+                "message": "None of those symbols are in the screened universe yet."}
+    ranked = sorted([r for r in latest if r[1] is not None], key=lambda r: r[1], reverse=True)
+    out = []
+    for i, r in enumerate(ranked, 1):
+        out.append({"rank": i, "symbol": r[0], f"{by}_score": round(r[1], 1) if r[1] is not None else None,
+                    "pe_fwd": r[2], "rev_cagr_3y": r[3], "mom_12m": r[4], "score_total": r[9]})
+    missing = [s for s in syms if s not in seen]
+    return {
+        "type": "rank_symbols", "available": True, "ranked_by": by, "ranked": out,
+        "missing": missing or None,
+        "guidance": (f"Ranked highest→lowest on {by} (screener factor score, 0-100). Cite the score and "
+                     "the supporting metric; note any 'missing' symbols not yet in the screened universe."),
+    }
+
+
+if _MARKET_TOOLS_ENABLED:
+    _register(
+        name="market_pulse",
+        description=(
+            "Read the current MARKET REGIME — cycle stage (expansion / late_cycle / recession / "
+            "recovery), recession probability, rate trend, and the active macro signals (curve "
+            "inversion, credit spreads, VIX, etc.). Use for 'where are we in the cycle', 'what's the "
+            "market telling us', 'is it risk-on or risk-off', or to frame the macro backdrop before a "
+            "sector/stock call. Cheap, read-only; cite the as_of date."
+        ),
+        parameters={"type": "object", "properties": {}},
+        handler=_market_pulse,
+    )
+    _register(
+        name="sector_lens",
+        description=(
+            "Get a SECTOR's median forward multiples (P/E, P/S, EV/EBITDA), revenue CAGR, and 12m "
+            "momentum from the latest screener run, plus the highest-scoring names in it. Use for "
+            "'analyze the semiconductor sector', 'are banks cheap', 'what's the median P/E in energy', "
+            "or to benchmark a stock against its sector. Pass a canonical GICS sector name."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"sector": {"type": "string",
+                "description": "GICS sector name, e.g. 'Information Technology', 'Financials', 'Energy', 'Health Care'."}},
+            "required": ["sector"],
+        },
+        handler=_sector_lens,
+    )
+    _register(
+        name="rank_symbols",
+        description=(
+            "Rank a USER-SUPPLIED list of 2-20 stocks on ONE dimension — value, growth, quality, "
+            "momentum, risk, or overall — using the screener's factor scores. Use for 'which of these "
+            "is cheapest', 'rank my watchlist by quality', 'sort these 6 by momentum'. For a richer "
+            "side-by-side on multiple dimensions of 2-8 names, use compare_symbols instead."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "symbols": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 20,
+                            "description": "The tickers to rank (2-20)."},
+                "by": {"type": "string", "enum": ["value", "growth", "quality", "momentum", "risk", "overall"],
+                       "description": "Dimension to rank on. Default 'overall'."},
+            },
+            "required": ["symbols"],
+        },
+        handler=_rank_symbols,
     )

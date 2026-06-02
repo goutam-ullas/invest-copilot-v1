@@ -730,6 +730,30 @@ say we haven't analyzed it yet and offer refresh_la_verdict — never fabricate 
 --- END SUPPLEMENTARY SIGNALS ---
 """
 
+# Sector / market / cross-symbol routing (2026-06-02, stage 2). Appended under
+# COPILOT_MARKET_TOOLS_ENABLED so the tools + instructions toggle together.
+_COPILOT_MARKET_TOOLS_ENABLED = os.getenv(
+    "COPILOT_MARKET_TOOLS_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+
+_MARKET_TOOLS_PROMPT = """\
+
+--- ACROSS SYMBOLS, SECTORS & MARKETS ---
+You can zoom out beyond a single stock:
+- "where are we in the cycle", "what's the market telling us", "risk-on or risk-off", or to frame the
+  macro backdrop → `market_pulse()` (regime, recession prob, rate trend, active signals). Cite as_of.
+- "analyze the semiconductor sector", "are banks cheap", "median P/E in energy", or to benchmark a
+  stock vs its sector → `sector_lens(sector)` (sector median multiples + growth + momentum + top names).
+  Use canonical GICS sector names.
+- "which of these is cheapest", "rank my watchlist by quality", "sort these by momentum" →
+  `rank_symbols(symbols, by)` for a fast factor-score ranking of a user list (2-20 names). For a richer
+  multi-dimension side-by-side of 2-8 names, use `compare_symbols`.
+When a stock call depends on the backdrop, layer them: market_pulse → sector_lens → the per-symbol
+workup, and say how the macro/sector setup supports or pressures the thesis. Translate regime + multiples
+into plain English (e.g. "semis trade at ~28× forward vs the stock's 22× — cheaper than its sector").
+--- END ACROSS SYMBOLS / SECTORS / MARKETS ---
+"""
+
 # Phase 4 — chat-path numeric self-check (2026-06-02). The Lead-Analyst path
 # has narrative_composer validating prose $ / % vs target anchors; the chat
 # free-form path has no equivalent. This detects $ / % figures in the assembled
@@ -1937,6 +1961,8 @@ async def _stream_dawo_response(
         system += _CONSISTENCY_GUARDRAILS
     if _COPILOT_SYMBOL_INTEL_ENABLED:
         system += _SYMBOL_INTEL_PROMPT
+    if _COPILOT_MARKET_TOOLS_ENABLED:
+        system += _MARKET_TOOLS_PROMPT
 
     # --- Copilot tools: detect and run analytical tools before LLM call ---
     tool_results = None
@@ -2143,6 +2169,8 @@ async def _stream_agentic_analysis(
         system += _CONSISTENCY_GUARDRAILS
     if _COPILOT_SYMBOL_INTEL_ENABLED:
         system += _SYMBOL_INTEL_PROMPT
+    if _COPILOT_MARKET_TOOLS_ENABLED:
+        system += _MARKET_TOOLS_PROMPT
     try:
         user_ctx = _build_full_user_context(user_id)
         if user_ctx:

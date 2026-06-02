@@ -204,3 +204,75 @@ def test_get_la_verdict_has_depth_param():
     gv = [t for t in ct.TOOLS if t["name"] == "get_la_verdict"][0]
     assert "depth" in gv["parameters"]["properties"]
     assert gv["parameters"]["properties"]["depth"]["enum"] == ["summary", "full"]
+
+
+# ---------------------------------------------------------------------------
+# Stage 2 — market_pulse / sector_lens / rank_symbols
+# ---------------------------------------------------------------------------
+import pytest
+from sqlalchemy import create_engine, text
+
+
+@pytest.fixture
+def screen_db(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path/'s.db'}")
+    with eng.connect() as c:
+        c.execute(text("""CREATE TABLE screen_results (
+            symbol TEXT, sector TEXT, pe_fwd REAL, ps_fwd REAL, ev_ebitda REAL,
+            rev_cagr_3y REAL, mom_12m REAL, score_value REAL, score_growth REAL,
+            score_quality REAL, score_momentum REAL, score_risk REAL, score_total REAL, run_ts TEXT)"""))
+        rows = [
+            ("NVDA","Information Technology",40,20,30,0.45,0.6,55,90,80,85,60,82,"2026-06-01"),
+            ("AMD","Information Technology",30,8,22,0.25,0.3,60,70,65,55,50,64,"2026-06-01"),
+            ("INTC","Information Technology",15,2,9,0.02,-0.2,80,30,40,20,55,42,"2026-06-01"),
+            ("JPM","Financials",12,3,None,0.06,0.1,75,40,60,50,65,58,"2026-06-01"),
+        ]
+        for r in rows:
+            c.execute(text("""INSERT INTO screen_results VALUES
+                (:a,:b,:c,:d,:e,:f,:g,:h,:i,:j,:k,:l,:m,:n)"""),
+                dict(zip("abcdefghijklmn", r)))
+        c.commit()
+    return eng
+
+
+def test_market_pulse(monkeypatch):
+    monkeypatch.setattr("app.engines.macro_regime.get_latest_regime",
+        lambda conn=None: {"asof_date": "2026-06-01", "regime": "late_cycle",
+                           "recession_prob": 0.28, "expansion_score": 55.0,
+                           "rate_trend": "falling", "active_signals": ["curve_inverted"]})
+    out = ct._market_pulse({})
+    assert out["available"] is True and out["regime"] == "late_cycle"
+    assert out["active_signals"] == ["curve_inverted"]
+
+
+def test_sector_lens_medians(screen_db, monkeypatch):
+    monkeypatch.setattr("app.engines.copilot_tools.get_engine", lambda: screen_db, raising=False)
+    monkeypatch.setattr("app.db.get_engine", lambda: screen_db)
+    out = ct._sector_lens({"sector": "information technology"})  # case-insensitive
+    assert out["available"] is True and out["count"] == 3
+    assert out["medians"]["pe_fwd"] == 30          # median of 40/30/15
+    assert out["top_by_score"][0]["symbol"] == "NVDA"  # highest score_total
+
+
+def test_sector_lens_unknown(screen_db, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: screen_db)
+    out = ct._sector_lens({"sector": "Utilities"})
+    assert out["available"] is False
+
+
+def test_rank_symbols_by_quality(screen_db, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: screen_db)
+    out = ct._rank_symbols({"symbols": ["nvda", "amd", "intc"], "by": "quality"})
+    assert out["available"] is True and out["ranked_by"] == "quality"
+    assert [r["symbol"] for r in out["ranked"]] == ["NVDA", "AMD", "INTC"]  # 80/65/40
+    assert out["ranked"][0]["rank"] == 1
+
+
+def test_rank_symbols_missing_flagged(screen_db, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: screen_db)
+    out = ct._rank_symbols({"symbols": ["NVDA", "ZZZZ"], "by": "overall"})
+    assert out["missing"] == ["ZZZZ"]
+
+
+def test_rank_symbols_needs_two():
+    assert "error" in ct._rank_symbols({"symbols": ["NVDA"]})
