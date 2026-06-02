@@ -1546,6 +1546,7 @@ def get_material_news_digest(
     import json as _json
     from datetime import date as _date, timedelta as _td
     from sqlalchemy import text
+    from .news_sources._textutil import strip_html
 
     cutoff = (_date.today() - _td(days=int(lookback_days))).isoformat()
     try:
@@ -1590,7 +1591,7 @@ def get_material_news_digest(
             "date": str(pub)[:10],
             "severity": sev,
             "event_type": et,
-            "headline": (headline or "")[:160],
+            "headline": strip_html(headline)[:160],
             "sentiment": sentiment,
         })
 

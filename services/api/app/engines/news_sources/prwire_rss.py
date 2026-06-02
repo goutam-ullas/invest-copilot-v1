@@ -12,6 +12,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from ._textutil import strip_html
+
 log = logging.getLogger(__name__)
 
 _FEEDS = [
@@ -78,12 +80,19 @@ def _row_from_entry(entry: Any, feed_name: str) -> dict[str, Any] | None:
     link = _attr(entry, "link")
     if not title or not link:
         return None
+    # GlobeNewswire / PR Newswire bodies arrive as `<p>…</p>` HTML. Strip
+    # before storing and before ticker extraction so the (NYSE: ABC)
+    # regex runs against clean text.
+    title = strip_html(title)
+    if not title:
+        return None
     summary = (
         _attr(entry, "summary")
         or _attr(entry, "description")
         or _attr(entry, "subtitle")
         or ""
     )
+    summary = strip_html(summary)
     excerpt = summary[:_BODY_EXCERPT_CHARS] if summary else None
     tickers = _extract_tickers(f"{title}\n{summary}")
     return {

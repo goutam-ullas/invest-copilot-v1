@@ -13,6 +13,8 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from ._textutil import strip_html
+
 log = logging.getLogger(__name__)
 
 _FEED_URL = (
@@ -84,7 +86,12 @@ def _row_from_entry(entry: Any, symbol: str) -> dict[str, Any] | None:
     link = _attr(entry, "link")
     if not title or not link:
         return None
+    # Strip any HTML/entities from feed title + summary before storing.
+    title = strip_html(title)
+    if not title:
+        return None
     summary = _attr(entry, "summary") or _attr(entry, "description") or ""
+    summary = strip_html(summary)
     if summary:
         summary = summary[:_BODY_EXCERPT_CHARS]
     published_at = _entry_published_iso(entry)

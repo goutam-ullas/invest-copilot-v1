@@ -9414,6 +9414,7 @@ def _handle_query_news_events(params: dict, **kwargs) -> dict:
 
         # Apply time-decay (guardrail #4).
         from .macro_context_block import _event_decay_multiplier, _DECAY_FLOOR
+        from .news_sources._textutil import strip_html
 
         now = datetime.now(timezone.utc)
         events: list[dict] = []
@@ -9435,7 +9436,7 @@ def _handle_query_news_events(params: dict, **kwargs) -> dict:
                 "severity": d.get("severity"),
                 "decay_multiplier": round(decay, 2),
                 "rationale": d.get("rationale"),
-                "headline": d.get("headline"),
+                "headline": strip_html(d.get("headline")),
                 "url": d.get("url"),
                 "source": d.get("source"),
                 "horizon_impact_days": d.get("horizon_impact_days"),

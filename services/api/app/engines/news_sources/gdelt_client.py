@@ -31,6 +31,8 @@ from urllib.parse import urlparse
 
 import requests
 
+from ._textutil import strip_html
+
 log = logging.getLogger(__name__)
 
 _BASE_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
@@ -189,12 +191,17 @@ def _row_from_article(art: dict[str, Any]) -> dict[str, Any] | None:
         return None
     seendate = art.get("seendate") or art.get("dateadded")
     domain = _domain_for(art, url)
+    # GDELT titles/excerpts are usually clean, but strip defensively so
+    # any stray markup/entities never reach storage or LLM context.
+    headline = strip_html(title)
+    if not headline:
+        return None
     return {
         "url": str(url).strip(),
         "source": "gdelt",
         "publisher_domain": domain,
-        "headline": str(title).strip(),
-        "body_excerpt": (str(art.get("excerpt") or "")[:_BODY_EXCERPT_CHARS]) or None,
+        "headline": headline,
+        "body_excerpt": (strip_html(art.get("excerpt"))[:_BODY_EXCERPT_CHARS]) or None,
         "published_at": _gdelt_date_iso(seendate),
         "related_symbols_hint": None,
     }

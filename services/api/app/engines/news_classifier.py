@@ -193,9 +193,13 @@ def _build_classification_prompt(article: dict[str, Any]) -> tuple[Any, str]:
     user message carries the per-article inputs plus the canonical
     industry list pulled at orchestration time.
     """
+    from .news_sources._textutil import strip_html
+
     industries: list[str] = list(article.get("_canonical_industries") or [])
-    headline = (article.get("headline") or "").strip()
-    body = (article.get("body_excerpt") or "").strip()
+    # Strip any raw HTML/entities before building the LLM payload — covers
+    # rows ingested before the source-level strip shipped.
+    headline = strip_html(article.get("headline"))
+    body = strip_html(article.get("body_excerpt"))
     source = (article.get("source") or "unknown").strip()
     hint = (article.get("related_symbols_hint") or "").strip()
     published_at = (article.get("published_at") or "").strip()

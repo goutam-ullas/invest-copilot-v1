@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ...core.config import settings
+from ._textutil import strip_html
 
 log = logging.getLogger(__name__)
 
@@ -120,7 +121,12 @@ def _row_from_article(art: dict[str, Any]) -> dict[str, Any] | None:
     title = art.get("title")
     if not url or not title:
         return None
-    description = art.get("description") or ""
+    # Polygon's title/description are normally plain text, but strip
+    # defensively for consistency with the RSS sources.
+    headline = strip_html(title)
+    if not headline:
+        return None
+    description = strip_html(art.get("description"))
     excerpt = description[:_BODY_EXCERPT_CHARS] if description else None
     tickers = art.get("tickers")
     hint: str | None = None
@@ -175,7 +181,7 @@ def _row_from_article(art: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "url": str(url).strip(),
         "source": source_val,
-        "headline": str(title).strip(),
+        "headline": headline,
         "body_excerpt": excerpt,
         "published_at": str(art.get("published_utc") or "").strip()
         or datetime.now(tz=timezone.utc).isoformat(),

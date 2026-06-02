@@ -245,6 +245,7 @@ def _render_macro_events_block(
         except Exception:
             pass
 
+    from .news_sources._textutil import strip_html
     now = datetime.now(timezone.utc)
     surviving: list[str] = []
     for r in rows:
@@ -262,7 +263,7 @@ def _render_macro_events_block(
             continue
         # Compact tag line: [SEVERE] headline — Nd ago
         sev = (d.get("severity") or "").upper()
-        head = (d.get("headline") or "").strip()
+        head = strip_html(d.get("headline"))
         if len(head) > 110:
             head = head[:107] + "…"
         days_ago = max(0, int(round(age_days)))

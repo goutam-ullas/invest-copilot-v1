@@ -295,12 +295,13 @@ def run_pdufa_news_extraction(region: str = "us") -> dict:
                 LIMIT :lim
             """), {"cutoff": cutoff, "lim": PDUFA_NEWS_MAX_PER_RUN}).fetchall()
 
+            from .news_sources._textutil import strip_html
             for r in rows:
                 scanned += 1
                 row = dict(r._mapping)
                 payload = _extract_pdufa_from_article(
-                    headline=row.get("headline") or "",
-                    body=row.get("body_excerpt") or "",
+                    headline=strip_html(row.get("headline")),
+                    body=strip_html(row.get("body_excerpt")),
                 )
                 if not payload:
                     skipped_no_pdufa += 1

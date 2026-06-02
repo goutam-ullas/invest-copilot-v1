@@ -36,6 +36,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from .news_sources._textutil import strip_html
 from .publisher_credibility import (
     classify_article,
     label_for_tier,
@@ -228,8 +229,11 @@ def get_recent_news(
             "id": r[0],
             "url": r[1],
             "source": r[2],
-            "headline": r[3],
-            "body_excerpt": r[4],
+            # Defensive HTML strip — covers rows ingested before the
+            # source-level strip shipped (and before the one-off backfill
+            # runs) so the LA briefing never sees raw markup/entities.
+            "headline": strip_html(r[3]),
+            "body_excerpt": strip_html(r[4]) or None,
             "published_at": r[5],
             "related_symbols_hint": r[6],
             "polygon_metadata": polygon_md,
@@ -237,7 +241,7 @@ def get_recent_news(
             # Phase 1 — Tier B3.c trafilatura output. NULL for legacy
             # rows; the render path prefers full_text over body_excerpt
             # when both are present.
-            "full_text": r[9] if len(r) > 9 else None,
+            "full_text": strip_html(r[9]) or None if len(r) > 9 else None,
         }
         art = classify_article(art)
         if not include_pr_wires and art["credibility_tier"] == 4:
@@ -455,7 +459,7 @@ def render_regulatory_news_block(symbol: str, *, lookback_days: int = 120, limit
     for r in picked:
         etype = str(r[0] or "").replace("_", " ")
         sev = str(r[1] or "").strip()
-        headline = _shorten(r[6], 140)
+        headline = _shorten(strip_html(r[6]), 140)
         src = r[8] or "news"
         date = _fmt_date(r[9])
         sev_tag = f" · {sev}" if sev else ""

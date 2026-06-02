@@ -523,12 +523,13 @@ def _news_events(conn, sym: str, start: str, region: str = "us",
         if toks - {sym.lower()}:        # at least one distinctive name token present
             name_toks = toks
 
+    from .news_sources._textutil import strip_html
     _sev_rank = {"critical": 3, "high": 2, "medium": 1}
     built: list[tuple[int, dict]] = []
     for r in rows:
         m = r._mapping
         date = _date10(m.get("published_at"))
-        headline = (m.get("headline") or "").strip()
+        headline = strip_html(m.get("headline"))
         if not date or not headline:
             continue
         if name_toks and not any(t in headline.lower() for t in name_toks):

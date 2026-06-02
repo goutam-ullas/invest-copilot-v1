@@ -409,6 +409,7 @@ def _render_recent_events_with_conn(symbol: str, region: str, conn) -> str:
     if not rows:
         return ""
 
+    from .news_sources._textutil import strip_html
     now = datetime.now(tz=timezone.utc)
     lines = [
         f"### RECENT MATERIAL EVENTS (last {lookback_hours}h)"
@@ -418,7 +419,7 @@ def _render_recent_events_with_conn(symbol: str, region: str, conn) -> str:
         event_type = r[1] or "event"
         classified_at = r[2]
         rationale = r[3] or ""
-        headline = r[4] or ""
+        headline = strip_html(r[4])
         source = r[5] or "unknown"
 
         age_str = _format_age(classified_at, now)

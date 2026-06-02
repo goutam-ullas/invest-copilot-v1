@@ -69,9 +69,10 @@ def get_news_momentum(symbol: str, conn=None, windows=(30, 90)) -> dict | None:
     today = date.today()
     win_counts = {w: {"n": 0, "by_severity": {}} for w in windows}
     sent_counts = {"positive": 0, "negative": 0, "neutral": 0}
+    from .news_sources._textutil import strip_html
     notable: list[dict] = []
     for r in rows:
-        pub, meta, sev, headline = r[0], r[1], (r[2] or "low"), r[3]
+        pub, meta, sev, headline = r[0], r[1], (r[2] or "low"), strip_html(r[3])
         try:
             d = date.fromisoformat(str(pub)[:10])
         except Exception:

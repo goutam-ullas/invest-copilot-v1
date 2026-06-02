@@ -31,6 +31,7 @@ from sqlalchemy import text
 
 from app.core.user_scope import get_authenticated_user_id
 from app.db import get_engine
+from app.engines.news_sources._textutil import strip_html
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ def _row_to_event(row: Any) -> dict[str, Any]:
         "rationale": d.get("rationale"),
         "horizon_impact_days": d.get("horizon_impact_days"),
         "classified_at": str(d.get("classified_at") or ""),
-        "headline": d.get("headline"),
+        "headline": strip_html(d.get("headline")),
         "url": d.get("url"),
         "source": d.get("source"),
         "published_at": str(d.get("published_at") or ""),

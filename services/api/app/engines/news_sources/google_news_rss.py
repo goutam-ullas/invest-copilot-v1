@@ -32,6 +32,8 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote_plus
 
+from ._textutil import strip_html
+
 log = logging.getLogger(__name__)
 
 _BASE_URL = "https://news.google.com/rss/search"
@@ -137,7 +139,14 @@ def _row_from_entry(entry: Any, symbol: str, domain: str) -> dict[str, Any] | No
     link = _attr(entry, "link")
     if not title or not link:
         return None
+    # Google News RSS titles/descriptions arrive as raw HTML (the summary
+    # is an `<a href="…">…</a>` block). Strip before storing so the DB and
+    # downstream LLM context hold clean text.
+    title = strip_html(title)
+    if not title:
+        return None
     summary = _attr(entry, "summary") or _attr(entry, "description") or ""
+    summary = strip_html(summary)
     if summary:
         summary = summary[:_BODY_EXCERPT_CHARS]
     published_at = _entry_published_iso(entry)
