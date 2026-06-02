@@ -452,6 +452,30 @@ def _headline_direction(headline: str) -> str:
     return "unknown"  # none, or conflicting → defer to the price-reaction sign
 
 
+# Price-RECAP headlines describe the stock's own move ("Lululemon Shares Rally
+# After Hours…", "Why Reddit Stock Is Nosediving") — they report the move, they
+# don't cause it. Attributing a move to one is circular ("+9.6% driven by: [the
+# stock rallied]"), so they're barred from EXPLAINING moves (the marker still
+# renders). Requires the subject to be the stock/shares (so "Revenue Jumps 78%"
+# — a real catalyst — is NOT flagged).
+_PRICE_RECAP_VERB = (
+    r"(?:rall|soar|surg|jump|plung|tumbl|sink|san[kg]|sunk|crash|plummet|slump|"
+    r"crater|tank|dove|div|slid|slide|drop|fell|fall|ros|rose|rise|risen|climb|"
+    r"gain|spik|pop|nosediv|rebound|rocket|skyrocket|sag|wobbl|crater)\w*"
+)
+_PRICE_RECAP_RE = re.compile(
+    # "Shares/Stock … rally"  OR  "Why <X> Stock …"
+    r"\b(?:shares?|stock)\b[^.!?]{0,30}?\b" + _PRICE_RECAP_VERB
+    + r"|^\s*why\b[^.!?]{0,55}?\b(?:stock|shares?)\b",
+    re.I,
+)
+
+
+def _is_price_recap(headline: str) -> bool:
+    """True when the headline merely narrates the stock's own price action."""
+    return bool(headline and _PRICE_RECAP_RE.search(headline))
+
+
 def _news_events(conn, sym: str, start: str, region: str = "us",
                  news_max: int | None = None) -> list[dict]:
     """
@@ -529,6 +553,7 @@ def _news_events(conn, sym: str, start: str, region: str = "us",
                 "title": headline[:160],
                 "description": " · ".join(desc_bits) or None,
                 "impact_direction": _headline_direction(headline),
+                "_price_recap": _is_price_recap(headline),
                 "source": "news",
                 "url": (m.get("url") or None),
             },

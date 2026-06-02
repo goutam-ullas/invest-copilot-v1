@@ -214,3 +214,25 @@ def test_headline_direction_classifies_clear_price_moves():
     assert h("Reddit launches a new ad product") == "unknown"
     assert h("Reddit drops a new feature for moderators") == "unknown"
     assert h("") == "unknown"
+
+
+def test_price_recap_headlines_flagged():
+    """Headlines that merely narrate the stock's own move ('Shares Rally…',
+    'Why <X> Stock…') must be flagged so the chart bars them from EXPLAINING a
+    move — attributing '+9.6% to [the stock rallied]' is circular. Headlines
+    whose subject is something other than the share price (revenue, a product,
+    an upgrade) are real catalysts and must NOT be flagged."""
+    from app.engines.symbol_events import _is_price_recap as r
+    # price-recaps → flagged
+    assert r("Lululemon Shares Rally After Hours as CEO Plans Exit") is True
+    assert r("Why Reddit Stock Is Nosediving") is True
+    assert r("Why Reddit Stock Soared 40% in August") is True
+    assert r("Lululemon Stock Tumbles on Weak Guidance") is True
+    assert r("AMD shares jump after earnings beat") is True
+    assert r("Tesla shares sink 8% premarket") is True
+    # real catalysts (subject ≠ share price) → not flagged
+    assert r("Lululemon Q2 Revenue Jumps 78%, Raises Guidance") is False
+    assert r("FDA approves new Pfizer drug for rare disease") is False
+    assert r("Morgan Stanley upgrades Nvidia to Overweight") is False
+    assert r("CEO of lululemon to step down next year") is False
+    assert r("") is False

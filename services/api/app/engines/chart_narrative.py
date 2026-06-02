@@ -343,6 +343,11 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
                 # unreliable date — keep the marker but bar it from explaining
                 # moves (the correctly-dated 10-Q filing covers the real event).
                 "_date_estimated": bool(e.get("_date_estimated")),
+                # Price-recap headlines ("Shares Rally…", "Why <X> Stock…")
+                # narrate the move rather than cause it — keep the marker but
+                # bar it from explaining moves (else "+9.6% driven by: [the
+                # stock rallied]" reads as the move causing itself).
+                "_price_recap": bool(e.get("_price_recap")),
                 "explanation": _event_explanation(e.get("title") or (e.get("type") or "Event"), react, cls),
             }
             event_idx[d] = j
@@ -355,6 +360,7 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
             event_idx[d]: (d, a) for d, a in event_annotations.items()
             if a["reaction_class"] == "drove" and d in event_idx
             and not a.get("_date_estimated")  # wrong-dated markers can't explain moves
+            and not a.get("_price_recap")     # recap headlines narrate, don't cause
         }
         move_annotations = []
         n_market = 0
@@ -429,6 +435,7 @@ def build_chart_narrative(symbol: str, region: str = "us", window: str = "5y") -
         for a in event_annotations.values():
             a.pop("_prio", None)
             a.pop("_date_estimated", None)
+            a.pop("_price_recap", None)
 
         # ── trend legs: slow multi-week drifts the spike detector misses ──
         trend_annotations = _trend_legs(dates, prices, r_idio)
