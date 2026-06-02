@@ -159,20 +159,28 @@ def _fetch_and_store_fmp(symbol: str, conn, lookback_quarters: int = 8) -> bool:
                 if actual is None:
                     # Future announcement — skip (no actual yet).
                     continue
+                # FMP's `date` IS the announcement/report date (FMP's stable
+                # tier does not expose a separate fiscal period-end). Carry it
+                # into reported_at so symbol_events places the earnings marker
+                # on the real report date instead of falling back to the
+                # (date-estimated) quarter-end.
+                _rd = str(row.get("date") or "").strip()
                 surprise_rows.append({
-                    "period": str(row.get("date") or "").strip(),
+                    "period": _rd,
                     "actual": actual,
                     "estimate": row.get("epsEstimated"),
+                    "reported_at": _rd or None,
                 })
             _source_tag = "fmp"
         else:
-            # Fall back to Finnhub surprise endpoint
+            # Fall back to Finnhub surprise endpoint (no report date available).
             finnhub_rows = finnhub.get_earnings_surprises(sym, limit=lookback_quarters)
             for row in (finnhub_rows or []):
                 surprise_rows.append({
                     "period": str(row.get("period") or "").strip(),
                     "actual": row.get("actual"),
                     "estimate": row.get("estimate"),
+                    "reported_at": None,
                 })
             _source_tag = "finnhub"
 
@@ -192,21 +200,25 @@ def _fetch_and_store_fmp(symbol: str, conn, lookback_quarters: int = 8) -> bool:
                     INSERT OR IGNORE INTO earnings_actuals
                       (symbol, period_end, actual_eps, estimated_eps,
                        surprise_pct, surprise_dir, reported_at, source)
-                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, :src)
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, :ra, :src)
                 """ if is_sqlite else """
                     INSERT INTO earnings_actuals
                       (symbol, period_end, actual_eps, estimated_eps,
                        surprise_pct, surprise_dir, reported_at, source)
-                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, :src)
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, :ra, :src)
                     ON CONFLICT (symbol, period_end) DO UPDATE SET
                       actual_eps = EXCLUDED.actual_eps,
                       estimated_eps = EXCLUDED.estimated_eps,
                       surprise_pct = EXCLUDED.surprise_pct,
-                      surprise_dir = EXCLUDED.surprise_dir
+                      surprise_dir = EXCLUDED.surprise_dir,
+                      -- backfill reported_at when missing; never clobber an
+                      -- existing (e.g. backfilled) value with a re-derived one.
+                      reported_at = COALESCE(earnings_actuals.reported_at, EXCLUDED.reported_at)
                 """), {
                     "sym": sym, "pe": period_end,
                     "ae": actual, "ee": estimate,
                     "sp": surprise_pct_val, "sd": s_dir,
+                    "ra": row.get("reported_at"),
                     "src": _source_tag,
                 })
             except Exception as e:
