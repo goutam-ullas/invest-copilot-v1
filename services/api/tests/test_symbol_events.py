@@ -199,3 +199,18 @@ def test_window_excludes_old_events(db_engine, monkeypatch):
     res = fetch_symbol_events("AAPL", lookback_days=35)
     assert res["ok"] is True
     assert res["count"] == 0
+
+
+def test_headline_direction_classifies_clear_price_moves():
+    """Headline sentiment feeds impact_direction so the chart's directional gate
+    can reject a clickbait headline that contradicts the move."""
+    from app.engines.symbol_events import _headline_direction as h
+    assert h("Why Reddit (RDDT) Stock Is Nosediving") == "down"
+    assert h("Why Reddit Stock Tumbled This Week") == "down"
+    assert h("Why Reddit Stock Soared 40% in August") == "up"
+    assert h("Reddit (RDDT) Q2 Revenue Jumps 78%") == "up"
+    # Ambiguous / non-price headlines stay 'unknown' (no false positives) so
+    # the gate falls back to the price-reaction sign.
+    assert h("Reddit launches a new ad product") == "unknown"
+    assert h("Reddit drops a new feature for moderators") == "unknown"
+    assert h("") == "unknown"

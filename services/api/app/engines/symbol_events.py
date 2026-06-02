@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
@@ -245,7 +246,13 @@ def _earnings_events(conn, sym: str, start: str) -> list[dict]:
     out: list[dict] = []
     for r in rows:
         m = r._mapping
-        date = _date10(m.get("reported_at")) or _date10(m.get("period_end"))
+        # reported_at is the actual report date; period_end is the fiscal
+        # quarter-end (~weeks earlier). When reported_at is missing we fall back
+        # to quarter-end, but flag it so the chart-narrative attribution path
+        # won't use a wrong-dated marker to "explain" a move (the real reaction
+        # is carried by the correctly-dated 10-Q filing event).
+        reported = _date10(m.get("reported_at"))
+        date = reported or _date10(m.get("period_end"))
         if not date:
             continue
         sd = (m.get("surprise_dir") or "").lower()
@@ -273,6 +280,7 @@ def _earnings_events(conn, sym: str, start: str) -> list[dict]:
             "description": " ".join(desc_bits) or None,
             "impact_direction": impact,
             "source": "earnings_actuals",
+            "_date_estimated": reported is None,
         })
     return out
 
@@ -417,6 +425,33 @@ def _filing_events(conn, sym: str, start: str) -> list[dict]:
     return out
 
 
+# Strong, unambiguous price-movement verbs in financial-news headlines. Used to
+# set impact_direction so the chart-narrative directional gate can reject a
+# headline whose sentiment contradicts the move (the "+8.8% ← 'Why RDDT Is
+# Nosediving'" clickbait case). Deliberately tight — ambiguous verbs (fall/drop/
+# gain/slide) are excluded so we don't misread non-price headlines; those stay
+# "unknown" and the gate falls back to the price-reaction sign.
+_HEADLINE_UP_RE = re.compile(
+    r"\b(soar\w*|surg\w*|jump\w*|rall\w*|rocket\w*|skyrocket\w*|spike[sd]?|spiking)\b", re.I)
+_HEADLINE_DOWN_RE = re.compile(
+    r"\b(nosediv\w*|plunge\w*|plunging|tumbl\w*|sink\w*|crash\w*|plummet\w*|"
+    r"slump\w*|crater\w*|tank[sed]?|tanking|dive[sd]?|diving)\b", re.I)
+
+
+def _headline_direction(headline: str) -> str:
+    """Directional sentiment of a news headline: 'up' | 'down' | 'unknown'.
+    Only returns up/down on a clear, unconflicted price-movement verb."""
+    if not headline:
+        return "unknown"
+    up = bool(_HEADLINE_UP_RE.search(headline))
+    down = bool(_HEADLINE_DOWN_RE.search(headline))
+    if up and not down:
+        return "up"
+    if down and not up:
+        return "down"
+    return "unknown"  # none, or conflicting → defer to the price-reaction sign
+
+
 def _news_events(conn, sym: str, start: str, region: str = "us",
                  news_max: int | None = None) -> list[dict]:
     """
@@ -493,7 +528,7 @@ def _news_events(conn, sym: str, start: str, region: str = "us",
                 "type": "regulatory" if is_reg else "news",
                 "title": headline[:160],
                 "description": " · ".join(desc_bits) or None,
-                "impact_direction": "unknown",
+                "impact_direction": _headline_direction(headline),
                 "source": "news",
                 "url": (m.get("url") or None),
             },

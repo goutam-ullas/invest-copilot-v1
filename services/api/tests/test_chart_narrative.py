@@ -170,3 +170,38 @@ def test_no_data_graceful(monkeypatch):
     monkeypatch.setattr(cn.market_data, "fetch_daily_history", lambda *a, **k: [])
     r = cn.build_chart_narrative("ZZZZ", "us", "year")
     assert r["ok"] is True and r["event_annotations"] == {} and r["move_annotations"] == []
+
+
+def test_date_estimated_earnings_not_used_for_attribution(monkeypatch):
+    """Quarter-end-dated earnings (_date_estimated, reported_at missing) must NOT
+    explain a move even when direction-consistent — its date is unreliable; the
+    correctly-dated 10-Q filing carries the real attribution."""
+    base = date(2025, 1, 1)
+    dates = [(base + timedelta(days=i)).isoformat() for i in range(40)]
+    stock = [100.0] * 40
+    spy = [400.0] * 40
+    for i in range(10, 40):
+        stock[i] = 108.0  # +8% UP move on day10
+    monkeypatch.setattr(cn.market_data, "fetch_daily_history", _fake_history(dates, stock, spy))
+
+    def _ev_est(symbol, region="us", lookback_days=1850, window=None, news_max=None):
+        return {"ok": True, "events": [
+            {"date": dates[10], "type": "earnings", "title": "Earnings beat expectations",
+             "impact_direction": "up", "_date_estimated": True},
+        ]}
+    monkeypatch.setattr(cn, "fetch_symbol_events", _ev_est)
+    r = cn.build_chart_narrative("AAPL", "us", "year")
+    m = next((x for x in r["move_annotations"] if x["date"] == dates[10]), None)
+    assert m is not None, r["move_annotations"]
+    assert m.get("explained_by") is None  # date-estimated earnings barred from attribution
+
+    # Control: the SAME event without the flag DOES explain the (consistent) up move.
+    def _ev_ok(symbol, region="us", lookback_days=1850, window=None, news_max=None):
+        return {"ok": True, "events": [
+            {"date": dates[10], "type": "earnings", "title": "Earnings beat expectations",
+             "impact_direction": "up"},
+        ]}
+    monkeypatch.setattr(cn, "fetch_symbol_events", _ev_ok)
+    r2 = cn.build_chart_narrative("AAPL", "us", "year")
+    m2 = next((x for x in r2["move_annotations"] if x["date"] == dates[10]), None)
+    assert m2 is not None and m2.get("explained_by") == "Earnings beat expectations"
