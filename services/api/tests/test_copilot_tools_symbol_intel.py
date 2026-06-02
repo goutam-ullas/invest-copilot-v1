@@ -276,3 +276,19 @@ def test_rank_symbols_missing_flagged(screen_db, monkeypatch):
 
 def test_rank_symbols_needs_two():
     assert "error" in ct._rank_symbols({"symbols": ["NVDA"]})
+
+
+def test_sector_lens_alias_resolution(screen_db, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: screen_db)
+    # "tech" / "semiconductors" resolve to the stored 'Information Technology' label
+    for name in ("tech", "semiconductors"):
+        out = ct._sector_lens({"sector": name})
+        assert out["available"] is True, name
+        assert out["count"] == 3
+
+
+def test_sector_lens_unknown_lists_available(screen_db, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: screen_db)
+    out = ct._sector_lens({"sector": "Crypto"})
+    assert out["available"] is False
+    assert "Information Technology" in out["available_sectors"]

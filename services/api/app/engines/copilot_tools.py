@@ -3739,31 +3739,76 @@ def _market_pulse(params: dict, user_id: str | None = None) -> dict:
     }
 
 
+# Map common GICS / colloquial sector names → the Yahoo-style labels stored in
+# screen_results ('Technology', 'Financial Services', 'Healthcare', …).
+_SECTOR_ALIASES = {
+    "information technology": "Technology", "tech": "Technology", "it": "Technology",
+    "semiconductors": "Technology", "semis": "Technology", "software": "Technology",
+    "financials": "Financial Services", "financial": "Financial Services",
+    "banks": "Financial Services", "banking": "Financial Services", "insurance": "Financial Services",
+    "health care": "Healthcare", "health": "Healthcare", "pharma": "Healthcare",
+    "pharmaceuticals": "Healthcare", "biotech": "Healthcare", "medical": "Healthcare",
+    "consumer discretionary": "Consumer Cyclical", "discretionary": "Consumer Cyclical",
+    "consumer staples": "Consumer Defensive", "staples": "Consumer Defensive",
+    "materials": "Basic Materials",
+    "communications": "Communication Services", "communication": "Communication Services",
+    "telecom": "Communication Services", "media": "Communication Services",
+    "industrial": "Industrials", "utility": "Utilities",
+    "reits": "Real Estate", "reit": "Real Estate",
+}
+
+
+def _resolve_sector(conn, user_sector: str):
+    """Resolve a user/GICS sector name to the actual label in screen_results
+    (alias → exact case-insensitive → substring). Returns (label|None, actual_list)."""
+    from sqlalchemy import text
+    s = user_sector.strip().lower()
+    mapped = _SECTOR_ALIASES.get(s, user_sector).lower()
+    actual = [r[0] for r in conn.execute(text(
+        "SELECT DISTINCT sector FROM screen_results "
+        "WHERE run_ts = (SELECT MAX(run_ts) FROM screen_results) AND sector IS NOT NULL"
+    )).fetchall() if r[0] and r[0] != "Unknown"]
+    low = {a.lower(): a for a in actual}
+    for cand in (mapped, s):
+        if cand in low:
+            return low[cand], actual
+    for a in actual:
+        al = a.lower()
+        if s in al or al in s or mapped in al:
+            return a, actual
+    return None, actual
+
+
 def _sector_lens(params: dict, user_id: str | None = None) -> dict:
     """Median forward multiples + growth + momentum for a sector, from the
     latest screener run, plus the top names by composite score. Lets the agent
     answer 'are banks cheap' / 'analyze semiconductors'."""
     sector = (params.get("sector") or "").strip()
     if not sector:
-        return {"type": "sector_lens", "error": "sector required (a GICS sector name)"}
+        return {"type": "sector_lens", "error": "sector required (e.g. Technology, Financials, Energy)"}
     import statistics
     try:
         from ..db import get_engine
         from sqlalchemy import text
         with get_engine().connect() as conn:
+            resolved, available_sectors = _resolve_sector(conn, sector)
+            if not resolved:
+                return {"type": "sector_lens", "sector": sector, "available": False,
+                        "message": f"Sector '{sector}' not recognized.",
+                        "available_sectors": sorted(available_sectors)}
             rows = conn.execute(text("""
                 SELECT symbol, pe_fwd, ps_fwd, ev_ebitda, rev_cagr_3y, mom_12m, score_total
                 FROM screen_results
-                WHERE LOWER(sector) = LOWER(:sec)
+                WHERE sector = :sec
                   AND run_ts = (SELECT MAX(run_ts) FROM screen_results)
-            """), {"sec": sector}).fetchall()
+            """), {"sec": resolved}).fetchall()
     except Exception as e:
         log.warning("sector_lens(%s) failed: %s", sector, e)
         return {"type": "sector_lens", "sector": sector, "available": False, "error": str(e)}
     if not rows:
         return {"type": "sector_lens", "sector": sector, "available": False,
-                "message": f"No screened data for sector '{sector}'. Use a canonical GICS sector name "
-                           "(e.g. 'Information Technology', 'Financials', 'Energy', 'Health Care')."}
+                "message": f"No screened data for sector '{sector}'."}
+    sector = resolved
 
     def _med(i: int):
         vals = [r[i] for r in rows if r[i] is not None]
