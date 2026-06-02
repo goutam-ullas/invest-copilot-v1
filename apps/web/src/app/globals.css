@@ -3754,8 +3754,7 @@ html { scroll-behavior: smooth; }
   transition: border-color 0.15s, background 0.15s;
 }
 .chatEmptyCard:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-bg);
+  border-color: var(--border-strong);
 }
 .chatEmptyCardIcon {
   flex-shrink: 0;
@@ -4438,15 +4437,15 @@ html { scroll-behavior: smooth; }
   white-space: nowrap;
 }
 .copilotToolShortcut:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
   color: var(--text);
 }
 /* 2026-05-15 — "active" state shows the chip is currently driving an
    open inline ActionPanel. Same accent color as hover but persistent. */
 .copilotToolShortcutActive {
-  border-color: var(--text-2);
+  border-color: var(--border-strong);
   color: var(--text);
-  background: var(--card2);
+  background: var(--card);
 }
 .copilotToolShortcut svg {
   flex-shrink: 0;
@@ -4460,15 +4459,16 @@ html { scroll-behavior: smooth; }
   flex-wrap: wrap;
 }
 .copilotChip {
-  padding: 5px 12px;
-  border-radius: 16px;
+  padding: 6px 12px;
+  border-radius: 8px;
   font-size: 0.75rem;
-  background: var(--card2);
+  background: var(--card);
   border: 1px solid var(--border);
   color: var(--muted);
   cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
 }
-.copilotChip:hover { color: var(--text); border-color: var(--accent); }
+.copilotChip:hover { color: var(--text); border-color: var(--border-strong); }
 .copilotChip:disabled { opacity: 0.4; }
 .copilotImportChoices { display: flex; gap: 8px; padding: 8px 16px; }
 .copilotImportChoice { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
