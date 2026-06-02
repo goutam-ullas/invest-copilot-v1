@@ -27,8 +27,8 @@ import React from "react";
 type Tone = "good" | "warn" | "bad" | "muted";
 
 const TONE_COLOR: Record<Tone, string> = {
-  good: "var(--tone-good, #4ade80)",
-  warn: "var(--tone-warn, #fbbf24)",
+  good: "var(--text)",
+  warn: "var(--text-2)",
   bad: "var(--tone-bad, #f87171)",
   muted: "var(--muted)",
 };

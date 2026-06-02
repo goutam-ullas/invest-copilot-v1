@@ -188,7 +188,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
 
   // Build sendMessage opts with view context automatically attached
   const sendWithContext = useCallback(
-    (text: string, extra?: { hidden?: boolean; depth?: string }) => {
+    (text: string, extra?: { hidden?: boolean; depth?: string; greeting?: boolean }) => {
       sendMessage(text, {
         ...extra,
         screen,
@@ -218,8 +218,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     ) {
       proactiveGreetSentRef.current = true;
       sendWithContext(
-        "Give me a quick read on my portfolio. Lead with the single most important observation, then suggest 2-3 specific things I could explore next.",
-        { hidden: true },
+        "Welcome me and share one quick observation about my portfolio. Then suggest 2-3 things I could explore.",
+        { hidden: true, greeting: true },
       );
     }
   }, [messages.length, sessionLoading, streaming, isDemoSession, portfolioSymbols.length, screen, sendWithContext]);

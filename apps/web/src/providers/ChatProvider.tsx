@@ -94,7 +94,7 @@ type ChatContextValue = {
   chatDrawerOpen: boolean;
   chatLimitReached: boolean;
   investigationId: string | null;
-  sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string }) => void;
+  sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string; greeting?: boolean }) => void;
   addLocalMessage: (role: "user" | "assistant", content: string) => void;
   stopStreaming: () => void;
   retryLastMessage: () => void;
@@ -420,7 +420,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   // ── Send message via agentic stream ─────────────────────────────────
   const sendMessage = useCallback(
-    (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string }) => {
+    (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string; greeting?: boolean }) => {
       if (!text.trim() || streaming) return;
       const effectiveInvId = opts?.investigationId ?? investigationId;
 
@@ -669,8 +669,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         opts?.depth,
         undefined, // accountId — auto-read from localStorage inside streamAnalysis
-        opts?.screen || opts?.currentSymbol
-          ? { screen: opts.screen, currentSymbol: opts.currentSymbol }
+        opts?.screen || opts?.currentSymbol || opts?.greeting
+          ? { screen: opts?.screen, currentSymbol: opts?.currentSymbol, greeting: opts?.greeting }
           : undefined,
       );
       abortRef.current = abort;

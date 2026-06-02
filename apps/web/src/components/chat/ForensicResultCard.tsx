@@ -51,8 +51,8 @@ type Props = {
 };
 
 const TONE = {
-  good: "var(--tone-good, #4ade80)",
-  warn: "var(--tone-warn, #fbbf24)",
+  good: "var(--text)",
+  warn: "var(--text-2)",
   bad: "var(--tone-bad, #f87171)",
   muted: "var(--muted)",
 } as const;
@@ -184,7 +184,7 @@ export function ForensicResultCard({ data, onOpenResearch }: Props) {
       style={{
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: `3px solid ${TONE[worst]}`,
+        borderLeft: `3px solid ${worst === "bad" ? "var(--tone-bad, #f87171)" : "var(--border-strong, var(--border))"}`,
         borderRadius: 8,
         padding: "10px 12px",
         display: "flex",

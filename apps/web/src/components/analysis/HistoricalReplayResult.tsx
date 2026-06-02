@@ -82,7 +82,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
     drawdown: row.drawdown_pct ?? 0,
   }));
 
-  const portColor = portReturn >= 0 ? "var(--tone-good)" : "var(--tone-bad)";
+  const portColor = "var(--accent, #1A8FD4)";
   const benchColor = "rgba(148,163,184,0.6)";
 
   const ddBadge =
@@ -119,7 +119,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
           <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
             Portfolio
           </div>
-          <div style={{ fontSize: "1.55rem", fontWeight: 700, color: portColor }}>
+          <div style={{ fontSize: "1.55rem", fontWeight: 700, color: "var(--text)" }}>
             {portReturn >= 0 ? "+" : ""}{portReturn.toFixed(1)}%
           </div>
           <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
@@ -190,8 +190,8 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
                 yAxisId="right"
                 type="monotone"
                 dataKey="drawdown"
-                stroke="rgba(255,69,58,0.4)"
-                fill="rgba(255,69,58,0.12)"
+                stroke="rgba(var(--overlay-rgb, 148,163,184),0.20)"
+                fill="rgba(var(--overlay-rgb, 148,163,184),0.06)"
                 strokeWidth={1}
                 isAnimationActive={false}
               />
@@ -232,8 +232,8 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
           fontSize: "0.78rem",
           color: "var(--muted)",
           padding: "8px 12px",
-          background: "rgba(255,204,0,0.06)",
-          border: "1px solid rgba(255,204,0,0.2)",
+          background: "var(--card2, rgba(var(--overlay-rgb),0.04))",
+          border: "1px solid var(--border)",
           borderRadius: 6,
           marginBottom: 12,
         }}>
@@ -291,7 +291,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
                   {p.fallback && <span style={{ color: "var(--tone-warn)", marginLeft: 4 }}>*</span>}
                 </button>
                 <div style={{ textAlign: "right" }}>{p.weight_pct.toFixed(1)}%</div>
-                <div style={{ textAlign: "right", color: p.period_return_pct < 0 ? "var(--tone-bad)" : "var(--tone-good)" }}>
+                <div style={{ textAlign: "right", color: p.period_return_pct < 0 ? "var(--tone-bad)" : "var(--text)" }}>
                   {p.period_return_pct >= 0 ? "+" : ""}{p.period_return_pct.toFixed(1)}%
                 </div>
                 <div style={{ textAlign: "right" }}>{fc(p.dollar_impact)}</div>

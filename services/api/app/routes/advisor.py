@@ -2143,6 +2143,7 @@ class StreamReq(BaseModel):
     account_id: Optional[str] = None  # selected account context from frontend
     screen: Optional[str] = None  # "portfolio" | "opportunities" | "symbol"
     current_symbol: Optional[str] = None  # ticker when viewing symbol detail
+    greeting: Optional[bool] = False  # lightweight intro — suppress tool calls
 
 
 # ---------------------------------------------------------------------------
@@ -2158,6 +2159,7 @@ async def _stream_agentic_analysis(
     account_id: str | None = None,
     screen: str | None = None,
     current_symbol: str | None = None,
+    greeting: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Agentic loop: LLM decides tools, executes them, sees results, chains more.
 
@@ -2217,6 +2219,16 @@ async def _stream_agentic_analysis(
                 )
             view_ctx += "\n--- END VIEW CONTEXT ---"
             system += view_ctx
+        if greeting:
+            system += (
+                "\n\n--- GREETING MODE (overrides tool mandates) ---\n"
+                "Do NOT call any tools. Produce ONLY a 2-3 paragraph text response "
+                "using the USER DATA you already have (holdings, weights, sectors, "
+                "risk flags). Lead with one headline observation about their portfolio. "
+                "End with 2-3 [SUGGEST: ...] follow-up paths the user can click to "
+                "go deeper. Keep it under 200 words. No tools, no propose_plan.\n"
+                "--- END GREETING MODE ---"
+            )
         # Path C extension — non-Advisor users have the portfolio-action tools
         # gated; tell the model so it doesn't pretend to invoke them.
         try:
@@ -2289,7 +2301,7 @@ async def _stream_agentic_analysis(
                 conv_messages.append({"role": role, "content": content})
     conv_messages.append({"role": "user", "content": message})
 
-    tools = get_anthropic_tool_definitions()
+    tools = [] if greeting else get_anthropic_tool_definitions()
 
     # Add Claude's native web search — server-side tool with trusted financial sources
     if settings.WEB_SEARCH_ENABLED:
@@ -3042,7 +3054,7 @@ async def stream_analysis(
     - done:          {"type": "done"}
     """
     return StreamingResponse(
-        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id, depth=req.depth or "auto", account_id=req.account_id, screen=req.screen, current_symbol=req.current_symbol),
+        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id, depth=req.depth or "auto", account_id=req.account_id, screen=req.screen, current_symbol=req.current_symbol, greeting=bool(req.greeting)),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

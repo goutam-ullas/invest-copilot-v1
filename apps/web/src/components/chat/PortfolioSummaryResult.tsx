@@ -23,16 +23,16 @@ import React from "react";
 type Tone = "good" | "warn" | "bad" | "muted";
 
 const TONE_COLOR: Record<Tone, string> = {
-  good: "var(--tone-good, #4ade80)",
-  warn: "var(--tone-warn, #fbbf24)",
+  good: "var(--text)",
+  warn: "var(--text-2)",
   bad: "var(--tone-bad, #f87171)",
   muted: "var(--muted)",
 };
 
 const FLAG_COLOR: Record<string, string> = {
-  red: TONE_COLOR.bad,
-  yellow: TONE_COLOR.warn,
-  green: TONE_COLOR.good,
+  red: "var(--tone-bad, #f87171)",
+  yellow: "var(--text-2)",
+  green: "var(--muted)",
 };
 
 export type PortfolioSummaryData = {
@@ -142,7 +142,7 @@ export function PortfolioSummaryResult({ data }: Props) {
     const cur2 = order[worst] ?? 3;
     return cur < cur2 ? f.level || worst : worst;
   }, "green");
-  const accentColor = FLAG_COLOR[worstLevel] || "var(--border-strong, var(--border))";
+  const accentColor = worstLevel === "red" ? "var(--tone-bad, #f87171)" : "var(--border-strong, var(--border))";
 
   return (
     <div

@@ -7873,8 +7873,8 @@ html { scroll-behavior: smooth; }
 .stressWfSymbol { font-weight: 700; font-size: 0.82rem; }
 .stressWfBarTrack { height: 12px; background: rgba(var(--overlay-rgb),0.04); border-radius: 6px; overflow: hidden; }
 .stressWfBarFill { height: 100%; border-radius: 6px; transition: width 0.3s; }
-.stressWfBarNeg { background: rgba(239, 68, 68, 0.6); }
-.stressWfBarPos { background: rgba(74, 222, 128, 0.4); }
+.stressWfBarNeg { background: rgba(var(--overlay-rgb), 0.25); }
+.stressWfBarPos { background: rgba(var(--overlay-rgb), 0.10); }
 .stressWfValue { font-size: 0.78rem; font-weight: 600; text-align: right; }
 .stressWfPct { font-size: 0.72rem; color: var(--muted); text-align: right; }
 
@@ -7910,8 +7910,8 @@ html { scroll-behavior: smooth; }
   border-radius: 8px; margin: 12px 0 20px; overflow: hidden;
 }
 .mcConeBand { position: absolute; left: 0; right: 0; }
-.mcConeBand95 { background: rgba(51,136,204,0.08); }
-.mcConeBand50 { background: rgba(51,136,204,0.15); }
+.mcConeBand95 { background: rgba(var(--overlay-rgb), 0.06); }
+.mcConeBand50 { background: rgba(var(--overlay-rgb), 0.12); }
 .mcConeLine {
   position: absolute; left: 0; right: 0; height: 2px;
   background: var(--accent); display: flex; align-items: center;

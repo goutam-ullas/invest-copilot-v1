@@ -2707,7 +2707,7 @@ export function streamAnalysis(
   onThinking?: (text: string) => void,
   depth?: string,
   accountId?: string | null,
-  viewContext?: { screen?: string; currentSymbol?: string },
+  viewContext?: { screen?: string; currentSymbol?: string; greeting?: boolean },
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -2739,6 +2739,7 @@ export function streamAnalysis(
       if (acctId) payload.account_id = acctId;
       if (viewContext?.screen) payload.screen = viewContext.screen;
       if (viewContext?.currentSymbol) payload.current_symbol = viewContext.currentSymbol;
+      if (viewContext?.greeting) payload.greeting = true;
       const body = JSON.stringify(payload);
       const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
         ? "https://api-morning-silence-6501.fly.dev/advisor/analysis-stream"
