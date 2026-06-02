@@ -673,6 +673,104 @@ prescribed position size, which you do not issue (consistent with your no-target
 --- END CONSISTENCY / ALLOCATION GUARDRAILS ---
 """
 
+# symbol_intel routing + citation + adversarial framing (2026-06-02).
+# Appended to the system prompt at both streaming sites when
+# COPILOT_SYMBOL_INTEL_ENABLED is on (default on) — tool + instructions appear
+# together. Teaches the agent WHEN to pull each supplementary signal, to ground
+# claims in cited signals, and to always present both sides of a stock thesis.
+_COPILOT_SYMBOL_INTEL_ENABLED = os.getenv(
+    "COPILOT_SYMBOL_INTEL_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+
+_SYMBOL_INTEL_PROMPT = """\
+
+--- SUPPLEMENTARY SIGNALS (symbol_intel) — pull evidence, then cite it ---
+`symbol_intel(symbol, signals=[...])` returns a compact, freshness-stamped bundle of supplementary
+per-stock signals. It is NOT for valuation, price targets, or forensics — those have their own tools
+(valuation_deep_dive, get_la_verdict, forensic_check). Request ONLY the signals the question needs:
+- "who's buying / selling X", ownership, conviction signals → [insider, institutional]
+- "is the bear case / short thesis real", squeeze risk → [short, short_seller]
+- "guidance trend, management tone, what they said on the call" → [transcript, guidance, consensus]
+- "where does revenue come from", segment mix → [segments]
+- "what's the news flow / is the story fading" → [news]
+- "any FDA / biotech catalysts" → [pdufa]
+- Omit `signals` (core set [consensus, insider, transcript, news]) for a general "what's the latest on X".
+
+CITATION DISCIPLINE: any claim you draw from a symbol_intel block MUST name the signal and its
+`as_of` date — e.g. "13F filings show Vanguard added 4% QoQ [institutional · as_of 2026-03-31]",
+"three execs net-bought $20M in 90d [insider · 2026-05-30]". A block with `available: false` means we
+have NO data on file — say "no <signal> data on file for X yet," NEVER invent a number. Blocks flagged
+STALE / VERY STALE must be caveated. Report short-seller content as cited third-party claims, never as
+endorsed fact.
+
+ADVERSARIAL FRAMING (both sides, always): for ANY single-stock thesis question, after gathering
+evidence (get_la_verdict + filing_evidence + whatever symbol_intel signals fit), your answer MUST
+present BOTH the strongest BULL read and the strongest BEAR read — each anchored to a specific cited
+signal — before your synthesis. Do not hand the user only the side they leaned toward. Keep it research
+framing (no buy/sell verbs); the closing-line and research-vs-advice rules above still apply.
+
+CONTINUITY: for "what did we conclude about X before / has our view changed", call
+`recall_prior_work(symbol)` first and anchor to it. When `get_la_verdict` is stale (>30d) or absent and
+the user wants CURRENT numbers, you MAY call `refresh_la_verdict(symbol)` — it's async, so tell them the
+updated read lands in a few minutes and is not available this turn.
+--- END SUPPLEMENTARY SIGNALS ---
+"""
+
+# Phase 4 — chat-path numeric self-check (2026-06-02). The Lead-Analyst path
+# has narrative_composer validating prose $ / % vs target anchors; the chat
+# free-form path has no equivalent. This detects $ / % figures in the assembled
+# answer that aren't grounded (within tolerance) in ANY collected tool result,
+# and logs the report. DETECTION ONLY — no regeneration — so it ships dark
+# behind COPILOT_NUMERIC_SELFCHECK_ENABLED (default OFF); enable after the
+# false-positive rate is measured from telemetry, then decide on a corrective
+# regeneration step.
+_COPILOT_NUMERIC_SELFCHECK_ENABLED = os.getenv(
+    "COPILOT_NUMERIC_SELFCHECK_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+
+
+def _numeric_selfcheck(answer_text: str, tool_results: list) -> dict:
+    """Return {checked, grounded, ungrounded[], tool_value_count}: $ / % figures
+    cited in the answer that don't match (within 1pt or 2%) any number present
+    in the tool results. Heuristic + detection-only; never raises."""
+    try:
+        import re as _re
+        blob = json.dumps(tool_results, default=str)
+        tool_nums: set[float] = set()
+        for m in _re.findall(r"-?\d+(?:\.\d+)?", blob):
+            try:
+                tool_nums.add(round(float(m), 2))
+            except ValueError:
+                pass
+
+        def _grounded(v: float) -> bool:
+            for t in tool_nums:
+                if t == 0:
+                    if abs(v) < 0.5:
+                        return True
+                    continue
+                if abs(v - t) <= 1.0 or abs(v - t) / abs(t) <= 0.02:
+                    return True
+            return False
+
+        checked = 0
+        ungrounded: list[str] = []
+        for m in _re.finditer(r"(\$\s?-?[\d,]+(?:\.\d+)?|-?\d+(?:\.\d+)?\s?%)", answer_text or ""):
+            raw = m.group(1).strip()
+            try:
+                num = float(_re.sub(r"[^\d.\-]", "", raw) or "0")
+            except ValueError:
+                continue
+            checked += 1
+            if not _grounded(num):
+                ungrounded.append(raw)
+        return {"checked": checked, "grounded": checked - len(ungrounded),
+                "ungrounded": ungrounded[:12], "tool_value_count": len(tool_nums)}
+    except Exception as e:
+        logger.debug("numeric selfcheck failed: %s", e)
+        return {"checked": 0, "error": str(e)}
+
+
 class AskReq(BaseModel):
     question: str
     top_n: Optional[int] = 5
@@ -1571,6 +1669,18 @@ def _compact_for_llm(tool_name: str, result: dict) -> dict:
             r["sector_weights"] = sw[:8]
 
         return r
+    if tool_name == "symbol_intel" and isinstance(result.get("signals"), dict):
+        # Drop available:false blocks before the LLM sees them — keep a tally so
+        # the agent can still say "no X data on file" without spending tokens on
+        # empty blocks.
+        r = dict(result)
+        sigs = result["signals"]
+        present = {k: v for k, v in sigs.items() if isinstance(v, dict) and v.get("available")}
+        absent = [k for k, v in sigs.items() if not (isinstance(v, dict) and v.get("available"))]
+        r["signals"] = present
+        if absent:
+            r["no_data_for"] = absent
+        return r
     return result
 
 
@@ -1811,6 +1921,8 @@ async def _stream_dawo_response(
     system = _DAWO_SYSTEM_PROMPT
     if _ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED:
         system += _CONSISTENCY_GUARDRAILS
+    if _COPILOT_SYMBOL_INTEL_ENABLED:
+        system += _SYMBOL_INTEL_PROMPT
 
     # --- Copilot tools: detect and run analytical tools before LLM call ---
     tool_results = None
@@ -2015,6 +2127,8 @@ async def _stream_agentic_analysis(
     system = _DAWO_SYSTEM_PROMPT
     if _ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED:
         system += _CONSISTENCY_GUARDRAILS
+    if _COPILOT_SYMBOL_INTEL_ENABLED:
+        system += _SYMBOL_INTEL_PROMPT
     try:
         user_ctx = _build_full_user_context(user_id)
         if user_ctx:
@@ -2121,6 +2235,7 @@ async def _stream_agentic_analysis(
     # (the chat appeared "stuck" with all plan steps still pending).
     max_iterations = 12  # safety cap for tool chaining
     all_tool_results: list[tuple] = []  # track all (tool_name, result) across iterations
+    _answer_text_parts: list[str] = []  # accumulate assistant prose for the numeric self-check
 
     # 2026-05-16 — agentic-completion enforcement. The LLM was frequently
     # emitting `propose_plan`, running 3-6 analytical tools, then exiting
@@ -2257,6 +2372,8 @@ async def _stream_agentic_analysis(
                     # Text was already streamed via text_delta above — just track it
                     if block.text.strip():
                         emitted_text = True
+                        if _COPILOT_NUMERIC_SELFCHECK_ENABLED:
+                            _answer_text_parts.append(block.text)
                     # Extract citations from web search results
                     if hasattr(block, "citations") and block.citations:
                         try:
@@ -2588,6 +2705,20 @@ async def _stream_agentic_analysis(
         except Exception:
             pass  # never break stream for diagnostics
 
+        # Phase 4 — numeric self-check (default OFF). Detection + telemetry only:
+        # flag $ / % figures in the answer not grounded in any tool result.
+        if _COPILOT_NUMERIC_SELFCHECK_ENABLED and _answer_text_parts:
+            try:
+                _nsc = _numeric_selfcheck("".join(_answer_text_parts), all_tool_results)
+                if _nsc.get("ungrounded"):
+                    logger.warning("numeric_selfcheck: %d/%d ungrounded figures: %s",
+                                   len(_nsc["ungrounded"]), _nsc.get("checked"), _nsc["ungrounded"])
+                else:
+                    logger.info("numeric_selfcheck: %s", _nsc)
+                yield f"data: {json.dumps({'type': 'numeric_selfcheck', **_nsc})}\n\n"
+            except Exception:
+                pass  # never break stream for the self-check
+
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
     except anthropic.APIStatusError as exc:
@@ -2746,6 +2877,18 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
             if sharpe is not None:
                 parts.append(f"Sharpe: {sharpe:.2f}")
             return " | ".join(parts) if len(parts) > 1 else "Portfolio summary generated"
+        elif tool_name == "symbol_intel":
+            if result.get("is_etf"):
+                return f"{result.get('symbol','')} is an ETF — redirected"
+            sigs = result.get("signals") or {}
+            have = [k for k, v in sigs.items() if isinstance(v, dict) and v.get("available")]
+            sym = result.get("symbol", "")
+            return f"{sym} intel: {', '.join(have)}" if have else f"{sym} intel: no supplementary data on file"
+        elif tool_name == "recall_prior_work":
+            sym = result.get("symbol", "")
+            return f"Prior work on {sym} recalled" if result.get("available") else f"No prior work on {sym} on file"
+        elif tool_name == "refresh_la_verdict":
+            return result.get("message") or f"{result.get('symbol','')} refresh: {result.get('status','')}"
         else:
             return f"{tool_name} complete"
     except Exception:

@@ -1269,6 +1269,17 @@ def _valuation_deep_dive(params: dict, user_id: str | None = None) -> dict:
             "sector": screen[5], "industry": screen[6],
         }
 
+    # Macro/regime context for the sector — grounds growth/discount-rate
+    # assumptions in the current rate + cycle backdrop (2026-06-02).
+    try:
+        _sector = screen[5] if screen else None
+        from .macro_context_block import build_macro_context_block
+        _macro = build_macro_context_block(symbol, _sector)
+        if _macro and str(_macro).strip():
+            result["macro_context"] = str(_macro).strip()[:1500]
+    except Exception as e:
+        log.warning("valuation_deep_dive macro_context(%s) failed: %s", symbol, e)
+
     return result
 
 
@@ -3176,3 +3187,449 @@ _register(
     },
     handler=_passthrough,
 )
+
+
+# ===========================================================================
+# Research-agent upgrade (2026-06-02) — symbol_intel + recall_prior_work +
+# refresh_la_verdict.
+#
+# symbol_intel is the single-symbol analogue of compare_symbols: ONE tool that
+# fans out over a typed `signals[]` list and returns a compact, freshness-
+# stamped bundle, instead of ~10 thin per-signal tools (which would push the
+# registry 31→41 and degrade tool-selection). All fetchers return dict|None
+# (or list) and never raise; every block carries an `as_of`/`age_days`/
+# `freshness` triple and degrades to {available: false} when data is absent.
+#
+# Gated by COPILOT_SYMBOL_INTEL_ENABLED (default on); when off the tools never
+# enter the registry, so the matching prompt section in advisor.py is the only
+# other thing to toggle.
+# ===========================================================================
+from datetime import datetime as _dt_intel, timezone as _tz_intel
+
+_SYMBOL_INTEL_ENABLED = os.getenv("COPILOT_SYMBOL_INTEL_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _intel_iso(val) -> str | None:
+    if val is None:
+        return None
+    return val.isoformat() if hasattr(val, "isoformat") else str(val)
+
+
+def _intel_age_days(val) -> int | None:
+    """Whole days between an ISO/date/datetime value and UTC today. None when
+    unparseable. Shared freshness convention across every intel block."""
+    if val is None:
+        return None
+    try:
+        s = val.isoformat() if hasattr(val, "isoformat") else str(val)
+        s = s.strip().replace("Z", "+00:00")
+        try:
+            d = _dt_intel.fromisoformat(s)
+        except ValueError:
+            d = _dt_intel.strptime(s[:10], "%Y-%m-%d")
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=_tz_intel.utc)
+        return max(0, (_dt_intel.now(_tz_intel.utc) - d).days)
+    except Exception:
+        return None
+
+
+def _intel_freshness(age_days: int | None) -> str:
+    if age_days is None:
+        return "as-of date unknown"
+    if age_days <= 7:
+        return f"{age_days}d old — fresh"
+    if age_days <= 45:
+        return f"{age_days}d old — recent"
+    if age_days <= 120:
+        return f"{age_days}d old — STALE; cross-check vs latest earnings/news"
+    return f"{age_days}d old — VERY STALE; likely superseded"
+
+
+def _dir(v) -> str:
+    return "up" if isinstance(v, (int, float)) and v > 0 else "down" if isinstance(v, (int, float)) and v < 0 else "flat"
+
+
+# ── per-signal compactors (trim source dict → decision-relevant fields) ──────
+
+def _compact_consensus(raw: dict) -> dict:
+    as_of = raw.get("ratings_fetched_at")
+    age = _intel_age_days(as_of)
+    rev = raw.get("revision_momentum_90d")
+    return {
+        "available": True, "as_of": _intel_iso(as_of), "age_days": age, "freshness": _intel_freshness(age),
+        "rating_dist": {"buy": raw.get("buy_count") or 0, "hold": raw.get("hold_count") or 0, "sell": raw.get("sell_count") or 0},
+        "num_analysts": raw.get("num_analysts"),
+        "target_low": raw.get("sell_side_pt_low"), "target_mean": raw.get("sell_side_pt_mean"), "target_high": raw.get("sell_side_pt_high"),
+        "target_dispersion": raw.get("sell_side_dispersion"),
+        "revision_momentum_90d": rev, "revision_direction": _dir(rev),
+        "rating_momentum_90d": raw.get("rating_momentum_90d"),
+        "beat_rate_8q": raw.get("beat_rate_8q"), "beat_streak": raw.get("beat_streak"),
+    }
+
+
+def _compact_insider(raw: dict) -> dict:
+    age = _intel_age_days(raw.get("run_ts"))
+    return {
+        "available": True, "as_of": _intel_iso(raw.get("run_ts")), "age_days": age, "freshness": _intel_freshness(age),
+        "net_buy_90d_usd": raw.get("net_buy_90d_usd"), "net_buy_180d_usd": raw.get("net_buy_180d_usd"),
+        "exec_buy_count": raw.get("exec_buy_count"), "exec_sell_count": raw.get("exec_sell_count"),
+        "director_buy_count": raw.get("director_buy_count"),
+        "cluster_buy_flag": raw.get("cluster_buy_flag"), "cluster_buy_count": raw.get("cluster_buy_count"),
+        "buy_sell_ratio": raw.get("buy_sell_ratio"),
+        "major_holder_entry": raw.get("major_holder_entry"), "major_holder_exit": raw.get("major_holder_exit"),
+    }
+
+
+def _compact_institutional(raw: dict) -> dict:
+    as_of = raw.get("as_of") or raw.get("filing_date")
+    age = _intel_age_days(as_of)
+    holders = []
+    for h in (raw.get("top_holders") or [])[:5]:
+        holders.append({"name": h.get("institution_name"), "shares": h.get("shares"),
+                        "pct": h.get("pct") or h.get("portfolio_pct"),
+                        "qoq_change": h.get("qoq_change") or h.get("change_shares")})
+    ncp = raw.get("net_change_pct")
+    return {
+        "available": True, "as_of": _intel_iso(as_of), "age_days": age, "freshness": _intel_freshness(age),
+        "holder_count": raw.get("holder_count"), "net_change_pct": ncp,
+        "net_flow_direction": "accumulating" if isinstance(ncp, (int, float)) and ncp > 0 else "distributing" if isinstance(ncp, (int, float)) and ncp < 0 else "flat",
+        "top_holders": holders,
+    }
+
+
+def _compact_short(raw: dict) -> dict:
+    as_of = raw.get("settlement_date")
+    age = _intel_age_days(as_of)
+    chg = raw.get("change_pct")
+    return {
+        "available": True, "as_of": _intel_iso(as_of), "age_days": age, "freshness": _intel_freshness(age),
+        "short_pct_of_shares": raw.get("pct_of_shares_outstanding"),
+        "days_to_cover": raw.get("days_to_cover"),
+        "change_pct_vs_prior": chg, "trend": "rising" if isinstance(chg, (int, float)) and chg > 0 else "falling" if isinstance(chg, (int, float)) and chg < 0 else "flat",
+    }
+
+
+def _compact_short_seller(raw: dict) -> dict:
+    age = _intel_age_days(raw.get("most_recent_at"))
+    reports = []
+    for r in (raw.get("reports") or [])[:3]:
+        reports.append({"firm": r.get("firm"), "date": _intel_iso(r.get("published_at")),
+                        "title": (r.get("title") or "")[:160], "url": r.get("url")})
+    return {
+        "available": True, "as_of": _intel_iso(raw.get("most_recent_at")), "age_days": age, "freshness": _intel_freshness(age),
+        "report_count": raw.get("count"), "firms": raw.get("firms"), "reports": reports,
+    }
+
+
+def _compact_transcript(raw: dict) -> dict:
+    as_of = raw.get("call_date")
+    age = _intel_age_days(as_of)
+    fg = raw.get("forward_guidance") or {}
+    conf = raw.get("confidence_signals") or {}
+    qna = []
+    for q in (raw.get("qna_concerns") or [])[:3]:
+        if isinstance(q, dict):
+            qna.append(str(q.get("concern") or q.get("topic") or q.get("question") or q)[:140])
+        else:
+            qna.append(str(q)[:140])
+    return {
+        "available": True, "as_of": _intel_iso(as_of), "age_days": age, "freshness": _intel_freshness(age),
+        "quarter": raw.get("quarter_label"),
+        "guidance_direction": fg.get("direction") or fg.get("revenue_direction"),
+        "guidance_magnitude": fg.get("magnitude"),
+        "management_tone": conf.get("tone") or conf.get("confidence"),
+        "hedging_flags": conf.get("hedging_count") or conf.get("hedging_flags"),
+        "key_qa_concerns": qna,
+        "summary": (raw.get("summary") or "")[:280] or None,
+    }
+
+
+def _compact_segments(raw) -> dict:
+    segs = []
+    for s in (raw or [])[:6]:
+        segs.append({"name": s.get("name"), "revenue": s.get("current_revenue"),
+                     "pct_of_revenue": s.get("fraction_of_revenue"),
+                     "cagr_3y": s.get("cagr_3y") or s.get("cagr"), "fy": s.get("fy")})
+    return {"available": True, "segments": segs} if segs else {"available": False}
+
+
+def _compact_news(raw: dict) -> dict:
+    windows = raw.get("windows") or {}
+    w = windows.get(30) or windows.get("30") or {}
+    sev_max = None
+    bysev = (w.get("by_severity") if isinstance(w, dict) else {}) or {}
+    for s in ("severe", "high", "medium", "low"):
+        if bysev.get(s):
+            sev_max = s
+            break
+    return {
+        "available": True, "as_of": None, "freshness": "rolling 30/90d window",
+        "window_days": 30, "event_count_30d": w.get("n") if isinstance(w, dict) else None,
+        "severity_max": sev_max, "sentiment_trend": raw.get("trend"),
+        "net_sentiment_pct": raw.get("net_sentiment_pct"),
+        "notable": (raw.get("notable") or [])[:3],
+    }
+
+
+def _compact_guidance(raw: dict) -> dict:
+    as_of = raw.get("as_of")
+    age = _intel_age_days(as_of)
+    return {
+        "available": True, "as_of": _intel_iso(as_of), "age_days": age, "freshness": _intel_freshness(age),
+        "quarters_analyzed": raw.get("n_quarters_analyzed"),
+        "hits": raw.get("hits_count"), "misses": raw.get("misses_count"),
+        "over_promise_count": raw.get("over_promise_count"), "sandbag_count": raw.get("sandbag_count"),
+        "credibility_score": raw.get("credibility_score"), "credibility_band": raw.get("band"),
+        "summary": (raw.get("summary") or "")[:240] or None,
+    }
+
+
+def _compact_pdufa(raw) -> dict:
+    items = []
+    for p in (raw or [])[:5]:
+        items.append({"drug": p.get("drug_name"), "indication": p.get("indication"),
+                      "pdufa_date": p.get("pdufa_date"), "drug_type": p.get("drug_type"),
+                      "source_url": p.get("source_url")})
+    return {"available": True, "catalysts": items} if items else {"available": False}
+
+
+# ── fetch wrappers (lazy import; each returns dict|None|list, never raises) ──
+
+def _f_consensus(sym):
+    from .consensus_engine import fetch_consensus_signals
+    return fetch_consensus_signals(sym)
+
+
+def _f_insider(sym):
+    from .insider_engine import fetch_insider_signals
+    return fetch_insider_signals(sym)
+
+
+def _f_institutional(sym):
+    from .institutional_engine import fetch_institutional_signal
+    return fetch_institutional_signal(sym)
+
+
+def _f_short(sym):
+    from .short_interest import fetch_short_interest_signal
+    return fetch_short_interest_signal(sym)
+
+
+def _f_short_seller(sym):
+    from .short_seller_engine import fetch_short_seller_signal
+    return fetch_short_seller_signal(sym)
+
+
+def _f_transcript(sym):
+    from .transcript_extraction import get_latest_transcript_signals
+    return get_latest_transcript_signals(sym)
+
+
+def _f_segments(sym):
+    from .segment_engine import get_segment_historicals
+    return get_segment_historicals(sym)
+
+
+def _f_news(sym):
+    from .news_momentum import get_news_momentum
+    return get_news_momentum(sym)
+
+
+def _f_guidance(sym):
+    from .guidance_consistency_engine import fetch_guidance_consistency
+    return fetch_guidance_consistency(sym)
+
+
+def _f_pdufa(sym):
+    from .pdufa_engine import fetch_pdufa_for_symbol
+    return fetch_pdufa_for_symbol(sym)
+
+
+# signal -> (fetch, compact). Module-level so compare_symbols could reuse them.
+_INTEL_MAP = {
+    "consensus": (_f_consensus, _compact_consensus),
+    "insider": (_f_insider, _compact_insider),
+    "institutional": (_f_institutional, _compact_institutional),
+    "short": (_f_short, _compact_short),
+    "short_seller": (_f_short_seller, _compact_short_seller),
+    "transcript": (_f_transcript, _compact_transcript),
+    "segments": (_f_segments, _compact_segments),
+    "news": (_f_news, _compact_news),
+    "guidance": (_f_guidance, _compact_guidance),
+    "pdufa": (_f_pdufa, _compact_pdufa),
+}
+_INTEL_VALID = set(_INTEL_MAP)
+_INTEL_CORE = ("consensus", "insider", "transcript", "news")
+
+
+def _symbol_intel(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").strip().upper()
+    if not symbol:
+        return {"type": "symbol_intel", "error": "symbol required"}
+    from .etf_constituents_engine import is_etf
+    if is_etf(symbol):
+        return {"type": "symbol_intel", "symbol": symbol, "is_etf": True,
+                "message": f"{symbol} is an ETF — these signals are equity-only; use etf_analysis for holdings/exposure."}
+    requested = params.get("signals") or list(_INTEL_CORE)
+    signals = [s for s in dict.fromkeys(requested) if s in _INTEL_VALID] or list(_INTEL_CORE)
+
+    def _one(sig: str):
+        fetch, compact = _INTEL_MAP[sig]
+        try:
+            raw = fetch(symbol)
+        except Exception as e:
+            log.warning("symbol_intel %s/%s fetch failed: %s", symbol, sig, e)
+            raw = None
+        try:
+            return sig, (compact(raw) if raw else {"available": False})
+        except Exception as e:
+            log.warning("symbol_intel %s/%s compact failed: %s", symbol, sig, e)
+            return sig, {"available": False}
+
+    results: dict[str, Any] = {}
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    with ThreadPoolExecutor(max_workers=min(len(signals), 4)) as ex:
+        futs = {ex.submit(_one, s): s for s in signals}
+        try:
+            for f in as_completed(futs, timeout=30):
+                sig, block = f.result()
+                results[sig] = block
+        except Exception:
+            for s in signals:
+                results.setdefault(s, {"available": False, "note": "timed out"})
+
+    return {
+        "type": "symbol_intel", "symbol": symbol,
+        "today": _dt_intel.now(_tz_intel.utc).strftime("%Y-%m-%d"),
+        "signals": results,
+        "citation_guidance": (
+            "Cite each claim with its signal + as_of date (e.g. 'Vanguard added 4% QoQ "
+            "[institutional · 2026-03-31]'). Blocks with available=false mean NO data on file — "
+            "say so plainly, never fabricate. Caveat any block flagged STALE/VERY STALE. These are "
+            "supplementary signals — for valuation/targets use valuation_deep_dive / get_la_verdict."
+        ),
+    }
+
+
+def _recall_prior_work(params: dict, user_id: str | None = None) -> dict:
+    """Surface accumulated knowledge + the user's prior living thesis for a
+    symbol so the agent has continuity across conversations."""
+    symbol = (params.get("symbol") or "").strip().upper()
+    if not symbol:
+        return {"type": "recall_prior_work", "error": "symbol required"}
+    out: dict[str, Any] = {"type": "recall_prior_work", "symbol": symbol, "available": False}
+    try:
+        from .knowledge_base import get_knowledge_summary
+        kb = get_knowledge_summary(symbol) or {}
+        if (kb.get("total_active") or 0) > 0:
+            out["available"] = True
+            out["knowledge"] = {"count": kb.get("total_active"), "by_type": kb.get("by_type"),
+                                "last_updated": _intel_iso(kb.get("last_updated"))}
+    except Exception as e:
+        log.warning("recall_prior_work kb(%s) failed: %s", symbol, e)
+    try:
+        if user_id:
+            from .thesis_manager import fetch_thesis
+            th = fetch_thesis(symbol, user_id)
+            if th:
+                out["available"] = True
+                out["prior_thesis"] = {
+                    "view": th.get("view"), "conviction": th.get("conviction"),
+                    "as_of": _intel_iso(th.get("updated_at") or th.get("created_at")),
+                    "one_liner": (th.get("thesis_one_liner") or th.get("summary") or "")[:200] or None,
+                }
+    except Exception as e:
+        log.warning("recall_prior_work thesis(%s) failed: %s", symbol, e)
+    out["guidance"] = ("Use to anchor continuity ('When we last reviewed X on <date> we flagged …'). "
+                       "If available=false, we have no prior work on file — start fresh, don't invent history.")
+    return out
+
+
+def _refresh_la_verdict(params: dict, user_id: str | None = None) -> dict:
+    """Trigger a fresh Lead Analyst run for a stale/uncovered symbol. Async —
+    numbers land in minutes, NOT this turn."""
+    symbol = (params.get("symbol") or "").strip().upper()
+    if not symbol:
+        return {"type": "refresh_la_verdict", "error": "symbol required"}
+    try:
+        from .analysis_eligibility import ensure_analysis_for_click
+        res = ensure_analysis_for_click(user_id or "default", symbol) or {}
+        status = res.get("status")
+        if status == "ready":
+            msg = f"{symbol} already has fresh analysis on file — read it with get_la_verdict."
+        elif status == "pending":
+            msg = (f"Kicked off a fresh Lead Analyst run for {symbol}. Updated numbers land in a few "
+                   f"minutes — NOT available this turn; tell the user to check back shortly.")
+        else:
+            reason = res.get("reason")
+            if reason == "starter_quota":
+                msg = f"Couldn't refresh {symbol}: daily research limit reached. Suggest upgrading to Pro for unlimited."
+            else:
+                msg = f"Couldn't refresh {symbol} ({reason or 'unavailable'})."
+        return {"type": "refresh_la_verdict", "symbol": symbol, "status": status, "detail": res, "message": msg}
+    except Exception as e:
+        log.warning("refresh_la_verdict(%s) failed: %s", symbol, e)
+        return {"type": "refresh_la_verdict", "symbol": symbol, "status": "error", "message": str(e)}
+
+
+if _SYMBOL_INTEL_ENABLED:
+    _register(
+        name="symbol_intel",
+        description=(
+            "Pull supplementary signals for ONE stock and return a compact, freshness-stamped bundle. "
+            "Signals: insider (Form 4 net buys/sells, clustering), institutional (13F top holders, QoQ flow), "
+            "consensus (analyst ratings dist, price targets, revision trend), short (FINRA short %, days-to-cover), "
+            "short_seller (Hindenburg/Muddy Waters reports), transcript (guidance direction, mgmt tone/hedging, Q&A), "
+            "segments (revenue by product/geo), news (event count/severity/sentiment trend), guidance (beat/miss vs own "
+            "guidance, credibility), pdufa (biotech FDA catalyst dates). Omit `signals` for the CORE set "
+            "[consensus, insider, transcript, news]. Request only what the question needs — 'who's buying X' → "
+            "[insider, institutional]; 'is the short/bear thesis credible' → [short, short_seller]; 'guidance trend' → "
+            "[transcript, guidance, consensus]. NOT for valuation/targets/forensics (use valuation_deep_dive, "
+            "forensic_check, get_la_verdict). ETFs rejected (use etf_analysis). Cite each block's as_of; "
+            "available=false means no data — never fabricate."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "Stock ticker"},
+                "signals": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": list(_INTEL_VALID)},
+                    "description": "Which signal blocks to fetch. Omit for the core set [consensus, insider, transcript, news].",
+                },
+            },
+            "required": ["symbol"],
+        },
+        handler=_symbol_intel,
+    )
+    _register(
+        name="recall_prior_work",
+        description=(
+            "Recall what Dawo has previously concluded about a stock — accumulated knowledge-base notes and the user's "
+            "prior living thesis (view/conviction/as_of). Use for continuity questions ('what did we conclude about NVDA "
+            "last week', 'has our view changed'). Returns available=false when there's no prior work on file. NOT a "
+            "market-data tool (use symbol_intel) and NOT the current verdict (use get_la_verdict)."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"symbol": {"type": "string", "description": "Stock ticker"}},
+            "required": ["symbol"],
+        },
+        handler=_recall_prior_work,
+    )
+    _register(
+        name="refresh_la_verdict",
+        description=(
+            "Trigger a FRESH Lead Analyst run for a symbol whose verdict is stale (>30d) or missing. Async — the updated "
+            "numbers land in a few minutes, NOT in this turn, so never present them as current. Returns status "
+            "ready | pending | blocked. Use only after get_la_verdict shows a stale/absent verdict AND the user wants "
+            "current numbers. Consumes a Starter research credit (returns blocked/starter_quota if exhausted)."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"symbol": {"type": "string", "description": "Stock ticker"}},
+            "required": ["symbol"],
+        },
+        handler=_refresh_la_verdict,
+    )
