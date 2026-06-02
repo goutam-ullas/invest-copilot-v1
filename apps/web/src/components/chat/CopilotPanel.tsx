@@ -198,31 +198,9 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     [sendMessage, screen, currentSymbolForChat],
   );
 
-  // Proactive greeting: when creating a new session with a portfolio
-  // loaded on the portfolio screen, Dawo speaks first.
-  const proactiveGreetSentRef = useRef(false);
   const handleNewSession = useCallback(() => {
     newSession();
-    proactiveGreetSentRef.current = false;
   }, [newSession]);
-
-  useEffect(() => {
-    if (
-      !proactiveGreetSentRef.current &&
-      messages.length === 0 &&
-      !sessionLoading &&
-      !streaming &&
-      !isDemoSession &&
-      portfolioSymbols.length > 0 &&
-      (screen === "portfolio" || screen === "updates")
-    ) {
-      proactiveGreetSentRef.current = true;
-      sendWithContext(
-        "Welcome me and share one quick observation about my portfolio. Then suggest 2-3 things I could explore.",
-        { hidden: true, greeting: true },
-      );
-    }
-  }, [messages.length, sessionLoading, streaming, isDemoSession, portfolioSymbols.length, screen, sendWithContext]);
 
   // Toggle a tool row's expanded details. Records the toolId as a
   // user-initiated toggle so the post-streaming auto-collapse leaves it alone.

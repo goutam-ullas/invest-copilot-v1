@@ -74,7 +74,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
 
   if (currentSymbol) {
     return {
-      heading: `You're looking at ${currentSymbol}`,
+      heading: currentSymbol,
       cards: [
         { icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: `Deep dive on ${currentSymbol}`, subtitle: "Valuation, bear case, thesis risk", message: `Deep dive on ${currentSymbol}. Is the valuation justified, what's the bear case, and what would break the thesis?` },
         { icon: "M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4", label: "Compare to peers", subtitle: "Who's the best bet?", message: `Compare ${currentSymbol} to its 2-3 closest peers across quality, valuation, and momentum. Which is the best risk-adjusted bet?` },
@@ -87,7 +87,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
   if (screen === "portfolio" || screen === "updates") {
     if (!hasPortfolio) {
       return {
-        heading: "Let's get started",
+        heading: "Upload your portfolio",
         cards: [
           { icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12", label: "Upload your portfolio", subtitle: "CSV or screenshot — I'll do the rest", action: "upload" },
           { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Try a sample portfolio", subtitle: "Explore what Dawo can do", message: "Load the sample portfolio and give me a quick review." },
@@ -111,12 +111,25 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
       cards.push({ icon: "M13 10V3L4 14h7v7l9-11h-7z", label: `${pct}% in ${sector.name}`, subtitle: "Crash-test this exposure", message: `Stress test my portfolio against a 30% drop in ${sector.name}. Show worst-hit positions and total dollar impact.` });
     }
     cards.push({ icon: "M12 6v6m0 0v6m0-6h6m-6 0H6", label: "What's my best move?", subtitle: "Top priorities right now", message: "What are the top 3 things I should be paying attention to in my portfolio right now? Rank by impact." });
-    return { heading: "I can see your portfolio", cards: cards.slice(0, 4) };
+
+    // Data-derived heading — brief observation, not a greeting
+    let heading = `${holdings.length} holdings`;
+    if (top.length > 0) {
+      const topSym = top[0].symbol;
+      const topPct = ((top[0].weight ?? 0) * 100).toFixed(0);
+      const top5Pct = top.slice(0, 5).reduce((s, h) => s + (h.weight ?? 0), 0) * 100;
+      if (top5Pct > 70) {
+        heading = `Top 5 are ${top5Pct.toFixed(0)}% of your portfolio — ${topSym} leads at ${topPct}%`;
+      } else {
+        heading = `${topSym} is your biggest at ${topPct}%`;
+      }
+    }
+    return { heading, cards: cards.slice(0, 4) };
   }
 
   if (screen === "opportunities") {
     return {
-      heading: "Looking for ideas?",
+      heading: "Ideas that fit your portfolio",
       cards: [
         { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Best opportunity for me", subtitle: "Matched to your portfolio gaps", message: "Which opportunity from the ideas feed best fits my portfolio's gaps? Walk me through why." },
         { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Explain the top pick", subtitle: "Bull case, bear case, what to watch", message: "Walk me through the #1 ranked opportunity. What's the bull case, bear case, and what would you watch?" },
