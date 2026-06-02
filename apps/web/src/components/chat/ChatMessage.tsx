@@ -3,6 +3,7 @@
 import type { ChatMessage as ChatMessageType } from "@/lib/chat-types";
 import { useChat } from "@/providers/ChatProvider";
 import { useAuth } from "@/providers/AuthProvider";
+import { wrapGlossaryTerms } from "./GlossaryHint";
 
 const STOP_WORDS = new Set(["a", "an", "the", "at", "me", "my", "it", "is", "on", "to", "do", "in", "up", "if", "or", "so", "no", "of", "for"]);
 
@@ -29,7 +30,7 @@ function detectArtifact(text: string): { type: string; symbol?: string; label: s
  * Parse markdown-style tables from text.
  * Detects lines with | separators and renders as HTML table.
  */
-function parseContent(text: string): React.ReactNode[] {
+function parseContent(text: string, gloss?: GlossCtx): React.ReactNode[] {
   const lines = text.split("\n");
   const result: React.ReactNode[] = [];
   let i = 0;
@@ -53,7 +54,7 @@ function parseContent(text: string): React.ReactNode[] {
     if (line.trim()) {
       result.push(
         <p key={result.length}>
-          {renderInlineFormatting(line)}
+          {renderInlineFormatting(line, gloss)}
         </p>
       );
     } else {
@@ -98,8 +99,16 @@ function renderLinkContent(inner: string, baseKey: string): React.ReactNode {
   return <span key={`${baseKey}-inner`}>{child}</span>;
 }
 
-function renderInlineFormatting(text: string): React.ReactNode[] {
+type GlossCtx = { seen: Set<string>; enabled: boolean };
+
+function renderInlineFormatting(text: string, gloss?: GlossCtx): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
+  // Plain-text slices (between links/bold/code) are the ONLY place glossary
+  // terms get auto-linked — never inside links, code, or table cells.
+  const pushText = (s: string) => {
+    if (gloss?.enabled) parts.push(...wrapGlossaryTerms(s, gloss));
+    else parts.push(s);
+  };
   // Combined regex — order matters: markdown links first so "**label**"
   // inside a link's label doesn't get pre-consumed by the bold branch;
   // bare URLs are tried only AFTER markdown-link matching so a URL
@@ -115,7 +124,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
 
   while ((match = regex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      parts.push(text.slice(lastIndex, match.index));
+      pushText(text.slice(lastIndex, match.index));
     }
     // Groups: 1=link text, 2=link url, 3=link title, 4=bold-or-code, 5=bare-url
     if (match[2]) {
@@ -175,7 +184,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
   }
 
   if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
+    pushText(text.slice(lastIndex));
   }
 
   return parts.length > 0 ? parts : [text];
@@ -255,7 +264,9 @@ export function ChatMessage({ msg }: { msg: ChatMessageType }) {
             </div>
           ) : (
             <>
-              {parseContent(msg.content)}
+              {/* Glossary auto-linking: only on COMPLETED messages (not while
+                  streaming), first-occurrence-per-message via the shared seen set. */}
+              {parseContent(msg.content, { seen: new Set<string>(), enabled: !msg.streaming })}
               {msg.streaming && <span className="streamCursor" />}
               {/* Path C extension (2026-05-18) — per-message research
                   disclaimer pinned below every assistant bubble. Shown

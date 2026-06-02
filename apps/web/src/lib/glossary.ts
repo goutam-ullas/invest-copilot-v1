@@ -1191,3 +1191,54 @@ export type GlossaryTerm = keyof typeof GLOSSARY;
 export function getGlossaryEntry(term: string): GlossaryEntry | undefined {
   return (GLOSSARY as Record<string, GlossaryEntry>)[term];
 }
+
+/**
+ * Proactive chat glossary auto-linking (2026-06-02).
+ *
+ * A HAND-CURATED display-form → glossary-key list. We intentionally do NOT
+ * auto-derive from every label/short — ambiguous keys ("beta", "alpha", bare
+ * "PE") would false-match common English. Every entry here is an unambiguous
+ * term that, when it appears in assistant prose, is safe to wrap with a hover
+ * definition. Add only terms whose display form can't collide with ordinary words.
+ */
+const CHAT_AUTOLINK_TERMS: Array<[string, GlossaryTerm]> = [
+  ["Forward P/E", "pe_fwd"], ["forward P/E", "pe_fwd"],
+  ["P/E ratio", "pe_ttm"], ["P/E", "pe_ttm"],
+  ["EV/EBITDA", "ev_ebitda"], ["EV / EBITDA", "ev_ebitda"], ["EV/Revenue", "ev_revenue"],
+  ["P/S", "ps_ratio"], ["P/FCF", "p_fcf"], ["PEG ratio", "peg"], ["PEG", "peg"],
+  ["FCF yield", "fcf_yield"], ["free cash flow yield", "fcf_yield"],
+  ["dividend yield", "div_yield"], ["reverse DCF", "reverse_dcf"], ["DCF", "dcf"],
+  ["sum-of-parts", "sotp"], ["CAGR", "cagr"],
+  ["ROIC", "roic"], ["ROTCE", "rotce"], ["ROE", "roe"],
+  ["EBITDA margin", "ebitda_margin"], ["operating margin", "operating_margin"],
+  ["gross margin", "gross_margin"], ["net margin", "net_margin"],
+  ["Beneish M-Score", "beneish_m"], ["Beneish M", "beneish_m"],
+  ["Piotroski F-Score", "piotroski_f"], ["Piotroski", "piotroski_f"],
+  ["Altman Z-Score", "altman_z"], ["Altman Z", "altman_z"],
+  ["accruals ratio", "accruals_ratio"], ["cash conversion", "cash_conversion"],
+  ["HHI", "hhi"], ["CVaR", "cvar_95"], ["VaR", "var_95"],
+  ["Sharpe ratio", "sharpe"], ["Sortino ratio", "sortino"], ["max drawdown", "max_drawdown_perf"],
+  ["buyback yield", "buyback_yield"], ["diversification ratio", "diversification_ratio"],
+  ["tracking error", "tracking_error"],
+];
+
+let _chatGlossaryCache: { regex: RegExp; map: Map<string, GlossaryTerm> } | null = null;
+
+/**
+ * Build (memoized) a matcher for chat auto-linking: a global regex over the
+ * curated display forms (longest-first so "Forward P/E" wins over "P/E"), and a
+ * display→key map. Lookarounds exclude word-char/slash neighbors so we never
+ * match inside a larger token (e.g. "P/E" inside "AP/Es" or "VaR" inside "CVaR").
+ */
+export function getChatGlossaryMatcher(): { regex: RegExp; map: Map<string, GlossaryTerm> } {
+  if (_chatGlossaryCache) return _chatGlossaryCache;
+  const map = new Map<string, GlossaryTerm>();
+  for (const [display, key] of CHAT_AUTOLINK_TERMS) {
+    if (getGlossaryEntry(key)) map.set(display, key);
+  }
+  const displays = [...map.keys()].sort((a, b) => b.length - a.length);
+  const escaped = displays.map((d) => d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const regex = new RegExp(`(?<![\\w/])(${escaped.join("|")})(?![\\w/])`, "g");
+  _chatGlossaryCache = { regex, map };
+  return _chatGlossaryCache;
+}

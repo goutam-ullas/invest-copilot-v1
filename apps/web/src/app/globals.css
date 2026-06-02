@@ -3480,6 +3480,17 @@ html { scroll-behavior: smooth; }
   text-decoration-color: var(--accent);
 }
 
+/* Proactive glossary terms in chat prose — subtle dotted underline; native
+   title tooltip carries the plain-English definition. Theme-token colored. */
+.chatGlossaryTerm {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--border-strong, var(--muted));
+  text-decoration-thickness: 1px;
+  cursor: help;
+}
+.chatGlossaryTerm:hover { text-decoration-color: var(--accent); }
+
 /* Tables in chat */
 .chatTable {
   overflow-x: auto;
