@@ -16,6 +16,7 @@
 import React, { useEffect, useState } from "react";
 import { fetchMacroNewsStream } from "@/lib/client";
 import type { NewsEvent, NewsEventSeverity } from "@/lib/types";
+import { stripHtml } from "@/lib/sanitize";
 import { CardHeader } from "./_internal/CardHeader";
 import { FONT, SPACE, RADIUS, BORDER, TONE } from "./_tokens";
 
@@ -174,7 +175,7 @@ export function NewsEventStrip({ region, onSelect }: Props) {
                   whiteSpace: "nowrap",
                 }}
               >
-                {e.headline}
+                {stripHtml(e.headline)}
               </span>
               <span style={{ fontSize: FONT.xs, color: "var(--muted)", flexShrink: 0 }}>
                 {timeAgo(e.classified_at)}

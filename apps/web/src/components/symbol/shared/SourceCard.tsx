@@ -18,6 +18,7 @@
 import React from "react";
 import type { EvidenceItem } from "@/lib/symbolTypes";
 import { TYPE, RADIUS, SPACE, SURFACE, tone } from "../system/tokens";
+import { stripHtml } from "@/lib/sanitize";
 
 const PROV_COLOR: Record<string, string> = {
   independent: tone("good"),
@@ -90,7 +91,7 @@ export function SourceCard({
             {item.id}
           </span>
         )}
-        <span style={{ ...TYPE.bodyStrong, fontSize: "0.8rem" }}>{item.source_name}</span>
+        <span style={{ ...TYPE.bodyStrong, fontSize: "0.8rem", overflowWrap: "anywhere", minWidth: 0 }}>{stripHtml(item.source_name)}</span>
         {meta && <span style={TYPE.caption}>{meta}</span>}
       </div>
 
@@ -104,9 +105,10 @@ export function SourceCard({
             borderLeft: `2px solid ${SURFACE.border}`,
             paddingLeft: 8,
             fontStyle: "italic",
+            overflowWrap: "anywhere",
           }}
         >
-          “{item.excerpt}”
+          “{stripHtml(item.excerpt)}”
         </div>
       ) : item.datapoint ? (
         <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>

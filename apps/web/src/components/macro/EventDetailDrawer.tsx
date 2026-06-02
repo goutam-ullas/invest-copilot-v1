@@ -10,6 +10,7 @@
 import React, { useEffect } from "react";
 import type { NewsEvent } from "@/lib/types";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { stripHtml } from "@/lib/sanitize";
 
 type Props = {
   event: NewsEvent;
@@ -121,8 +122,8 @@ export function EventDetailDrawer({ event, onClose }: Props) {
           </button>
         </div>
 
-        <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, lineHeight: 1.35 }}>
-          {event.headline}
+        <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, lineHeight: 1.35, overflowWrap: "anywhere" }}>
+          {stripHtml(event.headline)}
         </h2>
 
         <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
