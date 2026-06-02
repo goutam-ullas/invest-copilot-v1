@@ -162,6 +162,18 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const autoExpandedRef = useRef<Set<string>>(new Set());
   const [chatSendCount, setChatSendCount] = useState(0);
 
+  // Toggle a tool row's expanded details. Records the toolId as a
+  // user-initiated toggle so the post-streaming auto-collapse leaves it alone.
+  const toggleToolExpanded = useCallback((toolId: string) => {
+    userToggledToolsRef.current.add(toolId);
+    setExpandedTools((prev) => {
+      const next = new Set(prev);
+      if (next.has(toolId)) next.delete(toolId);
+      else next.add(toolId);
+      return next;
+    });
+  }, []);
+
   // Demo welcome message is injected by ChatProvider during session init
   // (avoids duplicate due to mount/restore race conditions)
 
@@ -795,28 +807,29 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             // 2026-05-18 — users rarely glance at elapsed time, and
             // the button-text variant was ~40px wide vs ~16px for the
             // chevron with the same affordance.
+            // The whole header row is the click target (Codex/Claude-Code
+            // style) — quiet gray line, click anywhere to expand details.
             return (
               <div key={m.id} className="chatToolEvent chatToolDone">
-                <div className="chatToolHeader">
+                <div
+                  className="chatToolHeader"
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isExpanded}
+                  title={isExpanded ? "Collapse details" : "Expand details"}
+                  onClick={() => toggleToolExpanded(toolId)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      toggleToolExpanded(toolId);
+                    }
+                  }}
+                >
                   <span className="chatToolIcon">✓</span>
                   <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).summary}</span>
-                  <button
-                    className="chatToolViewBtn"
-                    aria-label={isExpanded ? "Collapse details" : "Expand details"}
-                    title={isExpanded ? "Collapse details" : "Expand details"}
-                    onClick={() => {
-                      // Record this as a user-initiated toggle so the
-                      // post-streaming auto-collapse doesn't undo it.
-                      userToggledToolsRef.current.add(toolId);
-                      setExpandedTools(prev => {
-                        const next = new Set(prev);
-                        if (next.has(toolId)) next.delete(toolId); else next.add(toolId);
-                        return next;
-                      });
-                    }}
-                  >
+                  <span className="chatToolViewBtn" aria-hidden="true">
                     {isExpanded ? "▴" : "▾"}
-                  </button>
+                  </span>
                 </div>
                 {isExpanded && toolResult && (
                   toolName === "natural_language_screen" && Array.isArray(toolResult?.results) ? (

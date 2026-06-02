@@ -6344,51 +6344,56 @@ select.input,
 }
 
 /* ─── Tool Event Styling ────────────────────────────────────────────────── */
+/* Tool-call rows — Codex / Claude-Code style: a quiet inline gray line, the
+   whole header row is the click target, details expand below. No colored
+   stripes / tints / slide-in (2026-06-02 minimalist pass). */
 .chatToolEvent {
-  padding: 6px 10px;
-  margin: 4px 12px;
-  border-left: 3px solid var(--accent);
-  background: rgba(51, 136, 204, 0.04);
-  border-radius: 0 6px 6px 0;
+  padding: 2px 0;
+  margin: 2px 12px;
   font-size: 0.75rem;
-  color: var(--text);
-  animation: fadeSlideIn 0.3s ease-out;
+  color: var(--muted);
 }
 @keyframes fadeSlideIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .chatToolIcon {
-  font-size: 0.82rem;
+  font-size: 0.72rem;
   flex-shrink: 0;
+  color: var(--muted);
 }
-.chatToolRunning { color: var(--accent); display: flex; align-items: center; gap: 6px; }
-.chatToolDone { border-left-color: var(--tone-ok, #22c55e); }
-.chatToolError { border-left-color: var(--tone-concern, #ef4444); color: var(--tone-concern, #ef4444); display: flex; align-items: center; gap: 6px; }
+.chatToolRunning { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.chatToolDone { color: var(--muted); }
+/* errors keep a quiet (chat-scoped, desaturated) semantic red */
+.chatToolError { color: var(--tone-bad); display: flex; align-items: center; gap: 6px; }
 .chatToolViewBtn {
   margin-left: auto;
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--muted);
   cursor: pointer;
   font-size: 0.72rem;
-  font-weight: 600;
   padding: 0;
 }
-.chatToolViewBtn:hover { text-decoration: underline; }
 .chatToolHeader {
   display: flex;
   align-items: center;
   gap: 6px;
+  cursor: pointer;
+  transition: color 0.15s;
 }
+.chatToolHeader:hover { color: var(--text-2); }
+.chatToolHeader:hover .chatToolViewBtn { color: var(--text-2); }
+.chatToolHeader strong { font-weight: 600; color: var(--text-2); }
 .chatToolResultPre {
   margin: 6px 0 2px 0;
   padding: 8px 10px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--card2);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 0.7rem;
   line-height: 1.45;
-  color: var(--text-muted, #999);
+  color: var(--muted);
   overflow-x: auto;
   max-height: 300px;
   overflow-y: auto;
