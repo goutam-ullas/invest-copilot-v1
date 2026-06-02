@@ -108,11 +108,16 @@ const TOOL_SHORTCUTS: {
   icon: string;
   label: string;
   actionType: "stress_test" | "what_if" | "screen" | "forensics";
+  tip: string;
 }[] = [
-  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Stress Test", actionType: "stress_test" },
-  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What-If", actionType: "what_if" },
-  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Screen", actionType: "screen" },
-  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", actionType: "forensics" },
+  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Stress Test", actionType: "stress_test",
+    tip: "See how your portfolio would hold up in a crash, rate spike, or recession." },
+  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What-If", actionType: "what_if",
+    tip: "Model a change (buy, sell, trim) and compare before vs after." },
+  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Screen", actionType: "screen",
+    tip: "Find stocks matching what you describe, in plain English." },
+  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", actionType: "forensics",
+    tip: "Check a stock's accounting quality for red flags." },
 ];
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv }: Props) {
@@ -1293,7 +1298,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             key={t.label}
             className={`copilotToolShortcut ${openAction === t.actionType ? "copilotToolShortcutActive" : ""}`}
             onClick={() => setOpenAction((cur) => (cur === t.actionType ? null : t.actionType))}
-            title={t.label}
+            title={`${t.label} — ${t.tip}`}
+            aria-label={`${t.label}: ${t.tip}`}
             aria-pressed={openAction === t.actionType}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={t.icon}/></svg>

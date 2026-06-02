@@ -4,9 +4,15 @@ import { useCallback, useRef, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv } from "@/lib/client";
 
+// Lay-user discoverability (2026-06-02): the chips now span the full range —
+// portfolio review, a true per-stock deep dive, sector value, and the market
+// backdrop — so a novice sees what kinds of deep questions are possible, not
+// just portfolio housekeeping.
 const SUGGESTIONS = [
   { label: "What needs attention in my portfolio?", action: "msg" as const },
-  { label: "Where should I invest $10K?", action: "msg" as const },
+  { label: "Give me a deep dive on NVDA", action: "msg" as const },
+  { label: "Are semiconductors cheap right now?", action: "msg" as const },
+  { label: "What's the market regime telling us?", action: "msg" as const },
   { label: "How diversified am I really?", action: "msg" as const },
   { label: "Upload my portfolio", action: "upload" as const },
 ];
@@ -49,8 +55,8 @@ export function EmptyState() {
     <div className="chatEmpty">
       <div className="chatEmptyTitle">Talk to Dawo</div>
       <div className="chatEmptySub">
-        Dawo knows your portfolio — every holding, weight, and risk flag.
-        Ask about any position, or get the big picture.
+        Dawo knows your portfolio and analyzes thousands of stocks, sectors, and
+        the market. Ask for a deep dive on any holding or idea — or get the big picture.
       </div>
       <div className="chatSuggestions">
         {SUGGESTIONS.map((s) => (
