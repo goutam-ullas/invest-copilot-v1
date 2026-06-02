@@ -651,3 +651,45 @@ def test_refresh_handles_zero_target_base(db_engine, monkeypatch):
     updated = _refresh_live_prices_and_upside(candidates, region="us")
     assert updated == 0
     assert candidates["ZEROTARG"]["upside_pct"] == 0.10
+
+
+def test_refresh_live_upside_prefers_expected_over_base(db_engine, monkeypatch):
+    """P0 (2026-06-02): the live-price refresh must anchor on the
+    probability-weighted `expected` price, not `target_base`.
+
+    When the bear scenario carries weight (expected < base), basing the card
+    header on target_base overstated upside vs the symbol page, the scorecard,
+    and the 'probability-weighted' tooltip + channel labels — the exact
+    inconsistency surfaced in the CHTR chat review. The refresh must now match
+    the analysis-time anchor: `headline = expected if expected is not None
+    else target_base`.
+    """
+    from app.engines.opportunities import _refresh_live_prices_and_upside
+
+    monkeypatch.setattr("app.engines.opportunities.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        for sym in ("AAA", "BBB"):
+            conn.execute(text(
+                "INSERT INTO market_price_daily (symbol, region, ts, close) "
+                "VALUES (:s, 'us', '2026-06-02T00:00:00+00:00', 100.0)"
+            ), {"s": sym})
+        conn.commit()
+
+    candidates = {
+        # expected (120) diverges from base (150): header must anchor on expected
+        "AAA": {"upside_pct": 0.50,
+                "target_range": {"expected": 120.0, "target_base": 150.0}},
+        # no expected → graceful fall back to base (140)
+        "BBB": {"upside_pct": 0.99, "target_range": {"target_base": 140.0}},
+    }
+    n = _refresh_live_prices_and_upside(candidates)
+    assert n == 2
+
+    # AAA: anchored on expected (+20%), NOT base (+50%)
+    assert candidates["AAA"]["upside_pct"] == pytest.approx(0.20)
+    assert candidates["AAA"]["upside_pct"] != pytest.approx(0.50)
+    assert candidates["AAA"]["upside_pct_at_analysis"] == 0.50  # snapshot preserved
+    assert candidates["AAA"]["live_price"] == 100.0
+
+    # BBB: falls back to base when expected absent (+40%)
+    assert candidates["BBB"]["upside_pct"] == pytest.approx(0.40)

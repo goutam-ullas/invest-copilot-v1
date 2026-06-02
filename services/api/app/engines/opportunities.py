@@ -229,18 +229,24 @@ def _refresh_live_prices_and_upside(
     """Phase 7.47-followup-3 — re-compute upside_pct against live prices.
 
     The stored `upside_pct` on each candidate is computed at analysis time:
-    `(target_base - analysis_price) / analysis_price`. If the live price
+    `(headline - analysis_price) / analysis_price`. If the live price
     has drifted since the analysis ran, the surfaced "upside" on
     opportunity cards diverges from what the symbol page shows (which
     recomputes against the live price). User-reported example: NVDA
     analysed at $182 → stored upside +64%; live price $208 → symbol
-    page shows +44%. Same target_base ($298), different denominator.
+    page shows +44%. Same headline ($298), different denominator.
 
     This function batch-pulls the latest `market_price_daily` close per
-    candidate and replaces `upside_pct` with `(target_base - live_price) /
-    live_price`. The original snapshot is preserved as
-    `upside_pct_at_analysis` for audit / drift telemetry. Mutates
-    `candidates` in place. Never raises — leaves the stored value
+    candidate and replaces `upside_pct` with `(headline - live_price) /
+    live_price`. `headline` is the probability-weighted `expected` price
+    when present (falling back to `target_base`) — IDENTICAL to the
+    analysis-time anchor (analyst.py `headline = exp if exp is not None
+    else tb`). Before 2026-06-02 this used `target_base` only, so when the
+    bear scenario carried weight (expected << base) the card header
+    overstated upside vs the symbol page, the scorecard, and the
+    "probability-weighted" tooltip/channel labels. The original snapshot
+    is preserved as `upside_pct_at_analysis` for audit / drift telemetry.
+    Mutates `candidates` in place. Never raises — leaves the stored value
     untouched when the live price is unavailable.
 
     Returns the number of candidates whose upside was refreshed.
@@ -289,9 +295,15 @@ def _refresh_live_prices_and_upside(
         if c is None:
             continue
         tr = c.get("target_range") or {}
-        target_base = tr.get("target_base") if isinstance(tr, dict) else None
+        # Prefer the probability-weighted `expected` price (the analysis-time
+        # anchor); fall back to `target_base` only when expected is absent.
+        headline_raw = None
+        if isinstance(tr, dict):
+            headline_raw = tr.get("expected")
+            if headline_raw is None:
+                headline_raw = tr.get("target_base")
         try:
-            tb = float(target_base) if target_base is not None else None
+            tb = float(headline_raw) if headline_raw is not None else None
         except (TypeError, ValueError):
             tb = None
         if tb is None or tb <= 0:

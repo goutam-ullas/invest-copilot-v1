@@ -276,7 +276,7 @@ function HeaderUpside({
         Upside
       </span>
       <span
-        title="Implied upside to Dawo's 12-month base target vs current price — probability-weighted across bull / base / bear scenarios. The Undervalued / Fair / Overvalued verdict is the primary signal."
+        title="Implied upside to Dawo's 12-month expected target vs current price — probability-weighted across bull / base / bear scenarios. The Undervalued / Fair / Overvalued verdict is the primary signal."
         style={{
           fontSize: "0.82rem",
           fontWeight: 700,
