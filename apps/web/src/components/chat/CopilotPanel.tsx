@@ -39,6 +39,8 @@ function downloadTemplate() {
 
 type Props = {
   screen: Screen;
+  /** Symbol currently open in the symbol detail overlay (from AppLayout selectedSymbol). */
+  activeSymbol?: string | null;
   onOpenResearch: (symbol: string) => void;
   onNavigate: (s: Screen) => void;
   onClose: () => void;
@@ -124,7 +126,7 @@ const TOOL_SHORTCUTS: {
     tip: "Look for red flags in a company's financials" },
 ];
 
-export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv }: Props) {
+export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -171,11 +173,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const autoExpandedRef = useRef<Set<string>>(new Set());
   const [chatSendCount, setChatSendCount] = useState(0);
 
-  // Derive current symbol from artifact (what symbol detail is open)
+  // Derive current symbol — activeSymbol (from AppLayout's selectedSymbol)
+  // takes priority over the artifact, since it reflects what's actually
+  // visible in the center panel.
   const currentSymbolForChat =
-    artifact && artifact.type === "stock_research" && (artifact as any).symbol
-      ? String((artifact as any).symbol).toUpperCase()
-      : null;
+    activeSymbol
+      ? activeSymbol.toUpperCase()
+      : artifact && artifact.type === "stock_research" && (artifact as any).symbol
+        ? String((artifact as any).symbol).toUpperCase()
+        : null;
 
   // Track which tools have been run this session for progressive chips
   const completedToolsSet = useMemo(() => {

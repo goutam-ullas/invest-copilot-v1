@@ -512,6 +512,7 @@ export function AppLayout() {
             <aside className="copilotZone" data-tour="copilot" style={copilotExpanded ? { flex: 1 } : { width: copilotWidth }}>
               <CopilotPanel
                 screen={screen}
+                activeSymbol={selectedSymbol?.symbol ?? null}
                 onOpenResearch={openResearch}
                 onNavigate={navigate}
                 onClose={() => { setCopilotOpen(false); setShowAllConvos(false); setCopilotExpanded(false); }}
@@ -862,6 +863,7 @@ export function AppLayout() {
           <div className="mobileChatDrawer">
             <CopilotPanel
               screen={screen}
+              activeSymbol={selectedSymbol?.symbol ?? null}
               onOpenResearch={openResearch}
               onNavigate={(s) => { navigate(s); toggleChatDrawer(); }}
               onClose={toggleChatDrawer}
