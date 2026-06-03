@@ -14,6 +14,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -117,6 +118,18 @@ export function SymbolPage({
   useEffect(() => {
     isInitialMountRef.current = false;
   }, []);
+
+  // Panel sketchboard — chat can navigate to a specific tab
+  const { lastNavigate, consumeNavigate } = usePanelCommand();
+  useEffect(() => {
+    if (!lastNavigate || lastNavigate.screen !== "symbol") return;
+    if (lastNavigate.symbol && lastNavigate.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    consumeNavigate();
+    const targetTab = lastNavigate.tab;
+    if (targetTab && targetTab !== tab) {
+      handleTabChange(targetTab as typeof tab);
+    }
+  }, [lastNavigate]);
 
   if (loading) {
     return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;

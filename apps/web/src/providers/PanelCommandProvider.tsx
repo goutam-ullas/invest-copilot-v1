@@ -1,0 +1,142 @@
+"use client";
+
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+
+// ─── Types ──────────────────────────────────────────────────────────
+
+export type PanelScreen = "portfolio" | "opportunities" | "symbol";
+export type PortfolioSection = "overview" | "health" | "exposure" | "risk" | "findings" | "holdings";
+export type SymbolTab = "thesis" | "valuation" | "quality" | "catalysts";
+
+export type HighlightTarget =
+  | { type: "holding_row"; symbols: string[] }
+  | { type: "opportunity_card"; symbols: string[] }
+  | { type: "section"; id: string };
+
+export type PanelCommand =
+  | { action: "navigate"; screen: PanelScreen; section?: PortfolioSection; tab?: SymbolTab; symbol?: string }
+  | { action: "highlight"; targets: HighlightTarget[]; durationMs?: number }
+  | { action: "scroll_to"; target: { type: "section" | "holding" | "opportunity"; id: string } }
+  | { action: "show_result"; tool: string; result: any; symbol?: string }
+  | { action: "clear" };
+
+type PanelCommandContextValue = {
+  activeHighlights: HighlightTarget[];
+  pinnedResult: { tool: string; result: any; symbol?: string } | null;
+  lastNavigate: (PanelCommand & { action: "navigate" }) | null;
+  lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
+  dispatch: (cmd: PanelCommand) => void;
+  isHighlighted: (type: HighlightTarget["type"], key: string) => boolean;
+  consumeNavigate: () => void;
+  consumeScrollTo: () => void;
+};
+
+const PanelCommandContext = createContext<PanelCommandContextValue>({
+  activeHighlights: [],
+  pinnedResult: null,
+  lastNavigate: null,
+  lastScrollTo: null,
+  dispatch: () => {},
+  isHighlighted: () => false,
+  consumeNavigate: () => {},
+  consumeScrollTo: () => {},
+});
+
+export function usePanelCommand() {
+  return useContext(PanelCommandContext);
+}
+
+// ─── Provider ───────────────────────────────────────────────────────
+
+const DEFAULT_HIGHLIGHT_MS = 4000;
+
+export function PanelCommandProvider({ children }: { children: ReactNode }) {
+  const [activeHighlights, setActiveHighlights] = useState<HighlightTarget[]>([]);
+  const [pinnedResult, setPinnedResult] = useState<{ tool: string; result: any; symbol?: string } | null>(null);
+  const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
+  const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const userScrollingRef = useRef(false);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Track user scrolling to avoid hijacking scroll position
+  if (typeof window !== "undefined") {
+    // Passive listener set once via ref guard
+    const scrollListenerRef = useRef(false);
+    if (!scrollListenerRef.current) {
+      scrollListenerRef.current = true;
+      window.addEventListener("scroll", () => {
+        userScrollingRef.current = true;
+        if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = setTimeout(() => { userScrollingRef.current = false; }, 500);
+      }, { passive: true, capture: true });
+    }
+  }
+
+  const dispatch = useCallback((cmd: PanelCommand) => {
+    switch (cmd.action) {
+      case "navigate":
+        setLastNavigate(cmd);
+        break;
+
+      case "highlight": {
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        setActiveHighlights(cmd.targets);
+        highlightTimerRef.current = setTimeout(() => {
+          setActiveHighlights([]);
+          highlightTimerRef.current = null;
+        }, cmd.durationMs ?? DEFAULT_HIGHLIGHT_MS);
+        break;
+      }
+
+      case "scroll_to":
+        if (!userScrollingRef.current) {
+          setLastScrollTo(cmd);
+        }
+        break;
+
+      case "show_result":
+        setPinnedResult({ tool: cmd.tool, result: cmd.result, symbol: cmd.symbol });
+        break;
+
+      case "clear":
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        setActiveHighlights([]);
+        setPinnedResult(null);
+        setLastNavigate(null);
+        setLastScrollTo(null);
+        break;
+    }
+  }, []);
+
+  const isHighlighted = useCallback((type: HighlightTarget["type"], key: string): boolean => {
+    for (const h of activeHighlights) {
+      if (h.type !== type) continue;
+      if (h.type === "holding_row" || h.type === "opportunity_card") {
+        if ((h as any).symbols.includes(key)) return true;
+      }
+      if (h.type === "section") {
+        if ((h as any).id === key) return true;
+      }
+    }
+    return false;
+  }, [activeHighlights]);
+
+  const consumeNavigate = useCallback(() => setLastNavigate(null), []);
+  const consumeScrollTo = useCallback(() => setLastScrollTo(null), []);
+
+  return (
+    <PanelCommandContext.Provider value={{
+      activeHighlights,
+      pinnedResult,
+      lastNavigate,
+      lastScrollTo,
+      dispatch,
+      isHighlighted,
+      consumeNavigate,
+      consumeScrollTo,
+    }}>
+      {children}
+    </PanelCommandContext.Provider>
+  );
+}

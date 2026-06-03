@@ -58,6 +58,7 @@ type Props = {
   isWatched?: boolean;
   onToggleWatchlist?: (symbol: string, e: React.MouseEvent) => void;
   onAskDawo?: (prompt: string) => void;
+  highlighted?: boolean;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -311,7 +312,7 @@ function cleanCompanyName(n: string): string {
   return cleaned || n;
 }
 
-export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare, isWatched, onToggleWatchlist, onAskDawo }: Props) {
+export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare, isWatched, onToggleWatchlist, onAskDawo, highlighted }: Props) {
   const conv = o.conviction ?? null;
   const currentPrice = o.live_price ?? o.price_snapshot?.price ?? null;
   const targetBase = o.target_range?.target_base ?? null;
@@ -332,6 +333,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
 
   return (
     <div
+      className={highlighted ? "oppCardHighlighted" : undefined}
       onClick={() => onOpenResearch(o.symbol, buildContext(o))}
       style={{
         background: "var(--card, #12121e)",

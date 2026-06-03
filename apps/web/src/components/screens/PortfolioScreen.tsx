@@ -20,6 +20,7 @@ import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
 import { useChat } from "@/providers/ChatProvider";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
@@ -88,6 +89,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const { planTier, isDemoSession } = useAuth();
   const { isWatched, toggle: toggleWatch } = useWatchlist();
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
+  const { isHighlighted: panelHighlighted } = usePanelCommand();
   const askDawo = useCallback((prompt: string) => {
     toggleChatDrawer();
     _chatSend(prompt, { screen: "portfolio" });
@@ -1101,7 +1103,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
             // ── Normal row ──
             return (
-              <div key={h.symbol} className="htRow" data-tour="holdings" onClick={() => onHoldingClick(h)}>
+              <div key={h.symbol} className={`htRow${panelHighlighted("holding_row", h.symbol) ? " htRowHighlighted" : ""}`} data-tour="holdings" data-symbol={h.symbol} onClick={() => onHoldingClick(h)}>
                 <div className="htCellSymbol">
                   <span className="htSymbol">{h.symbol}</span>
                   <span className="htSector">

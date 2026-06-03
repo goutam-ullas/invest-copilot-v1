@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
@@ -73,6 +74,7 @@ export function AppLayout() {
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
+  const { lastNavigate, consumeNavigate } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
@@ -308,6 +310,26 @@ export function AppLayout() {
     suppressHashSyncRef.current = true;
     window.location.hash = target;
   }, []);
+
+  // Panel sketchboard — react to navigate commands from chat
+  useEffect(() => {
+    if (!lastNavigate) return;
+    consumeNavigate();
+    const { screen: targetScreen, symbol, section, tab } = lastNavigate;
+    if (targetScreen === "symbol" && symbol) {
+      openResearch(symbol, { source: "copilot" });
+    } else if (targetScreen === "portfolio") {
+      setScreen("portfolio");
+      if (section) {
+        requestAnimationFrame(() => {
+          const el = document.getElementById(section);
+          el?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+    } else if (targetScreen === "opportunities") {
+      setScreen("opportunities");
+    }
+  }, [lastNavigate]);
 
   const openResearch = useCallback((symbol: string, context?: ResearchContext) => {
     const scrollY = contentZoneRef.current?.scrollTop ?? 0;

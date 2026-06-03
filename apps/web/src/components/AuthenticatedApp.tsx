@@ -5,6 +5,7 @@ import { Suspense, useEffect } from "react";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { PlanProvider } from "@/components/chat/PlanContext";
+import { PanelCommandProvider } from "@/providers/PanelCommandProvider";
 import { PostHogProvider } from "@/providers/PostHogProvider";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { AuthExpiredBanner } from "@/components/AuthExpiredBanner";
@@ -49,10 +50,12 @@ function AuthGate() {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "var(--bg)" }}>
       <PlanProvider>
-        <ChatProvider>
-          <AuthExpiredBanner />
-          <AppLayout />
-        </ChatProvider>
+        <PanelCommandProvider>
+          <ChatProvider>
+            <AuthExpiredBanner />
+            <AppLayout />
+          </ChatProvider>
+        </PanelCommandProvider>
       </PlanProvider>
     </div>
   );

@@ -12,6 +12,7 @@ import type { UnifiedMessage, ChatArtifact, ChatSession, ArtifactType } from "@/
 import { streamAnalysis, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 
 function genId() {
@@ -185,6 +186,7 @@ migrateLegacyDemoWelcome();
 export function ChatProvider({ children }: { children: ReactNode }) {
   const { email: authEmail, isDemoSession, planTier } = useAuth();
   const { startPlan, advanceStep, autoFinalize } = usePlan();
+  const { dispatch: panelDispatch } = usePanelCommand();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<UnifiedMessage[]>([]);
@@ -551,24 +553,30 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               : m
           ));
 
-          // Phase 9 — auto-surface tool results in the visual panel so
-          // the user sees evidence of what the agent is describing.
-          const TOOL_TO_ARTIFACT: Record<string, ArtifactType> = {
-            portfolio_summary: "portfolio_summary",
-            portfolio_what_if: "portfolio_summary",
-            factor_attribution: "portfolio_summary",
-            concentration_analysis: "portfolio_summary",
-          };
-          const artifactType = TOOL_TO_ARTIFACT[tool];
-          if (artifactType) {
-            setArtifactRaw({ type: artifactType, data: result ? { [tool]: result } : undefined });
-          }
-          if (tool === "peer_comparison" || tool === "valuation_deep_dive" || tool === "forensic_check") {
-            const sym = (result as any)?.symbol;
-            if (sym) {
-              setArtifactRaw({ type: "stock_research", symbol: String(sym).toUpperCase() });
+          // Panel sketchboard — emit commands so panels highlight/navigate
+          // in sync with what the agent just computed.
+          try {
+            if (tool === "stress_test" || tool === "monte_carlo_simulation" || tool === "historical_scenario_replay") {
+              panelDispatch({ action: "navigate", screen: "portfolio", section: "risk" });
+            } else if (tool === "portfolio_summary" || tool === "factor_attribution") {
+              panelDispatch({ action: "navigate", screen: "portfolio", section: "overview" });
+            } else if (tool === "concentration_analysis") {
+              const topSyms = ((result as any)?.top_holdings || []).slice(0, 5).map((h: any) => h.symbol).filter(Boolean);
+              if (topSyms.length) {
+                panelDispatch({ action: "highlight", targets: [{ type: "holding_row", symbols: topSyms }] });
+              }
+            } else if (tool === "forensic_check") {
+              const sym = (result as any)?.symbol;
+              if (sym) panelDispatch({ action: "navigate", screen: "symbol", tab: "quality", symbol: String(sym).toUpperCase() });
+            } else if (tool === "peer_comparison" || tool === "valuation_deep_dive") {
+              const sym = (result as any)?.symbol;
+              if (sym) panelDispatch({ action: "navigate", screen: "symbol", tab: "valuation", symbol: String(sym).toUpperCase() });
+            } else if (tool === "natural_language_screen") {
+              panelDispatch({ action: "show_result", tool: "natural_language_screen", result });
+            } else if (tool === "compare_symbols") {
+              panelDispatch({ action: "show_result", tool: "compare_symbols", result });
             }
-          }
+          } catch { /* never break stream for panel commands */ }
         },
         // onToolError
         (tool, id, error) => {

@@ -19,6 +19,7 @@ import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem } from "@
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { useChat } from "@/providers/ChatProvider";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
@@ -36,6 +37,7 @@ type Props = {
 
 export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: Props) {
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
+  const { isHighlighted: panelHighlighted, pinnedResult } = usePanelCommand();
   const askDawo = useCallback((prompt: string) => {
     toggleChatDrawer();
     _chatSend(prompt, { screen: "opportunities" });
@@ -53,6 +55,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
   // NL screener (search bar) state
   const [screenResult, setScreenResult] = useState<NlScreenResult | null>(null);
   const [screenLoading, setScreenLoading] = useState(false);
+
+  // Panel sketchboard: when chat runs a screen tool, show results here
+  useEffect(() => {
+    if (pinnedResult?.tool === "natural_language_screen" && pinnedResult.result) {
+      setScreenResult(pinnedResult.result);
+    }
+  }, [pinnedResult]);
 
   // Filters (default sort by upside — the "biggest potential first" instinct)
   const [oppChannel, setOppChannel] = useState<string>("all");
@@ -241,6 +250,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
                 isWatched={isWatched(o.symbol)}
                 onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
                 onAskDawo={askDawo}
+                highlighted={panelHighlighted("opportunity_card", o.symbol)}
               />
             ))}
           </div>
