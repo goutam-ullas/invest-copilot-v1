@@ -3810,6 +3810,183 @@ html { scroll-behavior: smooth; }
   border-color: var(--border-strong) !important;
 }
 
+/* ── Sector Scorecard ── */
+.sectorScorecard { display: flex; flex-direction: column; gap: 16px; }
+
+/* Cycle banner */
+.cycleBanner { display: flex; flex-direction: column; gap: 10px; }
+.cycleBannerText { font-size: 0.84rem; color: var(--text-2); line-height: 1.5; }
+.cycleBannerText strong { color: var(--text); font-weight: 600; }
+.cyclePhaseBar { display: flex; gap: 0; }
+.cyclePhase {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  position: relative;
+}
+.cyclePhase::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--border);
+}
+.cyclePhaseActive::before { background: var(--text); }
+.cyclePhaseDot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--border);
+  z-index: 1;
+}
+.cyclePhaseActive .cyclePhaseDot { background: var(--text); width: 8px; height: 8px; }
+.cyclePhaseLabel { font-size: 0.62rem; color: var(--muted); white-space: nowrap; }
+.cyclePhaseActive .cyclePhaseLabel { color: var(--text); font-weight: 600; }
+
+/* Sort controls */
+.ssHeader { display: flex; gap: 4px; }
+.ssSort {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.ssSort:hover { color: var(--text); border-color: var(--border-strong); }
+.ssSortActive { color: var(--text); border-color: var(--border-strong); font-weight: 600; }
+
+/* Table */
+.ssTable { display: flex; flex-direction: column; }
+.ssTableHeader {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1.2fr 0.8fr 1fr;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border);
+}
+.ssRow {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1.2fr 0.8fr 1fr;
+  gap: 8px;
+  padding: 10px 12px;
+  align-items: center;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border-soft);
+  transition: background 0.12s;
+}
+.ssRow:hover { background: var(--card); }
+.ssRowExpanded { background: var(--card); border-bottom-color: transparent; }
+.ssColSector, .ssColView, .ssColScore, .ssColRotation, .ssColWeight { min-width: 0; }
+.ssSectorName { font-size: 0.82rem; font-weight: 500; color: var(--text); }
+.ssRec { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.03em; }
+.ssRec-overweight { color: var(--text); }
+.ssRec-neutral { color: var(--text-2); }
+.ssRec-underweight { color: var(--muted); }
+
+/* Score bar */
+.ssScoreBar { width: 100%; }
+.ssScoreBarTrack {
+  position: relative;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.ssScoreBarFill {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 2px;
+}
+.ssScoreBarPos { background: var(--text); }
+.ssScoreBarNeg { background: var(--muted); }
+.ssScoreBarCenter {
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  width: 1px;
+  height: 6px;
+  background: var(--border-strong);
+}
+
+/* Rotation label */
+.ssRotation { font-size: 0.74rem; font-weight: 500; color: var(--text); }
+.ssRotationLag { color: var(--muted); }
+
+/* Weight + delta */
+.ssWeight { font-size: 0.78rem; color: var(--text); }
+.ssDelta { font-size: 0.68rem; color: var(--muted); margin-left: 4px; }
+.ssWeightNone { font-size: 0.78rem; color: var(--muted); }
+
+/* Detail accordion */
+.ssDetail {
+  padding: 12px 16px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ssDetailSection { display: flex; flex-direction: column; gap: 3px; }
+.ssDetailLabel { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.ssDetailText { font-size: 0.82rem; color: var(--text-2); line-height: 1.5; }
+.ssIndustries { display: flex; flex-direction: column; gap: 6px; }
+.ssIndustry { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ssIndustryName { font-size: 0.8rem; font-weight: 500; color: var(--text); }
+.ssIndustryMeta { font-size: 0.7rem; color: var(--muted); }
+.ssAskDawo {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  background: var(--card2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.ssAskDawo:hover { color: var(--text); border-color: var(--border-strong); }
+
+/* Portfolio gaps callout */
+.ssGaps {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 0;
+}
+.ssGapsLabel { font-size: 0.72rem; color: var(--muted); font-weight: 500; }
+.ssGapChip {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+
+@media (max-width: 700px) {
+  .ssTableHeader { display: none; }
+  .ssRow {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .ssColView, .ssColScore, .ssColRotation, .ssColWeight {
+    font-size: 0.72rem;
+  }
+  .cyclePhaseLabel { font-size: 0.56rem; }
+}
+
 /* ── Artifact panel (now renders inside CardStage center column) ── */
 .artifactPanel {
   height: 100%;

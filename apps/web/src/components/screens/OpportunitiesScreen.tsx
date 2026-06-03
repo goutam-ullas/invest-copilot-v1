@@ -25,9 +25,10 @@ import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/Res
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { CompareTable } from "@/components/shared/CompareTable";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
+import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
-type OppView = "ideas" | "saved" | "macro";
+type OppView = "ideas" | "saved" | "sectors" | "macro";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -176,9 +177,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
 
       {/* ── Ideas · Saved · Market backdrop segment ──────────────── */}
       <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
-        {(["ideas", "saved", "macro"] as OppView[]).map((v) => (
+        {(["ideas", "saved", "sectors", "macro"] as OppView[]).map((v) => (
           <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-            {v === "ideas" ? "Ideas" : v === "saved" ? "Saved" : "Market backdrop"}
+            {v === "ideas" ? "Ideas" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
           </button>
         ))}
       </div>
@@ -198,6 +199,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
             ))}
           </div>
         ))}
+
+      {/* ── Sectors (sector research scorecard) ─────────────────── */}
+      {view === "sectors" && (
+        <div style={{ marginTop: 12 }}>
+          <SectorScorecard />
+        </div>
+      )}
 
       {/* ── Market backdrop (macro) ──────────────────────────────── */}
       {view === "macro" && (

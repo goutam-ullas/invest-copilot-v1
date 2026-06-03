@@ -9449,3 +9449,19 @@ def get_consensus_trend_endpoint(
     Available to all logged-in users (Starter + Pro)."""
     from app.engines.consensus_engine import get_consensus_trend
     return get_consensus_trend(symbol.upper(), region=region)
+
+
+@router.get("/sector-research")
+async def get_sector_research(
+    user=Depends(get_current_user_optional),
+):
+    """Institutional-grade sector research scorecard.
+
+    Combines sector_strategy (scores + narratives), macro_regime (cycle
+    position), market_breadth (rotation ranking), industry_outlook
+    (demand/regulatory/catalysts), and portfolio_xray (user sector
+    weights vs S&P 500 benchmark) into a single payload.
+    """
+    from app.engines.sector_research import build_sector_research
+    user_id = user.get("user_id") if user else None
+    return build_sector_research(user_id=user_id)

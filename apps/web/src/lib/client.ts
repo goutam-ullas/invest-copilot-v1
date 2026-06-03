@@ -3457,3 +3457,7 @@ export async function createWalletTopup(amountCents: number, successUrl: string,
     }),
   });
 }
+
+export async function sectorResearch() {
+  return fetchJson<any>("/engines/sector-research");
+}

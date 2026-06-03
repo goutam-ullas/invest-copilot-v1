@@ -1,0 +1,265 @@
+"""Sector research assembler — combines sector_strategy, macro_regime,
+market_breadth, industry_outlook, and portfolio_xray into a single
+payload for the frontend sector scorecard.
+
+No computation — just reads and joins existing data sources.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+# GICS sectors in canonical order
+GICS_SECTORS = [
+    "Technology", "Healthcare", "Financial Services", "Consumer Cyclical",
+    "Communication Services", "Industrials", "Consumer Defensive",
+    "Energy", "Utilities", "Real Estate", "Basic Materials",
+]
+
+
+def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
+    """Assemble the sector research payload.
+
+    Returns::
+
+        {
+            "ok": True,
+            "regime": { "regime": "late_cycle", "recession_prob": 0.25, ... },
+            "sectors": [
+                {
+                    "sector": "Technology",
+                    "composite_score": 0.42,
+                    "recommendation": "overweight",
+                    "macro_fit": 0.3, "cycle_fit": 0.5, "industry_fit": 0.45,
+                    "market_implied_view": "...",
+                    "priced_in_summary": "...",
+                    "confidence": 0.7,
+                    "rotation": { "rank": 1, "median_mom_12m": 0.15, "pct_positive": 72.0, "status": "leading" },
+                    "portfolio_weight": 0.31,
+                    "benchmark_weight": 0.31,
+                    "delta": 0.0,
+                    "industries": [ { "industry": "Software", "demand_growth_3y": 0.12, ... } ],
+                },
+                ...
+            ],
+        }
+    """
+    eng = get_engine()
+    result: dict[str, Any] = {"ok": True}
+
+    with eng.connect() as conn:
+        # 1. Macro regime
+        result["regime"] = _get_regime(conn)
+
+        # 2. Sector strategy scores + narratives
+        strategy_map = _get_sector_strategies(conn)
+
+        # 3. Sector rotation (momentum breadth)
+        rotation_map = _get_rotation(conn)
+
+        # 4. Industry outlook
+        industry_map = _get_industries(conn)
+
+        # 5. Portfolio sector weights (if user_id provided)
+        portfolio_map, benchmark_map = _get_portfolio_sectors(conn, user_id)
+
+    # Assemble per-sector rows
+    sectors = []
+    for sector in GICS_SECTORS:
+        strat = strategy_map.get(sector, {})
+        rot = rotation_map.get(sector)
+        industries = industry_map.get(sector, [])
+        pw = portfolio_map.get(sector, 0.0)
+        bw = benchmark_map.get(sector, 0.0)
+
+        sectors.append({
+            "sector": sector,
+            "composite_score": strat.get("composite_score"),
+            "recommendation": strat.get("recommendation"),
+            "macro_fit": strat.get("macro_fit_score"),
+            "cycle_fit": strat.get("cycle_fit_score"),
+            "industry_fit": strat.get("industry_aggregate_score"),
+            "market_implied_view": strat.get("market_implied_view"),
+            "priced_in_summary": strat.get("priced_in_summary"),
+            "confidence": strat.get("confidence"),
+            "as_of_date": str(strat.get("as_of_date", "")) if strat.get("as_of_date") else None,
+            "rotation": rot,
+            "portfolio_weight": round(pw, 4) if pw else None,
+            "benchmark_weight": round(bw, 4) if bw else None,
+            "delta": round(pw - bw, 4) if pw is not None and bw is not None else None,
+            "industries": industries,
+        })
+
+    # Sort by composite_score descending (strongest first)
+    sectors.sort(key=lambda s: s.get("composite_score") or -999, reverse=True)
+    result["sectors"] = sectors
+    return result
+
+
+def _get_regime(conn) -> dict | None:
+    try:
+        from .macro_regime import get_latest_regime
+        return get_latest_regime(conn)
+    except Exception as e:
+        log.warning("sector_research: regime fetch failed: %s", e)
+        return None
+
+
+def _get_sector_strategies(conn) -> dict[str, dict]:
+    """Latest sector_strategy row per sector."""
+    out: dict[str, dict] = {}
+    try:
+        rows = conn.execute(text("""
+            SELECT DISTINCT ON (sector)
+                sector, as_of_date, composite_score, macro_fit_score,
+                cycle_fit_score, industry_aggregate_score, recommendation,
+                market_implied_view, priced_in_summary, confidence
+            FROM sector_strategy
+            ORDER BY sector, as_of_date DESC
+        """)).fetchall()
+        for r in rows:
+            out[r[0]] = {
+                "as_of_date": r[1],
+                "composite_score": float(r[2]) if r[2] is not None else None,
+                "macro_fit_score": float(r[3]) if r[3] is not None else None,
+                "cycle_fit_score": float(r[4]) if r[4] is not None else None,
+                "industry_aggregate_score": float(r[5]) if r[5] is not None else None,
+                "recommendation": r[6],
+                "market_implied_view": r[7],
+                "priced_in_summary": r[8],
+                "confidence": float(r[9]) if r[9] is not None else None,
+            }
+    except Exception as e:
+        log.warning("sector_research: strategy fetch failed: %s", e)
+    return out
+
+
+def _get_rotation(conn) -> dict[str, dict]:
+    """Sector rotation ranking from market_breadth."""
+    out: dict[str, dict] = {}
+    try:
+        from .market_breadth import compute_sector_rotation
+        rot = compute_sector_rotation(conn)
+        if rot.get("available"):
+            for i, s in enumerate(rot.get("sectors", [])):
+                sector = s.get("sector", "")
+                leading = rot.get("leading", [])
+                lagging = rot.get("lagging", [])
+                status = "leading" if sector in [x.get("sector") for x in leading] else \
+                         "lagging" if sector in [x.get("sector") for x in lagging] else None
+                out[sector] = {
+                    "rank": i + 1,
+                    "median_mom_12m": s.get("median_mom_12m"),
+                    "pct_positive": s.get("pct_positive_mom_12m"),
+                    "status": status,
+                }
+    except Exception as e:
+        log.warning("sector_research: rotation fetch failed: %s", e)
+    return out
+
+
+def _get_industries(conn) -> dict[str, list[dict]]:
+    """Latest industry_outlook rows grouped by parent sector."""
+    out: dict[str, list[dict]] = {}
+    try:
+        rows = conn.execute(text("""
+            SELECT DISTINCT ON (industry)
+                industry, as_of_date, demand_growth_3y,
+                regulatory_pressure, confidence_score,
+                catalysts_json, risks_json
+            FROM industry_outlook
+            ORDER BY industry, as_of_date DESC
+        """)).fetchall()
+        for r in rows:
+            industry = r[0]
+            sector = _industry_to_sector(industry)
+            if not sector:
+                continue
+            entry = {
+                "industry": industry,
+                "demand_growth_3y": float(r[2]) if r[2] is not None else None,
+                "regulatory_pressure": r[3],
+                "confidence": float(r[4]) if r[4] is not None else None,
+                "catalysts": r[5] if isinstance(r[5], list) else [],
+                "risks": r[6] if isinstance(r[6], list) else [],
+            }
+            out.setdefault(sector, []).append(entry)
+    except Exception as e:
+        log.warning("sector_research: industry fetch failed: %s", e)
+    return out
+
+
+def _get_portfolio_sectors(conn, user_id: str | None) -> tuple[dict[str, float], dict[str, float]]:
+    """Portfolio sector weights and S&P 500 benchmark weights."""
+    benchmark: dict[str, float] = {}
+    portfolio: dict[str, float] = {}
+
+    # Benchmark (static S&P 500 weights)
+    try:
+        from ..data.sp500_sector_weights import SP500_SECTOR_WEIGHTS
+        benchmark = dict(SP500_SECTOR_WEIGHTS)
+    except Exception:
+        pass
+
+    if not user_id:
+        return portfolio, benchmark
+
+    # Portfolio weights from xray
+    try:
+        from .portfolio_xray import compute_portfolio_xray
+        xray = compute_portfolio_xray(user_id)
+        if xray and "sector_details" in xray:
+            for sec_name, sec_data in xray["sector_details"].items():
+                w = sec_data.get("weight_pct", 0)
+                if isinstance(w, (int, float)):
+                    portfolio[sec_name] = w / 100.0 if w > 1 else w
+    except Exception as e:
+        log.warning("sector_research: portfolio xray failed: %s", e)
+
+    return portfolio, benchmark
+
+
+# Industry → sector mapping (simplified; covers ~30 GICS industry groups)
+_INDUSTRY_SECTOR_MAP = {
+    "software": "Technology", "semiconductors": "Technology",
+    "it services": "Technology", "technology hardware": "Technology",
+    "electronic equipment": "Technology",
+    "pharmaceuticals": "Healthcare", "biotechnology": "Healthcare",
+    "health care equipment": "Healthcare", "health care providers": "Healthcare",
+    "life sciences": "Healthcare",
+    "banks": "Financial Services", "insurance": "Financial Services",
+    "capital markets": "Financial Services", "diversified financials": "Financial Services",
+    "consumer finance": "Financial Services",
+    "retailing": "Consumer Cyclical", "automobiles": "Consumer Cyclical",
+    "consumer durables": "Consumer Cyclical", "hotels restaurants": "Consumer Cyclical",
+    "textiles apparel": "Consumer Cyclical",
+    "media": "Communication Services", "telecom": "Communication Services",
+    "interactive media": "Communication Services", "entertainment": "Communication Services",
+    "capital goods": "Industrials", "transportation": "Industrials",
+    "commercial services": "Industrials", "aerospace defense": "Industrials",
+    "food beverage": "Consumer Defensive", "household products": "Consumer Defensive",
+    "food staples retailing": "Consumer Defensive", "tobacco": "Consumer Defensive",
+    "energy": "Energy", "oil gas": "Energy",
+    "utilities": "Utilities", "electric utilities": "Utilities",
+    "real estate": "Real Estate", "reits": "Real Estate",
+    "materials": "Basic Materials", "chemicals": "Basic Materials",
+    "metals mining": "Basic Materials", "containers packaging": "Basic Materials",
+}
+
+
+def _industry_to_sector(industry: str) -> str | None:
+    """Best-effort map from industry name to GICS sector."""
+    low = (industry or "").lower().strip()
+    if low in _INDUSTRY_SECTOR_MAP:
+        return _INDUSTRY_SECTOR_MAP[low]
+    # Fuzzy: check if any key is a substring
+    for key, sector in _INDUSTRY_SECTOR_MAP.items():
+        if key in low or low in key:
+            return sector
+    return None

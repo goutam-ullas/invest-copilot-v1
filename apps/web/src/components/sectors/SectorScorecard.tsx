@@ -1,0 +1,206 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { sectorResearch } from "@/lib/client";
+import { useChat } from "@/providers/ChatProvider";
+import { CycleBanner } from "./CycleBanner";
+
+type SectorRow = {
+  sector: string;
+  composite_score: number | null;
+  recommendation: string | null;
+  macro_fit: number | null;
+  cycle_fit: number | null;
+  industry_fit: number | null;
+  market_implied_view: string | null;
+  priced_in_summary: string | null;
+  confidence: number | null;
+  as_of_date: string | null;
+  rotation: { rank: number; median_mom_12m: number | null; pct_positive: number | null; status: string | null } | null;
+  portfolio_weight: number | null;
+  benchmark_weight: number | null;
+  delta: number | null;
+  industries: { industry: string; demand_growth_3y: number | null; regulatory_pressure: string | null; confidence: number | null; catalysts: string[]; risks: string[] }[];
+};
+
+type Data = {
+  ok: boolean;
+  regime: { regime: string; recession_prob?: number | null } | null;
+  sectors: SectorRow[];
+};
+
+function fmtPct(v: number | null | undefined, decimals = 1): string {
+  if (v == null) return "—";
+  const pct = Math.abs(v) < 1 ? v * 100 : v; // handle both 0.31 and 31
+  return `${pct >= 0 ? "+" : ""}${pct.toFixed(decimals)}%`;
+}
+
+function fmtScore(v: number | null): string {
+  if (v == null) return "—";
+  return v >= 0 ? `+${v.toFixed(2)}` : v.toFixed(2);
+}
+
+function ScoreBar({ score }: { score: number | null }) {
+  if (score == null) return <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>—</span>;
+  const pct = Math.abs(score) * 50; // -1..+1 → 0..50%
+  const isPositive = score >= 0;
+  return (
+    <div className="ssScoreBar">
+      <div className="ssScoreBarTrack">
+        {isPositive ? (
+          <div className="ssScoreBarFill ssScoreBarPos" style={{ width: `${pct}%`, left: "50%" }} />
+        ) : (
+          <div className="ssScoreBarFill ssScoreBarNeg" style={{ width: `${pct}%`, right: "50%" }} />
+        )}
+        <div className="ssScoreBarCenter" />
+      </div>
+    </div>
+  );
+}
+
+function SectorDetail({ row }: { row: SectorRow }) {
+  const { sendMessage, toggleChatDrawer } = useChat();
+  const askDawo = useCallback((prompt: string) => {
+    toggleChatDrawer();
+    sendMessage(prompt, { screen: "opportunities" });
+  }, [sendMessage, toggleChatDrawer]);
+
+  return (
+    <div className="ssDetail">
+      {row.market_implied_view && (
+        <div className="ssDetailSection">
+          <div className="ssDetailLabel">What consensus prices</div>
+          <div className="ssDetailText">{row.market_implied_view}</div>
+        </div>
+      )}
+      {row.priced_in_summary && (
+        <div className="ssDetailSection">
+          <div className="ssDetailLabel">Where consensus may be wrong</div>
+          <div className="ssDetailText">{row.priced_in_summary}</div>
+        </div>
+      )}
+      {row.industries.length > 0 && (
+        <div className="ssDetailSection">
+          <div className="ssDetailLabel">Key industries</div>
+          <div className="ssIndustries">
+            {row.industries.slice(0, 3).map((ind) => (
+              <div key={ind.industry} className="ssIndustry">
+                <span className="ssIndustryName">{ind.industry}</span>
+                {ind.demand_growth_3y != null && (
+                  <span className="ssIndustryMeta">{(ind.demand_growth_3y * 100).toFixed(0)}% 3y growth</span>
+                )}
+                {ind.regulatory_pressure && ind.regulatory_pressure !== "low" && (
+                  <span className="ssIndustryMeta">Regulatory: {ind.regulatory_pressure}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <button
+        className="ssAskDawo"
+        onClick={() => askDawo(`Deep dive on the ${row.sector} sector. What's driving the view, what are the risks, and which stocks should I look at?`)}
+      >
+        Ask Dawo about {row.sector}
+      </button>
+    </div>
+  );
+}
+
+export function SectorScorecard() {
+  const [data, setData] = useState<Data | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<"score" | "rotation" | "delta">("score");
+
+  useEffect(() => {
+    sectorResearch()
+      .then((d) => setData(d as Data))
+      .catch(() => setData({ ok: false, regime: null, sectors: [] }))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <div style={{ padding: 24, color: "var(--muted)", fontSize: "0.82rem" }}>Loading sector research...</div>;
+  if (!data?.ok || !data.sectors.length) return <div style={{ padding: 24, color: "var(--muted)", fontSize: "0.82rem" }}>Sector research data not available yet. Run the sector strategy engine to populate.</div>;
+
+  const sorted = [...data.sectors].sort((a, b) => {
+    if (sortBy === "rotation") {
+      return (a.rotation?.rank ?? 99) - (b.rotation?.rank ?? 99);
+    }
+    if (sortBy === "delta") {
+      return Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0);
+    }
+    return (b.composite_score ?? -999) - (a.composite_score ?? -999);
+  });
+
+  return (
+    <div className="sectorScorecard">
+      <CycleBanner regime={data.regime} />
+
+      <div className="ssHeader">
+        <button className={`ssSort${sortBy === "score" ? " ssSortActive" : ""}`} onClick={() => setSortBy("score")}>By strength</button>
+        <button className={`ssSort${sortBy === "rotation" ? " ssSortActive" : ""}`} onClick={() => setSortBy("rotation")}>By momentum</button>
+        <button className={`ssSort${sortBy === "delta" ? " ssSortActive" : ""}`} onClick={() => setSortBy("delta")}>By portfolio gap</button>
+      </div>
+
+      <div className="ssTable">
+        <div className="ssTableHeader">
+          <div className="ssColSector">Sector</div>
+          <div className="ssColView">View</div>
+          <div className="ssColScore">Score</div>
+          <div className="ssColRotation">Rotation</div>
+          <div className="ssColWeight">Your weight</div>
+        </div>
+        {sorted.map((row) => (
+          <div key={row.sector}>
+            <div
+              className={`ssRow${expanded === row.sector ? " ssRowExpanded" : ""}`}
+              onClick={() => setExpanded(expanded === row.sector ? null : row.sector)}
+            >
+              <div className="ssColSector">
+                <span className="ssSectorName">{row.sector}</span>
+              </div>
+              <div className="ssColView">
+                <span className={`ssRec ssRec-${row.recommendation || "neutral"}`}>
+                  {(row.recommendation || "neutral").toUpperCase()}
+                </span>
+              </div>
+              <div className="ssColScore">
+                <ScoreBar score={row.composite_score} />
+              </div>
+              <div className="ssColRotation">
+                {row.rotation?.status === "leading" && <span className="ssRotation">Leading</span>}
+                {row.rotation?.status === "lagging" && <span className="ssRotation ssRotationLag">Lagging</span>}
+              </div>
+              <div className="ssColWeight">
+                {row.portfolio_weight != null ? (
+                  <span className="ssWeight">
+                    {(row.portfolio_weight * 100).toFixed(1)}%
+                    {row.delta != null && (
+                      <span className="ssDelta">{fmtPct(row.delta)}</span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="ssWeightNone">—</span>
+                )}
+              </div>
+            </div>
+            {expanded === row.sector && <SectorDetail row={row} />}
+          </div>
+        ))}
+      </div>
+
+      {/* Portfolio gaps callout */}
+      {data.sectors.some((s) => s.recommendation === "overweight" && !s.portfolio_weight) && (
+        <div className="ssGaps">
+          <div className="ssGapsLabel">Portfolio gaps</div>
+          {data.sectors
+            .filter((s) => s.recommendation === "overweight" && !s.portfolio_weight)
+            .map((s) => (
+              <span key={s.sector} className="ssGapChip">{s.sector}</span>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
