@@ -431,8 +431,38 @@ def snaptrade_connect_url(
         from ..integrations.snaptrade.client import get_redirect_uri
         redirect_url = get_redirect_uri(snap_user_id, user_secret)
     except Exception as exc:
-        logger.exception("SnapTrade connect URL failed: %s", exc)
-        raise HTTPException(status_code=502, detail=f"Brokerage connection error: {exc}") from exc
+        exc_body = getattr(exc, "body", None) or {}
+        exc_code = exc_body.get("code", "") if isinstance(exc_body, dict) else ""
+        # SnapTrade error 1083 = invalid userID/userSecret. The stored
+        # credentials are stale (sandbox reset, account cleanup, etc.).
+        # Auto-recover: delete the stale record, re-register, and retry.
+        if str(exc_code) == "1083" or "Invalid userID or userSecret" in str(exc):
+            logger.warning("SnapTrade 1083 for user %s — re-registering", user_id)
+            try:
+                with eng.begin() as conn:
+                    conn.execute(
+                        text("DELETE FROM snaptrade_user_secrets WHERE user_id = :uid"),
+                        {"uid": user_id},
+                    )
+                from ..integrations.snaptrade.client import register_user
+                snap_user_id, user_secret = register_user(user_id)
+                enc_secret = encrypt_token(user_secret)
+                with eng.begin() as conn:
+                    conn.execute(
+                        text(
+                            "INSERT INTO snaptrade_user_secrets "
+                            "(user_id, snaptrade_user_id, user_secret_enc, created_at, updated_at) "
+                            "VALUES (:uid, :snap_uid, :secret_enc, :now, :now)"
+                        ),
+                        {"uid": user_id, "snap_uid": snap_user_id, "secret_enc": enc_secret, "now": now},
+                    )
+                redirect_url = get_redirect_uri(snap_user_id, user_secret)
+            except Exception as retry_exc:
+                logger.exception("SnapTrade re-register also failed: %s", retry_exc)
+                raise HTTPException(status_code=502, detail=f"Brokerage connection error: {retry_exc}") from retry_exc
+        else:
+            logger.exception("SnapTrade connect URL failed: %s", exc)
+            raise HTTPException(status_code=502, detail=f"Brokerage connection error: {exc}") from exc
 
     return {"redirect_url": redirect_url, "state": state_token}
 
