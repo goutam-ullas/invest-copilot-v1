@@ -141,11 +141,11 @@ def _get_sector_valuations(conn) -> dict[str, dict]:
         if is_sqlite:
             agg = "AVG(pe_fwd)"
             agg2 = "AVG(ev_ebitda)"
-            agg3 = "AVG(div_yield_fwd)"
+            agg3 = "AVG(div_yield)"
         else:
             agg = "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY pe_fwd)"
             agg2 = "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ev_ebitda)"
-            agg3 = "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY div_yield_fwd)"
+            agg3 = "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY div_yield)"
 
         rows = conn.execute(text(f"""
             SELECT sector,
