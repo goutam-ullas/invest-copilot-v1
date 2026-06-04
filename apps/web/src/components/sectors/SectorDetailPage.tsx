@@ -318,7 +318,9 @@ function RiskTab({ sector: s, askDawo }: { sector: any; askDawo: (p: string) => 
                 )}
                 {risks.length > 0 && (
                   <ul className="sdRiskList">
-                    {risks.slice(0, 3).map((r: any, i: number) => <li key={i}>{typeof r === "string" ? r : JSON.stringify(r)}</li>)}
+                    {risks.slice(0, 3).map((r: any, i: number) => (
+                      <li key={i}>{typeof r === "string" ? r : r?.name || r?.description || JSON.stringify(r)}</li>
+                    ))}
                   </ul>
                 )}
               </div>
