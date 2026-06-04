@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -9453,7 +9453,7 @@ def get_consensus_trend_endpoint(
 
 @router.get("/sector-research")
 async def get_sector_research(
-    user_id: str | None = Depends(get_request_user_id),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ):
     """Institutional-grade sector research scorecard.
 
@@ -9463,4 +9463,10 @@ async def get_sector_research(
     weights vs S&P 500 benchmark) into a single payload.
     """
     from app.engines.sector_research import build_sector_research
+    from app.security.supabase_auth import user_id_from_authorization
+    user_id = None
+    try:
+        user_id = user_id_from_authorization(authorization, required=False)
+    except Exception:
+        pass
     return build_sector_research(user_id=user_id)
