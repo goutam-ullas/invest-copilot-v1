@@ -27,13 +27,13 @@ export function MetricsStrip({
     <div style={{
       display: "flex",
       alignItems: "center",
-      gap: 16,
-      padding: "4px 20px",
-      height: 28,
+      gap: 20,
+      padding: "6px 20px",
+      height: 36,
       borderBottom: "1px solid var(--border-soft, var(--border))",
-      background: "var(--bg)",
+      background: "var(--card)",
       flexShrink: 0,
-      fontSize: "0.72rem",
+      fontSize: "0.82rem",
       fontVariantNumeric: "tabular-nums",
       overflow: "hidden",
     }}>
