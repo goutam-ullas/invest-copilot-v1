@@ -6451,7 +6451,7 @@ html { scroll-behavior: smooth; }
 /* ── Portfolio Sticky Header (summary + tabs) ─────────────────── */
 .portfolioStickyHeader {
   position: sticky;
-  top: 0;
+  top: 36px;
   z-index: 10;
   background: var(--bg);
   padding-top: 0;

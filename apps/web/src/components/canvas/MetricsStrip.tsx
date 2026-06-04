@@ -38,7 +38,7 @@ export function MetricsStrip({
       overflow: "hidden",
       position: "sticky",
       top: 0,
-      zIndex: 5,
+      zIndex: 15,
     }}>
       <Metric
         label="Portfolio"
