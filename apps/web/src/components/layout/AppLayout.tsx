@@ -12,6 +12,7 @@ import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasWorkspace } from "@/components/canvas/CanvasWorkspace";
+import { NavRail } from "./NavRail";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -75,7 +76,7 @@ export function AppLayout() {
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
-  const { lastNavigate, consumeNavigate } = usePanelCommand();
+  const { lastNavigate, consumeNavigate, canvasPanels } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
@@ -142,16 +143,11 @@ export function AppLayout() {
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
-    // Phase D7 (2026-05-15) — server-safe lazy default. Real default
-    // computed in the useEffect below (window.innerWidth * 0.4)
-    // because that requires browser dimensions. The 400 here is just
-    // the initial SSR-safe value that prevents a hydration mismatch
-    // before the effect runs.
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_copilot_width");
-      return saved ? parseInt(saved) : 400;
+      return saved ? Math.min(parseInt(saved), 440) : 320;
     }
-    return 400;
+    return 320;
   });
 
   // Phase D7 (2026-05-15) — first-mount default = 40% of viewport
@@ -536,46 +532,19 @@ export function AppLayout() {
       <TrialBanner isDemoSession={isDemoSession} />
 
       <div className="appLayoutBody">
-        {/* Ask Dawo Panel — LEFT side on all tabs */}
-        {copilotOpen ? (
-          <>
-            <aside className="copilotZone" data-tour="copilot" style={copilotExpanded ? { flex: 1 } : { width: copilotWidth }}>
-              <CopilotPanel
-                screen={screen}
-                activeSymbol={selectedSymbol?.symbol ?? null}
-                onOpenResearch={openResearch}
-                onNavigate={navigate}
-                onClose={() => { setCopilotOpen(false); setShowAllConvos(false); setCopilotExpanded(false); }}
-                initialShowSessions={showAllConvos}
-                expanded={copilotExpanded}
-                onToggleExpand={() => setCopilotExpanded((p) => !p)}
-                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-                onImportCsv={() => setShowCsvModal(true)}
-              />
-            </aside>
-            {!copilotExpanded && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
-          </>
-        ) : (
-          <div className="copilotCollapsed">
-            <button className="copilotCollapsedBtn" onClick={() => { setShowAllConvos(false); setCopilotOpen(true); }} title="Open Ask Dawo">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-            </button>
-            <button className="copilotCollapsedBtn" onClick={() => { setShowAllConvos(true); setCopilotOpen(true); }} title="All conversations">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
-            </button>
-            <button className="copilotCollapsedBtn" onClick={() => { setCopilotOpen(true); }} title="New conversation">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </button>
-          </div>
-        )}
+        {/* NavRail — LEFT icon strip */}
+        <NavRail
+          screen={screen}
+          onNavigate={navigate}
+          canvasPanelCount={canvasPanels.length || undefined}
+        />
 
-        {/* Content Zone */}
+        {/* Canvas / Content Zone — CENTER, primary workspace */}
         <main
           className={`contentZone${selectedSymbol ? " contentZoneSymbol" : ""}`}
           ref={contentZoneRef}
-          style={copilotExpanded ? { display: "none" } : undefined}
         >
-          {/* Persistent header metrics — inside content zone only */}
+          {/* Persistent header metrics */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
             const dp = enrichedHoldings.reduce((s: number, h: any) => {
@@ -639,26 +608,31 @@ export function AppLayout() {
           />
         </main>
 
-        {/* Actions Panel — RIGHT side, all tabs (collapsed by default).
-            Advisor-tier only: the panel is the home for action-verb /
-            personalized-recommendation surfaces. Center content widens to
-            fill the slot when hidden. */}
-        {!copilotExpanded && isAdvisor && (
-          <>
-            {actionsOpen && <div className="resizeHandle" onMouseDown={handleActionsResizeStart} />}
-            <div style={actionsOpen ? { width: actionsWidth, flexShrink: 0 } : undefined}>
-              <ActionsPanel
-                positions={analysisData.positions}
-                totalValue={analysisData.totalValue}
-                attentionItems={analysisData.attentionItems}
-                missingSectors={analysisData.missingSectors}
-                collapsed={!actionsOpen}
-                onToggle={() => setActionsOpen((p) => !p)}
-                dataLoaded={actionsDataLoaded}
-                focusedSymbol={selectedSymbol?.symbol ?? null}
-              />
-            </div>
-          </>
+        {/* Resize handle between canvas and chat */}
+        {copilotOpen && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
+
+        {/* Chat Pane — RIGHT side, narrower, guidance role */}
+        {copilotOpen ? (
+          <aside className="chatPane" data-tour="copilot" style={{ width: copilotWidth }}>
+            <CopilotPanel
+              screen={screen}
+              activeSymbol={selectedSymbol?.symbol ?? null}
+              onOpenResearch={openResearch}
+              onNavigate={navigate}
+              onClose={() => { setCopilotOpen(false); setShowAllConvos(false); setCopilotExpanded(false); }}
+              initialShowSessions={showAllConvos}
+              expanded={false}
+              onToggleExpand={() => {}}
+              onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+              onImportCsv={() => setShowCsvModal(true)}
+            />
+          </aside>
+        ) : (
+          <div className="chatPaneCollapsed">
+            <button className="copilotCollapsedBtn" onClick={() => { setShowAllConvos(false); setCopilotOpen(true); }} title="Open Dawo chat">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
+            </button>
+          </div>
         )}
       </div>
 

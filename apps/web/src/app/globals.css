@@ -4158,8 +4158,8 @@ html { scroll-behavior: smooth; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px;
-  height: 52px;
+  padding: 0 16px;
+  height: 40px;
   border-bottom: 1px solid var(--border);
   background: var(--card);
   flex-shrink: 0;
@@ -4351,8 +4351,81 @@ html { scroll-behavior: smooth; }
 /* Back arrow moved inline next to the symbol ticker in IdentityRow.
    The sticky back-bar is retired; Esc keystroke still exits via the
    keyDown handler in SymbolDetailScreen. */
+/* ── NavRail (LEFT icon strip) ─────────────────────────────── */
+.navRail {
+  width: 48px;
+  flex-shrink: 0;
+  background: var(--card);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  gap: 2px;
+}
+.navRailTop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.navRailBtn {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.navRailBtn:hover { background: var(--accent-bg); color: var(--text); }
+.navRailBtnActive { color: var(--accent); background: var(--accent-bg); }
+.navRailLabel {
+  font-size: 0.52rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.navRailBadge {
+  margin-top: auto;
+  margin-bottom: 12px;
+  width: 20px; height: 20px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── Chat Pane (RIGHT side) ───────────────────────────────── */
+.chatPane {
+  width: 320px; /* default, overridden by inline style */
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.chatPaneCollapsed {
+  width: 36px; flex-shrink: 0;
+  background: var(--card); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center;
+  padding-top: 10px; gap: 4px;
+}
+
+/* Legacy copilotZone — kept for mobile drawer compatibility */
 .copilotZone {
-  width: 400px; /* default, overridden by inline style */
+  width: 400px;
   flex-shrink: 0;
   border-right: 1px solid var(--border);
   background: var(--card);

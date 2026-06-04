@@ -88,16 +88,9 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
         )}
       </div>
 
+      {/* Screen tabs moved to NavRail — this space reserved for breadcrumb */}
       <nav className="topNavLinks">
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.key}
-            className={`topNavLink ${screen === item.key ? "topNavLinkActive" : ""}`}
-            onClick={() => onNavigate(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
+        <RunningAnalysesBadge />
       </nav>
 
       <div className="topNavRight">
