@@ -221,27 +221,59 @@ export function MinimizedPanel({ panel }: { panel: CanvasPanelType }) {
   const icon = TOOL_ICON[panel.tool] || "📊";
 
   return (
-    <button
-      type="button"
-      onClick={() => dispatch({ action: "focus_panel", id: panel.id })}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 4,
-        padding: "3px 10px",
-        borderRadius: 6,
-        fontSize: "0.7rem",
-        fontWeight: 500,
-        border: "1px solid var(--border)",
-        background: "var(--card2, var(--card))",
-        color: "var(--text-2)",
-        cursor: "pointer",
-        fontFamily: "inherit",
-      }}
-    >
-      <span>{icon}</span>
-      <span>{panel.title}</span>
-    </button>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 0 }}>
+      <button
+        type="button"
+        onClick={() => dispatch({ action: "focus_panel", id: panel.id })}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+          padding: "3px 10px 3px 8px",
+          borderRadius: "6px 0 0 6px",
+          fontSize: "0.68rem",
+          fontWeight: 500,
+          border: "1px solid var(--border)",
+          borderRight: "none",
+          background: "var(--card2, var(--card))",
+          color: "var(--text-2)",
+          cursor: "pointer",
+          fontFamily: "inherit",
+          transition: "background 0.15s",
+        }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--accent-bg)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--card2, var(--card))"; }}
+      >
+        <span>{icon}</span>
+        <span>{panel.title}</span>
+        {panel.symbol && <span style={{ color: "var(--muted)", marginLeft: 2 }}>· {panel.symbol}</span>}
+      </button>
+      <button
+        type="button"
+        onClick={() => dispatch({ action: "remove_panel", id: panel.id })}
+        title="Close"
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 22,
+          padding: "3px 0",
+          borderRadius: "0 6px 6px 0",
+          fontSize: "0.6rem",
+          border: "1px solid var(--border)",
+          borderLeft: "none",
+          background: "var(--card2, var(--card))",
+          color: "var(--muted)",
+          cursor: "pointer",
+          fontFamily: "inherit",
+          transition: "color 0.15s",
+        }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--tone-bad, #f87171)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--muted)"; }}
+      >
+        ✕
+      </button>
+    </span>
   );
 }
 
