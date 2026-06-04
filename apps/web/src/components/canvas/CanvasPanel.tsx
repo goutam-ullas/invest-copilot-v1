@@ -1,0 +1,258 @@
+"use client";
+
+import React, { useState, useCallback } from "react";
+import { usePanelCommand, type CanvasPanel as CanvasPanelType } from "@/providers/PanelCommandProvider";
+import { RiskToolResultCard, hasRichRenderer } from "@/components/chat/RiskToolResultCard";
+import { CompareResultCard } from "@/components/chat/CompareResultCard";
+import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
+import { PortfolioSummaryResult } from "@/components/chat/PortfolioSummaryResult";
+import { ForensicResultCard } from "@/components/chat/ForensicResultCard";
+
+const TOOL_ICON: Record<string, string> = {
+  stress_test: "⚡",
+  monte_carlo_simulation: "📊",
+  historical_scenario_replay: "📜",
+  compare_symbols: "⚖️",
+  natural_language_screen: "🔍",
+  portfolio_summary: "📋",
+  concentration_analysis: "🎯",
+  forensic_check: "🔬",
+  factor_attribution: "📐",
+  peer_comparison: "👥",
+  valuation_deep_dive: "💎",
+  get_la_verdict: "📝",
+  portfolio_what_if: "🔄",
+  position_sizing: "📏",
+  get_opportunities: "💡",
+  estimate_momentum: "📈",
+  earnings_prediction: "🎯",
+  filing_evidence: "📑",
+};
+
+type Props = {
+  panel: CanvasPanelType;
+  onAskDawo?: (text: string) => void;
+  onOpenResearch?: (symbol: string) => void;
+};
+
+export function CanvasPanel({ panel, onAskDawo, onOpenResearch }: Props) {
+  const { dispatch } = usePanelCommand();
+  const [askInput, setAskInput] = useState("");
+
+  const handleAsk = useCallback(() => {
+    if (!askInput.trim() || !onAskDawo) return;
+    const context = panel.symbol
+      ? `[Re: ${panel.title} for ${panel.symbol}] `
+      : `[Re: ${panel.title}] `;
+    onAskDawo(context + askInput.trim());
+    setAskInput("");
+  }, [askInput, onAskDawo, panel.title, panel.symbol]);
+
+  const icon = TOOL_ICON[panel.tool] || "📊";
+
+  return (
+    <div style={{
+      background: "var(--card)",
+      border: "1px solid var(--border)",
+      borderRadius: 10,
+      overflow: "hidden",
+      display: "flex",
+      flexDirection: "column",
+    }}>
+      {/* Header */}
+      <div style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: "8px 12px",
+        borderBottom: "1px solid var(--border-soft, var(--border))",
+        background: "var(--card2, var(--card))",
+        minHeight: 36,
+      }}>
+        <span style={{ fontSize: "0.82rem" }}>{icon}</span>
+        <span style={{
+          flex: 1,
+          fontSize: "0.78rem",
+          fontWeight: 600,
+          color: "var(--text)",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}>
+          {panel.title}
+          {panel.symbol && (
+            <span style={{ color: "var(--muted)", fontWeight: 400, marginLeft: 6 }}>
+              · {panel.symbol}
+            </span>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={() => dispatch({ action: "minimize_panel", id: panel.id })}
+          title="Minimize"
+          style={headerBtnStyle}
+        >
+          ▾
+        </button>
+        <button
+          type="button"
+          onClick={() => dispatch({ action: "remove_panel", id: panel.id })}
+          title="Close"
+          style={headerBtnStyle}
+        >
+          ✕
+        </button>
+      </div>
+
+      {/* Body — route to the existing result component */}
+      <div style={{ padding: "12px 16px", overflow: "auto" }}>
+        <PanelBody panel={panel} onOpenResearch={onOpenResearch} onAskDawo={onAskDawo} />
+      </div>
+
+      {/* Footer — Ask Dawo about this panel */}
+      {onAskDawo && (
+        <div style={{
+          display: "flex",
+          gap: 6,
+          padding: "6px 12px 8px",
+          borderTop: "1px solid var(--border-soft, var(--border))",
+        }}>
+          <input
+            type="text"
+            value={askInput}
+            onChange={(e) => setAskInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleAsk(); }}
+            placeholder="Ask Dawo about this..."
+            style={{
+              flex: 1,
+              background: "var(--input-bg, var(--bg))",
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              padding: "4px 8px",
+              fontSize: "0.74rem",
+              color: "var(--text)",
+              fontFamily: "inherit",
+              outline: "none",
+            }}
+          />
+          <button
+            type="button"
+            onClick={handleAsk}
+            disabled={!askInput.trim()}
+            style={{
+              padding: "4px 10px",
+              borderRadius: 6,
+              fontSize: "0.72rem",
+              fontWeight: 600,
+              border: "1px solid var(--border)",
+              background: "var(--card2, var(--card))",
+              color: "var(--text-2, var(--text))",
+              cursor: askInput.trim() ? "pointer" : "default",
+              opacity: askInput.trim() ? 1 : 0.4,
+              fontFamily: "inherit",
+            }}
+          >
+            Ask
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PanelBody({ panel, onOpenResearch, onAskDawo }: {
+  panel: CanvasPanelType;
+  onOpenResearch?: (symbol: string) => void;
+  onAskDawo?: (text: string) => void;
+}) {
+  const data = panel.data;
+  if (!data) return <div style={{ color: "var(--muted)", fontSize: "0.8rem" }}>No data</div>;
+
+  if (hasRichRenderer(panel.tool)) {
+    return (
+      <RiskToolResultCard
+        tool={panel.tool}
+        result={data}
+        onOpenResearch={onOpenResearch}
+        onAskDawo={onAskDawo ? (q: string) => onAskDawo(q) : undefined}
+      />
+    );
+  }
+
+  if (panel.tool === "compare_symbols") {
+    return <CompareResultCard data={data} onOpenResearch={onOpenResearch} />;
+  }
+
+  if (panel.tool === "natural_language_screen" && Array.isArray(data.results)) {
+    return (
+      <ScreenerResultsTable
+        results={data.results}
+        totalMatches={data.total_matches}
+        onOpenResearch={onOpenResearch}
+      />
+    );
+  }
+
+  if (panel.tool === "portfolio_summary") {
+    return <PortfolioSummaryResult data={data} />;
+  }
+
+  if (panel.tool === "forensic_check") {
+    return <ForensicResultCard data={data} onOpenResearch={onOpenResearch} />;
+  }
+
+  return (
+    <pre style={{
+      fontSize: "0.74rem",
+      color: "var(--text-2)",
+      whiteSpace: "pre-wrap",
+      wordBreak: "break-word",
+      margin: 0,
+      maxHeight: 400,
+      overflow: "auto",
+    }}>
+      {typeof data === "string" ? data : JSON.stringify(data, null, 2)}
+    </pre>
+  );
+}
+
+export function MinimizedPanel({ panel }: { panel: CanvasPanelType }) {
+  const { dispatch } = usePanelCommand();
+  const icon = TOOL_ICON[panel.tool] || "📊";
+
+  return (
+    <button
+      type="button"
+      onClick={() => dispatch({ action: "focus_panel", id: panel.id })}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        padding: "3px 10px",
+        borderRadius: 6,
+        fontSize: "0.7rem",
+        fontWeight: 500,
+        border: "1px solid var(--border)",
+        background: "var(--card2, var(--card))",
+        color: "var(--text-2)",
+        cursor: "pointer",
+        fontFamily: "inherit",
+      }}
+    >
+      <span>{icon}</span>
+      <span>{panel.title}</span>
+    </button>
+  );
+}
+
+const headerBtnStyle: React.CSSProperties = {
+  background: "transparent",
+  border: "none",
+  color: "var(--muted)",
+  cursor: "pointer",
+  fontSize: "0.72rem",
+  padding: "2px 4px",
+  borderRadius: 4,
+  lineHeight: 1,
+  fontFamily: "inherit",
+};

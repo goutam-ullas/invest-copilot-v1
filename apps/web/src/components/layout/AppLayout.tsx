@@ -11,6 +11,7 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
+import { CanvasWorkspace } from "@/components/canvas/CanvasWorkspace";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -425,6 +426,35 @@ export function AppLayout() {
     }
   }, [isDemoSession]);
 
+  const canvasDefaultScreen = selectedSymbol ? (
+    <SymbolDetailScreen
+      selection={selectedSymbol}
+      onBack={handleSymbolBack}
+      onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+      onAskDawo={(prompt) => {
+        sendMessage(prompt);
+        if (!copilotOpen) setCopilotOpen(true);
+      }}
+    />
+  ) : (
+    <>
+      <DemoWelcomeBanner isDemo={isDemoSession} onOpenTour={() => setDemoTourOpen(true)} />
+      {screen === "portfolio" && (
+        <PortfolioScreen
+          onOpenResearch={openResearch}
+          onOpenHoldingDetail={openHoldingDetail}
+          onUploadCSV={() => setShowCsvModal(true)}
+          onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+          onConnectBroker={handleConnectBroker}
+          onAnalysisDataReady={handleAnalysisDataReady}
+        />
+      )}
+      {screen === "opportunities" && (
+        <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
+      )}
+    </>
+  );
+
   return (
     <WatchlistProvider>
     <AnalysisRunsProvider>
@@ -545,29 +575,6 @@ export function AppLayout() {
           ref={contentZoneRef}
           style={copilotExpanded ? { display: "none" } : undefined}
         >
-          {selectedSymbol ? (
-            <SymbolDetailScreen
-              selection={selectedSymbol}
-              onBack={handleSymbolBack}
-              onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
-              onAskDawo={(prompt) => {
-                sendMessage(prompt);
-                if (!copilotOpen) setCopilotOpen(true);
-              }}
-            />
-          ) : (
-            <>
-          {/* Phase D1 (2026-05-15) — demo welcome banner. Renders only
-              on a fresh demo session (no `dawo_demo_welcomed` flag).
-              Iteration 6: banner only opens the shared tour modal;
-              the modal itself + its action dispatch live below at
-              AppLayout level so the TopNav "?" button can reuse the
-              same surface. */}
-          <DemoWelcomeBanner
-            isDemo={isDemoSession}
-            onOpenTour={() => setDemoTourOpen(true)}
-          />
-
           {/* Persistent header metrics — inside content zone only */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
@@ -587,9 +594,6 @@ export function AppLayout() {
                   <div className="headerCollapsedRow">
                     <span className="headerCollapsedValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
                     <span className={dp >= 0 ? "positive" : "negative"} style={{ fontSize: "0.82rem" }}>
-                      {/* Phase 7.52 — match fmtPct dynamic precision: bump to 2
-                          decimals when |pct| < 0.1 so a meaningful loss like
-                          -$98M on $276B doesn't read as "-0.0%". */}
                       {headerLoading ? "" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(dpPct !== 0 && Math.abs(dpPct) < 0.1 ? 2 : 1)}%)</>}
                     </span>
                   </div>
@@ -602,7 +606,6 @@ export function AppLayout() {
                     <div className="holdingsMetric">
                       <span className="holdingsMetricLabel">Day Change</span>
                       <span className={`holdingsMetricValue ${dp >= 0 ? "positive" : "negative"}`}>
-                        {/* Phase 7.52 — see precision comment in collapsed view above. */}
                         {headerLoading ? "—" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(dpPct !== 0 && Math.abs(dpPct) < 0.1 ? 2 : 1)}%)</>}
                       </span>
                     </div>
@@ -626,31 +629,14 @@ export function AppLayout() {
               </div>
             );
           })()}
-          {/* 2026-05-20 — Updates render branch retired pending redesign.
-              hashRoute aliases #updates -> portfolio so legacy links
-              still land somewhere useful. */}
-          {screen === "portfolio" && (
-            <PortfolioScreen
-              onOpenResearch={openResearch}
-              onOpenHoldingDetail={openHoldingDetail}
-              onUploadCSV={() => setShowCsvModal(true)}
-              onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-              onConnectBroker={handleConnectBroker}
-              // 2026-05-19 — Portfolio + Analysis merged. Portfolio now
-              // mounts AnalysisTerminal embedded internally and threads
-              // this callback through to it, so ActionsPanel's data feed
-              // (positions / totalValue / attentionItems / missingSectors)
-              // still flows through the same contract.
-              onAnalysisDataReady={handleAnalysisDataReady}
-            />
-          )}
-          {/* Research tab retired 2026-05-31 — `#research*` aliases to
-              Opportunities (which absorbed Saved + Market-backdrop). */}
-          {screen === "opportunities" && (
-            <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
-          )}
-            </>
-          )}
+          <CanvasWorkspace
+            onAskDawo={(prompt) => {
+              sendMessage(prompt);
+              if (!copilotOpen) setCopilotOpen(true);
+            }}
+            onOpenResearch={(sym) => openResearch(sym)}
+            defaultScreen={canvasDefaultScreen}
+          />
         </main>
 
         {/* Actions Panel — RIGHT side, all tabs (collapsed by default).

@@ -553,28 +553,51 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               : m
           ));
 
-          // Panel sketchboard — emit commands so panels highlight/navigate
-          // in sync with what the agent just computed.
+          // Canvas bridge — push tool results as interactive canvas panels.
+          // Structural tools (plan, finalize) don't produce canvas panels.
+          // Navigation-only tools still navigate instead of pushing.
+          const _CANVAS_TOOLS = new Set([
+            "stress_test", "monte_carlo_simulation", "historical_scenario_replay",
+            "compare_symbols", "natural_language_screen", "portfolio_summary",
+            "concentration_analysis", "forensic_check", "factor_attribution",
+            "peer_comparison", "valuation_deep_dive", "get_la_verdict",
+            "portfolio_what_if", "position_sizing", "get_opportunities",
+            "estimate_momentum", "earnings_prediction", "filing_evidence",
+          ]);
+          const _PANEL_TITLES: Record<string, string> = {
+            stress_test: "Stress Test",
+            monte_carlo_simulation: "Monte Carlo Simulation",
+            historical_scenario_replay: "Historical Replay",
+            compare_symbols: "Symbol Comparison",
+            natural_language_screen: "Screener Results",
+            portfolio_summary: "Portfolio Overview",
+            concentration_analysis: "Concentration Analysis",
+            forensic_check: "Forensic Quality Check",
+            factor_attribution: "Factor Attribution",
+            peer_comparison: "Peer Comparison",
+            valuation_deep_dive: "Valuation Deep Dive",
+            get_la_verdict: "Analyst Verdict",
+            portfolio_what_if: "What-If Analysis",
+            position_sizing: "Position Sizing",
+            get_opportunities: "Opportunities",
+            estimate_momentum: "Momentum Estimate",
+            earnings_prediction: "Earnings Prediction",
+            filing_evidence: "Filing Evidence",
+          };
           try {
-            if (tool === "stress_test" || tool === "monte_carlo_simulation" || tool === "historical_scenario_replay") {
-              panelDispatch({ action: "navigate", screen: "portfolio", section: "risk" });
-            } else if (tool === "portfolio_summary" || tool === "factor_attribution") {
-              panelDispatch({ action: "navigate", screen: "portfolio", section: "overview" });
-            } else if (tool === "concentration_analysis") {
-              const topSyms = ((result as any)?.top_holdings || []).slice(0, 5).map((h: any) => h.symbol).filter(Boolean);
-              if (topSyms.length) {
-                panelDispatch({ action: "highlight", targets: [{ type: "holding_row", symbols: topSyms }] });
-              }
-            } else if (tool === "forensic_check") {
+            if (_CANVAS_TOOLS.has(tool)) {
               const sym = (result as any)?.symbol;
-              if (sym) panelDispatch({ action: "navigate", screen: "symbol", tab: "quality", symbol: String(sym).toUpperCase() });
-            } else if (tool === "peer_comparison" || tool === "valuation_deep_dive") {
-              const sym = (result as any)?.symbol;
-              if (sym) panelDispatch({ action: "navigate", screen: "symbol", tab: "valuation", symbol: String(sym).toUpperCase() });
-            } else if (tool === "natural_language_screen") {
-              panelDispatch({ action: "show_result", tool: "natural_language_screen", result });
-            } else if (tool === "compare_symbols") {
-              panelDispatch({ action: "show_result", tool: "compare_symbols", result });
+              panelDispatch({
+                action: "push_panel",
+                panel: {
+                  id: id || `${tool}_${Date.now()}`,
+                  type: tool,
+                  tool,
+                  data: result,
+                  symbol: sym ? String(sym).toUpperCase() : undefined,
+                  title: _PANEL_TITLES[tool] || tool.replace(/_/g, " "),
+                },
+              });
             } else if (tool === "sector_lens") {
               panelDispatch({ action: "navigate", screen: "opportunities", section: "sectors" });
             }

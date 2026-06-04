@@ -14,16 +14,39 @@ export type HighlightTarget =
   | { type: "opportunity_card"; symbols: string[] }
   | { type: "section"; id: string };
 
+// ─── Canvas panel types ─────────────────────────────────────────────
+
+export type CanvasPanel = {
+  id: string;
+  type: string;
+  tool: string;
+  data: any;
+  symbol?: string;
+  title: string;
+  minimized: boolean;
+  ts: number;
+};
+
+const MAX_CANVAS_PANELS = 8;
+
+// ─── Command types ──────────────────────────────────────────────────
+
 export type PanelCommand =
   | { action: "navigate"; screen: PanelScreen; section?: PortfolioSection | OpportunitiesSection; tab?: SymbolTab; symbol?: string }
   | { action: "highlight"; targets: HighlightTarget[]; durationMs?: number }
   | { action: "scroll_to"; target: { type: "section" | "holding" | "opportunity"; id: string } }
   | { action: "show_result"; tool: string; result: any; symbol?: string }
+  | { action: "push_panel"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
+  | { action: "remove_panel"; id: string }
+  | { action: "minimize_panel"; id: string }
+  | { action: "focus_panel"; id: string }
+  | { action: "clear_panels" }
   | { action: "clear" };
 
 type PanelCommandContextValue = {
   activeHighlights: HighlightTarget[];
   pinnedResult: { tool: string; result: any; symbol?: string } | null;
+  canvasPanels: CanvasPanel[];
   lastNavigate: (PanelCommand & { action: "navigate" }) | null;
   lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
   dispatch: (cmd: PanelCommand) => void;
@@ -35,6 +58,7 @@ type PanelCommandContextValue = {
 const PanelCommandContext = createContext<PanelCommandContextValue>({
   activeHighlights: [],
   pinnedResult: null,
+  canvasPanels: [],
   lastNavigate: null,
   lastScrollTo: null,
   dispatch: () => {},
@@ -54,6 +78,7 @@ const DEFAULT_HIGHLIGHT_MS = 4000;
 export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [activeHighlights, setActiveHighlights] = useState<HighlightTarget[]>([]);
   const [pinnedResult, setPinnedResult] = useState<{ tool: string; result: any; symbol?: string } | null>(null);
+  const [canvasPanels, setCanvasPanels] = useState<CanvasPanel[]>([]);
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -100,10 +125,53 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setPinnedResult({ tool: cmd.tool, result: cmd.result, symbol: cmd.symbol });
         break;
 
+      case "push_panel": {
+        const newPanel: CanvasPanel = {
+          ...cmd.panel,
+          minimized: false,
+          ts: Date.now(),
+        };
+        setCanvasPanels(prev => {
+          const existing = prev.findIndex(p => p.id === newPanel.id);
+          if (existing >= 0) {
+            const updated = [...prev];
+            updated[existing] = { ...newPanel, minimized: false };
+            return updated;
+          }
+          let next = [newPanel, ...prev];
+          if (next.length > MAX_CANVAS_PANELS) {
+            next = next.slice(0, MAX_CANVAS_PANELS);
+          }
+          return next;
+        });
+        break;
+      }
+
+      case "remove_panel":
+        setCanvasPanels(prev => prev.filter(p => p.id !== cmd.id));
+        break;
+
+      case "minimize_panel":
+        setCanvasPanels(prev =>
+          prev.map(p => p.id === cmd.id ? { ...p, minimized: !p.minimized } : p)
+        );
+        break;
+
+      case "focus_panel":
+        setCanvasPanels(prev =>
+          prev.map(p => p.id === cmd.id ? { ...p, minimized: false } : p)
+        );
+        break;
+
+      case "clear_panels":
+        setCanvasPanels([]);
+        break;
+
       case "clear":
         if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
         setActiveHighlights([]);
         setPinnedResult(null);
+        setCanvasPanels([]);
         setLastNavigate(null);
         setLastScrollTo(null);
         break;
@@ -130,6 +198,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
     <PanelCommandContext.Provider value={{
       activeHighlights,
       pinnedResult,
+      canvasPanels,
       lastNavigate,
       lastScrollTo,
       dispatch,

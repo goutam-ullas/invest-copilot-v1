@@ -15,6 +15,7 @@ import { CompareResultCard } from "./CompareResultCard";
 import { NextActionsBar } from "./NextActionsBar";
 import { contextualSuggestions } from "./contextualSuggestions";
 import { EmptyState } from "./EmptyState";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -134,6 +135,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     artifact,
     sessions, currentSessionId, sessionLoading, newSession, switchSession, deleteSession,
   } = useChat();
+  const { dispatch: panelDispatch, canvasPanels } = usePanelCommand();
   const { planTier, isDemoSession } = useAuth();
   const isStarter = !planTier || planTier === "starter";
   const [thinkingCollapsed, setThinkingCollapsed] = useState(true);
@@ -843,15 +845,50 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 />
               );
             }
+            const toolResult = (m as any).result;
+            const isOnCanvas = canvasPanels.some(p => p.id === toolId);
+
+            // Canvas-eligible tools: compact summary + "View in canvas"
+            if (isOnCanvas) {
+              return (
+                <div key={m.id} className="chatToolEvent chatToolDone">
+                  <div className="chatToolHeader" style={{ cursor: "default" }}>
+                    <span className="chatToolIcon">✓</span>
+                    <span><strong>{toolLabel(toolName)}</strong> — {(m as any).summary}</span>
+                    <button
+                      type="button"
+                      onClick={() => panelDispatch({ action: "focus_panel", id: toolId })}
+                      style={{
+                        marginLeft: "auto",
+                        background: "transparent",
+                        border: "1px solid var(--border)",
+                        borderRadius: 5,
+                        padding: "2px 8px",
+                        fontSize: "0.68rem",
+                        fontWeight: 600,
+                        color: "var(--text-2, var(--text))",
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      View in canvas →
+                    </button>
+                  </div>
+                  {!streaming && toolResult?.next_actions?.length > 0 && (
+                    <NextActionsBar
+                      actions={toolResult.next_actions}
+                      stage={toolResult.workflow_stage}
+                      onActionClick={(q: string) => sendWithContext(q)}
+                    />
+                  )}
+                </div>
+              );
+            }
+
+            // Non-canvas tools: keep expand/collapse inline rendering
             const isScreener = toolName === "natural_language_screen";
             const isRiskTool = hasRichRenderer(toolName);
-            // 2026-05-16 — auto-expand ONCE on the first render of a
-            // rich tool. Without the `autoExpandedRef` gate, every
-            // re-render re-added the toolId to expandedTools after
-            // the user clicked Hide, so the View/Hide toggle never
-            // visibly collapsed. The ref tracks which toolIds we've
-            // already auto-expanded so subsequent renders respect
-            // the user's toggle.
             if ((isScreener || isRiskTool) && !autoExpandedRef.current.has(toolId)) {
               autoExpandedRef.current.add(toolId);
               if (!expandedTools.has(toolId)) {
@@ -859,13 +896,6 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               }
             }
             const isExpanded = expandedTools.has(toolId);
-            const toolResult = (m as any).result;
-            // Timestamps + verbose "View ▾" / "Hide ▴" text retired
-            // 2026-05-18 — users rarely glance at elapsed time, and
-            // the button-text variant was ~40px wide vs ~16px for the
-            // chevron with the same affordance.
-            // The whole header row is the click target (Codex/Claude-Code
-            // style) — quiet gray line, click anywhere to expand details.
             return (
               <div key={m.id} className="chatToolEvent chatToolDone">
                 <div
@@ -896,11 +926,6 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                       onOpenResearch={onOpenResearch}
                     />
                   ) : isRiskTool ? (
-                    // Phase 7.55-E3: rich rendering for stress_test /
-                    // monte_carlo_simulation / historical_scenario_replay.
-                    // Same components used in the AnalysisWorkspace panels;
-                    // users see charts + plain-English explainers inline
-                    // instead of a JSON dump.
                     <RiskToolResultCard
                       tool={toolName}
                       result={toolResult}
@@ -911,7 +936,6 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                     <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
                   )
                 )}
-                {/* Workflow guidance: show next-step suggestions below tool results */}
                 {!streaming && toolResult?.next_actions?.length > 0 && (
                   <NextActionsBar
                     actions={toolResult.next_actions}
