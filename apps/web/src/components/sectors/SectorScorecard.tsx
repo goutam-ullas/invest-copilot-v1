@@ -18,6 +18,7 @@ type SectorRow = {
   as_of_date: string | null;
   rotation: { rank: number; median_mom_12m: number | null; pct_positive: number | null; status: string | null } | null;
   valuations: { median_pe: number | null; median_ev_ebitda: number | null; median_div_yield: number | null; avg_mom_12m: number | null; universe_size: number; market_median_pe: number | null; valuation_label: string | null } | null;
+  revision_breadth: { pct_up: number; pct_down: number; net: number; sample_size: number } | null;
   portfolio_weight: number | null;
   benchmark_weight: number | null;
   delta: number | null;
@@ -119,6 +120,18 @@ function SectorDetail({ row }: { row: SectorRow }) {
              v.valuation_label === "cheap" ? ` — ${Math.round((1 - (v.median_pe / v.market_median_pe)) * 100)}% below` : " — in line with"}
             {" "}the market average of {v.market_median_pe}×.
             {v.median_ev_ebitda != null && ` EV/EBITDA: ${v.median_ev_ebitda}×.`}
+          </div>
+        </div>
+      )}
+
+      {/* Revision breadth */}
+      {row.revision_breadth && row.revision_breadth.sample_size >= 5 && (
+        <div className="ssDetailSection">
+          <div className="ssDetailMeta">
+            Earnings revisions (90 days): {row.revision_breadth.pct_up.toFixed(0)}% raised, {row.revision_breadth.pct_down.toFixed(0)}% lowered
+            {row.revision_breadth.net > 10 ? " — analysts are getting more bullish" :
+             row.revision_breadth.net < -10 ? " — analysts are getting more cautious" :
+             " — mixed signals"}.
           </div>
         </div>
       )}

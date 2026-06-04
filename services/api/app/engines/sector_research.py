@@ -85,7 +85,10 @@ def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
         # 5. Sector valuation aggregates from screen_results
         valuation_map = _get_sector_valuations(conn)
 
-        # 6. Portfolio sector weights (if user_id provided)
+        # 6. Earnings revision breadth
+        revision_map = _get_revision_breadth(conn)
+
+        # 7. Portfolio sector weights (if user_id provided)
         portfolio_map, benchmark_map = _get_portfolio_sectors(conn, user_id)
 
     # Assemble per-sector rows
@@ -94,6 +97,7 @@ def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
         strat = strategy_map.get(sector, {})
         rot = rotation_map.get(sector)
         vals = valuation_map.get(sector)
+        revs = revision_map.get(sector)
         industries = industry_map.get(sector, [])
         pw = portfolio_map.get(sector, 0.0)
         bw = benchmark_map.get(sector, 0.0)
@@ -111,6 +115,7 @@ def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
             "as_of_date": str(strat.get("as_of_date", "")) if strat.get("as_of_date") else None,
             "rotation": rot,
             "valuations": vals,
+            "revision_breadth": revs,
             "portfolio_weight": round(pw, 4) if pw else None,
             "benchmark_weight": round(bw, 4) if bw else None,
             "delta": round(pw - bw, 4) if pw is not None and bw is not None else None,
@@ -188,6 +193,16 @@ def _get_sector_valuations(conn) -> dict[str, dict]:
     except Exception as e:
         log.warning("sector_research: valuation fetch failed: %s", e)
     return out
+
+
+def _get_revision_breadth(conn) -> dict[str, dict]:
+    """Earnings revision breadth per sector."""
+    try:
+        from .revision_breadth import compute_revision_breadth
+        return compute_revision_breadth(conn)
+    except Exception as e:
+        log.warning("sector_research: revision breadth failed: %s", e)
+        return {}
 
 
 def _get_sector_strategies(conn) -> dict[str, dict]:
