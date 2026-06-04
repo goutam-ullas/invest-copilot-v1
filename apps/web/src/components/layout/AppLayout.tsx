@@ -12,6 +12,7 @@ import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasWorkspace } from "@/components/canvas/CanvasWorkspace";
+import { MetricsStrip } from "@/components/canvas/MetricsStrip";
 import { NavRail } from "./NavRail";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -544,7 +545,7 @@ export function AppLayout() {
           className={`contentZone${selectedSymbol ? " contentZoneSymbol" : ""}`}
           ref={contentZoneRef}
         >
-          {/* Persistent header metrics */}
+          {/* Persistent metrics strip — always visible at canvas top */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
             const dp = enrichedHoldings.reduce((s: number, h: any) => {
@@ -558,44 +559,15 @@ export function AppLayout() {
             const pnlPct = tv > Math.abs(pnl) ? (pnl / (tv - pnl)) * 100 : 0;
             const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
             return (
-              <div className={`persistentHeader ${headerCollapsed ? "persistentHeaderCollapsed" : ""}`}>
-                {headerCollapsed ? (
-                  <div className="headerCollapsedRow">
-                    <span className="headerCollapsedValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
-                    <span className={dp >= 0 ? "positive" : "negative"} style={{ fontSize: "0.82rem" }}>
-                      {headerLoading ? "" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(dpPct !== 0 && Math.abs(dpPct) < 0.1 ? 2 : 1)}%)</>}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="holdingsMetrics">
-                    <div className="holdingsMetric">
-                      <span className="holdingsMetricLabel">Total Value</span>
-                      <span className="holdingsMetricValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
-                    </div>
-                    <div className="holdingsMetric">
-                      <span className="holdingsMetricLabel">Day Change</span>
-                      <span className={`holdingsMetricValue ${dp >= 0 ? "positive" : "negative"}`}>
-                        {headerLoading ? "—" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(dpPct !== 0 && Math.abs(dpPct) < 0.1 ? 2 : 1)}%)</>}
-                      </span>
-                    </div>
-                    <div className="holdingsMetric">
-                      <span className="holdingsMetricLabel">Unrealized P&L</span>
-                      <span className={`holdingsMetricValue ${pnl >= 0 ? "positive" : "negative"}`}>
-                        {headerLoading ? "—" : <>{pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })} ({pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%)</>}
-                      </span>
-                    </div>
-                    <div className="holdingsMetric">
-                      <span className="holdingsMetricLabel">Positions</span>
-                      <span className="holdingsMetricValue">{headerLoading ? "—" : cnt || "—"}</span>
-                    </div>
-                  </div>
-                )}
-                <button className="headerCollapseBtn" onClick={() => setHeaderCollapsed(p => !p)} title={headerCollapsed ? "Expand metrics" : "Collapse metrics"}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    {headerCollapsed ? <polyline points="6 9 12 15 18 9" /> : <polyline points="18 15 12 9 6 15" />}
-                  </svg>
-                </button>
-              </div>
+              <MetricsStrip
+                totalValue={tv}
+                dayChange={dp}
+                dayChangePct={dpPct}
+                unrealizedPnl={pnl}
+                unrealizedPnlPct={pnlPct}
+                positionCount={cnt}
+                loading={headerLoading}
+              />
             );
           })()}
           <CanvasWorkspace

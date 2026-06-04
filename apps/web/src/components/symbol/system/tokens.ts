@@ -87,9 +87,9 @@ export const SPACE = {
   xs: 4,
   sm: 6,
   md: 10,
-  lg: 14,
+  lg: 10,
   /** Gap between top-level tab sections. */
-  xl: 22,
+  xl: 16,
 } as const;
 
 // ─── Radius — one card radius ───────────────────────────────────────

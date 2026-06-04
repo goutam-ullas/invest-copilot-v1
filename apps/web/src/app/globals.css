@@ -3329,10 +3329,10 @@ html { scroll-behavior: smooth; }
 .chatMessages {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px 8px;
+  padding: 12px 14px 8px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
   max-width: 100%;
   margin: 0 auto;
   width: 100%;
@@ -4327,12 +4327,9 @@ html { scroll-behavior: smooth; }
 .contentZone {
   flex: 1;
   overflow-y: auto;
-  padding: 24px 32px;
+  padding: 16px 20px;
   min-width: 0;
-  /* Exposed so descendants with position:sticky can compensate for the
-     padding-top band that's inside the scroll viewport. Match the
-     padding-top value across responsive overrides below. */
-  --content-pad-top: 24px;
+  --content-pad-top: 16px;
 }
 /* Symbol mode: drop the top padding so the sticky back bar sits flush
    against the container top. Otherwise there's a 24px strip above the
