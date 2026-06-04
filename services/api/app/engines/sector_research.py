@@ -177,14 +177,25 @@ def _get_sector_strategies(conn) -> dict[str, dict]:
     """Latest sector_strategy row per sector."""
     out: dict[str, dict] = {}
     try:
-        rows = conn.execute(text("""
-            SELECT DISTINCT ON (sector)
-                sector, as_of_date, composite_score, macro_fit_score,
-                cycle_fit_score, industry_aggregate_score, recommendation,
-                market_implied_view, priced_in_summary, confidence
-            FROM sector_strategy
-            ORDER BY sector, as_of_date DESC
-        """)).fetchall()
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        if is_sqlite:
+            q = """
+                SELECT sector, as_of_date, composite_score, macro_fit_score,
+                       cycle_fit_score, industry_aggregate_score, recommendation,
+                       market_implied_view, priced_in_summary, confidence
+                FROM sector_strategy s1
+                WHERE as_of_date = (SELECT MAX(as_of_date) FROM sector_strategy s2 WHERE s2.sector = s1.sector)
+            """
+        else:
+            q = """
+                SELECT DISTINCT ON (sector)
+                    sector, as_of_date, composite_score, macro_fit_score,
+                    cycle_fit_score, industry_aggregate_score, recommendation,
+                    market_implied_view, priced_in_summary, confidence
+                FROM sector_strategy
+                ORDER BY sector, as_of_date DESC
+            """
+        rows = conn.execute(text(q)).fetchall()
         for r in rows:
             out[_normalize_sector(r[0])] = {
                 "as_of_date": r[1],
@@ -230,14 +241,25 @@ def _get_industries(conn) -> dict[str, list[dict]]:
     """Latest industry_outlook rows grouped by parent sector."""
     out: dict[str, list[dict]] = {}
     try:
-        rows = conn.execute(text("""
-            SELECT DISTINCT ON (industry)
-                industry, as_of_date, demand_growth_3y,
-                regulatory_pressure, confidence_score,
-                catalysts_json, risks_json
-            FROM industry_outlook
-            ORDER BY industry, as_of_date DESC
-        """)).fetchall()
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        if is_sqlite:
+            q = """
+                SELECT industry, as_of_date, demand_growth_3y,
+                    regulatory_pressure, confidence_score,
+                    catalysts_json, risks_json
+                FROM industry_outlook i1
+                WHERE as_of_date = (SELECT MAX(as_of_date) FROM industry_outlook i2 WHERE i2.industry = i1.industry)
+            """
+        else:
+            q = """
+                SELECT DISTINCT ON (industry)
+                    industry, as_of_date, demand_growth_3y,
+                    regulatory_pressure, confidence_score,
+                    catalysts_json, risks_json
+                FROM industry_outlook
+                ORDER BY industry, as_of_date DESC
+            """
+        rows = conn.execute(text(q)).fetchall()
         for r in rows:
             industry = r[0]
             sector = _industry_to_sector(industry)
