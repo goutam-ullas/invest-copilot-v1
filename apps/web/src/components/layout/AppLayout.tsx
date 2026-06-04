@@ -545,31 +545,8 @@ export function AppLayout() {
           className={`contentZone${selectedSymbol ? " contentZoneSymbol" : ""}`}
           ref={contentZoneRef}
         >
-          {/* Persistent metrics strip — always visible at canvas top */}
-          {(() => {
-            const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
-            const dp = enrichedHoldings.reduce((s: number, h: any) => {
-              const price = h.price || h.mkt_price || 0;
-              const pct = h.day_change_pct || 0;
-              const prev = pct !== 0 ? price / (1 + pct / 100) : price;
-              return s + (price - prev) * (h.qty || 0);
-            }, 0);
-            const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
-            const pnl = enrichedHoldings.reduce((s: number, h: any) => s + (h.unrealized_pnl || 0), 0);
-            const pnlPct = tv > Math.abs(pnl) ? (pnl / (tv - pnl)) * 100 : 0;
-            const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
-            return (
-              <MetricsStrip
-                totalValue={tv}
-                dayChange={dp}
-                dayChangePct={dpPct}
-                unrealizedPnl={pnl}
-                unrealizedPnlPct={pnlPct}
-                positionCount={cnt}
-                loading={headerLoading}
-              />
-            );
-          })()}
+          {/* MetricsStrip removed — PortfolioScreen has its own metrics header.
+              Will re-add as part of the canvas breadcrumb when canvas panels are active. */}
           <CanvasWorkspace
             onAskDawo={(prompt) => {
               sendMessage(prompt);
