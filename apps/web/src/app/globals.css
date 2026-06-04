@@ -6451,11 +6451,11 @@ html { scroll-behavior: smooth; }
 /* ── Portfolio Sticky Header (summary + tabs) ─────────────────── */
 .portfolioStickyHeader {
   position: sticky;
-  top: -24px;
+  top: 0;
   z-index: 10;
   background: var(--bg);
-  padding-top: 24px;
-  margin-top: -24px;
+  padding-top: 0;
+  margin-top: 0;
 }
 .portfolioStickyHeader .portfolioSummary {
   padding: 0 0 8px;
