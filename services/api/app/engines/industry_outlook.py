@@ -325,7 +325,7 @@ def gather_industry_inputs(industry: str, *, conn=None) -> dict[str, Any]:
     """Assemble the input pack passed to the Haiku synthesis call.
 
     Pulls:
-    - top 5-10 covered companies (by symbol_enrichment.market_cap)
+    - top 5-10 covered companies (by company_profiles.market_cap)
     - their most-recent 10-K Item 1 ("Business") excerpts (capped 1500 chars each)
     - latest transcript_extractions per top company
     - dispatch-table source-client outputs (gov reports, association RSS, sell-side excerpts)
@@ -369,13 +369,13 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
         with conn.begin_nested():
             rows = conn.execute(text("""
                 SELECT ar.symbol,
-                       COALESCE(se.market_cap, 0) AS mcap,
-                       se.sector,
-                       se.industry AS se_industry
+                       COALESCE(cp.market_cap, 0) AS mcap,
+                       cp.sector,
+                       cp.industry AS cp_industry
                 FROM (
                   SELECT DISTINCT symbol FROM analyst_research WHERE industry = :ind
                 ) ar
-                LEFT JOIN symbol_enrichment se USING(symbol)
+                LEFT JOIN company_profiles cp USING(symbol)
                 ORDER BY mcap DESC
                 LIMIT 10
             """), {"ind": industry}).fetchall()
