@@ -28,6 +28,7 @@ export type SuggestionContext = {
   messageCount?: number;
   completedTools?: Set<string>;
   streaming?: boolean;
+  lastToolResults?: Map<string, Record<string, unknown>>;
 };
 
 // ─── Demo chips — sample portfolio, no real entities ────────────────
@@ -231,20 +232,91 @@ function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
   ];
 }
 
-// ─── Post-analysis "what next" chips ──────────────────────────────
-function postAnalysisChips(completedTools: Set<string>, holdings: Holding[]): SuggestionChip[] {
-  const out: SuggestionChip[] = [];
+// ─── Workflow stage detection ──────────────────────────────────────
 
+const _STAGE_TOOLS: [string, string[]][] = [
+  ["sizing", ["position_sizing", "portfolio_what_if"]],
+  ["risks", ["stress_test", "monte_carlo_simulation", "historical_scenario_replay"]],
+  ["deep_dive", ["get_la_verdict", "valuation_deep_dive", "peer_comparison", "compare_symbols", "forensic_check"]],
+  ["idea_generation", ["natural_language_screen", "get_opportunities", "estimate_momentum"]],
+  ["strategy", ["portfolio_summary", "factor_attribution", "concentration_analysis"]],
+];
+
+function detectCurrentStage(completedTools: Set<string>): string {
+  for (const [stage, tools] of _STAGE_TOOLS) {
+    if (tools.some((t) => completedTools.has(t))) return stage;
+  }
+  return "strategy";
+}
+
+// ─── Post-analysis "what next" chips (stage-aware) ────────────────
+
+function postAnalysisChips(
+  completedTools: Set<string>,
+  holdings: Holding[],
+  lastToolResults?: Map<string, Record<string, unknown>>,
+): SuggestionChip[] {
+  const stage = detectCurrentStage(completedTools);
+
+  if (stage === "strategy") {
+    const conc = lastToolResults?.get("concentration_analysis") as Record<string, unknown> | undefined;
+    const concData = conc?.concentration as Record<string, unknown> | undefined;
+    const topPos = concData?.top_position as Record<string, unknown> | undefined;
+    const w = Number(topPos?.weight ?? 0);
+    const sym = String(topPos?.symbol ?? "");
+    const out: SuggestionChip[] = [];
+    if (w > 0.20 && sym) {
+      out.push({
+        label: `Stress-test ${sym}`,
+        message: `Stress-test a 30% drop in ${sym} — it's ${(w * 100).toFixed(0)}% of my portfolio. How bad could it get?`,
+      });
+    }
+    out.push({
+      label: "Find opportunities",
+      message: "Based on my portfolio's gaps, screen for the best opportunities to improve it.",
+    });
+    out.push({
+      label: "Deep dive on weakest holding",
+      message: "Which of my holdings rates weakest on quality + valuation? Deep dive on it.",
+    });
+    return out.slice(0, 4);
+  }
+
+  if (stage === "idea_generation") {
+    return [
+      { label: "Deep dive on top pick", message: "Deep dive on the top result — fundamentals, valuation, and competitive position. Does the thesis hold up?" },
+      { label: "Compare the finalists", message: "Compare the top candidates head to head across quality, valuation, and momentum." },
+    ];
+  }
+
+  if (stage === "deep_dive") {
+    return [
+      { label: "Stress-test the downside", message: "Now stress-test the downside — what happens in a bear scenario? Run stress tests and Monte Carlo." },
+      { label: "Check accounting quality", message: "Run forensic checks on this stock. Any red flags in the accounting?" },
+      { label: "Compare to peers", message: "How does this stock compare to its closest peers on valuation and quality?" },
+    ];
+  }
+
+  if (stage === "risks") {
+    return [
+      { label: "Play devil's advocate", message: "What's the contrarian case? Play devil's advocate — try to kill this idea." },
+      { label: "What breaks the thesis?", message: "What specific events or data would flip this thesis? Be specific about triggers to watch." },
+    ];
+  }
+
+  if (stage === "sizing") {
+    return [
+      { label: "Bottom line", message: "Give me the bottom line — summarize everything and set watch triggers for what to monitor." },
+      { label: "Stress-test the new allocation", message: "Stress-test the adjusted portfolio. Does the risk profile still look acceptable?" },
+    ];
+  }
+
+  // Fallback: generic "what next" chips for stages not covered above
+  const out: SuggestionChip[] = [];
   if (!completedTools.has("stress_test") && !completedTools.has("monte_carlo_simulation")) {
     out.push({
       label: "Crash-test my portfolio",
       message: "Now crash-test my portfolio — run stress tests and Monte Carlo simulation. What's my worst case?",
-    });
-  }
-  if (!completedTools.has("forensic_check")) {
-    out.push({
-      label: "Check the books",
-      message: "Run forensic checks on all my holdings. Flag any red flags in accounting quality.",
     });
   }
   if (!completedTools.has("natural_language_screen")) {
@@ -253,18 +325,10 @@ function postAnalysisChips(completedTools: Set<string>, holdings: Holding[]): Su
       message: "Based on what you just found, screen for stocks that would improve my portfolio. Rank by fit.",
     });
   }
-  if (!completedTools.has("compare_symbols") && holdings.length >= 2) {
-    const top = topHoldingsByWeight(holdings, 3).map(h => h.symbol).join(", ");
-    out.push({
-      label: "Compare my top holdings",
-      message: `Now compare ${top} head to head — which is the strongest position and which is weakest?`,
-    });
-  }
   out.push({
     label: "What else should I know?",
     message: "What else should I be paying attention to that we haven't covered? Any blind spots?",
   });
-
   return out.slice(0, 4);
 }
 
@@ -278,7 +342,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
 
   // Post-analysis: tools have run and we're not streaming — show "what next"
   if (tools.size > 0 && !ctx.streaming && mc > 2) {
-    return postAnalysisChips(tools, ctx.holdings);
+    return postAnalysisChips(tools, ctx.holdings, ctx.lastToolResults);
   }
 
   // Mid-analysis: streaming or tools running — hide static chips entirely,

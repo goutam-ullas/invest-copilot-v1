@@ -12,6 +12,7 @@ import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
 import { CompareResultCard } from "./CompareResultCard";
+import { NextActionsBar } from "./NextActionsBar";
 import { contextualSuggestions } from "./contextualSuggestions";
 import { EmptyState } from "./EmptyState";
 
@@ -190,6 +191,36 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       if (m.type === "tool_complete") set.add((m as any).tool);
     }
     return set;
+  }, [messages]);
+
+  // Track latest tool results for stage-aware suggestions
+  const lastToolResultsMap = useMemo(() => {
+    const map = new Map<string, Record<string, unknown>>();
+    for (const m of messages) {
+      if (m.type === "tool_complete" && (m as any).result) {
+        const r = (m as any).result as Record<string, unknown>;
+        map.set((m as any).tool, {
+          workflow_stage: r.workflow_stage,
+          concentration: r.concentration,
+          position_impacts: Array.isArray(r.position_impacts)
+            ? (r.position_impacts as unknown[]).slice(0, 3)
+            : undefined,
+          max_drawdown_pct: r.max_drawdown_pct,
+          matches: Array.isArray(r.matches)
+            ? (r.matches as unknown[]).slice(0, 3)
+            : undefined,
+          results: Array.isArray(r.results)
+            ? (r.results as unknown[]).slice(0, 3)
+            : undefined,
+          ideas: Array.isArray(r.ideas)
+            ? (r.ideas as unknown[]).slice(0, 3)
+            : undefined,
+          red_flags: r.red_flags,
+          symbol: r.symbol,
+        });
+      }
+    }
+    return map;
   }, [messages]);
 
   // Build sendMessage opts with view context automatically attached
@@ -880,6 +911,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                     <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
                   )
                 )}
+                {/* Workflow guidance: show next-step suggestions below tool results */}
+                {!streaming && toolResult?.next_actions?.length > 0 && (
+                  <NextActionsBar
+                    actions={toolResult.next_actions}
+                    stage={toolResult.workflow_stage}
+                    onActionClick={(q: string) => sendWithContext(q)}
+                  />
+                )}
               </div>
             );
           }
@@ -1105,6 +1144,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           messageCount: messages.length,
           completedTools: completedToolsSet,
           streaming,
+          lastToolResults: lastToolResultsMap,
         }).map((a) => (
           <button
             key={a.label}

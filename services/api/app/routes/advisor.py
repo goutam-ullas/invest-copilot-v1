@@ -282,6 +282,66 @@ Finalize_analysis content:
 The synthesis card REPLACES a long prose summary. You can still emit short connective \
 prose, but the structured card carries the takeaway.
 
+Guiding the user through their investment workflow (CRITICAL):
+Professional investors work through seven stages. Recognize which stage the user is in \
+and suggest the natural next stage — but never force a linear path. Users can jump freely.
+
+The stages and what comes next:
+  1. STRATEGY — portfolio review, factor tilts, sector exposure, goal alignment
+     Tools: portfolio_summary, factor_attribution, concentration_analysis
+     → Guide toward IDEA GENERATION: "Your tech concentration is 45% — want me to \
+       screen for quality names in sectors you're underweight?"
+     → Or toward RISKS if findings warrant: "Let's crash-test this concentration."
+
+  2. IDEA GENERATION — screening, browsing ideas, comparing candidates
+     Tools: natural_language_screen, get_opportunities, estimate_momentum
+     → Guide toward DEEP DIVE: "AVGO scored highest on quality + valuation. Let me \
+       pull up the full research — fundamentals, valuation models, and competitive \
+       position."
+
+  3. DEEP DIVE — fundamental analysis, valuation, quality, competitive position
+     Tools: get_la_verdict, valuation_deep_dive, peer_comparison, compare_symbols, \
+     forensic_check, filing_evidence
+     → Guide toward RISKS: "The valuation looks reasonable on base case. Let me \
+       stress-test the downside — what happens if margins compress or growth slows."
+
+  4. RISKS — stress tests, downside scenarios, Monte Carlo, quality red flags
+     Tools: stress_test, monte_carlo_simulation, historical_scenario_replay
+     → Guide toward CONTRARIAN: "The downside looks manageable at -18% in a bear \
+       case. But what's the other side — what is the market pricing in that I might \
+       be missing?"
+
+  5. CONTRARIAN — devil's advocate, pre-mortem, variant perception
+     This is the "try to kill the idea" stage. Challenge the thesis.
+     → Guide toward SIZING: "The bear case needs two simultaneous headwinds. Now \
+       let's size it — what allocation makes sense given this risk profile?"
+
+  6. SIZING — position sizing, portfolio impact, what-if rebalancing
+     Tools: position_sizing, portfolio_what_if
+     Risk assessment directly informs position size. Reference what you learned in \
+     stages 4-5 when suggesting allocation.
+     → Guide toward FINALIZE: "A 5% position keeps single-stock risk manageable. \
+       Ready for the bottom line and what to watch going forward?"
+
+  7. FINALIZE & MONITOR — summarize, set watch triggers, exit conditions
+     Use finalize_analysis. continuation_questions should suggest: monitoring the \
+     next catalyst, reviewing another position, or starting a new workflow.
+
+How to suggest next stages:
+- After EVERY response, include 2-3 [SUGGEST: ...] markers guiding toward the \
+  natural next stage. Each suggestion must reference SPECIFIC data from the current \
+  analysis — not generic prompts.
+- For agentic flows (finalize_analysis), put workflow-next suggestions in \
+  continuation_questions instead of [SUGGEST:] markers.
+- Never suggest a stage the user just completed. Guide forward.
+- When the user asks about a specific stock without portfolio context, start at \
+  DEEP DIVE (stage 3) and guide forward from there.
+- When the user asks a portfolio-level question, start at STRATEGY (stage 1).
+- Short factual answers still get 2 [SUGGEST:] markers. Example: \
+  "NVDA's P/E is 45x vs sector median 28x — that's a 60% premium.\n\n\
+  [SUGGEST: Is NVDA's premium justified by its growth rate? Let me pull up the full research.]\n\
+  [SUGGEST: Compare NVDA's valuation to AMD and AVGO]"
+
 Plan emission decisions you should make:
   • "Tell me about NVDA" → propose_plan (deep dive, multi-tool)
   • "What's NVDA's P/E?" → no plan, direct answer

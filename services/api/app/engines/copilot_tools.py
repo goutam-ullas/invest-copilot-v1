@@ -25,6 +25,171 @@ log = logging.getLogger(__name__)
 
 TOOLS: list[dict[str, Any]] = []
 
+# ---------------------------------------------------------------------------
+# Investor workflow stage mapping (7-stage professional process)
+# Strategy → Idea Generation → Deep Dive → Risks → Contrarian → Sizing → Finalize
+# ---------------------------------------------------------------------------
+
+_TOOL_STAGE: dict[str, str] = {
+    "portfolio_summary": "strategy",
+    "factor_attribution": "strategy",
+    "concentration_analysis": "strategy",
+    "natural_language_screen": "idea_generation",
+    "get_opportunities": "idea_generation",
+    "estimate_momentum": "idea_generation",
+    "etf_analysis": "idea_generation",
+    "rank_symbols": "idea_generation",
+    "sector_lens": "idea_generation",
+    "get_la_verdict": "deep_dive",
+    "valuation_deep_dive": "deep_dive",
+    "peer_comparison": "deep_dive",
+    "compare_symbols": "deep_dive",
+    "forensic_check": "deep_dive",
+    "filing_evidence": "deep_dive",
+    "earnings_prediction": "deep_dive",
+    "stress_test": "risks",
+    "monte_carlo_simulation": "risks",
+    "historical_scenario_replay": "risks",
+    "position_sizing": "sizing",
+    "portfolio_what_if": "sizing",
+}
+
+_NEXT_STAGE: dict[str, str] = {
+    "strategy": "idea_generation",
+    "idea_generation": "deep_dive",
+    "deep_dive": "risks",
+    "risks": "contrarian",
+    "contrarian": "sizing",
+    "sizing": "finalize",
+    "finalize": "strategy",
+}
+
+_STAGE_LABEL: dict[str, str] = {
+    "strategy": "Strategy",
+    "idea_generation": "Idea Generation",
+    "deep_dive": "Deep Dive",
+    "risks": "Risks",
+    "contrarian": "Contrarian",
+    "sizing": "Sizing",
+    "finalize": "Finalize & Monitor",
+}
+
+
+def _workflow_next_actions(tool_name: str, result: dict) -> list[str]:
+    """Derive 2-3 data-driven next-step suggestions based on which
+    workflow stage this tool belongs to and what it found."""
+    if not isinstance(result, dict):
+        return []
+    actions: list[str] = []
+
+    # --- STRATEGY → guide to Idea Generation or Risks ---
+    if tool_name == "concentration_analysis":
+        conc = result.get("concentration", {})
+        top = conc.get("top_position", {}) if isinstance(conc, dict) else {}
+        w = top.get("weight", 0) or 0
+        sym = top.get("symbol", "your top holding")
+        if w > 0.20:
+            actions.append(f"Stress-test a sharp drop in {sym} — it's {w*100:.0f}% of your portfolio")
+        missing = result.get("missing_sectors", [])
+        if isinstance(missing, list) and missing:
+            actions.append(f"Screen for quality stocks in {missing[0]}")
+        if not actions:
+            actions.append("Screen for ideas that fit your portfolio's gaps")
+
+    elif tool_name == "portfolio_summary":
+        actions.append("Screen for opportunities that improve your weakest factor tilt")
+        actions.append("Crash-test your portfolio across historical scenarios")
+
+    elif tool_name == "factor_attribution":
+        actions.append("Find stocks that would offset your dominant factor tilt")
+        actions.append("Stress-test how your factor exposure holds up in a downturn")
+
+    # --- IDEA GENERATION → guide to Deep Dive ---
+    elif tool_name in ("natural_language_screen", "get_opportunities"):
+        matches = result.get("matches", result.get("results", result.get("ideas", [])))
+        if isinstance(matches, list) and matches:
+            top = matches[0]
+            sym = top.get("symbol", "the top pick") if isinstance(top, dict) else str(top)
+            actions.append(f"Deep dive on {sym} — fundamentals, valuation, and competitive position")
+            if len(matches) > 1:
+                sym2 = matches[1].get("symbol", "") if isinstance(matches[1], dict) else str(matches[1])
+                if sym2:
+                    actions.append(f"Compare {sym} vs {sym2} head to head")
+        else:
+            actions.append("Broaden the screen or try different criteria")
+
+    elif tool_name in ("compare_symbols", "peer_comparison"):
+        actions.append("Deep dive on the strongest candidate — does the thesis hold up?")
+        actions.append("What's the bear case the market might be pricing in?")
+
+    elif tool_name in ("estimate_momentum", "rank_symbols", "sector_lens"):
+        actions.append("Deep dive on the top-ranked name")
+
+    # --- DEEP DIVE → guide to Risks ---
+    elif tool_name == "get_la_verdict":
+        sym = result.get("symbol", "this stock")
+        actions.append(f"Stress-test the bear case assumptions for {sym}")
+        actions.append(f"What would need to change for this view on {sym} to flip?")
+
+    elif tool_name == "valuation_deep_dive":
+        sym = result.get("symbol", "this stock")
+        actions.append(f"Stress-test the downside — what if margins compress or growth slows?")
+        actions.append(f"Compare {sym}'s valuation to its closest peers")
+
+    elif tool_name == "forensic_check":
+        flags = result.get("red_flags", result.get("flags", []))
+        if isinstance(flags, list) and flags:
+            actions.append("Compare this stock's quality metrics to peers")
+            actions.append("Is the market already pricing in these quality concerns?")
+        else:
+            actions.append("Quality looks clean — now stress-test the downside scenarios")
+
+    elif tool_name == "filing_evidence":
+        actions.append("Stress-test the risks flagged in the filings")
+
+    elif tool_name == "earnings_prediction":
+        actions.append("Stress-test how the stock reacts if earnings miss")
+
+    # --- RISKS → guide to Contrarian ---
+    elif tool_name == "stress_test":
+        impacts = result.get("position_impacts", [])
+        if isinstance(impacts, list) and impacts:
+            worst = impacts[0]
+            sym = worst.get("symbol", "your most exposed position") if isinstance(worst, dict) else "your most exposed position"
+            actions.append(f"What's the bear case for {sym}? Play devil's advocate")
+        actions.append("What's the other side of this trade — what am I missing?")
+
+    elif tool_name == "monte_carlo_simulation":
+        actions.append("What would adding bonds or defensive assets change?")
+        actions.append("How did a similar portfolio actually perform in past crises?")
+
+    elif tool_name == "historical_scenario_replay":
+        actions.append("What's the contrarian case — what could go right in the bear scenario?")
+        actions.append("Size a defensive position based on this downside")
+
+    # --- SIZING → guide to Finalize ---
+    elif tool_name == "portfolio_what_if":
+        actions.append("Stress-test the adjusted portfolio against past crashes")
+        actions.append("Ready for the bottom line — summarize and set watch triggers")
+
+    elif tool_name == "position_sizing":
+        actions.append("What-if: see how this sizing changes your portfolio")
+        actions.append("Stress-test the position at this size")
+
+    if not actions:
+        actions.append("What else should I be paying attention to?")
+
+    return actions[:3]
+
+
+def _apply_workflow_metadata(tool_name: str, result: Any) -> Any:
+    """Attach workflow stage and next-action suggestions to a tool result."""
+    if not isinstance(result, dict):
+        return result
+    result["workflow_stage"] = _TOOL_STAGE.get(tool_name)
+    result["next_actions"] = _workflow_next_actions(tool_name, result)
+    return result
+
 
 def _register(name: str, description: str, parameters: dict, handler):
     """Register an analytical tool."""
@@ -59,6 +224,7 @@ def run_tool(name: str, params: dict, user_id: str | None = None) -> dict:
         if t["name"] == name:
             try:
                 result = t["handler"](params, user_id=user_id)
+                result = _apply_workflow_metadata(name, result)
                 return {"ok": True, "tool": name, "result": result}
             except Exception as e:
                 log.exception("copilot tool %s failed: %s", name, e)
