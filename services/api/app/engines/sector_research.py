@@ -128,6 +128,110 @@ def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
     return result
 
 
+def get_sector_detail(sector: str, user_id: str | None = None) -> dict[str, Any]:
+    """Deep data for a single sector — used by the sector detail page.
+
+    Returns everything from the scorecard row PLUS:
+    - top_companies: top 8 stocks ranked by screener score
+    - all_sector_valuations: P/E for every sector (for comparison chart)
+    - portfolio_holdings: user's holdings in this sector
+    """
+    # Get the full scorecard first
+    full = build_sector_research(user_id=user_id)
+    sector_row = next((s for s in full.get("sectors", []) if s["sector"] == sector), None)
+    if not sector_row:
+        return {"ok": False, "error": f"Sector '{sector}' not found"}
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        top_companies = _get_top_companies(conn, sector)
+        portfolio_holdings = _get_portfolio_holdings_in_sector(conn, sector, user_id) if user_id else []
+
+    # All sectors' valuations for comparison chart
+    all_valuations = [
+        {"sector": s["sector"], "median_pe": (s.get("valuations") or {}).get("median_pe"),
+         "median_ev_ebitda": (s.get("valuations") or {}).get("median_ev_ebitda")}
+        for s in full.get("sectors", [])
+        if (s.get("valuations") or {}).get("median_pe") is not None
+    ]
+
+    return {
+        "ok": True,
+        "regime": full.get("regime"),
+        "sector": sector_row,
+        "top_companies": top_companies,
+        "portfolio_holdings": portfolio_holdings,
+        "all_sector_valuations": all_valuations,
+    }
+
+
+def _get_top_companies(conn, sector: str, limit: int = 8) -> list[dict]:
+    """Top stocks in a sector from screen_results, enriched with verdicts."""
+    try:
+        rows = conn.execute(text("""
+            SELECT sr.symbol, sr.pe_fwd, sr.ev_ebitda, sr.mom_12m,
+                   sr.score_total, sr.score_quality, sr.score_value, sr.score_momentum,
+                   sr.market_cap,
+                   ar.analyst_view, ar.conviction
+            FROM screen_results sr
+            LEFT JOIN LATERAL (
+                SELECT analyst_view, conviction FROM analyst_research
+                WHERE symbol = sr.symbol AND model_version = 'lead_analyst:v1'
+                ORDER BY run_ts DESC LIMIT 1
+            ) ar ON true
+            WHERE sr.run_ts = (SELECT MAX(run_ts) FROM screen_results)
+              AND sr.sector = :sector
+              AND sr.score_total IS NOT NULL
+            ORDER BY sr.score_total DESC
+            LIMIT :lim
+        """), {"sector": sector, "lim": limit}).fetchall()
+        return [
+            {
+                "symbol": r[0],
+                "pe_fwd": round(float(r[1]), 1) if r[1] else None,
+                "ev_ebitda": round(float(r[2]), 1) if r[2] else None,
+                "mom_12m": round(float(r[3]), 3) if r[3] else None,
+                "score_total": round(float(r[4]), 1) if r[4] else None,
+                "score_quality": round(float(r[5]), 1) if r[5] else None,
+                "score_value": round(float(r[6]), 1) if r[6] else None,
+                "score_momentum": round(float(r[7]), 1) if r[7] else None,
+                "market_cap": float(r[8]) if r[8] else None,
+                "verdict": r[9],
+                "conviction": int(r[10]) if r[10] else None,
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        log.warning("sector_research: top companies failed for %s: %s", sector, e)
+        return []
+
+
+def _get_portfolio_holdings_in_sector(conn, sector: str, user_id: str) -> list[dict]:
+    """User's portfolio holdings in a specific sector."""
+    try:
+        rows = conn.execute(text("""
+            SELECT pp.symbol, pp.qty, pp.mkt_value, pp.current_weight,
+                   cp.name
+            FROM portfolio_positions pp
+            JOIN company_profiles cp ON pp.symbol = cp.symbol
+            WHERE pp.user_id = :uid AND cp.sector = :sector
+            ORDER BY pp.mkt_value DESC NULLS LAST
+        """), {"uid": user_id, "sector": sector}).fetchall()
+        return [
+            {
+                "symbol": r[0],
+                "qty": float(r[1]) if r[1] else None,
+                "mkt_value": float(r[2]) if r[2] else None,
+                "weight": float(r[3]) if r[3] else None,
+                "name": r[4],
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        log.warning("sector_research: portfolio holdings failed for %s: %s", sector, e)
+        return []
+
+
 def _get_regime(conn) -> dict | None:
     try:
         from .macro_regime import get_latest_regime

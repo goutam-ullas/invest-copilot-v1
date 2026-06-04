@@ -9470,3 +9470,19 @@ async def get_sector_research(
     except Exception:
         pass
     return build_sector_research(user_id=user_id)
+
+
+@router.get("/sector-research/{sector}")
+async def get_sector_detail_endpoint(
+    sector: str,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+):
+    """Deep sector research for one sector — thesis, companies, charts."""
+    from app.engines.sector_research import get_sector_detail
+    from app.security.supabase_auth import user_id_from_authorization
+    user_id = None
+    try:
+        user_id = user_id_from_authorization(authorization, required=False)
+    except Exception:
+        pass
+    return get_sector_detail(sector, user_id=user_id)

@@ -173,7 +173,7 @@ function SectorDetail({ row }: { row: SectorRow }) {
   );
 }
 
-export function SectorScorecard() {
+export function SectorScorecard({ onSelectSector }: { onSelectSector?: (sector: string) => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -222,7 +222,7 @@ export function SectorScorecard() {
           <div key={row.sector}>
             <div
               className={`ssRow${expanded === row.sector ? " ssRowExpanded" : ""}`}
-              onClick={() => setExpanded(expanded === row.sector ? null : row.sector)}
+              onClick={() => onSelectSector ? onSelectSector(row.sector) : setExpanded(expanded === row.sector ? null : row.sector)}
             >
               <div className="ssColSector">
                 <span className="ssSectorName">{row.sector}</span>

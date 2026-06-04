@@ -26,6 +26,7 @@ import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { CompareTable } from "@/components/shared/CompareTable";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
+import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
 type OppView = "ideas" | "saved" | "sectors" | "macro";
@@ -79,6 +80,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
   const [oppChannel, setOppChannel] = useState<string>("all");
   const [oppSort, setOppSort] = useState<string>("upside");
   const [oppSector, setOppSector] = useState<string>("all");
+
+  // Sector detail drill-down
+  const [selectedSector, setSelectedSector] = useState<string | null>(null);
 
   // Compare mode
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
@@ -211,10 +215,18 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
           </div>
         ))}
 
-      {/* ── Sectors (sector research scorecard) ─────────────────── */}
+      {/* ── Sectors (sector research scorecard or detail page) ──── */}
       {view === "sectors" && (
         <div style={{ marginTop: 12 }}>
-          <SectorScorecard />
+          {selectedSector ? (
+            <SectorDetailPage
+              sector={selectedSector}
+              onBack={() => setSelectedSector(null)}
+              onOpenResearch={onOpenResearch}
+            />
+          ) : (
+            <SectorScorecard onSelectSector={(s) => setSelectedSector(s)} />
+          )}
         </div>
       )}
 

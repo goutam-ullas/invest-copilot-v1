@@ -3461,3 +3461,7 @@ export async function createWalletTopup(amountCents: number, successUrl: string,
 export async function sectorResearch() {
   return fetchJson<any>("/engines/sector-research");
 }
+
+export async function sectorDetail(sector: string) {
+  return fetchJson<any>(`/engines/sector-research/${encodeURIComponent(sector)}`);
+}

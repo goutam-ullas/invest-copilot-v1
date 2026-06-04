@@ -3978,6 +3978,84 @@ html { scroll-behavior: smooth; }
   color: var(--text-2);
 }
 
+/* ── Sector Detail Page ── */
+.sectorDetail { display: flex; flex-direction: column; gap: 16px; }
+.sdLoading { padding: 32px; color: var(--muted); font-size: 0.82rem; }
+.sdHeader { display: flex; flex-direction: column; gap: 6px; }
+.sdBack { align-self: flex-start; background: none; border: none; color: var(--muted); font-size: 0.76rem; cursor: pointer; padding: 0; }
+.sdBack:hover { color: var(--text); }
+.sdTitle { font-size: 1.3rem; font-weight: 700; color: var(--text); margin: 0; letter-spacing: -0.02em; }
+.sdSubtitle { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.sdRec { font-size: 0.82rem; color: var(--text-2); }
+.sdValLabel { font-size: 0.78rem; color: var(--muted); }
+.sdTabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 0; }
+.sdTab {
+  padding: 8px 14px;
+  background: none; border: none; border-bottom: 2px solid transparent;
+  font-size: 0.78rem; font-weight: 500; color: var(--muted); cursor: pointer;
+  transition: color 0.12s, border-color 0.12s;
+}
+.sdTab:hover { color: var(--text); }
+.sdTabActive { color: var(--text); border-bottom-color: var(--text); }
+.sdContent { min-height: 200px; }
+.sdSection { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
+.sdNarrative p { font-size: 0.84rem; color: var(--text-2); line-height: 1.6; margin: 0 0 8px; }
+.sdNarrative strong { color: var(--text); }
+.sdCard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.sdCardLabel { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sdCardRow { display: flex; gap: 16px; font-size: 0.82rem; color: var(--text-2); }
+.sdCardMeta { font-size: 0.76rem; color: var(--muted); line-height: 1.4; }
+.sdFactors { display: flex; flex-direction: column; gap: 6px; }
+.sdFactor { display: flex; justify-content: space-between; font-size: 0.8rem; }
+.sdFactorLabel { color: var(--muted); }
+.sdFactorValue { color: var(--text-2); font-weight: 500; }
+.sdHolding { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 0.8rem; }
+.sdHoldingSym { font-weight: 600; color: var(--text); min-width: 50px; }
+.sdHoldingName { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdHoldingVal { color: var(--text-2); }
+.sdAskDawo {
+  align-self: flex-start;
+  padding: 6px 14px; border-radius: 6px; font-size: 0.76rem;
+  background: var(--card); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.sdAskDawo:hover { color: var(--text); border-color: var(--border-strong); }
+.sdEmpty { font-size: 0.82rem; color: var(--muted); padding: 16px 0; }
+
+/* Companies */
+.sdCompanies { display: flex; flex-direction: column; gap: 2px; }
+.sdCompany {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 12px; border-bottom: 1px solid var(--border-soft);
+  cursor: pointer; transition: background 0.12s;
+}
+.sdCompany:hover { background: var(--card); }
+.sdCompany:last-child { border-bottom: none; }
+.sdCompanyHeld { background: var(--card); }
+.sdCompanyHeader { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sdCompanySym { font-size: 0.84rem; font-weight: 600; color: var(--text); }
+.sdVerdict { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.03em; }
+.sdVerdict-positive, .sdVerdict-undervalued { color: var(--text); }
+.sdVerdict-neutral { color: var(--text-2); }
+.sdVerdict-negative, .sdVerdict-overvalued { color: var(--muted); }
+.sdConviction { font-size: 0.68rem; color: var(--muted); }
+.sdHeldBadge { font-size: 0.62rem; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border); color: var(--text-2); }
+.sdCompanyMetrics { display: flex; gap: 12px; font-size: 0.74rem; color: var(--muted); flex-wrap: wrap; }
+.sdResearchLink { font-size: 0.72rem; color: var(--text-2); font-weight: 500; }
+.sdResearchLink:hover { color: var(--text); }
+
+/* Risk */
+.sdIndustryRisk { padding: 6px 0; }
+.sdIndustryName { font-size: 0.82rem; font-weight: 500; color: var(--text); }
+.sdRiskFlag { font-size: 0.72rem; color: var(--tone-bad); margin-left: 8px; }
+.sdRiskList { margin: 4px 0 0 16px; padding: 0; font-size: 0.78rem; color: var(--text-2); line-height: 1.5; }
+
 @media (max-width: 700px) {
   .ssTableHeader { display: none; }
   .ssRow {
