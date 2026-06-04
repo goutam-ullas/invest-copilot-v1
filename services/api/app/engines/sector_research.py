@@ -152,21 +152,38 @@ def _get_sector_valuations(conn) -> dict[str, dict]:
                    {agg} AS median_pe,
                    {agg2} AS median_ev_ebitda,
                    {agg3} AS median_div_yield,
-                   AVG(mom_12m) AS avg_momentum,
+                   AVG(mom_12m) AS avg_mom_12m,
                    COUNT(*) AS universe_size
             FROM screen_results
             WHERE run_ts = (SELECT MAX(run_ts) FROM screen_results)
               AND pe_fwd IS NOT NULL AND pe_fwd > 0 AND pe_fwd < 200
             GROUP BY sector
         """)).fetchall()
+
+        # Market-wide median P/E for relative context
+        mkt_row = conn.execute(text(f"""
+            SELECT {agg} AS mkt_pe FROM screen_results
+            WHERE run_ts = (SELECT MAX(run_ts) FROM screen_results)
+              AND pe_fwd IS NOT NULL AND pe_fwd > 0 AND pe_fwd < 200
+        """)).fetchone()
+        market_pe = round(float(mkt_row[0]), 1) if mkt_row and mkt_row[0] else None
+
         for r in rows:
             sector = _normalize_sector(r[0]) if r[0] else r[0]
+            pe_val = round(float(r[1]), 1) if r[1] is not None else None
+            # Relative valuation label
+            val_label = None
+            if pe_val and market_pe:
+                ratio = pe_val / market_pe
+                val_label = "cheap" if ratio < 0.8 else "expensive" if ratio > 1.2 else "fair"
             out[sector] = {
-                "median_pe": round(float(r[1]), 1) if r[1] is not None else None,
+                "median_pe": pe_val,
                 "median_ev_ebitda": round(float(r[2]), 1) if r[2] is not None else None,
                 "median_div_yield": round(float(r[3]), 2) if r[3] is not None else None,
-                "avg_momentum": round(float(r[4]), 3) if r[4] is not None else None,
+                "avg_mom_12m": round(float(r[4]), 3) if r[4] is not None else None,
                 "universe_size": int(r[5]) if r[5] else 0,
+                "market_median_pe": market_pe,
+                "valuation_label": val_label,
             }
     except Exception as e:
         log.warning("sector_research: valuation fetch failed: %s", e)
@@ -220,16 +237,21 @@ def _get_rotation(conn) -> dict[str, dict]:
         from .market_breadth import compute_sector_rotation
         rot = compute_sector_rotation(conn)
         if rot.get("available"):
+            # leading/lagging can be list of strings or list of dicts
+            leading_raw = rot.get("leading", [])
+            lagging_raw = rot.get("lagging", [])
+            leading_names = {(x.get("sector") if isinstance(x, dict) else x) for x in leading_raw}
+            lagging_names = {(x.get("sector") if isinstance(x, dict) else x) for x in lagging_raw}
             for i, s in enumerate(rot.get("sectors", [])):
-                sector = s.get("sector", "")
-                leading = rot.get("leading", [])
-                lagging = rot.get("lagging", [])
-                status = "leading" if sector in [x.get("sector") for x in leading] else \
-                         "lagging" if sector in [x.get("sector") for x in lagging] else None
-                out[sector] = {
+                sector = s.get("sector", "") if isinstance(s, dict) else str(s)
+                status = "leading" if sector in leading_names else \
+                         "lagging" if sector in lagging_names else None
+                mom = s.get("median_mom_12m") if isinstance(s, dict) else None
+                pct = s.get("pct_positive_mom_12m") if isinstance(s, dict) else None
+                out[_normalize_sector(sector)] = {
                     "rank": i + 1,
-                    "median_mom_12m": s.get("median_mom_12m"),
-                    "pct_positive": s.get("pct_positive_mom_12m"),
+                    "median_mom_12m": float(mom) if mom is not None else None,
+                    "pct_positive": float(pct) if pct is not None else None,
                     "status": status,
                 }
     except Exception as e:

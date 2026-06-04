@@ -23,13 +23,13 @@ const REGIME_LABELS: Record<string, string> = {
 };
 
 const REGIME_READS: Record<string, string> = {
-  expansion: "Broad growth supports most sectors. Cyclicals and growth stocks tend to lead.",
-  early_expansion: "Early recovery favors cyclicals and beaten-down sectors. Risk appetite returns.",
-  mid_expansion: "Broad market strength. Selectivity matters less than being invested.",
-  late_cycle: "Industrials, Materials, and Energy tend to lead. Growth sectors face headwinds from tightening.",
-  late_expansion: "Industrials, Materials, and Energy tend to lead. Growth sectors face headwinds from tightening.",
-  recession: "Defensive sectors lead — Staples, Utilities, Healthcare. Avoid deep cyclicals.",
-  recovery: "Cyclicals recover first. Financials benefit from steepening curve. Quality at a discount.",
+  expansion: "Markets are broadly healthy. Most sectors benefit, but the biggest gains typically come from companies growing fastest.",
+  early_expansion: "The economy is turning a corner. Beaten-down sectors tend to bounce first — think banks, industrials, travel.",
+  mid_expansion: "Broad strength across the market. Being invested matters more than picking the right sector.",
+  late_cycle: "The economy is still growing but showing strain. Companies that make physical things (industrials, materials) tend to hold up, while high-growth tech faces pressure from rising rates.",
+  late_expansion: "The economy is still growing but showing strain. Companies that make physical things (industrials, materials) tend to hold up, while high-growth tech faces pressure from rising rates.",
+  recession: "The economy is contracting. Defensive businesses — groceries, utilities, healthcare — tend to lose less. The most cyclical sectors get hit hardest.",
+  recovery: "The worst is over and markets are starting to recover. The most beaten-down sectors often bounce hardest. Quality companies at discounted prices are the opportunity.",
 };
 
 type Props = {

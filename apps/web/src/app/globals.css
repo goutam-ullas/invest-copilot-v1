@@ -3943,6 +3943,7 @@ html { scroll-behavior: smooth; }
 .ssDetailSection { display: flex; flex-direction: column; gap: 3px; }
 .ssDetailLabel { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .ssDetailText { font-size: 0.82rem; color: var(--text-2); line-height: 1.5; }
+.ssDetailMeta { font-size: 0.76rem; color: var(--muted); line-height: 1.4; }
 .ssIndustries { display: flex; flex-direction: column; gap: 6px; }
 .ssIndustry { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .ssIndustryName { font-size: 0.8rem; font-weight: 500; color: var(--text); }

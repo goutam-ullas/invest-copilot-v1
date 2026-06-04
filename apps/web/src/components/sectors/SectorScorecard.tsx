@@ -17,7 +17,7 @@ type SectorRow = {
   confidence: number | null;
   as_of_date: string | null;
   rotation: { rank: number; median_mom_12m: number | null; pct_positive: number | null; status: string | null } | null;
-  valuations: { median_pe: number | null; median_ev_ebitda: number | null; median_div_yield: number | null; avg_momentum: number | null; universe_size: number } | null;
+  valuations: { median_pe: number | null; median_ev_ebitda: number | null; median_div_yield: number | null; avg_mom_12m: number | null; universe_size: number; market_median_pe: number | null; valuation_label: string | null } | null;
   portfolio_weight: number | null;
   benchmark_weight: number | null;
   delta: number | null;
@@ -59,6 +59,35 @@ function ScoreBar({ score }: { score: number | null }) {
   );
 }
 
+// Plain-English recommendation labels
+const REC_LABELS: Record<string, { label: string; sub: string }> = {
+  overweight: { label: "Conditions favor this sector", sub: "consider more exposure" },
+  neutral: { label: "No strong signal either way", sub: "hold what you have" },
+  underweight: { label: "Headwinds ahead", sub: "be cautious adding here" },
+};
+
+function portfolioPhrase(pw: number | null, bw: number | null, sector: string): string | null {
+  if (pw == null || bw == null || bw === 0) {
+    if (pw == null || pw === 0) return `You have no exposure to ${sector}.`;
+    return null;
+  }
+  const ratio = pw / bw;
+  const pctStr = (pw * 100).toFixed(0);
+  if (ratio > 1.8) return `You have ${pctStr}% here — that's ${ratio.toFixed(1)}× the typical allocation. A concentrated bet.`;
+  if (ratio > 1.2) return `You have ${pctStr}% here — slightly above the ${(bw * 100).toFixed(0)}% market standard.`;
+  if (ratio < 0.3 && pw > 0) return `You have just ${pctStr}% here — well below the ${(bw * 100).toFixed(0)}% market standard.`;
+  if (pw === 0) return `You have no exposure to ${sector}.`;
+  return `Your ${pctStr}% allocation is close to the ${(bw * 100).toFixed(0)}% market standard.`;
+}
+
+function scoreExplain(macro: number | null, cycle: number | null, industry: number | null): string {
+  const parts: string[] = [];
+  if (macro != null) parts.push(macro > 0.1 ? "the macro environment supports it" : macro < -0.1 ? "macro conditions are a headwind" : "macro is neutral");
+  if (cycle != null) parts.push(cycle > 0.1 ? "this cycle phase historically helps" : cycle < -0.1 ? "this cycle phase is unfavorable" : "cycle positioning is mixed");
+  if (industry != null) parts.push(industry > 0.1 ? "industry trends are positive" : industry < -0.1 ? "industry trends are weakening" : "industry outlook is balanced");
+  return parts.length ? `Score driven by: ${parts.join(", ")}.` : "";
+}
+
 function SectorDetail({ row }: { row: SectorRow }) {
   const { sendMessage, toggleChatDrawer } = useChat();
   const askDawo = useCallback((prompt: string) => {
@@ -66,38 +95,61 @@ function SectorDetail({ row }: { row: SectorRow }) {
     sendMessage(prompt, { screen: "opportunities" });
   }, [sendMessage, toggleChatDrawer]);
 
+  const v = row.valuations;
+  const portPhrase = portfolioPhrase(row.portfolio_weight, row.benchmark_weight, row.sector);
+  const scoreExp = scoreExplain(row.macro_fit, row.cycle_fit, row.industry_fit);
+
   return (
     <div className="ssDetail">
-      {row.market_implied_view && (
+      {/* Flowing narrative — no headers, just the insight */}
+      {(row.market_implied_view || row.priced_in_summary) && (
         <div className="ssDetailSection">
-          <div className="ssDetailLabel">What consensus prices</div>
-          <div className="ssDetailText">{row.market_implied_view}</div>
-        </div>
-      )}
-      {row.priced_in_summary && (
-        <div className="ssDetailSection">
-          <div className="ssDetailLabel">Where consensus may be wrong</div>
-          <div className="ssDetailText">{row.priced_in_summary}</div>
-        </div>
-      )}
-      {row.industries.length > 0 && (
-        <div className="ssDetailSection">
-          <div className="ssDetailLabel">Key industries</div>
-          <div className="ssIndustries">
-            {row.industries.slice(0, 3).map((ind) => (
-              <div key={ind.industry} className="ssIndustry">
-                <span className="ssIndustryName">{ind.industry}</span>
-                {ind.demand_growth_3y != null && (
-                  <span className="ssIndustryMeta">{(ind.demand_growth_3y * 100).toFixed(0)}% 3y growth</span>
-                )}
-                {ind.regulatory_pressure && ind.regulatory_pressure !== "low" && (
-                  <span className="ssIndustryMeta">Regulatory: {ind.regulatory_pressure}</span>
-                )}
-              </div>
-            ))}
+          <div className="ssDetailText">
+            {row.market_implied_view}{row.market_implied_view && row.priced_in_summary ? " " : ""}{row.priced_in_summary}
           </div>
         </div>
       )}
+
+      {/* Valuation context */}
+      {v?.median_pe != null && v?.market_median_pe != null && (
+        <div className="ssDetailSection">
+          <div className="ssDetailText">
+            Trades at {v.median_pe}× next year's earnings
+            {v.valuation_label === "expensive" ? ` — ${Math.round(((v.median_pe / v.market_median_pe) - 1) * 100)}% above` :
+             v.valuation_label === "cheap" ? ` — ${Math.round((1 - (v.median_pe / v.market_median_pe)) * 100)}% below` : " — in line with"}
+            {" "}the market average of {v.market_median_pe}×.
+            {v.median_ev_ebitda != null && ` EV/EBITDA: ${v.median_ev_ebitda}×.`}
+          </div>
+        </div>
+      )}
+
+      {/* Score breakdown */}
+      {scoreExp && (
+        <div className="ssDetailSection">
+          <div className="ssDetailMeta">{scoreExp}</div>
+        </div>
+      )}
+
+      {/* Portfolio connection */}
+      {portPhrase && (
+        <div className="ssDetailSection">
+          <div className="ssDetailMeta">{portPhrase}</div>
+        </div>
+      )}
+
+      {/* Industries — as sentences */}
+      {row.industries.length > 0 && (
+        <div className="ssDetailSection">
+          {row.industries.slice(0, 3).map((ind) => (
+            <div key={ind.industry} className="ssDetailMeta">
+              {ind.industry}
+              {ind.demand_growth_3y != null ? ` is growing at ${(ind.demand_growth_3y * 100).toFixed(0)}% per year` : ""}
+              {ind.regulatory_pressure && ind.regulatory_pressure !== "low" ? `, with ${ind.regulatory_pressure} regulatory pressure` : ", with minimal regulatory risk"}.
+            </div>
+          ))}
+        </div>
+      )}
+
       <button
         className="ssAskDawo"
         onClick={() => askDawo(`Deep dive on the ${row.sector} sector. What's driving the view, what are the risks, and which stocks should I look at?`)}
@@ -164,7 +216,7 @@ export function SectorScorecard() {
               </div>
               <div className="ssColView">
                 <span className={`ssRec ssRec-${row.recommendation || "neutral"}`}>
-                  {(row.recommendation || "neutral").toUpperCase()}
+                  {REC_LABELS[row.recommendation || "neutral"]?.label || "Neutral"}
                 </span>
               </div>
               <div className="ssColScore">
@@ -172,7 +224,10 @@ export function SectorScorecard() {
               </div>
               <div className="ssColVal">
                 {row.valuations?.median_pe != null ? (
-                  <span className="ssVal">{row.valuations.median_pe.toFixed(1)}× P/E</span>
+                  <span className="ssVal">
+                    {row.valuations.median_pe.toFixed(0)}×
+                    {row.valuations.valuation_label === "cheap" ? " cheap" : row.valuations.valuation_label === "expensive" ? " rich" : ""}
+                  </span>
                 ) : (
                   <span className="ssValNone">—</span>
                 )}
