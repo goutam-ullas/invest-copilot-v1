@@ -3866,7 +3866,7 @@ html { scroll-behavior: smooth; }
 .ssTable { display: flex; flex-direction: column; }
 .ssTableHeader {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1.2fr 0.8fr 1fr;
+  grid-template-columns: 1.5fr 0.9fr 1fr 0.7fr 0.7fr 0.9fr;
   gap: 8px;
   padding: 8px 12px;
   font-size: 0.68rem;
@@ -3877,7 +3877,7 @@ html { scroll-behavior: smooth; }
 }
 .ssRow {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1.2fr 0.8fr 1fr;
+  grid-template-columns: 1.5fr 0.9fr 1fr 0.7fr 0.7fr 0.9fr;
   gap: 8px;
   padding: 10px 12px;
   align-items: center;
@@ -3887,7 +3887,9 @@ html { scroll-behavior: smooth; }
 }
 .ssRow:hover { background: var(--card); }
 .ssRowExpanded { background: var(--card); border-bottom-color: transparent; }
-.ssColSector, .ssColView, .ssColScore, .ssColRotation, .ssColWeight { min-width: 0; }
+.ssColSector, .ssColView, .ssColScore, .ssColVal, .ssColRotation, .ssColWeight { min-width: 0; }
+.ssVal { font-size: 0.76rem; color: var(--text-2); }
+.ssValNone { font-size: 0.76rem; color: var(--muted); }
 .ssSectorName { font-size: 0.82rem; font-weight: 500; color: var(--text); }
 .ssRec { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.03em; }
 .ssRec-overweight { color: var(--text); }

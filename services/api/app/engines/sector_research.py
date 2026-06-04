@@ -15,12 +15,28 @@ from ..db import get_engine
 
 log = logging.getLogger(__name__)
 
-# GICS sectors in canonical order
+# GICS sectors in canonical order (Taxonomy B — used by screen_results,
+# sector_overrides, and all frontend components).
 GICS_SECTORS = [
     "Technology", "Healthcare", "Financial Services", "Consumer Cyclical",
     "Communication Services", "Industrials", "Consumer Defensive",
     "Energy", "Utilities", "Real Estate", "Basic Materials",
 ]
+
+# Taxonomy A (sector_strategy, sp500_sector_weights) → Taxonomy B mapping.
+# 5 of 11 match exactly; these 6 differ.
+_SECTOR_NORMALIZE: dict[str, str] = {
+    "Information Technology": "Technology",
+    "Health Care": "Healthcare",
+    "Financials": "Financial Services",
+    "Consumer Discretionary": "Consumer Cyclical",
+    "Consumer Staples": "Consumer Defensive",
+    "Materials": "Basic Materials",
+}
+
+
+def _normalize_sector(name: str) -> str:
+    return _SECTOR_NORMALIZE.get(name, name)
 
 
 def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
@@ -66,7 +82,10 @@ def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
         # 4. Industry outlook
         industry_map = _get_industries(conn)
 
-        # 5. Portfolio sector weights (if user_id provided)
+        # 5. Sector valuation aggregates from screen_results
+        valuation_map = _get_sector_valuations(conn)
+
+        # 6. Portfolio sector weights (if user_id provided)
         portfolio_map, benchmark_map = _get_portfolio_sectors(conn, user_id)
 
     # Assemble per-sector rows
@@ -74,6 +93,7 @@ def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
     for sector in GICS_SECTORS:
         strat = strategy_map.get(sector, {})
         rot = rotation_map.get(sector)
+        vals = valuation_map.get(sector)
         industries = industry_map.get(sector, [])
         pw = portfolio_map.get(sector, 0.0)
         bw = benchmark_map.get(sector, 0.0)
@@ -90,6 +110,7 @@ def build_sector_research(user_id: str | None = None) -> dict[str, Any]:
             "confidence": strat.get("confidence"),
             "as_of_date": str(strat.get("as_of_date", "")) if strat.get("as_of_date") else None,
             "rotation": rot,
+            "valuations": vals,
             "portfolio_weight": round(pw, 4) if pw else None,
             "benchmark_weight": round(bw, 4) if bw else None,
             "delta": round(pw - bw, 4) if pw is not None and bw is not None else None,
@@ -111,6 +132,47 @@ def _get_regime(conn) -> dict | None:
         return None
 
 
+def _get_sector_valuations(conn) -> dict[str, dict]:
+    """Aggregate valuation metrics per sector from the latest screener run."""
+    out: dict[str, dict] = {}
+    try:
+        # SQLite doesn't have PERCENTILE_CONT — fall back to AVG
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        if is_sqlite:
+            agg = "AVG(pe_fwd)"
+            agg2 = "AVG(ev_ebitda)"
+            agg3 = "AVG(div_yield_fwd)"
+        else:
+            agg = "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY pe_fwd)"
+            agg2 = "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ev_ebitda)"
+            agg3 = "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY div_yield_fwd)"
+
+        rows = conn.execute(text(f"""
+            SELECT sector,
+                   {agg} AS median_pe,
+                   {agg2} AS median_ev_ebitda,
+                   {agg3} AS median_div_yield,
+                   AVG(mom_12m) AS avg_momentum,
+                   COUNT(*) AS universe_size
+            FROM screen_results
+            WHERE run_ts = (SELECT MAX(run_ts) FROM screen_results)
+              AND pe_fwd IS NOT NULL AND pe_fwd > 0 AND pe_fwd < 200
+            GROUP BY sector
+        """)).fetchall()
+        for r in rows:
+            sector = _normalize_sector(r[0]) if r[0] else r[0]
+            out[sector] = {
+                "median_pe": round(float(r[1]), 1) if r[1] is not None else None,
+                "median_ev_ebitda": round(float(r[2]), 1) if r[2] is not None else None,
+                "median_div_yield": round(float(r[3]), 2) if r[3] is not None else None,
+                "avg_momentum": round(float(r[4]), 3) if r[4] is not None else None,
+                "universe_size": int(r[5]) if r[5] else 0,
+            }
+    except Exception as e:
+        log.warning("sector_research: valuation fetch failed: %s", e)
+    return out
+
+
 def _get_sector_strategies(conn) -> dict[str, dict]:
     """Latest sector_strategy row per sector."""
     out: dict[str, dict] = {}
@@ -124,7 +186,7 @@ def _get_sector_strategies(conn) -> dict[str, dict]:
             ORDER BY sector, as_of_date DESC
         """)).fetchall()
         for r in rows:
-            out[r[0]] = {
+            out[_normalize_sector(r[0])] = {
                 "as_of_date": r[1],
                 "composite_score": float(r[2]) if r[2] is not None else None,
                 "macro_fit_score": float(r[3]) if r[3] is not None else None,
@@ -200,10 +262,11 @@ def _get_portfolio_sectors(conn, user_id: str | None) -> tuple[dict[str, float],
     benchmark: dict[str, float] = {}
     portfolio: dict[str, float] = {}
 
-    # Benchmark (static S&P 500 weights)
+    # Benchmark (static S&P 500 weights) — normalize from Taxonomy A
     try:
         from ..data.sp500_sector_weights import SP500_SECTOR_WEIGHTS
-        benchmark = dict(SP500_SECTOR_WEIGHTS)
+        for k, v in SP500_SECTOR_WEIGHTS.items():
+            benchmark[_normalize_sector(k)] = v
     except Exception:
         pass
 

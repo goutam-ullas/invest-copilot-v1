@@ -2778,8 +2778,8 @@ def start_scheduler():
     # circuit breaker. No-op when INDUSTRY_OUTLOOK_ENABLED is off.
     sched.add_job(
         job_industry_outlook_quarterly,
-        CronTrigger(month="3,6,9,12", day=25, hour=6, minute=0),
-        id="industry_outlook_quarterly",
+        CronTrigger(day=1, hour=6, minute=0),
+        id="industry_outlook_monthly",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
@@ -2791,8 +2791,8 @@ def start_scheduler():
     # Haiku calls. No-op when SECTOR_STRATEGY_ENABLED is off.
     sched.add_job(
         job_sector_strategy_quarterly,
-        CronTrigger(month="3,6,9,12", day=26, hour=7, minute=0),
-        id="sector_strategy_quarterly",
+        CronTrigger(day=2, hour=7, minute=0),
+        id="sector_strategy_monthly",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

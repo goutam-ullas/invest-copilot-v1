@@ -17,6 +17,7 @@ type SectorRow = {
   confidence: number | null;
   as_of_date: string | null;
   rotation: { rank: number; median_mom_12m: number | null; pct_positive: number | null; status: string | null } | null;
+  valuations: { median_pe: number | null; median_ev_ebitda: number | null; median_div_yield: number | null; avg_momentum: number | null; universe_size: number } | null;
   portfolio_weight: number | null;
   benchmark_weight: number | null;
   delta: number | null;
@@ -148,6 +149,7 @@ export function SectorScorecard() {
           <div className="ssColSector">Sector</div>
           <div className="ssColView">View</div>
           <div className="ssColScore">Score</div>
+          <div className="ssColVal">Valuation</div>
           <div className="ssColRotation">Rotation</div>
           <div className="ssColWeight">Your weight</div>
         </div>
@@ -167,6 +169,13 @@ export function SectorScorecard() {
               </div>
               <div className="ssColScore">
                 <ScoreBar score={row.composite_score} />
+              </div>
+              <div className="ssColVal">
+                {row.valuations?.median_pe != null ? (
+                  <span className="ssVal">{row.valuations.median_pe.toFixed(1)}× P/E</span>
+                ) : (
+                  <span className="ssValNone">—</span>
+                )}
               </div>
               <div className="ssColRotation">
                 {row.rotation?.status === "leading" && <span className="ssRotation">Leading</span>}
