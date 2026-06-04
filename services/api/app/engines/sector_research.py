@@ -171,20 +171,33 @@ def _get_top_companies(conn, sector: str, limit: int = 8) -> list[dict]:
         rows = conn.execute(text("""
             SELECT sr.symbol, sr.pe_fwd, sr.ev_ebitda, sr.mom_12m,
                    sr.score_total, sr.score_quality, sr.score_value, sr.score_momentum,
-                   sr.market_cap,
-                   ar.analyst_view, ar.conviction
+                   sr.market_cap
             FROM screen_results sr
-            LEFT JOIN LATERAL (
-                SELECT analyst_view, conviction FROM analyst_research
-                WHERE symbol = sr.symbol AND model_version = 'lead_analyst:v1'
-                ORDER BY run_ts DESC LIMIT 1
-            ) ar ON true
             WHERE sr.run_ts = (SELECT MAX(run_ts) FROM screen_results)
               AND sr.sector = :sector
               AND sr.score_total IS NOT NULL
             ORDER BY sr.score_total DESC
             LIMIT :lim
         """), {"sector": sector, "lim": limit}).fetchall()
+
+        # Enrich with verdicts from analyst_research (separate query)
+        symbols = [r[0] for r in rows]
+        verdict_map: dict[str, tuple] = {}
+        if symbols:
+            try:
+                placeholders = ",".join(f":s{i}" for i in range(len(symbols)))
+                params = {f"s{i}": s for i, s in enumerate(symbols)}
+                vrows = conn.execute(text(f"""
+                    SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction
+                    FROM analyst_research
+                    WHERE symbol IN ({placeholders}) AND model_version = 'lead_analyst:v1'
+                    ORDER BY symbol, run_ts DESC
+                """), params).fetchall()
+                for vr in vrows:
+                    verdict_map[vr[0]] = (vr[1], vr[2])
+            except Exception:
+                pass  # Verdicts are optional enrichment
+
         return [
             {
                 "symbol": r[0],
@@ -196,8 +209,8 @@ def _get_top_companies(conn, sector: str, limit: int = 8) -> list[dict]:
                 "score_value": round(float(r[6]), 1) if r[6] else None,
                 "score_momentum": round(float(r[7]), 1) if r[7] else None,
                 "market_cap": float(r[8]) if r[8] else None,
-                "verdict": r[9],
-                "conviction": int(r[10]) if r[10] else None,
+                "verdict": verdict_map.get(r[0], (None, None))[0],
+                "conviction": int(verdict_map.get(r[0], (None, None))[1]) if verdict_map.get(r[0], (None, None))[1] else None,
             }
             for r in rows
         ]
