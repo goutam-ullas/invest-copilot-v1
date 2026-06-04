@@ -38,11 +38,22 @@ type Props = {
 
 export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: Props) {
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
-  const { isHighlighted: panelHighlighted, pinnedResult } = usePanelCommand();
+  const { isHighlighted: panelHighlighted, pinnedResult, lastNavigate, consumeNavigate } = usePanelCommand();
   const askDawo = useCallback((prompt: string) => {
     toggleChatDrawer();
     _chatSend(prompt, { screen: "opportunities" });
   }, [_chatSend, toggleChatDrawer]);
+
+  // Panel sketchboard: chat can navigate to a specific view (e.g., sectors)
+  useEffect(() => {
+    if (!lastNavigate || lastNavigate.screen !== "opportunities") return;
+    consumeNavigate();
+    const section = (lastNavigate as any).section;
+    if (section === "sectors") setView("sectors");
+    else if (section === "saved") setView("saved");
+    else if (section === "macro") setView("macro");
+    else if (section === "ideas") setView("ideas");
+  }, [lastNavigate, consumeNavigate]);
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
   const [meta, setMeta] = useState<OpportunitiesResponse["meta"]>({});
   const [loading, setLoading] = useState(true);

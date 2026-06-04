@@ -575,6 +575,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               panelDispatch({ action: "show_result", tool: "natural_language_screen", result });
             } else if (tool === "compare_symbols") {
               panelDispatch({ action: "show_result", tool: "compare_symbols", result });
+            } else if (tool === "sector_lens") {
+              panelDispatch({ action: "navigate", screen: "opportunities", section: "sectors" });
             }
           } catch { /* never break stream for panel commands */ }
         },
