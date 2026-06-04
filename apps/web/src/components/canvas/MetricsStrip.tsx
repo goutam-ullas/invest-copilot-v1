@@ -31,11 +31,14 @@ export function MetricsStrip({
       padding: "6px 20px",
       height: 36,
       borderBottom: "1px solid var(--border-soft, var(--border))",
-      background: "var(--card)",
+      background: "var(--bg)",
       flexShrink: 0,
       fontSize: "0.82rem",
       fontVariantNumeric: "tabular-nums",
       overflow: "hidden",
+      position: "sticky",
+      top: 0,
+      zIndex: 5,
     }}>
       <Metric
         label="Portfolio"
