@@ -291,9 +291,12 @@ function CompaniesTab({ companies, holdings, onOpenResearch }: { companies: Comp
 // ─── Risk Tab ───────────────────────────────────────────────────────
 
 function RiskTab({ sector: s, askDawo }: { sector: any; askDawo: (p: string) => void }) {
+  const sectorName = s?.sector || "this";
+  const industries = Array.isArray(s?.industries) ? s.industries : [];
+
   return (
     <div className="sdSection">
-      {s.priced_in_summary ? (
+      {s?.priced_in_summary ? (
         <div className="sdNarrative">
           <p><strong>Where consensus may be wrong:</strong> {s.priced_in_summary}</p>
         </div>
@@ -302,26 +305,29 @@ function RiskTab({ sector: s, askDawo }: { sector: any; askDawo: (p: string) => 
       )}
 
       {/* Industries with risks */}
-      {s.industries && s.industries.length > 0 && (
+      {industries.length > 0 && (
         <div className="sdCard">
           <div className="sdCardLabel">Industry risks</div>
-          {s.industries.map((ind: any) => (
-            <div key={ind.industry} className="sdIndustryRisk">
-              <span className="sdIndustryName">{ind.industry}</span>
-              {ind.regulatory_pressure && ind.regulatory_pressure !== "low" && (
-                <span className="sdRiskFlag">Regulatory: {ind.regulatory_pressure}</span>
-              )}
-              {ind.risks && ind.risks.length > 0 && (
-                <ul className="sdRiskList">
-                  {ind.risks.slice(0, 3).map((r: string, i: number) => <li key={i}>{r}</li>)}
-                </ul>
-              )}
-            </div>
-          ))}
+          {industries.map((ind: any, idx: number) => {
+            const risks = Array.isArray(ind?.risks) ? ind.risks : [];
+            return (
+              <div key={ind?.industry || idx} className="sdIndustryRisk">
+                <span className="sdIndustryName">{ind?.industry || "Unknown"}</span>
+                {ind?.regulatory_pressure && ind.regulatory_pressure !== "low" && (
+                  <span className="sdRiskFlag">Regulatory: {ind.regulatory_pressure}</span>
+                )}
+                {risks.length > 0 && (
+                  <ul className="sdRiskList">
+                    {risks.slice(0, 3).map((r: any, i: number) => <li key={i}>{typeof r === "string" ? r : JSON.stringify(r)}</li>)}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
-      <button className="sdAskDawo" onClick={() => askDawo(`What are the biggest risks for the ${s.sector} sector right now? What events should I watch and what would change the outlook?`)}>
+      <button className="sdAskDawo" onClick={() => askDawo(`What are the biggest risks for the ${sectorName} sector right now? What events should I watch and what would change the outlook?`)}>
         Ask Dawo about risks
       </button>
     </div>
