@@ -4162,6 +4162,8 @@ html { scroll-behavior: smooth; }
   height: 40px;
   border-bottom: 1px solid var(--border);
   background: var(--card);
+  position: relative;
+  z-index: 20;
   flex-shrink: 0;
 }
 .topNavLeft { display: flex; align-items: center; gap: 8px; }
