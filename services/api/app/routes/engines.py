@@ -9453,7 +9453,7 @@ def get_consensus_trend_endpoint(
 
 @router.get("/sector-research")
 async def get_sector_research(
-    user=Depends(get_current_user_optional),
+    user_id: str | None = Depends(get_request_user_id),
 ):
     """Institutional-grade sector research scorecard.
 
@@ -9463,5 +9463,4 @@ async def get_sector_research(
     weights vs S&P 500 benchmark) into a single payload.
     """
     from app.engines.sector_research import build_sector_research
-    user_id = user.get("user_id") if user else None
     return build_sector_research(user_id=user_id)
