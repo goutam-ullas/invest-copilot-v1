@@ -21,7 +21,7 @@ export function MetricsStrip({
   positionCount,
   loading,
 }: Props) {
-  if (loading && totalValue <= 0) return null;
+  if (totalValue <= 0 && positionCount <= 0) return null;
 
   return (
     <div style={{
