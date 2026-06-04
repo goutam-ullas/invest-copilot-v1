@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useRef, useState, type ReactNod
 
 export type PanelScreen = "portfolio" | "opportunities" | "symbol";
 export type PortfolioSection = "overview" | "health" | "exposure" | "risk" | "findings" | "holdings";
+export type OpportunitiesSection = "ideas" | "saved" | "sectors" | "macro";
 export type SymbolTab = "thesis" | "valuation" | "quality" | "catalysts";
 
 export type HighlightTarget =
@@ -14,7 +15,7 @@ export type HighlightTarget =
   | { type: "section"; id: string };
 
 export type PanelCommand =
-  | { action: "navigate"; screen: PanelScreen; section?: PortfolioSection; tab?: SymbolTab; symbol?: string }
+  | { action: "navigate"; screen: PanelScreen; section?: PortfolioSection | OpportunitiesSection; tab?: SymbolTab; symbol?: string }
   | { action: "highlight"; targets: HighlightTarget[]; durationMs?: number }
   | { action: "scroll_to"; target: { type: "section" | "holding" | "opportunity"; id: string } }
   | { action: "show_result"; tool: string; result: any; symbol?: string }
