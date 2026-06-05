@@ -176,11 +176,8 @@ export function AppLayout() {
     const startX = e.clientX;
     const startW = copilotWidth;
     const onMove = (ev: MouseEvent) => {
-      // Phase D7 — bumped upper bound 700 → 900 so users on large
-      // displays can drag wider if they want. The 40%-of-viewport
-      // default already exceeds 700 on screens wider than 1750px,
-      // and the resize clamp needs to allow at least that much.
-      const newW = Math.max(280, Math.min(900, startW + (ev.clientX - startX)));
+      // Chat is on the RIGHT side — dragging LEFT increases width.
+      const newW = Math.max(280, Math.min(600, startW - (ev.clientX - startX)));
       setCopilotWidth(newW);
     };
     const onUp = () => {
@@ -585,7 +582,7 @@ export function AppLayout() {
 
         {/* Chat Pane — RIGHT side, narrower, guidance role */}
         {copilotOpen ? (
-          <aside className="chatPane" data-tour="copilot" style={{ width: copilotWidth }}>
+          <aside className="chatPane" data-tour="copilot" style={copilotExpanded ? { flex: 1 } : { width: copilotWidth }}>
             <CopilotPanel
               screen={screen}
               activeSymbol={selectedSymbol?.symbol ?? null}
@@ -593,8 +590,8 @@ export function AppLayout() {
               onNavigate={navigate}
               onClose={() => { setCopilotOpen(false); setShowAllConvos(false); setCopilotExpanded(false); }}
               initialShowSessions={showAllConvos}
-              expanded={false}
-              onToggleExpand={() => {}}
+              expanded={copilotExpanded}
+              onToggleExpand={() => setCopilotExpanded((p) => !p)}
               onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
               onImportCsv={() => setShowCsvModal(true)}
             />
