@@ -15,6 +15,7 @@ import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { IdeasView } from "@/components/views/IdeasView";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
+import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -105,6 +106,7 @@ export function AppLayout() {
   const [copilotExpanded, setCopilotExpanded] = useState(false);
   const [rightView, setRightView] = useState<ViewId>("portfolio");
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
+  const [selectedSector, setSelectedSector] = useState<string | null>(null);
 
   // When board symbol changes, switch to board view
   const openBoard = useCallback((sym: string) => {
@@ -672,8 +674,18 @@ export function AppLayout() {
             )}
             {rightView === "sectors" && (
               <div style={{ padding: "0 16px" }}>
-                <SectorScorecard onSelectSector={() => {}} />
-                <MacroResearchPanel />
+                {selectedSector ? (
+                  <SectorDetailPage
+                    sector={selectedSector}
+                    onBack={() => setSelectedSector(null)}
+                    onOpenResearch={openBoard}
+                  />
+                ) : (
+                  <>
+                    <SectorScorecard onSelectSector={(s) => setSelectedSector(s)} />
+                    <MacroResearchPanel />
+                  </>
+                )}
               </div>
             )}
             {rightView === "saved" && (
