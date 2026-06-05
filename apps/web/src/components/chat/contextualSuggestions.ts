@@ -344,11 +344,6 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   const mc = ctx.messageCount ?? 0;
   const tools = ctx.completedTools ?? new Set<string>();
 
-  // Post-analysis: tools have run and we're not streaming — show "what next"
-  if (tools.size > 0 && !ctx.streaming && mc > 2) {
-    return postAnalysisChips(tools, ctx.holdings, ctx.lastToolResults);
-  }
-
   // Mid-analysis: streaming or tools running — hide static chips entirely,
   // let [SUGGEST:] from LLM take over
   if (ctx.streaming && mc > 0) {
@@ -362,12 +357,20 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
 
   const holdings = Array.isArray(ctx.holdings) ? ctx.holdings : [];
 
-  if (ctx.screen === "portfolio") return portfolioChips(holdings);
-  if (ctx.screen === "positions") return positionsChips(holdings);
+  // Per-view chips take priority — user switched tabs, show relevant chips
+  // even if tools ran previously in the session
   if (ctx.screen === "sectors") return sectorChips();
+  if (ctx.screen === "positions") return positionsChips(holdings);
+  if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
+
+  // Post-analysis: tools have run and we're on portfolio/analysis — show "what next"
+  if (tools.size > 0 && !ctx.streaming && mc > 2) {
+    return postAnalysisChips(tools, holdings, ctx.lastToolResults);
+  }
+
+  if (ctx.screen === "portfolio") return portfolioChips(holdings);
   if (ctx.screen === "analysis") return analysisChips(holdings);
   if (ctx.screen === "research") return researchChips(holdings);
-  if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
 
   return portfolioChips(holdings);
 }
