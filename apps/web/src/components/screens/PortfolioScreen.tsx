@@ -1285,16 +1285,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       )}
 
       {/* Data warming banner — below sticky header so it's never overlapped */}
-      {dataWarming && (
+      {!holdingsOnly && dataWarming && (
         <div className="dataWarmingBanner">
           <span className="dataWarmingSpinner" />
           Setting up your portfolio data… Some metrics may take a moment to appear.
         </div>
       )}
 
-      {/* ══════════════════════════════════════════
-          SECTION 2: PERFORMANCE CHART (Overview)
-          ══════════════════════════════════════════ */}
+      {/* All non-holdings sections — hidden when holdingsOnly */}
+      {!holdingsOnly && <>
       <section ref={overviewRef}>
         <PerformanceChart
           onUploadCSV={onUploadCSV}
@@ -1504,16 +1503,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           live inside AnalysisTerminal's Exposure section, which is
           materially the same view.
           ══════════════════════════════════════════ */}
-      {!holdingsOnly && (
-        <AnalysisTerminal
-          embedded
-          onOpenResearch={onOpenResearch}
-          onDataReady={onAnalysisDataReady}
-        />
-      )}
-
-      {/* Opportunities section retired 2026-05-19 — promoted to its own
-          top-level "Opportunities" tab. */}
+      <AnalysisTerminal
+        embedded
+        onOpenResearch={onOpenResearch}
+        onDataReady={onAnalysisDataReady}
+      />
+      </>}
 
       {/* ══════════════════════════════════════════
           SECTION 6: HOLDINGS TABLE
