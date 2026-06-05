@@ -3506,6 +3506,23 @@ export type SensitivityGrid = {
   error?: string;
 };
 
+// ── Saved Analyses ──────────────────────────────────────────────
+
+export async function saveAnalysis(symbol: string | null, title: string, data: any) {
+  return fetchJson<{ ok: boolean }>("/portfolio/saved-analyses", {
+    method: "POST",
+    body: JSON.stringify({ symbol, title, data, source: "terminal" }),
+  });
+}
+
+export async function listSavedAnalyses(limit = 50) {
+  return fetchJson<any[]>(`/portfolio/saved-analyses?limit=${limit}`);
+}
+
+export async function deleteSavedAnalysis(id: number) {
+  return fetchJson<{ ok: boolean }>(`/portfolio/saved-analyses/${id}`, { method: "DELETE" });
+}
+
 export async function dcfSensitivity(
   symbol: string,
   scenario?: string,

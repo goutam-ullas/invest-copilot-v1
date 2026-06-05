@@ -195,11 +195,9 @@ export function AppLayout() {
             if (m.type === "tool_complete" && m.result) {
               const sym = m.result?.symbol || boardSymbol || null;
               const title = `${m.tool?.replace(/_/g, " ") || "Analysis"}${sym ? ` — ${sym}` : ""}`;
-              fetch("/api/portfolio/saved-analyses", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ symbol: sym, title, data: m.result, source: "terminal" }),
-              }).catch(() => {});
+              import("@/lib/client").then(({ saveAnalysis }) => {
+                saveAnalysis(sym, title, m.result).catch(() => {});
+              });
               // Brief visual feedback
               const el = document.createElement("div");
               el.textContent = `✓ Saved: ${title}`;
