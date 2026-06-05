@@ -8,6 +8,7 @@ import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { PortfolioSummaryResult } from "@/components/chat/PortfolioSummaryResult";
 import { ForensicResultCard } from "@/components/chat/ForensicResultCard";
 import { ValuationPanel } from "./ValuationPanel";
+import { OptionsSignalCard } from "./OptionsSignalCard";
 
 const TOOL_ICON: Record<string, string> = {
   stress_test: "⚡",
@@ -172,6 +173,11 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
   // Valuation tools get interactive sliders + sensitivity heatmap
   if (panel.tool === "get_la_verdict" || panel.tool === "valuation_deep_dive" || panel.tool === "quick_dcf") {
     return <ValuationPanel data={data} symbol={panel.symbol} onAskDawo={onAskDawo} />;
+  }
+
+  // Options deep dive gets its own rich card
+  if (panel.tool === "options_deep_dive") {
+    return <OptionsSignalCard data={data} symbol={panel.symbol} />;
   }
 
   if (hasRichRenderer(panel.tool)) {

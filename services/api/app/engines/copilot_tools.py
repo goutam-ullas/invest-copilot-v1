@@ -52,6 +52,8 @@ _TOOL_STAGE: dict[str, str] = {
     "historical_scenario_replay": "risks",
     "position_sizing": "sizing",
     "portfolio_what_if": "sizing",
+    "options_deep_dive": "deep_dive",
+    "quick_dcf": "deep_dive",
 }
 
 _NEXT_STAGE: dict[str, str] = {
@@ -4181,4 +4183,89 @@ _register(
         "required": ["symbol"],
     },
     handler=_quick_dcf,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: options_deep_dive — IV surface + dealer gamma + flow + credit
+# ---------------------------------------------------------------------------
+
+def _options_deep_dive(params: dict, user_id: str | None = None) -> dict:
+    """Aggregate options market signals for a symbol."""
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+
+    gate = _symbol_coverage_gate("options_deep_dive", symbol, user_id)
+    if gate:
+        return gate
+
+    result: dict[str, Any] = {"type": "options_deep_dive", "symbol": symbol}
+
+    # IV surface (already exists)
+    try:
+        from .iv_surface import fetch_iv_signal
+        iv = fetch_iv_signal(symbol)
+        if iv:
+            result["iv_surface"] = iv
+    except Exception as e:
+        log.warning("options_deep_dive: iv_surface failed for %s: %s", symbol, e)
+
+    # Dealer gamma (new)
+    try:
+        from .dealer_gamma import fetch_dealer_gamma
+        gamma = fetch_dealer_gamma(symbol)
+        if gamma:
+            result["dealer_gamma"] = gamma
+    except Exception as e:
+        log.warning("options_deep_dive: dealer_gamma failed for %s: %s", symbol, e)
+
+    # Options flow (already exists)
+    try:
+        from .market_data import fetch_options_flow_signal
+        flow = fetch_options_flow_signal(symbol)
+        if flow:
+            result["options_flow"] = flow
+    except Exception as e:
+        log.warning("options_deep_dive: options_flow failed for %s: %s", symbol, e)
+
+    # Credit quality for the symbol
+    try:
+        from .credit_spreads import assess_symbol_credit_quality
+        credit = assess_symbol_credit_quality(symbol)
+        if credit:
+            result["credit_quality"] = credit
+    except Exception as e:
+        log.warning("options_deep_dive: credit_quality failed for %s: %s", symbol, e)
+
+    # Market-wide credit regime
+    try:
+        from .credit_spreads import fetch_credit_regime
+        regime = fetch_credit_regime()
+        if regime:
+            result["credit_regime"] = regime
+    except Exception as e:
+        log.warning("options_deep_dive: credit_regime failed for %s: %s", symbol, e)
+
+    result["ok"] = True
+    return result
+
+
+_register(
+    name="options_deep_dive",
+    description=(
+        "What are options saying about a stock? Returns IV surface (ATM vol, term "
+        "structure, put/call skew), dealer gamma positioning (net gamma, flip point, "
+        "gamma ladder), unusual options flow (call/put premium, put/call ratio), and "
+        "credit quality assessment. Use when the user asks about options, volatility, "
+        "'what is smart money doing', dealer positioning, or credit risk."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+        },
+        "required": ["symbol"],
+    },
+    handler=_options_deep_dive,
 )

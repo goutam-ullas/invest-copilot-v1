@@ -9490,6 +9490,19 @@ async def get_sector_detail_endpoint(
 
 # ── Live DCF Recalc ─────────────────────────────────────────────────
 
+@router.get("/options-signal/{symbol}")
+async def get_options_signal(
+    symbol: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Combined options market signal: IV surface + dealer gamma + flow + credit."""
+    from app.engines.copilot_tools import run_tool
+    result = run_tool("options_deep_dive", {"symbol": symbol.upper()}, user_id=user_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error", "No data"))
+    return result.get("result", result)
+
+
 class DCFRecalcRequest(BaseModel):
     symbol: str
     scenario: str = "base"
