@@ -6,6 +6,8 @@ import { useState, useEffect, useRef } from "react";
 import type { Screen } from "./AppLayout";
 import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalysesBadge";
 
+import type { ViewId } from "@/components/views/ViewSelector";
+
 type Props = {
   screen: Screen;
   onNavigate: (s: Screen) => void;
@@ -14,11 +16,14 @@ type Props = {
   onImportCsv?: () => void;
   onConnectBroker?: () => void;
   onSetGoal?: () => void;
-  /** Phase D1 iteration 6 (2026-05-15) — when set, renders a "?"
-   *  button alongside the "Exit demo" CTA that reopens the demo
-   *  tour modal. AppLayout passes this only while isDemoSession is
-   *  true so the button stays demo-scoped. */
   onOpenDemoTour?: () => void;
+  // Metrics (merged from MetricsStrip)
+  metrics?: { totalValue: number; dayChange: number; dayChangePct: number; positionCount: number } | null;
+  // View selector (merged from ViewSelector)
+  rightView?: ViewId;
+  onChangeView?: (v: ViewId) => void;
+  boardSymbol?: string | null;
+  onCloseBoard?: () => void;
 };
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
@@ -40,7 +45,7 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "opportunities", label: "Opportunities" },
 ];
 
-export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
+export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour, metrics, rightView, onChangeView, boardSymbol, onCloseBoard }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -88,10 +93,30 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
         )}
       </div>
 
-      {/* Screen tabs moved to NavRail — this space reserved for breadcrumb */}
-      <nav className="topNavLinks">
-        <RunningAnalysesBadge />
-      </nav>
+      {/* Inline metrics */}
+      {metrics && metrics.totalValue > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.72rem", fontVariantNumeric: "tabular-nums", marginLeft: 12 }}>
+          <span style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
+            {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
+          </span>
+          <span style={{ color: "var(--muted)" }}>{metrics.positionCount} pos</span>
+        </div>
+      )}
+
+      <div style={{ flex: 1 }} />
+
+      {/* View selector dropdown */}
+      {rightView && onChangeView && (
+        <ViewSelectorInline
+          activeView={rightView}
+          onChangeView={onChangeView}
+          boardSymbol={boardSymbol}
+          onCloseBoard={onCloseBoard}
+        />
+      )}
+
+      <RunningAnalysesBadge />
 
       <div className="topNavRight">
         {isDemoSession ? (
@@ -184,5 +209,92 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
         )}
       </div>
     </header>
+  );
+}
+
+// Inline view selector for the TopBar
+const VIEW_OPTIONS: { id: ViewId; label: string }[] = [
+  { id: "portfolio", label: "Portfolio" },
+  { id: "ideas", label: "Ideas" },
+  { id: "positions", label: "Positions" },
+  { id: "saved", label: "Saved" },
+];
+
+function ViewSelectorInline({ activeView, onChangeView, boardSymbol, onCloseBoard }: {
+  activeView: ViewId;
+  onChangeView: (v: ViewId) => void;
+  boardSymbol?: string | null;
+  onCloseBoard?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const viewLabel = activeView === "board" && boardSymbol ? boardSymbol : VIEW_OPTIONS.find(v => v.id === activeView)?.label || activeView;
+
+  return (
+    <div ref={ref} style={{ position: "relative", marginRight: 8 }}>
+      <button
+        type="button"
+        onClick={() => setOpen(p => !p)}
+        style={{
+          display: "flex", alignItems: "center", gap: 3,
+          padding: "2px 8px", background: "transparent",
+          border: "1px solid var(--border-soft, var(--border))",
+          borderRadius: 4, fontSize: "0.68rem", fontWeight: 600,
+          color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit",
+        }}
+      >
+        {viewLabel} <span style={{ fontSize: "0.56rem", color: "var(--muted)" }}>▾</span>
+      </button>
+      {open && (
+        <div style={{
+          position: "absolute", top: "100%", right: 0, marginTop: 4,
+          background: "var(--card)", border: "1px solid var(--border)",
+          borderRadius: 8, boxShadow: "var(--elev-3, 0 8px 24px rgba(0,0,0,0.3))",
+          zIndex: 100, minWidth: 150, padding: "4px 0",
+        }}>
+          {VIEW_OPTIONS.map(v => (
+            <button key={v.id} type="button"
+              onClick={() => { onChangeView(v.id); setOpen(false); }}
+              style={{
+                display: "block", width: "100%", padding: "6px 14px",
+                background: activeView === v.id ? "var(--accent-bg)" : "transparent",
+                border: "none", fontSize: "0.74rem",
+                fontWeight: activeView === v.id ? 600 : 400,
+                color: activeView === v.id ? "var(--accent)" : "var(--text)",
+                cursor: "pointer", fontFamily: "inherit", textAlign: "left",
+              }}
+            >{v.label}</button>
+          ))}
+          {boardSymbol && (
+            <div style={{ display: "flex", alignItems: "center", borderTop: "1px solid var(--border)" }}>
+              <button type="button"
+                onClick={() => { onChangeView("board"); setOpen(false); }}
+                style={{
+                  flex: 1, padding: "6px 14px", background: activeView === "board" ? "var(--accent-bg)" : "transparent",
+                  border: "none", fontSize: "0.74rem", fontWeight: 600,
+                  color: activeView === "board" ? "var(--accent)" : "var(--text)",
+                  cursor: "pointer", fontFamily: "inherit", textAlign: "left",
+                }}
+              >Board: {boardSymbol}</button>
+              <button type="button"
+                onClick={() => { onCloseBoard?.(); setOpen(false); }}
+                style={{ background: "transparent", border: "none", color: "var(--muted)", cursor: "pointer", padding: "4px 8px", fontSize: "0.68rem" }}
+                title="Close board"
+              >✕</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

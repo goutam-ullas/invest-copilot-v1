@@ -1514,8 +1514,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           SECTION 6: HOLDINGS TABLE
           ══════════════════════════════════════════ */}
       <section className="strategySection" ref={holdingsRef} style={holdingsOnly ? undefined : { display: "none" }}>
-        <div className="holdingsTableHeader">
-          <h2 className="strategySectionTitle">Holdings</h2>
+        <div className="holdingsTableHeader" style={holdingsOnly ? { flexWrap: "wrap", maxWidth: "100%", overflow: "hidden" } : undefined}>
+          {!holdingsOnly && <h2 className="strategySectionTitle">Holdings</h2>}
           <div className="holdingsHeaderRight">
             <div className="portfolioActionBtns">
               <button className="portfolioActionBtn" onClick={() => { setShowAddForm(p => !p); setBulkEditMode(false); }}>

@@ -11,9 +11,8 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
-import { MetricsStrip } from "@/components/canvas/MetricsStrip";
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
-import { ViewSelector, type ViewId } from "@/components/views/ViewSelector";
+import type { ViewId } from "@/components/views/ViewSelector";
 import { IdeasView } from "@/components/views/IdeasView";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -191,7 +190,7 @@ export function AppLayout() {
   const [copilotWidth, setCopilotWidth] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_copilot_width");
-      return saved ? parseInt(saved) : Math.round(window.innerWidth * 0.45);
+      return saved ? parseInt(saved) : Math.round(window.innerWidth * 0.50);
     }
     return 600;
   });
@@ -549,6 +548,22 @@ export function AppLayout() {
           trackEvent("demo_tour_reopened", { source: "topnav" });
           setDemoTourOpen(true);
         } : undefined}
+        metrics={(() => {
+          const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
+          const dp = enrichedHoldings.reduce((s: number, h: any) => {
+            const price = h.price || h.mkt_price || 0;
+            const pct = h.day_change_pct || 0;
+            const prev = pct !== 0 ? price / (1 + pct / 100) : price;
+            return s + (price - prev) * (h.qty || 0);
+          }, 0);
+          const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
+          const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
+          return { totalValue: tv, dayChange: dp, dayChangePct: dpPct, positionCount: cnt };
+        })()}
+        rightView={rightView}
+        onChangeView={setRightView}
+        boardSymbol={boardSymbol}
+        onCloseBoard={() => { setBoardSymbol(null); setRightView("portfolio"); }}
       />
 
       {connectError && (
@@ -599,34 +614,8 @@ export function AppLayout() {
       <TrialBanner isDemoSession={isDemoSession} />
 
       <div className="appLayoutBody">
-        {/* Terminal (left) — MetricsStrip + CopilotPanel, adjustable width */}
+        {/* Terminal (left) — CopilotPanel, adjustable width */}
         <div style={{ display: "flex", flexDirection: "column", width: copilotWidth, flexShrink: 0, minWidth: 300, overflow: "hidden" }}>
-          {/* MetricsStrip */}
-          {(() => {
-            const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
-            const dp = enrichedHoldings.reduce((s: number, h: any) => {
-              const price = h.price || h.mkt_price || 0;
-              const pct = h.day_change_pct || 0;
-              const prev = pct !== 0 ? price / (1 + pct / 100) : price;
-              return s + (price - prev) * (h.qty || 0);
-            }, 0);
-            const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
-            const pnl = enrichedHoldings.reduce((s: number, h: any) => s + (h.unrealized_pnl || 0), 0);
-            const pnlPct = tv > Math.abs(pnl) ? (pnl / (tv - pnl)) * 100 : 0;
-            const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
-            return (
-              <MetricsStrip
-                totalValue={tv}
-                dayChange={dp}
-                dayChangePct={dpPct}
-                unrealizedPnl={pnl}
-                unrealizedPnlPct={pnlPct}
-                positionCount={cnt}
-                loading={headerLoading}
-              />
-            );
-          })()}
-
           {/* CopilotPanel — the Terminal */}
           <div style={{ flex: 1, overflow: "hidden" }}>
             <CopilotPanel
@@ -649,11 +638,6 @@ export function AppLayout() {
 
         {/* View Panel (right half) — like Claude Code's right panel */}
         <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
-          <ViewSelector
-            activeView={rightView}
-            onChangeView={setRightView}
-            boardSymbol={boardSymbol}
-          />
           <div style={{ flex: 1, overflow: "auto" }}>
             {rightView === "portfolio" && (
               <PortfolioScreen
