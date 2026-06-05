@@ -49,6 +49,7 @@ export type ValuationTabProps = {
   data: any;
   lazyLoad?: (section: LazySection) => void;
   symbol?: string | null;
+  onAskDawo?: (prompt: string) => void;
 };
 
 // 2026-05-16 — slimmed back to pure valuation work after promoting a
@@ -135,11 +136,8 @@ function SensitivityExplorer({ symbol, data }: { symbol: string; data: any }) {
   );
 }
 
-export function ValuationTab({
-  data,
-  lazyLoad,
-  symbol,
-}: ValuationTabProps) {
+export function ValuationTab(props: ValuationTabProps) {
+  const { data, lazyLoad, symbol } = props;
   const isMobile = useIsMobile();
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -350,6 +348,8 @@ export function ValuationTab({
         divYield={research?.price_snapshot?.div_yield ?? valMetrics?.div_yield}
         asOf={research?.as_of ?? research?.price_snapshot?.asof_ts}
         source={research?.price_snapshot?.source || "FMP / Finnhub"}
+        onAskDawo={props.onAskDawo}
+        symbol={symbol || undefined}
       />
 
       {/* Interactive sensitivity explorer — reuses canvas components */}

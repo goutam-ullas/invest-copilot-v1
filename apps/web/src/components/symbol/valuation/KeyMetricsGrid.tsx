@@ -11,6 +11,7 @@ import { SectionHeader } from "./ScenarioBars";
 import { CitationPill } from "../shared/CitationPill";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { Jargon } from "@/components/shared/Jargon";
+import { ClickableMetric } from "@/components/shared/ClickableMetric";
 import type { GlossaryTerm } from "@/lib/glossary";
 
 export type KeyMetricsGridProps = {
@@ -27,9 +28,9 @@ export type KeyMetricsGridProps = {
    *  nightly enrichment job. Shown as a pill next to the section header
    *  so readers know how fresh the multiples are. */
   asOf?: string | null;
-  /** Phase 7.25/B4 — primary vendor for these multiples (FMP by default,
-   *  Finnhub fallback). Shown in the pill tooltip. */
   source?: string | null;
+  onAskDawo?: (prompt: string) => void;
+  symbol?: string;
 };
 
 type Tile = {
@@ -172,14 +173,14 @@ export function KeyMetricsGrid(props: KeyMetricsGridProps) {
         }}
       >
         {tiles.map((t) => (
-          <MetricTile key={t.label} {...t} isMobile={isMobile} />
+          <MetricTile key={t.label} {...t} isMobile={isMobile} onAskDawo={props.onAskDawo} symbol={props.symbol} />
         ))}
       </div>
     </div>
   );
 }
 
-function MetricTile({ label, value, hint, caption, captionTone, isMobile, term }: Tile & { isMobile?: boolean }) {
+function MetricTile({ label, value, hint, caption, captionTone, isMobile, term, onAskDawo, symbol }: Tile & { isMobile?: boolean; onAskDawo?: (p: string) => void; symbol?: string }) {
   const captionColor =
     captionTone === "good" ? "var(--tone-good, #4ade80)"
     : captionTone === "warn" ? "var(--tone-warn, #fbbf24)"
@@ -222,7 +223,11 @@ function MetricTile({ label, value, hint, caption, captionTone, isMobile, term }
           lineHeight: 1.1,
         }}
       >
-        {value}
+        {onAskDawo ? (
+          <ClickableMetric label={label} value={value} symbol={symbol} onAskDawo={onAskDawo} context={caption}>
+            {value}
+          </ClickableMetric>
+        ) : value}
       </div>
       {caption && (
         <div

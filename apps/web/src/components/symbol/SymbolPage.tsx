@@ -191,7 +191,7 @@ export function SymbolPage({
               <ScenariosTab data={data} held={held} symbol={symbol} />
             )}
             {tab === "valuation" && (
-              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} />
+              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} />
             )}
             {tab === "quality" && (
               <QualityTab
