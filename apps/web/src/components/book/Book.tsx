@@ -351,7 +351,10 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
         const { analystLatestBundle } = await import("@/lib/client");
         const r = await analystLatestBundle(10, 10);
         if (!cancelled) {
-          const items = r?.ideas || r?.rankings || [];
+          // r.ideas.ideas = AnalystIdea[], r.rankings.results = AnalystRankingRow[]
+          const ideasArr = r?.ideas?.ideas || [];
+          const rankingsArr = r?.rankings?.results || [];
+          const items = ideasArr.length > 0 ? ideasArr : rankingsArr;
           setIdeas(Array.isArray(items) ? items : []);
         }
       } catch {}
