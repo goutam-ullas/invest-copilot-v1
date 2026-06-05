@@ -683,6 +683,7 @@ export function AppLayout() {
                 onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
                 onConnectBroker={handleConnectBroker}
                 onAnalysisDataReady={handleAnalysisDataReady}
+                holdingsOnly
               />
             )}
             {rightView === "saved" && (

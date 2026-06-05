@@ -83,10 +83,10 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "exposure", label: "Exposure" },
   { id: "risk", label: "Risk" },
   { id: "findings", label: "Findings" },
-  { id: "holdings", label: "Holdings" },
+  // Holdings section moved to dedicated Positions view in the right panel
 ];
 
-export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady }: Props) {
+export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
   const { planTier, isDemoSession } = useAuth();
   const { isWatched, toggle: toggleWatch } = useWatchlist();
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
@@ -1211,12 +1211,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   return (
     <div className="portfolioScreen">
-      {/* 2026-05-17 — WelcomeCard replaces the old SAMPLE strip + the
-          OnboardingChecklist + the FirstRunTour coachmarks. Single
-          surface, 3 actions (set goal / import portfolio / connect
-          broker), auto-hides when all done or user dismisses. Hidden
-          in demo session (the existing DemoWelcomeBanner covers that). */}
-      {!isDemoSession && (
+      {!holdingsOnly && !isDemoSession && (
         <WelcomeCard
           hasRealPortfolio={!sampleActive && !isSampleHoldings(holdings) && holdings.length > 0}
           onOpenGoalSheet={() => {
@@ -1230,7 +1225,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
-      <div className="portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio">
+      <div className="portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio" style={holdingsOnly ? { display: "none" } : undefined}>
         <div className="portfolioTabRow">
           <nav className="portfolioSectionTabs">
             {SECTIONS.map((s) => (
@@ -1509,11 +1504,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           live inside AnalysisTerminal's Exposure section, which is
           materially the same view.
           ══════════════════════════════════════════ */}
-      <AnalysisTerminal
-        embedded
-        onOpenResearch={onOpenResearch}
-        onDataReady={onAnalysisDataReady}
-      />
+      {!holdingsOnly && (
+        <AnalysisTerminal
+          embedded
+          onOpenResearch={onOpenResearch}
+          onDataReady={onAnalysisDataReady}
+        />
+      )}
 
       {/* Opportunities section retired 2026-05-19 — promoted to its own
           top-level "Opportunities" tab. */}
