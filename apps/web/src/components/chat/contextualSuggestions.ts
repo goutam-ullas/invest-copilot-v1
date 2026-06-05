@@ -21,7 +21,7 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  screen: "portfolio" | "analysis" | "research" | "opportunities";
+  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions";
   isDemoSession?: boolean;
   holdings: Holding[];
   currentSymbol?: string | null;
@@ -363,9 +363,65 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   const holdings = Array.isArray(ctx.holdings) ? ctx.holdings : [];
 
   if (ctx.screen === "portfolio") return portfolioChips(holdings);
+  if (ctx.screen === "positions") return positionsChips(holdings);
+  if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "analysis") return analysisChips(holdings);
   if (ctx.screen === "research") return researchChips(holdings);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
 
   return portfolioChips(holdings);
+}
+
+// ─── Positions-specific chips ────────────────────────────────────
+
+function positionsChips(holdings: Holding[]): SuggestionChip[] {
+  const top = topHoldingsByWeight(holdings, 1)[0];
+  const out: SuggestionChip[] = [];
+
+  if (top) {
+    out.push({
+      label: `Deep dive on ${top.symbol}`,
+      message: `Deep dive on ${top.symbol} — my largest holding at ${((top.weight ?? 0) * 100).toFixed(1)}%. Is the position justified?`,
+    });
+  }
+
+  out.push(
+    {
+      label: "Which position to trim?",
+      message: "Which of my positions has the weakest outlook right now? Consider valuation, momentum, and quality. Rank them.",
+    },
+    {
+      label: "Rebalance suggestions",
+      message: "If I wanted to rebalance my portfolio, what changes would the math suggest? Show me the concentration impact.",
+    },
+    {
+      label: "Tax-loss opportunities",
+      message: "Are any of my positions at a loss that I could harvest for tax purposes? Show unrealized losses ranked by size.",
+    },
+  );
+
+  return out.slice(0, 4);
+}
+
+// ─── Sector-specific chips ───────────────────────────────────────
+
+function sectorChips(): SuggestionChip[] {
+  return [
+    {
+      label: "Best sector right now?",
+      message: "Which sector has the strongest outlook right now? Consider valuation, earnings momentum, and macro positioning.",
+    },
+    {
+      label: "Sector rotation signals",
+      message: "Are there any sector rotation signals? Which sectors are gaining momentum and which are losing it?",
+    },
+    {
+      label: "My sector exposure",
+      message: "How is my portfolio positioned across sectors? Am I overweight or underweight anywhere that matters?",
+    },
+    {
+      label: "Macro impact on sectors",
+      message: "How would rising rates / slowing growth / inflation affect each sector? Map the macro risks to my holdings.",
+    },
+  ];
 }

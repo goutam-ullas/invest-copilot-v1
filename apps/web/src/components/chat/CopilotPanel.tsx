@@ -829,7 +829,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               rightView === "ideas" ? "opportunities"
                 : rightView === "board" && boardSymbol ? "research"
                 : rightView === "positions" ? "portfolio"
-                : rightView === "sectors" ? "research"
+                : rightView === "sectors" ? "portfolio"
                 : screen
             }
             currentSymbol={rightView === "board" ? boardSymbol : currentSymbolForChat}
@@ -1173,8 +1173,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           screen:
             rightView === "ideas" ? "opportunities"
               : rightView === "board" && boardSymbol ? "research"
-              : rightView === "positions" ? "portfolio"
-              : rightView === "sectors" ? "research"
+              : rightView === "positions" ? "positions"
+              : rightView === "sectors" ? "sectors"
               : rightView === "portfolio" ? "portfolio"
               : screen === "updates" ? "portfolio"
               : screen === "opportunities" ? "opportunities"
