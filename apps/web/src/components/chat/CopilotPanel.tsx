@@ -1078,58 +1078,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           stays visible whenever `streaming === true` (between
           sendMessage and onDone) and includes a Stop button so users
           can cancel runaway agentic flows. */}
-      {streaming && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "8px 12px",
-            margin: "0 12px 8px",
-            background: "var(--card2)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            fontSize: "0.78rem",
-            color: "var(--text)",
-          }}
-        >
-          <span
-            aria-hidden="true"
-            style={{
-              display: "inline-block",
-              width: 7,
-              height: 7,
-              borderRadius: 4,
-              background: "var(--muted)",
-              animation: "agentPulse 1.4s ease-in-out infinite",
-            }}
-          />
-          <span style={{ flex: 1 }}>Dawo is working…</span>
-          <button
-            type="button"
-            onClick={() => stopStreaming()}
-            style={{
-              background: "transparent",
-              border: "1px solid var(--border)",
-              color: "var(--muted)",
-              padding: "3px 10px",
-              borderRadius: 5,
-              fontSize: "0.72rem",
-              fontWeight: 600,
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-          >
-            Stop
-          </button>
-          <style>{`
-            @keyframes agentPulse {
-              0%, 100% { opacity: 0.3; }
-              50%      { opacity: 0.85; }
-            }
-          `}</style>
-        </div>
-      )}
+      {/* "Dawo is working" banner removed — streaming is already visible
+          in the message stream and stop button is in the input area. */}
 
       <div className="copilotChips">
         {contextualSuggestions({
