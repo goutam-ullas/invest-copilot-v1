@@ -656,41 +656,29 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   };
 
   return (
-    <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`}>
-      {/* ── Header ──────────────────────────────────────────── */}
-      <div className="copilotHeader" style={{ padding: "2px 8px", minHeight: 28, borderBottom: "1px solid var(--border)" }}>
-        <div className="copilotHeaderActions" style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
-          <button
-            className="copilotIconBtn"
-            onClick={() => { handleNewSession(); setShowSessions(false); }}
-            aria-label="New chat"
-            title="New chat"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          </button>
-          <button
-            className="copilotIconBtn"
-            onClick={() => setShowSessions((p) => !p)}
-            aria-label={showSessions ? "Back to chat" : "All conversations"}
-            title={showSessions ? "Back to chat" : "All conversations"}
-          >
-            {/* Chat bubbles — all conversations */}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
-          </button>
-          {onToggleExpand && (
-            <button className="copilotIconBtn" onClick={onToggleExpand} aria-label={expanded ? "Collapse" : "Expand"} title={expanded ? "Exit full width" : "Full width"}>
-              {expanded ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-              )}
-            </button>
-          )}
-          <button className="copilotIconBtn copilotCloseBtn" onClick={onClose} aria-label="Close" title="Close">
-            <svg className="copilotCloseChevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-            <svg className="copilotCloseX" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
+    <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`} style={{ position: "relative", paddingLeft: 28 }}>
+      {/* Copilot menu — thin vertical strip on the left edge */}
+      <div style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        bottom: 0,
+        width: 28,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        paddingTop: 6,
+        gap: 4,
+        zIndex: 5,
+        background: "var(--card)",
+        borderRight: "1px solid var(--border-soft, var(--border))",
+      }}>
+        <button className="copilotIconBtn" onClick={() => { handleNewSession(); setShowSessions(false); }} title="New chat" style={{ padding: 4 }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button className="copilotIconBtn" onClick={() => setShowSessions((p) => !p)} title={showSessions ? "Back to chat" : "All conversations"} style={{ padding: 4 }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
+        </button>
       </div>
 
       {/* ── All Conversations (full panel when shown) ─────── */}
