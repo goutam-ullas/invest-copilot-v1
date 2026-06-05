@@ -139,6 +139,42 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     };
   }
 
+  if ((screen as string) === "sectors") {
+    return {
+      heading: "Sector & macro research",
+      cards: [
+        { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Best sector right now?", subtitle: "Valuation + momentum + macro", message: "Which sector has the strongest outlook right now? Consider valuation, earnings momentum, and macro positioning." },
+        { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Sector rotation signals", subtitle: "What's gaining, what's fading", message: "Are there any sector rotation signals? Which sectors are gaining momentum and which are losing it?" },
+        { icon: "M4 6h16M4 12h8m-8 6h16", label: "My sector exposure", subtitle: "Where am I overweight?", message: "How is my portfolio positioned across sectors? Am I overweight or underweight anywhere that matters?" },
+        { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Macro impact", subtitle: "Rates, growth, inflation → sectors", message: "How would rising rates, slowing growth, or inflation affect each sector? Map the macro risks to my holdings." },
+      ],
+    };
+  }
+
+  if ((screen as string) === "positions") {
+    const top = topHoldings(holdings, 1);
+    const cards: Card[] = [];
+    if (top.length > 0) {
+      cards.push({ icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: `Deep dive on ${top[0].symbol}`, subtitle: "Your biggest holding", message: `Deep dive on ${top[0].symbol} — my largest holding. Is the position justified by the fundamentals?` });
+    }
+    cards.push(
+      { icon: "M19 14l-7 7m0 0l-7-7m7 7V3", label: "Which position to trim?", subtitle: "Weakest outlook ranked", message: "Which of my positions has the weakest outlook right now? Consider valuation, momentum, and quality. Rank them." },
+      { icon: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15", label: "Rebalance suggestions", subtitle: "What the math says", message: "If I wanted to rebalance, what changes would the math suggest? Show concentration impact." },
+      { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Tax-loss opportunities", subtitle: "Harvest unrealized losses", message: "Are any of my positions at a loss I could harvest for tax purposes? Show unrealized losses ranked by size." },
+    );
+    return { heading: `${holdings.length} positions`, cards: cards.slice(0, 4) };
+  }
+
+  if ((screen as string) === "saved") {
+    return {
+      heading: "Your research library",
+      cards: [
+        { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Star a symbol", subtitle: "From Ideas or Board", message: "Show me the top 5 ideas ranked by upside. I'll star the ones I want to track." },
+        { icon: "M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4", label: "Save an analysis", subtitle: "Cmd+S after any tool runs", message: "Diagnose my portfolio so I can save the results with Cmd+S." },
+      ],
+    };
+  }
+
   // Default / research / analysis
   return {
     heading: "Ask Dawo anything",
