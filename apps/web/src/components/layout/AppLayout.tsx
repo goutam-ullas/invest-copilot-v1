@@ -11,7 +11,7 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
-import { CanvasWhiteboard } from "@/components/canvas/CanvasWhiteboard";
+import { PinnedCardsStrip } from "@/components/canvas/PinnedCardsStrip";
 import { MetricsStrip } from "@/components/canvas/MetricsStrip";
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { NavRail } from "./NavRail";
@@ -606,34 +606,28 @@ export function AppLayout() {
             );
           })()}
 
-          {/* Canvas — top portion, the analytical workspace (Bloomberg terminal) */}
-          <div style={{ flex: 1, minHeight: 150, overflow: "hidden" }}>
-            <CanvasWhiteboard
+          {/* Unified panel: pinned cards + chat stream + input */}
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+            {/* Pinned cards strip — drag-drop zone for stocks */}
+            <PinnedCardsStrip
               onAskDawo={(prompt) => sendMessage(prompt)}
-              onOpenResearch={(sym) => openResearch(sym)}
             />
-          </div>
 
-          {/* Vertical resize handle — drag to adjust canvas/chat split */}
-          <div
-            className="resizeHandleH"
-            onMouseDown={handleVerticalResizeStart}
-          />
-
-          {/* Chat — bottom portion, the command line (always visible) */}
-          <div style={{ height: chatHeight, flexShrink: 0, minHeight: 120, overflow: "hidden", borderTop: "1px solid var(--border)" }}>
-            <CopilotPanel
-              screen={screen}
-              activeSymbol={selectedSymbol?.symbol ?? null}
-              onOpenResearch={openResearch}
-              onNavigate={navigate}
-              onClose={() => {}}
-              initialShowSessions={false}
-              expanded={false}
-              onToggleExpand={() => {}}
-              onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-              onImportCsv={() => setShowCsvModal(true)}
-            />
+            {/* Chat stream with inline rich tool results + input */}
+            <div style={{ flex: 1, overflow: "hidden" }}>
+              <CopilotPanel
+                screen={screen}
+                activeSymbol={selectedSymbol?.symbol ?? null}
+                onOpenResearch={openResearch}
+                onNavigate={navigate}
+                onClose={() => {}}
+                initialShowSessions={false}
+                expanded={false}
+                onToggleExpand={() => {}}
+                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                onImportCsv={() => setShowCsvModal(true)}
+              />
+            </div>
           </div>
 
           {/* Side panel overlay — Portfolio or Ideas, slides in from left */}

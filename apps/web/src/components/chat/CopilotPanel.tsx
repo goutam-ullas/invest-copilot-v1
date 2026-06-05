@@ -6,6 +6,9 @@ import { portfolioImportCsv, portfolioExtractScreenshot, clearApiCache } from "@
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
+import { ScreenerResultsTable } from "./ScreenerResultsTable";
+import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
+import { CompareResultCard } from "./CompareResultCard";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
@@ -842,34 +845,59 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 />
               );
             }
-            // ALL tool_complete messages — compact status + "Open in canvas →"
-            // Chat NEVER shows tool output inline. Canvas is the sole display surface.
+            // Tool results render INLINE — this is the unified canvas+chat surface
             const toolResult = (m as any).result;
+            const isScreener = toolName === "natural_language_screen";
+            const isRiskTool = hasRichRenderer(toolName);
+            const isCompare = toolName === "compare_symbols";
+            if ((isScreener || isRiskTool || isCompare) && !autoExpandedRef.current.has(toolId)) {
+              autoExpandedRef.current.add(toolId);
+              if (!expandedTools.has(toolId)) {
+                setExpandedTools(prev => new Set(prev).add(toolId));
+              }
+            }
+            const isExpanded = expandedTools.has(toolId);
             return (
               <div key={m.id} className="chatToolEvent chatToolDone">
-                <div className="chatToolHeader" style={{ cursor: "default" }}>
+                <div
+                  className="chatToolHeader"
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleToolExpanded(toolId)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleToolExpanded(toolId); }
+                  }}
+                >
                   <span className="chatToolIcon">✓</span>
                   <span><strong>{toolLabel(toolName)}</strong> — {(m as any).summary}</span>
-                  <button
-                    type="button"
-                    onClick={() => panelDispatch({ action: "focus_panel", id: toolId })}
-                    style={{
-                      marginLeft: "auto",
-                      background: "transparent",
-                      border: "1px solid var(--border)",
-                      borderRadius: 5,
-                      padding: "2px 8px",
-                      fontSize: "0.68rem",
-                      fontWeight: 600,
-                      color: "var(--text-2, var(--text))",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    Open in canvas →
-                  </button>
+                  <span className="chatToolViewBtn" aria-hidden="true">
+                    {isExpanded ? "▴" : "▾"}
+                  </span>
                 </div>
+                {isExpanded && toolResult && (
+                  isScreener && Array.isArray(toolResult?.results) ? (
+                    <ScreenerResultsTable
+                      results={toolResult.results}
+                      totalMatches={toolResult.total_matches}
+                      onOpenResearch={onOpenResearch}
+                    />
+                  ) : isRiskTool ? (
+                    <RiskToolResultCard
+                      tool={toolName}
+                      result={toolResult}
+                      onOpenResearch={onOpenResearch}
+                      onAskDawo={(q: string) => sendWithContext(q)}
+                    />
+                  ) : isCompare ? (
+                    <CompareResultCard
+                      data={toolResult}
+                      onOpenResearch={onOpenResearch}
+                    />
+                  ) : (
+                    <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
+                  )
+                )}
                 {!streaming && toolResult?.next_actions?.length > 0 && (
                   <NextActionsBar
                     actions={toolResult.next_actions}
