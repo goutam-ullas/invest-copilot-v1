@@ -13,6 +13,7 @@ import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasWhiteboard } from "@/components/canvas/CanvasWhiteboard";
 import { MetricsStrip } from "@/components/canvas/MetricsStrip";
+import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { NavRail } from "./NavRail";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -560,6 +561,15 @@ export function AppLayout() {
 
       <TrialBanner isDemoSession={isDemoSession} />
 
+      <DndContext onDragEnd={(event: DragEndEvent) => {
+        const { active, over } = event;
+        if (over?.id === "canvas-drop-zone" && active.data.current) {
+          const { symbol, source } = active.data.current as { symbol: string; source: string };
+          if (symbol && (window as any).__dawoCanvasAddItem) {
+            (window as any).__dawoCanvasAddItem(symbol, source || "drag");
+          }
+        }
+      }}>
       <div className="appLayoutBody">
         {/* NavRail — LEFT icon strip, toggles side panel overlays */}
         <NavRail
@@ -666,6 +676,7 @@ export function AppLayout() {
           )}
         </div>
       </div>
+      </DndContext>
 
       {/* 2026-05-17 — Goal form rendered as a centered modal (matches the
           CSV import modal). The SlideOver wrapper retired since this is

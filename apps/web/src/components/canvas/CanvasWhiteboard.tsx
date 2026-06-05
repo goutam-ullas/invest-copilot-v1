@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useDroppable } from "@dnd-kit/core";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { CanvasPanel } from "./CanvasPanel";
 import { CanvasCard } from "./CanvasCard";
@@ -56,6 +57,7 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
   });
 
   const activePanels = canvasPanels.filter(p => !p.minimized);
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: "canvas-drop-zone" });
 
   // Persist canvas items
   useEffect(() => {
@@ -160,8 +162,15 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
         )}
       </div>
 
-      {/* Scrollable content */}
-      <div style={{ flex: 1, overflow: "auto", padding: 8 }}>
+      {/* Scrollable content — drop zone */}
+      <div ref={setDropRef} style={{
+        flex: 1,
+        overflow: "auto",
+        padding: 8,
+        outline: isOver ? "2px dashed rgba(26,143,212,0.5)" : undefined,
+        outlineOffset: -2,
+        transition: "outline 0.15s",
+      }}>
         {isEmpty ? (
           <div style={{
             display: "flex",
