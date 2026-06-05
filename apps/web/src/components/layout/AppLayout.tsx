@@ -108,12 +108,14 @@ export function AppLayout() {
   const [rightView, setRightView] = useState<ViewId>("portfolio");
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
+  const [prevView, setPrevView] = useState<ViewId>("portfolio");
 
   // When board symbol changes, switch to board view
   const openBoard = useCallback((sym: string) => {
+    setPrevView(rightView === "board" ? prevView : rightView);
     setBoardSymbol(sym);
     setRightView("board");
-  }, []);
+  }, [rightView, prevView]);
   const [chatHeight, setChatHeight] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_chat_height");
@@ -590,7 +592,7 @@ export function AppLayout() {
         rightView={rightView}
         onChangeView={setRightView}
         boardSymbol={boardSymbol}
-        onCloseBoard={() => { setBoardSymbol(null); setRightView("portfolio"); }}
+        onCloseBoard={() => { setBoardSymbol(null); setRightView(prevView); }}
       />
 
       {connectError && (
@@ -659,6 +661,7 @@ export function AppLayout() {
               rightView={rightView}
               onChangeView={setRightView}
               boardSymbol={boardSymbol}
+              onCloseBoard={() => { setBoardSymbol(null); setRightView(prevView); }}
             />
           </div>
         </div>
@@ -685,7 +688,7 @@ export function AppLayout() {
             {rightView === "board" && boardSymbol && (
               <SymbolDetailScreen
                 selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 } }}
-                onBack={() => setRightView("portfolio")}
+                onBack={() => { setBoardSymbol(null); setRightView(prevView); }}
                 onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
                 onAskDawo={(prompt) => sendMessage(prompt)}
               />

@@ -56,6 +56,7 @@ type Props = {
   rightView?: ViewId;
   onChangeView?: (v: ViewId) => void;
   boardSymbol?: string | null;
+  onCloseBoard?: () => void;
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
@@ -132,7 +133,7 @@ const TOOL_SHORTCUTS: {
     tip: "Look for red flags in a company's financials" },
 ];
 
-export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol }: Props) {
+export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, onCloseBoard }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -720,23 +721,44 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             </button>
           ))}
           {boardSymbol && (
-            <button
-              type="button"
-              onClick={() => onChangeView("board")}
-              style={{
-                padding: "4px 12px",
-                borderRadius: 6,
-                fontSize: "0.74rem",
-                fontWeight: 600,
-                border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border, rgba(255,255,255,0.12))",
-                background: rightView === "board" ? "var(--accent-bg)" : "transparent",
-                color: rightView === "board" ? "var(--accent)" : "var(--text-2, var(--text))",
-                cursor: "pointer",
-                fontFamily: "inherit",
-              }}
-            >
-              {boardSymbol}
-            </button>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 0 }}>
+              <button
+                type="button"
+                onClick={() => onChangeView?.("board")}
+                style={{
+                  padding: "4px 10px 4px 12px",
+                  borderRadius: "6px 0 0 6px",
+                  fontSize: "0.74rem",
+                  fontWeight: 600,
+                  border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border, rgba(255,255,255,0.12))",
+                  borderRight: "none",
+                  background: rightView === "board" ? "var(--accent-bg)" : "transparent",
+                  color: rightView === "board" ? "var(--accent)" : "var(--text-2, var(--text))",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {boardSymbol}
+              </button>
+              <button
+                type="button"
+                onClick={() => onCloseBoard?.()}
+                title="Close board"
+                style={{
+                  padding: "4px 6px",
+                  borderRadius: "0 6px 6px 0",
+                  fontSize: "0.62rem",
+                  border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border, rgba(255,255,255,0.12))",
+                  borderLeft: "none",
+                  background: rightView === "board" ? "var(--accent-bg)" : "transparent",
+                  color: "var(--muted)",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                ✕
+              </button>
+            </span>
           )}
         </div>
       )}
