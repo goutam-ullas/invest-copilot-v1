@@ -14,6 +14,7 @@ import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/Sy
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { IdeasView } from "@/components/views/IdeasView";
+import { SavedView } from "@/components/views/SavedView";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
@@ -689,9 +690,7 @@ export function AppLayout() {
               </div>
             )}
             {rightView === "saved" && (
-              <div style={{ padding: 20, color: "var(--muted)", fontSize: "0.82rem", textAlign: "center" }}>
-                Saved analyses will appear here. Pin results from the Terminal with Cmd+S.
-              </div>
+              <SavedView onOpenSymbol={openBoard} />
             )}
             {rightView === "board" && !boardSymbol && (
               <div style={{ padding: 20, color: "var(--muted)", fontSize: "0.82rem", textAlign: "center" }}>
