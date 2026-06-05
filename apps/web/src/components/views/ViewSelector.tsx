@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useRef, useEffect } from "react";
 
 export type ViewId = "portfolio" | "ideas" | "board" | "positions" | "saved";
 
@@ -17,71 +17,108 @@ const VIEWS: { id: ViewId; label: string }[] = [
   { id: "saved", label: "Saved" },
 ];
 
+function viewLabel(id: ViewId, boardSymbol?: string | null): string {
+  if (id === "board" && boardSymbol) return `Board: ${boardSymbol}`;
+  if (id === "board") return "Board";
+  return VIEWS.find(v => v.id === id)?.label || id;
+}
+
 /**
- * ViewSelector — tab bar at the top of the right panel.
- * Like Claude Code's Preview / Diff / Files / Plan selector.
+ * ViewSelector — dropdown selector at top-right of the view panel.
+ * Compact: shows current view name + chevron. Click to open dropdown.
  */
 export function ViewSelector({ activeView, onChangeView, boardSymbol }: Props) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const allViews = [...VIEWS];
+  if (boardSymbol) allViews.push({ id: "board", label: `Board: ${boardSymbol}` });
+
   return (
     <div style={{
       display: "flex",
       alignItems: "center",
-      gap: 0,
+      justifyContent: "flex-end",
       borderBottom: "1px solid var(--border)",
       background: "var(--card)",
       height: 32,
       flexShrink: 0,
-      paddingLeft: 4,
-      overflowX: "auto",
+      padding: "0 8px",
     }}>
-      {VIEWS.map((v) => (
-        <button
-          key={v.id}
-          type="button"
-          onClick={() => onChangeView(v.id)}
-          style={{
-            padding: "6px 12px",
-            background: "transparent",
-            border: "none",
-            borderBottom: activeView === v.id ? "2px solid var(--accent)" : "2px solid transparent",
-            fontSize: "0.7rem",
-            fontWeight: activeView === v.id ? 600 : 400,
-            color: activeView === v.id ? "var(--text)" : "var(--muted)",
-            cursor: "pointer",
-            fontFamily: "inherit",
-            whiteSpace: "nowrap",
-            transition: "color 0.1s",
-          }}
-        >
-          {v.label}
-        </button>
-      ))}
-
-      {/* Board tab — only shows when a symbol is open */}
-      {boardSymbol && (
+      <div ref={ref} style={{ position: "relative" }}>
         <button
           type="button"
-          onClick={() => onChangeView("board")}
+          onClick={() => setOpen(p => !p)}
           style={{
-            padding: "6px 12px",
-            background: "transparent",
-            border: "none",
-            borderBottom: activeView === "board" ? "2px solid var(--accent)" : "2px solid transparent",
-            fontSize: "0.7rem",
-            fontWeight: activeView === "board" ? 600 : 400,
-            color: activeView === "board" ? "var(--text)" : "var(--muted)",
-            cursor: "pointer",
-            fontFamily: "inherit",
-            whiteSpace: "nowrap",
             display: "flex",
             alignItems: "center",
             gap: 4,
+            padding: "4px 10px",
+            background: "transparent",
+            border: "1px solid var(--border)",
+            borderRadius: 5,
+            fontSize: "0.7rem",
+            fontWeight: 600,
+            color: "var(--text)",
+            cursor: "pointer",
+            fontFamily: "inherit",
           }}
         >
-          <span style={{ fontWeight: 700 }}>{boardSymbol}</span>
-          <span style={{ fontSize: "0.6rem", color: "var(--muted)" }}>Board</span>
+          {viewLabel(activeView, boardSymbol)}
+          <span style={{ fontSize: "0.6rem", color: "var(--muted)" }}>▾</span>
         </button>
-      )}
+
+        {open && (
+          <div style={{
+            position: "absolute",
+            top: "100%",
+            right: 0,
+            marginTop: 4,
+            background: "var(--card)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            boxShadow: "var(--elev-3, 0 8px 24px rgba(0,0,0,0.3))",
+            zIndex: 100,
+            minWidth: 160,
+            padding: "4px 0",
+          }}>
+            {allViews.map(v => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => { onChangeView(v.id); setOpen(false); }}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  padding: "6px 14px",
+                  background: activeView === v.id ? "var(--accent-bg, rgba(26,143,212,0.1))" : "transparent",
+                  border: "none",
+                  fontSize: "0.74rem",
+                  fontWeight: activeView === v.id ? 600 : 400,
+                  color: activeView === v.id ? "var(--accent, var(--text))" : "var(--text)",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  textAlign: "left",
+                  transition: "background 0.1s",
+                }}
+                onMouseEnter={(e) => { if (activeView !== v.id) e.currentTarget.style.background = "var(--accent-bg, rgba(26,143,212,0.05))"; }}
+                onMouseLeave={(e) => { if (activeView !== v.id) e.currentTarget.style.background = "transparent"; }}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
