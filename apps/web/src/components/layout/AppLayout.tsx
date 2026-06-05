@@ -11,8 +11,7 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
-import { CanvasWorkspace } from "@/components/canvas/CanvasWorkspace";
-import { CanvasDock } from "@/components/canvas/CanvasDock";
+import { CanvasWhiteboard } from "@/components/canvas/CanvasWhiteboard";
 import { MetricsStrip } from "@/components/canvas/MetricsStrip";
 import { NavRail } from "./NavRail";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
@@ -598,27 +597,10 @@ export function AppLayout() {
           })()}
 
           {/* Canvas — top portion, the analytical workspace (Bloomberg terminal) */}
-          <div style={{ flex: 1, minHeight: 150, overflow: "auto", background: "#0a0a0a" }}>
-            <CanvasWorkspace
-              onAskDawo={(prompt) => {
-                sendMessage(prompt);
-              }}
+          <div style={{ flex: 1, minHeight: 150, overflow: "hidden" }}>
+            <CanvasWhiteboard
+              onAskDawo={(prompt) => sendMessage(prompt)}
               onOpenResearch={(sym) => openResearch(sym)}
-              defaultScreen={
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  height: "100%",
-                  minHeight: 200,
-                  color: "#444",
-                  fontSize: "0.84rem",
-                  padding: 32,
-                  textAlign: "center",
-                }}>
-                  Drag stocks from Portfolio or Ideas to start analyzing, or ask Dawo below
-                </div>
-              }
             />
           </div>
 
