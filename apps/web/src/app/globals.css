@@ -4329,9 +4329,9 @@ html { scroll-behavior: smooth; }
 .contentZone {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 20px;
+  padding: 0 20px 16px;
   min-width: 0;
-  --content-pad-top: 16px;
+  --content-pad-top: 0px;
 }
 /* Symbol mode: drop the top padding so the sticky back bar sits flush
    against the container top. Otherwise there's a 24px strip above the
