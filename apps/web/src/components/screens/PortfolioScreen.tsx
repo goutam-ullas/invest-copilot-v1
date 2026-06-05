@@ -1416,6 +1416,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   onOpenResearch={onOpenResearch}
                   isWatched={isWatched(o.symbol)}
                   onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
+                  onAskDawo={askDawo}
                 />
               ))}
             </div>

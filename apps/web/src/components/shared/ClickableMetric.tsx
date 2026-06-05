@@ -54,15 +54,14 @@ export function ClickableMetric({ label, value, format, context, onAskDawo, symb
         <div style={{
           position: "absolute",
           bottom: "100%",
-          left: "50%",
-          transform: "translateX(-50%)",
+          left: 0,
           marginBottom: 6,
           background: "var(--card)",
           border: "1px solid var(--border)",
           borderRadius: 8,
           padding: "8px 12px",
-          boxShadow: "var(--elev-3, 0 8px 24px rgba(0,0,0,0.3))",
-          zIndex: 100,
+          boxShadow: "0 8px 32px rgba(0,0,0,0.5)",
+          zIndex: 9999,
           minWidth: 200,
           maxWidth: 280,
         }}>

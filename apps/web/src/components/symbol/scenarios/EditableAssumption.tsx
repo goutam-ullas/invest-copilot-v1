@@ -127,7 +127,7 @@ export function EditableAssumption({
             borderRadius: 10,
             padding: "10px 14px",
             boxShadow: "var(--elev-3, 0 8px 32px rgba(0,0,0,0.3))",
-            zIndex: 100,
+            zIndex: 9999,
             minWidth: 220,
             display: "flex",
             flexDirection: "column",
