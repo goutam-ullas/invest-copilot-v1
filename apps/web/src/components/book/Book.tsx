@@ -348,14 +348,14 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
     setLoading(true);
     (async () => {
       try {
-        const { analystLatestBundle } = await import("@/lib/client");
-        const r = await analystLatestBundle(50, 20);
-        if (!cancelled) {
-          // Merge ideas + rankings, dedup by symbol, ideas first
+        const { analystLatestBundle, analystLatest } = await import("@/lib/client");
+        // Try bundle first (has ideas + rankings)
+        let merged: any[] = [];
+        try {
+          const r = await analystLatestBundle(50, 20);
           const ideasArr = r?.ideas?.ideas || [];
           const rankingsArr = r?.rankings?.results || [];
           const seen = new Set<string>();
-          const merged: any[] = [];
           for (const item of [...ideasArr, ...rankingsArr]) {
             const sym = item?.symbol;
             if (sym && !seen.has(sym)) {
@@ -363,8 +363,14 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
               merged.push(item);
             }
           }
-          setIdeas(merged);
+        } catch {
+          // Fallback: simpler rankings-only endpoint
+          try {
+            const r2 = await analystLatest(50);
+            merged = Array.isArray(r2?.results) ? r2.results : [];
+          } catch {}
         }
+        if (!cancelled) setIdeas(merged);
       } catch {}
       if (!cancelled) setLoading(false);
     })();
@@ -380,7 +386,7 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
         const sym = idea.symbol;
         const view = idea.analyst_view || idea.view;
         const conviction = idea.conviction_score ?? idea.conviction;
-        const note = idea.explanation_short || idea.thesis_short || idea.note || "";
+        const note = idea.summary || idea.explanation_short || idea.thesis_short || idea.note || idea.why_now || "";
         const upside = idea.upside_pct;
         const viewColor = view === "POSITIVE" ? "var(--tone-good)" : view === "NEGATIVE" ? "var(--tone-bad)" : "var(--muted)";
         return (
