@@ -4,6 +4,28 @@ import React, { useEffect, useRef, type ReactNode } from "react";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { CanvasPanel, MinimizedPanel } from "./CanvasPanel";
 
+// Panel width hints for 2-column grid on wide screens
+const PANEL_WIDTH: Record<string, "full" | "half"> = {
+  stress_test: "full",
+  monte_carlo_simulation: "full",
+  natural_language_screen: "full",
+  compare_symbols: "full",
+  get_la_verdict: "full",
+  portfolio_summary: "full",
+  portfolio_what_if: "full",
+  quick_dcf: "full",
+  valuation_deep_dive: "full",
+  historical_scenario_replay: "full",
+  concentration_analysis: "half",
+  factor_attribution: "half",
+  forensic_check: "half",
+  position_sizing: "half",
+  estimate_momentum: "half",
+  earnings_prediction: "half",
+  peer_comparison: "half",
+  get_opportunities: "full",
+};
+
 type Props = {
   defaultScreen: ReactNode;
   onAskDawo?: (text: string) => void;
@@ -89,26 +111,32 @@ export function CanvasWorkspace({ defaultScreen, onAskDawo, onOpenResearch }: Pr
         )}
       </div>
 
-      {/* Panel stack */}
+      {/* Panel grid — 2 columns on wide screens, 1 column otherwise */}
       <div
         ref={stackRef}
         style={{
           flex: 1,
           overflow: "auto",
           padding: "12px 16px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
         }}
       >
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: typeof window !== "undefined" && window.innerWidth > 1400 && activePanels.length > 1 ? "1fr 1fr" : "1fr",
+          gap: 12,
+        }}>
         {activePanels.map(panel => (
+          <div key={panel.id} style={{
+            gridColumn: PANEL_WIDTH[panel.tool] === "full" ? "1 / -1" : undefined,
+          }}>
           <CanvasPanel
-            key={panel.id}
             panel={panel}
             onAskDawo={onAskDawo}
             onOpenResearch={onOpenResearch}
           />
+          </div>
         ))}
+        </div>
       </div>
     </div>
   );
