@@ -17,31 +17,31 @@ type Command = {
 
 const COMMANDS: Command[] = [
   // Strategy
-  { cmd: "/portfolio", label: "Review portfolio health", stage: "Strategy", action: { type: "prompt", prompt: "Give me a full portfolio diagnostic — concentration, risk, factor tilts, what's working and what's not." } },
-  { cmd: "/risk", label: "Full risk report", stage: "Strategy", action: { type: "prompt", prompt: "Run a full portfolio risk report — stress tests, Monte Carlo, and historical replay. What's my worst case?" } },
-  { cmd: "/exposure", label: "Sector & factor exposure", stage: "Strategy", action: { type: "prompt", prompt: "Show me my sector exposure and factor tilts. Where am I concentrated?" } },
+  { cmd: "/portfolio", label: "Review portfolio health", stage: "Portfolio Analysis", action: { type: "prompt", prompt: "Give me a full portfolio diagnostic — concentration, risk, factor tilts, what's working and what's not." } },
+  { cmd: "/risk", label: "Full risk report", stage: "Portfolio Analysis", action: { type: "prompt", prompt: "Run a full portfolio risk report — stress tests, Monte Carlo, and historical replay. What's my worst case?" } },
+  { cmd: "/exposure", label: "Sector & factor exposure", stage: "Portfolio Analysis", action: { type: "prompt", prompt: "Show me my sector exposure and factor tilts. Where am I concentrated?" } },
 
   // Ideas
-  { cmd: "/screen", label: "Screen for stocks", stage: "Ideas", action: { type: "prompt", prompt: "Screen for quality stocks: " } },
-  { cmd: "/ideas", label: "Top opportunities", stage: "Ideas", action: { type: "view", view: "ideas" } },
-  { cmd: "/compare", label: "Compare symbols head to head", stage: "Ideas", action: { type: "prompt", prompt: "Compare " } },
+  { cmd: "/screen", label: "Screen for stocks", stage: "Idea Discovery", action: { type: "prompt", prompt: "Screen for quality stocks: " } },
+  { cmd: "/ideas", label: "Top opportunities", stage: "Idea Discovery", action: { type: "view", view: "ideas" } },
+  { cmd: "/compare", label: "Compare symbols head to head", stage: "Idea Discovery", action: { type: "prompt", prompt: "Compare " } },
 
   // Deep Dive
-  { cmd: "/board", label: "Open research board for a symbol", stage: "Deep Dive", action: { type: "prompt", prompt: "/board " } },
-  { cmd: "/dcf", label: "Run a DCF valuation model", stage: "Deep Dive", action: { type: "prompt", prompt: "Run a quick DCF on " } },
-  { cmd: "/forensic", label: "Check accounting quality", stage: "Deep Dive", action: { type: "prompt", prompt: "Run forensic checks on " } },
-  { cmd: "/options", label: "Options market & dealer positioning", stage: "Deep Dive", action: { type: "prompt", prompt: "What are options saying about " } },
-  { cmd: "/verdict", label: "Get analyst verdict on a symbol", stage: "Deep Dive", action: { type: "prompt", prompt: "What's your verdict on " } },
+  { cmd: "/board", label: "Open research board for a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "/board " } },
+  { cmd: "/dcf", label: "Run a DCF valuation model", stage: "Stock Research", action: { type: "prompt", prompt: "Run a quick DCF on " } },
+  { cmd: "/forensic", label: "Check accounting quality", stage: "Stock Research", action: { type: "prompt", prompt: "Run forensic checks on " } },
+  { cmd: "/options", label: "Options market & dealer positioning", stage: "Stock Research", action: { type: "prompt", prompt: "What are options saying about " } },
+  { cmd: "/verdict", label: "Get analyst verdict on a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "What's your verdict on " } },
 
   // Risks
-  { cmd: "/stress", label: "Stress test all scenarios", stage: "Risks", action: { type: "prompt", prompt: "Stress test my portfolio against all scenarios — 2008 crash, 2020 COVID, rate shock, tech crash." } },
-  { cmd: "/montecarlo", label: "Monte Carlo simulation", stage: "Risks", action: { type: "prompt", prompt: "Run a Monte Carlo simulation on my portfolio for the next 12 months." } },
-  { cmd: "/replay", label: "Historical scenario replay", stage: "Risks", action: { type: "prompt", prompt: "How would my portfolio have performed in the 2020 COVID crash?" } },
-  { cmd: "/bearcase", label: "Play devil's advocate", stage: "Contrarian", action: { type: "prompt", prompt: "Play devil's advocate on my portfolio. What am I missing? What could go wrong?" } },
+  { cmd: "/stress", label: "Stress test all scenarios", stage: "Risk Assessment", action: { type: "prompt", prompt: "Stress test my portfolio against all scenarios — 2008 crash, 2020 COVID, rate shock, tech crash." } },
+  { cmd: "/montecarlo", label: "Monte Carlo simulation", stage: "Risk Assessment", action: { type: "prompt", prompt: "Run a Monte Carlo simulation on my portfolio for the next 12 months." } },
+  { cmd: "/replay", label: "Historical scenario replay", stage: "Risk Assessment", action: { type: "prompt", prompt: "How would my portfolio have performed in the 2020 COVID crash?" } },
+  { cmd: "/bearcase", label: "Play devil's advocate", stage: "Risk Assessment", action: { type: "prompt", prompt: "Play devil's advocate on my portfolio. What am I missing? What could go wrong?" } },
 
   // Sizing
-  { cmd: "/whatif", label: "What-if portfolio change", stage: "Sizing", action: { type: "prompt", prompt: "What if I " } },
-  { cmd: "/size", label: "Position sizing calculator", stage: "Sizing", action: { type: "prompt", prompt: "How should I size a position in " } },
+  { cmd: "/whatif", label: "What-if portfolio change", stage: "Position Building", action: { type: "prompt", prompt: "What if I " } },
+  { cmd: "/size", label: "Position sizing calculator", stage: "Position Building", action: { type: "prompt", prompt: "How should I size a position in " } },
 
   // Views
   { cmd: "/positions", label: "Switch to Positions view", stage: "Views", action: { type: "view", view: "positions" } },

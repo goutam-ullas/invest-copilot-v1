@@ -735,9 +735,6 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       </div>
 
       {/* ── All Conversations (full panel when shown) ─────── */}
-      {/* Workflow stage indicator */}
-      <WorkflowIndicator completedTools={completedToolsSet} />
-
       {/* View chips — switch what's shown in the right panel */}
       {rightView && onChangeView && (
         <div style={{

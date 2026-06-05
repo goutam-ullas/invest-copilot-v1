@@ -17,6 +17,7 @@ import { IdeasView } from "@/components/views/IdeasView";
 import { SavedView } from "@/components/views/SavedView";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
+import { ResearchChecklist } from "@/components/board/ResearchChecklist";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -684,12 +685,15 @@ export function AppLayout() {
               <IdeasView onOpenSymbol={openBoard} />
             )}
             {rightView === "board" && boardSymbol && (
-              <SymbolDetailScreen
-                selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 } }}
-                onBack={() => { setBoardSymbol(null); setRightView(prevView); }}
-                onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
-                onAskDawo={(prompt) => sendMessage(prompt)}
-              />
+              <>
+                <ResearchChecklist symbol={boardSymbol} onRunAnalysis={(prompt) => sendMessage(prompt)} />
+                <SymbolDetailScreen
+                  selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 } }}
+                  onBack={() => { setBoardSymbol(null); setRightView(prevView); }}
+                  onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+                  onAskDawo={(prompt) => sendMessage(prompt)}
+                />
+              </>
             )}
             {rightView === "positions" && (
               <PortfolioScreen
