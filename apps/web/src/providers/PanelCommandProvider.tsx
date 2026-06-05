@@ -40,6 +40,7 @@ export type PanelCommand =
   | { action: "remove_panel"; id: string }
   | { action: "minimize_panel"; id: string }
   | { action: "focus_panel"; id: string }
+  | { action: "dismiss_active" }
   | { action: "clear_panels" }
   | { action: "clear" };
 
@@ -139,8 +140,10 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
             return updated;
           }
           let next = [newPanel, ...prev];
+          // When at capacity, minimize the oldest panel instead of dropping it
           if (next.length > MAX_CANVAS_PANELS) {
-            next = next.slice(0, MAX_CANVAS_PANELS);
+            const oldest = next[next.length - 1];
+            next[next.length - 1] = { ...oldest, minimized: true };
           }
           return next;
         });
@@ -160,6 +163,13 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       case "focus_panel":
         setCanvasPanels(prev =>
           prev.map(p => p.id === cmd.id ? { ...p, minimized: false } : p)
+        );
+        break;
+
+      case "dismiss_active":
+        // Move all active (non-minimized) panels to the dock — don't delete them
+        setCanvasPanels(prev =>
+          prev.map(p => p.minimized ? p : { ...p, minimized: true })
         );
         break;
 

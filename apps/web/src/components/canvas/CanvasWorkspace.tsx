@@ -16,6 +16,7 @@ const PANEL_WIDTH: Record<string, "full" | "half"> = {
   quick_dcf: "full",
   valuation_deep_dive: "full",
   historical_scenario_replay: "full",
+  options_deep_dive: "full",
   concentration_analysis: "half",
   factor_attribution: "half",
   forensic_check: "half",
@@ -39,6 +40,7 @@ export function CanvasWorkspace({ defaultScreen, onAskDawo, onOpenResearch }: Pr
 
   const activePanels = canvasPanels.filter(p => !p.minimized);
   const minimizedPanels = canvasPanels.filter(p => p.minimized);
+  const hasAnyPanels = canvasPanels.length > 0;
 
   // Auto-scroll to newest panel when it appears
   useEffect(() => {
@@ -52,10 +54,6 @@ export function CanvasWorkspace({ defaultScreen, onAskDawo, onOpenResearch }: Pr
     }
   }, [activePanels]);
 
-  if (canvasPanels.length === 0) {
-    return <>{defaultScreen}</>;
-  }
-
   return (
     <div style={{
       display: "flex",
@@ -63,81 +61,108 @@ export function CanvasWorkspace({ defaultScreen, onAskDawo, onOpenResearch }: Pr
       height: "100%",
       overflow: "hidden",
     }}>
-      {/* Breadcrumb strip */}
-      <div style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "6px 16px",
-        borderBottom: "1px solid var(--border-soft, var(--border))",
-        background: "var(--bg)",
-        minHeight: 32,
-        flexShrink: 0,
-      }}>
-        <button
-          type="button"
-          onClick={() => dispatch({ action: "clear_panels" })}
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 5,
-            padding: "2px 8px",
-            fontSize: "0.68rem",
-            fontWeight: 600,
-            color: "var(--text-2)",
-            cursor: "pointer",
-            fontFamily: "inherit",
-          }}
-        >
-          ← Back
-        </button>
-        <span style={{
-          fontSize: "0.64rem",
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
-          color: "var(--muted)",
+      {/* Breadcrumb strip — only when active panels exist */}
+      {activePanels.length > 0 && (
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          padding: "6px 16px",
+          borderBottom: "1px solid var(--border-soft, var(--border))",
+          background: "var(--bg)",
+          minHeight: 32,
+          flexShrink: 0,
         }}>
-          Canvas · {canvasPanels.length} panel{canvasPanels.length !== 1 ? "s" : ""}
-        </span>
+          <button
+            type="button"
+            onClick={() => dispatch({ action: "dismiss_active" })}
+            style={{
+              background: "transparent",
+              border: "1px solid var(--border)",
+              borderRadius: 5,
+              padding: "2px 8px",
+              fontSize: "0.68rem",
+              fontWeight: 600,
+              color: "var(--text-2)",
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+          >
+            ← Back
+          </button>
+          <span style={{
+            fontSize: "0.64rem",
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: "var(--muted)",
+          }}>
+            Canvas · {activePanels.length} active
+          </span>
+        </div>
+      )}
 
-        {/* Minimized panel chips */}
-        {minimizedPanels.length > 0 && (
-          <div style={{ display: "flex", gap: 4, marginLeft: "auto", flexWrap: "wrap" }}>
-            {minimizedPanels.map(p => (
-              <MinimizedPanel key={p.id} panel={p} />
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Panel grid — 2 columns on wide screens, 1 column otherwise */}
+      {/* Main content area: active panels OR default screen */}
       <div
         ref={stackRef}
         style={{
           flex: 1,
           overflow: "auto",
-          padding: "12px 16px",
+          padding: activePanels.length > 0 ? "12px 16px" : undefined,
         }}
       >
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: typeof window !== "undefined" && window.innerWidth > 1400 && activePanels.length > 1 ? "1fr 1fr" : "1fr",
-          gap: 12,
-        }}>
-        {activePanels.map(panel => (
-          <div key={panel.id} style={{
-            gridColumn: PANEL_WIDTH[panel.tool] === "full" ? "1 / -1" : undefined,
+        {activePanels.length > 0 ? (
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: typeof window !== "undefined" && window.innerWidth > 1400 && activePanels.length > 1 ? "1fr 1fr" : "1fr",
+            gap: 12,
           }}>
-          <CanvasPanel
-            panel={panel}
-            onAskDawo={onAskDawo}
-            onOpenResearch={onOpenResearch}
-          />
+            {activePanels.map(panel => (
+              <div key={panel.id} style={{
+                gridColumn: PANEL_WIDTH[panel.tool] === "full" ? "1 / -1" : undefined,
+              }}>
+                <CanvasPanel
+                  panel={panel}
+                  onAskDawo={onAskDawo}
+                  onOpenResearch={onOpenResearch}
+                />
+              </div>
+            ))}
           </div>
-        ))}
-        </div>
+        ) : (
+          defaultScreen
+        )}
       </div>
+
+      {/* Persistent dock strip — always visible when any panels exist (active or minimized) */}
+      {hasAnyPanels && minimizedPanels.length > 0 && (
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "5px 16px",
+          borderTop: "1px solid var(--border-soft, var(--border))",
+          background: "var(--card)",
+          flexShrink: 0,
+          minHeight: 32,
+          overflowX: "auto",
+        }}>
+          <span style={{
+            fontSize: "0.58rem",
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: "var(--muted)",
+            flexShrink: 0,
+            marginRight: 2,
+          }}>
+            Dock
+          </span>
+          {minimizedPanels.map(p => (
+            <MinimizedPanel key={p.id} panel={p} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

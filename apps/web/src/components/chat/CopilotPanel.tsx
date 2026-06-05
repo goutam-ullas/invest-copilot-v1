@@ -6,12 +6,9 @@ import { portfolioImportCsv, portfolioExtractScreenshot, clearApiCache } from "@
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
-import { ScreenerResultsTable } from "./ScreenerResultsTable";
-import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
-import { CompareResultCard } from "./CompareResultCard";
 import { NextActionsBar } from "./NextActionsBar";
 import { contextualSuggestions } from "./contextualSuggestions";
 import { EmptyState } from "./EmptyState";
@@ -845,97 +842,34 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 />
               );
             }
+            // ALL tool_complete messages — compact status + "Open in canvas →"
+            // Chat NEVER shows tool output inline. Canvas is the sole display surface.
             const toolResult = (m as any).result;
-            const isOnCanvas = canvasPanels.some(p => p.id === toolId);
-
-            // Canvas-eligible tools: compact summary + "View in canvas"
-            if (isOnCanvas) {
-              return (
-                <div key={m.id} className="chatToolEvent chatToolDone">
-                  <div className="chatToolHeader" style={{ cursor: "default" }}>
-                    <span className="chatToolIcon">✓</span>
-                    <span><strong>{toolLabel(toolName)}</strong> — {(m as any).summary}</span>
-                    <button
-                      type="button"
-                      onClick={() => panelDispatch({ action: "focus_panel", id: toolId })}
-                      style={{
-                        marginLeft: "auto",
-                        background: "transparent",
-                        border: "1px solid var(--border)",
-                        borderRadius: 5,
-                        padding: "2px 8px",
-                        fontSize: "0.68rem",
-                        fontWeight: 600,
-                        color: "var(--text-2, var(--text))",
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      View in canvas →
-                    </button>
-                  </div>
-                  {!streaming && toolResult?.next_actions?.length > 0 && (
-                    <NextActionsBar
-                      actions={toolResult.next_actions}
-                      stage={toolResult.workflow_stage}
-                      onActionClick={(q: string) => sendWithContext(q)}
-                    />
-                  )}
-                </div>
-              );
-            }
-
-            // Non-canvas tools: keep expand/collapse inline rendering
-            const isScreener = toolName === "natural_language_screen";
-            const isRiskTool = hasRichRenderer(toolName);
-            if ((isScreener || isRiskTool) && !autoExpandedRef.current.has(toolId)) {
-              autoExpandedRef.current.add(toolId);
-              if (!expandedTools.has(toolId)) {
-                setExpandedTools(prev => new Set(prev).add(toolId));
-              }
-            }
-            const isExpanded = expandedTools.has(toolId);
             return (
               <div key={m.id} className="chatToolEvent chatToolDone">
-                <div
-                  className="chatToolHeader"
-                  role="button"
-                  tabIndex={0}
-                  aria-expanded={isExpanded}
-                  title={isExpanded ? "Collapse details" : "Expand details"}
-                  onClick={() => toggleToolExpanded(toolId)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      toggleToolExpanded(toolId);
-                    }
-                  }}
-                >
+                <div className="chatToolHeader" style={{ cursor: "default" }}>
                   <span className="chatToolIcon">✓</span>
-                  <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).summary}</span>
-                  <span className="chatToolViewBtn" aria-hidden="true">
-                    {isExpanded ? "▴" : "▾"}
-                  </span>
+                  <span><strong>{toolLabel(toolName)}</strong> — {(m as any).summary}</span>
+                  <button
+                    type="button"
+                    onClick={() => panelDispatch({ action: "focus_panel", id: toolId })}
+                    style={{
+                      marginLeft: "auto",
+                      background: "transparent",
+                      border: "1px solid var(--border)",
+                      borderRadius: 5,
+                      padding: "2px 8px",
+                      fontSize: "0.68rem",
+                      fontWeight: 600,
+                      color: "var(--text-2, var(--text))",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Open in canvas →
+                  </button>
                 </div>
-                {isExpanded && toolResult && (
-                  toolName === "natural_language_screen" && Array.isArray(toolResult?.results) ? (
-                    <ScreenerResultsTable
-                      results={toolResult.results}
-                      totalMatches={toolResult.total_matches}
-                      onOpenResearch={onOpenResearch}
-                    />
-                  ) : isRiskTool ? (
-                    <RiskToolResultCard
-                      tool={toolName}
-                      result={toolResult}
-                      onOpenResearch={onOpenResearch}
-                      onAskDawo={(q: string) => sendWithContext(q)}
-                    />
-                  ) : (
-                    <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
-                  )
-                )}
                 {!streaming && toolResult?.next_actions?.length > 0 && (
                   <NextActionsBar
                     actions={toolResult.next_actions}
