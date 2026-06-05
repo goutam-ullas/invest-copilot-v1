@@ -23,14 +23,20 @@ export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
     setLoading(true);
     portfolioEnrichedHoldings()
       .then((r: any) => {
-        if (!cancelled && Array.isArray(r)) setHoldings(r);
+        if (!cancelled) {
+          const h = Array.isArray(r) ? r : r?.holdings || [];
+          setHoldings(h);
+        }
       })
       .catch(() => {})
       .finally(() => { if (!cancelled) setLoading(false); });
 
     const onImport = () => {
       portfolioEnrichedHoldings()
-        .then((r: any) => { if (Array.isArray(r)) setHoldings(r); })
+        .then((r: any) => {
+          const h = Array.isArray(r) ? r : r?.holdings || [];
+          setHoldings(h);
+        })
         .catch(() => {});
     };
     window.addEventListener("portfolio-imported", onImport);
