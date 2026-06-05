@@ -27,7 +27,7 @@
  * CitationPill (filing-evidence pills), Jargon (acronym tooltips).
  */
 
-import React, { useState } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import { RichText } from "@/components/shared/RichText";
 import { Jargon } from "@/components/shared/Jargon";
 import { humanizeConsistencyFlag } from "@/lib/format";
@@ -42,6 +42,7 @@ import type {
   PerScenarioMethodPriceMap,
   ResolvedCitation,
 } from "@/lib/symbolTypes";
+import { EditableAssumption } from "./EditableAssumption";
 import type { GlossaryTerm } from "@/lib/glossary";
 import {
   type ScenarioKind,
@@ -107,6 +108,31 @@ export function ScenarioCard({
   symbol = "",
 }: ScenarioCardProps) {
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded);
+  const [overrides, setOverrides] = useState<Record<string, number>>({});
+  const [recalcPrice, setRecalcPrice] = useState<number | null>(null);
+  const recalcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Debounced DCF recalc when user edits assumptions
+  useEffect(() => {
+    if (Object.keys(overrides).length === 0) {
+      setRecalcPrice(null);
+      return;
+    }
+    if (recalcTimerRef.current) clearTimeout(recalcTimerRef.current);
+    recalcTimerRef.current = setTimeout(async () => {
+      try {
+        const { recalcDCF } = await import("@/lib/client");
+        const r = await recalcDCF(symbol, kind, overrides);
+        if (r.ok && r.implied_price) setRecalcPrice(r.implied_price);
+      } catch { /* silent */ }
+    }, 300);
+    return () => { if (recalcTimerRef.current) clearTimeout(recalcTimerRef.current); };
+  }, [overrides, symbol, kind]);
+
+  const handleAssumptionChange = useCallback((key: string, val: number) => {
+    setOverrides(prev => ({ ...prev, [key]: val }));
+  }, []);
+
   // Inline citation support for catalyst/rationale: map the scenario's
   // resolved evidence to CitedProse citations + remap [^E0xx] → [^n].
   const sc = buildScenarioCitations(assumptions?.evidence_resolved);
@@ -250,10 +276,116 @@ export function ScenarioCard({
             </ScenarioRow>
           )}
 
-          {/* Assumptions (compact key/value grid) */}
-          {assumptionItems.length > 0 && (
+          {/* Assumptions — interactive: click any value to adjust */}
+          {assumptions && (
             <ScenarioRow label="Assumptions">
-              <StatGrid items={assumptionItems} />
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", fontSize: "0.78rem" }}>
+                {typeof assumptions.growth_cagr === "number" && (
+                  <span style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                    <span style={{ color: "var(--muted)", fontSize: "0.68rem", fontWeight: 500 }}>Growth</span>
+                    <EditableAssumption
+                      label="Revenue Growth"
+                      value={overrides.revenue_growth_cagr ?? assumptions.growth_cagr}
+                      originalValue={assumptions.growth_cagr}
+                      format={(v) => `${(v * 100).toFixed(1)}%`}
+                      min={-0.10} max={0.40} step={0.005}
+                      onChange={(v) => handleAssumptionChange("revenue_growth_cagr", v)}
+                      hint="What if revenue grows faster or slower?"
+                    />
+                  </span>
+                )}
+                {typeof assumptions.margin_y5 === "number" && (
+                  <span style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                    <span style={{ color: "var(--muted)", fontSize: "0.68rem", fontWeight: 500 }}>Margin Y5</span>
+                    <EditableAssumption
+                      label="EBITDA Margin Y5"
+                      value={overrides.margin_y5 ?? assumptions.margin_y5}
+                      originalValue={assumptions.margin_y5}
+                      format={(v) => `${(v * 100).toFixed(0)}%`}
+                      min={0.05} max={0.60} step={0.01}
+                      onChange={(v) => handleAssumptionChange("margin_y5", v)}
+                      hint="What if margins expand or compress?"
+                    />
+                  </span>
+                )}
+                {typeof assumptions.wacc_risk_premium_bps === "number" && (
+                  <span style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                    <span style={{ color: "var(--muted)", fontSize: "0.68rem", fontWeight: 500 }}>WACC +</span>
+                    <EditableAssumption
+                      label="WACC Premium"
+                      value={overrides.wacc_override ?? (0.09 + assumptions.wacc_risk_premium_bps / 10000)}
+                      originalValue={0.09 + assumptions.wacc_risk_premium_bps / 10000}
+                      format={(v) => `${(v * 100).toFixed(1)}%`}
+                      min={0.05} max={0.18} step={0.0025}
+                      onChange={(v) => handleAssumptionChange("wacc_override", v)}
+                      hint="Higher WACC = higher risk = lower fair value"
+                    />
+                  </span>
+                )}
+                {typeof assumptions.terminal_growth === "number" && (
+                  <span style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                    <span style={{ color: "var(--muted)", fontSize: "0.68rem", fontWeight: 500 }}>Terminal g</span>
+                    <EditableAssumption
+                      label="Terminal Growth"
+                      value={overrides.terminal_growth ?? assumptions.terminal_growth}
+                      originalValue={assumptions.terminal_growth}
+                      format={(v) => `${(v * 100).toFixed(1)}%`}
+                      min={0} max={0.05} step={0.0025}
+                      onChange={(v) => handleAssumptionChange("terminal_growth", v)}
+                      hint="Long-term perpetual growth rate"
+                    />
+                  </span>
+                )}
+                {assumptions.forward_pe && typeof assumptions.forward_pe.multiple === "number" && (
+                  <span style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                    <span style={{ color: "var(--muted)", fontSize: "0.68rem", fontWeight: 500 }}>Fwd P/E</span>
+                    <EditableAssumption
+                      label="Exit Multiple"
+                      value={overrides.exit_multiple ?? assumptions.forward_pe.multiple}
+                      originalValue={assumptions.forward_pe.multiple}
+                      format={(v) => `${v.toFixed(1)}×`}
+                      min={8} max={50} step={0.5}
+                      onChange={(v) => handleAssumptionChange("exit_multiple", v)}
+                      hint="What multiple will the market pay?"
+                    />
+                  </span>
+                )}
+              </div>
+              {/* Recalc delta display */}
+              {recalcPrice !== null && blendedPrice !== null && (
+                <div style={{
+                  marginTop: 6,
+                  fontSize: "0.74rem",
+                  fontVariantNumeric: "tabular-nums",
+                  color: "var(--text-2)",
+                }}>
+                  Fair value: <span style={{
+                    fontWeight: 600,
+                    color: recalcPrice > (blendedPrice || 0) ? "var(--tone-good)" : "var(--tone-bad)",
+                  }}>
+                    ${recalcPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  </span>
+                  <span style={{ color: "var(--muted)", marginLeft: 6 }}>
+                    was ${(blendedPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => { setOverrides({}); setRecalcPrice(null); }}
+                    style={{
+                      marginLeft: 8,
+                      background: "transparent",
+                      border: "none",
+                      fontSize: "0.64rem",
+                      color: "var(--muted)",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      textDecoration: "underline",
+                    }}
+                  >
+                    Reset all
+                  </button>
+                </div>
+              )}
             </ScenarioRow>
           )}
 

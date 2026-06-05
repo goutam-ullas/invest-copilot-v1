@@ -77,16 +77,20 @@ function symbolChips(symbol: string): SuggestionChip[] {
       message: `Deep dive on ${symbol}. Is the valuation justified, what's the bear case, and what would break the thesis?`,
     },
     {
+      label: "What if growth halves?",
+      message: `Run a quick DCF on ${symbol} with revenue growth cut in half from the base case. How does the fair value change?`,
+    },
+    {
       label: `Compare ${symbol} to peers`,
       message: `Compare ${symbol} to its 2-3 closest peers across quality, valuation, and momentum. Which is the best risk-adjusted bet?`,
     },
     {
-      label: `Check the books on ${symbol}`,
-      message: `Run forensic checks on ${symbol}. Flag any concerning Beneish, Piotroski, or Altman scores plus quality-of-earnings issues.`,
+      label: "What growth is priced in?",
+      message: `What revenue growth rate is the market pricing into ${symbol} at the current price? How does that compare to consensus?`,
     },
     {
-      label: "What would change this view?",
-      message: `For ${symbol}, what would need to change in the data for the view to flip? Be specific about which signals to watch.`,
+      label: "What are options saying?",
+      message: `What are options saying about ${symbol}? Show me the IV surface, dealer gamma positioning, and unusual flow.`,
     },
   ];
 }

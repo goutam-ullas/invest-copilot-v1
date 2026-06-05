@@ -42,6 +42,8 @@ import { CoverageFooter } from "../shared/CoverageFooter";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
 import type { LazySection } from "../useSymbolData";
+import { AssumptionSliders } from "@/components/canvas/AssumptionSliders";
+import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
 
 export type ValuationTabProps = {
   data: any;
@@ -54,6 +56,85 @@ export type ValuationTabProps = {
 // + management execution all moved there). The methodology rhythm here
 // is now: methodology → headline → sensitivities → cross-method →
 // alternatives → reference metrics. No quality content below.
+function SensitivityExplorer({ symbol, data }: { symbol: string; data: any }) {
+  const [open, setOpen] = React.useState(false);
+  const research = data?.research || {};
+  const scenarios = data?.scenarios || data?.scenario_detail?.per_scenario_assumptions || {};
+  const baseAssumptions = scenarios?.base || {};
+
+  // Extract defaults from analyst's base scenario
+  const defaults: Record<string, number> = {
+    revenue_growth_cagr: baseAssumptions.growth_cagr ?? 0.10,
+    margin_y5: baseAssumptions.margin_y5 ?? 0.20,
+    wacc: 0.09 + (baseAssumptions.wacc_risk_premium_bps ?? 0) / 10000,
+    terminal_growth: baseAssumptions.terminal_growth ?? 0.025,
+    exit_multiple: baseAssumptions.forward_pe?.multiple ?? 18,
+  };
+
+  const originalPrice = data?.target_base ?? data?.expected_price ?? research?.target_base;
+
+  return (
+    <div style={{
+      background: "var(--card)",
+      border: "1px solid var(--border)",
+      borderRadius: 12,
+      padding: "12px 16px",
+      marginTop: 8,
+    }}>
+      <button
+        type="button"
+        onClick={() => setOpen(p => !p)}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          width: "100%",
+          background: "transparent",
+          border: "none",
+          cursor: "pointer",
+          fontFamily: "inherit",
+          padding: 0,
+        }}
+      >
+        <span style={{
+          fontSize: "0.82rem",
+          fontWeight: 600,
+          color: "var(--text)",
+        }}>
+          Explore assumptions
+        </span>
+        <span style={{
+          fontSize: "0.68rem",
+          color: "var(--muted)",
+        }}>
+          — adjust any input and see the impact on fair value
+        </span>
+        <span style={{
+          marginLeft: "auto",
+          fontSize: "0.74rem",
+          color: "var(--muted)",
+        }}>
+          {open ? "▴" : "▾"}
+        </span>
+      </button>
+
+      {open && (
+        <div style={{ marginTop: 12 }}>
+          <AssumptionSliders
+            symbol={symbol}
+            scenario="base"
+            defaults={defaults}
+            originalPrice={typeof originalPrice === "number" ? originalPrice : undefined}
+          />
+          <div style={{ marginTop: 12 }}>
+            <SensitivityHeatmap symbol={symbol} scenario="base" />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ValuationTab({
   data,
   lazyLoad,
@@ -271,10 +352,8 @@ export function ValuationTab({
         source={research?.price_snapshot?.source || "FMP / Finnhub"}
       />
 
-      {/* 2026-05-16 IA redesign — financial quality, segments, forensics,
-          and management execution moved to the dedicated Quality tab
-          (#quality). Valuation now ends with reference metrics; click
-          over to Quality for the business-quality picture. */}
+      {/* Interactive sensitivity explorer — reuses canvas components */}
+      {symbol && <SensitivityExplorer symbol={symbol} data={data} />}
 
       <CoverageFooter data={data} tab="valuation" />
     </div>
