@@ -50,9 +50,9 @@ export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
         paddingTop: 8,
         gap: 4,
       }}>
-        <IconBtn icon="📊" label="Positions" active={tab === "positions"} onClick={() => { setTab("positions"); onToggle(); }} />
-        <IconBtn icon="⭐" label="Watch" active={tab === "watchlist"} onClick={() => { setTab("watchlist"); onToggle(); }} />
-        <IconBtn icon="📁" label="Saved" active={tab === "saved"} onClick={() => { setTab("saved"); onToggle(); }} />
+        <IconBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>} label="Positions" active={tab === "positions"} onClick={() => { setTab("positions"); onToggle(); }} />
+        <IconBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>} label="Watch" active={tab === "watchlist"} onClick={() => { setTab("watchlist"); onToggle(); }} />
+        <IconBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>} label="Saved" active={tab === "saved"} onClick={() => { setTab("saved"); onToggle(); }} />
       </div>
     );
   }
@@ -330,7 +330,7 @@ function WatchlistContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string)
   );
 }
 
-function IconBtn({ icon, label, active, onClick }: { icon: string; label: string; active: boolean; onClick: () => void }) {
+function IconBtn({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -352,7 +352,7 @@ function IconBtn({ icon, label, active, onClick }: { icon: string; label: string
         color: active ? "var(--accent)" : "var(--muted)",
       }}
     >
-      <span style={{ fontSize: "0.82rem" }}>{icon}</span>
+      <span style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>{icon}</span>
       <span style={{ fontSize: "0.46rem", fontWeight: 600, letterSpacing: "0.02em" }}>{label}</span>
     </button>
   );

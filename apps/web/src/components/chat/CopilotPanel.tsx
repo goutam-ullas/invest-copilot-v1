@@ -658,44 +658,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   return (
     <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`}>
       {/* ── Header ──────────────────────────────────────────── */}
-      <div className="copilotHeader">
-        <span className="copilotTitle">Ask Dawo</span>
-        {/* Path C extension (2026-05-18) — compressed research disclaimer
-            inline in the header to save vertical space (replaces the
-            sticky pill that previously sat above the message list).
-            DRAFT, counsel review. */}
-        <span
-          role="note"
-          title="Outputs depend on the data and assumptions visible to you."
-          style={{
-            flex: "0 1 auto",
-            minWidth: 0,
-            margin: "0 10px",
-            padding: "3px 8px",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 5,
-            fontSize: "0.66rem",
-            lineHeight: 1.2,
-            color: "var(--muted)",
-            background: "var(--card2)",
-            border: "1px solid var(--border)",
-            borderRadius: 999,
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0 }}>
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="16" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-            Research · not personalized advice
-          </span>
-        </span>
-        <div className="copilotHeaderActions">
+      <div className="copilotHeader" style={{ padding: "2px 8px", minHeight: 28, borderBottom: "1px solid var(--border)" }}>
+        <div className="copilotHeaderActions" style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
           <button
             className="copilotIconBtn"
             onClick={() => { handleNewSession(); setShowSessions(false); }}
