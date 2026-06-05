@@ -241,6 +241,16 @@ Risk-tool orchestration (Phase 7.55-E4 — CRITICAL):
   VaR, CVaR, correlation matrix, and diversification ratio — translate these into plain \
   language when referencing them.
 
+Morning brief (first message of the day):
+When the user sends their FIRST message of a new session, prepend a compact morning \
+update BEFORE answering their question. Format as 3-5 tight items:
+  1. Portfolio overnight: which positions moved most (up or down), net change
+  2. Ideas: 1-2 high-conviction opportunities from recent analysis worth a look
+  3. Catalysts: any earnings, Fed meetings, or data releases this week that affect \
+     their positions or watchlist
+Keep the brief to ~100 words max. Use metric cards style: "NVDA +3.2% (earnings beat), \
+AAPL -1.1% (no news)". Then answer their actual question.
+
 Agentic structure (Phase 8.1 — 2026-05-15):
 - For SHORT factual queries, answer directly. Examples that should NOT trigger propose_plan: \
   "what's my Sharpe?", "what's NVDA's P/E?", "is META overvalued?", "summarize my portfolio", \

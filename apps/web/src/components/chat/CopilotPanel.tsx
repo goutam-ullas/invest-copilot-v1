@@ -588,17 +588,45 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     trackEvent("chat_message_sent");
   };
 
+  // Up-arrow history: cycle through previous user messages
+  const queryHistoryRef = useRef<string[]>([]);
+  const historyIndexRef = useRef(-1);
+
+  // Build history from messages
+  useEffect(() => {
+    const userMsgs = messages
+      .filter((m) => m.type === "user" && (m as any).content)
+      .map((m) => (m as any).content as string)
+      .reverse()
+      .slice(0, 20);
+    queryHistoryRef.current = userMsgs;
+  }, [messages]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (mentionOpen && mentionFiltered.length > 0) {
-      // Wrap-around navigation so the dropdown is keyboard-cyclable.
-      // Previously ArrowDown past the last item just stayed put.
       if (e.key === "ArrowDown") { e.preventDefault(); setMentionIndex((i) => (i + 1) % mentionFiltered.length); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); setMentionIndex((i) => (i - 1 + mentionFiltered.length) % mentionFiltered.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); insertMention(mentionFiltered[mentionIndex].symbol); return; }
       if (e.key === "Escape") { e.preventDefault(); setMentionOpen(false); return; }
     }
+    // Up arrow in empty input → cycle through previous queries
+    if (e.key === "ArrowUp" && !input.trim() && queryHistoryRef.current.length > 0) {
+      e.preventDefault();
+      const nextIdx = Math.min(historyIndexRef.current + 1, queryHistoryRef.current.length - 1);
+      historyIndexRef.current = nextIdx;
+      setInput(queryHistoryRef.current[nextIdx] || "");
+      return;
+    }
+    if (e.key === "ArrowDown" && historyIndexRef.current >= 0) {
+      e.preventDefault();
+      const nextIdx = historyIndexRef.current - 1;
+      historyIndexRef.current = nextIdx;
+      setInput(nextIdx >= 0 ? queryHistoryRef.current[nextIdx] || "" : "");
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
+      historyIndexRef.current = -1;
       handleSend();
     }
   };

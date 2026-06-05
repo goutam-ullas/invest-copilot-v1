@@ -9490,6 +9490,48 @@ async def get_sector_detail_endpoint(
 
 # ── Live DCF Recalc ─────────────────────────────────────────────────
 
+@router.get("/analyst/history/{symbol}")
+async def get_analyst_history(
+    symbol: str,
+    limit: int = Query(default=5, le=20),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return last N analysis runs for a symbol — for 'what changed since last time'."""
+    from ..db import get_engine
+    import json as _json
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT run_ts, model_version,
+                   thesis_json->>'view' AS view,
+                   thesis_json->>'conviction_score' AS conviction,
+                   thesis_json->>'target_base' AS target_base,
+                   thesis_json->>'target_low' AS target_low,
+                   thesis_json->>'target_high' AS target_high
+            FROM analyst_research
+            WHERE symbol = :sym AND user_id = :uid
+            ORDER BY run_ts DESC
+            LIMIT :lim
+        """), {"sym": symbol.upper(), "uid": user_id, "lim": limit}).fetchall()
+
+    if not rows:
+        # Try without user_id filter (shared analyses)
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT run_ts, model_version,
+                       thesis_json->>'view' AS view,
+                       thesis_json->>'conviction_score' AS conviction,
+                       thesis_json->>'target_base' AS target_base
+                FROM analyst_research
+                WHERE symbol = :sym
+                ORDER BY run_ts DESC
+                LIMIT :lim
+            """), {"sym": symbol.upper(), "lim": limit}).fetchall()
+
+    return [dict(r._mapping) for r in rows]
+
+
 @router.get("/options-signal/{symbol}")
 async def get_options_signal(
     symbol: str,

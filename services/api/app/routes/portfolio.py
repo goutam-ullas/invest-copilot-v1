@@ -3089,3 +3089,67 @@ def _build_regime_implication(
             f"Recoveries reward cyclical operating leverage; defensives typically lag.",
     }
     return regime_phrases.get(regime, regime_phrases["expansion"])
+
+
+# ── Saved Analyses CRUD ──────────────────────────────────────────────
+
+@router.get("/saved-analyses")
+async def list_saved_analyses(
+    user_id: str = Depends(get_authenticated_user_id),
+    limit: int = Query(default=50, le=200),
+):
+    """List user's saved analyses, most recent first."""
+    from ..db import get_engine
+    eng = get_engine()
+    with eng.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT id, symbol, title, source, created_at FROM saved_analyses "
+            "WHERE user_id = :uid ORDER BY created_at DESC LIMIT :lim"
+        ), {"uid": user_id, "lim": limit}).fetchall()
+    return [dict(r._mapping) for r in rows]
+
+
+@router.post("/saved-analyses")
+async def save_analysis(
+    request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Save an analysis to the Book."""
+    import json as _json
+    body = await request.json()
+    symbol = body.get("symbol")
+    title = body.get("title", f"Analysis — {symbol or 'Portfolio'}")
+    data_json = body.get("data")
+    source = body.get("source", "terminal")
+
+    from ..db import get_engine
+    eng = get_engine()
+    with eng.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO saved_analyses (user_id, symbol, title, data_json, source) "
+            "VALUES (:uid, :sym, :title, :data, :src)"
+        ), {
+            "uid": user_id,
+            "sym": symbol,
+            "title": title,
+            "data": _json.dumps(data_json) if data_json else None,
+            "src": source,
+        })
+        conn.commit()
+    return {"ok": True}
+
+
+@router.delete("/saved-analyses/{analysis_id}")
+async def delete_saved_analysis(
+    analysis_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Remove a saved analysis."""
+    from ..db import get_engine
+    eng = get_engine()
+    with eng.connect() as conn:
+        conn.execute(text(
+            "DELETE FROM saved_analyses WHERE id = :aid AND user_id = :uid"
+        ), {"aid": analysis_id, "uid": user_id})
+        conn.commit()
+    return {"ok": True}

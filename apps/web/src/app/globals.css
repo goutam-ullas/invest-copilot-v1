@@ -4153,6 +4153,16 @@ html { scroll-behavior: smooth; }
   overflow-x: hidden;
 }
 
+/* ── Financial number typography — monospace + tabular figures ──── */
+[data-numeric],
+.numericValue,
+.holdingsMetricValue,
+.htCellValue,
+.chatDollar {
+  font-variant-numeric: tabular-nums;
+  font-family: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, monospace;
+}
+
 /* ── Top Navigation ────────────────────────────────────────────────────── */
 .topNav {
   display: flex;

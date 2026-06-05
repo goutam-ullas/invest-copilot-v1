@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { portfolioEnrichedHoldings } from "@/lib/client";
+import React, { useState, useEffect, useCallback } from "react";
+import { portfolioEnrichedHoldings, watchlistGet, watchlistAdd, watchlistRemove } from "@/lib/client";
 import { DraggableSymbol } from "@/components/canvas/DraggableSymbol";
 
 type BookTab = "positions" | "watchlist" | "saved";
@@ -128,9 +128,7 @@ export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
           />
         )}
         {tab === "watchlist" && (
-          <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
-            Watchlist coming soon. Use the Terminal to research any stock.
-          </div>
+          <WatchlistContent onOpenBoard={onOpenBoard} onAskDawo={onAskDawo} />
         )}
         {tab === "saved" && (
           <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
@@ -205,6 +203,125 @@ function PositionsContent({ holdings, loading, onOpenBoard, onAskDawo }: {
                   {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(1)}%
                 </div>
               </div>
+            </div>
+          </DraggableSymbol>
+        );
+      })}
+    </div>
+  );
+}
+
+function WatchlistContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => void; onAskDawo: (s: string) => void }) {
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [addInput, setAddInput] = useState("");
+
+  const refresh = useCallback(() => {
+    watchlistGet()
+      .then((r: any) => { if (Array.isArray(r?.items)) setItems(r.items); else if (Array.isArray(r)) setItems(r); })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const handleAdd = useCallback(() => {
+    const sym = addInput.trim().toUpperCase();
+    if (!sym) return;
+    setAddInput("");
+    watchlistAdd(sym).then(() => refresh()).catch(() => {});
+  }, [addInput, refresh]);
+
+  const handleRemove = useCallback((sym: string) => {
+    watchlistRemove(sym).then(() => refresh()).catch(() => {});
+  }, [refresh]);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column" }}>
+      {/* Add symbol input */}
+      <div style={{ display: "flex", gap: 4, padding: "8px 12px", borderBottom: "1px solid var(--border-soft, var(--border))" }}>
+        <input
+          type="text"
+          value={addInput}
+          onChange={(e) => setAddInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
+          placeholder="Add symbol..."
+          style={{
+            flex: 1,
+            background: "var(--input-bg, var(--bg))",
+            border: "1px solid var(--border)",
+            borderRadius: 5,
+            padding: "3px 8px",
+            fontSize: "0.72rem",
+            color: "var(--text)",
+            fontFamily: "inherit",
+            outline: "none",
+          }}
+        />
+        <button type="button" onClick={handleAdd} disabled={!addInput.trim()} style={{
+          padding: "3px 8px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 600,
+          border: "1px solid var(--border)", background: "transparent",
+          color: addInput.trim() ? "var(--text)" : "var(--muted)", cursor: "pointer", fontFamily: "inherit",
+        }}>
+          + Add
+        </button>
+      </div>
+
+      {loading && <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.74rem" }}>Loading...</div>}
+      {!loading && items.length === 0 && (
+        <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
+          No symbols on watchlist. Add tickers above to track them.
+        </div>
+      )}
+
+      {items.map((item: any) => {
+        const sym = item.symbol || item;
+        const price = item.price || item.current_price;
+        const dayPct = item.day_change_pct;
+        const verdict = item.analyst_view || item.verdict;
+        return (
+          <DraggableSymbol key={sym} symbol={sym} source="watchlist">
+            <div
+              style={{
+                display: "flex", alignItems: "center", gap: 6, padding: "6px 12px",
+                borderBottom: "1px solid var(--border-soft, var(--border))",
+                cursor: "pointer", transition: "background 0.1s",
+              }}
+              onClick={() => onOpenBoard(sym)}
+              onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-bg, rgba(26,143,212,0.06))"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--text)" }}>{sym}</span>
+                {verdict && (
+                  <span style={{
+                    marginLeft: 6, fontSize: "0.58rem", fontWeight: 600, textTransform: "uppercase",
+                    color: verdict === "POSITIVE" ? "var(--tone-good)" : verdict === "NEGATIVE" ? "var(--tone-bad)" : "var(--muted)",
+                  }}>
+                    {verdict}
+                  </span>
+                )}
+              </div>
+              <div style={{ textAlign: "right", flexShrink: 0 }}>
+                {price != null && (
+                  <div style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
+                    ${typeof price === "number" ? price.toFixed(2) : price}
+                  </div>
+                )}
+                {dayPct != null && (
+                  <div style={{ fontSize: "0.62rem", fontVariantNumeric: "tabular-nums", color: dayPct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                    {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(1)}%
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); handleRemove(sym); }}
+                style={{ background: "transparent", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "0.68rem", padding: "2px" }}
+                title="Remove"
+              >
+                ✕
+              </button>
             </div>
           </DraggableSymbol>
         );
