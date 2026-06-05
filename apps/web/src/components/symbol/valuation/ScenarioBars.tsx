@@ -33,6 +33,7 @@ export type ScenarioBarsProps = {
   bullTrigger?: string | null;
   baseTrigger?: string | null;
   bearTrigger?: string | null;
+  onBarClick?: (scenario: "bear" | "base" | "bull") => void;
 };
 
 export function ScenarioBars(props: ScenarioBarsProps) {
@@ -129,7 +130,17 @@ export function ScenarioBars(props: ScenarioBarsProps) {
               labelStyle={{ color: "var(--muted)" }}
               formatter={(v: any) => [`$${Number(v).toFixed(2)}`, "Price"]}
             />
-            <Bar dataKey="price" radius={[6, 6, 0, 0]} maxBarSize={64}>
+            <Bar
+              dataKey="price"
+              radius={[6, 6, 0, 0]}
+              maxBarSize={64}
+              cursor={props.onBarClick ? "pointer" : undefined}
+              onClick={(_data: any, index: number) => {
+                if (props.onBarClick && rows[index]) {
+                  props.onBarClick(rows[index].name.toLowerCase() as "bear" | "base" | "bull");
+                }
+              }}
+            >
               {rows.map((r, i) => (
                 <Cell
                   key={i}

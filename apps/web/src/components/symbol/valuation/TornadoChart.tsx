@@ -16,6 +16,7 @@ import { useIsMobile } from "@/lib/useIsMobile";
 
 export type TornadoChartProps = {
   sensitivity?: SensitivityAnalysis | null;
+  onBarClick?: (assumption: string) => void;
   /** Phase 7.5 modeling_frame from scenario_detail. Used to detect when the
    *  Lead Analyst zeroed DCF in `valuation_method_weights` (e.g. AI-optionality
    *  semis where DCF terminal value isn't diagnostic). When DCF is excluded
@@ -53,6 +54,7 @@ export function TornadoChart({
   sensitivity,
   modelingFrame,
   hasNarrativeDrivers,
+  onBarClick,
 }: TornadoChartProps) {
   const isMobile = useIsMobile();
   if (!sensitivity?.ranked || sensitivity.ranked.length === 0) {
@@ -175,14 +177,15 @@ export function TornadoChart({
           return (
             <div
               key={i}
+              onClick={() => onBarClick?.(row.assumption)}
               style={{
                 display: "grid",
-                // Tighter grid on mobile: 80px label / bar / 70px values.
                 gridTemplateColumns: isMobile ? "82px 1fr 70px" : "140px 1fr 110px",
                 gap: isMobile ? 6 : 10,
                 alignItems: "center",
                 padding: isMobile ? "4px 6px" : "6px 8px",
                 borderRadius: 6,
+                cursor: onBarClick ? "pointer" : undefined,
                 background: isTop ? "rgba(26,143,212,0.08)" : "transparent",
                 border: isTop
                   ? "1px solid rgba(26,143,212,0.3)"

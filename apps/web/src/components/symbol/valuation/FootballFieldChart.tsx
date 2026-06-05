@@ -24,9 +24,10 @@ export type FootballFieldMethod = {
 export type FootballFieldChartProps = {
   methods: FootballFieldMethod[];
   currentPrice?: number | null;
+  onMethodClick?: (method: string) => void;
 };
 
-export function FootballFieldChart({ methods, currentPrice }: FootballFieldChartProps) {
+export function FootballFieldChart({ methods, currentPrice, onMethodClick }: FootballFieldChartProps) {
   const isMobile = useIsMobile();
   if (!methods || methods.length === 0) {
     return (
@@ -78,6 +79,7 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
         {sorted.map((m, i) => (
           <div
             key={i}
+            onClick={() => onMethodClick?.(m.name)}
             style={{
               display: isMobile ? "flex" : "grid",
               flexDirection: isMobile ? "column" : undefined,
@@ -85,7 +87,12 @@ export function FootballFieldChart({ methods, currentPrice }: FootballFieldChart
               gap: isMobile ? 4 : 10,
               alignItems: isMobile ? "stretch" : "center",
               paddingBottom: isMobile ? 6 : 0,
+              cursor: onMethodClick ? "pointer" : undefined,
+              borderRadius: 4,
+              transition: "background 0.1s",
             }}
+            onMouseEnter={(e) => { if (onMethodClick) e.currentTarget.style.background = "rgba(26,143,212,0.06)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
           >
             <div
               style={{
