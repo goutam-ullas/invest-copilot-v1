@@ -6577,21 +6577,20 @@ html { scroll-behavior: smooth; }
   text-decoration: underline; padding: 0;
 }
 .portfolioSectionTab {
-  padding: 4px 12px;
-  border-radius: 6px;
-  font-size: 0.74rem;
-  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 400;
   background: none;
-  border: 1px solid var(--border, rgba(255,255,255,0.12));
+  border: none;
   color: var(--muted);
   cursor: pointer;
   transition: all 0.15s;
 }
-.portfolioSectionTab:hover { color: var(--text); background: var(--card); border-color: var(--border-strong, var(--border)); }
+.portfolioSectionTab:hover { color: var(--text-2, var(--text)); }
 .portfolioSectionTabActive {
-  color: var(--accent, #1A8FD4);
-  background: var(--accent-bg, rgba(26,143,212,0.1));
-  border-color: var(--accent, #1A8FD4);
+  color: var(--text-2, var(--text));
+  font-weight: 600;
   font-weight: 600;
 }
 

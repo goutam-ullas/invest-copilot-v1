@@ -244,15 +244,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       { id: "holdings", el: holdingsRef.current },
     ];
     const handleScroll = () => {
-      const scrollTop = root.scrollTop;
-      const offset = 160; // account for sticky header + tabs
+      const rootRect = root.getBoundingClientRect();
+      const offset = 80; // account for sticky header
       const entries = sectionEls();
       let active: SectionId = "overview";
       for (let i = entries.length - 1; i >= 0; i--) {
         const el = entries[i].el;
-        if (el && el.offsetTop - offset <= scrollTop) {
-          active = entries[i].id;
-          break;
+        if (el) {
+          const elRect = el.getBoundingClientRect();
+          const relativeTop = elRect.top - rootRect.top;
+          if (relativeTop <= offset) {
+            active = entries[i].id;
+            break;
+          }
         }
       }
       setActiveSection(active);
@@ -1232,7 +1236,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               <button
                 key={s.id}
                 className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
-                onClick={() => scrollToSection(s.id)}
+                onClick={() => { setActiveSection(s.id); scrollToSection(s.id); }}
               >
                 {s.label}
               </button>
