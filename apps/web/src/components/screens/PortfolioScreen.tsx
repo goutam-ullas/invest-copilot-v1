@@ -184,10 +184,21 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const holdingsRef = useRef<HTMLElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
+  // Find the nearest scrollable ancestor
+  const findScrollParent = (el: HTMLElement | null): HTMLElement | null => {
+    if (!el) return null;
+    let p = el.parentElement;
+    while (p) {
+      const style = getComputedStyle(p);
+      if (style.overflowY === "auto" || style.overflowY === "scroll") return p;
+      p = p.parentElement;
+    }
+    return null;
+  };
+
   const scrollToSection = (id: SectionId) => {
     if (id === "overview") {
-      // Overview = scroll to top of content zone
-      const scrollParent = stickyHeaderRef.current?.closest(".contentZone") as HTMLElement | null;
+      const scrollParent = findScrollParent(stickyHeaderRef.current);
       if (scrollParent) scrollParent.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
@@ -200,7 +211,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     // risk / findings), no local ref exists — fall back to id lookup.
     const el: HTMLElement | null = refEl ?? (typeof document !== "undefined" ? document.getElementById(id) : null);
     if (!el) return;
-    const scrollParent = el.closest(".contentZone") as HTMLElement | null;
+    const scrollParent = findScrollParent(el);
     if (scrollParent) {
       const headerHeight = stickyHeaderRef.current?.getBoundingClientRect().height || 110;
       const elRect = el.getBoundingClientRect();
@@ -232,7 +243,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // owns refs for overview/health/holdings; embedded AnalysisTerminal
   // contributes performance/exposure/risk/findings via id lookups.
   useEffect(() => {
-    const root = overviewRef.current?.closest(".contentZone") as Element | null;
+    const root = findScrollParent(overviewRef.current as HTMLElement | null);
     if (!root) return;
     const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
       { id: "overview", el: overviewRef.current },

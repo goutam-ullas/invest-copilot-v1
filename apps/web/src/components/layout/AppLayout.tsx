@@ -702,7 +702,7 @@ export function AppLayout() {
               />
             )}
             {rightView === "sectors" && (
-              <div style={{ padding: "0 16px" }}>
+              <div style={{ padding: "12px 16px" }}>
                 {selectedSector ? (
                   <SectorDetailPage
                     sector={selectedSector}
