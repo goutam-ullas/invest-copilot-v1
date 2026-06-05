@@ -27,11 +27,41 @@ export function DraggableSymbol({ symbol, source, children }: Props) {
       {...attributes}
       style={{
         opacity: isDragging ? 0.5 : 1,
-        cursor: "grab",
         touchAction: "none",
       }}
     >
       {children}
     </div>
+  );
+}
+
+/**
+ * DraggableSymbolHandle — a small drag handle icon that activates drag.
+ * Use this INSTEAD of wrapping the entire row, so clicks still work.
+ */
+export function DraggableSymbolHandle({ symbol, source }: { symbol: string; source: string }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `drag_${source}_${symbol}`,
+    data: { symbol, source },
+  });
+
+  return (
+    <span
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      title="Drag to Terminal"
+      style={{
+        cursor: "grab",
+        opacity: isDragging ? 0.5 : 0.3,
+        fontSize: "0.68rem",
+        padding: "2px",
+        touchAction: "none",
+        userSelect: "none",
+        flexShrink: 0,
+      }}
+    >
+      ⋮⋮
+    </span>
   );
 }

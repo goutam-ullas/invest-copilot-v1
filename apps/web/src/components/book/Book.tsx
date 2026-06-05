@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { portfolioEnrichedHoldings, watchlistGet, watchlistAdd, watchlistRemove } from "@/lib/client";
-import { DraggableSymbol } from "@/components/canvas/DraggableSymbol";
+import { DraggableSymbolHandle } from "@/components/canvas/DraggableSymbol";
 
-type BookTab = "positions" | "watchlist" | "saved";
+type BookTab = "positions" | "ideas" | "watchlist" | "saved";
 
 type Props = {
   collapsed: boolean;
@@ -57,6 +57,7 @@ export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
         gap: 4,
       }}>
         <IconBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>} label="Positions" active={tab === "positions"} onClick={() => { setTab("positions"); onToggle(); }} />
+        <IconBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>} label="Ideas" active={tab === "ideas"} onClick={() => { setTab("ideas"); onToggle(); }} />
         <IconBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>} label="Watch" active={tab === "watchlist"} onClick={() => { setTab("watchlist"); onToggle(); }} />
         <IconBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>} label="Saved" active={tab === "saved"} onClick={() => { setTab("saved"); onToggle(); }} />
       </div>
@@ -82,7 +83,7 @@ export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
         height: 36,
         flexShrink: 0,
       }}>
-        {(["positions", "watchlist", "saved"] as BookTab[]).map((t) => (
+        {(["positions", "ideas", "watchlist", "saved"] as BookTab[]).map((t) => (
           <button
             key={t}
             type="button"
@@ -102,7 +103,7 @@ export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
               letterSpacing: "0.04em",
             }}
           >
-            {t === "positions" ? "Positions" : t === "watchlist" ? "Watchlist" : "Saved"}
+            {t === "positions" ? "Positions" : t === "ideas" ? "Ideas" : t === "watchlist" ? "Watchlist" : "Saved"}
           </button>
         ))}
         <button
@@ -132,6 +133,9 @@ export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
             onOpenBoard={onOpenBoard}
             onAskDawo={onAskDawo}
           />
+        )}
+        {tab === "ideas" && (
+          <IdeasContent onOpenBoard={onOpenBoard} onAskDawo={onAskDawo} />
         )}
         {tab === "watchlist" && (
           <WatchlistContent onOpenBoard={onOpenBoard} onAskDawo={onAskDawo} />
@@ -173,8 +177,8 @@ function PositionsContent({ holdings, loading, onOpenBoard, onAskDawo }: {
         const dayPct = h.day_change_pct || 0;
         const pnlPct = h.unrealized_pnl_pct || 0;
         return (
-          <DraggableSymbol key={h.symbol} symbol={h.symbol} source="book">
             <div
+              key={h.symbol}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -188,6 +192,7 @@ function PositionsContent({ holdings, loading, onOpenBoard, onAskDawo }: {
               onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-bg, rgba(26,143,212,0.06))"; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
             >
+              <DraggableSymbolHandle symbol={h.symbol} source="book" />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
                   <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--text)" }}>{h.symbol}</span>
@@ -210,7 +215,6 @@ function PositionsContent({ holdings, loading, onOpenBoard, onAskDawo }: {
                 </div>
               </div>
             </div>
-          </DraggableSymbol>
         );
       })}
     </div>
@@ -286,8 +290,8 @@ function WatchlistContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string)
         const dayPct = item.day_change_pct;
         const verdict = item.analyst_view || item.verdict;
         return (
-          <DraggableSymbol key={sym} symbol={sym} source="watchlist">
             <div
+              key={sym}
               style={{
                 display: "flex", alignItems: "center", gap: 6, padding: "6px 12px",
                 borderBottom: "1px solid var(--border-soft, var(--border))",
@@ -329,7 +333,65 @@ function WatchlistContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string)
                 ✕
               </button>
             </div>
-          </DraggableSymbol>
+        );
+      })}
+    </div>
+  );
+}
+
+function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => void; onAskDawo: (s: string) => void }) {
+  const [ideas, setIdeas] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    (async () => {
+      try {
+        const { analystLatestBundle } = await import("@/lib/client");
+        const r = await analystLatestBundle(10, 10);
+        if (!cancelled) {
+          const items = r?.ideas || r?.rankings || [];
+          setIdeas(Array.isArray(items) ? items : []);
+        }
+      } catch {}
+      if (!cancelled) setLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  if (loading) return <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.74rem" }}>Loading ideas...</div>;
+  if (ideas.length === 0) return <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>No ideas yet. Ask Dawo to screen for opportunities.</div>;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column" }}>
+      {ideas.slice(0, 15).map((idea: any) => {
+        const sym = idea.symbol;
+        const view = idea.analyst_view || idea.view;
+        const conviction = idea.conviction_score ?? idea.conviction;
+        const note = idea.explanation_short || idea.thesis_short || "";
+        const viewColor = view === "POSITIVE" ? "var(--tone-good)" : view === "NEGATIVE" ? "var(--tone-bad)" : "var(--muted)";
+        return (
+          <div
+            key={sym}
+            style={{
+              display: "flex", alignItems: "center", gap: 6, padding: "8px 12px",
+              borderBottom: "1px solid var(--border-soft, var(--border))",
+              cursor: "pointer", transition: "background 0.1s",
+            }}
+            onClick={() => onOpenBoard(sym)}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-bg, rgba(26,143,212,0.06))"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--text)" }}>{sym}</span>
+                <span style={{ fontSize: "0.6rem", fontWeight: 600, color: viewColor, textTransform: "uppercase" }}>{view}</span>
+                {conviction != null && <span style={{ fontSize: "0.58rem", color: "var(--muted)" }}>{conviction}%</span>}
+              </div>
+              {note && <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{note}</div>}
+            </div>
+          </div>
         );
       })}
     </div>
