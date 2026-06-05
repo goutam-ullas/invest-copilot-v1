@@ -3465,3 +3465,53 @@ export async function sectorResearch() {
 export async function sectorDetail(sector: string) {
   return fetchJson<any>(`/engines/sector-research/${encodeURIComponent(sector)}`);
 }
+
+// ── Live DCF Recalc ─────────────────────────────────────────────────
+
+export type DCFRecalcResult = {
+  ok: boolean;
+  symbol: string;
+  scenario: string;
+  implied_price: number | null;
+  current_price: number | null;
+  upside_pct: number | null;
+  revenue_cagr: number | null;
+  ebitda_margin_y5: number | null;
+  wacc_used: number;
+  terminal_value: number | null;
+  fcf_projections: number[] | null;
+  overrides_applied: Record<string, number>;
+  error?: string;
+};
+
+export async function recalcDCF(
+  symbol: string,
+  scenario: string,
+  overrides: Record<string, number>,
+): Promise<DCFRecalcResult> {
+  return fetchJson<DCFRecalcResult>("/engines/valuation/dcf-recalc", {
+    method: "POST",
+    body: JSON.stringify({ symbol, scenario, overrides }),
+  });
+}
+
+export type SensitivityGrid = {
+  ok: boolean;
+  symbol: string;
+  current_price: number | null;
+  wacc_values: number[];
+  tg_values: number[];
+  grid: (number | null)[][];
+  base_wacc_pct: number;
+  error?: string;
+};
+
+export async function dcfSensitivity(
+  symbol: string,
+  scenario?: string,
+): Promise<SensitivityGrid> {
+  return fetchJson<SensitivityGrid>("/engines/valuation/dcf-sensitivity", {
+    method: "POST",
+    body: JSON.stringify({ symbol, scenario: scenario || "base" }),
+  });
+}

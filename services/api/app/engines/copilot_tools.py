@@ -4119,3 +4119,66 @@ if _MARKET_TOOLS_ENABLED:
         },
         handler=_rank_symbols,
     )
+
+
+# ---------------------------------------------------------------------------
+# Tool: quick_dcf — live DCF with custom assumptions
+# ---------------------------------------------------------------------------
+
+def _quick_dcf(params: dict, user_id: str | None = None) -> dict:
+    """Run a quick DCF valuation with custom assumptions."""
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+
+    gate = _symbol_coverage_gate("quick_dcf", symbol, user_id)
+    if gate:
+        return gate
+
+    try:
+        from .analyst_tools import _handle_run_custom_dcf
+
+        # Map user-friendly params to analyst_tools format
+        tool_params: dict[str, Any] = {}
+        if "revenue_growth" in params:
+            tool_params["revenue_growth_overrides"] = [float(params["revenue_growth"])] * 5
+        if "margin_y5" in params:
+            tool_params["margin_trajectory"] = [float(params["margin_y5"])]
+        if "wacc" in params:
+            tool_params["wacc_override"] = float(params["wacc"])
+        if "terminal_growth" in params:
+            tool_params["terminal_growth"] = float(params["terminal_growth"])
+        if "exit_multiple" in params:
+            tool_params["exit_multiple"] = float(params["exit_multiple"])
+
+        result = _handle_run_custom_dcf(tool_params, symbol=symbol)
+        result["type"] = "quick_dcf"
+        result["symbol"] = symbol
+        return result
+    except Exception as e:
+        log.exception("quick_dcf failed for %s: %s", symbol, e)
+        return {"error": str(e), "symbol": symbol}
+
+
+_register(
+    name="quick_dcf",
+    description=(
+        "Run a quick DCF valuation with custom assumptions. Use when the user asks "
+        "'what if growth is 8%', 'value AAPL with 10% WACC', 'what's the fair value "
+        "if margins expand to 35%', or any request to tweak valuation inputs. Returns "
+        "an implied fair value with the user's assumptions applied."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+            "revenue_growth": {"type": "number", "description": "Annual revenue growth rate as decimal (e.g. 0.12 for 12%)"},
+            "margin_y5": {"type": "number", "description": "Target EBITDA margin in year 5 as decimal (e.g. 0.35 for 35%)"},
+            "wacc": {"type": "number", "description": "Weighted average cost of capital as decimal (e.g. 0.09 for 9%)"},
+            "terminal_growth": {"type": "number", "description": "Terminal growth rate as decimal (e.g. 0.025 for 2.5%)"},
+            "exit_multiple": {"type": "number", "description": "Exit EV/EBITDA multiple (e.g. 18)"},
+        },
+        "required": ["symbol"],
+    },
+    handler=_quick_dcf,
+)

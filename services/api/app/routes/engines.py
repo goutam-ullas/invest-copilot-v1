@@ -9486,3 +9486,183 @@ async def get_sector_detail_endpoint(
     except Exception:
         pass
     return get_sector_detail(sector, user_id=user_id)
+
+
+# ── Live DCF Recalc ─────────────────────────────────────────────────
+
+class DCFRecalcRequest(BaseModel):
+    symbol: str
+    scenario: str = "base"
+    overrides: dict | None = None
+
+
+@router.post("/valuation/dcf-recalc")
+async def dcf_recalc(
+    req: DCFRecalcRequest,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Instant DCF repricing with custom assumptions. <50ms."""
+    from app.engines.forward_model import (
+        _extract_historical,
+        _compute_wacc,
+        _project_scenario,
+    )
+    from app.engines.consensus_engine import fetch_consensus_signals
+    from ..db import get_engine
+    from sqlalchemy import text
+    import logging
+
+    log = logging.getLogger(__name__)
+    symbol = req.symbol.upper()
+    overrides = req.overrides or {}
+    scenario = req.scenario
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            historical = _extract_historical(symbol, conn)
+            if not historical:
+                raise HTTPException(status_code=404, detail=f"No historical data for {symbol}")
+
+            # Market cap for WACC
+            row = conn.execute(text(
+                "SELECT close * 1e6 AS mc FROM screen_results WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            market_cap = float(row._mapping["mc"]) if row else 1e10
+
+            wacc_result = _compute_wacc(symbol, conn, market_cap)
+            base_wacc = wacc_result.get("wacc", 0.09)
+
+            consensus = fetch_consensus_signals(symbol)
+
+            # Build assumptions dict from overrides
+            assumptions = {}
+            if "revenue_growth_cagr" in overrides:
+                key = f"growth_{scenario}"
+                assumptions[key] = overrides["revenue_growth_cagr"]
+            if "margin_y5" in overrides:
+                assumptions["margin_y5"] = overrides["margin_y5"]
+            if "exit_multiple" in overrides:
+                assumptions["exit_multiple"] = overrides["exit_multiple"]
+            if "terminal_growth" in overrides:
+                assumptions["terminal_growth"] = overrides["terminal_growth"]
+
+            wacc = overrides.get("wacc_override", base_wacc)
+
+            result = _project_scenario(
+                historical=historical,
+                scenario=scenario,
+                consensus_anchor=consensus,
+                wacc=wacc,
+                assumptions=assumptions if assumptions else None,
+            )
+
+            # Get current price
+            price_row = conn.execute(text(
+                "SELECT close FROM market_price_daily WHERE symbol = :s ORDER BY ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            current_price = float(price_row._mapping["close"]) if price_row else None
+
+            implied = result.get("implied_price") or result.get("implied_price_per_share")
+            return {
+                "ok": True,
+                "symbol": symbol,
+                "scenario": scenario,
+                "implied_price": round(implied, 2) if implied else None,
+                "current_price": current_price,
+                "upside_pct": round((implied / current_price - 1) * 100, 1) if implied and current_price else None,
+                "revenue_cagr": result.get("rev_cagr"),
+                "ebitda_margin_y5": result.get("ebitda_margin_y5"),
+                "wacc_used": round(wacc, 4),
+                "terminal_value": result.get("terminal_value"),
+                "fcf_projections": result.get("fcf_projections"),
+                "overrides_applied": overrides,
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.exception("dcf_recalc failed for %s: %s", symbol, e)
+        return {"ok": False, "error": str(e)}
+
+
+class DCFSensitivityRequest(BaseModel):
+    symbol: str
+    scenario: str = "base"
+
+
+@router.post("/valuation/dcf-sensitivity")
+async def dcf_sensitivity(
+    req: DCFSensitivityRequest,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """5×5 WACC × terminal growth sensitivity grid. ~250ms."""
+    from app.engines.forward_model import (
+        _extract_historical,
+        _compute_wacc,
+        _project_scenario,
+    )
+    from app.engines.consensus_engine import fetch_consensus_signals
+    from ..db import get_engine
+    from sqlalchemy import text
+    import logging
+
+    log = logging.getLogger(__name__)
+    symbol = req.symbol.upper()
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            historical = _extract_historical(symbol, conn)
+            if not historical:
+                raise HTTPException(status_code=404, detail=f"No historical data for {symbol}")
+
+            row = conn.execute(text(
+                "SELECT close * 1e6 AS mc FROM screen_results WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            market_cap = float(row._mapping["mc"]) if row else 1e10
+
+            wacc_result = _compute_wacc(symbol, conn, market_cap)
+            base_wacc = wacc_result.get("wacc", 0.09)
+            consensus = fetch_consensus_signals(symbol)
+
+            price_row = conn.execute(text(
+                "SELECT close FROM market_price_daily WHERE symbol = :s ORDER BY ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            current_price = float(price_row._mapping["close"]) if price_row else None
+
+            # 5 WACC values centered on base, 5 terminal growth values
+            wacc_values = [round(base_wacc + delta, 4) for delta in [-0.02, -0.01, 0, 0.01, 0.02]]
+            tg_values = [0.015, 0.02, 0.025, 0.03, 0.035]
+
+            grid = []
+            for w in wacc_values:
+                row_data = []
+                for tg in tg_values:
+                    try:
+                        r = _project_scenario(
+                            historical=historical,
+                            scenario=req.scenario,
+                            consensus_anchor=consensus,
+                            wacc=w,
+                            assumptions={"terminal_growth": tg},
+                        )
+                        implied = r.get("implied_price") or r.get("implied_price_per_share")
+                        row_data.append(round(implied, 2) if implied else None)
+                    except Exception:
+                        row_data.append(None)
+                grid.append(row_data)
+
+            return {
+                "ok": True,
+                "symbol": symbol,
+                "current_price": current_price,
+                "wacc_values": [round(w * 100, 1) for w in wacc_values],
+                "tg_values": [round(t * 100, 1) for t in tg_values],
+                "grid": grid,
+                "base_wacc_pct": round(base_wacc * 100, 1),
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.exception("dcf_sensitivity failed for %s: %s", symbol, e)
+        return {"ok": False, "error": str(e)}

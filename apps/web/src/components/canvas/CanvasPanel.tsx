@@ -7,6 +7,7 @@ import { CompareResultCard } from "@/components/chat/CompareResultCard";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { PortfolioSummaryResult } from "@/components/chat/PortfolioSummaryResult";
 import { ForensicResultCard } from "@/components/chat/ForensicResultCard";
+import { ValuationPanel } from "./ValuationPanel";
 
 const TOOL_ICON: Record<string, string> = {
   stress_test: "⚡",
@@ -167,6 +168,11 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
 }) {
   const data = panel.data;
   if (!data) return <div style={{ color: "var(--muted)", fontSize: "0.8rem" }}>No data</div>;
+
+  // Valuation tools get interactive sliders + sensitivity heatmap
+  if (panel.tool === "get_la_verdict" || panel.tool === "valuation_deep_dive" || panel.tool === "quick_dcf") {
+    return <ValuationPanel data={data} symbol={panel.symbol} onAskDawo={onAskDawo} />;
+  }
 
   if (hasRichRenderer(panel.tool)) {
     return (
