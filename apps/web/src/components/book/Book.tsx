@@ -1,0 +1,242 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { portfolioEnrichedHoldings } from "@/lib/client";
+import { DraggableSymbol } from "@/components/canvas/DraggableSymbol";
+
+type BookTab = "positions" | "watchlist" | "saved";
+
+type Props = {
+  collapsed: boolean;
+  onToggle: () => void;
+  onOpenBoard: (symbol: string) => void;
+  onAskDawo: (text: string) => void;
+};
+
+export function Book({ collapsed, onToggle, onOpenBoard, onAskDawo }: Props) {
+  const [tab, setTab] = useState<BookTab>("positions");
+  const [holdings, setHoldings] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    portfolioEnrichedHoldings()
+      .then((r: any) => {
+        if (!cancelled && Array.isArray(r)) setHoldings(r);
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoading(false); });
+
+    const onImport = () => {
+      portfolioEnrichedHoldings()
+        .then((r: any) => { if (Array.isArray(r)) setHoldings(r); })
+        .catch(() => {});
+    };
+    window.addEventListener("portfolio-imported", onImport);
+    return () => { cancelled = true; window.removeEventListener("portfolio-imported", onImport); };
+  }, []);
+
+  if (collapsed) {
+    return (
+      <div style={{
+        width: 48,
+        flexShrink: 0,
+        background: "var(--card)",
+        borderLeft: "1px solid var(--border)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        paddingTop: 8,
+        gap: 4,
+      }}>
+        <IconBtn icon="📊" label="Positions" active={tab === "positions"} onClick={() => { setTab("positions"); onToggle(); }} />
+        <IconBtn icon="⭐" label="Watch" active={tab === "watchlist"} onClick={() => { setTab("watchlist"); onToggle(); }} />
+        <IconBtn icon="📁" label="Saved" active={tab === "saved"} onClick={() => { setTab("saved"); onToggle(); }} />
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      width: 320,
+      flexShrink: 0,
+      background: "var(--card)",
+      borderLeft: "1px solid var(--border)",
+      display: "flex",
+      flexDirection: "column",
+      overflow: "hidden",
+    }}>
+      {/* Tab bar */}
+      <div style={{
+        display: "flex",
+        alignItems: "center",
+        borderBottom: "1px solid var(--border)",
+        padding: "0 4px",
+        height: 36,
+        flexShrink: 0,
+      }}>
+        {(["positions", "watchlist", "saved"] as BookTab[]).map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            style={{
+              flex: 1,
+              padding: "6px 0",
+              background: "transparent",
+              border: "none",
+              borderBottom: tab === t ? "2px solid var(--accent)" : "2px solid transparent",
+              fontSize: "0.68rem",
+              fontWeight: 600,
+              color: tab === t ? "var(--text)" : "var(--muted)",
+              cursor: "pointer",
+              fontFamily: "inherit",
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+            }}
+          >
+            {t === "positions" ? "Positions" : t === "watchlist" ? "Watchlist" : "Saved"}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={onToggle}
+          style={{
+            background: "transparent",
+            border: "none",
+            color: "var(--muted)",
+            cursor: "pointer",
+            padding: "4px",
+            fontSize: "0.72rem",
+            fontFamily: "inherit",
+          }}
+          title="Collapse"
+        >
+          ▸
+        </button>
+      </div>
+
+      {/* Tab content */}
+      <div style={{ flex: 1, overflow: "auto" }}>
+        {tab === "positions" && (
+          <PositionsContent
+            holdings={holdings}
+            loading={loading}
+            onOpenBoard={onOpenBoard}
+            onAskDawo={onAskDawo}
+          />
+        )}
+        {tab === "watchlist" && (
+          <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
+            Watchlist coming soon. Use the Terminal to research any stock.
+          </div>
+        )}
+        {tab === "saved" && (
+          <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
+            Saved analyses will appear here. Pin results from the Terminal with Cmd+S.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PositionsContent({ holdings, loading, onOpenBoard, onAskDawo }: {
+  holdings: any[];
+  loading: boolean;
+  onOpenBoard: (s: string) => void;
+  onAskDawo: (s: string) => void;
+}) {
+  if (loading) {
+    return <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.74rem" }}>Loading positions...</div>;
+  }
+  if (holdings.length === 0) {
+    return (
+      <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>
+        No positions yet. Import your portfolio to get started.
+      </div>
+    );
+  }
+
+  const sorted = [...holdings].sort((a, b) => (b.mkt_value || 0) - (a.mkt_value || 0));
+  const total = sorted.reduce((s, h) => s + (h.mkt_value || 0), 0);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column" }}>
+      {sorted.map((h) => {
+        const weight = total > 0 ? ((h.mkt_value || 0) / total * 100) : 0;
+        const dayPct = h.day_change_pct || 0;
+        const pnlPct = h.unrealized_pnl_pct || 0;
+        return (
+          <DraggableSymbol key={h.symbol} symbol={h.symbol} source="book">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "6px 12px",
+                borderBottom: "1px solid var(--border-soft, var(--border))",
+                cursor: "pointer",
+                transition: "background 0.1s",
+              }}
+              onClick={() => onOpenBoard(h.symbol)}
+              onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-bg, rgba(26,143,212,0.06))"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                  <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--text)" }}>{h.symbol}</span>
+                  <span style={{ fontSize: "0.62rem", color: "var(--muted)" }}>{weight.toFixed(1)}%</span>
+                </div>
+                <div style={{ fontSize: "0.64rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {h.sector || ""}
+                </div>
+              </div>
+              <div style={{ textAlign: "right", flexShrink: 0 }}>
+                <div style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
+                  ${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </div>
+                <div style={{
+                  fontSize: "0.62rem",
+                  fontVariantNumeric: "tabular-nums",
+                  color: dayPct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+                }}>
+                  {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+          </DraggableSymbol>
+        );
+      })}
+    </div>
+  );
+}
+
+function IconBtn({ icon, label, active, onClick }: { icon: string; label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      style={{
+        width: 36,
+        height: 36,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 1,
+        background: active ? "var(--accent-bg)" : "transparent",
+        border: "none",
+        borderRadius: 6,
+        cursor: "pointer",
+        transition: "background 0.15s",
+        color: active ? "var(--accent)" : "var(--muted)",
+      }}
+    >
+      <span style={{ fontSize: "0.82rem" }}>{icon}</span>
+      <span style={{ fontSize: "0.46rem", fontWeight: 600, letterSpacing: "0.02em" }}>{label}</span>
+    </button>
+  );
+}

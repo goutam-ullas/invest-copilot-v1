@@ -11,10 +11,10 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
-import { PinnedCardsStrip } from "@/components/canvas/PinnedCardsStrip";
 import { MetricsStrip } from "@/components/canvas/MetricsStrip";
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
-import { NavRail } from "./NavRail";
+import { Book } from "@/components/book/Book";
+import { Board } from "@/components/board/Board";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -102,7 +102,8 @@ export function AppLayout() {
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
-  const [sidePanel, setSidePanel] = useState<Screen | null>(null);
+  const [bookCollapsed, setBookCollapsed] = useState(false);
+  const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
   const [chatHeight, setChatHeight] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_chat_height");
@@ -150,6 +151,31 @@ export function AppLayout() {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [isDemoSession, endDemoSession]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const meta = e.metaKey || e.ctrlKey;
+      // Cmd+B: toggle Book
+      if (meta && e.key === "b" && !e.shiftKey) {
+        e.preventDefault();
+        setBookCollapsed(p => !p);
+      }
+      // Cmd+K: focus Terminal input
+      if (meta && e.key === "k") {
+        e.preventDefault();
+        const input = document.querySelector(".copilotInputArea textarea, .copilotInputArea input") as HTMLElement;
+        input?.focus();
+      }
+      // Esc: dismiss Board
+      if (e.key === "Escape" && boardSymbol) {
+        setBoardSymbol(null);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [boardSymbol]);
+
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
@@ -570,17 +596,10 @@ export function AppLayout() {
           }
         }
       }}>
-      <div className="appLayoutBody">
-        {/* NavRail — LEFT icon strip, toggles side panel overlays */}
-        <NavRail
-          activePanel={sidePanel}
-          onTogglePanel={(s) => setSidePanel(prev => prev === s ? null : s)}
-          canvasPanelCount={canvasPanels.length || undefined}
-        />
-
-        {/* Main workspace: Canvas (top) + Chat (bottom) — the primary surface */}
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden", position: "relative" }}>
-          {/* MetricsStrip — always visible at top */}
+      <div className="appLayoutBody" style={{ position: "relative" }}>
+        {/* Terminal (left) — MetricsStrip + CopilotPanel */}
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
+          {/* MetricsStrip — always visible at top of Terminal */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
             const dp = enrichedHoldings.reduce((s: number, h: any) => {
@@ -606,69 +625,42 @@ export function AppLayout() {
             );
           })()}
 
-          {/* Unified panel: pinned cards + chat stream + input */}
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-            {/* Pinned cards strip — drag-drop zone for stocks */}
-            <PinnedCardsStrip
-              onAskDawo={(prompt) => sendMessage(prompt)}
+          {/* CopilotPanel — the Terminal stream + input */}
+          <div style={{ flex: 1, overflow: "hidden" }}>
+            <CopilotPanel
+              screen={screen}
+              activeSymbol={boardSymbol ?? selectedSymbol?.symbol ?? null}
+              onOpenResearch={(sym) => setBoardSymbol(sym)}
+              onNavigate={navigate}
+              onClose={() => {}}
+              initialShowSessions={false}
+              expanded={false}
+              onToggleExpand={() => {}}
+              onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+              onImportCsv={() => setShowCsvModal(true)}
             />
-
-            {/* Chat stream with inline rich tool results + input */}
-            <div style={{ flex: 1, overflow: "hidden" }}>
-              <CopilotPanel
-                screen={screen}
-                activeSymbol={selectedSymbol?.symbol ?? null}
-                onOpenResearch={openResearch}
-                onNavigate={navigate}
-                onClose={() => {}}
-                initialShowSessions={false}
-                expanded={false}
-                onToggleExpand={() => {}}
-                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-                onImportCsv={() => setShowCsvModal(true)}
-              />
-            </div>
           </div>
-
-          {/* Side panel overlay — Portfolio or Ideas, slides in from left */}
-          {sidePanel && (
-            <div className="sideOverlay">
-              <div className="sideOverlayHeader">
-                <span style={{ fontWeight: 600, fontSize: "0.82rem" }}>
-                  {sidePanel === "portfolio" ? "Portfolio" : "Ideas"}
-                </span>
-                <button
-                  onClick={() => setSidePanel(null)}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "var(--muted)",
-                    cursor: "pointer",
-                    fontSize: "0.82rem",
-                    fontFamily: "inherit",
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="sideOverlayBody">
-                {sidePanel === "portfolio" && (
-                  <PortfolioScreen
-                    onOpenResearch={openResearch}
-                    onOpenHoldingDetail={openHoldingDetail}
-                    onUploadCSV={() => setShowCsvModal(true)}
-                    onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-                    onConnectBroker={handleConnectBroker}
-                    onAnalysisDataReady={handleAnalysisDataReady}
-                  />
-                )}
-                {sidePanel === "opportunities" && (
-                  <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
-                )}
-              </div>
-            </div>
-          )}
         </div>
+
+        {/* Resize handle between Terminal and Book */}
+        <div className="resizeHandle" onMouseDown={handleResizeStart} />
+
+        {/* Book (right rail) — Positions, Watchlist, Saved Work */}
+        <Book
+          collapsed={bookCollapsed}
+          onToggle={() => setBookCollapsed(p => !p)}
+          onOpenBoard={(sym) => setBoardSymbol(sym)}
+          onAskDawo={(text) => sendMessage(text)}
+        />
+
+        {/* Board overlay — full-width deep dive, opens over Terminal + Book */}
+        {boardSymbol && (
+          <Board
+            symbol={boardSymbol}
+            onDismiss={() => setBoardSymbol(null)}
+            onAskDawo={(text) => { setBoardSymbol(null); sendMessage(text); }}
+          />
+        )}
       </div>
       </DndContext>
 

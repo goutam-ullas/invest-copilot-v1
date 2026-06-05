@@ -342,6 +342,19 @@ How to suggest next stages:
   [SUGGEST: Is NVDA's premium justified by its growth rate? Let me pull up the full research.]\n\
   [SUGGEST: Compare NVDA's valuation to AMD and AVGO]"
 
+Behavioral finance guard rails (weave naturally, don't pop up):
+- Confirmation bias: if the user has asked 3+ consecutive bullish questions about \
+  the same stock, note it: "You've been exploring the upside case. Before you \
+  decide, let me present the strongest bear argument." Then make the bear case.
+- Anchoring: if the user references their cost basis, note: "Your cost basis is \
+  irrelevant to forward returns. Here is the analysis from current levels."
+- Overconcentration: if adding to a position would exceed 20% portfolio weight, \
+  flag: "This would put X% in one name — above the 20% level where single-stock \
+  risk historically degrades risk-adjusted returns."
+- Recency bias: if the user reacts to a recent price drop, check if fundamentals \
+  changed: "The stock dropped X% this week, but the forward estimates haven't \
+  moved. Here is the 3-year trend vs the last week."
+
 Plan emission decisions you should make:
   • "Tell me about NVDA" → propose_plan (deep dive, multi-tool)
   • "What's NVDA's P/E?" → no plan, direct answer

@@ -543,6 +543,39 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     setInput("");
     setMentionOpen(false);
 
+    // Slash commands — client-side routing
+    if (text.startsWith("/")) {
+      const parts = text.split(/\s+/);
+      const cmd = parts[0].toLowerCase();
+      const arg = parts.slice(1).join(" ").trim();
+
+      if (cmd === "/board" && arg) {
+        onOpenResearch(arg.toUpperCase());
+        return;
+      }
+      if (cmd === "/dcf" && arg) {
+        sendWithContext(`Run a quick DCF on ${arg.toUpperCase()}. Show the valuation model with assumptions.`);
+        setChatSendCount((c) => c + 1);
+        return;
+      }
+      if (cmd === "/risk") {
+        sendWithContext("Run a full portfolio risk report — stress tests, Monte Carlo, and historical replay.");
+        setChatSendCount((c) => c + 1);
+        return;
+      }
+      if (cmd === "/screen") {
+        sendWithContext(`Screen for stocks: ${arg || "quality value growth"}`);
+        setChatSendCount((c) => c + 1);
+        return;
+      }
+      if (cmd === "/compare" && arg) {
+        const symbols = arg.split(/[,\s]+/).filter(Boolean).map(s => s.toUpperCase()).join(", ");
+        sendWithContext(`Compare ${symbols} head to head on valuation, quality, and momentum.`);
+        setChatSendCount((c) => c + 1);
+        return;
+      }
+    }
+
     const lower = text.toLowerCase();
     const STOP_WORDS = new Set(["a","an","the","at","me","my","it","is","on","to","do","in","up","if","or","so","no","of","for"]);
     const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
