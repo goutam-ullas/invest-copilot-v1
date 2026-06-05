@@ -1,5 +1,6 @@
 "use client";
 
+import React from "react";
 import { HistoricalReplayResult } from "@/components/analysis/HistoricalReplayResult";
 import { MonteCarloResult } from "@/components/analysis/MonteCarloResult";
 import { StressTestResult } from "@/components/analysis/StressTestResult";
@@ -37,6 +38,7 @@ type Props = {
 
 export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: Props) {
   if (!result || typeof result !== "object") return null;
+  const r = result as any;
 
   // Phase HH1 — detect error-shape responses at the router level and
   // render a compact inline pill instead of routing to the result
@@ -55,16 +57,16 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
   // {error} without daily_nav. Stress doesn't return error today but
   // we guard for future — error + no scenarios → suppress.
   const hasError =
-    result.ok === false ||
-    (result.error && !result.daily_nav && !result.scenarios);
+    r.ok === false ||
+    (r.error && !r.daily_nav && !r.scenarios);
   if (hasError) {
     const toolLabel =
       tool === "monte_carlo_simulation" ? "Monte Carlo"
       : tool === "historical_scenario_replay" ? "Historical Replay"
       : tool === "stress_test" ? "Stress test"
       : tool;
-    const errorMsg = (typeof result.error === "string" && result.error)
-      ? result.error
+    const errorMsg = (typeof r.error === "string" && r.error)
+      ? r.error
       : "no data";
     return (
       <div
@@ -81,46 +83,58 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
     );
   }
 
+  // Inline controls for re-running with different params
+  const controlBar = (
+    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 6 }}>
+      {tool === "stress_test" && onAskDawo && (
+        <>
+          {["2008 crisis", "2020 COVID", "Rate shock", "Tech crash", "All scenarios"].map(s => (
+            <button key={s} type="button" onClick={() => onAskDawo(`Stress test my portfolio: ${s}`)}
+              style={{ padding: "2px 8px", borderRadius: 4, fontSize: "0.64rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
+            >{s}</button>
+          ))}
+        </>
+      )}
+      {tool === "monte_carlo_simulation" && onAskDawo && (
+        <>
+          {[{ label: "3 months", days: 63 }, { label: "6 months", days: 126 }, { label: "1 year", days: 252 }, { label: "2 years", days: 504 }].map(h => (
+            <button key={h.days} type="button" onClick={() => onAskDawo(`Run Monte Carlo on my portfolio for ${h.label}`)}
+              style={{ padding: "2px 8px", borderRadius: 4, fontSize: "0.64rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
+            >{h.label}</button>
+          ))}
+        </>
+      )}
+      {tool === "historical_scenario_replay" && onAskDawo && (
+        <>
+          {["2020 COVID crash", "2022 rate hiking", "2008 financial crisis", "2018 Q4 selloff"].map(s => (
+            <button key={s} type="button" onClick={() => onAskDawo(`Historical replay: how would my portfolio have done in the ${s}?`)}
+              style={{ padding: "2px 8px", borderRadius: 4, fontSize: "0.64rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
+            >{s}</button>
+          ))}
+        </>
+      )}
+    </div>
+  );
+
   // Tool name mapping — matches the registrations in copilot_tools.py.
   switch (tool) {
     case "compare_symbols":
-      return <CompareResultCard data={result} onOpenResearch={onOpenResearch} />;
+      return <CompareResultCard data={r} onOpenResearch={onOpenResearch} />;
     case "portfolio_summary":
-      return <PortfolioSummaryResult data={result} />;
+      return <PortfolioSummaryResult data={r} />;
     case "forensic_check":
-      return <ForensicResultCard data={result} onOpenResearch={onOpenResearch} />;
+      return <ForensicResultCard data={r} onOpenResearch={onOpenResearch} />;
     case "historical_scenario_replay":
-      return <HistoricalReplayResult data={result} onOpenResearch={onOpenResearch} />;
+      return <>{controlBar}<HistoricalReplayResult data={r} onOpenResearch={onOpenResearch} /></>;
     case "monte_carlo_simulation":
-      return <MonteCarloResult data={result} onAskDawo={onAskDawo} />;
+      return <>{controlBar}<MonteCarloResult data={r} onAskDawo={onAskDawo} /></>;
     case "stress_test":
-      // StressTestResult expects `data.scenarios` keyed by scenario id.
-      // Tool returns either single scenario or `data.scenarios` for "all".
-      // Adapt single-scenario shape so the component renders cleanly.
-      if (result.scenarios && typeof result.scenarios === "object") {
-        return (
-          <StressTestResult
-            data={result}
-            onOpenResearch={onOpenResearch ?? (() => {})}
-            onAskDawo={onAskDawo}
-          />
-        );
+      if (r.scenarios && typeof r.scenarios === "object") {
+        return <>{controlBar}<StressTestResult data={r} onOpenResearch={onOpenResearch ?? (() => {})} onAskDawo={onAskDawo} /></>;
       }
-      // Single-scenario response — wrap into the multi-scenario shape.
-      if (result.scenario && (result.estimated_total_loss != null || result.worst_positions)) {
-        const wrapped = {
-          ...result,
-          scenarios: {
-            [result.scenario_id || "current"]: result,
-          },
-        };
-        return (
-          <StressTestResult
-            data={wrapped}
-            onOpenResearch={onOpenResearch ?? (() => {})}
-            onAskDawo={onAskDawo}
-          />
-        );
+      if (r.scenario && (r.estimated_total_loss != null || r.worst_positions)) {
+        const wrapped = { ...r, scenarios: { [r.scenario_id || "current"]: r } };
+        return <>{controlBar}<StressTestResult data={wrapped} onOpenResearch={onOpenResearch ?? (() => {})} onAskDawo={onAskDawo} /></>;
       }
       return null;
     default:
