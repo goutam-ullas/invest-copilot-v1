@@ -13,8 +13,8 @@ import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { MetricsStrip } from "@/components/canvas/MetricsStrip";
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
-import { Book } from "@/components/book/Book";
-import { Board } from "@/components/board/Board";
+import { ViewSelector, type ViewId } from "@/components/views/ViewSelector";
+import { IdeasView } from "@/components/views/IdeasView";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -102,8 +102,14 @@ export function AppLayout() {
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
-  const [bookCollapsed, setBookCollapsed] = useState(false);
+  const [rightView, setRightView] = useState<ViewId>("portfolio");
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
+
+  // When board symbol changes, switch to board view
+  const openBoard = useCallback((sym: string) => {
+    setBoardSymbol(sym);
+    setRightView("board");
+  }, []);
   const [chatHeight, setChatHeight] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_chat_height");
@@ -156,10 +162,14 @@ export function AppLayout() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
-      // Cmd+B: toggle Book
+      // Cmd+B: cycle right panel view
       if (meta && e.key === "b" && !e.shiftKey) {
         e.preventDefault();
-        setBookCollapsed(p => !p);
+        const views: ViewId[] = ["portfolio", "ideas", "positions", "saved"];
+        setRightView(prev => {
+          const idx = views.indexOf(prev as any);
+          return views[(idx + 1) % views.length];
+        });
       }
       // Cmd+K: focus Terminal input
       if (meta && e.key === "k") {
@@ -587,19 +597,10 @@ export function AppLayout() {
 
       <TrialBanner isDemoSession={isDemoSession} />
 
-      <DndContext onDragEnd={(event: DragEndEvent) => {
-        const { active, over } = event;
-        if (over?.id === "canvas-drop-zone" && active.data.current) {
-          const { symbol, source } = active.data.current as { symbol: string; source: string };
-          if (symbol && (window as any).__dawoCanvasAddItem) {
-            (window as any).__dawoCanvasAddItem(symbol, source || "drag");
-          }
-        }
-      }}>
-      <div className="appLayoutBody" style={{ position: "relative" }}>
-        {/* Terminal (left) — MetricsStrip + CopilotPanel */}
+      <div className="appLayoutBody">
+        {/* Terminal (left half) — MetricsStrip + CopilotPanel */}
         <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
-          {/* MetricsStrip — always visible at top of Terminal */}
+          {/* MetricsStrip */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
             const dp = enrichedHoldings.reduce((s: number, h: any) => {
@@ -625,12 +626,12 @@ export function AppLayout() {
             );
           })()}
 
-          {/* CopilotPanel — the Terminal stream + input */}
+          {/* CopilotPanel — the Terminal */}
           <div style={{ flex: 1, overflow: "hidden" }}>
             <CopilotPanel
               screen={screen}
               activeSymbol={boardSymbol ?? selectedSymbol?.symbol ?? null}
-              onOpenResearch={(sym) => setBoardSymbol(sym)}
+              onOpenResearch={openBoard}
               onNavigate={navigate}
               onClose={() => {}}
               initialShowSessions={false}
@@ -642,27 +643,61 @@ export function AppLayout() {
           </div>
         </div>
 
-        {/* Resize handle between Terminal and Book */}
+        {/* Resize handle */}
         <div className="resizeHandle" onMouseDown={handleResizeStart} />
 
-        {/* Book (right rail) — Positions, Watchlist, Saved Work */}
-        <Book
-          collapsed={bookCollapsed}
-          onToggle={() => setBookCollapsed(p => !p)}
-          onOpenBoard={(sym) => setBoardSymbol(sym)}
-          onAskDawo={(text) => sendMessage(text)}
-        />
-
-        {/* Board overlay — full-width deep dive, opens over Terminal + Book */}
-        {boardSymbol && (
-          <Board
-            symbol={boardSymbol}
-            onDismiss={() => setBoardSymbol(null)}
-            onAskDawo={(text) => { setBoardSymbol(null); sendMessage(text); }}
+        {/* View Panel (right half) — like Claude Code's right panel */}
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
+          <ViewSelector
+            activeView={rightView}
+            onChangeView={setRightView}
+            boardSymbol={boardSymbol}
           />
-        )}
+          <div style={{ flex: 1, overflow: "auto" }}>
+            {rightView === "portfolio" && (
+              <PortfolioScreen
+                onOpenResearch={openBoard}
+                onOpenHoldingDetail={openHoldingDetail}
+                onUploadCSV={() => setShowCsvModal(true)}
+                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                onConnectBroker={handleConnectBroker}
+                onAnalysisDataReady={handleAnalysisDataReady}
+              />
+            )}
+            {rightView === "ideas" && (
+              <IdeasView onOpenSymbol={openBoard} />
+            )}
+            {rightView === "board" && boardSymbol && (
+              <SymbolDetailScreen
+                selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 } }}
+                onBack={() => setRightView("portfolio")}
+                onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+                onAskDawo={(prompt) => sendMessage(prompt)}
+              />
+            )}
+            {rightView === "positions" && (
+              <PortfolioScreen
+                onOpenResearch={openBoard}
+                onOpenHoldingDetail={openHoldingDetail}
+                onUploadCSV={() => setShowCsvModal(true)}
+                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                onConnectBroker={handleConnectBroker}
+                onAnalysisDataReady={handleAnalysisDataReady}
+              />
+            )}
+            {rightView === "saved" && (
+              <div style={{ padding: 20, color: "var(--muted)", fontSize: "0.82rem", textAlign: "center" }}>
+                Saved analyses will appear here. Pin results from the Terminal with Cmd+S.
+              </div>
+            )}
+            {rightView === "board" && !boardSymbol && (
+              <div style={{ padding: 20, color: "var(--muted)", fontSize: "0.82rem", textAlign: "center" }}>
+                Click a symbol from Portfolio, Ideas, or the Terminal to open the research Board.
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-      </DndContext>
 
       {/* 2026-05-17 — Goal form rendered as a centered modal (matches the
           CSV import modal). The SlideOver wrapper retired since this is
