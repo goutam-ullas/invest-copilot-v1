@@ -6700,6 +6700,7 @@ html { scroll-behavior: smooth; }
   font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.04em; text-align: left; padding: 0;
 }
+.htHeaderCell.htCellNum { text-align: right; }
 .htHeaderCell:hover { color: var(--text); }
 
 .htRow {
@@ -6824,7 +6825,7 @@ html { scroll-behavior: smooth; }
 
 .htCellQty { display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
 .htQtyValue { font-size: 0.85rem; font-weight: 500; }
-.htCellNum { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.htCellNum { display: flex; flex-direction: column; gap: 1px; overflow: hidden; align-items: flex-end; text-align: right; }
 .htValue { font-size: 0.85rem; }
 .htShares { font-size: 0.72rem; color: var(--muted); }
 .htAvgCost { font-size: 0.7rem; color: var(--muted); opacity: 0.7; }
