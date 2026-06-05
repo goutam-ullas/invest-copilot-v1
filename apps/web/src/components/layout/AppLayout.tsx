@@ -12,6 +12,7 @@ import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasWorkspace } from "@/components/canvas/CanvasWorkspace";
+import { CanvasDock } from "@/components/canvas/CanvasDock";
 import { MetricsStrip } from "@/components/canvas/MetricsStrip";
 import { NavRail } from "./NavRail";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
@@ -537,12 +538,9 @@ export function AppLayout() {
           canvasPanelCount={canvasPanels.length || undefined}
         />
 
-        {/* Canvas / Content Zone — CENTER, primary workspace */}
-        <main
-          className={`contentZone${selectedSymbol ? " contentZoneSymbol" : ""}`}
-          ref={contentZoneRef}
-        >
-          {/* Persistent metrics strip — always visible at canvas top */}
+        {/* Center column: MetricsStrip (fixed) + contentZone (scroll) + Dock (fixed) */}
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
+          {/* MetricsStrip — OUTSIDE scroll container, always visible */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
             const dp = enrichedHoldings.reduce((s: number, h: any) => {
@@ -567,15 +565,25 @@ export function AppLayout() {
               />
             );
           })()}
-          <CanvasWorkspace
-            onAskDawo={(prompt) => {
-              sendMessage(prompt);
-              if (!copilotOpen) setCopilotOpen(true);
-            }}
-            onOpenResearch={(sym) => openResearch(sym)}
-            defaultScreen={canvasDefaultScreen}
-          />
-        </main>
+
+          {/* Scrollable content zone */}
+          <main
+            className={`contentZone${selectedSymbol ? " contentZoneSymbol" : ""}`}
+            ref={contentZoneRef}
+          >
+            <CanvasWorkspace
+              onAskDawo={(prompt) => {
+                sendMessage(prompt);
+                if (!copilotOpen) setCopilotOpen(true);
+              }}
+              onOpenResearch={(sym) => openResearch(sym)}
+              defaultScreen={canvasDefaultScreen}
+            />
+          </main>
+
+          {/* Dock — OUTSIDE scroll container, always visible at bottom */}
+          <CanvasDock />
+        </div>
 
         {/* Resize handle between canvas and chat */}
         {copilotOpen && <div className="resizeHandle" onMouseDown={handleResizeStart} />}

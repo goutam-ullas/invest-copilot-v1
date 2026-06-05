@@ -36,9 +36,6 @@ export function MetricsStrip({
       fontSize: "0.82rem",
       fontVariantNumeric: "tabular-nums",
       overflow: "hidden",
-      position: "sticky",
-      top: 0,
-      zIndex: 15,
     }}>
       <Metric
         label="Portfolio"
