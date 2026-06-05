@@ -349,13 +349,21 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
     (async () => {
       try {
         const { analystLatestBundle } = await import("@/lib/client");
-        const r = await analystLatestBundle(10, 10);
+        const r = await analystLatestBundle(50, 20);
         if (!cancelled) {
-          // r.ideas.ideas = AnalystIdea[], r.rankings.results = AnalystRankingRow[]
+          // Merge ideas + rankings, dedup by symbol, ideas first
           const ideasArr = r?.ideas?.ideas || [];
           const rankingsArr = r?.rankings?.results || [];
-          const items = ideasArr.length > 0 ? ideasArr : rankingsArr;
-          setIdeas(Array.isArray(items) ? items : []);
+          const seen = new Set<string>();
+          const merged: any[] = [];
+          for (const item of [...ideasArr, ...rankingsArr]) {
+            const sym = item?.symbol;
+            if (sym && !seen.has(sym)) {
+              seen.add(sym);
+              merged.push(item);
+            }
+          }
+          setIdeas(merged);
         }
       } catch {}
       if (!cancelled) setLoading(false);
@@ -372,7 +380,8 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
         const sym = idea.symbol;
         const view = idea.analyst_view || idea.view;
         const conviction = idea.conviction_score ?? idea.conviction;
-        const note = idea.explanation_short || idea.thesis_short || "";
+        const note = idea.explanation_short || idea.thesis_short || idea.note || "";
+        const upside = idea.upside_pct;
         const viewColor = view === "POSITIVE" ? "var(--tone-good)" : view === "NEGATIVE" ? "var(--tone-bad)" : "var(--muted)";
         return (
           <div
@@ -391,6 +400,7 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
                 <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--text)" }}>{sym}</span>
                 <span style={{ fontSize: "0.6rem", fontWeight: 600, color: viewColor, textTransform: "uppercase" }}>{view}</span>
                 {conviction != null && <span style={{ fontSize: "0.58rem", color: "var(--muted)" }}>{conviction}%</span>}
+                {upside != null && <span style={{ fontSize: "0.58rem", fontWeight: 600, color: upside >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>{upside >= 0 ? "+" : ""}{typeof upside === "number" ? upside.toFixed(0) : upside}%</span>}
               </div>
               {note && <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{note}</div>}
             </div>
