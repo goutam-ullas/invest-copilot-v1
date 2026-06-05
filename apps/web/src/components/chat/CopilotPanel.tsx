@@ -139,6 +139,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     artifact,
     sessions, currentSessionId, sessionLoading, newSession, switchSession, deleteSession,
   } = useChat();
+  // Expose messages for Cmd+S save handler in AppLayout
+  useEffect(() => { (window as any).__dawoChatMessages = messages; }, [messages]);
   const { dispatch: panelDispatch, canvasPanels } = usePanelCommand();
   const { planTier, isDemoSession } = useAuth();
   const isStarter = !planTier || planTier === "starter";

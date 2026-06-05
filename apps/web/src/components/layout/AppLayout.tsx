@@ -181,6 +181,34 @@ export function AppLayout() {
         const input = document.querySelector(".copilotInputArea textarea, .copilotInputArea input") as HTMLElement;
         input?.focus();
       }
+      // Cmd+S: save last analysis to Saved
+      if (meta && e.key === "s") {
+        e.preventDefault();
+        // Find last tool result or synthesis from chat
+        const msgs = (window as any).__dawoChatMessages;
+        if (Array.isArray(msgs)) {
+          // Look backwards for the most recent finalize_analysis or tool_complete
+          for (let i = msgs.length - 1; i >= 0; i--) {
+            const m = msgs[i];
+            if (m.type === "tool_complete" && m.result) {
+              const sym = m.result?.symbol || boardSymbol || null;
+              const title = `${m.tool?.replace(/_/g, " ") || "Analysis"}${sym ? ` — ${sym}` : ""}`;
+              fetch("/api/portfolio/saved-analyses", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ symbol: sym, title, data: m.result, source: "terminal" }),
+              }).catch(() => {});
+              // Brief visual feedback
+              const el = document.createElement("div");
+              el.textContent = `✓ Saved: ${title}`;
+              el.style.cssText = "position:fixed;top:50px;left:50%;transform:translateX(-50%);background:var(--card,#222);color:var(--text,#eee);padding:8px 16px;border-radius:8px;font-size:0.78rem;z-index:9999;border:1px solid var(--border,#333);pointer-events:none;";
+              document.body.appendChild(el);
+              setTimeout(() => el.remove(), 2000);
+              break;
+            }
+          }
+        }
+      }
       // Esc: dismiss Board
       if (e.key === "Escape" && boardSymbol) {
         setBoardSymbol(null);
