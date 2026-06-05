@@ -48,11 +48,11 @@ export function ViewSelector({ activeView, onChangeView, boardSymbol }: Props) {
       display: "flex",
       alignItems: "center",
       justifyContent: "flex-end",
-      borderBottom: "1px solid var(--border)",
-      background: "var(--card)",
-      height: 32,
+      borderBottom: "1px solid var(--border-soft, var(--border))",
+      background: "var(--bg)",
+      height: 24,
       flexShrink: 0,
-      padding: "0 8px",
+      padding: "0 6px",
     }}>
       <div ref={ref} style={{ position: "relative" }}>
         <button
@@ -61,14 +61,14 @@ export function ViewSelector({ activeView, onChangeView, boardSymbol }: Props) {
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 4,
-            padding: "4px 10px",
+            gap: 3,
+            padding: "2px 8px",
             background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 5,
-            fontSize: "0.7rem",
+            border: "1px solid var(--border-soft, var(--border))",
+            borderRadius: 4,
+            fontSize: "0.64rem",
             fontWeight: 600,
-            color: "var(--text)",
+            color: "var(--text-2, var(--text))",
             cursor: "pointer",
             fontFamily: "inherit",
           }}

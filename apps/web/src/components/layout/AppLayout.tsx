@@ -191,9 +191,9 @@ export function AppLayout() {
   const [copilotWidth, setCopilotWidth] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_copilot_width");
-      return saved ? Math.min(parseInt(saved), 440) : 320;
+      return saved ? parseInt(saved) : Math.round(window.innerWidth * 0.45);
     }
-    return 320;
+    return 600;
   });
 
   // Phase D7 (2026-05-15) — first-mount default = 40% of viewport
@@ -221,8 +221,9 @@ export function AppLayout() {
     const startX = e.clientX;
     const startW = copilotWidth;
     const onMove = (ev: MouseEvent) => {
-      // Chat is on the RIGHT side — dragging LEFT increases width.
-      const newW = Math.max(280, Math.min(600, startW - (ev.clientX - startX)));
+      // Terminal is on the LEFT — dragging RIGHT increases width.
+      const maxW = Math.round(window.innerWidth * 0.75);
+      const newW = Math.max(300, Math.min(maxW, startW + (ev.clientX - startX)));
       setCopilotWidth(newW);
     };
     const onUp = () => {
@@ -598,8 +599,8 @@ export function AppLayout() {
       <TrialBanner isDemoSession={isDemoSession} />
 
       <div className="appLayoutBody">
-        {/* Terminal (left half) — MetricsStrip + CopilotPanel */}
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
+        {/* Terminal (left) — MetricsStrip + CopilotPanel, adjustable width */}
+        <div style={{ display: "flex", flexDirection: "column", width: copilotWidth, flexShrink: 0, minWidth: 300, overflow: "hidden" }}>
           {/* MetricsStrip */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
