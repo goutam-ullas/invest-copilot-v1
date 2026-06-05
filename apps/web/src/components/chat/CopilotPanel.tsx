@@ -39,9 +39,10 @@ function downloadTemplate() {
   URL.revokeObjectURL(url);
 }
 
+import type { ViewId } from "@/components/views/ViewSelector";
+
 type Props = {
   screen: Screen;
-  /** Symbol currently open in the symbol detail overlay (from AppLayout selectedSymbol). */
   activeSymbol?: string | null;
   onOpenResearch: (symbol: string) => void;
   onNavigate: (s: Screen) => void;
@@ -49,9 +50,12 @@ type Props = {
   initialShowSessions?: boolean;
   expanded?: boolean;
   onToggleExpand?: () => void;
-  /** Onboarding callbacks — threaded from AppLayout */
   onSetGoal?: () => void;
   onImportCsv?: () => void;
+  // View chips
+  rightView?: ViewId;
+  onChangeView?: (v: ViewId) => void;
+  boardSymbol?: string | null;
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
@@ -128,7 +132,7 @@ const TOOL_SHORTCUTS: {
     tip: "Look for red flags in a company's financials" },
 ];
 
-export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv }: Props) {
+export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -682,6 +686,59 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       </div>
 
       {/* ── All Conversations (full panel when shown) ─────── */}
+      {/* View chips — switch what's shown in the right panel */}
+      {rightView && onChangeView && (
+        <div style={{
+          display: "flex",
+          gap: 4,
+          padding: "4px 8px",
+          borderBottom: "1px solid var(--border-soft, var(--border))",
+          flexShrink: 0,
+          flexWrap: "wrap",
+        }}>
+          {(["portfolio", "ideas", "positions", "saved"] as ViewId[]).map(v => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => onChangeView(v)}
+              style={{
+                padding: "2px 8px",
+                borderRadius: 4,
+                fontSize: "0.64rem",
+                fontWeight: rightView === v ? 600 : 400,
+                border: rightView === v ? "1px solid var(--accent, #1A8FD4)" : "1px solid var(--border-soft, var(--border))",
+                background: rightView === v ? "var(--accent-bg, rgba(26,143,212,0.1))" : "transparent",
+                color: rightView === v ? "var(--accent, #1A8FD4)" : "var(--muted)",
+                cursor: "pointer",
+                fontFamily: "inherit",
+                textTransform: "capitalize",
+              }}
+            >
+              {v}
+            </button>
+          ))}
+          {boardSymbol && (
+            <button
+              type="button"
+              onClick={() => onChangeView("board")}
+              style={{
+                padding: "2px 8px",
+                borderRadius: 4,
+                fontSize: "0.64rem",
+                fontWeight: rightView === "board" ? 600 : 400,
+                border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border-soft, var(--border))",
+                background: rightView === "board" ? "var(--accent-bg)" : "transparent",
+                color: rightView === "board" ? "var(--accent)" : "var(--muted)",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {boardSymbol}
+            </button>
+          )}
+        </div>
+      )}
+
       {showSessions ? (
         <div className="copilotSessionsFull">
           <div className="copilotSessionsHeader">All Conversations</div>

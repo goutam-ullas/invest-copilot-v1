@@ -629,6 +629,9 @@ export function AppLayout() {
               onToggleExpand={() => {}}
               onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
               onImportCsv={() => setShowCsvModal(true)}
+              rightView={rightView}
+              onChangeView={setRightView}
+              boardSymbol={boardSymbol}
             />
           </div>
         </div>

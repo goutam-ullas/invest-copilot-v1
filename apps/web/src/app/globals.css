@@ -6451,7 +6451,7 @@ html { scroll-behavior: smooth; }
   font-size: 0.82rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.05em; color: var(--muted); margin: 0;
 }
-.perfChartControls { display: flex; align-items: center; gap: 12px; }
+.perfChartControls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .perfChartWindows { display: flex; gap: 4px; }
 .chartModeToggle { display: flex; gap: 2px; background: var(--card); border-radius: 6px; padding: 2px; }
 .chartModeBtn {

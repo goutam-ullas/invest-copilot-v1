@@ -106,16 +106,6 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
 
       <div style={{ flex: 1 }} />
 
-      {/* View selector dropdown */}
-      {rightView && onChangeView && (
-        <ViewSelectorInline
-          activeView={rightView}
-          onChangeView={onChangeView}
-          boardSymbol={boardSymbol}
-          onCloseBoard={onCloseBoard}
-        />
-      )}
-
       <RunningAnalysesBadge />
 
       <div className="topNavRight">
