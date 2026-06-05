@@ -696,19 +696,19 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           flexShrink: 0,
           flexWrap: "wrap",
         }}>
-          {(["portfolio", "ideas", "positions", "saved"] as ViewId[]).map(v => (
+          {(["portfolio", "ideas", "positions", "sectors", "saved"] as ViewId[]).map(v => (
             <button
               key={v}
               type="button"
               onClick={() => onChangeView(v)}
               style={{
-                padding: "2px 8px",
-                borderRadius: 4,
-                fontSize: "0.64rem",
-                fontWeight: rightView === v ? 600 : 400,
-                border: rightView === v ? "1px solid var(--accent, #1A8FD4)" : "1px solid var(--border-soft, var(--border))",
+                padding: "4px 12px",
+                borderRadius: 6,
+                fontSize: "0.74rem",
+                fontWeight: 500,
+                border: rightView === v ? "1px solid var(--accent, #1A8FD4)" : "1px solid var(--border, rgba(255,255,255,0.12))",
                 background: rightView === v ? "var(--accent-bg, rgba(26,143,212,0.1))" : "transparent",
-                color: rightView === v ? "var(--accent, #1A8FD4)" : "var(--muted)",
+                color: rightView === v ? "var(--accent, #1A8FD4)" : "var(--text-2, var(--text))",
                 cursor: "pointer",
                 fontFamily: "inherit",
                 textTransform: "capitalize",
@@ -722,13 +722,13 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               type="button"
               onClick={() => onChangeView("board")}
               style={{
-                padding: "2px 8px",
-                borderRadius: 4,
-                fontSize: "0.64rem",
-                fontWeight: rightView === "board" ? 600 : 400,
-                border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border-soft, var(--border))",
+                padding: "4px 12px",
+                borderRadius: 6,
+                fontSize: "0.74rem",
+                fontWeight: 600,
+                border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border, rgba(255,255,255,0.12))",
                 background: rightView === "board" ? "var(--accent-bg)" : "transparent",
-                color: rightView === "board" ? "var(--accent)" : "var(--muted)",
+                color: rightView === "board" ? "var(--accent)" : "var(--text-2, var(--text))",
                 cursor: "pointer",
                 fontFamily: "inherit",
               }}

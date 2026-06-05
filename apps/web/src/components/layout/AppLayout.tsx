@@ -14,6 +14,8 @@ import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/Sy
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { IdeasView } from "@/components/views/IdeasView";
+import { SectorScorecard } from "@/components/sectors/SectorScorecard";
+import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -414,15 +416,9 @@ export function AppLayout() {
     });
   }, [screen, pushSymbolHash, isDemoSession]);
 
-  const openHoldingDetail = useCallback((symbol: string, holdingData?: any) => {
-    const scrollY = contentZoneRef.current?.scrollTop ?? 0;
-    setSelectedSymbol({
-      symbol,
-      holdingData: holdingData ?? null,
-      context: null,
-      returnTo: { screen, scrollY },
-    });
-    pushSymbolHash(symbol);
+  const openHoldingDetail = useCallback((symbol: string, _holdingData?: any) => {
+    // Open in the Board view (right panel) instead of the old overlay
+    openBoard(symbol);
     trackEvent("holding_detail_opened", {
       symbol,
       from_screen: screen,
@@ -673,6 +669,12 @@ export function AppLayout() {
                 onAnalysisDataReady={handleAnalysisDataReady}
                 holdingsOnly
               />
+            )}
+            {rightView === "sectors" && (
+              <div style={{ padding: "0 16px" }}>
+                <SectorScorecard onSelectSector={() => {}} />
+                <MacroResearchPanel />
+              </div>
             )}
             {rightView === "saved" && (
               <div style={{ padding: 20, color: "var(--muted)", fontSize: "0.82rem", textAlign: "center" }}>
