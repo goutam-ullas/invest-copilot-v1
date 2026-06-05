@@ -15,6 +15,8 @@ import { AskUserCard } from "./AskUserCard";
 import { NextActionsBar } from "./NextActionsBar";
 import { contextualSuggestions } from "./contextualSuggestions";
 import { EmptyState } from "./EmptyState";
+import { CommandPalette, COMMANDS, type CommandAction } from "./CommandPalette";
+import { WorkflowIndicator } from "./WorkflowIndicator";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
@@ -150,6 +152,21 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   const [showSessions, setShowSessions] = useState(!!initialShowSessions);
   useEffect(() => { if (initialShowSessions) setShowSessions(true); }, [initialShowSessions]);
   const [input, setInput] = useState("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteIndex, setPaletteIndex] = useState(0);
+
+  // Open palette when input starts with /
+  useEffect(() => {
+    if (input.startsWith("/") && input.length >= 1) {
+      setPaletteOpen(true);
+      setPaletteIndex(0);
+    } else {
+      setPaletteOpen(false);
+    }
+  }, [input]);
+
+  // handlePaletteSelect defined after sendWithContext — use ref bridge
+  const paletteSelectRef = useRef<(action: CommandAction, cmd: string) => void>(() => {});
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [depth, setDepth] = useState<DepthMode>("auto");
@@ -243,6 +260,23 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     },
     [sendMessage, screen, currentSymbolForChat],
   );
+
+  // Wire palette select handler now that sendWithContext is available
+  paletteSelectRef.current = (action: CommandAction, _cmd: string) => {
+    setPaletteOpen(false);
+    if (action.type === "view" && onChangeView) {
+      setInput("");
+      onChangeView(action.view);
+    } else if (action.type === "prompt") {
+      if (action.prompt.endsWith(" ")) {
+        setInput(action.prompt);
+      } else {
+        setInput("");
+        sendWithContext(action.prompt);
+        setChatSendCount((c) => c + 1);
+      }
+    }
+  };
 
   const handleNewSession = useCallback(() => {
     newSession();
@@ -610,6 +644,18 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   }, [messages]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Command palette navigation
+    if (paletteOpen) {
+      const filtered = COMMANDS.filter(c => {
+        const q = input.replace(/^\//, "").toLowerCase();
+        return !q || c.cmd.toLowerCase().includes(q) || c.label.toLowerCase().includes(q);
+      });
+      if (e.key === "ArrowDown") { e.preventDefault(); setPaletteIndex(i => Math.min(i + 1, filtered.length - 1)); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setPaletteIndex(i => Math.max(i - 1, 0)); return; }
+      if (e.key === "Enter" && filtered[paletteIndex]) { e.preventDefault(); paletteSelectRef.current(filtered[paletteIndex].action, filtered[paletteIndex].cmd); return; }
+      if (e.key === "Escape") { e.preventDefault(); setPaletteOpen(false); setInput(""); return; }
+      if (e.key === "Tab" && filtered[paletteIndex]) { e.preventDefault(); paletteSelectRef.current(filtered[paletteIndex].action, filtered[paletteIndex].cmd); return; }
+    }
     if (mentionOpen && mentionFiltered.length > 0) {
       if (e.key === "ArrowDown") { e.preventDefault(); setMentionIndex((i) => (i + 1) % mentionFiltered.length); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); setMentionIndex((i) => (i - 1 + mentionFiltered.length) % mentionFiltered.length); return; }
@@ -689,6 +735,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       </div>
 
       {/* ── All Conversations (full panel when shown) ─────── */}
+      {/* Workflow stage indicator */}
+      <WorkflowIndicator completedTools={completedToolsSet} />
+
       {/* View chips — switch what's shown in the right panel */}
       {rightView && onChangeView && (
         <div style={{
@@ -1253,6 +1302,16 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       )}
 
       <div className="copilotInputArea copilotInputBottom" style={{ position: "relative" }}>
+        {/* / Command palette */}
+        {paletteOpen && (
+          <CommandPalette
+            filter={input}
+            onSelect={(a, c) => paletteSelectRef.current(a, c)}
+            onClose={() => { setPaletteOpen(false); setInput(""); }}
+            activeIndex={paletteIndex}
+            onChangeIndex={setPaletteIndex}
+          />
+        )}
         {/* @ Mention dropdown */}
         {mentionOpen && mentionFiltered.length > 0 && (
           <div className="copilotMentionDropdown">
