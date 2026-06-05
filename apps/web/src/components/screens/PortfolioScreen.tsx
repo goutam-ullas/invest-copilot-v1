@@ -111,6 +111,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [loading, setLoading] = useState(true);
   const [metricsReady, setMetricsReady] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
@@ -617,8 +618,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   }, [holdings, xray]);
 
   const onHoldingClick = (h: EnrichedHolding) => {
-    if (onOpenHoldingDetail) onOpenHoldingDetail(h.symbol, h);
-    else onOpenResearch(h.symbol);
+    if (holdingsOnly) {
+      // In Positions view, toggle inline expansion
+      setExpandedRow(prev => prev === h.symbol ? null : h.symbol);
+    } else if (onOpenHoldingDetail) {
+      onOpenHoldingDetail(h.symbol, h);
+    } else {
+      onOpenResearch(h.symbol);
+    }
   };
 
   const handleAddPosition = async () => {
@@ -1220,6 +1227,40 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   )}
                 </div>
               </div>
+              {/* Expanded detail row — inline peek at key metrics */}
+              {expandedRow === h.symbol && (() => {
+                const a = h as any;
+                return (
+                <div style={{
+                  padding: "10px 16px",
+                  background: "var(--card2, var(--card))",
+                  borderBottom: "1px solid var(--border)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 12,
+                  alignItems: "center",
+                }}>
+                  {a.pe_fwd != null && <MiniMetric label="P/E" value={Number(a.pe_fwd).toFixed(1)} />}
+                  {a.fcf_yield != null && <MiniMetric label="FCF Yield" value={`${(Number(a.fcf_yield) * 100).toFixed(1)}%`} />}
+                  {a.revenue_growth != null && <MiniMetric label="Growth" value={`${(Number(a.revenue_growth) * 100).toFixed(0)}%`} />}
+                  {a.ebitda_margin != null && <MiniMetric label="Margin" value={`${(Number(a.ebitda_margin) * 100).toFixed(0)}%`} />}
+                  {a.beta != null && <MiniMetric label="Beta" value={Number(a.beta).toFixed(2)} />}
+                  {a.piotroski_f != null && <MiniMetric label="Piotroski" value={String(a.piotroski_f)} />}
+                  <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onOpenResearch(h.symbol); }}
+                      style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 600, border: "1px solid var(--accent)", background: "var(--accent-bg)", color: "var(--accent)", cursor: "pointer", fontFamily: "inherit" }}
+                    >Open Board →</button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); askDawo(`Deep dive on ${h.symbol}`); }}
+                      style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
+                    >Ask Dawo</button>
+                  </div>
+                </div>
+                );
+              })()}
               </DraggableSymbol>
             );
   };
@@ -1740,6 +1781,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {/* Toast notification */}
       {toastMsg && <div className="portfolioToast">{toastMsg}</div>}
+    </div>
+  );
+}
+
+function MiniMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+      <span style={{ fontSize: "0.54rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
+      <span style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>{value}</span>
     </div>
   );
 }

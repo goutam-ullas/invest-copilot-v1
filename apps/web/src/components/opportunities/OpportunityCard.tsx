@@ -26,6 +26,7 @@
  *  10. Research → CTA
  */
 
+import { useState } from "react";
 import type { UnifiedOpportunity } from "@/lib/types";
 import { ChannelBadge } from "./ChannelBadge";
 import { CompanyHoverCard } from "@/components/shared/CompanyHoverCard";
@@ -313,6 +314,7 @@ function cleanCompanyName(n: string): string {
 }
 
 export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelected, onToggleCompare, isWatched, onToggleWatchlist, onAskDawo, highlighted }: Props) {
+  const [expanded, setExpanded] = useState(false);
   const conv = o.conviction ?? null;
   const currentPrice = o.live_price ?? o.price_snapshot?.price ?? null;
   const targetBase = o.target_range?.target_base ?? null;
@@ -334,7 +336,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
   return (
     <div
       className={highlighted ? "oppCardHighlighted" : undefined}
-      onClick={() => onOpenResearch(o.symbol, buildContext(o))}
+      onClick={() => setExpanded(p => !p)}
       style={{
         background: "var(--card, #12121e)",
         border: "1px solid var(--border)",
@@ -695,7 +697,58 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         </div>
       )}
 
-      {/* CTA moved to the header (top, under the symbol/name) — 2026-05-31. */}
+      {/* Expanded detail — thesis, risks, actions */}
+      {expanded && (
+        <div style={{ marginTop: 12, borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12 }}>
+          {o.thesis && (
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Thesis</div>
+              <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>{typeof o.thesis === "string" && o.thesis.length > 300 ? o.thesis.slice(0, 300) + "..." : o.thesis}</div>
+            </div>
+          )}
+          {o.variant_perception && (
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Variant perception</div>
+              <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>{o.variant_perception}</div>
+            </div>
+          )}
+          {o.key_risks && o.key_risks.length > 0 && (
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Key risks</div>
+              <ul style={{ margin: 0, paddingLeft: 16, fontSize: "0.72rem", color: "var(--text-2)", lineHeight: 1.5 }}>
+                {(o.key_risks as string[]).slice(0, 3).map((r, i) => <li key={i}>{r}</li>)}
+              </ul>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onOpenResearch(o.symbol, buildContext(o)); }}
+              style={{ padding: "4px 12px", borderRadius: 6, fontSize: "0.72rem", fontWeight: 600, border: "1px solid var(--accent)", background: "var(--accent-bg)", color: "var(--accent)", cursor: "pointer", fontFamily: "inherit" }}
+            >
+              Open Board →
+            </button>
+            {onAskDawo && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onAskDawo(`Deep dive on ${o.symbol}. Is the thesis justified?`); }}
+                style={{ padding: "4px 12px", borderRadius: 6, fontSize: "0.72rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
+              >
+                Ask Dawo
+              </button>
+            )}
+            {onToggleWatchlist && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onToggleWatchlist(o.symbol, e as any); }}
+                style={{ padding: "4px 12px", borderRadius: 6, fontSize: "0.72rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: isWatched ? "var(--accent)" : "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
+              >
+                {isWatched ? "★ Saved" : "☆ Save"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
