@@ -102,6 +102,14 @@ export function AppLayout() {
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
+  const [sidePanel, setSidePanel] = useState<Screen | null>(null);
+  const [chatHeight, setChatHeight] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("dawo_chat_height");
+      return saved ? parseInt(saved) : Math.round(window.innerHeight * 0.35);
+    }
+    return 300;
+  });
   const [showCsvModal, setShowCsvModal] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
@@ -193,6 +201,29 @@ export function AppLayout() {
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
   }, [copilotWidth]);
+
+  // Vertical resize: canvas (top) / chat (bottom) split
+  const handleVerticalResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = chatHeight;
+    const onMove = (ev: MouseEvent) => {
+      // Dragging up increases chat height (chat is at bottom)
+      const newH = Math.max(120, Math.min(600, startH - (ev.clientY - startY)));
+      setChatHeight(newH);
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      localStorage.setItem("dawo_chat_height", String(chatHeight));
+    };
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  }, [chatHeight]);
 
   const handleActionsResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -531,16 +562,16 @@ export function AppLayout() {
       <TrialBanner isDemoSession={isDemoSession} />
 
       <div className="appLayoutBody">
-        {/* NavRail — LEFT icon strip */}
+        {/* NavRail — LEFT icon strip, toggles side panel overlays */}
         <NavRail
-          screen={screen}
-          onNavigate={navigate}
+          activePanel={sidePanel}
+          onTogglePanel={(s) => setSidePanel(prev => prev === s ? null : s)}
           canvasPanelCount={canvasPanels.length || undefined}
         />
 
-        {/* Center column: MetricsStrip (fixed) + contentZone (scroll) + Dock (fixed) */}
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
-          {/* MetricsStrip — OUTSIDE scroll container, always visible */}
+        {/* Main workspace: Canvas (top) + Chat (bottom) — the primary surface */}
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden", position: "relative" }}>
+          {/* MetricsStrip — always visible at top */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
             const dp = enrichedHoldings.reduce((s: number, h: any) => {
@@ -566,51 +597,92 @@ export function AppLayout() {
             );
           })()}
 
-          {/* Scrollable content zone */}
-          <main
-            className={`contentZone${selectedSymbol ? " contentZoneSymbol" : ""}`}
-            ref={contentZoneRef}
-          >
+          {/* Canvas — top portion, the analytical workspace (Bloomberg terminal) */}
+          <div style={{ flex: 1, minHeight: 150, overflow: "auto", background: "#0a0a0a" }}>
             <CanvasWorkspace
               onAskDawo={(prompt) => {
                 sendMessage(prompt);
-                if (!copilotOpen) setCopilotOpen(true);
               }}
               onOpenResearch={(sym) => openResearch(sym)}
-              defaultScreen={canvasDefaultScreen}
+              defaultScreen={
+                <div style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  height: "100%",
+                  minHeight: 200,
+                  color: "#444",
+                  fontSize: "0.84rem",
+                  padding: 32,
+                  textAlign: "center",
+                }}>
+                  Drag stocks from Portfolio or Ideas to start analyzing, or ask Dawo below
+                </div>
+              }
             />
-          </main>
+          </div>
 
-          {/* Dock — OUTSIDE scroll container, always visible at bottom */}
-          <CanvasDock />
-        </div>
+          {/* Vertical resize handle — drag to adjust canvas/chat split */}
+          <div
+            className="resizeHandleH"
+            onMouseDown={handleVerticalResizeStart}
+          />
 
-        {/* Resize handle between canvas and chat */}
-        {copilotOpen && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
-
-        {/* Chat Pane — RIGHT side, narrower, guidance role */}
-        {copilotOpen ? (
-          <aside className="chatPane" data-tour="copilot" style={copilotExpanded ? { flex: 1 } : { width: copilotWidth }}>
+          {/* Chat — bottom portion, the command line (always visible) */}
+          <div style={{ height: chatHeight, flexShrink: 0, minHeight: 120, overflow: "hidden", borderTop: "1px solid var(--border)" }}>
             <CopilotPanel
               screen={screen}
               activeSymbol={selectedSymbol?.symbol ?? null}
               onOpenResearch={openResearch}
               onNavigate={navigate}
-              onClose={() => { setCopilotOpen(false); setShowAllConvos(false); setCopilotExpanded(false); }}
-              initialShowSessions={showAllConvos}
-              expanded={copilotExpanded}
-              onToggleExpand={() => setCopilotExpanded((p) => !p)}
+              onClose={() => {}}
+              initialShowSessions={false}
+              expanded={false}
+              onToggleExpand={() => {}}
               onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
               onImportCsv={() => setShowCsvModal(true)}
             />
-          </aside>
-        ) : (
-          <div className="chatPaneCollapsed">
-            <button className="copilotCollapsedBtn" onClick={() => { setShowAllConvos(false); setCopilotOpen(true); }} title="Open Dawo chat">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
-            </button>
           </div>
-        )}
+
+          {/* Side panel overlay — Portfolio or Ideas, slides in from left */}
+          {sidePanel && (
+            <div className="sideOverlay">
+              <div className="sideOverlayHeader">
+                <span style={{ fontWeight: 600, fontSize: "0.82rem" }}>
+                  {sidePanel === "portfolio" ? "Portfolio" : "Ideas"}
+                </span>
+                <button
+                  onClick={() => setSidePanel(null)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--muted)",
+                    cursor: "pointer",
+                    fontSize: "0.82rem",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="sideOverlayBody">
+                {sidePanel === "portfolio" && (
+                  <PortfolioScreen
+                    onOpenResearch={openResearch}
+                    onOpenHoldingDetail={openHoldingDetail}
+                    onUploadCSV={() => setShowCsvModal(true)}
+                    onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                    onConnectBroker={handleConnectBroker}
+                    onAnalysisDataReady={handleAnalysisDataReady}
+                  />
+                )}
+                {sidePanel === "opportunities" && (
+                  <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 2026-05-17 — Goal form rendered as a centered modal (matches the

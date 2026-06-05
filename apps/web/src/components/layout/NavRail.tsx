@@ -4,8 +4,8 @@ import React from "react";
 import type { Screen } from "./AppLayout";
 
 type Props = {
-  screen: Screen;
-  onNavigate: (s: Screen) => void;
+  activePanel: Screen | null;
+  onTogglePanel: (s: Screen) => void;
   canvasPanelCount?: number;
 };
 
@@ -34,7 +34,7 @@ const NAV_ITEMS: { screen: Screen; label: string; icon: React.ReactNode }[] = [
   },
 ];
 
-export function NavRail({ screen, onNavigate, canvasPanelCount }: Props) {
+export function NavRail({ activePanel, onTogglePanel, canvasPanelCount }: Props) {
   return (
     <nav className="navRail">
       <div className="navRailTop">
@@ -42,9 +42,9 @@ export function NavRail({ screen, onNavigate, canvasPanelCount }: Props) {
           <button
             key={item.screen}
             type="button"
-            className={`navRailBtn${screen === item.screen ? " navRailBtnActive" : ""}`}
-            onClick={() => onNavigate(item.screen)}
-            title={item.label}
+            className={`navRailBtn${activePanel === item.screen ? " navRailBtnActive" : ""}`}
+            onClick={() => onTogglePanel(item.screen)}
+            title={activePanel === item.screen ? `Close ${item.label}` : item.label}
           >
             {item.icon}
             <span className="navRailLabel">{item.label}</span>
