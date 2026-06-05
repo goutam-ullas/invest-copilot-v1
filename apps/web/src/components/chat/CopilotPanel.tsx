@@ -801,8 +801,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             state for a frame. */}
         {messages.length === 0 && !sessionLoading && (
           <EmptyState
-            screen={screen}
-            currentSymbol={currentSymbolForChat}
+            screen={
+              rightView === "ideas" ? "opportunities"
+                : rightView === "board" && boardSymbol ? "research"
+                : rightView === "positions" ? "portfolio"
+                : rightView === "sectors" ? "research"
+                : screen
+            }
+            currentSymbol={rightView === "board" ? boardSymbol : currentSymbolForChat}
             holdings={portfolioSymbols}
             hasPortfolio={portfolioSymbols.length > 0}
             isDemoSession={isDemoSession}
@@ -1141,12 +1147,17 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       <div className="copilotChips">
         {contextualSuggestions({
           screen:
-            screen === "updates" ? "portfolio"
+            rightView === "ideas" ? "opportunities"
+              : rightView === "board" && boardSymbol ? "research"
+              : rightView === "positions" ? "portfolio"
+              : rightView === "sectors" ? "research"
+              : rightView === "portfolio" ? "portfolio"
+              : screen === "updates" ? "portfolio"
               : screen === "opportunities" ? "opportunities"
               : screen,
           isDemoSession,
           holdings: portfolioSymbols,
-          currentSymbol: currentSymbolForChat,
+          currentSymbol: rightView === "board" ? boardSymbol : currentSymbolForChat,
           messageCount: messages.length,
           completedTools: completedToolsSet,
           streaming,
