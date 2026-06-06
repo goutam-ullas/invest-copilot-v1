@@ -28,6 +28,7 @@ export type CanvasPanel = {
 };
 
 const MAX_CANVAS_PANELS = 8;
+const MAX_PINS = 3;
 
 // ─── Command types ──────────────────────────────────────────────────
 
@@ -50,6 +51,9 @@ export type PanelCommand =
   // hasn't explicitly opened a symbol board ("don't steal focus").
   | { action: "propose_focus"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
   | { action: "clear_focus" }
+  // Pin strip (PR3) — keep a few artifacts a click away from refocusing.
+  | { action: "pin_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
+  | { action: "unpin_artifact"; id: string }
   | { action: "dismiss_active" }
   | { action: "clear_panels" }
   | { action: "clear" };
@@ -60,6 +64,8 @@ type PanelCommandContextValue = {
   canvasPanels: CanvasPanel[];
   /** The single tool artifact currently promoted to the right panel, or null. */
   focusArtifact: CanvasPanel | null;
+  /** Artifacts the user pinned for quick refocus (max MAX_PINS). */
+  pinnedArtifacts: CanvasPanel[];
   /** Pending agent promotion awaiting AppLayout's don't-steal-focus check. */
   lastFocusProposal: CanvasPanel | null;
   lastNavigate: (PanelCommand & { action: "navigate" }) | null;
@@ -76,6 +82,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   pinnedResult: null,
   canvasPanels: [],
   focusArtifact: null,
+  pinnedArtifacts: [],
   lastFocusProposal: null,
   lastNavigate: null,
   lastScrollTo: null,
@@ -99,6 +106,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [pinnedResult, setPinnedResult] = useState<{ tool: string; result: any; symbol?: string } | null>(null);
   const [canvasPanels, setCanvasPanels] = useState<CanvasPanel[]>([]);
   const [focusArtifact, setFocusArtifact] = useState<CanvasPanel | null>(null);
+  const [pinnedArtifacts, setPinnedArtifacts] = useState<CanvasPanel[]>([]);
   const [lastFocusProposal, setLastFocusProposal] = useState<CanvasPanel | null>(null);
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
@@ -198,6 +206,20 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setFocusArtifact(null);
         break;
 
+      case "pin_artifact": {
+        const pinned: CanvasPanel = { ...cmd.panel, minimized: false, ts: Date.now() };
+        setPinnedArtifacts(prev => {
+          if (prev.some(p => p.id === pinned.id)) return prev; // already pinned
+          const next = [...prev, pinned];
+          return next.length > MAX_PINS ? next.slice(next.length - MAX_PINS) : next;
+        });
+        break;
+      }
+
+      case "unpin_artifact":
+        setPinnedArtifacts(prev => prev.filter(p => p.id !== cmd.id));
+        break;
+
       case "dismiss_active":
         // Move all active (non-minimized) panels to the dock — don't delete them
         setCanvasPanels(prev =>
@@ -215,6 +237,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setPinnedResult(null);
         setCanvasPanels([]);
         setFocusArtifact(null);
+        setPinnedArtifacts([]);
         setLastFocusProposal(null);
         setLastNavigate(null);
         setLastScrollTo(null);
@@ -245,6 +268,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       pinnedResult,
       canvasPanels,
       focusArtifact,
+      pinnedArtifacts,
       lastFocusProposal,
       lastNavigate,
       lastScrollTo,

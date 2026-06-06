@@ -41,9 +41,12 @@ type Props = {
   onClose?: () => void;
   /** Hide the minimize (▾) control — the focus surface has no dock to minimize to. */
   hideMinimize?: boolean;
+  /** Pin/unpin toggle for the focus surface's pin strip. Shows a 📌 control. */
+  onPin?: () => void;
+  pinned?: boolean;
 };
 
-export function CanvasPanel({ panel, onAskDawo, onOpenResearch, onClose, hideMinimize }: Props) {
+export function CanvasPanel({ panel, onAskDawo, onOpenResearch, onClose, hideMinimize, onPin, pinned }: Props) {
   const { dispatch } = usePanelCommand();
   const [askInput, setAskInput] = useState("");
 
@@ -94,6 +97,16 @@ export function CanvasPanel({ panel, onAskDawo, onOpenResearch, onClose, hideMin
             </span>
           )}
         </span>
+        {onPin && (
+          <button
+            type="button"
+            onClick={onPin}
+            title={pinned ? "Unpin from strip" : "Pin to strip"}
+            style={{ ...headerBtnStyle, color: pinned ? "var(--accent)" : "var(--muted)", fontWeight: 600, fontSize: "0.66rem" }}
+          >
+            {pinned ? "📌 Pinned" : "📌 Pin"}
+          </button>
+        )}
         {!hideMinimize && (
           <button
             type="button"

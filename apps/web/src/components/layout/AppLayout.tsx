@@ -12,6 +12,7 @@ import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasPanel } from "@/components/canvas/CanvasPanel";
+import { PinStrip } from "@/components/canvas/PinStrip";
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { IdeasView } from "@/components/views/IdeasView";
@@ -83,7 +84,7 @@ export function AppLayout() {
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
-  const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
+  const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, pinnedArtifacts, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
@@ -701,6 +702,8 @@ export function AppLayout() {
 
         {/* View Panel (right half) — like Claude Code's right panel */}
         <div className="desktopViewCol">
+          {/* Pinned artifacts strip — persistent above the panel content. */}
+          <PinStrip />
           <div style={{ flex: 1, overflow: "auto" }}>
             {/* Single-focus working surface: a conversation-promoted (or
                 user-opened) tool artifact takes over the right panel as the
@@ -713,6 +716,14 @@ export function AppLayout() {
                 <CanvasPanel
                   panel={focusArtifact}
                   hideMinimize
+                  pinned={pinnedArtifacts.some((p) => p.id === focusArtifact.id)}
+                  onPin={() => {
+                    if (pinnedArtifacts.some((p) => p.id === focusArtifact.id)) {
+                      panelDispatch({ action: "unpin_artifact", id: focusArtifact.id });
+                    } else {
+                      panelDispatch({ action: "pin_artifact", panel: focusArtifact });
+                    }
+                  }}
                   onClose={() => panelDispatch({ action: "clear_focus" })}
                   onOpenResearch={openBoard}
                 />
