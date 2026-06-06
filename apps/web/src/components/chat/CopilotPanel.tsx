@@ -763,7 +763,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 textTransform: "capitalize",
               }}
             >
-              {v}
+              {v === "sectors" ? "Markets" : v}
             </button>
           ))}
           {boardSymbol && (

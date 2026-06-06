@@ -716,8 +716,18 @@ export function AppLayout() {
                   />
                 ) : (
                   <>
-                    <SectorScorecard onSelectSector={(s) => setSelectedSector(s)} />
-                    <MacroResearchPanel />
+                    <div style={{ marginBottom: 16 }}>
+                      <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
+                        Sectors
+                      </div>
+                      <SectorScorecard onSelectSector={(s) => setSelectedSector(s)} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
+                        Macro
+                      </div>
+                      <MacroResearchPanel />
+                    </div>
                   </>
                 )}
               </div>

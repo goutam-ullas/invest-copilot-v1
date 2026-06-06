@@ -45,7 +45,7 @@ const COMMANDS: Command[] = [
 
   // Views
   { cmd: "/positions", label: "Switch to Positions view", stage: "Views", action: { type: "view", view: "positions" } },
-  { cmd: "/sectors", label: "Switch to Sectors view", stage: "Views", action: { type: "view", view: "sectors" } },
+  { cmd: "/markets", label: "Switch to Markets view", stage: "Views", action: { type: "view", view: "sectors" } },
   { cmd: "/saved", label: "Switch to Saved view", stage: "Views", action: { type: "view", view: "saved" } },
 ];
 

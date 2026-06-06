@@ -207,6 +207,7 @@ const VIEW_OPTIONS: { id: ViewId; label: string }[] = [
   { id: "portfolio", label: "Portfolio" },
   { id: "ideas", label: "Ideas" },
   { id: "positions", label: "Positions" },
+  { id: "sectors", label: "Markets" },
   { id: "saved", label: "Saved" },
 ];
 
