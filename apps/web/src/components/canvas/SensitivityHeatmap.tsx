@@ -12,13 +12,15 @@ type Props = {
 export function SensitivityHeatmap({ symbol, scenario, onCellClick }: Props) {
   const [data, setData] = useState<SensitivityGrid | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setFailed(false);
     dcfSensitivity(symbol, scenario)
       .then((r) => { if (!cancelled) setData(r); })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [symbol, scenario]);
@@ -26,12 +28,26 @@ export function SensitivityHeatmap({ symbol, scenario, onCellClick }: Props) {
   if (loading && !data) {
     return (
       <div style={{ padding: 12, fontSize: "0.74rem", color: "var(--muted)" }}>
-        Computing sensitivity grid...
+        Computing sensitivity grid…
       </div>
     );
   }
 
-  if (!data?.ok || !data.grid?.length) return null;
+  // Don't fail silently — explain when the grid can't be built (e.g. the
+  // stock lacks the historical data the DCF sensitivity needs).
+  if (failed || !data?.ok || !data.grid?.length) {
+    return (
+      <div style={{
+        borderTop: "1px solid var(--border-soft, var(--border))",
+        paddingTop: 12,
+        fontSize: "0.74rem",
+        color: "var(--muted)",
+      }}>
+        Sensitivity grid isn’t available for {symbol} right now — it needs enough
+        historical financials to vary WACC and terminal growth.
+      </div>
+    );
+  }
 
   const { grid, wacc_values, tg_values, current_price } = data;
 

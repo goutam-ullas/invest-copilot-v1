@@ -707,11 +707,13 @@ export function AppLayout() {
                 one thing being worked on. Explicit navigation clears it. */}
             {focusArtifact && (
               <div style={{ padding: "8px 12px" }}>
+                {/* No onAskDawo here on purpose — the chat on the left IS the
+                    conversation surface; a second input in the panel reads as
+                    a confusing second chat. */}
                 <CanvasPanel
                   panel={focusArtifact}
                   hideMinimize
                   onClose={() => panelDispatch({ action: "clear_focus" })}
-                  onAskDawo={(p) => sendMessage(p)}
                   onOpenResearch={openBoard}
                 />
               </div>

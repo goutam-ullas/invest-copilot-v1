@@ -10,30 +10,51 @@ type Props = {
   onAskDawo?: (text: string) => void;
 };
 
+type ScenarioPoint = { label: string; price: number; prob: number | null };
+
+function n(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const x = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(x) ? x : null;
+}
+
 export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
   const sym = symbol || data?.symbol || "???";
   const slidersRef = useRef<{ setValues?: (v: Record<string, number>) => void }>(null);
   const [showSensitivity, setShowSensitivity] = useState(false);
 
-  // Extract defaults from the verdict/valuation data
+  // Extract defaults from the verdict/valuation data. get_la_verdict carries
+  // its grounded inputs under reasoning.per_scenario_assumptions.base (depth=full);
+  // valuation_deep_dive uses scenarios.base.assumptions. Try all known shapes.
   const scenarios = data?.scenarios || data?.scenario_breakdown;
   const baseScenario = scenarios?.base || {};
-  const assumptions = baseScenario?.assumptions || data?.assumptions || {};
+  const psaBase = data?.reasoning?.per_scenario_assumptions?.base || {};
+  const assumptions = baseScenario?.assumptions || data?.assumptions || psaBase || {};
 
   const defaults: Record<string, number> = {
-    revenue_growth_cagr: assumptions.growth_cagr ?? assumptions.revenue_cagr ?? 0.10,
-    margin_y5: assumptions.margin_y5 ?? assumptions.ebitda_margin_y5 ?? 0.20,
-    wacc: assumptions.wacc ?? 0.09,
-    terminal_growth: assumptions.terminal_growth ?? 0.025,
-    exit_multiple: assumptions.exit_multiple ?? assumptions.forward_pe?.multiple ?? 18,
+    revenue_growth_cagr: n(assumptions.growth_cagr) ?? n(assumptions.revenue_cagr) ?? n(assumptions.growth) ?? 0.10,
+    margin_y5: n(assumptions.margin_y5) ?? n(assumptions.ebitda_margin_y5) ?? n(assumptions.ebitda_margin) ?? n(assumptions.margin) ?? 0.20,
+    wacc: n(assumptions.wacc) ?? 0.09,
+    terminal_growth: n(assumptions.terminal_growth) ?? 0.025,
+    exit_multiple: n(assumptions.exit_multiple) ?? n(assumptions.forward_pe?.multiple) ?? 18,
   };
 
-  const originalPrice = data?.expected_price ?? baseScenario?.blended_price ?? data?.target_base;
+  const originalPrice = n(data?.expected_price) ?? n(baseScenario?.blended_price) ?? n(data?.target_base);
   const view = data?.view ?? data?.analyst_view;
-  const conviction = data?.conviction_score ?? data?.conviction;
+  const conviction = n(data?.conviction_score) ?? n(data?.conviction);
+
+  // Normalize the bear/base/bull scenario rows across the verdict shapes.
+  const scenarioPoints: ScenarioPoint[] = (["bear", "base", "bull"] as const)
+    .map((k): ScenarioPoint | null => {
+      const s = scenarios?.[k];
+      if (!s) return null;
+      const price = n(s.blended_price) ?? n(s.implied_price) ?? n(s.price) ?? n(s.target);
+      if (price == null) return null;
+      return { label: k as string, price, prob: n(s.probability) };
+    })
+    .filter((x): x is ScenarioPoint => x !== null);
 
   const handleCellClick = useCallback((wacc: number, tg: number) => {
-    // This would ideally update the sliders — for now, send to chat
     if (onAskDawo) {
       onAskDawo(`Recalculate ${sym} with WACC ${(wacc * 100).toFixed(1)}% and terminal growth ${(tg * 100).toFixed(1)}%`);
     }
@@ -43,13 +64,13 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {/* Verdict summary */}
       {view && (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4, flexWrap: "wrap" }}>
           <span style={{
             padding: "3px 10px",
             borderRadius: 6,
             fontSize: "0.74rem",
             fontWeight: 700,
-            background: view === "POSITIVE" ? "rgba(74,222,128,0.15)" : view === "NEGATIVE" ? "rgba(248,113,113,0.15)" : "rgba(255,255,255,0.06)",
+            background: view === "POSITIVE" ? "var(--tone-good-bg, rgba(74,222,128,0.15))" : view === "NEGATIVE" ? "var(--tone-bad-bg, rgba(248,113,113,0.15))" : "var(--card2, rgba(127,127,127,0.08))",
             color: view === "POSITIVE" ? "var(--tone-good)" : view === "NEGATIVE" ? "var(--tone-bad)" : "var(--text)",
             border: `1px solid ${view === "POSITIVE" ? "var(--tone-good-border, rgba(74,222,128,0.3))" : view === "NEGATIVE" ? "var(--tone-bad-border, rgba(248,113,113,0.3))" : "var(--border)"}`,
           }}>
@@ -57,60 +78,48 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
           </span>
           {conviction != null && (
             <span style={{ fontSize: "0.74rem", color: "var(--text-2)" }}>
-              Conviction: <strong>{conviction}%</strong>
+              Conviction: <strong>{Math.round(conviction)}%</strong>
             </span>
           )}
           {originalPrice != null && (
             <span style={{ fontSize: "0.74rem", color: "var(--text-2)" }}>
-              Base target: <strong>${typeof originalPrice === "number" ? originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 }) : originalPrice}</strong>
+              Base target: <strong>${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong>
             </span>
           )}
         </div>
       )}
 
-      {/* Scenario summary if available */}
-      {scenarios && (
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(3, 1fr)",
-          gap: 8,
-          marginBottom: 4,
-        }}>
-          {["bear", "base", "bull"].map((k) => {
-            const s = scenarios[k];
-            if (!s) return null;
-            const price = s.blended_price ?? s.implied_price;
-            const prob = s.probability;
-            return (
-              <div key={k} style={{
-                padding: "8px 10px",
-                borderRadius: 8,
-                background: "var(--card2, var(--surface, rgba(255,255,255,0.03)))",
-                border: "1px solid var(--border-soft, var(--border))",
-                textAlign: "center",
+      {/* Scenario boxes — now with prices */}
+      {scenarioPoints.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${scenarioPoints.length}, 1fr)`, gap: 8, marginBottom: 2 }}>
+          {scenarioPoints.map((p) => (
+            <div key={p.label} style={{
+              padding: "8px 10px",
+              borderRadius: 8,
+              background: "var(--card2, var(--surface, rgba(127,127,127,0.04)))",
+              border: "1px solid var(--border-soft, var(--border))",
+              textAlign: "center",
+            }}>
+              <div style={{
+                fontSize: "0.62rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em",
+                color: p.label === "bull" ? "var(--tone-good)" : p.label === "bear" ? "var(--tone-bad)" : "var(--text-2)",
+                marginBottom: 4,
               }}>
-                <div style={{
-                  fontSize: "0.62rem",
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.06em",
-                  color: k === "bull" ? "var(--tone-good)" : k === "bear" ? "var(--tone-bad)" : "var(--text-2)",
-                  marginBottom: 4,
-                }}>
-                  {k} {prob != null && `(${(prob * 100).toFixed(0)}%)`}
-                </div>
-                <div style={{
-                  fontSize: "0.88rem",
-                  fontWeight: 600,
-                  fontVariantNumeric: "tabular-nums",
-                  color: "var(--text)",
-                }}>
-                  {price != null ? `$${typeof price === "number" ? price.toLocaleString(undefined, { maximumFractionDigits: 0 }) : price}` : "—"}
-                </div>
+                {p.label} {p.prob != null && `(${Math.round(p.prob * 100)}%)`}
               </div>
-            );
-          })}
+              <div style={{ fontSize: "0.95rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
+                ${p.price.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              </div>
+            </div>
+          ))}
         </div>
+      )}
+
+      {/* Price-probability curve. The "expected" marker uses the true
+          probability-weighted price only (never the base-target fallback),
+          so we don't mislabel it. */}
+      {scenarioPoints.length >= 2 && (
+        <ScenarioCurve points={scenarioPoints} expected={n(data?.expected_price)} />
       )}
 
       {/* Interactive sliders */}
@@ -145,9 +154,78 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
         <SensitivityHeatmap
           symbol={sym}
           scenario="base"
-          onCellClick={handleCellClick}
+          onCellClick={onAskDawo ? handleCellClick : undefined}
         />
       )}
+    </div>
+  );
+}
+
+// ── Price-probability curve ────────────────────────────────────────────
+// A small distribution over the bear/base/bull scenario prices: each plotted
+// at (price, probability), connected into a curve with a filled area. Honest
+// about being a 3-point distribution, not a faked continuous one. The expected
+// (probability-weighted) price is marked with a caret.
+function ScenarioCurve({
+  points,
+  expected,
+}: {
+  points: { label: string; price: number; prob: number | null }[];
+  expected?: number | null;
+}) {
+  const sorted = [...points].sort((a, b) => a.price - b.price);
+  const minP = sorted[0].price;
+  const maxP = sorted[sorted.length - 1].price;
+  if (!(maxP > minP)) return null;
+
+  const maxProb = Math.max(...sorted.map((p) => p.prob ?? 0), 0.01);
+  const VW = 100, VH = 52, top = 8, base = 40;
+  // Inset the x-range so edge labels stay inside the container.
+  const xPct = (price: number) => 6 + ((price - minP) / (maxP - minP)) * (100 - 12);
+  const y = (prob: number | null) => base - ((prob ?? 0) / maxProb) * (base - top);
+
+  const linePts = sorted.map((p) => `${xPct(p.price).toFixed(2)},${y(p.prob).toFixed(2)}`).join(" ");
+  const areaPts = `${xPct(minP).toFixed(2)},${base} ${linePts} ${xPct(maxP).toFixed(2)},${base}`;
+
+  return (
+    <div style={{ margin: "2px 0 4px" }}>
+      <div style={{ fontSize: "0.62rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)", marginBottom: 2 }}>
+        Price probability
+      </div>
+      <div style={{ position: "relative", width: "100%" }}>
+        <svg viewBox={`0 0 ${VW} ${VH}`} preserveAspectRatio="none" style={{ width: "100%", height: 56, display: "block" }}>
+          <polygon points={areaPts} style={{ fill: "var(--accent)", opacity: 0.12 }} />
+          <polyline points={linePts} vectorEffect="non-scaling-stroke" style={{ fill: "none", stroke: "var(--accent)", strokeWidth: 1.75 }} />
+          {sorted.map((p) => (
+            <circle key={p.label} cx={xPct(p.price)} cy={y(p.prob)} r={1.4} vectorEffect="non-scaling-stroke" style={{ fill: "var(--accent)" }} />
+          ))}
+          {expected != null && expected >= minP && expected <= maxP && (
+            <line
+              x1={xPct(expected)} y1={top - 2} x2={xPct(expected)} y2={base}
+              vectorEffect="non-scaling-stroke"
+              style={{ stroke: "var(--text-2, var(--muted))", strokeWidth: 1, strokeDasharray: "2,2" }}
+            />
+          )}
+        </svg>
+        {/* Aligned price + probability labels */}
+        <div style={{ position: "relative", height: 26 }}>
+          {sorted.map((p) => (
+            <div key={p.label} style={{ position: "absolute", left: `${xPct(p.price)}%`, transform: "translateX(-50%)", textAlign: "center", whiteSpace: "nowrap" }}>
+              <div style={{ fontSize: "0.66rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+                ${p.price.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              </div>
+              <div style={{ fontSize: "0.54rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                {p.label}{p.prob != null ? ` ${Math.round(p.prob * 100)}%` : ""}
+              </div>
+            </div>
+          ))}
+        </div>
+        {expected != null && (
+          <div style={{ fontSize: "0.58rem", color: "var(--muted)", marginTop: 2 }}>
+            ┊ Expected ≈ ${expected.toLocaleString(undefined, { maximumFractionDigits: 0 })} (probability-weighted)
+          </div>
+        )}
+      </div>
     </div>
   );
 }

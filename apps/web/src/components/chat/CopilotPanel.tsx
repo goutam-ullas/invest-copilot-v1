@@ -94,7 +94,7 @@ const TOOL_LABELS: Record<string, string> = {
   portfolio_what_if: "Modeling your change",
   position_sizing: "Calculating the right amount",
   // Research tools
-  get_la_verdict: "Researching verdict",
+  get_la_verdict: "Analyst verdict",
   refresh_la_verdict: "Refreshing analysis",
   valuation_deep_dive: "Figuring out fair value",
   quick_dcf: "Running valuation model",
@@ -122,6 +122,28 @@ const TOOL_LABELS: Record<string, string> = {
 };
 function toolLabel(raw: string): string {
   return TOOL_LABELS[raw] || raw.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// Backends sometimes send a raw "{tool} complete" as the summary (e.g.
+// "get_la_verdict complete"), which leaks internal jargon. Replace those with
+// a plain-English line — for the analyst verdict, derive it from the result.
+function cleanToolSummary(toolName: string, summary: string | undefined, result: any): string {
+  const raw = (summary || "").trim();
+  const internal =
+    !raw ||
+    raw.toLowerCase() === `${toolName} complete`.toLowerCase() ||
+    raw.toLowerCase().includes(toolName.toLowerCase());
+  if (!internal) return raw;
+  if ((toolName === "get_la_verdict" || toolName === "refresh_la_verdict") && result && typeof result === "object") {
+    const parts: string[] = [];
+    if (result.view) parts.push(String(result.view));
+    const c = result.conviction_score ?? result.conviction;
+    if (c != null && Number.isFinite(Number(c))) parts.push(`${Math.round(Number(c))}% conviction`);
+    const t = result.target_base;
+    if (t != null && Number.isFinite(Number(t))) parts.push(`target $${Math.round(Number(t)).toLocaleString()}`);
+    if (parts.length) return parts.join(" · ");
+  }
+  return "Done";
 }
 
 // Tools whose results are visual/interactive enough to be worth the working
@@ -1098,7 +1120,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                   }}
                 >
                   <span className="chatToolIcon">✓</span>
-                  <span><strong>{toolLabel(toolName)}</strong> — {(m as any).summary}</span>
+                  <span><strong>{toolLabel(toolName)}</strong> — {cleanToolSummary(toolName, (m as any).summary, toolResult)}</span>
                   {/* Manual "open in panel" for non-promotable tools (desktop).
                       Promotable tools use the whole row + an "in panel" hint. */}
                   {toolResult && !isMobile && !isPromotable && (
