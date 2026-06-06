@@ -193,7 +193,7 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
 
   // Valuation tools get interactive sliders + sensitivity heatmap
   if (panel.tool === "get_la_verdict" || panel.tool === "valuation_deep_dive" || panel.tool === "quick_dcf") {
-    return <ValuationPanel data={data} symbol={panel.symbol} onAskDawo={onAskDawo} />;
+    return <ValuationPanel data={data} symbol={panel.symbol} onAskDawo={onAskDawo} onOpenResearch={onOpenResearch} />;
   }
 
   // Options deep dive gets its own rich card

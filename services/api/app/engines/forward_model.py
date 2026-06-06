@@ -444,6 +444,27 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
                             shares_outstanding = implied_shares
         except Exception:
             pass
+    # Fallback: some filers (notably certain tech names) don't tag a shares
+    # concept in XBRL at all → shares_outstanding stays None and the per-share
+    # bridge in _project_scenario collapses to null (breaking live DCF recalc /
+    # sensitivity / build_forward_model). Derive shares from market data
+    # (market_cap / price) so the valuation still resolves.
+    elif not shares_outstanding and conn:
+        try:
+            sr = _safe_execute(conn, """
+                SELECT price, market_cap FROM screen_results
+                WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1
+            """, {"sym": sym}).fetchone()
+            if sr and sr[0] and sr[1] and float(sr[0]) > 0:
+                implied_shares = float(sr[1]) / float(sr[0])
+                if implied_shares > 0:
+                    log.debug(
+                        "%s: XBRL shares concept missing — using market-implied %.0f",
+                        sym, implied_shares,
+                    )
+                    shares_outstanding = implied_shares
+        except Exception:
+            pass
     # Absolute ceiling: >50B shares is almost certainly a unit error
     if shares_outstanding and shares_outstanding > 50e9:
         log.warning("%s: shares %.0f > 50B — likely unit error, dividing by 1000", sym, shares_outstanding)

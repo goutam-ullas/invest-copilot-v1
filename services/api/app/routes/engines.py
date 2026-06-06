@@ -9581,7 +9581,7 @@ async def dcf_recalc(
 
             # Market cap for WACC
             row = conn.execute(text(
-                "SELECT close * 1e6 AS mc FROM screen_results WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+                "SELECT market_cap AS mc FROM screen_results WHERE symbol = :s AND market_cap IS NOT NULL ORDER BY run_ts DESC LIMIT 1"
             ), {"s": symbol}).fetchone()
             market_cap = float(row._mapping["mc"]) if row else 1e10
 
@@ -9672,7 +9672,7 @@ async def dcf_sensitivity(
                 raise HTTPException(status_code=404, detail=f"No historical data for {symbol}")
 
             row = conn.execute(text(
-                "SELECT close * 1e6 AS mc FROM screen_results WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+                "SELECT market_cap AS mc FROM screen_results WHERE symbol = :s AND market_cap IS NOT NULL ORDER BY run_ts DESC LIMIT 1"
             ), {"s": symbol}).fetchone()
             market_cap = float(row._mapping["mc"]) if row else 1e10
 

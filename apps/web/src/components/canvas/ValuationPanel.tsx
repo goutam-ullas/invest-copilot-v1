@@ -11,6 +11,8 @@ type Props = {
   data: any;
   symbol?: string;
   onAskDawo?: (text: string) => void;
+  /** Opens the full symbol deep-dive (Board) — the rich, complete valuation. */
+  onOpenResearch?: (symbol: string) => void;
 };
 
 type ScenarioPoint = { label: string; price: number; prob: number | null };
@@ -21,7 +23,7 @@ function n(v: unknown): number | null {
   return Number.isFinite(x) ? x : null;
 }
 
-export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
+export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Props) {
   const sym = symbol || data?.symbol || "???";
   const slidersRef = useRef<{ setValues?: (v: Record<string, number>) => void }>(null);
   const [showSensitivity, setShowSensitivity] = useState(false);
@@ -89,6 +91,28 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* Doorway to the rich, complete valuation (Methodology, tornado,
+          football field, reverse DCF, SOTP, financials) on the symbol page.
+          This panel is the glanceable SUMMARY; the Board is the full analysis. */}
+      {onOpenResearch && sym !== "???" && (
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            onClick={() => onOpenResearch(sym)}
+            title={`Open the full ${sym} analysis — methodology, sensitivities, comps, segments`}
+            style={{
+              fontSize: "0.72rem", fontWeight: 600,
+              color: "var(--accent)", background: "transparent",
+              border: "1px solid var(--accent-border, var(--border))",
+              borderRadius: 6, padding: "3px 10px", cursor: "pointer",
+              fontFamily: "inherit", whiteSpace: "nowrap",
+            }}
+          >
+            Open full analysis →
+          </button>
+        </div>
+      )}
+
       {/* Verdict summary */}
       {view && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4, flexWrap: "wrap" }}>
