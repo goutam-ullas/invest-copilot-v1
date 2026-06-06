@@ -5597,143 +5597,241 @@ html { scroll-behavior: smooth; }
 .holdingsConvFill { height: 100%; background: var(--accent); border-radius: 4px; }
 .holdingsConvLabel { position: absolute; right: -24px; top: -6px; font-size: 0.7rem; color: var(--muted); }
 
-/* ── Mobile ────────────────────────────────────────────────────────── */
-.mobileChatFab {
+/* ── Desktop layout columns ───────────────────────────────────────── */
+.desktopCopilotCol {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 300px;
+  overflow: hidden;
+}
+.desktopViewCol {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+/* Mobile content zone — hidden on desktop, shown on mobile */
+.mobileContentZone {
   display: none;
-  position: fixed;
-  /* Path B1 (2026-05-17) — use MobileBottomStack FAB tier instead of
-     hardcoded `bottom: 80px`. Single source of truth = :root tokens. */
-  bottom: var(--mbs-fab-bottom); right: 16px;
-  width: 52px; height: 52px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-  cursor: pointer;
-  align-items: center; justify-content: center;
-  z-index: var(--mbs-z-fab); /* above overlay backdrop */
-  transition: background 0.15s;
 }
-/* Phase 13 P1 — when chat is open, hide the FAB entirely. The previous
-   behavior swapped the FAB's icon to a cross, but the FAB stayed pinned
-   at bottom-right z-index 120, physically covering the send button at
-   the right edge of the input bar. The drawer's header already has a
-   close X (CopilotPanel onClose), so the FAB-as-cross was redundant. */
-.mobileChatFabActive { display: none; }
 
-/* ── Mobile Chat Drawer Overlay ──────────────────────────────── */
-.mobileChatOverlay {
-  display: none; /* shown only at ≤768px */
-  /* 2026-05-17 — clip the overlay above the bottom tab bar so it
-     doesn't cover the nav. Matches .mobileActionsOverlay below. The
-     chat tab itself stays accessible while the drawer is open, so
-     the user can close chat by tapping the highlighted Chat tab. */
-  position: fixed; top: 0; left: 0; right: 0;
-  bottom: calc(var(--mbs-tab-bar-h) + var(--mbs-safe-bottom));
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 110;
+/* ── Mobile: Full-screen chat tab ─────────────────────────────────── */
+.mobileChatScreen {
+  display: none;
 }
-.mobileChatDrawer {
-  position: absolute;
-  bottom: 0; left: 0; right: 0;
-  top: 52px; /* below top nav */
-  background: var(--bg);
-  display: flex; flex-direction: column;
-  animation: mobileChatSlideUp 0.2s ease-out;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-.mobileChatDrawer .copilotPanel {
+.mobileChatScreen .copilotPanel {
   height: 100%; border: none; border-radius: 0;
 }
-/* Phase 13 P2 — keep the input bar pinned to the bottom of the drawer
-   when iOS soft-keyboard pushes the messages area up. Without this the
-   input can scroll out of view on long conversations. Also guarantees
-   the home-indicator inset (notched iPhones) doesn't crop the send
-   button. */
-.mobileChatDrawer .copilotInputBottom {
+.mobileChatScreen .copilotInputBottom {
   position: sticky;
   bottom: 0;
   background: var(--bg);
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
-@keyframes mobileChatSlideUp {
-  from { transform: translateY(30%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
 
-/* ── Mobile Actions Drawer Overlay ──────────────────────────── */
+/* ── Mobile: Three-dot bottom sheet menu ──────────────────────────── */
+.mobileMenuScrim {
+  display: none;
+}
+.mobileMenuSheet {
+  display: none;
+}
+.mobileMenuSheetHandle {
+  width: 36px;
+  height: 4px;
+  background: var(--border-strong, var(--border));
+  border-radius: 2px;
+  margin: 0 auto 12px;
+}
+.mobileMenuSheetItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 20px;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 0.92rem;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: 10px;
+  transition: background 0.12s;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.mobileMenuSheetItem:active {
+  background: var(--accent-bg, rgba(26,143,212,0.08));
+}
+.mobileMenuSheetItem svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.mobileTabMore span { display: none; } /* icon-only three-dot */
+
+/* ── Mobile: Actions Drawer Overlay ──────────────────────────── */
 .mobileActionsOverlay {
-  display: none; /* shown only at ≤768px */
+  display: none;
   position: fixed; top: 0; left: 0; right: 0;
-  bottom: calc(56px + env(safe-area-inset-bottom, 6px)); /* leave room for bottom nav */
+  bottom: calc(56px + env(safe-area-inset-bottom, 6px));
   background: rgba(0, 0, 0, 0.5);
   z-index: 110;
 }
 .mobileActionsDrawer {
   position: absolute;
   bottom: 0; left: 0; right: 0;
-  top: 52px; /* below top nav */
+  top: 52px;
   background: var(--bg);
   display: flex; flex-direction: column;
   animation: mobileChatSlideUp 0.2s ease-out;
   overflow-y: auto;
 }
 .mobileActionsDrawer .actionsPanel {
-  display: flex !important; /* override mobile display:none */
+  display: flex !important;
   height: 100%; border: none; border-radius: 0; border-left: none;
   width: 100%;
 }
+@keyframes mobileChatSlideUp {
+  from { transform: translateY(30%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
 
+/* ── Mobile: Bottom Tab Bar ──────────────────────────────────────── */
 .mobileBottomBar {
   display: none;
   position: fixed; bottom: 0; left: 0; right: 0;
-  background: var(--card);
+  background: rgba(var(--card-rgb, 18,20,24), 0.92);
   border-top: 1px solid var(--border);
-  padding: 6px 0 env(safe-area-inset-bottom, 6px);
+  padding: 2px 0 env(safe-area-inset-bottom, 2px);
   z-index: 50;
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
 }
 
 @media (max-width: 768px) {
   /* Prevent iOS auto-zoom on input focus (requires font-size ≥ 16px) */
   .input, select.input, .chatInputField, textarea, input[type="text"], input[type="email"], input[type="password"], input[type="search"] { font-size: 16px; }
+
+  /* ── Hide desktop layout columns, show mobile content ── */
+  .desktopCopilotCol { display: none !important; }
+  .desktopViewCol { display: none !important; }
+  .resizeHandle { display: none !important; }
+  .mobileContentZone {
+    display: flex !important;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 16px 16px;
+    padding-bottom: calc(var(--mbs-tab-bar-h) + env(safe-area-inset-bottom, 4px) + 16px);
+  }
   .copilotZone { display: none; }
   .topNavLinks { display: none; }
   .topNavCopilotBtn { display: none; }
-  .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
-  /* Path B1 (2026-05-17) — use MobileBottomStack content-pad tier
-     instead of hand-tuned 140px. The token derives from the same
-     primitives the FAB + tab bar use, so they stay in sync if any
-     single layer height changes. */
-  .contentZone { padding: 16px; padding-bottom: var(--mbs-content-pad-bottom); max-width: 100vw; overflow-x: hidden; --content-pad-top: 16px; }
-  /* 2026-05-17 — AnalysisTerminal owns its own scroll container
-     (.anRoot { height: 100%; overflow: hidden } with internal
-     overflow-y on .anContent). The universal contentZone padding-
-     bottom that protects other screens from sliding under the fixed
-     tab bar leaves an empty strip below .anRoot — visible as a
-     "black ribbon" at the bottom. Neutralize the parent padding for
-     this layout and reserve the tab-bar clearance internally so the
-     scroll content can extend all the way down. */
+  .topNavActionBtn { display: none; }
+  .actionsCollapsed { display: none; }
+
+  /* ── Show mobile layout elements ── */
+  .appLayoutBody {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .contentZone {
+    padding: 16px;
+    padding-bottom: calc(var(--mbs-tab-bar-h) + var(--mbs-safe-bottom) + 16px);
+    max-width: 100vw; overflow-x: hidden;
+    --content-pad-top: 16px;
+  }
   .contentZone:has(.anRoot) { padding-bottom: 0; }
   .anRoot { padding-bottom: calc(var(--mbs-tab-bar-h) + var(--mbs-safe-bottom)); }
   .contentZoneSymbol { padding-top: 0; }
-  .actionsCollapsed { display: none; }
-  .mobileChatFab { display: flex; width: 56px; height: 56px; font-size: 1.4rem; }
-  .mobileChatOverlay { display: block; } /* Fix 1: show chat drawer overlay on mobile */
+
+  /* ── Mobile full-screen chat ── */
+  .mobileChatScreen {
+    position: fixed;
+    top: 48px; left: 0; right: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom, 4px));
+    background: var(--bg);
+    z-index: 44;
+    flex-direction: column;
+    display: none;
+  }
+  .mobileChatScreenActive {
+    display: flex !important;
+  }
+  /* Hide the 28px sidebar strip inside copilotPanel on mobile chat */
+  .mobileChatScreen .copilotPanel { padding-left: 0 !important; }
+  .mobileChatScreen .copilotPanel > div:first-child { display: none !important; }
+  /* Hide floating FAB on mobile — chat has its own tab */
+  .mobileChatFab { display: none !important; }
+  .feedbackContainer { display: none !important; }
+
+  /* ── Mobile three-dot bottom sheet ── */
+  .mobileMenuScrim {
+    display: block;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.4);
+    z-index: 48;
+    animation: mobileFadeIn 0.15s ease-out;
+  }
+  .mobileMenuSheet {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    left: 0; right: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom, 4px));
+    background: var(--card);
+    border-top: 1px solid var(--border);
+    border-radius: 16px 16px 0 0;
+    padding: 12px 8px;
+    padding-bottom: 8px;
+    z-index: 49;
+    box-shadow: 0 -8px 30px rgba(0,0,0,0.35);
+    animation: mobileSheetUp 0.2s ease-out;
+  }
+  .mobileTabMore { flex: 0 0 48px !important; }
+
+  /* ── Mobile actions overlay ── */
   .mobileActionsOverlay { display: block; }
+
+  /* ── Bottom tab bar ── */
   .mobileBottomBar {
     display: flex;
     justify-content: space-around;
+    align-items: stretch;
   }
   .mobileTab {
-    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px;
     background: none; border: none; color: var(--muted); cursor: pointer;
-    font-size: 0.7rem; padding: 8px 12px; min-height: 48px; /* Touch target ≥ 48px */
+    font-size: 0.65rem; font-weight: 500; letter-spacing: 0.01em;
+    padding: 6px 4px; min-height: 52px; min-width: 0;
+    flex: 1;
+    transition: color 0.15s;
+    -webkit-tap-highlight-color: transparent;
+    font-family: inherit;
   }
-  .mobileTabActive { color: var(--accent); }
+  .mobileTab svg {
+    width: 22px; height: 22px;
+    transition: transform 0.15s;
+  }
+  .mobileTabActive {
+    color: var(--accent);
+  }
+  .mobileTabActive svg {
+    transform: scale(1.08);
+  }
+  .mobileTabDawo svg {
+    stroke-width: 1.6;
+  }
+
   .slideOverPanel { width: 100% !important; }
-  .slideOverClose { padding: 12px; min-width: 44px; min-height: 44px; } /* Fix 2: touch target */
-  /* Fix 2: touch targets for interactive elements */
+  .slideOverClose { padding: 12px; min-width: 44px; min-height: 44px; }
   .quickActionBtn { padding: 10px 16px; }
   .anJumpBtn { padding: 12px 14px; }
   .anJumpBar { padding: 0 12px; }
@@ -5751,26 +5849,43 @@ html { scroll-behavior: smooth; }
   .todayMoversGrid { grid-template-columns: repeat(2, 1fr); }
   .hdPositionGrid { grid-template-columns: repeat(3, 1fr); }
   .hdStatsGrid { grid-template-columns: repeat(2, 1fr); }
-  /* Fix 4: insights card headline wrapping on mobile */
   .anInsightHeadline { white-space: normal; }
   .anInsightMain { flex-wrap: wrap; }
-  /* Fix: persistent header negative margins match contentZone padding */
   .persistentHeader { margin: -16px -16px 12px; padding: 8px 16px; padding-right: 36px; }
-  /* Fix: chart controls wrap instead of overflow */
   .perfChartHeader { flex-wrap: wrap; }
   .perfChartControls { flex-wrap: wrap; width: 100%; justify-content: flex-start; gap: 8px; }
   .perfChartWindows { flex-wrap: wrap; }
   .perfChartMetricsRow { flex-wrap: wrap; gap: 8px; }
   .perfChartMetrics { flex-wrap: wrap; gap: 12px; }
   .benchmarkPills { flex-wrap: wrap; }
-  /* Fix: holdings sort wrap */
   .holdingsSort { flex-wrap: wrap; }
-  /* Fix: Actions panel X on mobile, chevron on desktop */
   .actionsPanelCloseChevron { display: none; }
   .actionsPanelCloseX { display: block; }
-  /* Fix: Chat panel X on mobile, chevron on desktop */
   .copilotCloseChevron { display: none; }
   .copilotCloseX { display: block; }
+
+  /* ── Mobile TopNav compact ── */
+  .topNav { height: 48px; padding: 0 12px; z-index: 46; position: sticky; top: 0; }
+  .topNavLogo { font-size: 1rem; }
+  .topNavAvatar { width: 30px; height: 30px; font-size: 0.65rem; }
+  .topNavExitDemoBtn { font-size: 0.7rem; padding: 4px 8px; }
+  .topNavSignupBtn { font-size: 0.7rem; padding: 5px 10px; }
+  .topNavRight { gap: 6px; }
+  /* Compact demo/trial banners on mobile */
+  .demoBanner { font-size: 0.7rem; padding: 0.3rem 0.5rem; gap: 0.35rem; }
+  .demoBannerText { white-space: normal; font-size: 0.68rem; }
+  .demoBannerLink { display: none; }
+  .demoBannerExit { display: none; }
+  .demoBannerBtn { display: none; }
+}
+
+@keyframes mobileFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes mobileSheetUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
 /* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */
@@ -6372,59 +6487,18 @@ html { scroll-behavior: smooth; }
   color: var(--muted);
 }
 
-/* ── Mobile "More" sheet ───────────────────────────────────────── */
-.mobileMoreSheet {
-  position: absolute;
-  bottom: 100%;
-  right: 0;
-  /* Phase 12.1 — `var(--surface)` is undefined in our token set, so
-     the background was falling through to transparent and the sheet
-     rendered unreadable over scrolling content. Use --card2 (solid
-     #1a1c20) to match every other elevated overlay in the app. */
-  background: var(--card2, #1a1c20);
-  border: 1px solid var(--border);
-  border-radius: 12px 12px 0 0;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 180px;
-  box-shadow: 0 -4px 20px rgba(0,0,0,0.5);
-  z-index: 200;
-}
-.mobileMoreBtn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  min-height: 48px;
-  background: none;
-  border: none;
-  /* --text-primary was undefined; use --text. */
-  color: var(--text);
-  font-size: 0.9rem;
-  cursor: pointer;
-  border-radius: 8px;
-  transition: background 0.15s;
-}
-/* --hover was undefined; use the established accent-subtle tone. */
-.mobileMoreBtn:hover,
-.mobileMoreBtn:active { background: var(--accent-subtle); }
+/* ── Mobile "More" sheet (legacy — kept for backward compat) ─── */
+.mobileMoreSheet { display: none; }
+.mobileMoreBtn { display: none; }
 
 /* ── 375px breakpoint (small phones) ───────────────────────────── */
 @media (max-width: 375px) {
-  /* Path B1 — shared content-pad token across all mobile tiers. */
-  .contentZone { padding: 4px; padding-bottom: var(--mbs-content-pad-bottom); --content-pad-top: 4px; }
+  .contentZone { padding: 4px; padding-bottom: calc(var(--mbs-tab-bar-h) + var(--mbs-safe-bottom) + 8px); --content-pad-top: 4px; }
   .contentZoneSymbol { padding-top: 0; }
   .quickActions { padding: 0 8px; }
   .quickActions button,
   .quickActionBtn { font-size: 0.68rem; padding: 6px 8px; }
-  .mobileTabBar { padding: 0 4px; }
-  .mobileTab { font-size: 0.6rem; padding: 6px 4px; }
-  /* Path B1 — bottom positioning now flows from --mbs-fab-bottom on
-     :root; only override horizontal offset on this tier to keep the
-     FAB hugging the edge at 375px. */
-  .mobileChatFab { right: 10px; }
+  .mobileTab { font-size: 0.58rem; }
   .feedbackContainer { right: 10px; left: auto; }
   .persistentHeader { margin: -4px -4px 8px; padding: 6px 8px; padding-right: 28px; }
   .portfolioStickyHeader { gap: 4px; }
@@ -6844,16 +6918,21 @@ html { scroll-behavior: smooth; }
 .htConviction { font-size: 0.7rem; color: var(--muted); }
 
 /* Mobile card layout (hidden on desktop) */
-.htMobileList { display: none; flex-direction: column; gap: 4px; }
+.htMobileList { display: none; flex-direction: column; gap: 8px; }
 .htMobileCard {
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
-  padding: 12px 14px; cursor: pointer; transition: border-color 0.15s;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  -webkit-tap-highlight-color: transparent;
 }
-.htMobileCard:hover { border-color: var(--accent); }
-.htMobileTop { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
+.htMobileCard:active { background: var(--card2); border-color: var(--border-strong, var(--border)); }
+.htMobileTop { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
 .htMobileLeft { display: flex; flex-direction: column; gap: 2px; }
 .htMobileRight { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.htMobileBottom { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; }
+.htMobileBottom { display: flex; align-items: center; gap: 10px; font-size: 0.78rem; flex-wrap: wrap; }
 
 /* ── Portfolio Summary Top Row ─────────────────────────────────── */
 .portfolioSummaryTop {

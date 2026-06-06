@@ -642,9 +642,41 @@ export function AppLayout() {
       <TrialBanner isDemoSession={isDemoSession} />
 
       <div className="appLayoutBody">
-        {/* Terminal (left) — CopilotPanel, adjustable width */}
-        <div style={{ display: "flex", flexDirection: "column", width: copilotWidth, flexShrink: 0, minWidth: 300, overflow: "hidden" }}>
-          {/* CopilotPanel — the Terminal */}
+        {/* Mobile content zone — full-screen, single column.
+            Hidden on desktop via CSS; shows on ≤768px. */}
+        <div className="mobileContentZone">
+          {selectedSymbol ? (
+            <SymbolDetailScreen
+              selection={selectedSymbol}
+              onBack={handleSymbolBack}
+              onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+              onAskDawo={(prompt) => {
+                sendMessage(prompt);
+                if (!chatDrawerOpen) toggleChatDrawer();
+              }}
+            />
+          ) : (
+            <>
+              <DemoWelcomeBanner isDemo={isDemoSession} onOpenTour={() => setDemoTourOpen(true)} />
+              {screen === "portfolio" && (
+                <PortfolioScreen
+                  onOpenResearch={(sym) => openResearch(sym, { source: "holding" })}
+                  onOpenHoldingDetail={openHoldingDetail}
+                  onUploadCSV={() => setShowCsvModal(true)}
+                  onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                  onConnectBroker={handleConnectBroker}
+                  onAnalysisDataReady={handleAnalysisDataReady}
+                />
+              )}
+              {screen === "opportunities" && (
+                <OpportunitiesScreen key={refreshKey} onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })} />
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
+        <div className="desktopCopilotCol" style={{ width: copilotWidth }}>
           <div style={{ flex: 1, overflow: "hidden" }}>
             <CopilotPanel
               screen={screen}
@@ -665,11 +697,11 @@ export function AppLayout() {
           </div>
         </div>
 
-        {/* Resize handle */}
+        {/* Resize handle — desktop only */}
         <div className="resizeHandle" onMouseDown={handleResizeStart} />
 
         {/* View Panel (right half) — like Claude Code's right panel */}
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
+        <div className="desktopViewCol">
           <div style={{ flex: 1, overflow: "auto" }}>
             {rightView === "portfolio" && (
               <PortfolioScreen
@@ -921,26 +953,18 @@ export function AppLayout() {
           session. Self-renders nothing for signed-in users. */}
       <DemoFeedbackIntercept />
 
-      {/* Mobile: Chat Drawer Overlay
-          Phase 13 P2 — the floating FAB that previously lived above this
-          comment has been removed. Chat is now a first-class tab in the
-          mobile bottom bar (see below). The drawer's mount logic is
-          unchanged; only the trigger surface moved. */}
-      {chatDrawerOpen && (
-        <div className="mobileChatOverlay" onClick={(e) => { if (e.target === e.currentTarget) toggleChatDrawer(); }}>
-          <div className="mobileChatDrawer">
-            <CopilotPanel
-              screen={screen}
-              activeSymbol={selectedSymbol?.symbol ?? null}
-              onOpenResearch={openResearch}
-              onNavigate={(s) => { navigate(s); toggleChatDrawer(); }}
-              onClose={toggleChatDrawer}
-            />
-          </div>
-        </div>
-      )}
+      {/* Mobile: Full-screen chat — renders as content replacement, not overlay */}
+      <div className={`mobileChatScreen ${chatDrawerOpen ? "mobileChatScreenActive" : ""}`}>
+        <CopilotPanel
+          screen={screen}
+          activeSymbol={selectedSymbol?.symbol ?? null}
+          onOpenResearch={(sym) => { openResearch(sym, { source: "copilot" }); if (chatDrawerOpen) toggleChatDrawer(); }}
+          onNavigate={(s) => { navigate(s); toggleChatDrawer(); }}
+          onClose={toggleChatDrawer}
+        />
+      </div>
 
-      {/* Mobile: Actions Drawer Overlay — Advisor-tier only (see desktop note). */}
+      {/* Mobile: Actions Drawer Overlay — Advisor-tier only */}
       {mobileActionsOpen && isAdvisor && (
         <div className="mobileActionsOverlay" onClick={(e) => { if (e.target === e.currentTarget) setMobileActionsOpen(false); }}>
           <div className="mobileActionsDrawer">
@@ -958,82 +982,88 @@ export function AppLayout() {
         </div>
       )}
 
-      {/* Mobile: Bottom Tab Bar */}
-      <nav className="mobileBottomBar">
-        {/* 2026-05-20 — Updates mobile tab retired with the desktop
-            entry while the Updates surface is being redesigned. */}
-        {(["portfolio", "opportunities"] as Screen[]).map((s) => (
-          <button
-            key={s}
-            className={`mobileTab ${screen === s && !chatDrawerOpen ? "mobileTabActive" : ""}`}
-            onClick={() => {
-              navigate(s);
-              // Close chat / actions / more sheets when switching screens so
-              // the tap actually takes the user to the screen they picked.
-              if (chatDrawerOpen) toggleChatDrawer();
-              setMobileActionsOpen(false);
-              setMobileMoreOpen(false);
-            }}
-          >
-            {s === "portfolio" && (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-            )}
-            {s === "analysis" && (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-            )}
-            {s === "research" && (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            )}
-            {s === "opportunities" && (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            )}
-            <span>{s === "analysis" ? "Analysis" : s.charAt(0).toUpperCase() + s.slice(1)}</span>
-          </button>
-        ))}
-        {/* Phase 13 P2 — Chat is now a first-class bottom-bar tab.
-            Replaces the floating FAB. Highlights while drawer is open
-            so users have a clear "you're in chat" affordance. Actions
-            moved to the More sheet (one tap deeper). */}
-        <button
-          className={`mobileTab ${chatDrawerOpen ? "mobileTabActive" : ""}`}
-          onClick={() => { toggleChatDrawer(); setMobileActionsOpen(false); setMobileMoreOpen(false); }}
-          aria-label={chatDrawerOpen ? "Close chat" : "Ask Dawo"}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>
-          <span>Chat</span>
-        </button>
-        <button className="mobileTab" onClick={() => { setMobileMoreOpen(!mobileMoreOpen); setMobileActionsOpen(false); }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>
-          <span>More</span>
-        </button>
-        {mobileMoreOpen && (
-          <div className="mobileMoreSheet" onClick={() => setMobileMoreOpen(false)}>
-            {/* Phase 13 P2 — Actions moved from primary tab into More so
-                Chat could take the primary slot. Recommendations and
-                simulations are secondary tools — one tap deeper is fine.
-                Path C (2026-05-18) — Advisor-tier only entry point. */}
+      {/* Mobile: Three-dot bottom sheet — rendered OUTSIDE nav to avoid
+          backdrop-filter containing block bug */}
+      {mobileMoreOpen && (
+        <>
+          <div className="mobileMenuScrim" onClick={() => setMobileMoreOpen(false)} />
+          <div className="mobileMenuSheet">
+            <div className="mobileMenuSheetHandle" />
+            <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+              Set Goal
+            </button>
+            <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setShowCsvModal(true); }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Import CSV
+            </button>
+            <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); handleConnectBroker(); }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+              Connect Broker
+            </button>
             {isAdvisor && (
-              <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setMobileActionsOpen(true); chatDrawerOpen && toggleChatDrawer(); }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setMobileActionsOpen(true); chatDrawerOpen && toggleChatDrawer(); }}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                 Actions
               </button>
             )}
-            <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-              Set Goal
-            </button>
-            <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setShowCsvModal(true); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              Import CSV
-            </button>
-            <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); handleConnectBroker(); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
-              Connect Broker
-            </button>
+            <a href="/settings" className="mobileMenuSheetItem" onClick={() => setMobileMoreOpen(false)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              Settings
+            </a>
           </div>
-        )}
+        </>
+      )}
+
+      {/* Mobile: Bottom Tab Bar — 3 tabs + three-dot */}
+      <nav className="mobileBottomBar">
+        <button
+          className={`mobileTab ${screen === "portfolio" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
+          onClick={() => {
+            navigate("portfolio");
+            if (chatDrawerOpen) toggleChatDrawer();
+            setMobileActionsOpen(false);
+            setMobileMoreOpen(false);
+          }}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/>
+          </svg>
+          <span>Portfolio</span>
+        </button>
+        <button
+          className={`mobileTab ${screen === "opportunities" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
+          onClick={() => {
+            navigate("opportunities");
+            if (chatDrawerOpen) toggleChatDrawer();
+            setMobileActionsOpen(false);
+            setMobileMoreOpen(false);
+          }}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>
+          </svg>
+          <span>Markets</span>
+        </button>
+        <button
+          className={`mobileTab mobileTabDawo ${chatDrawerOpen ? "mobileTabActive" : ""}`}
+          onClick={() => { toggleChatDrawer(); setMobileActionsOpen(false); setMobileMoreOpen(false); }}
+          aria-label={chatDrawerOpen ? "Close Dawo" : "Ask Dawo"}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span>Dawo</span>
+        </button>
+        <button
+          className="mobileTab mobileTabMore"
+          onClick={() => { setMobileMoreOpen(!mobileMoreOpen); setMobileActionsOpen(false); }}
+          aria-label="More options"
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>
+          </svg>
+        </button>
       </nav>
     </div>
     </AnalysisRunsProvider>
