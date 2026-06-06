@@ -1599,6 +1599,43 @@ export async function exportPortfolioCsv(accountId?: string) {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Export a symbol's investment memo (the "save to your world" file bridge).
+ * format "md" downloads a Markdown file; "pdf" opens a print-ready HTML doc
+ * in a new tab that auto-triggers the browser print dialog (Save as PDF).
+ * Pro-gated server-side — throws { status: 403 } for Starter, { status: 404 }
+ * when there's no analysis yet, so the caller can show the right nudge.
+ */
+export async function exportMemo(symbol: string, format: "md" | "pdf" = "md") {
+  const sym = symbol.trim().toUpperCase();
+  const { data: { session } } = await supabase.auth.getSession();
+  const headers: Record<string, string> = {};
+  if (session?.access_token) headers["Authorization"] = `Bearer ${session.access_token}`;
+  const isPdf = format === "pdf";
+  // PDF path requests HTML with auto-print enabled.
+  const qs = isPdf ? "format=html&print=1" : "format=md";
+  const res = await fetch(`${STREAM_BASE}/engines/export/memo/${encodeURIComponent(sym)}?${qs}`, { headers });
+  if (!res.ok) {
+    const err = new Error(`Memo export failed: ${res.status}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  if (isPdf) {
+    // Open the print-ready HTML in a new tab; it auto-invokes window.print().
+    window.open(url, "_blank", "noopener");
+    // Give the new tab time to load before revoking.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } else {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${sym}-memo.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function portfolioPerformance(
   window: string = "year",
   accountId?: string | null,

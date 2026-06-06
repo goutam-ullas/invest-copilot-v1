@@ -1,0 +1,80 @@
+"use client";
+
+/**
+ * ExportMemoButton — "save to your world" affordance on a symbol page.
+ * Exports the Lead Analyst verdict as a portable investment memo:
+ *   • Markdown (.md) — opens in Word / Notion / Obsidian, edit & share
+ *   • PDF — print-ready HTML that auto-opens the browser print dialog
+ *
+ * Server-side Pro-gated. Follows show-don't-hide: always visible; a Starter
+ * click surfaces an inline upgrade nudge (403), and "no analysis yet" (404)
+ * is explained rather than failing silently.
+ */
+
+import { useState, useCallback } from "react";
+import { exportMemo } from "@/lib/client";
+
+type Status = { kind: "idle" | "working" | "pro" | "none" | "error"; msg?: string };
+
+export function ExportMemoButton({ symbol }: { symbol: string }) {
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
+
+  const run = useCallback(async (format: "md" | "pdf") => {
+    setStatus({ kind: "working" });
+    try {
+      await exportMemo(symbol, format);
+      setStatus({ kind: "idle" });
+    } catch (e: any) {
+      const code = e?.status;
+      if (code === 403) setStatus({ kind: "pro", msg: "Memo export is a Pro feature." });
+      else if (code === 404) setStatus({ kind: "none", msg: "Run an analysis on this stock first, then export." });
+      else setStatus({ kind: "error", msg: "Export failed — please try again." });
+    }
+  }, [symbol]);
+
+  const working = status.kind === "working";
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+        Export memo
+      </span>
+      <button type="button" onClick={() => run("md")} disabled={working} style={btnStyle(working)} title="Download as Markdown — opens in Word, Notion, Obsidian">
+        {working ? "…" : "Markdown"}
+      </button>
+      <button type="button" onClick={() => run("pdf")} disabled={working} style={btnStyle(working)} title="Open a print-ready page — save as PDF from the print dialog">
+        {working ? "…" : "PDF"}
+      </button>
+      {status.msg && (
+        <span
+          style={{
+            fontSize: "0.7rem",
+            color: status.kind === "error" ? "var(--tone-bad, #f87171)" : "var(--text-2, var(--muted))",
+          }}
+        >
+          {status.msg}
+          {status.kind === "pro" && (
+            <a href="#pricing" style={{ marginLeft: 6, color: "var(--accent, #1A8FD4)", textDecoration: "none" }}>
+              Upgrade →
+            </a>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function btnStyle(disabled: boolean): React.CSSProperties {
+  return {
+    fontSize: "0.72rem",
+    fontWeight: 600,
+    color: "var(--text-2, var(--text))",
+    background: "var(--card2, var(--card))",
+    border: "1px solid var(--border)",
+    borderRadius: 6,
+    padding: "3px 10px",
+    cursor: disabled ? "default" : "pointer",
+    opacity: disabled ? 0.5 : 1,
+    fontFamily: "inherit",
+  };
+}

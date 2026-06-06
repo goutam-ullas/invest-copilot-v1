@@ -20,6 +20,7 @@ import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useSymbolData } from "./useSymbolData";
 import { SymbolHero } from "./hero/SymbolHero";
+import { ExportMemoButton } from "./ExportMemoButton";
 import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
 import { TabBar, useHashTab } from "./tabs/TabBar";
 // 2026-05-15 IA redesign: 5 tabs collapsed to 3. ScenariosTab replaces
@@ -179,6 +180,12 @@ export function SymbolPage({
         </div>
       ) : (
         <>
+          {/* Export the analyst verdict as a portable memo (the "save to
+              your world" file bridge). Sits between hero and tabs. */}
+          <div style={{ padding: "8px 0 4px" }}>
+            <ExportMemoButton symbol={symbol} />
+          </div>
+
           {/* ───────────────── Tab bar (sticky) ───────────────── */}
           <TabBar active={tab} onChange={handleTabChange} />
 

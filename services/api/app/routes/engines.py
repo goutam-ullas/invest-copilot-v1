@@ -9721,3 +9721,39 @@ async def dcf_sensitivity(
     except Exception as e:
         log.exception("dcf_sensitivity failed for %s: %s", symbol, e)
         return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Investment-memo export (Pro) — the "save to your world" file bridge.
+# Turns the canonical Lead Analyst verdict into a portable Markdown file or
+# a print-ready HTML doc (browser "Save as PDF"). Pro-gated; Starter gets 403
+# and the frontend surfaces an upgrade nudge (show-don't-hide).
+# ---------------------------------------------------------------------------
+@router.get("/export/memo/{symbol}")
+def export_memo(
+    symbol: str,
+    format: str = Query("md", pattern="^(md|html)$"),
+    print: bool = Query(False, description="When html, auto-open the print dialog"),
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Export an investment memo for a symbol as Markdown or print-ready HTML."""
+    from fastapi.responses import HTMLResponse, Response
+    from ..engines.memo_export import build_memo, memo_to_markdown, memo_to_html
+
+    sym = (symbol or "").strip().upper()
+    memo = build_memo(sym, user_id)
+    if not memo:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No analysis on file for {sym}. Open its page to run one first.",
+        )
+
+    if format == "html":
+        return HTMLResponse(content=memo_to_html(memo, auto_print=bool(print)))
+
+    md = memo_to_markdown(memo)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{sym}-memo.md"'},
+    )
