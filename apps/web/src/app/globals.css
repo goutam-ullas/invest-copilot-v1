@@ -8177,10 +8177,10 @@ html { scroll-behavior: smooth; }
 .mcBandLabel { flex: 1; font-size: 0.78rem; color: var(--muted); }
 .mcBandValue { font-weight: 700; font-size: 0.95rem; }
 .mcBandPct { font-size: 0.82rem; font-weight: 600; min-width: 55px; text-align: right; }
-.mcStats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.mcStat { padding: 8px 12px; background: var(--card2); border-radius: 6px; }
-.mcStatLabel { display: block; font-size: 0.72rem; color: var(--muted); }
-.mcStatValue { display: block; font-size: 0.88rem; font-weight: 700; margin-top: 2px; }
+.mcStats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.mcStat { padding: 6px 8px; background: var(--card2); border-radius: 6px; }
+.mcStatLabel { display: block; font-size: 0.66rem; color: var(--muted); }
+.mcStatValue { display: block; font-size: 0.84rem; font-weight: 700; margin-top: 1px; }
 .mcFooter { font-size: 0.72rem; color: var(--muted); margin-top: 8px; }
 
 /* Screener */
@@ -8334,36 +8334,36 @@ html { scroll-behavior: smooth; }
 
 /* Result panel */
 .analysisResultPanel {
-  padding: 20px; border: 1px solid var(--border); border-radius: 12px;
-  background: var(--card); margin-bottom: 16px;
+  padding: 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); margin-bottom: 10px;
 }
 /* 2026-05-19 — lowered from 1.1rem/700 to match other chart subtitles
  * (rptChartLabel--title). Same hierarchy across Risk + Exposure. */
 .analysisResultTitle { font-size: 0.85rem; font-weight: 600; color: var(--text); margin: 0 0 6px; }
-.analysisResultDesc { font-size: 0.82rem; color: var(--muted); margin: 0 0 16px; line-height: 1.5; }
-.analysisResultActions { display: flex; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.analysisResultDesc { font-size: 0.78rem; color: var(--muted); margin: 0 0 10px; line-height: 1.4; }
+.analysisResultActions { display: flex; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 .analysisActionBtn {
-  padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent);
-  background: transparent; color: var(--accent); font-size: 0.78rem;
+  padding: 5px 12px; border-radius: 6px; border: 1px solid var(--accent);
+  background: transparent; color: var(--accent); font-size: 0.74rem;
   font-weight: 600; cursor: pointer; transition: background 0.15s;
 }
 .analysisActionBtn:hover { background: rgba(51,136,204,0.08); }
 .analysisError { text-align: center; padding: 40px; color: var(--muted); }
 
 /* Stress Test */
-.stressScenarioTabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+.stressScenarioTabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; }
 .stressScenarioTab {
-  padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px;
-  background: transparent; color: var(--muted); font-size: 0.75rem;
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
+  background: transparent; color: var(--muted); font-size: 0.72rem;
   cursor: pointer; font-weight: 600; transition: all 0.15s;
 }
 .stressScenarioTab:hover { border-color: var(--accent); color: var(--fg); }
 .stressScenarioTabActive { background: var(--accent); color: #fff; border-color: var(--accent); }
 
-.stressSummary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
-.stressSummaryItem { display: flex; flex-direction: column; gap: 2px; padding: 12px; background: rgba(var(--overlay-rgb),0.02); border-radius: 8px; }
-.stressSummaryLabel { font-size: 0.72rem; color: var(--muted); }
-.stressSummaryValue { font-size: 1.1rem; font-weight: 700; }
+.stressSummary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+.stressSummaryItem { display: flex; flex-direction: column; gap: 1px; padding: 8px; background: rgba(var(--overlay-rgb),0.02); border-radius: 6px; }
+.stressSummaryLabel { font-size: 0.66rem; color: var(--muted); }
+.stressSummaryValue { font-size: 0.94rem; font-weight: 700; }
 
 .stressSubtitle { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin: 0 0 8px; }
 
@@ -8429,10 +8429,10 @@ html { scroll-behavior: smooth; }
 .mcConeLabelText { font-size: 0.72rem; font-weight: 600; }
 .mcConePct { font-size: 0.68rem; font-weight: 700; margin-left: 6px; }
 
-.mcStats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.mcStatItem { display: flex; flex-direction: column; gap: 2px; padding: 10px; background: rgba(var(--overlay-rgb),0.02); border-radius: 8px; text-align: center; }
-.mcStatLabel { font-size: 0.68rem; color: var(--muted); }
-.mcStatValue { font-size: 1rem; font-weight: 700; }
+.mcStats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mcStatItem { display: flex; flex-direction: column; gap: 1px; padding: 6px; background: rgba(var(--overlay-rgb),0.02); border-radius: 6px; text-align: center; }
+.mcStatLabel { font-size: 0.62rem; color: var(--muted); }
+.mcStatValue { font-size: 0.88rem; font-weight: 700; }
 
 /* Factor Profile */
 .factorProfileGrid { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 16px; }

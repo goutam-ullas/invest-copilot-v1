@@ -110,6 +110,9 @@ const TOOL_LABELS: Record<string, string> = {
   etf_analysis: "Analyzing ETF",
   sector_lens: "Analyzing the sector",
   market_pulse: "Reading the market",
+  // Supplementary signals
+  symbol_intel: "Gathering signals",
+  recall_prior_work: "Checking prior analysis",
   // Agent tools
   create_finding: "Creating finding",
   propose_change: "Proposing change",

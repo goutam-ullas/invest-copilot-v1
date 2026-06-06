@@ -56,10 +56,10 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
-        padding: "14px 16px",
+        padding: "10px 12px",
         display: "flex",
         flexDirection: "column",
-        gap: 12,
+        gap: 8,
         marginTop: 4,
       }}
     >
@@ -78,9 +78,9 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
       {bottomLine && (
         <div
           style={{
-            fontSize: "0.94rem",
+            fontSize: "0.86rem",
             color: "var(--text)",
-            lineHeight: 1.5,
+            lineHeight: 1.45,
             fontWeight: 500,
           }}
         >
@@ -172,10 +172,10 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
 
 function Block({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
         style={{
-          fontSize: "0.58rem",
+          fontSize: "0.56rem",
           fontWeight: 700,
           letterSpacing: "0.08em",
           textTransform: "uppercase",
@@ -195,14 +195,14 @@ const listStyle: React.CSSProperties = {
   listStyle: "none",
   display: "flex",
   flexDirection: "column",
-  gap: 6,
+  gap: 4,
 };
 
 const liStyle: React.CSSProperties = {
   display: "flex",
-  gap: 8,
+  gap: 6,
   alignItems: "flex-start",
-  fontSize: "0.84rem",
+  fontSize: "0.78rem",
   color: "var(--text)",
-  lineHeight: 1.5,
+  lineHeight: 1.4,
 };

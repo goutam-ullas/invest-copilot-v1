@@ -194,10 +194,10 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
-        padding: "12px 14px",
+        padding: "10px 12px",
         display: "flex",
         flexDirection: "column",
-        gap: 10,
+        gap: 8,
         overflowX: "auto",
       }}
     >
@@ -209,7 +209,7 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: `minmax(80px, max-content) repeat(${dimensions.length}, minmax(140px, 1fr))`,
+          gridTemplateColumns: `minmax(60px, max-content) repeat(${dimensions.length}, minmax(105px, 1fr))`,
           gap: 6,
           fontSize: "0.78rem",
         }}
@@ -335,8 +335,8 @@ const symbolCellStyle: React.CSSProperties = {
   background: "var(--bg-inset)",
   border: "1px solid var(--border, rgba(255,255,255,0.06))",
   borderRadius: 6,
-  padding: "6px 8px",
-  fontSize: "0.86rem",
+  padding: "4px 6px",
+  fontSize: "0.82rem",
   fontWeight: 700,
   fontFamily: "inherit",
   textAlign: "left",
@@ -346,10 +346,10 @@ const cellStyle: React.CSSProperties = {
   background: "var(--bg-inset)",
   border: "1px solid var(--border, rgba(255,255,255,0.06))",
   borderRadius: 6,
-  padding: "6px 8px",
+  padding: "4px 6px",
   display: "flex",
   flexDirection: "column",
-  gap: 3,
+  gap: 2,
 };
 
 const mutedCellStyle: React.CSSProperties = {

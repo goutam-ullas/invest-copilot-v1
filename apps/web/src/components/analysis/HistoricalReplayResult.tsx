@@ -114,23 +114,23 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
       </MethodologyCard>
 
       {/* Headline numbers */}
-      <div style={{ display: "flex", gap: 24, flexWrap: "wrap", margin: "8px 0 20px" }}>
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", margin: "6px 0 12px" }}>
         <div>
-          <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
+          <div style={{ fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
             Portfolio
           </div>
-          <div style={{ fontSize: "1.55rem", fontWeight: 700, color: "var(--text)" }}>
+          <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)" }}>
             {portReturn >= 0 ? "+" : ""}{portReturn.toFixed(1)}%
           </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+          <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
             {fc(data.portfolio_dollar_impact || 0)}
           </div>
         </div>
         <div>
-          <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
+          <div style={{ fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
             S&amp;P 500
           </div>
-          <div style={{ fontSize: "1.55rem", fontWeight: 700, color: "var(--text)", opacity: 0.7 }}>
+          <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)", opacity: 0.7 }}>
             {benchReturn >= 0 ? "+" : ""}{benchReturn.toFixed(1)}%
           </div>
         </div>
