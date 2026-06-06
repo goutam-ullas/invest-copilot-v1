@@ -609,28 +609,6 @@ export function AppLayout() {
         </div>
       )}
 
-      {isDemoSession && (
-        <div className="demoBanner">
-          <span className="demoBannerText">
-            You&apos;re exploring sample data&ensp;·&ensp;Sign up to analyze your real portfolio (Esc to exit)
-          </span>
-          <a href="/signup" onClick={() => endDemoSession()} className="demoBannerBtn">Sign up free</a>
-          <a href="/signup?plan=pro" onClick={() => endDemoSession()} className="demoBannerBtnPro">Unlock Pro — free in beta</a>
-          {/* 2026-05-15 — demo users had the LEAST obvious feedback path
-              (icon-only FAB tucked in the corner) while signed-in beta
-              users got an explicit "Send feedback →" link. Mirror that
-              affordance here. */}
-          <a
-            href="/contact"
-            onClick={() => trackEvent("feedback_link_clicked", { source: "demo_banner", is_demo: true })}
-            className="demoBannerLink"
-          >
-            Send feedback →
-          </a>
-          <button onClick={() => { endDemoSession(); window.location.href = "/"; }} className="demoBannerExit">✕ Exit demo</button>
-        </div>
-      )}
-
       {/* 2026-05-17 — betaBanner retired. Three roles collapsed:
             - "BETA" indicator → users already know they're in beta;
               the DEMO badge in TopNav is sufficient state
