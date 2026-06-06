@@ -1,4 +1,5 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
+import { ProductPreview } from "./ProductPreview";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: PLANS / pricing section removed during beta — beta access is not
@@ -150,11 +151,15 @@ export function LandingPage() {
         </p>
       </section>
 
-      {/* ── Sample (stock + portfolio side-by-side) ──────────────
-          Phase 7.54b — restored 2-col layout: LHS cycler (per-stock
-          view), RHS health tiles + stress table (portfolio view).
-          Moved above "How it works" so the product sits in the
-          first viewport without bloating the hero. */}
+      {/* ── Product Preview ───────────────────────────────────── */}
+      <section className="landingSection" style={{ maxWidth: 1000, margin: "0 auto", padding: "0 24px 48px" }}>
+        <ProductPreview />
+        <p style={{ textAlign: "center", fontSize: "0.74rem", color: "var(--muted)", marginTop: 12 }}>
+          Terminal on the left. Research on the right. Everything interactive.
+        </p>
+      </section>
+
+      {/* ── How it works + Sample ─────────────────────────────── */}
       <section id="sample" className="landingSection">
         {/* How it works — merged into the sample section */}
         <h2 className="landingSectionTitle" id="how">How it works</h2>
