@@ -9,6 +9,7 @@ import type { Screen } from "@/components/layout/AppLayout";
 import { ScreenerResultsTable } from "./ScreenerResultsTable";
 import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 import { CompareResultCard } from "./CompareResultCard";
+import { GenericToolResult } from "./GenericToolResult";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
@@ -1058,7 +1059,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                       onOpenResearch={onOpenResearch}
                     />
                   ) : (
-                    <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
+                    <GenericToolResult result={toolResult} />
                   )
                 )}
                 {!streaming && toolResult?.next_actions?.length > 0 && (

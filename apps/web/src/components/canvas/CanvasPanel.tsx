@@ -7,6 +7,7 @@ import { CompareResultCard } from "@/components/chat/CompareResultCard";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { PortfolioSummaryResult } from "@/components/chat/PortfolioSummaryResult";
 import { ForensicResultCard } from "@/components/chat/ForensicResultCard";
+import { GenericToolResult } from "@/components/chat/GenericToolResult";
 import { ValuationPanel } from "./ValuationPanel";
 import { OptionsSignalCard } from "./OptionsSignalCard";
 
@@ -214,19 +215,7 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
     return <ForensicResultCard data={data} onOpenResearch={onOpenResearch} />;
   }
 
-  return (
-    <pre style={{
-      fontSize: "0.74rem",
-      color: "var(--text-2)",
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word",
-      margin: 0,
-      maxHeight: 400,
-      overflow: "auto",
-    }}>
-      {typeof data === "string" ? data : JSON.stringify(data, null, 2)}
-    </pre>
-  );
+  return <GenericToolResult result={data} />;
 }
 
 export function MinimizedPanel({ panel }: { panel: CanvasPanelType }) {
