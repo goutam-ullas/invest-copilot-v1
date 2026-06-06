@@ -88,7 +88,14 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
 
   const [result, setResult] = useState<DCFRecalcResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Keep the callback in a ref so it is NOT an effect dependency. Passing an
+  // inline onRecalcResult would change identity every render, reset the
+  // debounce timer on each parent render, and starve the recalc — i.e. the
+  // valuation would never auto-update.
+  const onRecalcRef = useRef(onRecalcResult);
+  onRecalcRef.current = onRecalcResult;
 
   const handleChange = useCallback((key: string, val: number) => {
     setValues((prev) => ({ ...prev, [key]: val }));
@@ -103,27 +110,33 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
     [values, analystValues]
   );
 
-  // Debounced API call when any slider changes
+  // Debounced auto-recalc whenever an assumption changes. Deps deliberately
+  // exclude onRecalcResult (see ref above) so the debounce can settle.
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
       setLoading(true);
+      setFailed(false);
       try {
         const overrides: Record<string, number> = {};
         for (const s of SLIDERS) {
           overrides[s.paramKey] = values[s.key];
         }
         const r = await recalcDCF(symbol, scenario, overrides);
-        setResult(r);
-        onRecalcResult?.(r);
+        if (r && r.ok && r.implied_price != null) {
+          setResult(r);
+          onRecalcRef.current?.(r);
+        } else {
+          setFailed(true);
+        }
       } catch {
-        // silently fail — sliders still work
+        setFailed(true);
       } finally {
         setLoading(false);
       }
     }, 250);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [values, symbol, scenario, onRecalcResult]);
+  }, [values, symbol, scenario]);
 
   const implied = result?.implied_price;
   const upside = result?.upside_pct;
@@ -173,40 +186,42 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
               ↺ Reset to analyst
             </button>
           )}
-          {implied != null && (
-            <span style={{
-              fontSize: "0.84rem",
-              fontWeight: 600,
-              fontVariantNumeric: "tabular-nums",
-              color: "var(--text)",
-            }}>
-              Your fair value: <span style={{
-                color: upside != null && upside > 0 ? "var(--tone-good)" : upside != null && upside < 0 ? "var(--tone-bad)" : "var(--text)",
-              }}>
-                ${implied.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </span>
-              {upside != null && (
-                <span style={{
-                  fontSize: "0.74rem",
-                  fontWeight: 400,
-                  marginLeft: 6,
-                  color: upside > 0 ? "var(--tone-good)" : "var(--tone-bad)",
+          <span style={{
+            fontSize: "0.84rem",
+            fontWeight: 600,
+            fontVariantNumeric: "tabular-nums",
+            color: "var(--text)",
+          }}>
+            {implied != null ? (
+              <>
+                Your fair value: <span style={{
+                  color: upside != null && upside > 0 ? "var(--tone-good)" : upside != null && upside < 0 ? "var(--tone-bad)" : "var(--text)",
                 }}>
-                  ({upside > 0 ? "+" : ""}{upside.toFixed(1)}%)
+                  ${implied.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 </span>
-              )}
-              {originalPrice != null && implied !== originalPrice && (
-                <span style={{
-                  fontSize: "0.68rem",
-                  color: "var(--muted)",
-                  marginLeft: 8,
-                }}>
-                  vs analyst base ${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                </span>
-              )}
-              {loading && <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 6 }}>...</span>}
-            </span>
-          )}
+                {upside != null && (
+                  <span style={{
+                    fontSize: "0.74rem",
+                    fontWeight: 400,
+                    marginLeft: 6,
+                    color: upside > 0 ? "var(--tone-good)" : "var(--tone-bad)",
+                  }}>
+                    ({upside > 0 ? "+" : ""}{upside.toFixed(1)}%)
+                  </span>
+                )}
+                {originalPrice != null && implied !== originalPrice && (
+                  <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 8 }}>
+                    vs analyst base ${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  </span>
+                )}
+                {loading && <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 6 }}>…</span>}
+              </>
+            ) : loading ? (
+              <span style={{ fontWeight: 400, color: "var(--muted)" }}>Calculating fair value…</span>
+            ) : failed ? (
+              <span style={{ fontWeight: 400, color: "var(--muted)" }}>Couldn’t reprice this stock right now</span>
+            ) : null}
+          </span>
         </div>
       </div>
 

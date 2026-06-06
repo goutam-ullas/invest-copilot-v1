@@ -2679,6 +2679,20 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         "verdict already contains."
     )
 
+    # Base-scenario DCF inputs — always included (even at summary depth) so the
+    # interactive valuation panel seeds its sliders from the analyst's real
+    # assumptions instead of generic defaults.
+    base_assumptions = None
+    _psa = cl.get("per_scenario_assumptions")
+    if isinstance(_psa, dict) and isinstance(_psa.get("base"), dict):
+        _b = _psa["base"]
+        base_assumptions = {
+            k: _b.get(k) for k in (
+                "revenue_cagr", "growth", "ebitda_margin", "margin",
+                "wacc", "terminal_growth", "exit_multiple",
+            ) if _b.get(k) is not None
+        } or None
+
     out = {
         "type": "get_la_verdict",
         "ok": True,
@@ -2691,6 +2705,7 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         "expected_price": cl.get("expected_price"),
         "upside_pct": tr.get("upside_pct"),
         "scenarios": scenarios,
+        "base_assumptions": base_assumptions,
         "variant_perception": cl.get("variant_perception"),
         "thesis_one_liner": thesis_one_liner,
         "risk_reward_ratio": cl.get("risk_reward_ratio"),

@@ -31,7 +31,10 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
   // valuation_deep_dive uses scenarios.base.assumptions. Try all known shapes.
   const scenarios = data?.scenarios || data?.scenario_breakdown;
   const baseScenario = scenarios?.base || {};
-  const psaBase = data?.reasoning?.per_scenario_assumptions?.base || {};
+  // base_assumptions is always present on get_la_verdict; per_scenario_assumptions
+  // appears at depth=full. Try every known source so the sliders seed from the
+  // analyst's real inputs rather than generic defaults.
+  const psaBase = data?.base_assumptions || data?.reasoning?.per_scenario_assumptions?.base || {};
   const assumptions = baseScenario?.assumptions || data?.assumptions || psaBase || {};
 
   const defaults: Record<string, number> = {
