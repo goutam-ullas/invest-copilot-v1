@@ -23,6 +23,8 @@
  */
 
 import React from "react";
+import { Jargon } from "@/components/shared/Jargon";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 type Tone = "good" | "warn" | "bad" | "muted";
 
@@ -64,7 +66,7 @@ type Props = {
 
 // ─── Cell shape ─────────────────────────────────────────────────────
 
-type CellMetric = { label: string; value: string; tone: Tone };
+type CellMetric = { label: string; value: string; tone: Tone; term?: GlossaryTerm };
 
 function fmtPct(x: number | null | undefined, digits = 1): string {
   if (typeof x !== "number" || !Number.isFinite(x)) return "—";
@@ -96,14 +98,15 @@ function distillCell(
     if (typeof forensic.piotroski_f === "number") {
       const f = forensic.piotroski_f;
       const tone: Tone = f >= 7 ? "good" : f >= 4 ? "warn" : "bad";
-      out.push({ label: "Piotroski", value: `${f}/9`, tone });
+      out.push({ label: "Financial strength", value: `${f}/9`, tone, term: "piotroski_f" });
     }
     if (typeof forensic.beneish_m === "number") {
       const flagged = forensic.beneish_flag === true;
       out.push({
-        label: "Beneish",
-        value: forensic.beneish_m.toFixed(2),
+        label: "Accounting",
+        value: flagged ? "Flagged" : "Clean",
         tone: flagged ? "bad" : "good",
+        term: "beneish_m",
       });
     }
     return out.slice(0, 2);
@@ -118,11 +121,11 @@ function distillCell(
     const out: CellMetric[] = [];
     if (typeof fwdPe === "number") {
       const tone: Tone = fwdPe < 15 ? "good" : fwdPe < 25 ? "warn" : "bad";
-      out.push({ label: "Fwd P/E", value: fmtMultiple(fwdPe), tone });
+      out.push({ label: "Fwd P/E", value: fmtMultiple(fwdPe), tone, term: "pe_fwd" });
     }
     if (typeof evEbitda === "number") {
       const tone: Tone = evEbitda < 12 ? "good" : evEbitda < 20 ? "warn" : "bad";
-      out.push({ label: "EV/EBITDA", value: fmtMultiple(evEbitda), tone });
+      out.push({ label: "EV/EBITDA", value: fmtMultiple(evEbitda), tone, term: "ev_ebitda" });
     }
     return out.slice(0, 2);
   }
@@ -134,11 +137,11 @@ function distillCell(
     const out: CellMetric[] = [];
     if (typeof revisions === "number") {
       const tone: Tone = revisions > 2 ? "good" : revisions > -2 ? "muted" : "bad";
-      out.push({ label: "EPS revs", value: fmtPct(revisions), tone });
+      out.push({ label: "Est. revisions", value: fmtPct(revisions), tone });
     }
     if (typeof ret6m === "number") {
       const tone: Tone = ret6m > 10 ? "good" : ret6m > -5 ? "muted" : "bad";
-      out.push({ label: "6m return", value: fmtPct(ret6m), tone });
+      out.push({ label: "6-mo return", value: fmtPct(ret6m), tone });
     }
     return out.slice(0, 2);
   }
@@ -149,16 +152,95 @@ function distillCell(
     if (typeof forensic.altman_z === "number") {
       const z = forensic.altman_z;
       const tone: Tone = z >= 3 ? "good" : z >= 1.8 ? "warn" : "bad";
-      out.push({ label: "Altman Z", value: fmtScore(z, 2), tone });
+      out.push({ label: "Bankruptcy risk", value: fmtScore(z, 2), tone, term: "altman_z" });
     }
     if (typeof forensic.beneish_m === "number") {
       const flagged = forensic.beneish_flag === true;
-      out.push({ label: "Beneish", value: forensic.beneish_m.toFixed(2), tone: flagged ? "bad" : "good" });
+      out.push({ label: "Accounting", value: flagged ? "Flagged" : "Clean", tone: flagged ? "bad" : "good", term: "beneish_m" });
     }
     return out.slice(0, 2);
   }
 
   return [];
+}
+
+// ─── Verdict synthesis ──────────────────────────────────────────────
+// Pick the leading symbol per dimension so the user gets a one-line
+// "who wins what" before scanning the matrix. Higher is better on every
+// dimension except valuation, where a lower forward P/E is cheaper.
+const DIM_LEADER_PHRASE: Record<Dimension, string> = {
+  quality: "quality",
+  valuation: "value",
+  momentum: "momentum",
+  risk: "balance-sheet safety",
+};
+
+function dimScalar(dim: Dimension, tools: Record<string, any> | undefined): { value: number; lowerIsBetter: boolean } | null {
+  if (!tools) return null;
+  if (dim === "quality") {
+    const f = tools.forensic_check?.signals?.piotroski_f;
+    return typeof f === "number" ? { value: f, lowerIsBetter: false } : null;
+  }
+  if (dim === "valuation") {
+    const dd = tools.valuation_deep_dive || {};
+    const summary = dd.summary || dd.valuation || {};
+    const pe = summary.pe_fwd ?? summary.forward_pe ?? dd.pe_fwd;
+    return typeof pe === "number" && pe > 0 ? { value: pe, lowerIsBetter: true } : null;
+  }
+  if (dim === "momentum") {
+    const em = tools.estimate_momentum || {};
+    const ret6m = em.ret_6m ?? em.price_momentum_6m ?? em.return_6m;
+    return typeof ret6m === "number" ? { value: ret6m, lowerIsBetter: false } : null;
+  }
+  if (dim === "risk") {
+    const z = tools.forensic_check?.signals?.altman_z;
+    return typeof z === "number" ? { value: z, lowerIsBetter: false } : null;
+  }
+  return null;
+}
+
+function buildCompareVerdict(
+  symbols: string[],
+  dimensions: Dimension[],
+  perSymbol: Record<string, { tools?: Record<string, any>; error?: string }>,
+): string | null {
+  // For each dimension, find the leading symbol.
+  const leaderByDim = new Map<Dimension, string>();
+  for (const dim of dimensions) {
+    let best: { sym: string; value: number; lowerIsBetter: boolean } | null = null;
+    for (const sym of symbols) {
+      const row = perSymbol[sym];
+      if (row?.error) continue;
+      const s = dimScalar(dim, row?.tools);
+      if (!s) continue;
+      if (
+        !best ||
+        (s.lowerIsBetter ? s.value < best.value : s.value > best.value)
+      ) {
+        best = { sym, value: s.value, lowerIsBetter: s.lowerIsBetter };
+      }
+    }
+    if (best) leaderByDim.set(dim, best.sym);
+  }
+  if (leaderByDim.size === 0) return null;
+
+  // Group dimensions by their leading symbol → "NVDA leads on quality & momentum".
+  const dimsBySym = new Map<string, Dimension[]>();
+  for (const [dim, sym] of leaderByDim) {
+    const arr = dimsBySym.get(sym) || [];
+    arr.push(dim);
+    dimsBySym.set(sym, arr);
+  }
+  const fragments: string[] = [];
+  for (const [sym, dims] of dimsBySym) {
+    const phrases = dims.map((d) => DIM_LEADER_PHRASE[d]);
+    const joined =
+      phrases.length === 1 ? phrases[0]
+      : phrases.length === 2 ? `${phrases[0]} & ${phrases[1]}`
+      : `${phrases.slice(0, -1).join(", ")} & ${phrases[phrases.length - 1]}`;
+    fragments.push(`${sym} leads on ${joined}`);
+  }
+  return fragments.join(" · ") + ".";
 }
 
 // ─── Renderer ────────────────────────────────────────────────────────
@@ -187,6 +269,8 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
     );
   }
 
+  const verdict = buildCompareVerdict(symbols, dimensions, perSymbol);
+
   return (
     <div
       style={{
@@ -205,6 +289,25 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
         Comparison · {symbols.length} symbols × {dimensions.length} dimension
         {dimensions.length === 1 ? "" : "s"}
       </div>
+
+      {/* Verdict-first band — plain-English "who leads on what" before the
+          metric matrix, so a non-expert gets the takeaway at a glance. */}
+      {verdict && (
+        <div
+          style={{
+            fontSize: "0.82rem",
+            fontWeight: 600,
+            color: "var(--text)",
+            lineHeight: 1.4,
+            padding: "6px 8px",
+            background: "var(--bg-inset)",
+            border: "1px solid var(--border-soft, var(--border))",
+            borderRadius: 6,
+          }}
+        >
+          {verdict}
+        </div>
+      )}
 
       <div
         style={{
@@ -278,12 +381,15 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
                           style={{
                             fontSize: "0.66rem",
                             color: "var(--muted)",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.04em",
+                            letterSpacing: "0.02em",
                             fontWeight: 600,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 2,
                           }}
                         >
                           {m.label}
+                          {m.term && <Jargon term={m.term} iconOnly />}
                         </span>
                         <span
                           style={{

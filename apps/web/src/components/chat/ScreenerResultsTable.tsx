@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
+import { Jargon } from "@/components/shared/Jargon";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 type ScreenerRow = {
   symbol: string;
@@ -49,22 +51,91 @@ function fmtPct(v: number | string | null | undefined): string {
   return `${(n * 100).toFixed(1)}%`;
 }
 
-const COLUMNS: { key: SortKey; label: string; align: "left" | "right" }[] = [
+// Quality score arrives 0-1; display + tone on the 0-100 scale. Higher = better,
+// so this is the one column where a good/warn/bad tint is unambiguous (unlike a
+// valuation multiple, where "high" can be justified by growth — we deliberately
+// leave those neutral to avoid misleading a non-expert).
+// House style (matches PortfolioSummaryResult): only genuine risk gets color.
+// A strong score reads as neutral-but-bold text, not a green light; a weak one
+// (the actual risk flag) lights up red.
+type Tone = "good" | "warn" | "bad" | "muted";
+const TONE_COLOR: Record<Tone, string> = {
+  good: "var(--text)",
+  warn: "var(--text-2, var(--muted))",
+  bad: "var(--tone-bad, #f87171)",
+  muted: "var(--muted)",
+};
+function toneQuality(score0to100: number | null): Tone {
+  if (score0to100 == null) return "muted";
+  if (score0to100 >= 70) return "good";
+  if (score0to100 >= 40) return "warn";
+  return "bad";
+}
+
+const COLUMNS: { key: SortKey; label: string; align: "left" | "right"; term?: GlossaryTerm }[] = [
   { key: "symbol", label: "Symbol", align: "left" },
   { key: "market_cap", label: "Mkt Cap", align: "right" },
-  { key: "pe_fwd", label: "Fwd P/E", align: "right" },
-  { key: "ev_ebitda", label: "EV/EBITDA", align: "right" },
-  { key: "div_yield", label: "Div Yld", align: "right" },
-  { key: "score_quality", label: "Quality", align: "right" },
+  { key: "pe_fwd", label: "Fwd P/E", align: "right", term: "pe_fwd" },
+  { key: "ev_ebitda", label: "EV/EBITDA", align: "right", term: "ev_ebitda" },
+  { key: "div_yield", label: "Div Yld", align: "right", term: "div_yield" },
+  { key: "score_quality", label: "Quality", align: "right", term: "quality_score" },
 ];
+
+// ── Verdict synthesis ──────────────────────────────────────────────────
+// The backend screener returns no plain-English summary, so we synthesize a
+// scannable, honest headline from the rows themselves: count, dominant sector,
+// how the group is priced, and a standout. This is the "verdict first" line a
+// non-professional reads before the table of numbers.
+function buildVerdict(rows: ScreenerRow[], totalMatches?: number): { headline: string; detail: string } | null {
+  if (!rows.length) return null;
+  const n = totalMatches ?? rows.length;
+
+  // Dominant sector
+  const sectorCounts = new Map<string, number>();
+  for (const r of rows) {
+    const s = r.sector?.split(" ")[0];
+    if (s) sectorCounts.set(s, (sectorCounts.get(s) || 0) + 1);
+  }
+  let topSector: string | null = null;
+  let topSectorN = 0;
+  for (const [s, c] of sectorCounts) if (c > topSectorN) { topSector = s; topSectorN = c; }
+
+  // Valuation character (median forward P/E)
+  const pes = rows.map((r) => num(r.pe_fwd)).filter((x): x is number => x != null && x > 0).sort((a, b) => a - b);
+  const medianPe = pes.length ? pes[Math.floor(pes.length / 2)] : null;
+  const valueChar =
+    medianPe == null ? null
+    : medianPe < 15 ? "cheaply valued as a group"
+    : medianPe <= 25 ? "fairly valued as a group"
+    : "priced for growth";
+
+  // Cheapest standout
+  let cheapest: ScreenerRow | null = null;
+  let cheapestPe = Infinity;
+  for (const r of rows) {
+    const pe = num(r.pe_fwd);
+    if (pe != null && pe > 0 && pe < cheapestPe) { cheapest = r; cheapestPe = pe; }
+  }
+
+  const headline = `${n} ${n === 1 ? "stock matches" : "stocks match"} your screen`;
+  const parts: string[] = [];
+  if (topSector && topSectorN > 1) parts.push(`mostly ${topSector} (${topSectorN})`);
+  if (medianPe != null && valueChar) parts.push(`median forward P/E ${medianPe.toFixed(0)}× — ${valueChar}`);
+  if (cheapest && Number.isFinite(cheapestPe)) parts.push(`cheapest: ${cheapest.symbol} (${cheapestPe.toFixed(0)}×)`);
+  const detail = parts.length ? parts.join(" · ") : "Sorted by market cap.";
+  return { headline, detail };
+}
 
 export function ScreenerResultsTable({
   results,
   totalMatches,
+  query,
   onOpenResearch,
 }: {
   results: ScreenerRow[];
   totalMatches?: number;
+  /** The user's natural-language screen query, if available — shown as context. */
+  query?: string;
   onOpenResearch?: (symbol: string) => void;
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("market_cap");
@@ -103,6 +174,8 @@ export function ScreenerResultsTable({
     return items;
   }, [results, sortKey, sortDir]);
 
+  const verdict = useMemo(() => buildVerdict(results, totalMatches), [results, totalMatches]);
+
   const formatCell = (row: ScreenerRow, key: SortKey): string => {
     switch (key) {
       case "symbol":
@@ -126,6 +199,37 @@ export function ScreenerResultsTable({
 
   return (
     <div style={{ marginTop: 6 }}>
+      {/* Verdict-first band — plain-English headline before any numbers, so a
+          non-expert understands the result at a glance. */}
+      {verdict && (
+        <div
+          style={{
+            padding: "8px 10px",
+            marginBottom: 8,
+            background: "var(--card2, var(--bg-inset))",
+            border: "1px solid var(--border-soft, var(--border))",
+            borderRadius: 8,
+          }}
+        >
+          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>
+            {verdict.headline}
+          </div>
+          {query && (
+            <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2, fontStyle: "italic" }}>
+              “{query}”
+            </div>
+          )}
+          <div style={{ fontSize: "0.72rem", color: "var(--text-2, var(--muted))", marginTop: 4, lineHeight: 1.45 }}>
+            {verdict.detail}
+          </div>
+          {onOpenResearch && (
+            <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
+              Click any stock to open full research.
+            </div>
+          )}
+        </div>
+      )}
+
       {totalMatches != null && totalMatches > results.length && (
         <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>
           Showing {results.length} of {totalMatches} matches
@@ -160,52 +264,82 @@ export function ScreenerResultsTable({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {col.label}
-                  {sortKey === col.key && (
-                    <span style={{ marginLeft: 3, fontSize: "0.6rem" }}>
-                      {sortDir === "asc" ? "▲" : "▼"}
-                    </span>
-                  )}
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 3,
+                      justifyContent: col.align === "right" ? "flex-end" : "flex-start",
+                    }}
+                  >
+                    {col.label}
+                    {col.term && (
+                      // Stop propagation so tapping the (?) opens the glossary
+                      // tooltip without also triggering a column sort.
+                      <span onClick={(e) => e.stopPropagation()} style={{ textTransform: "none", letterSpacing: "normal" }}>
+                        <Jargon term={col.term} iconOnly />
+                      </span>
+                    )}
+                    {sortKey === col.key && (
+                      <span style={{ marginLeft: 1, fontSize: "0.6rem" }}>
+                        {sortDir === "asc" ? "▲" : "▼"}
+                      </span>
+                    )}
+                  </span>
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {sorted.map((row) => (
-              <tr
-                key={row.symbol}
-                onClick={() => onOpenResearch?.(row.symbol)}
-                style={{ cursor: onOpenResearch ? "pointer" : "default" }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-inset)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-              >
-                {COLUMNS.map((col) => (
-                  <td
-                    key={col.key}
-                    style={{
-                      textAlign: col.align,
-                      padding: "5px 8px",
-                      borderBottom: "1px solid var(--border)",
-                      color: col.key === "symbol" ? "var(--text)" : "var(--muted)",
-                      fontWeight: col.key === "symbol" ? 600 : 400,
-                    }}
-                  >
-                    {col.key === "symbol" ? (
-                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span>{row.symbol}</span>
-                        {row.sector && (
-                          <span style={{ fontSize: "0.65rem", opacity: 0.5 }}>
-                            {row.sector.split(" ")[0]}
+            {sorted.map((row) => {
+              const qualityPct = (() => {
+                const q = num(row.score_quality);
+                return q != null ? q * 100 : null;
+              })();
+              return (
+                <tr
+                  key={row.symbol}
+                  onClick={() => onOpenResearch?.(row.symbol)}
+                  style={{ cursor: onOpenResearch ? "pointer" : "default" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-inset)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                >
+                  {COLUMNS.map((col) => {
+                    const isQuality = col.key === "score_quality";
+                    const color =
+                      col.key === "symbol" ? "var(--text)"
+                      : isQuality ? TONE_COLOR[toneQuality(qualityPct)]
+                      : "var(--muted)";
+                    return (
+                      <td
+                        key={col.key}
+                        style={{
+                          textAlign: col.align,
+                          padding: "5px 8px",
+                          borderBottom: "1px solid var(--border)",
+                          color,
+                          fontWeight: col.key === "symbol" || isQuality ? 600 : 400,
+                          fontVariantNumeric: col.key === "symbol" ? undefined : "tabular-nums",
+                        }}
+                      >
+                        {col.key === "symbol" ? (
+                          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span>{row.symbol}</span>
+                            {row.sector && (
+                              <span style={{ fontSize: "0.65rem", opacity: 0.5 }}>
+                                {row.sector.split(" ")[0]}
+                              </span>
+                            )}
                           </span>
+                        ) : (
+                          formatCell(row, col.key)
                         )}
-                      </span>
-                    ) : (
-                      formatCell(row, col.key)
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

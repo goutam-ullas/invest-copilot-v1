@@ -117,6 +117,14 @@ export const GLOSSARY = {
       "Annualized dividend per share divided by current stock price. The cash income an investor would collect per dollar invested, before any price appreciation.",
     domain: "valuation",
   },
+  quality_score: {
+    label: "Quality Score",
+    short: "Quality",
+    definition:
+      "Dawo's 0–100 composite of a company's financial strength — profitability, margins, balance-sheet health, and cash-flow consistency. Higher means a sturdier, better-run business.",
+    why_it_matters: "Above 70 = strong; 40–70 = average; below 40 = weak. A high score doesn't mean the stock is cheap — it means the business is solid.",
+    domain: "quality",
+  },
   dcf: {
     label: "Discounted Cash Flow (DCF)",
     short: "DCF",
@@ -137,6 +145,22 @@ export const GLOSSARY = {
     short: "SOTP",
     definition:
       "Values each business segment separately at appropriate multiples, then adds them up. Reveals hidden value when one division (e.g. AWS inside Amazon) deserves a much higher multiple than the consolidated company gets.",
+    domain: "valuation",
+  },
+  terminal_growth: {
+    label: "Terminal Growth Rate",
+    short: "Terminal Growth",
+    definition:
+      "The rate a company's cash flows are assumed to grow forever, beyond the explicit forecast. A DCF input.",
+    why_it_matters: "Should stay at or below long-run economic growth (~2–3%). Anything higher implies the company outgrows the entire economy forever — usually unrealistic.",
+    domain: "valuation",
+  },
+  exit_multiple: {
+    label: "Exit Multiple",
+    short: "Exit Multiple",
+    definition:
+      "The valuation multiple (e.g. P/E or EV/EBITDA) applied to the final forecast year to estimate what the business is worth at the end of the projection.",
+    why_it_matters: "Market average is roughly 15–18× earnings. A high exit multiple assumes the market will always pay a premium for this stock.",
     domain: "valuation",
   },
   ntm: {

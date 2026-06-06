@@ -1042,6 +1042,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                     <ScreenerResultsTable
                       results={toolResult.results}
                       totalMatches={toolResult.total_matches}
+                      query={toolResult.query}
                       onOpenResearch={onOpenResearch}
                     />
                   ) : isRiskTool ? (

@@ -200,6 +200,7 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
       <ScreenerResultsTable
         results={data.results}
         totalMatches={data.total_matches}
+        query={data.query}
         onOpenResearch={onOpenResearch}
       />
     );
