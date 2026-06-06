@@ -1,5 +1,4 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
-import { ProductPreview } from "./ProductPreview";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: PLANS / pricing section removed during beta — beta access is not
@@ -151,11 +150,19 @@ export function LandingPage() {
         </p>
       </section>
 
-      {/* ── Product Preview ───────────────────────────────────── */}
+      {/* ── Product Preview (animated GIF of real product) ───── */}
       <section className="landingSection" style={{ maxWidth: 1000, margin: "0 auto", padding: "0 24px 48px" }}>
-        <ProductPreview />
+        <div className="landingScreenshotFrame">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/product-preview.gif"
+            alt="Dawo stock research demo — asking for a verdict on NVDA and seeing the full analysis with bull and bear scenarios"
+            className="landingScreenshotImg"
+            loading="eager"
+          />
+        </div>
         <p style={{ textAlign: "center", fontSize: "0.74rem", color: "var(--muted)", marginTop: 12 }}>
-          Terminal on the left. Research on the right. Everything interactive.
+          Ask any question. Get institutional-grade research with a full evidence trail.
         </p>
       </section>
 
