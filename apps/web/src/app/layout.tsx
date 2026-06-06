@@ -44,7 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `(function(){var t=localStorage.getItem("dawo_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;})();` }} />
+        <script dangerouslySetInnerHTML={{ __html: `(function(){var t=localStorage.getItem("dawo_theme");document.documentElement.dataset.theme=(t==="dark")?"dark":"light";})();` }} />
       </head>
       <body>
         <ConsentProvider>{children}</ConsentProvider>
