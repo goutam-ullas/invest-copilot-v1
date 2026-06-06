@@ -151,10 +151,10 @@ export function PortfolioSummaryResult({ data }: Props) {
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderLeft: `3px solid ${accentColor}`,
         borderRadius: 8,
-        padding: "14px 16px",
+        padding: "10px 12px",
         display: "flex",
         flexDirection: "column",
-        gap: 14,
+        gap: 10,
       }}
     >
       <div
@@ -178,8 +178,8 @@ export function PortfolioSummaryResult({ data }: Props) {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
-              gap: 8,
+              gridTemplateColumns: "repeat(auto-fit, minmax(90px, 1fr))",
+              gap: 6,
             }}
           >
             {perf.total_return != null && (
@@ -234,8 +234,8 @@ export function PortfolioSummaryResult({ data }: Props) {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-              gap: 8,
+              gridTemplateColumns: "repeat(auto-fit, minmax(90px, 1fr))",
+              gap: 6,
             }}
           >
             {typeof conc.hhi === "number" && (
@@ -279,17 +279,17 @@ export function PortfolioSummaryResult({ data }: Props) {
       {/* ── Risk flags ─────────────────────────────────────── */}
       {riskFlags.length > 0 && (
         <Section label={`Risk flags · ${riskFlags.length}`}>
-          <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
+          <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4 }}>
             {riskFlags.map((f, i) => (
               <li
                 key={i}
                 style={{
                   display: "flex",
-                  gap: 8,
+                  gap: 6,
                   alignItems: "flex-start",
-                  fontSize: "0.82rem",
+                  fontSize: "0.76rem",
                   color: "var(--text)",
-                  lineHeight: 1.5,
+                  lineHeight: 1.4,
                 }}
               >
                 <span
@@ -355,10 +355,10 @@ export function PortfolioSummaryResult({ data }: Props) {
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
         style={{
-          fontSize: "0.58rem",
+          fontSize: "0.56rem",
           fontWeight: 700,
           letterSpacing: "0.08em",
           textTransform: "uppercase",
@@ -379,10 +379,10 @@ function MetricTile({ label, value, tone }: { label: string; value: string; tone
         background: "var(--bg-inset)",
         border: "1px solid var(--border, rgba(255,255,255,0.06))",
         borderRadius: 6,
-        padding: "6px 10px",
+        padding: "4px 8px",
         display: "flex",
         flexDirection: "column",
-        gap: 2,
+        gap: 1,
       }}
     >
       <div
@@ -398,7 +398,7 @@ function MetricTile({ label, value, tone }: { label: string; value: string; tone
       </div>
       <div
         style={{
-          fontSize: "0.92rem",
+          fontSize: "0.88rem",
           fontWeight: 700,
           color: TONE_COLOR[tone],
           fontVariantNumeric: "tabular-nums",
@@ -432,7 +432,7 @@ function SectorBar({ weights }: { weights: Array<{ sector: string; weight: numbe
         style={{
           display: "flex",
           width: "100%",
-          minHeight: 28,
+          minHeight: 24,
           borderRadius: 6,
           overflow: "hidden",
           border: "1px solid var(--border, rgba(255,255,255,0.06))",
@@ -474,9 +474,9 @@ function SectorBar({ weights }: { weights: Array<{ sector: string; weight: numbe
         style={{
           display: "flex",
           flexWrap: "wrap",
-          gap: 8,
-          marginTop: 6,
-          fontSize: "0.72rem",
+          gap: 6,
+          marginTop: 4,
+          fontSize: "0.68rem",
           color: "var(--muted)",
         }}
       >

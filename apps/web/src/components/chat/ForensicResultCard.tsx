@@ -226,7 +226,7 @@ export function ForensicResultCard({ data, onOpenResearch }: Props) {
         </span>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 6 }}>
         {badges.map((b, i) => (
           <BadgeTile key={i} badge={b} />
         ))}
@@ -248,16 +248,16 @@ function BadgeTile({ badge }: { badge: Badge }) {
         background: "var(--bg-inset)",
         border: "1px solid var(--border, rgba(255,255,255,0.06))",
         borderRadius: 6,
-        padding: "6px 8px",
+        padding: "4px 8px",
         display: "flex",
         flexDirection: "column",
-        gap: 2,
+        gap: 1,
       }}
       title={badge.tip}
     >
       <div
         style={{
-          fontSize: "0.6rem",
+          fontSize: "0.56rem",
           color: "var(--muted)",
           textTransform: "uppercase",
           letterSpacing: "0.06em",
@@ -267,7 +267,7 @@ function BadgeTile({ badge }: { badge: Badge }) {
         {badge.label}
       </div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-        <span style={{ fontSize: "0.94rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+        <span style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
           {badge.value}
         </span>
         <span style={{ fontSize: "0.66rem", fontWeight: 700, color: TONE[badge.tone], textTransform: "uppercase", letterSpacing: "0.04em" }}>
