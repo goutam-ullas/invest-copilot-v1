@@ -83,7 +83,7 @@ export function AppLayout() {
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
-  const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, dispatch: panelDispatch } = usePanelCommand();
+  const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
@@ -438,6 +438,16 @@ export function AppLayout() {
       setScreen("opportunities");
     }
   }, [lastNavigate]);
+
+  // Agent-promoted artifact (PR2) → honor it on the working surface, UNLESS
+  // the user has explicitly opened a symbol board (don't steal that focus).
+  // Desktop-only: the right panel doesn't exist on mobile.
+  useEffect(() => {
+    if (!lastFocusProposal) return;
+    consumeFocusProposal();
+    if (boardSymbol) return; // user is reading an explicitly-opened board
+    panelDispatch({ action: "focus_artifact", panel: lastFocusProposal });
+  }, [lastFocusProposal, boardSymbol, consumeFocusProposal, panelDispatch]);
 
   const openResearch = useCallback((symbol: string, context?: ResearchContext) => {
     const scrollY = contentZoneRef.current?.scrollTop ?? 0;

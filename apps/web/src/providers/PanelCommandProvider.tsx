@@ -45,6 +45,10 @@ export type PanelCommand =
   // single thing the conversation is currently about; clear_focus returns
   // the panel to its normal navigated views.
   | { action: "focus_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
+  // Agent-initiated promotion (PR2). Unlike focus_artifact (immediate, user
+  // wins), a proposal is *vetoable* — AppLayout honors it only if the user
+  // hasn't explicitly opened a symbol board ("don't steal focus").
+  | { action: "propose_focus"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
   | { action: "clear_focus" }
   | { action: "dismiss_active" }
   | { action: "clear_panels" }
@@ -56,12 +60,15 @@ type PanelCommandContextValue = {
   canvasPanels: CanvasPanel[];
   /** The single tool artifact currently promoted to the right panel, or null. */
   focusArtifact: CanvasPanel | null;
+  /** Pending agent promotion awaiting AppLayout's don't-steal-focus check. */
+  lastFocusProposal: CanvasPanel | null;
   lastNavigate: (PanelCommand & { action: "navigate" }) | null;
   lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
   dispatch: (cmd: PanelCommand) => void;
   isHighlighted: (type: HighlightTarget["type"], key: string) => boolean;
   consumeNavigate: () => void;
   consumeScrollTo: () => void;
+  consumeFocusProposal: () => void;
 };
 
 const PanelCommandContext = createContext<PanelCommandContextValue>({
@@ -69,12 +76,14 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   pinnedResult: null,
   canvasPanels: [],
   focusArtifact: null,
+  lastFocusProposal: null,
   lastNavigate: null,
   lastScrollTo: null,
   dispatch: () => {},
   isHighlighted: () => false,
   consumeNavigate: () => {},
   consumeScrollTo: () => {},
+  consumeFocusProposal: () => {},
 });
 
 export function usePanelCommand() {
@@ -90,6 +99,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [pinnedResult, setPinnedResult] = useState<{ tool: string; result: any; symbol?: string } | null>(null);
   const [canvasPanels, setCanvasPanels] = useState<CanvasPanel[]>([]);
   const [focusArtifact, setFocusArtifact] = useState<CanvasPanel | null>(null);
+  const [lastFocusProposal, setLastFocusProposal] = useState<CanvasPanel | null>(null);
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -180,6 +190,10 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setFocusArtifact({ ...cmd.panel, minimized: false, ts: Date.now() });
         break;
 
+      case "propose_focus":
+        setLastFocusProposal({ ...cmd.panel, minimized: false, ts: Date.now() });
+        break;
+
       case "clear_focus":
         setFocusArtifact(null);
         break;
@@ -201,6 +215,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setPinnedResult(null);
         setCanvasPanels([]);
         setFocusArtifact(null);
+        setLastFocusProposal(null);
         setLastNavigate(null);
         setLastScrollTo(null);
         break;
@@ -222,6 +237,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
 
   const consumeNavigate = useCallback(() => setLastNavigate(null), []);
   const consumeScrollTo = useCallback(() => setLastScrollTo(null), []);
+  const consumeFocusProposal = useCallback(() => setLastFocusProposal(null), []);
 
   return (
     <PanelCommandContext.Provider value={{
@@ -229,12 +245,14 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       pinnedResult,
       canvasPanels,
       focusArtifact,
+      lastFocusProposal,
       lastNavigate,
       lastScrollTo,
       dispatch,
       isHighlighted,
       consumeNavigate,
       consumeScrollTo,
+      consumeFocusProposal,
     }}>
       {children}
     </PanelCommandContext.Provider>

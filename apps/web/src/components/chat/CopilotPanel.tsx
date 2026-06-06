@@ -124,6 +124,23 @@ function toolLabel(raw: string): string {
   return TOOL_LABELS[raw] || raw.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 }
 
+// Tools whose results are visual/interactive enough to be worth the working
+// surface (right panel). On desktop these auto-promote to the panel and show
+// a compact chip in chat instead of a full inline card (no double-render).
+// Scannable/compact tools (screener, forensic, sizing, opportunities) stay
+// inline. Each listed tool has a real renderer in CanvasPanel's PanelBody.
+const PROMOTE_WHITELIST = new Set<string>([
+  "stress_test",
+  "monte_carlo_simulation",
+  "historical_scenario_replay",
+  "compare_symbols",
+  "portfolio_summary",
+  "portfolio_what_if",
+  "valuation_deep_dive",
+  "quick_dcf",
+  "get_la_verdict",
+]);
+
 import { parseMessageContent } from "@/lib/chatParser";
 import { useAuth } from "@/providers/AuthProvider";
 import { getAdvisorUsage, portfolioEnrichedHoldings } from "@/lib/client";
@@ -216,6 +233,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   // already. Without this, every re-render re-auto-expanded rich tool
   // results, defeating the user's Hide toggle.
   const autoExpandedRef = useRef<Set<string>>(new Set());
+  // Tracks which tool results have already been auto-promoted to the working
+  // surface, so we propose focus exactly once per result (not every render).
+  const autoPromotedRef = useRef<Set<string>>(new Set());
   const [chatSendCount, setChatSendCount] = useState(0);
 
   // Derive current symbol — activeSymbol (from AppLayout's selectedSymbol)
@@ -227,6 +247,32 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       : artifact && artifact.type === "stock_research" && (artifact as any).symbol
         ? String((artifact as any).symbol).toUpperCase()
         : null;
+
+  // Auto-promote whitelisted tool results to the working surface (right panel),
+  // once each. Desktop only — mobile has no side panel, results stay inline.
+  // Uses propose_focus so AppLayout can decline if the user is on a board.
+  useEffect(() => {
+    if (isMobile) return;
+    for (const m of messages) {
+      if (m.type !== "tool_complete") continue;
+      const tn = (m as any).tool;
+      const tr = (m as any).result;
+      const id = (m as any).toolId || m.id;
+      if (!tr || !PROMOTE_WHITELIST.has(tn) || autoPromotedRef.current.has(id)) continue;
+      autoPromotedRef.current.add(id);
+      panelDispatch({
+        action: "propose_focus",
+        panel: {
+          id,
+          type: tn,
+          tool: tn,
+          data: tr,
+          symbol: (tr as any)?.symbol ? String((tr as any).symbol).toUpperCase() : undefined,
+          title: toolLabel(tn),
+        },
+      });
+    }
+  }, [messages, isMobile, panelDispatch]);
 
   // Track which tools have been run this session for progressive chips
   const completedToolsSet = useMemo(() => {
@@ -1022,43 +1068,44 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               }
             }
             const isExpanded = expandedTools.has(toolId);
+            // Promotable tools live on the working surface (right panel): the
+            // chat row becomes a chip (click → open/refocus the panel) and the
+            // full card is NOT rendered inline — this avoids the double-render
+            // that sank the earlier canvas. Non-promotable tools keep the inline
+            // expand/collapse card plus a manual "⤢ open in panel" control.
+            const isPromotable = !isMobile && !!toolResult && PROMOTE_WHITELIST.has(toolName);
+            const openInPanel = () => panelDispatch({
+              action: "focus_artifact",
+              panel: {
+                id: toolId,
+                type: toolName,
+                tool: toolName,
+                data: toolResult,
+                symbol: (toolResult as any)?.symbol ? String((toolResult as any).symbol).toUpperCase() : undefined,
+                title: toolLabel(toolName),
+              },
+            });
             return (
               <div key={m.id} className="chatToolEvent chatToolDone">
                 <div
                   className="chatToolHeader"
                   role="button"
                   tabIndex={0}
-                  aria-expanded={isExpanded}
-                  onClick={() => toggleToolExpanded(toolId)}
+                  aria-expanded={isPromotable ? undefined : isExpanded}
+                  onClick={() => (isPromotable ? openInPanel() : toggleToolExpanded(toolId))}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleToolExpanded(toolId); }
+                    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (isPromotable) { openInPanel(); } else { toggleToolExpanded(toolId); } }
                   }}
                 >
                   <span className="chatToolIcon">✓</span>
                   <span><strong>{toolLabel(toolName)}</strong> — {(m as any).summary}</span>
-                  {/* Open this result on the working surface (right panel) as
-                      the single artifact the conversation is about. Desktop
-                      only — mobile has no side panel. */}
-                  {toolResult && !isMobile && (
+                  {/* Manual "open in panel" for non-promotable tools (desktop).
+                      Promotable tools use the whole row + an "in panel" hint. */}
+                  {toolResult && !isMobile && !isPromotable && (
                     <button
                       type="button"
                       title="Open in panel"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        panelDispatch({
-                          action: "focus_artifact",
-                          panel: {
-                            id: toolId,
-                            type: toolName,
-                            tool: toolName,
-                            data: toolResult,
-                            symbol: (toolResult as any)?.symbol
-                              ? String((toolResult as any).symbol).toUpperCase()
-                              : undefined,
-                            title: toolLabel(toolName),
-                          },
-                        });
-                      }}
+                      onClick={(e) => { e.stopPropagation(); openInPanel(); }}
                       style={{
                         background: "transparent", border: "none", color: "var(--muted)",
                         cursor: "pointer", fontSize: "0.82rem", padding: "0 4px",
@@ -1068,11 +1115,11 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                       ⤢
                     </button>
                   )}
-                  <span className="chatToolViewBtn" aria-hidden="true">
-                    {isExpanded ? "▴" : "▾"}
+                  <span className="chatToolViewBtn" aria-hidden="true" style={isPromotable ? { fontSize: "0.66rem", color: "var(--muted)" } : undefined}>
+                    {isPromotable ? "↗ panel" : (isExpanded ? "▴" : "▾")}
                   </span>
                 </div>
-                {isExpanded && toolResult && (
+                {!isPromotable && isExpanded && toolResult && (
                   isScreener && Array.isArray(toolResult?.results) ? (
                     <ScreenerResultsTable
                       results={toolResult.results}
