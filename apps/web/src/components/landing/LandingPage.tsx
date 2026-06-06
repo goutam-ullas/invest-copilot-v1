@@ -156,6 +156,22 @@ export function LandingPage() {
           Moved above "How it works" so the product sits in the
           first viewport without bloating the hero. */}
       <section id="sample" className="landingSection">
+        {/* How it works — merged into the sample section */}
+        <h2 className="landingSectionTitle" id="how">How it works</h2>
+        <div className="landingSteps" style={{ marginBottom: 48 }}>
+          {[
+            { icon: "1", title: "Start with any stock, or your portfolio", desc: "Research any ticker, or connect via CSV or broker link to analyze the full picture - holdings, sectors, concentration, and risk." },
+            { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report." },
+            { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks - each with the evidence trail behind it. Follow up in plain English." },
+          ].map((step) => (
+            <div key={step.icon} className="landingStep">
+              <div className="landingStepIcon">{step.icon}</div>
+              <div className="landingStepTitle">{step.title}</div>
+              <div className="landingStepDesc">{step.desc}</div>
+            </div>
+          ))}
+        </div>
+
         <div className="landingSampleGrid">
           {/* LHS — every stock, fully analyzed */}
           <div className="landingSampleCol">
@@ -319,27 +335,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── How it works ────────────────────────────────────────── */}
-      <section id="how" className="landingSection">
-        <h2 className="landingSectionTitle">How it works</h2>
-        <div className="landingSteps">
-          {[
-            // Phase 7.49 — body copy rewrite. Brand name dropped (#10),
-            // pronouns instead. "No prompting required" removed (#11).
-            // Step 3 title: "Get answers" → "Answers, not opinions" (#12).
-            // "All sourced" preserved as a standalone phrase (#13).
-            { icon: "1", title: "Start with any stock, or your portfolio", desc: "Research any ticker, or connect via CSV or broker link to analyze the full picture - holdings, sectors, concentration, and risk." },
-            { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report." },
-            { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks - each with the evidence trail behind it. Follow up in plain English." },
-          ].map((step) => (
-            <div key={step.icon} className="landingStep">
-              <div className="landingStepIcon">{step.icon}</div>
-              <div className="landingStepTitle">{step.title}</div>
-              <div className="landingStepDesc">{step.desc}</div>
-            </div>
-          ))}
-        </div>
-      </section>
+      {/* How it works section merged into Sample above */}
 
       {/* ── Trust Banner ──────────────────────────────────────────
           Phase 7.23n: numbers refreshed against the actual source-of-
