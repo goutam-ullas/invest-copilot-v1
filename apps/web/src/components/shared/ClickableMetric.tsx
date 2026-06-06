@@ -52,18 +52,23 @@ export function ClickableMetric({ label, value, format, context, onAskDawo, symb
 
       {open && (
         <div style={{
-          position: "absolute",
-          bottom: "100%",
-          left: 0,
-          marginBottom: 6,
+          position: "fixed",
+          zIndex: 99999,
           background: "var(--card)",
           border: "1px solid var(--border)",
           borderRadius: 8,
           padding: "8px 12px",
           boxShadow: "0 8px 32px rgba(0,0,0,0.5)",
-          zIndex: 9999,
           minWidth: 200,
           maxWidth: 280,
+          ...(() => {
+            // Position above the clicked element, clamped to viewport
+            const rect = ref.current?.getBoundingClientRect();
+            if (!rect) return { top: 0, left: 0 };
+            const top = Math.max(8, rect.top - 8);
+            const left = Math.min(Math.max(8, rect.left), window.innerWidth - 288);
+            return { top, left, transform: "translateY(-100%)" };
+          })(),
         }}>
           <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4 }}>
             {label}

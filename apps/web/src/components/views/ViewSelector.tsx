@@ -87,7 +87,7 @@ export function ViewSelector({ activeView, onChangeView, boardSymbol }: Props) {
             border: "1px solid var(--border)",
             borderRadius: 8,
             boxShadow: "var(--elev-3, 0 8px 24px rgba(0,0,0,0.3))",
-            zIndex: 100,
+            zIndex: 99999,
             minWidth: 160,
             padding: "4px 0",
           }}>

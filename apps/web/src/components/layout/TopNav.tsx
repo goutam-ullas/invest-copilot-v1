@@ -251,7 +251,7 @@ function ViewSelectorInline({ activeView, onChangeView, boardSymbol, onCloseBoar
           position: "absolute", top: "100%", right: 0, marginTop: 4,
           background: "var(--card)", border: "1px solid var(--border)",
           borderRadius: 8, boxShadow: "var(--elev-3, 0 8px 24px rgba(0,0,0,0.3))",
-          zIndex: 100, minWidth: 150, padding: "4px 0",
+          zIndex: 99999, minWidth: 150, padding: "4px 0",
         }}>
           {VIEW_OPTIONS.map(v => (
             <button key={v.id} type="button"

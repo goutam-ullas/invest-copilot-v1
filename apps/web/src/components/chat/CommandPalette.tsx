@@ -177,6 +177,6 @@ const dropdownStyle: React.CSSProperties = {
   border: "1px solid var(--border)",
   borderRadius: 10,
   boxShadow: "var(--elev-3, 0 8px 32px rgba(0,0,0,0.4))",
-  zIndex: 200,
+  zIndex: 99999,
   overflow: "hidden",
 };
