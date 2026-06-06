@@ -19,6 +19,7 @@ import { EmptyState } from "./EmptyState";
 import { CommandPalette, COMMANDS, type CommandAction } from "./CommandPalette";
 import { WorkflowIndicator } from "./WorkflowIndicator";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -161,6 +162,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   // Expose messages for Cmd+S save handler in AppLayout
   useEffect(() => { (window as any).__dawoChatMessages = messages; }, [messages]);
   const { dispatch: panelDispatch, canvasPanels } = usePanelCommand();
+  const isMobile = useIsMobile();
   const { planTier, isDemoSession } = useAuth();
   const isStarter = !planTier || planTier === "starter";
   const [thinkingCollapsed, setThinkingCollapsed] = useState(true);
@@ -1034,6 +1036,38 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 >
                   <span className="chatToolIcon">✓</span>
                   <span><strong>{toolLabel(toolName)}</strong> — {(m as any).summary}</span>
+                  {/* Open this result on the working surface (right panel) as
+                      the single artifact the conversation is about. Desktop
+                      only — mobile has no side panel. */}
+                  {toolResult && !isMobile && (
+                    <button
+                      type="button"
+                      title="Open in panel"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        panelDispatch({
+                          action: "focus_artifact",
+                          panel: {
+                            id: toolId,
+                            type: toolName,
+                            tool: toolName,
+                            data: toolResult,
+                            symbol: (toolResult as any)?.symbol
+                              ? String((toolResult as any).symbol).toUpperCase()
+                              : undefined,
+                            title: toolLabel(toolName),
+                          },
+                        });
+                      }}
+                      style={{
+                        background: "transparent", border: "none", color: "var(--muted)",
+                        cursor: "pointer", fontSize: "0.82rem", padding: "0 4px",
+                        fontFamily: "inherit", lineHeight: 1,
+                      }}
+                    >
+                      ⤢
+                    </button>
+                  )}
                   <span className="chatToolViewBtn" aria-hidden="true">
                     {isExpanded ? "▴" : "▾"}
                   </span>

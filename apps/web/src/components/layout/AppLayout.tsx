@@ -11,6 +11,7 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
+import { CanvasPanel } from "@/components/canvas/CanvasPanel";
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { IdeasView } from "@/components/views/IdeasView";
@@ -82,7 +83,7 @@ export function AppLayout() {
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
-  const { lastNavigate, consumeNavigate, canvasPanels } = usePanelCommand();
+  const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, dispatch: panelDispatch } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
@@ -111,12 +112,21 @@ export function AppLayout() {
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
   const [prevView, setPrevView] = useState<ViewId>("portfolio");
 
-  // When board symbol changes, switch to board view
+  // When board symbol changes, switch to board view. Explicit navigation
+  // clears any focused tool artifact (the whiteboard surface) — explicit
+  // user navigation always wins over a conversation-promoted artifact.
   const openBoard = useCallback((sym: string) => {
+    panelDispatch({ action: "clear_focus" });
     setPrevView(rightView === "board" ? prevView : rightView);
     setBoardSymbol(sym);
     setRightView("board");
-  }, [rightView, prevView]);
+  }, [rightView, prevView, panelDispatch]);
+
+  // Switching a right-panel view tab is explicit navigation → drop focus.
+  const changeView = useCallback((v: ViewId) => {
+    panelDispatch({ action: "clear_focus" });
+    setRightView(v);
+  }, [panelDispatch]);
   const [chatHeight, setChatHeight] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_chat_height");
@@ -172,6 +182,7 @@ export function AppLayout() {
       // Cmd+B: cycle right panel view
       if (meta && e.key === "b" && !e.shiftKey) {
         e.preventDefault();
+        panelDispatch({ action: "clear_focus" });
         const views: ViewId[] = ["portfolio", "ideas", "positions", "saved"];
         setRightView(prev => {
           const idx = views.indexOf(prev as any);
@@ -589,7 +600,7 @@ export function AppLayout() {
           return { totalValue: tv, dayChange: dp, dayChangePct: dpPct, positionCount: cnt };
         })()}
         rightView={rightView}
-        onChangeView={setRightView}
+        onChangeView={changeView}
         boardSymbol={boardSymbol}
         onCloseBoard={() => { setBoardSymbol(null); setRightView(prevView); }}
       />
@@ -668,7 +679,7 @@ export function AppLayout() {
               onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
               onImportCsv={() => setShowCsvModal(true)}
               rightView={rightView}
-              onChangeView={setRightView}
+              onChangeView={changeView}
               boardSymbol={boardSymbol}
               onCloseBoard={() => { setBoardSymbol(null); setRightView(prevView); }}
             />
@@ -681,6 +692,21 @@ export function AppLayout() {
         {/* View Panel (right half) — like Claude Code's right panel */}
         <div className="desktopViewCol">
           <div style={{ flex: 1, overflow: "auto" }}>
+            {/* Single-focus working surface: a conversation-promoted (or
+                user-opened) tool artifact takes over the right panel as the
+                one thing being worked on. Explicit navigation clears it. */}
+            {focusArtifact && (
+              <div style={{ padding: "8px 12px" }}>
+                <CanvasPanel
+                  panel={focusArtifact}
+                  hideMinimize
+                  onClose={() => panelDispatch({ action: "clear_focus" })}
+                  onAskDawo={(p) => sendMessage(p)}
+                  onOpenResearch={openBoard}
+                />
+              </div>
+            )}
+            {!focusArtifact && (<>
             {rightView === "portfolio" && (
               <PortfolioScreen
                 onOpenResearch={openBoard}
@@ -750,6 +776,7 @@ export function AppLayout() {
                 Click a symbol from Portfolio, Ideas, or the Terminal to open the research Board.
               </div>
             )}
+            </>)}
           </div>
         </div>
       </div>

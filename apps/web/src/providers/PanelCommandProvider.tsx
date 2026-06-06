@@ -40,6 +40,12 @@ export type PanelCommand =
   | { action: "remove_panel"; id: string }
   | { action: "minimize_panel"; id: string }
   | { action: "focus_panel"; id: string }
+  // Single-focus "working surface" (the conversation-driven whiteboard):
+  // focus_artifact promotes one tool result into the right panel as the
+  // single thing the conversation is currently about; clear_focus returns
+  // the panel to its normal navigated views.
+  | { action: "focus_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
+  | { action: "clear_focus" }
   | { action: "dismiss_active" }
   | { action: "clear_panels" }
   | { action: "clear" };
@@ -48,6 +54,8 @@ type PanelCommandContextValue = {
   activeHighlights: HighlightTarget[];
   pinnedResult: { tool: string; result: any; symbol?: string } | null;
   canvasPanels: CanvasPanel[];
+  /** The single tool artifact currently promoted to the right panel, or null. */
+  focusArtifact: CanvasPanel | null;
   lastNavigate: (PanelCommand & { action: "navigate" }) | null;
   lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
   dispatch: (cmd: PanelCommand) => void;
@@ -60,6 +68,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   activeHighlights: [],
   pinnedResult: null,
   canvasPanels: [],
+  focusArtifact: null,
   lastNavigate: null,
   lastScrollTo: null,
   dispatch: () => {},
@@ -80,6 +89,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [activeHighlights, setActiveHighlights] = useState<HighlightTarget[]>([]);
   const [pinnedResult, setPinnedResult] = useState<{ tool: string; result: any; symbol?: string } | null>(null);
   const [canvasPanels, setCanvasPanels] = useState<CanvasPanel[]>([]);
+  const [focusArtifact, setFocusArtifact] = useState<CanvasPanel | null>(null);
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -166,6 +176,14 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         );
         break;
 
+      case "focus_artifact":
+        setFocusArtifact({ ...cmd.panel, minimized: false, ts: Date.now() });
+        break;
+
+      case "clear_focus":
+        setFocusArtifact(null);
+        break;
+
       case "dismiss_active":
         // Move all active (non-minimized) panels to the dock — don't delete them
         setCanvasPanels(prev =>
@@ -182,6 +200,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setActiveHighlights([]);
         setPinnedResult(null);
         setCanvasPanels([]);
+        setFocusArtifact(null);
         setLastNavigate(null);
         setLastScrollTo(null);
         break;
@@ -209,6 +228,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       activeHighlights,
       pinnedResult,
       canvasPanels,
+      focusArtifact,
       lastNavigate,
       lastScrollTo,
       dispatch,

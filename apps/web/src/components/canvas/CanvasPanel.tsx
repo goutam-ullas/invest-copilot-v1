@@ -36,9 +36,14 @@ type Props = {
   panel: CanvasPanelType;
   onAskDawo?: (text: string) => void;
   onOpenResearch?: (symbol: string) => void;
+  /** When provided, the header ✕ calls this instead of the grid's remove_panel
+   *  — used by the single-focus working surface so ✕ clears the focus. */
+  onClose?: () => void;
+  /** Hide the minimize (▾) control — the focus surface has no dock to minimize to. */
+  hideMinimize?: boolean;
 };
 
-export function CanvasPanel({ panel, onAskDawo, onOpenResearch }: Props) {
+export function CanvasPanel({ panel, onAskDawo, onOpenResearch, onClose, hideMinimize }: Props) {
   const { dispatch } = usePanelCommand();
   const [askInput, setAskInput] = useState("");
 
@@ -89,17 +94,19 @@ export function CanvasPanel({ panel, onAskDawo, onOpenResearch }: Props) {
             </span>
           )}
         </span>
+        {!hideMinimize && (
+          <button
+            type="button"
+            onClick={() => dispatch({ action: "minimize_panel", id: panel.id })}
+            title="Minimize"
+            style={headerBtnStyle}
+          >
+            ▾
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => dispatch({ action: "minimize_panel", id: panel.id })}
-          title="Minimize"
-          style={headerBtnStyle}
-        >
-          ▾
-        </button>
-        <button
-          type="button"
-          onClick={() => dispatch({ action: "remove_panel", id: panel.id })}
+          onClick={() => (onClose ? onClose() : dispatch({ action: "remove_panel", id: panel.id }))}
           title="Close"
           style={headerBtnStyle}
         >
