@@ -1,4 +1,5 @@
 // apps/web/src/lib/types.ts
+import type { PriceDistribution } from "./symbolTypes";
 
 export type RiskBand = "low" | "medium" | "high" | string;
 export type ScreenerMode = "market_leaders" | "category_winners" | string;
@@ -374,6 +375,9 @@ export type AnalystResearchResponse = {
   } | null;
   signals?: Record<string, unknown> | null;
   price_snapshot?: PriceSnapshot | null;
+  /** Monte Carlo price distribution (KDE + quantiles), lifted from
+   *  checklist_json by the /analyst/research shaper. Pro-gated. */
+  price_distribution?: PriceDistribution | null;
   target_range?: TargetRange | null;
   upside_pct?: number | null;
   why_now?: string | null;

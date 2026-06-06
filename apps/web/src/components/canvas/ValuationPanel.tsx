@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AssumptionSliders } from "./AssumptionSliders";
 import { SensitivityHeatmap } from "./SensitivityHeatmap";
+import { ScenarioDistribution } from "@/components/symbol/valuation/ScenarioDistribution";
+import { analystResearch } from "@/lib/client";
+import type { PriceDistribution } from "@/lib/symbolTypes";
 
 type Props = {
   data: any;
@@ -23,8 +26,26 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
   const slidersRef = useRef<{ setValues?: (v: Record<string, number>) => void }>(null);
   const [showSensitivity, setShowSensitivity] = useState(false);
   // Live fair value from the sliders' auto-recalc — drives the "your estimate"
-  // marker on the curve so the user SEES the valuation move as they drag.
+  // marker on the 3-point fallback curve so the user SEES the valuation move.
   const [liveEstimate, setLiveEstimate] = useState<number | null>(null);
+  // Real Monte Carlo price distribution (the analyst's full simulation, same
+  // curve the deep-dive Valuation tab shows). Not present in the get_la_verdict
+  // tool result, so lazy-fetch it by symbol; fall back to the 3-point curve.
+  const [mcDist, setMcDist] = useState<PriceDistribution | null>(null);
+  const [mcCurrentPrice, setMcCurrentPrice] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!sym || sym === "???") return;
+    let cancelled = false;
+    analystResearch(sym)
+      .then((r) => {
+        if (cancelled) return;
+        setMcDist(r?.price_distribution ?? null);
+        setMcCurrentPrice(n(r?.price_snapshot?.price));
+      })
+      .catch(() => { if (!cancelled) setMcDist(null); });
+    return () => { cancelled = true; };
+  }, [sym]);
 
   // Extract defaults from the verdict/valuation data. get_la_verdict carries
   // its grounded inputs under reasoning.per_scenario_assumptions.base (depth=full);
@@ -121,12 +142,22 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
         </div>
       )}
 
-      {/* Price-probability curve. The "expected" marker uses the true
-          probability-weighted price only (never the base-target fallback),
-          so we don't mislabel it. */}
-      {scenarioPoints.length >= 2 && (
+      {/* Price probability. Prefer the analyst's REAL Monte Carlo distribution
+          (the same ScenarioDistribution chart the deep-dive Valuation tab
+          renders). Fall back to the 3-point scenario curve when the MC
+          distribution isn't available (loading, ETF/legacy row, or Starter
+          gating on /analyst/research). */}
+      {mcDist && mcDist.kde?.x?.length ? (
+        <ScenarioDistribution
+          distribution={mcDist}
+          currentPrice={mcCurrentPrice ?? n(data?.price_snapshot?.price)}
+          bullPrice={scenarioPoints.find((p) => p.label === "bull")?.price ?? null}
+          basePrice={scenarioPoints.find((p) => p.label === "base")?.price ?? null}
+          bearPrice={scenarioPoints.find((p) => p.label === "bear")?.price ?? null}
+        />
+      ) : scenarioPoints.length >= 2 ? (
         <ScenarioCurve points={scenarioPoints} expected={n(data?.expected_price)} youEstimate={liveEstimate} />
-      )}
+      ) : null}
 
       {/* Interactive sliders — auto-recalc; the result also drives the curve marker */}
       <AssumptionSliders
