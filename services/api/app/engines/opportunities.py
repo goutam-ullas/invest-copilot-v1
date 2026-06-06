@@ -1223,8 +1223,7 @@ def get_unified_opportunities(
     try:
         syms = [c.get("symbol") for c in ranked if c.get("symbol")]
         if syms:
-            from ..db import get_engine
-            from sqlalchemy import text, bindparam
+            from sqlalchemy import bindparam
             stmt = text("SELECT symbol, name FROM universe_us WHERE symbol IN :syms") \
                 .bindparams(bindparam("syms", expanding=True))
             with get_engine().connect() as _nc:
