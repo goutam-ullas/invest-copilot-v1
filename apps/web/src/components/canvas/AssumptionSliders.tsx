@@ -180,7 +180,7 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
               fontVariantNumeric: "tabular-nums",
               color: "var(--text)",
             }}>
-              Fair value: <span style={{
+              Your fair value: <span style={{
                 color: upside != null && upside > 0 ? "var(--tone-good)" : upside != null && upside < 0 ? "var(--tone-bad)" : "var(--text)",
               }}>
                 ${implied.toLocaleString(undefined, { maximumFractionDigits: 0 })}
@@ -201,13 +201,19 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
                   color: "var(--muted)",
                   marginLeft: 8,
                 }}>
-                  was ${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  vs analyst base ${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 </span>
               )}
               {loading && <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 6 }}>...</span>}
             </span>
           )}
         </div>
+      </div>
+
+      {/* Make the interaction model explicit — the #1 confusion was whether
+          the user must trigger a re-run. They don't; it's live. */}
+      <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: -2, marginBottom: 2 }}>
+        Drag any assumption — the fair value recalculates automatically. No need to re-run.
       </div>
 
       {SLIDERS.map((s) => {

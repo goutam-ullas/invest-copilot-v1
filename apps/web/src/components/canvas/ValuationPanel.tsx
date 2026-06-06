@@ -22,6 +22,9 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
   const sym = symbol || data?.symbol || "???";
   const slidersRef = useRef<{ setValues?: (v: Record<string, number>) => void }>(null);
   const [showSensitivity, setShowSensitivity] = useState(false);
+  // Live fair value from the sliders' auto-recalc — drives the "your estimate"
+  // marker on the curve so the user SEES the valuation move as they drag.
+  const [liveEstimate, setLiveEstimate] = useState<number | null>(null);
 
   // Extract defaults from the verdict/valuation data. get_la_verdict carries
   // its grounded inputs under reasoning.per_scenario_assumptions.base (depth=full);
@@ -119,15 +122,16 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
           probability-weighted price only (never the base-target fallback),
           so we don't mislabel it. */}
       {scenarioPoints.length >= 2 && (
-        <ScenarioCurve points={scenarioPoints} expected={n(data?.expected_price)} />
+        <ScenarioCurve points={scenarioPoints} expected={n(data?.expected_price)} youEstimate={liveEstimate} />
       )}
 
-      {/* Interactive sliders */}
+      {/* Interactive sliders — auto-recalc; the result also drives the curve marker */}
       <AssumptionSliders
         symbol={sym}
         scenario="base"
         defaults={defaults}
         originalPrice={originalPrice}
+        onRecalcResult={(r) => setLiveEstimate(n(r?.implied_price))}
       />
 
       {/* Sensitivity heatmap toggle */}
@@ -169,23 +173,31 @@ export function ValuationPanel({ data, symbol, onAskDawo }: Props) {
 function ScenarioCurve({
   points,
   expected,
+  youEstimate,
 }: {
   points: { label: string; price: number; prob: number | null }[];
   expected?: number | null;
+  /** Live fair value from the sliders — rendered as a moving "your estimate" marker. */
+  youEstimate?: number | null;
 }) {
   const sorted = [...points].sort((a, b) => a.price - b.price);
-  const minP = sorted[0].price;
-  const maxP = sorted[sorted.length - 1].price;
-  if (!(maxP > minP)) return null;
+  const sMin = sorted[0].price;
+  const sMax = sorted[sorted.length - 1].price;
+  // Axis domain includes the markers so they always stay in view; the curve
+  // area itself only spans the scenario range.
+  const domainMin = Math.min(sMin, expected ?? sMin, youEstimate ?? sMin);
+  const domainMax = Math.max(sMax, expected ?? sMax, youEstimate ?? sMax);
+  if (!(domainMax > domainMin)) return null;
 
   const maxProb = Math.max(...sorted.map((p) => p.prob ?? 0), 0.01);
   const VW = 100, VH = 52, top = 8, base = 40;
   // Inset the x-range so edge labels stay inside the container.
-  const xPct = (price: number) => 6 + ((price - minP) / (maxP - minP)) * (100 - 12);
+  const xPct = (price: number) => 6 + ((price - domainMin) / (domainMax - domainMin)) * (100 - 12);
   const y = (prob: number | null) => base - ((prob ?? 0) / maxProb) * (base - top);
 
   const linePts = sorted.map((p) => `${xPct(p.price).toFixed(2)},${y(p.prob).toFixed(2)}`).join(" ");
-  const areaPts = `${xPct(minP).toFixed(2)},${base} ${linePts} ${xPct(maxP).toFixed(2)},${base}`;
+  const areaPts = `${xPct(sMin).toFixed(2)},${base} ${linePts} ${xPct(sMax).toFixed(2)},${base}`;
+  const showYou = youEstimate != null && Number.isFinite(youEstimate);
 
   return (
     <div style={{ margin: "2px 0 4px" }}>
@@ -199,11 +211,19 @@ function ScenarioCurve({
           {sorted.map((p) => (
             <circle key={p.label} cx={xPct(p.price)} cy={y(p.prob)} r={1.4} vectorEffect="non-scaling-stroke" style={{ fill: "var(--accent)" }} />
           ))}
-          {expected != null && expected >= minP && expected <= maxP && (
+          {expected != null && (
             <line
               x1={xPct(expected)} y1={top - 2} x2={xPct(expected)} y2={base}
               vectorEffect="non-scaling-stroke"
               style={{ stroke: "var(--text-2, var(--muted))", strokeWidth: 1, strokeDasharray: "2,2" }}
+            />
+          )}
+          {/* "Your estimate" — solid accent line that slides as the user drags. */}
+          {showYou && (
+            <line
+              x1={xPct(youEstimate!)} y1={top - 4} x2={xPct(youEstimate!)} y2={base}
+              vectorEffect="non-scaling-stroke"
+              style={{ stroke: "var(--accent)", strokeWidth: 2 }}
             />
           )}
         </svg>
@@ -220,9 +240,14 @@ function ScenarioCurve({
             </div>
           ))}
         </div>
+        {showYou && (
+          <div style={{ fontSize: "0.6rem", color: "var(--accent)", marginTop: 2, fontWeight: 600 }}>
+            ▎Your estimate: ${Math.round(youEstimate!).toLocaleString()} — moves live as you adjust assumptions below
+          </div>
+        )}
         {expected != null && (
-          <div style={{ fontSize: "0.58rem", color: "var(--muted)", marginTop: 2 }}>
-            ┊ Expected ≈ ${expected.toLocaleString(undefined, { maximumFractionDigits: 0 })} (probability-weighted)
+          <div style={{ fontSize: "0.58rem", color: "var(--muted)", marginTop: 1 }}>
+            ┊ Analyst expected ≈ ${expected.toLocaleString(undefined, { maximumFractionDigits: 0 })} (probability-weighted)
           </div>
         )}
       </div>
