@@ -150,15 +150,17 @@ export function LandingPage() {
         </p>
       </section>
 
-      {/* ── Product Preview (animated GIF of real product) ───── */}
+      {/* ── Product Preview (autoplay video of real product) ──── */}
       <section className="landingSection" style={{ maxWidth: 1000, margin: "0 auto", padding: "0 24px 48px" }}>
         <div className="landingScreenshotFrame">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/product-preview.gif"
-            alt="Dawo stock research demo — asking for a verdict on NVDA and seeing the full analysis with bull and bear scenarios"
+          <video
+            src="/product-preview.mp4"
+            autoPlay
+            muted
+            loop
+            playsInline
             className="landingScreenshotImg"
-            loading="eager"
+            aria-label="Dawo product demo — diagnosing a portfolio, browsing ideas, and researching a stock"
           />
         </div>
         <p style={{ textAlign: "center", fontSize: "0.74rem", color: "var(--muted)", marginTop: 12 }}>

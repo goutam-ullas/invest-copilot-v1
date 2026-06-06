@@ -59,7 +59,7 @@ const nextConfig = {
           // never reach the dashboard. `worker-src 'self' blob:`
           // covers PostHog's session-recording worker which the SDK
           // spawns from a blob URL.
-          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://plausible.io https://*.i.posthog.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://api-morning-silence-6501.fly.dev https://*.supabase.co https://js.stripe.com https://plausible.io https://*.i.posthog.com wss:; frame-src https://js.stripe.com; object-src 'none'; base-uri 'self'" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://plausible.io https://*.i.posthog.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self'; font-src 'self' data:; connect-src 'self' https://api-morning-silence-6501.fly.dev https://*.supabase.co https://js.stripe.com https://plausible.io https://*.i.posthog.com wss:; frame-src https://js.stripe.com; object-src 'none'; base-uri 'self'" },
         ],
       },
     ];
