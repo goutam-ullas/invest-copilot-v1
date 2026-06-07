@@ -27,6 +27,7 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl, clearApiCache } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { supabase } from "@/lib/supabase";
 import { DemoWelcomeBanner } from "@/components/onboarding/DemoWelcomeBanner";
 import { DemoTourModal, type DemoIntroAction } from "@/components/onboarding/DemoTourModal";
 import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
@@ -57,6 +58,43 @@ export type SlideOverContent =
   | { type: "goal_form"; onSave?: () => void }
   | null;
 
+// M2.4 first-wow — never fire for the seeded sample portfolio (mirrors the
+// check in PortfolioScreen so a sample view isn't mistaken for the user's own).
+const FIRST_WOW_SAMPLE_SYMBOLS = ["AAPL", "MSFT", "GOOGL", "NVDA", "AMZN", "TSLA", "JPM"];
+function isSampleHoldings(holdings: { symbol?: string }[]): boolean {
+  if (!holdings || holdings.length !== FIRST_WOW_SAMPLE_SYMBOLS.length) return false;
+  const set = new Set(holdings.map((h) => (h?.symbol || "").toUpperCase()));
+  return FIRST_WOW_SAMPLE_SYMBOLS.every((s) => set.has(s));
+}
+
+// Build a lightweight portfolio_summary artifact from the holdings already in
+// memory (biggest position + sector mix) — no extra round-trips. The canvas
+// PortfolioSummaryResult tone-guards optional sections, so a partial payload
+// renders cleanly.
+function buildPortfolioOverview(holdings: any[]): Record<string, any> | null {
+  if (!Array.isArray(holdings) || holdings.length === 0) return null;
+  const total = holdings.reduce((s, h) => s + (Number(h?.mkt_value) || 0), 0);
+  const weighted = holdings.map((h) => {
+    const mv = Number(h?.mkt_value) || 0;
+    const w = total > 0 ? mv / total : (Number(h?.weight) || 0);
+    return { symbol: (h?.symbol || "").toUpperCase(), sector: h?.sector || "Unknown", weight: w };
+  });
+  const biggest = weighted.reduce((a, b) => (b.weight > a.weight ? b : a), weighted[0]);
+  const bySector: Record<string, number> = {};
+  for (const w of weighted) bySector[w.sector] = (bySector[w.sector] || 0) + w.weight;
+  const sector_weights = Object.entries(bySector)
+    .map(([sector, weight]) => ({ sector, weight }))
+    .sort((a, b) => b.weight - a.weight);
+  return {
+    type: "portfolio_summary",
+    concentration: {
+      biggest_position: { symbol: biggest.symbol, weight: biggest.weight },
+      sector_count: sector_weights.length,
+    },
+    sector_weights,
+  };
+}
+
 export function AppLayout() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
 
@@ -83,6 +121,7 @@ export function AppLayout() {
   // the listener would clobber `selectedSymbol` with a fresh stub (losing
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
+  const firstWowFiredRef = useRef(false); // M2.4 — once-per-session first-wow guard
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
   const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, pinnedArtifacts, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
@@ -366,6 +405,58 @@ export function AppLayout() {
   useEffect(() => {
     refetchAppData();
   }, [refetchAppData]);
+
+  // M2.4 — First-wow: on a NEW user's first real portfolio, gently surface a
+  // real overview of THEIR holdings on the working surface (propose_focus — the
+  // veto effect drops it if they've opened a board, so it never steals focus)
+  // and fire the existing copilot greeting. Fires exactly once per user
+  // (localStorage + ref guard); skips sample/demo/returning users and users
+  // with no portfolio. Kill-switch: NEXT_PUBLIC_FIRST_WOW=0.
+  useEffect(() => {
+    if (firstWowFiredRef.current) return;
+    if (process.env.NEXT_PUBLIC_FIRST_WOW === "0") return;
+    if (isDemoSession || screen !== "portfolio" || boardSymbol) return;
+    const holdings = enrichedHoldings;
+    if (!Array.isArray(holdings) || holdings.length === 0 || isSampleHoldings(holdings)) return;
+
+    firstWowFiredRef.current = true; // in-session guard, set before async work
+    let cancelled = false;
+    (async () => {
+      let uid: string | null = null;
+      try { uid = (await supabase.auth.getSession())?.data?.session?.user?.id ?? null; } catch { /* ignore */ }
+      const key = `dawo_first_wow_done_${uid || "anon"}`;
+      try {
+        if (localStorage.getItem(key)) return;   // returning user → skip silently
+        localStorage.setItem(key, "1");          // dedup BEFORE dispatch
+      } catch { /* ignore */ }
+      if (cancelled) return;
+
+      const overview = buildPortfolioOverview(holdings);
+      if (overview) {
+        panelDispatch({
+          action: "propose_focus",
+          panel: {
+            id: "portfolio-overview-firstrun",
+            type: "portfolio_summary",
+            tool: "portfolio_summary",
+            data: overview,
+            title: "Portfolio Overview",
+          },
+        });
+      }
+      // Leverage the existing (idle) greeting path: hidden user turn → Dawo
+      // leads with a headline observation + [SUGGEST] chips. Non-empty text so
+      // it passes sendMessage's empty-guard; hidden so no user bubble shows.
+      try {
+        sendMessage(
+          "Give me a quick read on my portfolio — what stands out and what should I look at first?",
+          { screen: "portfolio", greeting: true, hidden: true },
+        );
+      } catch { /* ignore */ }
+      try { trackEvent("first_wow_fired", { holdings: holdings.length }); } catch { /* ignore */ }
+    })();
+    return () => { cancelled = true; };
+  }, [enrichedHoldings, isDemoSession, screen, boardSymbol, panelDispatch, sendMessage]);
 
   // Sync hash → state on popstate (browser back/forward) + on in-app hash pushes.
   // Symbol hashes (#symbol/AAPL) drive selectedSymbol; screen hashes drive screen.
