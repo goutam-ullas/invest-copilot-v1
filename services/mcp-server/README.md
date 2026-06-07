@@ -48,3 +48,14 @@ Or without installing: `DAWO_API_KEY=dwo_... uvx --from . dawo-mcp-server`.
 - `401/403` → your key is invalid/revoked or your plan isn't Pro; `503` → tools API temporarily off.
 
 No data, secrets, or logic are stored locally beyond the API key you provide via env.
+
+## Publishing (maintainers)
+
+```bash
+cd services/mcp-server
+python -m build            # → dist/dawo_mcp_server-<v>.{whl,tar.gz}
+python -m twine upload dist/*   # requires a PyPI API token (TWINE_PASSWORD=pypi-…)
+```
+
+Bump `version` in `pyproject.toml` per release. Until it's on PyPI, users can run
+it straight from the repo: `uvx --from git+https://github.com/project_owner-ullas/invest-copilot-v1#subdirectory=services/mcp-server dawo-mcp-server`.
