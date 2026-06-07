@@ -19,10 +19,26 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 4. **After merge, check for regressions** — `git diff <pre-merge>..HEAD --stat` and flag any file that shrank significantly (shrinking = likely regression)
 5. **Never deploy without verifying the diff** — review what changed before running `vercel --prod`
 
+## Product Vision
+
+**Dawo is "Claude Code + Bloomberg Terminal" for self-directed, non-professional investors.** Claude Code made everyone a programmer by living in their environment and *doing the work*; Dawo gives everyone institutional-quality investment research through natural language — Bloomberg's analytical horsepower without its learning curve. The AI plays the Bloomberg-operator role: it knows the commands, reads the data, and **translates** everything into plain language and intuitive visuals. The user asks questions, interacts with visual results (drag / click / slide / compare), and decides — they never need to know what "Beneish M-score" or "WACC" means to get the insight.
+
+Four product pillars (full assessment: `.claude/plans/our-product-vision-is-memoized-bird.md`):
+1. **Legibility — "verdict first, evidence on demand."** Every output leads with a plain-English verdict + a color-coded visual; raw metrics expand on demand. *(M1a — shipped.)*
+2. **Conversation + whiteboard beside it.** The conversation drives; a working surface (right panel) responds with the one artifact the conversation is currently about — interactive, not a static dashboard, not inline-only. The accumulating-canvas grid was tried and deliberately dropped, so promotion is **single-focus + vetoable** (`PanelCommandProvider` `propose_focus`/`focus_artifact`). *(M1b — shipped.)*
+3. **The file bridge — "save to your world."** Analysis becomes standard files the user works in elsewhere (memo → `.md`/`.pdf` export), and their files flow back as context (import + round-trip diff that reprices their edited model). *(M1c + M2.1/2.2 — shipped.)*
+4. **Trust.** Non-pros risking real money see why + sources + the calibration track record ("Dawo's NVDA calls: 7 of 9 right") — the one signal a general-purpose LLM structurally can't fake. *(M2.3 — shipped.)*
+
+**Roadmap shape: demand-gated milestones, not a rigid plan.** **M1** (legible, conversation-driven, web) and **M2** (file bridge, persistent workspaces, trust surfacing, onboarding first-wow, mobile) are shipped. Native iOS (`apps/mobile`) is on the release track. Remaining: launch readiness (domain, Plaid prod, emails, demo mode), the agentic "do multi-step work" flagship flow, deeper signals (options-flow scoring, social, ESG), the Fund-Manager tier, and the post-validation backlog (CLI / MCP). See `ROADMAP.md`.
+
+**Non-goals:** stock picks as the core product (research supports *portfolio* decisions); buy/sell price targets as primary output; executing trades / moving money.
+
+---
+
 ## Project Overview
 
 **Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
-Backend lives in `services/api/`. Frontend lives in `apps/web/`.
+Backend lives in `services/api/`. Frontend lives in `apps/web/`. Native iOS lives in `apps/mobile/` (Expo/RN — see the Mobile section under Deployment); shared cross-platform code in `packages/{core,tokens}`.
 
 **Backend**: 193 engines, 162 migrations, 290 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + FMP segmentation + Polygon price history + API Ninjas transcripts → Haiku-extracted forward signals (`risk_factors_engine`, `opportunities_engine`, `transcript_extraction`, `segment_engine`) → Assumptions Researcher (Sonnet, calibrated DCF inputs — **DISABLED in prod/shelved**, see status note below) → Lead Analyst agent (agentic Sonnet with **23 tools**: framework selection, DCF + reverse DCF, scenario stress + tornado, sum-of-parts segment model, cross-signals, historical accuracy, bull/bear challengers, deep comps, scorecard, scenario proposal + valuation + reconciliation, narrative sensitivity, news/events query, regional rotation, policy stance, consensus verification, assumption override, understand-symbol, finalize) → POSITIVE/NEUTRAL/NEGATIVE verdict with `variant_perception` + `risk_reward_ratio` + `time_to_catalyst_days` → user recommendations.
 
@@ -699,18 +715,27 @@ The repo is a **monorepo**: `apps/web` (Next.js, built standalone by Vercel — 
 - Frontend: Screen-based layout (Portfolio, Analysis, Research), CopilotPanel + ActionsPanel, SlideOver modals, landing page, onboarding
 - Upgrade UX: Show-don't-hide pattern — all Pro-only content visible as blurred/locked with upgrade CTAs
 - ETF verdicts: LLM verdicts (Haiku) for equity ETFs, rule-based for bond/cash/alt ETFs, unified research cards
+- **M1 — legibility + conversation-driven surface (2026-06)**: verdict-first card redesign (screener/compare/valuation), universal `Jargon`/glossary, single-focus conversation-driven working surface (`PanelCommandProvider` promote-whitelist + "open in panel" + pin strip), investment-memo export → `.md`/`.pdf` with citations
+- **M2 — file bridge + workspaces + trust + onboarding + mobile (2026-06)**: file import as advisor context (`doc_context.py`, `POST /advisor/import-document` — csv/xlsx/pdf/md/txt), round-trip diff (`compare_my_assumptions` — diff your model vs Dawo + reprice), persistent research workspaces (`workspace_engine.py` + `research_workspaces`), per-symbol trust/track-record on the verdict (`compute_symbol_track_record` + `VerdictTrustLine`), onboarding first-wow (auto-populate working surface + greeting), native iOS app merged to main (`apps/mobile`, Expo/RN)
+- **Interactive valuation**: live re-blend (`valuation_blend.compute_blend`) — reweight methods, reshape scenario odds, edit per-scenario assumptions, NL "what if X" (`whatif_valuation`) — all anchored to the analyst's view
 
 ### To Do (Launch Readiness)
 - **Custom domain**: Buy dawo.ai, point to Vercel + update CORS
 - **Plaid production**: Apply for production access (1-2 week approval)
 - **PostHog/Sentry**: Keys set, verify events flowing
 - **Transactional emails**: Welcome, trial expiry, weekly digest (need Resend integration)
-- **Mobile polish**: Touch targets 48px, test 375px layout
+- **Native iOS**: `apps/mobile` (Expo/RN) merged + on the release track — next: action/simulation surface parity, then EAS build → TestFlight → App Store. Responsive web verified at 375px.
 - **Demo mode**: Sample portfolio without signup
 - **Content/SEO**: Blog, public research pages for top 50 stocks
 
+### Next Product Bets (post-M2)
+- **Agentic "do multi-step work" flagship** — the marquee promise (screen → deep-dive N → portfolio stress → write memos → phased plan). Scaffold exists (`propose_plan`/`finalize_analysis` + `investigation_engine`) but doesn't yet autonomously fan out + synthesize. Biggest differentiation lever.
+- **Options-flow sentiment scoring** — Polygon data already ingested; needs the scoring engine (cheapest contained win).
+- **Fund-Manager tier ($299/mo)** — multi-portfolio (client books), bulk research (50+ batch), custom per-user screens, team seats, PDF/CSV export.
+- **Programmatic access (post-validation, behind a metered tier)** — CLI + MCP server over the existing `run_tool` dispatch.
+
 ### Signal Gaps (5% remaining)
-- Earnings call transcripts NLP (needs FMP Premium)
+- Earnings call transcripts NLP (partially shipped via API Ninjas; full depth needs FMP Premium)
 - Options flow sentiment scoring (Polygon data exists, scoring engine needed)
 - Social sentiment (no source integrated)
 - ESG/governance (no source integrated)

@@ -1,16 +1,27 @@
 # Roadmap
 
-*Last updated: 2026-04-18*
+*Last updated: 2026-06-07*
+
+---
+
+## Product Vision
+
+**Dawo is "Claude Code + Bloomberg Terminal" for self-directed, non-professional investors** — Bloomberg's analytical horsepower without its learning curve. The AI plays the Bloomberg-operator role (knows the commands, reads the data, translates to plain language + visuals); the user asks, interacts with visuals (drag / click / slide / compare), and decides — never needing to know what "Beneish M-score" or "WACC" means. Four pillars: **legibility** (verdict-first, evidence-on-demand), **conversation + a working-surface whiteboard beside it** (single-focus, vetoable promotion — the accumulating-canvas grid was tried and deliberately dropped), **the file bridge** ("save to your world" — export to `.md`/`.pdf` + import/round-trip your own model), and **trust** (a calibration track record an LLM structurally can't fake). Full assessment: `.claude/plans/our-product-vision-is-memoized-bird.md`.
+
+**Demand-gated milestones** (not a rigid plan):
+- **M1 — legible, conversation-driven, on the web** ✅ (2026-06): verdict-first card redesign + universal `Jargon` glossary; single-focus conversation-driven working surface (`PanelCommandProvider` promote-whitelist + "open in panel" + pin strip); investment-memo export → `.md`/`.pdf` with citations; interactive valuation (re-blend methods / odds / per-scenario assumptions / NL "what if").
+- **M2 — make it a tool you live in** ✅ (2026-06): file import as advisor context (`doc_context.py`) + round-trip diff (`compare_my_assumptions` reprices your edited model); persistent research workspaces (`workspace_engine.py`); per-symbol trust/track-record on the verdict (`compute_symbol_track_record` + `VerdictTrustLine`); onboarding first-wow (auto-populate the working surface + greeting); native iOS (`apps/mobile`, Expo/RN) merged + on the release track.
+- **Next** (demand-gated): launch readiness (domain, Plaid prod, transactional emails, demo mode) · the agentic "do multi-step work" flagship flow · deeper signals (options-flow scoring, social, ESG) · Fund-Manager tier · post-validation backlog (CLI / MCP server behind a metered tier).
 
 ---
 
 ## Current State
 
-- **Backend**: 113 engines, 104 migrations, 148 test files (~1,950 tests passing). ETF verdict engine (Haiku for equity ETFs, rule-based for bond/cash/alt). Forward models, thesis management, earnings engine, portfolio intelligence — all running in production on Fly.io.
-- **Analysis pipeline**: **Lead Analyst v2** (agentic Sonnet 4 loop, **13 tools**, 6-step scorecard gate) produces POSITIVE / NEUTRAL / NEGATIVE verdicts for all eligible symbols. Validated distribution 25/40/35. Event-driven refresh when material events occur (earnings, ≥10% price moves, new filings, estimate revisions, rating changes). Legacy `debate_agent.py` retained behind `ANALYST_ADVERSARIAL_DEBATE` as cold fallback — scheduled for removal 2026-05-13.
+- **Backend**: 193 engines, 162 migrations, 290+ test files. ETF verdict engine (Haiku for equity ETFs, rule-based for bond/cash/alt). Forward models, thesis management, earnings engine, portfolio intelligence — all running in production on Fly.io.
+- **Analysis pipeline**: **Lead Analyst v2** (agentic Sonnet 4 loop, **23 tools**, 6-step scorecard gate) produces POSITIVE / NEUTRAL / NEGATIVE verdicts for all eligible symbols. Validated distribution 25/40/35. Event-driven refresh when material events occur (earnings, ≥10% price moves, new filings, estimate revisions, rating changes). Legacy `debate_agent.py` retained behind `ANALYST_ADVERSARIAL_DEBATE` as cold fallback — scheduled for removal 2026-05-13.
   - **Forward-looking pipeline (Phase 1–6.1, shipped 2026-04-18)**: symmetric bull/bear data extraction (`risk_factors_engine` + `opportunities_engine`), expected-value framework with probability×magnitude+peer_analog reasoning, base-rate anchored priors, probability-weighted scenarios, WACC risk-premium term-structure curve, segment-level DCF (FMP-fed), segment-aware stress, multi-quarter guidance trajectory, professional-parity finalize fields (`variant_perception`, `risk_reward_ratio`, `time_to_catalyst_days`).
 - **Data freshness**: 15-minute intraday price polling (`market_price_intraday`, Polygon) during market hours. All symbol-research read paths gated on `model_version='lead_analyst:v1'` + 7-day run_ts cutoff (2026-04-17).
-- **Frontend**: Screen-based layout (Portfolio, Analysis, Research) with CopilotPanel + ActionsPanel. Streaming chat with Dawo. Deployed on Vercel.
+- **Frontend**: Screen-based layout — two top-level tabs (**Portfolio**, **Opportunities**) + single-symbol deep-dive — with CopilotPanel (Ask Dawo, left) + a conversation-driven working surface + ActionsPanel (right). Verdict-first cards, file import/export, persistent workspaces, per-symbol trust line. Streaming chat with Dawo. Deployed on Vercel. **Surfaces**: responsive web (live) + native iOS (`apps/mobile`, Expo/RN — simulator-grade, on the release track).
 - **Pricing**: 2-tier (Starter free / Pro $19/mo) with usage tracking, rate limiting, and "show don't hide" upgrade nudges everywhere.
 - **Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded). Demand-driven pipeline refreshes holdings daily. Lead Analyst coverage live at 95/97 eligible symbols (98%). Segment data populated for 94 symbols (FMP segmentation), 4-quarter transcript history backfilled for 94 symbols.
 
