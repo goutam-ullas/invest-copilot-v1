@@ -449,3 +449,55 @@ def compute_track_record(
             "min_since_days": MIN_SINCE_DAYS,
         },
     }
+
+
+def compute_symbol_track_record(
+    symbol: str,
+    horizon: str = "12mo",
+    region: str = "us",
+    since_days: int = 730,
+) -> dict | None:
+    """Per-symbol track record for the verdict trust line (M2.3).
+
+    Reuses the same evaluable-prediction fetch + hit logic as the aggregate
+    summary, post-filtered to one symbol. Returns None (not an empty shape)
+    when there are no EVALUATED predictions yet, so the caller can render an
+    honest "building track record" state rather than a fake hit-rate.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    if horizon not in _HORIZONS:
+        horizon = "12mo"
+    days = max(int(since_days or MIN_SINCE_DAYS), MIN_SINCE_DAYS)
+    since_iso = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+
+    try:
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            preds = _fetch_predictions(conn, horizon, since_iso, region)
+    except Exception as e:
+        log.warning("compute_symbol_track_record(%s) failed: %s", sym, e)
+        return None
+
+    mine = [p for p in preds if (p.symbol or "").upper() == sym]
+    evaluated = [p for p in mine if _is_hit(p) is not None]
+    if not evaluated:
+        return None
+
+    hits = sum(1 for p in evaluated if _is_hit(p))
+    bucket = _bucket_summary(mine)
+    latest_view = mine[0].predicted_view if mine else None  # _fetch orders run_ts DESC
+
+    return {
+        "symbol": sym,
+        "horizon": horizon,
+        "view": latest_view or None,
+        "evaluated_count": len(evaluated),
+        "hits": hits,
+        "hit_rate": round(hits / len(evaluated), 3),
+        "median_return": bucket.get("median_return"),
+        "reached_target_rate": bucket.get("reached_target_rate"),
+        "beat_sp_rate": bucket.get("beat_sp_rate"),
+    }

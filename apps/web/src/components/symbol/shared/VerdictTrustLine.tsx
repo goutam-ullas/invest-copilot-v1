@@ -1,0 +1,93 @@
+"use client";
+
+/**
+ * VerdictTrustLine — M2.3 trust surfacing.
+ *
+ * Surfaces Dawo's PER-SYMBOL track record on the verdict ("Dawo's NVDA calls:
+ * 7 of 9 right") — the one trust signal a general-purpose LLM structurally
+ * cannot fake. Expander reveals hit rate / reached-target / median return /
+ * beat-S&P, scored against the published calibration methodology.
+ *
+ * Honest empty state: when there are no completed (evaluated) calls yet, it
+ * says "track record: building" rather than inventing a hit-rate.
+ *
+ * Color is allowed here — the hit-rate is a genuine quality signal (good /
+ * caution / bad), consistent with the design system's "color for real signal".
+ */
+
+import React, { useEffect, useState } from "react";
+import { symbolTrackRecord, type SymbolTrackRecord } from "@/lib/client";
+
+function pct(v?: number | null): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  return `${Math.round(v * 100)}%`;
+}
+function signedPct(v?: number | null): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  const p = v * 100;
+  return `${p >= 0 ? "+" : ""}${p.toFixed(0)}%`;
+}
+
+export function VerdictTrustLine({ symbol }: { symbol: string }) {
+  const [tr, setTr] = useState<SymbolTrackRecord | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!symbol || symbol === "???") { setTr(null); return; }
+    symbolTrackRecord(symbol)
+      .then((r) => { if (!cancelled) setTr(r); })
+      .catch(() => { if (!cancelled) setTr(null); });
+    return () => { cancelled = true; };
+  }, [symbol]);
+
+  if (!tr) return null;
+  const n = tr.evaluated_count ?? 0;
+  const hr = tr.hit_rate;
+
+  // Honest empty state — no completed calls scored yet.
+  if (!n || hr == null) {
+    return (
+      <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>
+        Track record: building — no completed {symbol} calls to score yet.
+      </div>
+    );
+  }
+
+  const color = hr >= 0.6 ? "var(--tone-good)" : hr >= 0.4 ? "var(--tone-warn)" : "var(--tone-bad)";
+  const hits = tr.hits ?? Math.round(hr * n);
+
+  return (
+    <div style={{ marginBottom: 6 }}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        style={{
+          display: "inline-flex", alignItems: "center", gap: 6,
+          background: "transparent", border: "none", padding: 0, cursor: "pointer",
+          fontFamily: "inherit", fontSize: "0.72rem", color: "var(--text-2)",
+        }}
+        title="How Dawo's past calls on this stock have actually played out"
+      >
+        <span>Dawo&apos;s {symbol} calls:</span>
+        <strong style={{ color }}>{hits} of {n} right</strong>
+        <span style={{ color: "var(--muted)" }}>({pct(hr)} · {open ? "hide" : "details"})</span>
+      </button>
+      {open && (
+        <div style={{
+          marginTop: 4, padding: "6px 9px",
+          background: "var(--card2, var(--surface))",
+          border: "1px solid var(--border-soft, var(--border))",
+          borderRadius: 6, fontSize: "0.68rem", color: "var(--text-2)",
+          display: "flex", flexWrap: "wrap", gap: 12, lineHeight: 1.5,
+        }}>
+          <span>Hit rate <strong style={{ color }}>{pct(hr)}</strong></span>
+          {tr.reached_target_rate != null && <span>Reached target <strong>{pct(tr.reached_target_rate)}</strong></span>}
+          {tr.median_return != null && <span>Median return <strong>{signedPct(tr.median_return)}</strong></span>}
+          {tr.beat_sp_rate != null && <span>Beat S&amp;P <strong>{pct(tr.beat_sp_rate)}</strong></span>}
+          <span style={{ color: "var(--muted)" }}>~12-month calls, scored vs the published methodology</span>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -7,6 +7,7 @@ import { ScenarioProbabilityDials } from "./ScenarioProbabilityDials";
 import { ScenarioAssumptionEditor } from "./ScenarioAssumptionEditor";
 import { SensitivityHeatmap } from "./SensitivityHeatmap";
 import { ScenarioDistribution } from "@/components/symbol/valuation/ScenarioDistribution";
+import { VerdictTrustLine } from "@/components/symbol/shared/VerdictTrustLine";
 import { analystResearch } from "@/lib/client";
 import type { PriceDistribution, ModelingFrame } from "@/lib/symbolTypes";
 import type { WhatIfOverrides } from "@/providers/PanelCommandProvider";
@@ -199,6 +200,9 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
           )}
         </div>
       )}
+
+      {/* M2.3 — per-symbol track record ("Dawo's NVDA calls: N of M right"). */}
+      <VerdictTrustLine symbol={sym} />
 
       {/* Scenario boxes — now with prices */}
       {scenarioPoints.length > 0 && (

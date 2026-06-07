@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
-from ..engines.track_record_engine import compute_track_record
+from ..engines.track_record_engine import compute_track_record, compute_symbol_track_record
 
 log = logging.getLogger(__name__)
 
@@ -77,3 +77,32 @@ def get_summary(
             "best_calls": [], "worst_calls": [],
             "error": "aggregation_failed",
         }
+
+
+@router.get("/{symbol}")
+def get_symbol_track_record(
+    symbol: str,
+    horizon: str = Query("12mo", regex="^(3mo|6mo|12mo)$"),
+    region: str = Query("us"),
+):
+    """Per-symbol track record for the verdict trust line (M2.3).
+
+    Public (like /summary). Returns {evaluated_count, hits, hit_rate, ...} or a
+    `building` shape when there are no evaluated calls yet — never 500s, so the
+    trust line renders an honest empty state instead of erroring."""
+    sym = (symbol or "").strip().upper()
+    key = f"sym:{sym}:{horizon}:{region}"
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    try:
+        result = compute_symbol_track_record(sym, horizon=horizon, region=region)
+        if result is None:
+            result = {"symbol": sym, "horizon": horizon, "evaluated_count": 0,
+                      "hit_rate": None, "freshness_label": "building"}
+        _cache_set(key, result)
+        return result
+    except Exception as e:
+        log.exception("track_record symbol %s failed: %s", sym, e)
+        return {"symbol": sym, "horizon": horizon, "evaluated_count": 0,
+                "hit_rate": None, "freshness_label": "building", "error": "lookup_failed"}

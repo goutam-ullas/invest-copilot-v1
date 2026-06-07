@@ -903,6 +903,28 @@ export async function analystResearch(symbol: string, region?: string | null) {
   );
 }
 
+export type SymbolTrackRecord = {
+  symbol: string;
+  horizon?: string;
+  view?: string | null;
+  evaluated_count: number;
+  hits?: number;
+  hit_rate: number | null;
+  median_return?: number | null;
+  reached_target_rate?: number | null;
+  beat_sp_rate?: number | null;
+  freshness_label?: string;
+};
+
+/** M2.3 — per-symbol track record for the verdict trust line ("right N of M").
+ *  Public endpoint; returns a `building` shape (evaluated_count 0) when there
+ *  are no completed calls yet to score. */
+export async function symbolTrackRecord(symbol: string, horizon: string = "12mo") {
+  return fetchJson<SymbolTrackRecord>(
+    `/track-record/${encodeURIComponent(symbol)}?horizon=${encodeURIComponent(horizon)}`
+  );
+}
+
 // 2026-05-20 Phase B — per-run progress snapshot for the
 // AnalysisProgressChecklist. Returns null on 404 (e.g. when the run
 // pre-dates the Phase B instrumentation) so callers gracefully fall
