@@ -12,6 +12,7 @@ import { CompareResultCard } from "./CompareResultCard";
 import { GenericToolResult } from "./GenericToolResult";
 import { WhatIfResultCard } from "./WhatIfResultCard";
 import { ModelDiffCard } from "./ModelDiffCard";
+import { ResearchPlanCard } from "./ResearchPlanCard";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
@@ -105,6 +106,7 @@ const TOOL_LABELS: Record<string, string> = {
   peer_comparison: "Comparing to similar stocks",
   compare_symbols: "Comparing stocks side by side",
   compare_my_assumptions: "Comparing your model to ours",
+  run_research_plan: "Building your research plan",
   estimate_momentum: "Checking earnings expectations",
   earnings_prediction: "Predicting earnings surprise",
   options_deep_dive: "Reading options market",
@@ -1172,6 +1174,37 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
                   <ModelDiffCard result={r} onOpenPanel={openPanel} />
+                  {!streaming && r?.next_actions?.length > 0 && (
+                    <NextActionsBar
+                      actions={r.next_actions}
+                      stage={r.workflow_stage}
+                      onActionClick={(q: string) => sendWithContext(q)}
+                    />
+                  )}
+                </div>
+              );
+            }
+            // Agentic flagship (research plan) — render the multi-section plan
+            // card; "Open in panel →" mounts the same card on the working surface.
+            if (toolName === "run_research_plan") {
+              const r = (m as any).result || {};
+              const openPanel =
+                !isMobile && r?.ok !== false && !r?.gated
+                  ? () =>
+                      panelDispatch({
+                        action: "focus_artifact",
+                        panel: {
+                          id: toolId + "-plan",
+                          type: "research_plan",
+                          tool: "run_research_plan",
+                          data: r,
+                          title: "Research plan",
+                        },
+                      })
+                  : undefined;
+              return (
+                <div key={m.id} className="chatToolEvent chatToolDone">
+                  <ResearchPlanCard result={r} onOpenPanel={openPanel} />
                   {!streaming && r?.next_actions?.length > 0 && (
                     <NextActionsBar
                       actions={r.next_actions}

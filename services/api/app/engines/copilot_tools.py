@@ -56,6 +56,7 @@ _TOOL_STAGE: dict[str, str] = {
     "quick_dcf": "deep_dive",
     "whatif_valuation": "deep_dive",
     "compare_my_assumptions": "deep_dive",
+    "run_research_plan": "idea_generation",
 }
 
 _NEXT_STAGE: dict[str, str] = {
@@ -152,6 +153,16 @@ def _workflow_next_actions(tool_name: str, result: dict) -> list[str]:
         else:
             actions.append(f"Open the {sym} valuation panel with your assumptions applied")
             actions.append("Export an updated memo with these numbers")
+
+    elif tool_name == "run_research_plan":
+        alloc = result.get("allocation") or []
+        if alloc:
+            top = alloc[0].get("symbol", "the top pick")
+            actions.append(f"Deep dive on {top} — does the thesis hold up?")
+            actions.append(f"Show me the bear case for {top}")
+            actions.append("Re-run with a different amount or split")
+        else:
+            actions.append("Try a broader screen")
 
     elif tool_name == "forensic_check":
         flags = result.get("red_flags", result.get("flags", []))
@@ -4788,6 +4799,391 @@ _register(
         "required": ["symbol", "user_assumptions"],
     },
     handler=_compare_my_assumptions,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: run_research_plan — the agentic "do multi-step work" flagship
+# ---------------------------------------------------------------------------
+# The marquee promise: ONE request → Dawo screens, fans out PERSISTED Lead
+# Analyst verdicts per candidate (fast reads — never a fresh minutes-long
+# analysis), checks portfolio fit, ranks + sizes deterministically, makes ONE
+# structured-LLM synthesis call (deterministic fallback), and returns a ranked
+# allocation + phased entry plan with the work shown. Pro-gated, research-only,
+# NEVER places a trade. Flag: RESEARCH_PLAN_ENABLED.
+
+RESEARCH_PLAN_ENABLED = os.getenv("RESEARCH_PLAN_ENABLED", "1").lower() in ("1", "true", "yes")
+RESEARCH_PLAN_MAX_N = int(os.getenv("RESEARCH_PLAN_MAX_N", "5"))
+RESEARCH_PLAN_TRANCHES = int(os.getenv("RESEARCH_PLAN_TRANCHES", "3"))
+RESEARCH_PLAN_MAX_POS_PCT = float(os.getenv("RESEARCH_PLAN_MAX_POS_PCT", "12"))
+RESEARCH_PLAN_MAX_SECTOR_PCT = float(os.getenv("RESEARCH_PLAN_MAX_SECTOR_PCT", "30"))
+RESEARCH_PLAN_CASH_BUFFER_PCT = float(os.getenv("RESEARCH_PLAN_CASH_BUFFER_PCT", "5"))
+_RP_DISCLAIMER = (
+    "This is research, not personalized investment advice. The allocation and phasing are "
+    "illustrative — verify against your own goals, constraints, and risk tolerance before acting. "
+    "Dawo does not place trades."
+)
+_RP_VIEW_RANK = {"POSITIVE": 0, "NEUTRAL": 1, "NEGATIVE": 2}
+
+
+def _rp_num(v, default=0.0):
+    try:
+        f = float(v)
+        return f if f == f else default  # NaN guard
+    except (TypeError, ValueError):
+        return default
+
+
+def _rp_criteria_summary(filters) -> str | None:
+    if not isinstance(filters, list) or not filters:
+        return None
+    parts = [f"{f.get('field')} {f.get('operator')} {f.get('value')}"
+             for f in filters[:6] if isinstance(f, dict)]
+    return ", ".join(parts) or None
+
+
+def _rp_normalize(raw: dict, cap: float, budget: float) -> dict:
+    """Normalize weights to sum to `budget`, no item above `cap` (water-filling)."""
+    items = {k: max(0.0, _rp_num(v)) for k, v in (raw or {}).items()}
+    if not items:
+        return {}
+    total = sum(items.values())
+    if total <= 0:
+        eq = min(cap, budget / len(items))
+        return {k: eq for k in items}
+    weights = {k: v / total * budget for k, v in items.items()}
+    for _ in range(12):
+        over = {k: w for k, w in weights.items() if w > cap + 1e-9}
+        if not over:
+            break
+        excess = sum(w - cap for w in over.values())
+        for k in over:
+            weights[k] = cap
+        under = {k: w for k, w in weights.items() if w < cap - 1e-9}
+        und_total = sum(under.values())
+        if und_total <= 0:
+            break
+        for k in under:
+            weights[k] += excess * (weights[k] / und_total)
+    return weights
+
+
+def _rp_phasing(selected: list[dict]) -> list[dict]:
+    n = len(selected)
+    t = max(1, min(RESEARCH_PLAN_TRANCHES, n))
+    offsets = [0, 14, 30, 45, 60]
+    tranches: list[list[str]] = [[] for _ in range(t)]
+    for i, c in enumerate(selected):
+        tranches[i % t].append(c["symbol"])
+    return [{"tranche": i + 1, "symbols": syms,
+             "day_offset": offsets[i] if i < len(offsets) else 30 * i,
+             "note": "Initial entry" if i == 0 else "Average in"}
+            for i, syms in enumerate(tranches) if syms]
+
+
+def _rp_synthesize(selected, seed, fit, sector_weights, objective, amount, phased):
+    """ONE structured-LLM synthesis call with a deterministic fallback. Returns
+    (synth_dict, source) where source is 'llm' or 'deterministic'."""
+    import json as _json
+
+    fb_ranking = [{"rank": i + 1, "symbol": c["symbol"],
+                   "rationale": f"Conviction {int(_rp_num(c.get('conviction_score')))}, {(c.get('view') or '').title()} view"}
+                  for i, c in enumerate(selected)]
+    fb = {
+        "allocation": [{"symbol": c["symbol"], "_w": seed.get(c["symbol"], 0.0)} for c in selected],
+        "ranking": fb_ranking,
+        "phasing": _rp_phasing(selected) if phased else None,
+        "rationale_by_sym": {c["symbol"]: f"{(c.get('view') or '').title()} view; sized by conviction." for c in selected},
+        "overall_rationale": (f"Allocating across {len(selected)} names ranked by our conviction and risk/reward"
+                              + (f", phased over ~{RESEARCH_PLAN_TRANCHES} tranches to average in." if phased else ".")),
+    }
+    try:
+        from ..integrations.openai_llm import call_openai_json
+        cand_brief = [{
+            "symbol": c["symbol"], "sector": c.get("sector"), "view": c.get("view"),
+            "conviction": c.get("conviction_score"), "upside_pct": c.get("upside_pct"),
+            "risk_reward": c.get("risk_reward_ratio"),
+            "fills_gap": c["symbol"] in fit.get("fills_gaps", []),
+            "seed_pct": round(seed.get(c["symbol"], 0) * 100, 1),
+        } for c in selected]
+        system = (
+            "You are Dawo's portfolio strategist. You are given screened candidates, each with our "
+            "existing Lead Analyst verdict, a deterministic seed allocation (%), and the user's portfolio "
+            "concentration. Refine the RANKING and write the RATIONALE narrative. You may nudge weights "
+            "within +/-5 absolute points of the seed but must keep positions modest and favor names that "
+            "fill the user's sector gaps. This is research, not advice — never tell the user to place a trade."
+        )
+        user = _json.dumps({
+            "objective": objective or "balanced quality growth",
+            "amount_usd": amount,
+            "candidates": cand_brief,
+            "portfolio_fit": {"sector_weights": sector_weights, "fills_gaps": fit.get("fills_gaps", []),
+                              "hhi": fit.get("current_hhi")},
+            "phased": phased,
+        })
+        schema_hint = {
+            "ranking": "list of {symbol: str, rank: int, rationale: str}",
+            "allocation": "list of {symbol: str, pct_of_plan: number (0-100), positioning_rationale: str}",
+            "phasing": "list of {tranche: int, symbols: list of str, day_offset: int, note: str}",
+            "overall_rationale": "str, 2-3 sentences tying the plan to the objective + portfolio fit",
+        }
+        out = call_openai_json(system, user, schema_hint)
+        if not isinstance(out, dict):
+            return fb, "deterministic"
+        sel_syms = {c["symbol"] for c in selected}
+        alloc, rationale_by_sym = [], {}
+        for a in (out.get("allocation") or []):
+            if not isinstance(a, dict):
+                continue
+            sym = str(a.get("symbol") or "").upper()
+            if sym not in sel_syms:
+                continue
+            alloc.append({"symbol": sym, "_w": max(0.0, _rp_num(a.get("pct_of_plan")) / 100.0)})
+            if a.get("positioning_rationale"):
+                rationale_by_sym[sym] = str(a["positioning_rationale"])[:240]
+        ranking = [{"rank": int(_rp_num(r.get("rank"), i + 1)), "symbol": str(r["symbol"]).upper(),
+                    "rationale": str(r.get("rationale") or "")[:240]}
+                   for i, r in enumerate(out.get("ranking") or [])
+                   if isinstance(r, dict) and str(r.get("symbol") or "").upper() in sel_syms]
+        phasing = None
+        if phased:
+            ph = out.get("phasing")
+            phasing = ph if isinstance(ph, list) and ph else fb["phasing"]
+        return ({
+            "allocation": alloc or fb["allocation"],
+            "ranking": ranking or fb_ranking,
+            "phasing": phasing,
+            "rationale_by_sym": rationale_by_sym or fb["rationale_by_sym"],
+            "overall_rationale": str(out.get("overall_rationale") or fb["overall_rationale"])[:600],
+        }, "llm")
+    except Exception as e:
+        log.warning("research_plan synthesis failed: %s", e)
+        return fb, "deterministic"
+
+
+def _run_research_plan(params: dict, user_id: str | None = None) -> dict:
+    """Agentic do-the-work flow: screen → verdicts → fit → ranked allocation + phasing."""
+    if not RESEARCH_PLAN_ENABLED:
+        return {"type": "research_plan", "ok": False, "error": "feature_disabled"}
+
+    query = (params.get("screen_query") or params.get("query") or "").strip()
+    if not query:
+        return {"type": "research_plan", "ok": False, "error": "screen_query required",
+                "user_message": "Tell me what to screen for (e.g. 'quality growth tech under $50B')."}
+
+    # STEP 0 — Pro gate (this flow is heavier than a single verdict read).
+    try:
+        from ..core.config import settings as _settings
+        gating = getattr(_settings, "PLAN_GATING_ENABLED", True)
+    except Exception:
+        gating = True
+    if gating and user_id:
+        try:
+            from .billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                return {
+                    "type": "research_plan", "ok": True, "gated": True,
+                    "upgrade_feature": "agentic_research_plan",
+                    "user_message": ("Building a full research plan — screen, deep-dive each name, and a "
+                                     "phased allocation — is a Pro feature."),
+                    "disclaimer": _RP_DISCLAIMER,
+                }
+        except Exception:
+            pass
+
+    top_n = max(1, min(int(_rp_num(params.get("top_n"), RESEARCH_PLAN_MAX_N)), RESEARCH_PLAN_MAX_N))
+    amount = _rp_num(params.get("amount_usd"), 0.0) if params.get("amount_usd") is not None else None
+    objective = (params.get("objective") or "").strip()
+    phased = params.get("phased", True) is not False
+    steps: list[dict] = []
+
+    # STEP 1 — Screen.
+    try:
+        from .nl_screener import run_nl_screen
+        screen = run_nl_screen(query, max_results=max(top_n * 3, 15))
+    except Exception as e:
+        log.warning("research_plan screen failed: %s", e)
+        screen = {"ok": False}
+    pool = (screen.get("results") or []) if isinstance(screen, dict) else []
+    criteria = _rp_criteria_summary(screen.get("filters_applied") if isinstance(screen, dict) else None)
+    steps.append({"label": f'Screened for "{query}"', "status": "done", "note": f"{len(pool)} candidates"})
+
+    base = {"type": "research_plan", "ok": True,
+            "screen": {"query": query, "candidates_found": len(pool), "criteria_summary": criteria},
+            "disclaimer": _RP_DISCLAIMER, "source": "lead_analyst:v1 (persisted verdicts)"}
+
+    if not pool:
+        return {**base, "steps": steps, "candidates": [], "ranking": [], "allocation": [],
+                "overall_rationale": "I couldn't turn that into a screen with matches. Try naming a sector, a size, or a metric (e.g. 'quality growth healthcare under $50B').",
+                "next_actions": ["Try a broader screen", "Name specific symbols to evaluate instead"]}
+
+    # STEP 2 — Fan out persisted verdicts in parallel.
+    pool_syms, seen = [], set()
+    for r in pool:
+        s = str(r.get("symbol") or "").upper().strip()
+        if s and s not in seen:
+            seen.add(s)
+            pool_syms.append((s, r))
+    sector_of = {s: (r.get("sector") or "Unknown") for s, r in pool_syms}
+
+    def _fetch(sym):
+        try:
+            return sym, _get_la_verdict({"symbol": sym, "depth": "summary"}, user_id)
+        except Exception as e:
+            return sym, {"ok": False, "reason": "error", "error": str(e)}
+
+    verdicts: dict[str, dict] = {}
+    try:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        with ThreadPoolExecutor(max_workers=min(len(pool_syms), 5)) as ex:
+            futs = [ex.submit(_fetch, s) for s, _ in pool_syms]
+            for f in as_completed(futs, timeout=30):
+                sym, v = f.result()
+                verdicts[sym] = v
+    except Exception as e:
+        log.warning("research_plan verdict fanout: %s", e)
+
+    candidates, skipped = [], []
+    for sym, _r in pool_syms:
+        v = verdicts.get(sym)
+        if isinstance(v, dict) and v.get("ok"):
+            candidates.append({
+                "symbol": sym, "sector": sector_of.get(sym, "Unknown"), "view": v.get("view"),
+                "conviction_score": v.get("conviction_score"), "upside_pct": v.get("upside_pct"),
+                "expected_price": v.get("expected_price"), "target_base": v.get("target_base"),
+                "risk_reward_ratio": v.get("risk_reward_ratio"), "time_to_catalyst_days": v.get("time_to_catalyst_days"),
+                "freshness": v.get("freshness"), "verdict_age_days": v.get("verdict_age_days"),
+                "thesis_one_liner": v.get("thesis_one_liner"), "variant_perception": v.get("variant_perception"),
+                "included": True,
+            })
+        else:
+            skipped.append({"symbol": sym, "sector": sector_of.get(sym, "Unknown"), "included": False,
+                            "skip_reason": "no verdict yet — open the symbol page to analyze"})
+    steps.append({"label": "Pulled our Lead Analyst verdict for each", "status": "done",
+                  "note": f"{len(candidates)} analyzed, {len(skipped)} not covered yet"})
+
+    # STEP 3 — Rank + select (drop NEGATIVE from buy candidates).
+    def _score(c):
+        conv = _rp_num(c.get("conviction_score"))
+        up = _rp_num(c.get("upside_pct"))
+        up = up * 100 if abs(up) <= 1.5 else up
+        rr = _rp_num(c.get("risk_reward_ratio"))
+        return conv * 0.5 + max(-50, min(80, up)) * 0.3 + max(0.0, min(5.0, rr)) * 4
+
+    screened_out = [c for c in candidates if (c.get("view") or "").upper() == "NEGATIVE"]
+    for c in screened_out:
+        c["included"] = False
+        c["skip_reason"] = "screened out — negative view"
+    buyable = [c for c in candidates if (c.get("view") or "").upper() != "NEGATIVE"]
+    buyable.sort(key=lambda c: (_RP_VIEW_RANK.get((c.get("view") or "").upper(), 1), -_score(c)))
+    selected = buyable[:top_n]
+    steps.append({"label": "Ranked by conviction, upside, and risk/reward", "status": "done",
+                  "note": f"top {len(selected)} selected" + (f", {len(screened_out)} negative dropped" if screened_out else "")})
+
+    if not selected:
+        return {**base, "steps": steps, "candidates": candidates + skipped, "ranking": [], "allocation": [],
+                "overall_rationale": "None of the screened names have a current positive or neutral verdict on file to build a plan around. Open a few of them to analyze, then re-run.",
+                "next_actions": ["Broaden the screen", "Analyze a specific name first"]}
+
+    # STEP 4 — Portfolio fit (best-effort; never fails the plan).
+    fit = {"current_hhi": None, "fills_gaps": [], "concentration_warnings": []}
+    sector_weights: dict = {}
+    missing: set = set()
+    try:
+        from .portfolio_xray import compute_portfolio_xray
+        xr = compute_portfolio_xray(user_id) if user_id else None
+        xd = (xr or {}).get("xray") if isinstance(xr, dict) else None
+        if isinstance(xd, dict):
+            for sw in (xd.get("sector_weights") or []):
+                sector_weights[sw.get("sector")] = _rp_num(sw.get("weight"))
+            missing = set(xd.get("missing_sectors") or [])
+            fit["current_hhi"] = xd.get("hhi") or xd.get("effective_hhi")
+    except Exception as e:
+        log.warning("research_plan xray: %s", e)
+    fit["fills_gaps"] = [c["symbol"] for c in selected if c.get("sector") in missing]
+    for c in selected:
+        if sector_weights.get(c.get("sector"), 0) > RESEARCH_PLAN_MAX_SECTOR_PCT:
+            fit["concentration_warnings"].append(f"{c['symbol']} adds to an already-heavy {c.get('sector')} sleeve")
+    steps.append({"label": "Checked fit against your portfolio",
+                  "status": "done" if user_id else "skipped",
+                  "note": (f"{len(fit['fills_gaps'])} fill gaps" if user_id else "no portfolio on file")})
+
+    # STEP 5 — Deterministic sizing (conviction-weighted, capped, normalized).
+    # Cap is per-NAME within this new-money basket — scaled to N (≈1.6× equal
+    # weight) so the budget actually deploys, with the IPS %-cap as a floor.
+    cash = RESEARCH_PLAN_CASH_BUFFER_PCT / 100.0
+    budget = 1.0 - cash
+    eff_cap = max(RESEARCH_PLAN_MAX_POS_PCT / 100.0, budget / max(1, len(selected)) * 1.6)
+    raw = {}
+    for c in selected:
+        w = max(10.0, _rp_num(c.get("conviction_score"), 50.0))
+        if c["symbol"] in fit["fills_gaps"]:
+            w *= 1.15
+        if sector_weights.get(c.get("sector"), 0) > RESEARCH_PLAN_MAX_SECTOR_PCT:
+            w *= 0.7
+        raw[c["symbol"]] = w
+    seed = _rp_normalize(raw, cap=eff_cap, budget=budget)
+    steps.append({"label": "Sized positions (conviction-weighted, capped)", "status": "done",
+                  "note": f"≤{eff_cap * 100:.0f}%/name, {RESEARCH_PLAN_CASH_BUFFER_PCT:.0f}% cash buffer"})
+
+    # STEP 6 — ONE synthesis call (deterministic fallback inside).
+    synth, synth_source = _rp_synthesize(selected, seed, fit, sector_weights, objective, amount, phased)
+
+    # Re-derive AUTHORITATIVE %/$ server-side (re-clamp any LLM nudge to the caps).
+    final_w = _rp_normalize({a["symbol"]: a.get("_w", seed.get(a["symbol"], 0.0)) for a in synth["allocation"]},
+                            cap=eff_cap, budget=budget) or seed
+    allocation = []
+    for c in selected:
+        sym = c["symbol"]
+        w = final_w.get(sym, 0.0)
+        item = {"symbol": sym, "pct_of_plan": round(w * 100, 1), "conviction_score": c.get("conviction_score"),
+                "view": c.get("view"), "upside_pct": c.get("upside_pct"),
+                "positioning_rationale": synth["rationale_by_sym"].get(sym)
+                or f"{(c.get('view') or '').title()} view, conviction {int(_rp_num(c.get('conviction_score')))}."}
+        if amount:
+            item["dollars"] = round(w * amount, 0)
+        allocation.append(item)
+    allocation.sort(key=lambda a: -a["pct_of_plan"])
+    steps.append({"label": "Synthesized the allocation + entry plan", "status": "done", "note": synth_source})
+
+    return {
+        **base,
+        "steps": steps,
+        "candidates": selected + [c for c in candidates if not c.get("included")] + skipped,
+        "ranking": synth.get("ranking"),
+        "allocation": allocation,
+        "cash_buffer_pct": RESEARCH_PLAN_CASH_BUFFER_PCT,
+        "phasing": synth.get("phasing") if phased else None,
+        "portfolio_fit": fit,
+        "overall_rationale": synth.get("overall_rationale"),
+        "objective": objective or None,
+        "amount_usd": amount,
+        "synthesis_source": synth_source,
+    }
+
+
+_register(
+    name="run_research_plan",
+    description=(
+        "Do multi-step portfolio research in ONE call: screen for candidates, pull our existing Lead "
+        "Analyst verdict for each (fast, no fresh analysis), check fit against the user's current "
+        "portfolio, then return a RANKED allocation + optional phased entry plan with the work shown. "
+        "Use when the user asks you to find AND evaluate AND allocate in a single ask — e.g. 'I have "
+        "$50k for quality growth under $50B, deep-dive the top 5 and give me an entry plan', or 'screen "
+        "for cheap healthcare and build me a basket'. Pro-only. Research, not advice — does NOT place trades."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "screen_query": {"type": "string", "description": "Natural-language screen criteria, e.g. 'quality growth tech under $50B market cap'. Required."},
+            "amount_usd": {"type": "number", "description": "New cash to deploy. Optional — when present, allocation returns $ amounts; when absent, % weights only."},
+            "top_n": {"type": "integer", "description": "How many names to evaluate + allocate across. Default 5, capped at 5.", "minimum": 1, "maximum": 5},
+            "objective": {"type": "string", "description": "Free-text goal / risk posture, e.g. 'long-term quality growth', 'income'. Optional — shapes ranking emphasis + tone."},
+            "phased": {"type": "boolean", "description": "Whether to produce a phased (tranched) entry plan. Default true."},
+        },
+        "required": ["screen_query"],
+    },
+    handler=_run_research_plan,
 )
 
 

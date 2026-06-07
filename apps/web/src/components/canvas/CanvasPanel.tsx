@@ -8,6 +8,7 @@ import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { PortfolioSummaryResult } from "@/components/chat/PortfolioSummaryResult";
 import { ForensicResultCard } from "@/components/chat/ForensicResultCard";
 import { GenericToolResult } from "@/components/chat/GenericToolResult";
+import { ResearchPlanCard } from "@/components/chat/ResearchPlanCard";
 import { ValuationPanel } from "./ValuationPanel";
 import { OptionsSignalCard } from "./OptionsSignalCard";
 
@@ -235,6 +236,10 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
 
   if (panel.tool === "forensic_check") {
     return <ForensicResultCard data={data} onOpenResearch={onOpenResearch} />;
+  }
+
+  if (panel.tool === "run_research_plan") {
+    return <ResearchPlanCard result={data} />;
   }
 
   return <GenericToolResult result={data} />;
