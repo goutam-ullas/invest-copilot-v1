@@ -647,6 +647,7 @@ Three-column layout: CopilotPanel (left, resizable) | Content Zone (center, 1fr)
 |---|---|---|
 | Backend API | Fly.io (2 processes: app + worker) | `https://api-morning-silence-6501.fly.dev/` |
 | Frontend | Vercel | `https://web-inky-tau-12.vercel.app/` |
+| Mobile (iOS) | Expo / EAS (`apps/mobile/`) | Simulator-grade; **not yet on TestFlight / App Store** |
 | Database | Neon PostgreSQL | (via NEON_CONN_STR secret) |
 | Auth | Supabase | (via SUPABASE_URL secret) |
 
@@ -661,6 +662,16 @@ cd services/api && fly deploy --remote-only --wait-timeout 600
 fly secrets set KEY=VALUE
 npx vercel env add KEY production
 ```
+
+### Mobile (native iOS) — merged to main 2026-06-07
+
+The repo is a **monorepo**: `apps/web` (Next.js, built standalone by Vercel — intentionally **NOT** an npm-workspace member) + `apps/mobile` (Expo/React Native) + `packages/*` (`core` = shared API/types/glossary/signals, `tokens` = design tokens). `apps/mobile` + `packages/*` are the npm workspaces; root `package.json` wires them (`postinstall: patch-package`).
+
+- **Stack**: Expo ~56, React Native 0.85, React 19, expo-router, TanStack Query, Supabase auth — same FastAPI backend + Supabase as web.
+- **Status**: MVP+ (Portfolio, Opportunities, symbol deep-dive, streaming Ask Dawo chat). Runs in simulator. **No signed build / TestFlight / App Store yet.**
+- **On the native track** (decided 2026-06-07). Next: action/simulation surfaces (ActionsPanel + SlideOver parity), then TestFlight → App Store review.
+- **Dev**: `cd apps/mobile && npm install && npx expo run:ios`. See `apps/mobile/CLAUDE.md` for mobile-specific guidance. Local `.env` (EXPO_PUBLIC_*) is gitignored — not committed.
+- **Build**: EAS profiles in `apps/mobile/eas.json` (development / preview / production). `apps/web` build is unaffected by the monorepo wiring.
 
 ---
 

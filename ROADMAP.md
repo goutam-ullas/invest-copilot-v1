@@ -121,9 +121,17 @@
 
 **Frontend:**
 - [ ] Chat streaming quality (typing indicator, error retry)
-- [ ] Mobile UX polish (responsive cards, touch interactions)
+- [x] Mobile UX polish (responsive web verified at 375px; WorkspaceSwitcher viewport-clamped — 2026-06-07)
 - [ ] Error states and loading skeletons across all cards
-- [ ] First-run guided experience
+- [x] First-run guided experience (M2.4 first-wow: working surface auto-populates with the user's portfolio + greeting — 2026-06-07)
+
+### Native iOS — on the release track (decided 2026-06-07, M2.5)
+`apps/mobile` (Expo/RN, 7 feature phases) merged to main `d31d8752`. Monorepo: `apps/web` standalone, `apps/mobile` + `packages/*` are workspaces.
+- [x] Merge `mobile/rn-port` → main (web build verified untouched)
+- [ ] Action / simulation surfaces (ActionsPanel + SlideOver parity with web)
+- [ ] Settings screen + broker-connect flow
+- [ ] EAS signed build → TestFlight (internal)
+- [ ] App Store submission + review
 
 ### Sprint 9 — Fund Manager Plan
 **Goal**: $299/mo professional tier
