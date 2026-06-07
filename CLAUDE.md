@@ -733,7 +733,7 @@ The repo is a **monorepo**: `apps/web` (Next.js, built standalone by Vercel — 
 - **Agentic flagship v2** — the v1 `run_research_plan` ships the screen→evaluate→allocate→phase flow off persisted verdicts. v2: trigger fresh analysis for uncovered candidates, per-symbol memo export attached to the allocation, richer portfolio-fit (factor/overlap), and a true multi-turn "iterate on the plan" loop.
 - **Options-flow sentiment scoring** — Polygon data already ingested; needs the scoring engine (cheapest contained win).
 - **Fund-Manager tier ($299/mo)** — multi-portfolio (client books), bulk research (50+ batch), custom per-user screens, team seats, PDF/CSV export.
-- **Programmatic access (post-validation, behind a metered tier)** — CLI + MCP server over the existing `run_tool` dispatch.
+- **Programmatic access / MCP** — the substrate is **shipped**: `POST /engines/tools/execute` + `GET /engines/tools/list` (Pro-gated, rate-limited, thin wrapper over `run_tool` — identical behavior to the in-app advisor). Remaining (gated on the Developer-tier pricing decision): **per-user API keys** (long-lived, revocable) + the **MCP server shim** (stdio/HTTP) mapping Dawo tools → MCP tools, authenticated by the user's *own* Pro key — a Pro entitlement, not free commoditization. CLI is the same `/tools/execute` call.
 
 ### Signal Gaps (5% remaining)
 - Earnings call transcripts NLP (partially shipped via API Ninjas; full depth needs FMP Premium)

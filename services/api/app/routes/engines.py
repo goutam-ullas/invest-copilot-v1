@@ -9884,3 +9884,48 @@ def update_workspace_route(workspace_id: str, body: WorkspaceUpdate, user_id: st
 def delete_workspace_route(workspace_id: str, user_id: str = Depends(get_authenticated_user_id)):
     from ..engines.workspace_engine import delete_workspace
     return delete_workspace(workspace_id, user_id=user_id)
+
+
+# ---------------------------------------------------------------------------
+# Programmatic tool access (MCP / CLI foundation). A thin, authenticated,
+# Pro-gated wrapper over the copilot run_tool dispatch — the substrate the MCP
+# server + CLI build on (so neither re-implements tool logic). Flag-gated.
+# Exposing tools requires the caller's OWN Pro auth, so it's a Pro entitlement,
+# not free commoditization. Per-user API keys + the MCP server shim are the
+# next step (see ROADMAP — gated on the Developer-tier pricing decision).
+# ---------------------------------------------------------------------------
+TOOLS_API_ENABLED = os.getenv("TOOLS_API_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+class ToolExecuteRequest(BaseModel):
+    tool: str = Field(..., min_length=1, max_length=64)
+    params: dict = Field(default_factory=dict)
+
+
+@router.get("/tools/list", dependencies=[Depends(rate_limit("60/minute"))])
+def list_executable_tools(user_id: str = Depends(require_plan("pro"))):
+    """List the copilot tools callable via POST /engines/tools/execute (Pro)."""
+    if not TOOLS_API_ENABLED:
+        raise HTTPException(status_code=503, detail="Tools API disabled")
+    from ..engines.copilot_tools import get_anthropic_tool_definitions
+    return {
+        "ok": True,
+        "tools": [
+            {"name": d.get("name"), "description": d.get("description"),
+             "input_schema": d.get("input_schema")}
+            for d in get_anthropic_tool_definitions()
+        ],
+    }
+
+
+@router.post("/tools/execute", dependencies=[Depends(rate_limit("30/minute"))])
+def execute_tool(req: ToolExecuteRequest, user_id: str = Depends(require_plan("pro"))):
+    """Execute a copilot tool by name (Pro). The MCP/CLI substrate — reuses the
+    same run_tool dispatch as the in-app advisor, so behavior is identical."""
+    if not TOOLS_API_ENABLED:
+        raise HTTPException(status_code=503, detail="Tools API disabled")
+    from ..engines.copilot_tools import run_tool, TOOLS
+    name = (req.tool or "").strip()
+    if name not in {t["name"] for t in TOOLS}:
+        raise HTTPException(status_code=404, detail=f"Unknown tool: {name}")
+    return run_tool(name, req.params or {}, user_id=user_id)
