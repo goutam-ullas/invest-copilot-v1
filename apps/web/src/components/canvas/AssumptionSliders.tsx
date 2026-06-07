@@ -96,6 +96,16 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
   // valuation would never auto-update.
   const onRecalcRef = useRef(onRecalcResult);
   onRecalcRef.current = onRecalcResult;
+  // The lightweight live recalc is a PURE DCF; the analyst's base target is a
+  // BLENDED valuation (DCF + multiples + sell-side + peer regression), so the
+  // raw recalc lands at a different absolute level even at the analyst's own
+  // assumptions. We anchor the displayed fair value to the analyst base and
+  // show the user's changes as a proportional delta from it — at zero changes
+  // it reads exactly the analyst base (no spurious gap), and the ratio cancels
+  // any absolute-calibration offset. baselineRef = recalc implied at the
+  // analyst's assumptions (first recalc); reset when the symbol changes.
+  const baselineRef = useRef<number | null>(null);
+  useEffect(() => { baselineRef.current = null; }, [symbol, scenario]);
 
   const handleChange = useCallback((key: string, val: number) => {
     setValues((prev) => ({ ...prev, [key]: val }));
@@ -125,7 +135,13 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
         const r = await recalcDCF(symbol, scenario, overrides);
         if (r && r.ok && r.implied_price != null) {
           setResult(r);
-          onRecalcRef.current?.(r);
+          if (baselineRef.current == null) baselineRef.current = r.implied_price;
+          const baseline = baselineRef.current;
+          const displayedVal = (originalPrice != null && baseline)
+            ? originalPrice * (r.implied_price / baseline)
+            : r.implied_price;
+          // Hand the curve marker the anchored value, not the raw pure-DCF level.
+          onRecalcRef.current?.({ ...r, implied_price: displayedVal });
         } else {
           setFailed(true);
         }
@@ -138,8 +154,15 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
   }, [values, symbol, scenario]);
 
-  const implied = result?.implied_price;
-  const upside = result?.upside_pct;
+  // Anchor the displayed fair value to the analyst base; show the user's
+  // assumption changes as a proportional delta FROM that base (not vs market).
+  const rawImplied = result?.implied_price ?? null;
+  const baseline = baselineRef.current;
+  const anchored = (originalPrice != null && baseline && rawImplied != null)
+    ? originalPrice * (rawImplied / baseline)
+    : rawImplied;
+  const deltaVsBasePct = (baseline && rawImplied != null) ? (rawImplied / baseline - 1) * 100 : null;
+  const moved = deltaVsBasePct != null && Math.abs(deltaVsBasePct) >= 0.1;
 
   return (
     <div style={{
@@ -192,26 +215,25 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
             fontVariantNumeric: "tabular-nums",
             color: "var(--text)",
           }}>
-            {implied != null ? (
+            {anchored != null ? (
               <>
                 Your fair value: <span style={{
-                  color: upside != null && upside > 0 ? "var(--tone-good)" : upside != null && upside < 0 ? "var(--tone-bad)" : "var(--text)",
+                  color: moved ? (deltaVsBasePct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)",
                 }}>
-                  ${implied.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  ${anchored.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 </span>
-                {upside != null && (
+                {moved ? (
                   <span style={{
                     fontSize: "0.74rem",
                     fontWeight: 400,
                     marginLeft: 6,
-                    color: upside > 0 ? "var(--tone-good)" : "var(--tone-bad)",
+                    color: deltaVsBasePct! > 0 ? "var(--tone-good)" : "var(--tone-bad)",
                   }}>
-                    ({upside > 0 ? "+" : ""}{upside.toFixed(1)}%)
+                    ({deltaVsBasePct! > 0 ? "+" : ""}{deltaVsBasePct!.toFixed(1)}% vs analyst base)
                   </span>
-                )}
-                {originalPrice != null && implied !== originalPrice && (
-                  <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 8 }}>
-                    vs analyst base ${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                ) : (
+                  <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 6 }}>
+                    · matches analyst base
                   </span>
                 )}
                 {loading && <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 6 }}>…</span>}
