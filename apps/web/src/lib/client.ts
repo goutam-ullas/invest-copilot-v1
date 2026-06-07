@@ -3532,6 +3532,30 @@ export async function recalcDCF(
   });
 }
 
+// Interactive Valuation (Phase 1) — live re-blend of the analyst's persisted
+// per-method scenario prices. Zero model runs (pure arithmetic on the backend);
+// mirrors recalcDCF. `mode` selects which input the user is changing:
+//   'reweight'      — new method weights (DCF / Fwd P/E / peer / PT / PEG)
+//   'reprobability' — new bull/base/bear probabilities
+export async function blendValuation(
+  symbol: string,
+  opts: {
+    methodWeights?: Record<string, number>;
+    probabilities?: Record<string, number>;
+    mode?: "reweight" | "reprobability";
+  } = {},
+): Promise<import("./symbolTypes").BlendResult> {
+  return fetchJson<import("./symbolTypes").BlendResult>("/engines/valuation/blend", {
+    method: "POST",
+    body: JSON.stringify({
+      symbol,
+      mode: opts.mode ?? "reweight",
+      method_weights: opts.methodWeights ?? null,
+      probabilities: opts.probabilities ?? null,
+    }),
+  });
+}
+
 export type SensitivityGrid = {
   ok: boolean;
   symbol: string;

@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AssumptionSliders } from "./AssumptionSliders";
+import { MethodWeightBar } from "./MethodWeightBar";
 import { SensitivityHeatmap } from "./SensitivityHeatmap";
 import { ScenarioDistribution } from "@/components/symbol/valuation/ScenarioDistribution";
 import { analystResearch } from "@/lib/client";
-import type { PriceDistribution } from "@/lib/symbolTypes";
+import type { PriceDistribution, ModelingFrame } from "@/lib/symbolTypes";
 
 type Props = {
   data: any;
@@ -35,6 +36,10 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
   // tool result, so lazy-fetch it by symbol; fall back to the 3-point curve.
   const [mcDist, setMcDist] = useState<PriceDistribution | null>(null);
   const [mcCurrentPrice, setMcCurrentPrice] = useState<number | null>(null);
+  // The analyst's modeling frame — drives the editable method-weights bar.
+  // Surfaced under `scenario_detail.modeling_frame` by /analyst/research (not
+  // in the response's narrow TS type, so read defensively).
+  const [frame, setFrame] = useState<ModelingFrame | null>(null);
 
   useEffect(() => {
     if (!sym || sym === "???") return;
@@ -44,8 +49,10 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
         if (cancelled) return;
         setMcDist(r?.price_distribution ?? null);
         setMcCurrentPrice(n(r?.price_snapshot?.price));
+        const sd = (r as { scenario_detail?: { modeling_frame?: ModelingFrame } } | null)?.scenario_detail;
+        setFrame(sd?.modeling_frame ?? null);
       })
-      .catch(() => { if (!cancelled) setMcDist(null); });
+      .catch(() => { if (!cancelled) { setMcDist(null); setFrame(null); } });
     return () => { cancelled = true; };
   }, [sym]);
 
@@ -182,6 +189,18 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
       ) : scenarioPoints.length >= 2 ? (
         <ScenarioCurve points={scenarioPoints} expected={n(data?.expected_price)} youEstimate={liveEstimate} />
       ) : null}
+
+      {/* Editable method weights — drag a boundary to trade weight between
+          methods; the blended fair value reprices live (zero model runs).
+          Anchored to the analyst base so default weights read exactly their
+          number. Mounts only once the analyst frame has loaded. */}
+      {frame?.valuation_method_weights && (
+        <MethodWeightBar
+          symbol={sym}
+          analystWeights={frame.valuation_method_weights as Record<string, number>}
+          methodLimits={frame.method_limits}
+        />
+      )}
 
       {/* Interactive sliders — auto-recalc; the result also drives the curve marker */}
       <AssumptionSliders

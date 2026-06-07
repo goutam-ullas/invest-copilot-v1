@@ -705,6 +705,52 @@ export type NarrativeSensitivityDriver = {
   evidence?: string | null;
 };
 
+// ===========================================================================
+// Interactive Valuation (Phase 1) — live blended-fair-value reweight.
+// Mirrors `POST /engines/valuation/blend`. Pure arithmetic over the analyst's
+// persisted per-method scenario prices (zero model runs).
+// ===========================================================================
+
+/** One method's contribution to a scenario blend (price × weight). */
+export type BlendMethodRow = {
+  method: string;
+  price: number;
+  weight: number;
+  contribution: number;
+};
+
+export type BlendScenario = {
+  methods: BlendMethodRow[];
+  /** Raw live blend at the user's weights. */
+  blended_price: number | null;
+  /** Anchored to the analyst's persisted blend — what the UI shows. At
+   *  unchanged weights this equals the analyst base exactly. */
+  display_price: number | null;
+};
+
+export type BlendResult = {
+  ok: boolean;
+  symbol?: string;
+  mode?: string;
+  per_scenario?: Partial<Record<"bear" | "base" | "bull", BlendScenario>>;
+  /** Probability-weighted raw live blend. */
+  expected_price?: number | null;
+  /** Probability-weighted anchored display prices — the headline readout. */
+  display_expected_price?: number | null;
+  risk_reward_ratio?: number | null;
+  upside_pct?: number | null;
+  downside_pct?: number | null;
+  probability_weights?: { bull: number; base: number; bear: number } | null;
+  /** Normalized weights actually applied (sum 1.0). */
+  weights_used?: Record<string, number>;
+  /** The analyst's own normalized weights (reset target). */
+  analyst_weights?: Record<string, number>;
+  anchor_ratio_by_scenario?: Partial<Record<string, number>>;
+  current_price?: number | null;
+  note?: string | null;
+  error?: string;
+};
+
 /**
  * Phase X — Monte Carlo price distribution. Emitted by the backend at
  * persist_verdict time and re-computed lazily on read for legacy rows.

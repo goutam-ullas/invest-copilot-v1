@@ -26,30 +26,10 @@
 import React from "react";
 import type { ModelingFrame } from "@/lib/symbolTypes";
 import { prettifyEnum, businessModelGloss } from "../shared/labelFormat";
-
-const METHOD_BAR_COLORS: Record<string, string> = {
-  dcf: "rgba(26, 143, 212, 0.55)",
-  forward_pe: "rgba(74, 222, 128, 0.5)",
-  peer: "rgba(251, 191, 36, 0.5)",
-  consensus_pt: "rgba(168, 139, 250, 0.5)",
-  consensus: "rgba(168, 139, 250, 0.5)",
-  peg: "rgba(156, 163, 175, 0.45)",
-};
-
-function methodBarColor(k: string): string {
-  return METHOD_BAR_COLORS[k.toLowerCase()] || "rgba(156, 163, 175, 0.4)";
-}
-
-function prettyMethod(m: string): string {
-  const k = String(m || "").toLowerCase();
-  if (k === "dcf") return "DCF";
-  if (k === "forward_pe") return "Fwd P/E";
-  if (k === "peer") return "Peer";
-  if (k === "consensus") return "Cons EPS";
-  if (k === "consensus_pt") return "Cons PT";
-  if (k === "peg") return "PEG";
-  return m;
-}
+// Shared method-bar vocabulary (colors + flagged hatch + pretty labels) —
+// also consumed by the editable canvas MethodWeightBar so the two surfaces
+// never drift. (Interactive Valuation Phase 1.)
+import { methodBarColor, methodFlaggedFill, prettyMethod } from "./methodStyle";
 
 export type MethodologyFrameProps = {
   frame?: ModelingFrame | null;
@@ -59,9 +39,16 @@ export type MethodologyFrameProps = {
    *  Methodology section surfaces what the ribbon popover used to
    *  carry. */
   approachDescription?: string | null;
+  /** When provided, renders an "Adjust →" affordance on the read-only
+   *  Method weights bar (Interactive Valuation Phase 1). The consumer
+   *  (board ValuationTab) toggles an inline editable MethodWeightBar. */
+  onAdjustWeights?: () => void;
+  /** Reflects whether the inline editor is currently open (toggles the
+   *  affordance label between "Adjust →" and "Hide"). */
+  adjusting?: boolean;
 };
 
-export function MethodologyFrame({ frame, approachDescription }: MethodologyFrameProps) {
+export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, adjusting }: MethodologyFrameProps) {
   if (!frame) return null;
   const weights = frame.valuation_method_weights || {};
   const weightEntries = Object.entries(weights).filter(
@@ -192,7 +179,30 @@ export function MethodologyFrame({ frame, approachDescription }: MethodologyFram
       {/* Method weights — segmented bar */}
       {weightEntries.length > 0 && (
         <div>
-          <FrameLabel>Method weights</FrameLabel>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <FrameLabel>Method weights</FrameLabel>
+            {onAdjustWeights && (
+              <button
+                type="button"
+                onClick={onAdjustWeights}
+                title="Adjust the method weights and see the blended fair value reprice live"
+                style={{
+                  fontSize: "0.64rem",
+                  fontWeight: 600,
+                  color: "var(--text-2, var(--muted))",
+                  background: "transparent",
+                  border: "1px solid var(--border)",
+                  borderRadius: 5,
+                  padding: "2px 8px",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {adjusting ? "Hide" : "Adjust →"}
+              </button>
+            )}
+          </div>
           <div
             style={{
               display: "flex",
@@ -211,10 +221,7 @@ export function MethodologyFrame({ frame, approachDescription }: MethodologyFram
               const isFlagged = limits.some(
                 (l) => (l.method || "").toLowerCase() === k.toLowerCase(),
               );
-              const baseColor = methodBarColor(k);
-              const bg = isFlagged
-                ? `repeating-linear-gradient(45deg, ${baseColor} 0 4px, var(--bg-inset) 4px 8px)`
-                : baseColor;
+              const bg = isFlagged ? methodFlaggedFill(k) : methodBarColor(k);
               return (
                 <div
                   key={k}

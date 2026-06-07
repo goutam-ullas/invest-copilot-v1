@@ -43,6 +43,7 @@ import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
 import type { LazySection } from "../useSymbolData";
 import { AssumptionSliders } from "@/components/canvas/AssumptionSliders";
+import { MethodWeightBar } from "@/components/canvas/MethodWeightBar";
 import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
 
 export type ValuationTabProps = {
@@ -139,6 +140,9 @@ function SensitivityExplorer({ symbol, data }: { symbol: string; data: any }) {
 export function ValuationTab(props: ValuationTabProps) {
   const { data, lazyLoad, symbol } = props;
   const isMobile = useIsMobile();
+  // Interactive Valuation Phase 1 — inline editable method weights toggled
+  // from the read-only MethodologyFrame's "Adjust →" affordance.
+  const [adjustWeights, setAdjustWeights] = React.useState(false);
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
   const scenarios = data?.scenarios || {};
@@ -254,7 +258,31 @@ export function ValuationTab(props: ValuationTabProps) {
           <MethodologyFrame
             frame={scenarioDetail.modeling_frame}
             approachDescription={approachText}
+            onAdjustWeights={symbol ? () => setAdjustWeights((p) => !p) : undefined}
+            adjusting={adjustWeights}
           />
+          {/* Inline editable weights — the SAME canvas component the copilot
+              ValuationPanel uses (no forked logic). Reprices the blend live. */}
+          {adjustWeights && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
+            <div
+              style={{
+                padding: "4px 18px 14px",
+                background: "var(--card)",
+                border: "1px solid var(--border)",
+                borderRadius: 10,
+                marginTop: -12,
+              }}
+            >
+              <MethodWeightBar
+                symbol={symbol}
+                analystWeights={
+                  scenarioDetail.modeling_frame.valuation_method_weights as Record<string, number>
+                }
+                methodLimits={scenarioDetail.modeling_frame.method_limits}
+                variant="inline"
+              />
+            </div>
+          )}
         </>
       )}
 

@@ -2341,38 +2341,7 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
         expected_price = None
         prob_weights = None
         if set(name_to_price.keys()) >= {"bull", "base", "bear"}:
-            default_prior = {"bull": 0.25, "base": 0.50, "bear": 0.25}
-            prob_weights = default_prior
-            if isinstance(scen_probs, dict):
-                try:
-                    p_bull = float(scen_probs.get("bull", default_prior["bull"]))
-                    p_base = float(scen_probs.get("base", default_prior["base"]))
-                    p_bear = float(scen_probs.get("bear", default_prior["bear"]))
-                    total = p_bull + p_base + p_bear
-                    if total > 0:
-                        prob_weights = {
-                            "bull": p_bull / total,
-                            "base": p_base / total,
-                            "bear": p_bear / total,
-                        }
-                except (TypeError, ValueError):
-                    pass
-            expected_price = (
-                prob_weights["bull"] * name_to_price["bull"]
-                + prob_weights["base"] * name_to_price["base"]
-                + prob_weights["bear"] * name_to_price["bear"]
-            )
-            summary["expected_price"] = round(expected_price, 2)
-            summary["probability_weights"] = prob_weights
-            summary["probability_source"] = (
-                "researcher_packet" if isinstance(scen_probs, dict)
-                else "default_prior_25_50_25"
-            )
-
-            # Phase 5.5b: risk/reward ratio against current market price.
-            # upside_pct   = (bull − current) / current
-            # downside_pct = (current − bear) / current
-            # risk_reward  = upside_pct / downside_pct   (None if downside ≤ 0)
+            # Risk/reward leg needs the current market price (Phase 5.5b).
             try:
                 row = conn.execute(text(
                     "SELECT price FROM screen_results WHERE symbol = :s "
@@ -2381,22 +2350,14 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
                 current_price = float(row[0]) if row and row[0] else None
             except Exception:
                 current_price = None
-            if current_price and current_price > 0:
-                bull_p = name_to_price["bull"]
-                bear_p = name_to_price["bear"]
-                upside_pct = (bull_p - current_price) / current_price
-                downside_pct = (current_price - bear_p) / current_price
-                summary["current_price"] = round(current_price, 2)
-                summary["upside_pct"] = round(upside_pct, 4)
-                summary["downside_pct"] = round(downside_pct, 4)
-                if downside_pct > 0:
-                    summary["risk_reward_ratio"] = round(
-                        upside_pct / downside_pct, 2
-                    )
-                else:
-                    # Either no downside (bear above current — rare) or
-                    # asymmetric upside-only setup. Encode as None to flag.
-                    summary["risk_reward_ratio"] = None
+            # DRY (Interactive Valuation Phase 1) — the probability-weighting +
+            # risk/reward math is shared verbatim with the live /valuation/blend
+            # endpoint so live recompute == analyze-time. The helper returns
+            # exactly the summary keys this block used to set inline.
+            pw = _probability_weight_scenarios(name_to_price, scen_probs, current_price)
+            expected_price = pw.get("expected_price")
+            prob_weights = pw.get("probability_weights")
+            summary.update(pw)
 
         # Phase 3 — surface the recession_prob_12m on the summary so the
         # LA's variant_perception logic can flag regime mismatch
@@ -4760,6 +4721,83 @@ def _blend_scenario_valuations(
         "active_count": len(active_methods),
         "total_weight_used": round(total_w, 4),
     }
+
+
+def _probability_weight_scenarios(
+    name_to_price: dict,
+    scen_probs: dict | None = None,
+    current_price: float | None = None,
+) -> dict:
+    """Probability-weight bull/base/bear scenario prices into an expected
+    price + risk/reward.
+
+    DRY helper shared by `_handle_run_scenario_stress` (analyze-time) and the
+    live `/valuation/blend` endpoint, so live == analyze. Lifted verbatim
+    from the stress handler's Phase 5c/5.5b math.
+
+    Args:
+      name_to_price: {"bull": price, "base": price, "bear": price}. Must carry
+        all three keys; otherwise an empty dict is returned (incomplete triad).
+      scen_probs: {"bull", "base", "bear"} weights (need not sum to 1 \u2014
+        renormalized here). None / partial / invalid \u2192 25/50/25 prior.
+      current_price: spot price for the risk/reward leg. None / \u22640 \u2192
+        the risk/reward fields are omitted.
+
+    Returns a dict (mergeable into a `summary`) with: expected_price,
+    probability_weights, probability_source, and \u2014 when current_price is
+    supplied \u2014 current_price, upside_pct, downside_pct, risk_reward_ratio.
+    Empty dict when the triad isn't complete.
+    """
+    out: dict = {}
+    if not (set(name_to_price.keys()) >= {"bull", "base", "bear"}):
+        return out
+    default_prior = {"bull": 0.25, "base": 0.50, "bear": 0.25}
+    prob_weights = default_prior
+    if isinstance(scen_probs, dict):
+        try:
+            p_bull = float(scen_probs.get("bull", default_prior["bull"]))
+            p_base = float(scen_probs.get("base", default_prior["base"]))
+            p_bear = float(scen_probs.get("bear", default_prior["bear"]))
+            total = p_bull + p_base + p_bear
+            if total > 0:
+                prob_weights = {
+                    "bull": p_bull / total,
+                    "base": p_base / total,
+                    "bear": p_bear / total,
+                }
+        except (TypeError, ValueError):
+            pass
+    expected_price = (
+        prob_weights["bull"] * float(name_to_price["bull"])
+        + prob_weights["base"] * float(name_to_price["base"])
+        + prob_weights["bear"] * float(name_to_price["bear"])
+    )
+    out["expected_price"] = round(expected_price, 2)
+    out["probability_weights"] = prob_weights
+    out["probability_source"] = (
+        "researcher_packet" if isinstance(scen_probs, dict)
+        else "default_prior_25_50_25"
+    )
+
+    # Phase 5.5b: risk/reward ratio against current market price.
+    # upside_pct   = (bull - current) / current
+    # downside_pct = (current - bear) / current
+    # risk_reward  = upside_pct / downside_pct   (None if downside <= 0)
+    if current_price and current_price > 0:
+        bull_p = float(name_to_price["bull"])
+        bear_p = float(name_to_price["bear"])
+        upside_pct = (bull_p - current_price) / current_price
+        downside_pct = (current_price - bear_p) / current_price
+        out["current_price"] = round(current_price, 2)
+        out["upside_pct"] = round(upside_pct, 4)
+        out["downside_pct"] = round(downside_pct, 4)
+        if downside_pct > 0:
+            out["risk_reward_ratio"] = round(upside_pct / downside_pct, 2)
+        else:
+            # Either no downside (bear above current \u2014 rare) or an
+            # asymmetric upside-only setup. Encode as None to flag.
+            out["risk_reward_ratio"] = None
+    return out
 
 
 # ---------------------------------------------------------------------------

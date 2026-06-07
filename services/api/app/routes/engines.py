@@ -9724,6 +9724,216 @@ async def dcf_sensitivity(
 
 
 # ---------------------------------------------------------------------------
+# Interactive Valuation — Phase 1: live blended-fair-value reweight.
+#
+# The Lead Analyst already blends DCF + Forward P/E + peer multiples +
+# sell-side PT + PEG per scenario and PERSISTS the per-method prices into
+# checklist_json. Reweighting (or re-probability-weighting) the blend needs
+# NO model run — read the stored per-method prices and re-blend via the same
+# analyze-time helper (`_blend_scenario_valuations`), so live == analyze.
+#
+# Anchoring discipline (reuses the AssumptionSliders DCF-slider fix): the live
+# blend can drift from the analyst's absolute level, so we return
+# `display_price = persisted_blended × (live_blend / analyst_blend_at_stored_weights)`
+# per scenario — at unchanged weights the ratio is 1.0 and the user reads
+# EXACTLY the analyst base. Pure arithmetic, <50ms. Pro-gated + rate-limited.
+# ---------------------------------------------------------------------------
+class BlendRequest(BaseModel):
+    symbol: str
+    # Phase 1 modes: 'reweight' (user changes method weights) and
+    # 'reprobability' (user changes bull/base/bear probabilities). Both are
+    # zero-model-run — Phases 3–4 add 'reassume'/'full'.
+    mode: str = "reweight"
+    method_weights: dict | None = None
+    probabilities: dict | None = None
+
+
+@router.post("/valuation/blend", dependencies=[Depends(rate_limit("30/minute"))])
+async def valuation_blend(
+    req: BlendRequest,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Live re-blend of persisted per-method scenario prices. ZERO model runs."""
+    from app.engines.analyst_tools import (
+        _blend_scenario_valuations,
+        _normalize_method_weights,
+        _probability_weight_scenarios,
+    )
+    from ..db import get_engine
+    from sqlalchemy import text
+    import json as _json
+    import logging
+
+    log = logging.getLogger(__name__)
+    symbol = req.symbol.upper()
+    mode = (req.mode or "reweight").lower()
+
+    def _load_json(v: Any) -> dict:
+        if not v:
+            return {}
+        if isinstance(v, dict):
+            return v
+        try:
+            return _json.loads(v) if isinstance(v, str) else {}
+        except Exception:
+            return {}
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT checklist_json FROM analyst_research "
+                "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            if not row:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"No Lead Analyst valuation on file for {symbol}. "
+                           "Open its page to run one first.",
+                )
+            ck = _load_json(row._mapping["checklist_json"])
+
+            price_row = conn.execute(text(
+                "SELECT close FROM market_price_daily WHERE symbol = :s "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            current_price = float(price_row._mapping["close"]) if price_row else None
+
+        # Persisted scenario data. Prefer the deterministic full per-method
+        # capture; fall back to the LLM-echoed subset on older rows.
+        full = ck.get("per_scenario_method_prices_full")
+        psmp = ck.get("per_scenario_method_prices")  # LLM subset fallback
+        persisted_blended = ck.get("per_scenario_blended_prices") or {}
+        frame = ck.get("modeling_frame") or {}
+        analyst_weights = _normalize_method_weights(frame.get("valuation_method_weights"))
+        stored_probs = ck.get("scenario_probabilities") or None
+
+        # Active inputs — user override per mode, else the analyst's own.
+        if mode == "reprobability" and isinstance(req.probabilities, dict):
+            active_probs = req.probabilities
+        else:
+            active_probs = stored_probs
+        if mode == "reweight" and isinstance(req.method_weights, dict):
+            live_weights = _normalize_method_weights(req.method_weights)
+        else:
+            live_weights = analyst_weights
+
+        note: str | None = None
+
+        def _methods_for_scenario(scen: str) -> tuple[dict, float]:
+            """{method: price} + optionality $/share for a scenario, from the
+            persisted data. Prefers per_scenario_method_prices_full; falls back
+            to the LLM-echoed subset (no optionality on that path)."""
+            if isinstance(full, dict) and isinstance(full.get(scen), dict):
+                e = full[scen]
+                m = {
+                    "dcf": e.get("dcf_price"),
+                    "forward_pe": e.get("forward_pe_price"),
+                    "peer": e.get("peer_price"),
+                    "consensus_pt": e.get("consensus_pt_price"),
+                }
+                try:
+                    opt = float(e.get("optionality_added") or 0.0)
+                except (TypeError, ValueError):
+                    opt = 0.0
+                return {k: v for k, v in m.items() if v is not None}, opt
+            if isinstance(psmp, dict) and isinstance(psmp.get(scen), dict):
+                e = psmp[scen]
+                m = {k: e.get(k) for k in ("dcf", "forward_pe", "peer", "consensus_pt")}
+                return {k: v for k, v in m.items() if v is not None}, 0.0
+            return {}, 0.0
+
+        if not (isinstance(full, dict) and full) and not (isinstance(psmp, dict) and psmp):
+            return {
+                "ok": False,
+                "error": "no_per_method_prices",
+                "note": (
+                    "This valuation predates per-method price persistence, so "
+                    "live reweighting isn't available for it yet. Re-run the "
+                    "analysis to enable interactive weights."
+                ),
+            }
+        if not (isinstance(full, dict) and full) and isinstance(psmp, dict) and psmp:
+            note = "limited_methods: using the analyst's echoed method subset (no optionality)."
+
+        per_scenario: dict[str, Any] = {}
+        live_blended: dict[str, float] = {}
+        anchor_ratio_by_scenario: dict[str, float] = {}
+        for scen in ("bear", "base", "bull"):
+            methods, opt_vps = _methods_for_scenario(scen)
+            if not methods:
+                continue
+            # Live blend at the user's weights (the analyze-time helper verbatim).
+            blend = _blend_scenario_valuations(
+                methods, weights=live_weights, optionality_value_per_share=opt_vps,
+            )
+            live_price = blend.get("blended_price")
+            # Anchor denominator: re-blend the SAME per-method prices at the
+            # analyst's stored weights. The ratio cancels any live-vs-analyze
+            # calibration offset so unchanged weights read the persisted base.
+            analyst_price = _blend_scenario_valuations(
+                methods, weights=analyst_weights, optionality_value_per_share=opt_vps,
+            ).get("blended_price")
+            persisted = persisted_blended.get(scen)
+            if isinstance(persisted, (int, float)) and analyst_price and live_price:
+                ratio = live_price / analyst_price
+                display_price = round(float(persisted) * ratio, 2)
+            else:
+                ratio = 1.0
+                display_price = round(live_price, 2) if live_price else None
+            anchor_ratio_by_scenario[scen] = round(ratio, 4)
+            if live_price:
+                live_blended[scen] = live_price
+            per_scenario[scen] = {
+                "methods": blend.get("methods"),
+                "blended_price": live_price,
+                "display_price": display_price,
+            }
+
+        if not per_scenario:
+            return {
+                "ok": False,
+                "error": "no_per_method_prices",
+                "note": note or "No per-scenario method prices to blend.",
+            }
+
+        # Probability-weight. `display_*` rolls up the anchored display prices
+        # (consistent with the per-scenario boxes the user sees); `expected_price`
+        # rolls up the raw live blend for reference.
+        name_to_display = {
+            s: per_scenario[s]["display_price"]
+            for s in per_scenario
+            if per_scenario[s]["display_price"] is not None
+        }
+        pw_display = _probability_weight_scenarios(name_to_display, active_probs, current_price)
+        pw_live = _probability_weight_scenarios(live_blended, active_probs, current_price)
+
+        return {
+            "ok": True,
+            "symbol": symbol,
+            "mode": mode,
+            "per_scenario": per_scenario,
+            "expected_price": pw_live.get("expected_price"),
+            "display_expected_price": pw_display.get("expected_price"),
+            "risk_reward_ratio": pw_display.get("risk_reward_ratio"),
+            "upside_pct": pw_display.get("upside_pct"),
+            "downside_pct": pw_display.get("downside_pct"),
+            "probability_weights": pw_display.get("probability_weights"),
+            "weights_used": live_weights,
+            "analyst_weights": analyst_weights,
+            "anchor_ratio_by_scenario": anchor_ratio_by_scenario,
+            "current_price": current_price,
+            "note": note,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.exception("valuation_blend failed for %s: %s", symbol, e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
 # Investment-memo export (Pro) — the "save to your world" file bridge.
 # Turns the canonical Lead Analyst verdict into a portable Markdown file or
 # a print-ready HTML doc (browser "Save as PDF"). Pro-gated; Starter gets 403
