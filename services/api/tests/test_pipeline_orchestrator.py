@@ -111,11 +111,20 @@ def test_run_orchestrated_refresh_disabled(db_engine, monkeypatch):
 
 def test_run_orchestrated_refresh_no_symbols(db_engine, monkeypatch):
     from app.engines.coverage_manager import invalidate_lifecycle_check
+    from app.engines.pipeline_orchestrator import BENCHMARK_SYMBOLS
     invalidate_lifecycle_check()
     monkeypatch.setattr("app.engines.symbol_priority.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.pipeline_orchestrator.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.coverage_manager.get_engine", lambda: db_engine)
+    # The default (covered-universe) path resolves its symbol set via
+    # covered_universe.get_engine, which is a separate import — without this
+    # mock it queries the real production DB and triggers live network refreshes.
+    monkeypatch.setattr("app.engines.covered_universe.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.pipeline_orchestrator.ORCHESTRATOR_ENABLED", True)
+    # Benchmark symbols refresh every cycle regardless of coverage; mark them
+    # fresh so the loop doesn't make live price calls against the empty test DB.
+    for bsym in BENCHMARK_SYMBOLS:
+        mark_refreshed(bsym, "price", region="us")
     result = run_orchestrated_refresh()
     assert result["ok"] is True
     # Default (covered-universe) path returns held/opportunities/recently_researched
