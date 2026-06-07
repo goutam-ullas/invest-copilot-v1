@@ -840,7 +840,7 @@ def test_reconciler_accepts_finalize_when_stress_was_called():
     assert not any("Stage 3.5" in e for e in errors)
 
 
-def test_handle_run_scenario_stress_writes_called_flag_on_success():
+def test_handle_run_scenario_stress_writes_called_flag_on_success(monkeypatch):
     """When `_handle_run_scenario_stress` returns successfully it must set
     `run_overrides['_stress_called'] = True` so the Stage 7 reconciler
     can verify the gate."""
@@ -887,10 +887,15 @@ def test_handle_run_scenario_stress_writes_called_flag_on_success():
         },
     }
     for name, fn in monkey_patches.items():
-        setattr(fm, name, fn)
+        # Use monkeypatch (not raw setattr) so these module-level stubs are
+        # reverted at teardown. A raw setattr here leaks _project_scenario /
+        # _extract_historical / _compute_wacc into every later test in the
+        # process, breaking test_analyst_tools.py's DCF + WACC-curve tests
+        # when this file runs first.
+        monkeypatch.setattr(fm, name, fn)
 
     monkey_market_cap = lambda *a, **k: 1e10
-    setattr(analyst_tools, "_fetch_market_cap", monkey_market_cap)
+    monkeypatch.setattr(analyst_tools, "_fetch_market_cap", monkey_market_cap)
 
     run_overrides: dict = {}
     result = analyst_tools._handle_run_scenario_stress(
