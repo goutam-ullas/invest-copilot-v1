@@ -39,6 +39,13 @@ export default function TabsLayout() {
           tabBarIcon: ({ color }) => <TabIcon glyph="✦" color={color} />,
         }}
       />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: "Settings",
+          tabBarIcon: ({ color }) => <TabIcon glyph="⚙" color={color} />,
+        }}
+      />
     </Tabs>
   );
 }

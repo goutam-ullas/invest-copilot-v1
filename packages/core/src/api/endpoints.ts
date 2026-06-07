@@ -98,6 +98,15 @@ export function watchlistRemove(symbol: string, region?: string | null) {
   );
 }
 
+/* ── Account ── */
+/** Permanently delete the user's account + all data. `confirmation` must equal "DELETE". */
+export function deleteAccount(confirmation: string) {
+  return request<{ ok: boolean; tables_cleaned?: number }>(
+    "/auth/delete-account",
+    { method: "POST", body: { confirmation } },
+  );
+}
+
 /* ── Symbol deep-dive enrichment (financials / valuation / risk tabs) ── */
 export function stockForensic(symbol: string) {
   return request<ForensicSignalsResponse>(`/engines/forensic/${symbol.toUpperCase()}`);
