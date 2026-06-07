@@ -29,7 +29,7 @@ Four product pillars (full assessment: `.claude/plans/our-product-vision-is-memo
 3. **The file bridge — "save to your world."** Analysis becomes standard files the user works in elsewhere (memo → `.md`/`.pdf` export), and their files flow back as context (import + round-trip diff that reprices their edited model). *(M1c + M2.1/2.2 — shipped.)*
 4. **Trust.** Non-pros risking real money see why + sources + the calibration track record ("Dawo's NVDA calls: 7 of 9 right") — the one signal a general-purpose LLM structurally can't fake. *(M2.3 — shipped.)*
 
-**Roadmap shape: demand-gated milestones, not a rigid plan.** **M1** (legible, conversation-driven, web) and **M2** (file bridge, persistent workspaces, trust surfacing, onboarding first-wow, mobile) are shipped. Native iOS (`apps/mobile`) is on the release track. Remaining: launch readiness (domain, Plaid prod, emails, demo mode), the agentic "do multi-step work" flagship flow, deeper signals (options-flow scoring, social, ESG), the Fund-Manager tier, and the post-validation backlog (CLI / MCP). See `ROADMAP.md`.
+**Roadmap shape: demand-gated milestones, not a rigid plan.** **M1** (legible, conversation-driven, web) and **M2** (file bridge, persistent workspaces, trust surfacing, onboarding first-wow, mobile) are shipped. Native iOS (`apps/mobile`) is on the release track. The agentic "do multi-step work" flagship (`run_research_plan`) is shipped. Live: domain **dawo.ai**, **SnapTrade** production broker sync (international), demo mode. Remaining: launch readiness (**transactional emails** — the main blocker), deeper signals (options-flow scoring, social, ESG), the Fund-Manager tier, native iOS → TestFlight, and the post-validation backlog (CLI / MCP). See `ROADMAP.md`.
 
 **Non-goals:** stock picks as the core product (research supports *portfolio* decisions); buy/sell price targets as primary output; executing trades / moving money.
 
@@ -549,7 +549,8 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Supabase | Auth/JWT | Free tier | **Active** |
 | Neon | PostgreSQL database | Free tier | **Active** |
 | Stripe | Billing/subscriptions | Per-transaction | **Active** |
-| Plaid | Broker sync | Sandbox | **Gated** — needs production access |
+| SnapTrade | Broker sync (international) | Production | **Active** — primary broker integration |
+| Plaid | Broker sync (US only) | Sandbox | Superseded by SnapTrade |
 
 ---
 
@@ -721,13 +722,12 @@ The repo is a **monorepo**: `apps/web` (Next.js, built standalone by Vercel — 
 - **Agentic flagship (`run_research_plan`, 2026-06)**: the "Dawo does the multi-step analyst work" flow — one request → screen → parallel fan-out of persisted Lead Analyst verdicts → portfolio-fit → conviction-weighted allocation + phased entry plan, with the work shown (`ResearchPlanCard`). Deterministic orchestrator (not LLM-improvised), Pro-gated, research-not-advice, **no trade execution**, cost-capped (persisted reads + one synthesis call, never a fresh analysis)
 
 ### To Do (Launch Readiness)
-- **Custom domain**: Buy dawo.ai, point to Vercel + update CORS
-- **Plaid production**: Apply for production access (1-2 week approval)
+- **Transactional emails**: Welcome, trial expiry, weekly digest (need Resend integration) — **the main remaining launch blocker**
 - **PostHog/Sentry**: Keys set, verify events flowing
-- **Transactional emails**: Welcome, trial expiry, weekly digest (need Resend integration)
 - **Native iOS**: `apps/mobile` (Expo/RN) merged + on the release track — next: action/simulation surface parity, then EAS build → TestFlight → App Store. Responsive web verified at 375px.
-- **Demo mode**: Sample portfolio without signup
 - **Content/SEO**: Blog, public research pages for top 50 stocks
+
+**Already live (no longer blockers):** custom domain **dawo.ai**; broker sync via **SnapTrade (production, international coverage)** — replaces Plaid; **demo mode** (sample portfolio without signup).
 
 ### Next Product Bets (post-M2)
 - **Agentic flagship v2** — the v1 `run_research_plan` ships the screen→evaluate→allocate→phase flow off persisted verdicts. v2: trigger fresh analysis for uncovered candidates, per-symbol memo export attached to the allocation, richer portfolio-fit (factor/overlap), and a true multi-turn "iterate on the plan" loop.
