@@ -1,0 +1,79 @@
+// apps/web/src/lib/chat-types.ts
+
+export type ArtifactType = "stock_research" | "portfolio_summary" | "portfolio_review" | "contribution" | "daily_brief" | "broker_connect" | "goal" | "action_queue" | "tax_summary";
+
+export type ChatArtifact = {
+  type: ArtifactType;
+  symbol?: string;
+  data?: Record<string, unknown>;
+  refreshKey?: number;
+};
+
+// ── Unified message type — supports both simple chat and tool execution ──
+export type UnifiedMessage =
+  | { id: string; type: "user"; content: string; ts: number }
+  | { id: string; type: "assistant"; content: string; streaming: boolean; ts: number }
+  | { id: string; type: "tool_start"; tool: string; toolId: string; ts: number }
+  | { id: string; type: "tool_complete"; tool: string; toolId: string; result: any; summary: string; ts: number }
+  | { id: string; type: "tool_error"; tool: string; toolId: string; error: string; ts: number }
+  | { id: string; type: "suggestions"; items: string[]; ts: number }
+  | { id: string; type: "system"; content: string; ts: number };
+
+// Legacy compat — CopilotPanel still references ChatMessage in some places
+export type ChatRole = "user" | "assistant";
+export type ChatMessage = {
+  id: string;
+  role: ChatRole;
+  content: string;
+  timestamp: number;
+  artifact?: ChatArtifact | null;
+  streaming?: boolean;
+};
+
+export type ChatSession = {
+  id: string;
+  title: string;
+  lastMessage: string;
+  updatedAt: number;
+};
+
+// ── Investigation workspace types ──────────────────────────────────────────
+
+export type InvestigationStatus = "open" | "in_progress" | "concluded" | "archived";
+export type FindingSeverity = "critical" | "warning" | "info" | "positive";
+
+export type Investigation = {
+  investigation_id: string;
+  title: string;
+  question: string | null;
+  status: InvestigationStatus;
+  investigation_type: string;
+  priority: string;
+  source: string;
+  created_at: string;
+  updated_at: string;
+  concluded_at: string | null;
+  conclusion: string | null;
+};
+
+export type Finding = {
+  finding_id: string;
+  investigation_id: string | null;
+  finding_type: string;
+  severity: FindingSeverity;
+  title: string;
+  description: string | null;
+  symbols: string | null;
+  drivers_json: any[] | null;
+  next_investigations_json: any[] | null;
+  status: string;
+  created_at: string;
+};
+
+export type SuggestedInvestigation = {
+  title: string;
+  question: string;
+  investigation_type: string;
+  priority: string;
+  reason: string;
+};

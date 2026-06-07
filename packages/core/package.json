@@ -1,0 +1,15 @@
+{
+  "name": "@dawo/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dawo platform-agnostic logic shared by web + mobile: API client, types, pure utils, and state-machines, all routed through an injected PlatformAdapter (no window/localStorage/document).",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": false,
+  "dependencies": {
+    "@dawo/tokens": "*"
+  },
+  "peerDependencies": {
+    "@supabase/supabase-js": "*"
+  }
+}

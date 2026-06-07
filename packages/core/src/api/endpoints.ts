@@ -1,0 +1,146 @@
+/**
+ * Live-surface API endpoints (Portfolio · Opportunities · Symbol · Watchlist),
+ * ported from apps/web/src/lib/client.ts onto the adapter-routed `request()`.
+ *
+ * Differences from web: no `directBackend` flag (mobile always hits the backend
+ * directly via the adapter base URL), and no in-process memo cache (the mobile
+ * app caches at the screen layer with TanStack Query).
+ */
+import { request } from "./http";
+import type {
+  AnalystLatestResponse,
+  AnalystLatestBundleResponse,
+  AnalystResearchResponse,
+  IdeasTodayResponse,
+  PortfolioMetricsResponse,
+  PortfolioPositionsResponse,
+  PortfolioXrayResponse,
+  WatchlistSymbolsResponse,
+  WatchlistResponse,
+  ForensicSignalsResponse,
+  ForwardModelResponse,
+  MacroSnapshot,
+  EnrichedHolding,
+  PortfolioRiskAnalyticsResponse,
+  StockPriceHistoryResponse,
+} from "../types";
+
+/** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
+function qs(params: Record<string, string | number | null | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== null && v !== undefined && v !== "") sp.set(k, String(v));
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+/* ── Analyst (verdict research) ────────────────────────────────────── */
+export function analystLatest(limit = 20, region?: string | null) {
+  return request<AnalystLatestResponse>(`/engines/analyst/latest${qs({ limit, region })}`);
+}
+export function analystLatestBundle(limit = 20, ideasLimit = 10, region?: string | null) {
+  return request<AnalystLatestBundleResponse>(
+    `/engines/analyst/latest-bundle${qs({ limit, ideas_limit: ideasLimit, region })}`,
+  );
+}
+export function analystResearch(symbol: string, region?: string | null) {
+  return request<AnalystResearchResponse>(
+    `/engines/analyst/research${qs({ symbol, region })}`,
+  );
+}
+
+/* ── Opportunities / ideas ─────────────────────────────────────────── */
+export function ideasToday(limit = 10, region?: string | null) {
+  return request<IdeasTodayResponse>(`/engines/ideas/today${qs({ limit, region })}`);
+}
+
+/* ── Portfolio ─────────────────────────────────────────────────────── */
+export function portfolioMetrics(
+  window: PortfolioMetricsResponse["window"] = "year",
+  accountId?: string | null,
+  region?: string | null,
+) {
+  return request<PortfolioMetricsResponse>(
+    `/portfolio/metrics${qs({ window, account_id: accountId, region })}`,
+    { timeoutMs: 45_000 },
+  );
+}
+export function portfolioPositions(accountId?: string | null, region?: string | null) {
+  return request<PortfolioPositionsResponse>(
+    `/portfolio/positions${qs({ account_id: accountId, region })}`,
+  );
+}
+export function portfolioXray(accountId?: string, region?: string, displayCurrency?: string) {
+  return request<PortfolioXrayResponse>(
+    `/portfolio/xray${qs({ account_id: accountId, region, display_currency: displayCurrency })}`,
+    { timeoutMs: 45_000 },
+  );
+}
+
+/* ── Watchlist ─────────────────────────────────────────────────────── */
+export function watchlistGetSymbols(region?: string | null) {
+  return request<WatchlistSymbolsResponse>(`/portfolio/watchlist/symbols${qs({ region })}`);
+}
+export function watchlistGet(region?: string | null) {
+  return request<WatchlistResponse>(`/portfolio/watchlist${qs({ region })}`);
+}
+export function watchlistAdd(symbol: string, notes?: string | null, region?: string | null) {
+  return request<{ ok: boolean; symbol: string; already_exists: boolean }>(
+    "/portfolio/watchlist",
+    { method: "POST", body: { symbol, notes: notes ?? null, region: region ?? "us" } },
+  );
+}
+export function watchlistRemove(symbol: string, region?: string | null) {
+  return request<{ ok: boolean; deleted: boolean }>(
+    `/portfolio/watchlist/${encodeURIComponent(symbol)}${qs({ region })}`,
+    { method: "DELETE" },
+  );
+}
+
+/* ── Symbol deep-dive enrichment (financials / valuation / risk tabs) ── */
+export function stockForensic(symbol: string) {
+  return request<ForensicSignalsResponse>(`/engines/forensic/${symbol.toUpperCase()}`);
+}
+export function stockForwardModel(symbol: string, region = "us") {
+  return request<ForwardModelResponse>(`/engines/forward-model/${symbol.toUpperCase()}${qs({ region })}`);
+}
+export function fetchEarningsHistory(symbol: string) {
+  return request<unknown>(`/engines/earnings/${encodeURIComponent(symbol)}/history`);
+}
+export function fetchFilingRisks(symbol: string) {
+  return request<unknown>(`/engines/analyst/filing-risks${qs({ symbol })}`);
+}
+export function fetchGuidanceTrajectory(symbol: string, n = 4) {
+  return request<unknown>(`/engines/analyst/guidance-trajectory${qs({ symbol, n })}`);
+}
+export function fetchSegments(symbol: string, n = 4) {
+  return request<unknown>(`/engines/analyst/segments${qs({ symbol, n })}`);
+}
+export function fetchFinancialsHistory(symbol: string, years = 8) {
+  return request<unknown>(`/engines/analyst/financials-history${qs({ symbol, years })}`);
+}
+export function stockPriceHistory(symbol: string, window = "year", region?: string | null) {
+  return request<StockPriceHistoryResponse>(
+    `/engines/stock/price-history${qs({ symbol, window, region })}`,
+  );
+}
+
+/* ── Macro ────────────────────────────────────────────────────────── */
+export function fetchMacroSnapshot(region = "US") {
+  return request<MacroSnapshot>(`/engines/macro/snapshot${qs({ region })}`);
+}
+
+/* ── Portfolio enrichment ─────────────────────────────────────────── */
+export function enrichedHoldings(region = "us", accountId?: string | null) {
+  return request<{ ok: boolean; holdings: EnrichedHolding[] }>(
+    `/portfolio/enriched-holdings${qs({ region, account_id: accountId })}`,
+    { timeoutMs: 90_000 },
+  );
+}
+export function portfolioRiskAnalytics(accountId?: string | null) {
+  return request<PortfolioRiskAnalyticsResponse>(
+    `/portfolio/risk-analytics${qs({ account_id: accountId })}`,
+    { timeoutMs: 45_000 },
+  );
+}
