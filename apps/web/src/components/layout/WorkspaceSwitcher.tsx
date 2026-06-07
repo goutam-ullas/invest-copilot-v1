@@ -117,7 +117,7 @@ export function WorkspaceSwitcher() {
     height: 30, padding: "0 10px", borderRadius: 8,
     background: "var(--card)", border: "1px solid var(--border)",
     color: "var(--text-2)", fontSize: "0.78rem", fontFamily: "inherit",
-    cursor: "pointer", whiteSpace: "nowrap", maxWidth: 200,
+    cursor: "pointer", whiteSpace: "nowrap", maxWidth: "min(200px, 40vw)",
   };
 
   return (
@@ -141,7 +141,7 @@ export function WorkspaceSwitcher() {
         <div
           style={{
             position: "absolute", top: 36, right: 0, zIndex: 60,
-            width: 280, maxHeight: 380, overflowY: "auto",
+            width: "min(280px, calc(100vw - 24px))", maxHeight: 380, overflowY: "auto",
             background: "var(--card)", border: "1px solid var(--border)",
             borderRadius: 10, boxShadow: "var(--elev-3, 0 8px 28px rgba(0,0,0,0.25))",
             padding: 8,
