@@ -63,6 +63,7 @@ function RootStack() {
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="symbol/[ticker]" options={{ title: "" }} />
+        <Stack.Screen name="holding/[symbol]" options={{ presentation: "modal", title: "" }} />
       </Stack>
     </>
   );

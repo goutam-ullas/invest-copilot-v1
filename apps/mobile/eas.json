@@ -14,10 +14,16 @@
       "ios": { "simulator": false }
     },
     "production": {
-      "autoIncrement": true
+      "distribution": "store",
+      "ios": { "buildConfiguration": "Release" }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "//": "Fill ascAppId with your App Store Connect numeric App ID (App Information → Apple ID). See TESTFLIGHT.md.",
+        "ascAppId": "REPLACE_WITH_APP_STORE_CONNECT_APP_ID"
+      }
+    }
   }
 }

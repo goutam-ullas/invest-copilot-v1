@@ -1,6 +1,6 @@
 /**
  * One holding rendered through the verdict/conviction lens (P4).
- * Tapping opens the symbol deep-dive. Mirrors the web's PortfolioSummaryCard row:
+ * Tapping opens the Holding Detail + Actions modal. Mirrors the web's PortfolioSummaryCard row:
  * symbol + verdict pill, sector · weight · conviction, market value + P&L + upside.
  */
 import { View, Pressable, StyleSheet } from "react-native";
@@ -18,7 +18,7 @@ export function HoldingRow({ h }: { h: EnrichedHolding }) {
 
   return (
     <Pressable
-      onPress={() => router.push(`/symbol/${h.symbol}`)}
+      onPress={() => router.push(`/holding/${h.symbol}`)}
       style={({ pressed }) => ({
         backgroundColor: t.card,
         borderColor: t.border,
