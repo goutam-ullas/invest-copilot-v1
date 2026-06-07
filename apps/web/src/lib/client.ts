@@ -1606,6 +1606,39 @@ export async function exportPortfolioCsv(accountId?: string) {
  * Pro-gated server-side — throws { status: 403 } for Starter, { status: 404 }
  * when there's no analysis yet, so the caller can show the right nudge.
  */
+export type DocImportResult = {
+  ok: boolean;
+  format?: string;
+  kind?: "table" | "prose";
+  char_count?: number;
+  truncated?: boolean;
+  text?: string;
+  preview?: string;
+  error?: string;
+};
+
+/**
+ * M2.1 — upload a file (.csv/.xlsx/.pdf/.md/.txt) to be parsed into text for use
+ * as advisor chat context. Throws { status:403 } for Starter (Pro-gated) so the
+ * caller can show the upgrade nudge.
+ */
+export async function importDocumentContext(file: File): Promise<DocImportResult> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+  const bearer = session?.access_token ?? demoToken;
+  const headers: Record<string, string> = {};
+  if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${STREAM_BASE}/advisor/import-document`, { method: "POST", headers, body: form });
+  if (!res.ok) {
+    const err = new Error(`Document import failed: ${res.status}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
 export async function exportMemo(symbol: string, format: "md" | "pdf" = "md") {
   const sym = symbol.trim().toUpperCase();
   const { data: { session } } = await supabase.auth.getSession();
@@ -2744,7 +2777,7 @@ export function streamAnalysis(
   onThinking?: (text: string) => void,
   depth?: string,
   accountId?: string | null,
-  viewContext?: { screen?: string; currentSymbol?: string; greeting?: boolean },
+  viewContext?: { screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string },
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -2777,6 +2810,7 @@ export function streamAnalysis(
       if (viewContext?.screen) payload.screen = viewContext.screen;
       if (viewContext?.currentSymbol) payload.current_symbol = viewContext.currentSymbol;
       if (viewContext?.greeting) payload.greeting = true;
+      if (viewContext?.documentContext) payload.document_context = viewContext.documentContext;
       const body = JSON.stringify(payload);
       const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
         ? "https://api-morning-silence-6501.fly.dev/advisor/analysis-stream"

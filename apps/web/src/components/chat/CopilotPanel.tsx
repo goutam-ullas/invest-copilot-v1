@@ -2,7 +2,7 @@
 
 import React, { useRef, useEffect, useState, useCallback, useMemo } from "react";
 import { useChat } from "@/providers/ChatProvider";
-import { portfolioImportCsv, portfolioExtractScreenshot, clearApiCache } from "@/lib/client";
+import { portfolioImportCsv, portfolioExtractScreenshot, clearApiCache, importDocumentContext, type DocImportResult } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
@@ -227,6 +227,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   const paletteSelectRef = useRef<(action: CommandAction, cmd: string) => void>(() => {});
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // M2.1 — a parsed file the user attached as context for their next message.
+  const [attachedDoc, setAttachedDoc] = useState<(DocImportResult & { name: string; size: number }) | null>(null);
   const [depth, setDepth] = useState<DepthMode>("auto");
   const [chatUsage, setChatUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [portfolioSymbols, setPortfolioSymbols] = useState<{ symbol: string; sector?: string; weight?: number | null }[]>([]);
@@ -343,9 +345,12 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         ...extra,
         screen,
         currentSymbol: currentSymbolForChat ?? undefined,
+        // M2.1 — attach the parsed file (if any) as context for this message.
+        documentContext: attachedDoc?.text,
       });
+      if (attachedDoc) setAttachedDoc(null);
     },
-    [sendMessage, screen, currentSymbolForChat],
+    [sendMessage, screen, currentSymbolForChat, attachedDoc],
   );
 
   // Wire palette select handler now that sendWithContext is available
@@ -464,10 +469,35 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
 
     const images = files.filter(f => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(f.name));
     const csvs = files.filter(f => f.name.toLowerCase().endsWith(".csv"));
-    const other = files.filter(f => !images.includes(f) && !csvs.includes(f));
+    // M2.1 — non-CSV docs (Excel / PDF / notes) become advisor CONTEXT, not a
+    // portfolio import. CSV stays on the portfolio-import path (established UX).
+    const docs = files.filter(f => /\.(xlsx|md|markdown|txt|text|pdf)$/i.test(f.name));
+    const other = files.filter(f => !images.includes(f) && !csvs.includes(f) && !docs.includes(f));
+
+    // Document-as-context path: parse the first doc and attach it; the next
+    // message the user sends carries it as analysis context.
+    if (docs.length > 0 && images.length === 0 && csvs.length === 0) {
+      const f = docs[0];
+      setUploading(true);
+      try {
+        const r = await importDocumentContext(f);
+        if (r.ok && r.text) {
+          setAttachedDoc({ ...r, name: f.name, size: f.size });
+          addLocalMessage("assistant", `Attached **${f.name}**${r.truncated ? " (truncated to fit)" : ""} as context — now ask me anything about it.`);
+        } else {
+          addLocalMessage("assistant", `I couldn't read **${f.name}** (${r.error || "unsupported file"}). Supported: .csv, .xlsx, .pdf, .md, .txt.`);
+        }
+      } catch (e: any) {
+        if (e?.status === 403) addLocalMessage("assistant", "Attaching a file as context is a Pro feature — upgrade to bring your own models and notes into the analysis.");
+        else addLocalMessage("assistant", `I couldn't read ${f.name}. Please try again.`);
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
 
     if (other.length > 0 && images.length === 0 && csvs.length === 0) {
-      addLocalMessage("assistant", "Please upload .csv files or screenshots (PNG, JPG, etc.) of your portfolio.");
+      addLocalMessage("assistant", "Drop a .csv or screenshot to import holdings, or a .xlsx / .pdf / .md / .txt to use as context.");
       return;
     }
 
@@ -933,7 +963,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             assistant bubble. */}
         {dragging && (
           <div className="copilotDropOverlay">
-            <div className="copilotDropOverlayInner">Drop a CSV or screenshot of your portfolio</div>
+            <div className="copilotDropOverlayInner">Drop a file — portfolio (CSV / screenshot) or context (Excel, PDF, notes)</div>
           </div>
         )}
         {/* Phase 7.28 — distinguish three empty states:
@@ -1406,7 +1436,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv,image/*"
+        accept=".csv,.xlsx,.md,.markdown,.txt,.pdf,image/*"
         multiple
         style={{ display: "none" }}
         onChange={(e) => {
@@ -1455,6 +1485,47 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         </div>
       )}
 
+      {/* M2.1 — attached-file chip: parsed doc rides along as context on the
+          next send, then clears. */}
+      {attachedDoc && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            margin: "0 12px 6px",
+            padding: "6px 10px",
+            background: "var(--card2, var(--card))",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            fontSize: "0.74rem",
+            color: "var(--text-2)",
+          }}
+        >
+          <span style={{ fontSize: "0.82rem" }}>📎</span>
+          <span style={{ fontWeight: 600, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>
+            {attachedDoc.name}
+          </span>
+          <span style={{ color: "var(--muted)" }}>
+            {Math.max(1, Math.round(attachedDoc.size / 1024))} KB · context for next message
+          </span>
+          {attachedDoc.truncated && (
+            <span style={{ color: "var(--tone-warn)", border: "1px solid var(--tone-warn-border)", borderRadius: 4, padding: "0 5px", fontSize: "0.66rem" }}>
+              truncated
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setAttachedDoc(null)}
+            aria-label="Remove attached file"
+            title="Remove"
+            style={{ marginLeft: "auto", background: "transparent", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "0.9rem", lineHeight: 1, padding: 2 }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div className="copilotInputArea copilotInputBottom" style={{ position: "relative" }}>
         {/* / Command palette */}
         {paletteOpen && (
@@ -1497,7 +1568,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           className="copilotAttachBtn"
           onClick={() => fileInputRef.current?.click()}
           aria-label="Attach file"
-          title="Attach CSV"
+          title="Attach a file (CSV, Excel, PDF, notes)"
           disabled={uploading}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.19 9.19a2 2 0 01-2.83-2.83l8.49-8.49"/></svg>

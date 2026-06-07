@@ -57,3 +57,5 @@ playwright>=1.40
 
 # PDF parsing for FOMC SEP + GDPNow scrapers (macro_outlook Phase 1)
 pdfplumber>=0.11.4
+# Excel (.xlsx) reading — SPF parser + M2.1 file-import-as-context
+openpyxl>=3.1.0
