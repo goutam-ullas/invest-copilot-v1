@@ -1,0 +1,179 @@
+"use client";
+
+/**
+ * ModelDiffCard — inline chat renderer for the copilot `compare_my_assumptions`
+ * tool (M2.2 round-trip: export → edit → re-import → diff).
+ *
+ * The user imports their own model / edited memo; the tool diffs their
+ * assumptions against Dawo's base case and reprices the base scenario via the
+ * same compute_blend engine. This card surfaces:
+ *   1. the repriced headline (Dawo's expected → your expected + direction)
+ *   2. the one-line answer
+ *   3. a side-by-side diff table (assumption · Dawo · you · direction)
+ *   4. an "Open in valuation panel →" affordance that mounts the ValuationPanel
+ *      with the user's assumptions PRE-APPLIED.
+ *
+ * Neutral/accent tokens only — color is reserved for the numeric move and the
+ * per-row higher/lower direction.
+ */
+
+import React from "react";
+
+type Diff = {
+  key: string;
+  label: string;
+  analyst_value: number;
+  your_value: number;
+  is_pct?: boolean;
+  direction?: "higher" | "lower";
+};
+
+type CompareResult = {
+  ok?: boolean;
+  symbol?: string;
+  matches?: boolean;
+  diffs?: Diff[];
+  analyst_expected?: number | null;
+  new_expected?: number | null;
+  answer?: string;
+  overrides?: { scenario?: string; deltas?: Record<string, number>; label?: string };
+  error?: string;
+  reason?: string;
+};
+
+function fmtVal(v: number, isPct?: boolean): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  if (isPct) return `${(v * 100).toFixed(1)}%`;
+  return `${v.toFixed(v < 100 ? 1 : 0)}×`;
+}
+
+function fmtMoney(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  return `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+}
+
+export function ModelDiffCard({
+  result,
+  onOpenPanel,
+}: {
+  result: CompareResult;
+  /** Desktop only — opens the ValuationPanel with the user's deltas pre-applied. */
+  onOpenPanel?: () => void;
+}) {
+  // Graceful failure (no verdict on file / no assumptions) — plain message.
+  if (result?.ok === false) {
+    return (
+      <div
+        className="chatModelDiffCard"
+        style={{
+          border: "1px solid var(--border)", borderRadius: 10,
+          background: "var(--card)", padding: "10px 12px",
+          fontSize: "0.8rem", color: "var(--text-2, var(--text))", lineHeight: 1.45,
+        }}
+      >
+        {result.answer || "I couldn't compare that model."}
+      </div>
+    );
+  }
+
+  const prior = result?.analyst_expected;
+  const next = result?.new_expected;
+  const matches = !!result?.matches;
+  const movePct =
+    typeof prior === "number" && typeof next === "number" && prior
+      ? (next / prior - 1) * 100
+      : null;
+  const dir = movePct == null ? "flat" : movePct > 0.1 ? "up" : movePct < -0.1 ? "down" : "flat";
+  const moveColor = dir === "up" ? "var(--tone-good)" : dir === "down" ? "var(--tone-bad)" : "var(--text)";
+  const diffs = result?.diffs || [];
+
+  return (
+    <div
+      className="chatModelDiffCard"
+      style={{
+        border: "1px solid var(--border)", borderRadius: 10,
+        background: "var(--card)", overflow: "hidden",
+      }}
+    >
+      <div style={{ padding: "11px 13px 9px", display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
+            Your model vs Dawo · {result?.symbol}
+          </span>
+        </div>
+
+        {!matches && typeof next === "number" && (
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+            {typeof prior === "number" && (
+              <>
+                <span style={{ fontSize: "0.92rem", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
+                  {fmtMoney(prior)}
+                </span>
+                <span style={{ color: "var(--muted)" }}>→</span>
+              </>
+            )}
+            <span style={{ fontSize: "1.12rem", fontWeight: 700, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
+              {fmtMoney(next)}
+            </span>
+            {movePct != null && dir !== "flat" && (
+              <span style={{ fontSize: "0.8rem", fontWeight: 600, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
+                ({movePct > 0 ? "+" : ""}{movePct.toFixed(0)}%)
+              </span>
+            )}
+          </div>
+        )}
+
+        <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.45 }}>
+          {result?.answer}
+        </div>
+      </div>
+
+      {/* Diff table: assumption · Dawo · you */}
+      {diffs.length > 0 && (
+        <div style={{ padding: "4px 13px 10px", borderTop: "1px solid var(--border-soft, var(--border))" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
+            <thead>
+              <tr style={{ color: "var(--muted)", textAlign: "left" }}>
+                <th style={{ fontWeight: 600, padding: "6px 0", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Assumption</th>
+                <th style={{ fontWeight: 600, padding: "6px 8px", textAlign: "right", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Dawo</th>
+                <th style={{ fontWeight: 600, padding: "6px 0", textAlign: "right", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>You</th>
+              </tr>
+            </thead>
+            <tbody>
+              {diffs.map((d) => {
+                const c = d.direction === "higher" ? "var(--tone-good)" : d.direction === "lower" ? "var(--tone-bad)" : "var(--text)";
+                return (
+                  <tr key={d.key} style={{ borderTop: "1px solid var(--border-soft, var(--border))" }}>
+                    <td style={{ padding: "6px 0", color: "var(--text-2)" }}>{d.label}</td>
+                    <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
+                      {fmtVal(d.analyst_value, d.is_pct)}
+                    </td>
+                    <td style={{ padding: "6px 0", textAlign: "right", color: c, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                      {d.direction === "higher" ? "↑ " : d.direction === "lower" ? "↓ " : ""}{fmtVal(d.your_value, d.is_pct)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {onOpenPanel && !matches && (
+        <button
+          type="button"
+          onClick={onOpenPanel}
+          style={{
+            display: "block", width: "100%", textAlign: "left",
+            padding: "8px 13px", borderTop: "1px solid var(--border-soft, var(--border))",
+            background: "transparent", border: "none", cursor: "pointer",
+            fontFamily: "inherit", fontSize: "0.74rem", fontWeight: 600,
+            color: "var(--accent)",
+          }}
+        >
+          Open in valuation panel →
+        </button>
+      )}
+    </div>
+  );
+}

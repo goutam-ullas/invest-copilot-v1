@@ -11,6 +11,7 @@ import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 import { CompareResultCard } from "./CompareResultCard";
 import { GenericToolResult } from "./GenericToolResult";
 import { WhatIfResultCard } from "./WhatIfResultCard";
+import { ModelDiffCard } from "./ModelDiffCard";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
@@ -103,6 +104,7 @@ const TOOL_LABELS: Record<string, string> = {
   filing_evidence: "Reading SEC filings",
   peer_comparison: "Comparing to similar stocks",
   compare_symbols: "Comparing stocks side by side",
+  compare_my_assumptions: "Comparing your model to ours",
   estimate_momentum: "Checking earnings expectations",
   earnings_prediction: "Predicting earnings surprise",
   options_deep_dive: "Reading options market",
@@ -1135,6 +1137,41 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
                   <WhatIfResultCard result={r} onOpenPanel={openPanel} />
+                  {!streaming && r?.next_actions?.length > 0 && (
+                    <NextActionsBar
+                      actions={r.next_actions}
+                      stage={r.workflow_stage}
+                      onActionClick={(q: string) => sendWithContext(q)}
+                    />
+                  )}
+                </div>
+              );
+            }
+            // Model round-trip diff (M2.2) — render the side-by-side diff card;
+            // "Open in valuation panel →" mounts the ValuationPanel with the
+            // user's assumptions PRE-APPLIED (same overrides shape as what-if).
+            if (toolName === "compare_my_assumptions") {
+              const r = (m as any).result || {};
+              const wsym = r?.symbol ? String(r.symbol).toUpperCase() : undefined;
+              const openPanel =
+                !isMobile && r?.ok !== false && !r?.matches && r?.overrides
+                  ? () =>
+                      panelDispatch({
+                        action: "focus_artifact",
+                        panel: {
+                          id: toolId + "-val",
+                          type: "get_la_verdict",
+                          tool: "get_la_verdict",
+                          data: r.verdict || { symbol: r.symbol, expected_price: r.new_expected },
+                          symbol: wsym,
+                          title: wsym ? `${wsym} valuation — your model` : "Valuation — your model",
+                          whatif: r.overrides || undefined,
+                        },
+                      })
+                  : undefined;
+              return (
+                <div key={m.id} className="chatToolEvent chatToolDone">
+                  <ModelDiffCard result={r} onOpenPanel={openPanel} />
                   {!streaming && r?.next_actions?.length > 0 && (
                     <NextActionsBar
                       actions={r.next_actions}

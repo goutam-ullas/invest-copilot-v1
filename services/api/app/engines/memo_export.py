@@ -119,7 +119,41 @@ def build_memo(symbol: str, user_id: str | None = None) -> dict | None:
         "variant_perception": v.get("variant_perception"),
         "quality_narrative": reasoning.get("quality_narrative"),
         "methodology": reasoning.get("methodology_used"),
+        # Base-case DCF inputs — drive the editable "Key assumptions" block that
+        # powers the export→edit→re-import→diff round-trip (M2.2).
+        "base_assumptions": v.get("base_assumptions"),
     }
+
+
+# ── Assumptions block (round-trip: export → edit → re-import → diff) ─────
+
+_ASSUMPTION_DISPLAY = [
+    ("revenue_growth_cagr", "Revenue growth (5y CAGR)", "pct"),
+    ("margin_y5", "Operating margin (Y5)", "pct"),
+    ("wacc_override", "Discount rate (WACC)", "pct"),
+    ("terminal_growth", "Terminal growth", "pct"),
+    ("exit_multiple", "Exit multiple (EV/EBITDA)", "mult"),
+]
+
+
+def _fmt_assumption(v, kind: str) -> str:
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return "—"
+    if kind == "pct":
+        return f"{n * 100:.1f}%"
+    return f"{n:g}×"
+
+
+def _norm_assumptions(memo: dict) -> dict:
+    """Normalize the memo's base assumptions to the canonical override-key space
+    (shared with the compare_my_assumptions tool so export + diff agree)."""
+    try:
+        from .copilot_tools import _normalize_base_assumptions
+        return _normalize_base_assumptions(memo.get("base_assumptions"))
+    except Exception:
+        return {}
 
 
 # ── Formatters ──────────────────────────────────────────────────────
@@ -199,6 +233,23 @@ def memo_to_markdown(memo: dict) -> str:
         if extras:
             L.append(" · ".join(extras))
             L.append("")
+
+    # Editable key assumptions — the heart of the round-trip.
+    norm = _norm_assumptions(memo)
+    if norm:
+        L.append("## Key assumptions (base case)")
+        L.append("")
+        L.append(
+            "_Edit any value below and re-import this memo into Dawo — it will diff "
+            "your assumptions against its own and reprice the fair value._"
+        )
+        L.append("")
+        L.append("| Assumption | Value |")
+        L.append("|---|---|")
+        for canon, label, kind in _ASSUMPTION_DISPLAY:
+            if canon in norm:
+                L.append(f"| {label} | {_fmt_assumption(norm[canon], kind)} |")
+        L.append("")
 
     def _case_section(title: str, cases: list[dict]):
         if not cases:
@@ -291,6 +342,16 @@ def memo_to_html(memo: dict, auto_print: bool = False) -> str:
             rows += f"<tr><td>{e(s['label'])}</td><td>{e(_fmt_money(s['price']))}</td><td>{e(prob)}</td></tr>"
         parts.append("<h2>Valuation &amp; price targets</h2>")
         parts.append(f"<table><thead><tr><th>Scenario</th><th>Target</th><th>Probability</th></tr></thead><tbody>{rows}</tbody></table>")
+
+    norm = _norm_assumptions(memo)
+    if norm:
+        arows = ""
+        for canon, label, kind in _ASSUMPTION_DISPLAY:
+            if canon in norm:
+                arows += f"<tr><td>{e(label)}</td><td>{e(_fmt_assumption(norm[canon], kind))}</td></tr>"
+        parts.append("<h2>Key assumptions (base case)</h2>")
+        parts.append('<p class="meta">Edit any value and re-import this memo into Dawo — it will diff your assumptions against its own and reprice the fair value.</p>')
+        parts.append(f"<table><thead><tr><th>Assumption</th><th>Value</th></tr></thead><tbody>{arows}</tbody></table>")
 
     def _cases_html(title: str, cases: list[dict]):
         if not cases:

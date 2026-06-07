@@ -55,6 +55,7 @@ _TOOL_STAGE: dict[str, str] = {
     "options_deep_dive": "deep_dive",
     "quick_dcf": "deep_dive",
     "whatif_valuation": "deep_dive",
+    "compare_my_assumptions": "deep_dive",
 }
 
 _NEXT_STAGE: dict[str, str] = {
@@ -143,6 +144,14 @@ def _workflow_next_actions(tool_name: str, result: dict) -> list[str]:
         sym = result.get("symbol", "this stock")
         actions.append(f"Fine-tune the {sym} assumptions in the valuation panel")
         actions.append("What if the opposite happens instead?")
+
+    elif tool_name == "compare_my_assumptions":
+        sym = result.get("symbol", "this stock")
+        if result.get("matches"):
+            actions.append(f"Stress-test the {sym} downside from here")
+        else:
+            actions.append(f"Open the {sym} valuation panel with your assumptions applied")
+            actions.append("Export an updated memo with these numbers")
 
     elif tool_name == "forensic_check":
         flags = result.get("red_flags", result.get("flags", []))
@@ -4250,6 +4259,50 @@ def _clamp_band(key: str, value: Any) -> float | None:
     return max(lo, min(hi, v))
 
 
+# Map the analyst's base-scenario inputs (various key spellings) to the
+# canonical override-key space used by compute_blend + the sliders + the bands
+# above. Shared with memo_export so the export round-trip and the diff agree.
+_ASSUMPTION_ALIASES: dict[str, tuple[str, ...]] = {
+    "revenue_growth_cagr": ("revenue_growth_cagr", "revenue_cagr", "growth_cagr", "growth", "revenue_growth"),
+    "margin_y5": ("margin_y5", "ebitda_margin", "margin"),
+    "wacc_override": ("wacc_override", "wacc"),
+    "terminal_growth": ("terminal_growth",),
+    "exit_multiple": ("exit_multiple",),
+}
+# Per-key materiality threshold — "did the user actually change this".
+_ASSUMPTION_EPS: dict[str, float] = {
+    "revenue_growth_cagr": 0.0025,
+    "margin_y5": 0.0025,
+    "wacc_override": 0.0010,
+    "terminal_growth": 0.0010,
+    "exit_multiple": 0.10,
+}
+_ASSUMPTION_LABEL: dict[str, str] = {
+    "revenue_growth_cagr": "Revenue growth (5y CAGR)",
+    "margin_y5": "Operating margin (Y5)",
+    "wacc_override": "Discount rate (WACC)",
+    "terminal_growth": "Terminal growth",
+    "exit_multiple": "Exit multiple",
+}
+_ASSUMPTION_IS_PCT = {"revenue_growth_cagr", "margin_y5", "wacc_override", "terminal_growth"}
+
+
+def _normalize_base_assumptions(base: Any) -> dict[str, float]:
+    """Map analyst base-scenario inputs to the canonical override-key space."""
+    if not isinstance(base, dict):
+        return {}
+    out: dict[str, float] = {}
+    for canon, aliases in _ASSUMPTION_ALIASES.items():
+        for a in aliases:
+            if base.get(a) is not None:
+                try:
+                    out[canon] = float(base[a])
+                except (TypeError, ValueError):
+                    pass
+                break
+    return out
+
+
 def _whatif_label(clause: str) -> str:
     c = (clause or "").strip().rstrip("?.! ")
     if len(c) > 64:
@@ -4565,6 +4618,176 @@ _register(
         "required": ["symbol", "clause"],
     },
     handler=_whatif_valuation,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: compare_my_assumptions — diff the user's own model vs Dawo + reprice
+# ---------------------------------------------------------------------------
+# The IMPORT→DIFF half of the file round-trip (M2.1 import + M1c export). The
+# user imports/attaches their own valuation model (or an edited Dawo memo); the
+# advisor extracts their assumptions from the document and passes them here. We
+# clamp to the same safe bands as whatif, diff vs the analyst's base case, and
+# reprice the base scenario via the SAME compute_blend engine — so the user sees
+# exactly how THEIR numbers move the fair value, anchored to our model.
+
+def _compare_my_assumptions(params: dict, user_id: str | None = None) -> dict:
+    """Diff the user's valuation assumptions vs the analyst base + reprice."""
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"type": "compare_my_assumptions", "ok": False, "error": "symbol required"}
+
+    ua = params.get("user_assumptions") or params.get("assumptions") or {}
+    if not isinstance(ua, dict) or not ua:
+        return {
+            "type": "compare_my_assumptions", "ok": False, "symbol": symbol,
+            "error": "no_assumptions",
+            "answer": (
+                f"Share your model's assumptions for {symbol} (revenue growth, margin, "
+                "discount rate, terminal growth, or exit multiple) and I'll compare them "
+                "to ours and reprice."
+            ),
+        }
+
+    gate = _symbol_coverage_gate("compare_my_assumptions", symbol, user_id)
+    if gate:
+        return gate
+
+    # 1. Analyst base assumptions (authoritative, via the canonical verdict).
+    verdict = _get_la_verdict({"symbol": symbol, "depth": "summary"}, user_id=user_id)
+    if not (isinstance(verdict, dict) and verdict.get("ok")):
+        return {
+            "type": "compare_my_assumptions", "ok": False, "symbol": symbol,
+            "reason": "no_recent_verdict",
+            "answer": (
+                f"I don't have a Lead Analyst valuation on file for {symbol} yet, so I "
+                "can't compare your model to ours. Open its page to analyze it first."
+            ),
+        }
+    analyst = _normalize_base_assumptions(verdict.get("base_assumptions"))
+    if not analyst:
+        return {
+            "type": "compare_my_assumptions", "ok": False, "symbol": symbol,
+            "error": "no_base_assumptions",
+            "answer": (
+                f"My valuation for {symbol} doesn't expose editable DCF assumptions to "
+                "compare against right now."
+            ),
+        }
+
+    # 2. Clamp the user's values to the safe bands + diff vs analyst (material only).
+    diffs: list[dict] = []
+    changed: dict[str, float] = {}
+    for k in _WHATIF_BANDS:
+        if ua.get(k) is None:
+            continue
+        uv = _clamp_band(k, ua[k])
+        if uv is None:
+            continue
+        av = analyst.get(k)
+        if av is None:
+            continue
+        if abs(uv - av) <= _ASSUMPTION_EPS.get(k, 1e-6):
+            continue
+        changed[k] = uv
+        diffs.append({
+            "key": k,
+            "label": _ASSUMPTION_LABEL.get(k, k),
+            "analyst_value": av,
+            "your_value": uv,
+            "is_pct": k in _ASSUMPTION_IS_PCT,
+            "direction": "higher" if uv > av else "lower",
+        })
+
+    if not changed:
+        return {
+            "type": "compare_my_assumptions", "ok": True, "symbol": symbol,
+            "diffs": [], "matches": True,
+            "analyst_expected": verdict.get("expected_price"),
+            "new_expected": verdict.get("expected_price"),
+            "answer": (
+                f"Your assumptions for {symbol} line up with ours — no material "
+                "differences, so the fair value is unchanged."
+            ),
+            "verdict": verdict,
+        }
+
+    # 3. Reprice the BASE scenario via the shared blend engine.
+    from .valuation_blend import compute_blend, BlendNotFound
+    try:
+        prior = compute_blend(symbol, mode="reweight")
+        new = compute_blend(symbol, mode="reassume", scenarios={"base": {"assumption_overrides": changed}})
+    except BlendNotFound:
+        return {
+            "type": "compare_my_assumptions", "ok": False, "symbol": symbol,
+            "reason": "no_recent_verdict",
+            "answer": f"No valuation on file for {symbol} to reprice.",
+        }
+    except Exception as e:
+        log.warning("compare_my_assumptions blend failed for %s: %s", symbol, e)
+        return {"type": "compare_my_assumptions", "ok": False, "symbol": symbol, "error": str(e)}
+
+    def _exp(r: Any) -> Any:
+        if not isinstance(r, dict):
+            return None
+        v = r.get("display_expected_price")
+        if v is None:
+            cell = (r.get("per_scenario") or {}).get("base") or {}
+            v = cell.get("display_price")
+        return v
+
+    analyst_exp = _exp(prior)
+    new_exp = _exp(new)
+
+    # 4. One-line answer + canvas overrides (pre-apply the user's deltas).
+    answer = _whatif_answer(symbol, "your model", analyst_exp, new_exp, "based on your assumptions")
+
+    return {
+        "type": "compare_my_assumptions",
+        "ok": True,
+        "symbol": symbol,
+        "diffs": diffs,
+        "matches": False,
+        "analyst_expected": analyst_exp,
+        "new_expected": new_exp,
+        "answer": answer,
+        "overrides": {"scenario": "base", "deltas": changed, "label": "your model"},
+        "verdict": verdict if isinstance(verdict, dict) and verdict.get("ok") else None,
+        "note": (new.get("note") if isinstance(new, dict) else None),
+    }
+
+
+_register(
+    name="compare_my_assumptions",
+    description=(
+        "Compare the USER'S OWN valuation assumptions — from a model, spreadsheet, or edited "
+        "memo they imported/attached to the chat — against Dawo's analyst base-case assumptions, "
+        "and reprice the fair value with THEIR numbers. Use when the user shares or imports a "
+        "DCF/model/memo and asks how it compares, what's different, or how their assumptions "
+        "change the value. Extract their assumptions from the attached document and pass them in "
+        "`user_assumptions` as decimals (growth 0.08 = 8%, margin 0.22 = 22%, wacc 0.10 = 10%, "
+        "terminal_growth 0.025, exit_multiple 18). Only include assumptions the document actually "
+        "states. Requires a symbol."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+            "user_assumptions": {
+                "type": "object",
+                "description": "The user's DCF assumptions extracted from their document, as decimals.",
+                "properties": {
+                    "revenue_growth_cagr": {"type": "number", "description": "5y revenue growth CAGR as decimal (0.14 = 14%)"},
+                    "margin_y5": {"type": "number", "description": "Year-5 operating/EBITDA margin as decimal (0.30 = 30%)"},
+                    "wacc_override": {"type": "number", "description": "Discount rate / WACC as decimal (0.10 = 10%)"},
+                    "terminal_growth": {"type": "number", "description": "Terminal growth rate as decimal (0.025 = 2.5%)"},
+                    "exit_multiple": {"type": "number", "description": "Exit EV/EBITDA multiple (e.g. 18)"},
+                },
+            },
+        },
+        "required": ["symbol", "user_assumptions"],
+    },
+    handler=_compare_my_assumptions,
 )
 
 
