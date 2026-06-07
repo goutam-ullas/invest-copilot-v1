@@ -123,19 +123,41 @@ def _email_footer(to: str) -> str:
     """
 
 
-def _send(to: str, subject: str, html: str) -> bool:
+def _claim_email(to: str, email_type: str | None, dedup_key: str) -> bool:
+    """Atomically claim a (email, dedup_key) slot in email_log. Returns True if
+    this is the first claim (proceed to send), False if already sent (skip).
+    On any ledger failure, returns True (never block a send on the audit table)."""
+    try:
+        eng = get_engine()
+        with eng.begin() as conn:
+            res = conn.execute(text(
+                "INSERT INTO email_log (email_lower, dedup_key, email_type, status) "
+                "VALUES (LOWER(:em), :dk, :et, 'sent') "
+                "ON CONFLICT (email_lower, dedup_key) DO NOTHING"
+            ), {"em": (to or "").strip(), "dk": dedup_key, "et": email_type})
+        return (res.rowcount or 0) > 0
+    except Exception as e:
+        log.warning("_claim_email failed for %s/%s: %s", _redact_email(to), dedup_key, e)
+        return True
+
+
+def _send(to: str, subject: str, html: str, email_type: str | None = None, dedup_key: str | None = None) -> bool:
     """Send a single email via Resend. Returns True on success.
 
     Replies route to EMAIL_REPLY_TO (default: contact@example.com). Includes
     a CAN-SPAM-compliant footer (unsubscribe link + physical address)
     and a List-Unsubscribe header for one-click handling in Gmail/iCloud.
-    Skips the send if the recipient has previously opted out.
+    Skips the send if the recipient has previously opted out, or — when a
+    dedup_key is supplied — if this (email, dedup_key) was already sent.
     """
     if not settings.RESEND_API_KEY:
         log.warning("RESEND_API_KEY not set — skipping email to %s: %s", _redact_email(to), subject)
         return False
     if is_email_opted_out(to):
         log.info("Skipping email to opted-out recipient %s: %s", _redact_email(to), subject)
+        return False
+    if dedup_key and not _claim_email(to, email_type, dedup_key):
+        log.info("Skipping duplicate %s email to %s (dedup_key=%s)", email_type or "", _redact_email(to), dedup_key)
         return False
     try:
         import resend
@@ -190,7 +212,9 @@ def send_welcome_email(email: str, name: str | None = None) -> dict:
       </p>
     </div>
     """
-    sent = _send(email, subject, html)
+    # dedup_key="welcome" → at most one welcome ever per address (guards the
+    # is_new race on a retried/concurrent /auth/me).
+    sent = _send(email, subject, html, email_type="welcome", dedup_key="welcome")
     return {"ok": True, "sent": sent}
 
 

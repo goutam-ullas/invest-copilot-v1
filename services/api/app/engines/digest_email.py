@@ -29,7 +29,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -63,7 +63,8 @@ def pick_top_insights_for_digest(user_id: str, limit: int = DIGEST_LIMIT) -> lis
     viewed_at IS NULL. Sorted by urgency then type priority.
     """
     eng = get_engine()
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # Weekly digest → look back 7 days so a Monday email captures the week.
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
     is_sqlite = eng.dialect.name == "sqlite"
     dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
     try:
@@ -73,11 +74,11 @@ def pick_top_insights_for_digest(user_id: str, limit: int = DIGEST_LIMIT) -> lis
                 SELECT id, type, symbol, headline, detail, urgency, data_json
                 FROM user_advisor_insights
                 WHERE user_id = :uid
-                  AND insight_date = :today
+                  AND insight_date >= :since
                   AND {dismissed_expr}
                   AND viewed_at IS NULL
                 """
-            ), {"uid": user_id, "today": today}).all()
+            ), {"uid": user_id, "since": since}).all()
     except Exception as exc:
         log.warning("digest_email: pick query failed for %s: %s", user_id, exc)
         return []
@@ -179,7 +180,8 @@ def send_user_digest(user_id: str, email: str) -> dict:
     updates_url = f"{APP_BASE_URL}/#updates"
     subject = f"Dawo · {len(insights)} update{'s' if len(insights) != 1 else ''} worth looking at"
     body = render_digest_html(insights, updates_url)
-    sent_ok = _send(email, subject, body)
+    iso_week = datetime.now(timezone.utc).strftime("%G-W%V")
+    sent_ok = _send(email, subject, body, email_type="digest", dedup_key=f"digest:{iso_week}")
     return {"ok": True, "sent": sent_ok, "count": len(insights)}
 
 
@@ -194,17 +196,17 @@ def run_daily_digest_batch() -> dict:
     failed = 0
     try:
         with eng.connect() as conn:
-            # Join portfolio_positions to get active users, then look up
-            # their email from auth_users (assumed; falls back to skip
-            # if column absent). email_opt_in column on user_preferences
-            # is optional — if missing, default to opted-in (per the
-            # beta-stage decision in the plan).
-            rows = conn.execute(text("""
+            # Active users (hold ≥1 position) with an email, who haven't opted
+            # out of the digest. digest_opt_in defaults TRUE; the global
+            # email_optout still hard-gates every send in _send().
+            true_val = "1" if eng.dialect.name == "sqlite" else "TRUE"
+            rows = conn.execute(text(f"""
                 SELECT DISTINCT pp.user_id, au.email
                 FROM portfolio_positions pp
-                JOIN auth_users au ON au.id = pp.user_id
+                JOIN app_users au ON au.id = pp.user_id
                 WHERE pp.qty > 0
                   AND au.email IS NOT NULL
+                  AND (au.digest_opt_in IS NULL OR au.digest_opt_in = {true_val})
                 LIMIT 500
             """)).fetchall()
     except Exception as exc:

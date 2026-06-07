@@ -3287,7 +3287,7 @@ def start_scheduler():
         # ship the wiring before flipping the flag.
         sched.add_job(
             job_send_daily_digest,
-            CronTrigger(hour=12, minute=0),
+            CronTrigger(day_of_week="mon", hour=12, minute=0),  # weekly Monday pulse
             id="advisor.insights.daily_digest",
             replace_existing=True,
             max_instances=1,
