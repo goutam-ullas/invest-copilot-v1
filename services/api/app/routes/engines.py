@@ -9740,12 +9740,16 @@ async def dcf_sensitivity(
 # ---------------------------------------------------------------------------
 class BlendRequest(BaseModel):
     symbol: str
-    # Phase 1 modes: 'reweight' (user changes method weights) and
-    # 'reprobability' (user changes bull/base/bear probabilities). Both are
-    # zero-model-run — Phases 3–4 add 'reassume'/'full'.
+    # Modes: 'reweight' (method weights) + 'reprobability' (scenario odds) are
+    # zero-model-run pure arithmetic. 'reassume' (Phase 3) re-runs the DCF
+    # method per scenario from the user's assumption overrides, anchored at the
+    # method level, then re-blends. 'full' (Phase 4) will re-run every method.
     mode: str = "reweight"
     method_weights: dict | None = None
     probabilities: dict | None = None
+    # reassume: {scenario: {assumption_overrides: {revenue_growth_cagr,
+    # margin_y5, wacc_override, terminal_growth, exit_multiple}}}.
+    scenarios: dict | None = None
 
 
 @router.post("/valuation/blend", dependencies=[Depends(rate_limit("30/minute"))])
@@ -9857,6 +9861,68 @@ async def valuation_blend(
         if not (isinstance(full, dict) and full) and isinstance(psmp, dict) and psmp:
             note = "limited_methods: using the analyst's echoed method subset (no optionality)."
 
+        # reassume (Phase 3): recompute the DCF method per scenario from the
+        # user's assumption overrides. Anchor at the METHOD level — apply the
+        # fractional DCF change (live/analyst) to the PERSISTED dcf price — so a
+        # no-change edit reblends to exactly the analyst base and only the DCF
+        # leg moves. Other methods stay persisted (Phase 4 re-runs them too).
+        dcf_ratio: dict[str, float] = {}
+        if mode == "reassume" and req.scenarios and isinstance(req.scenarios, dict):
+            try:
+                from app.engines.forward_model import (
+                    _extract_historical, _compute_wacc, _project_scenario,
+                )
+                from app.engines.consensus_engine import fetch_consensus_signals
+                with eng.connect() as conn2:
+                    historical = _extract_historical(symbol, conn2)
+                    market_cap = 1e10
+                    try:
+                        mc_row = conn2.execute(text(
+                            "SELECT market_cap AS mc FROM screen_results "
+                            "WHERE symbol = :s AND market_cap IS NOT NULL "
+                            "ORDER BY run_ts DESC LIMIT 1"
+                        ), {"s": symbol}).fetchone()
+                        if mc_row and mc_row._mapping["mc"]:
+                            market_cap = float(mc_row._mapping["mc"])
+                    except Exception:
+                        pass
+                    base_wacc = (
+                        _compute_wacc(symbol, conn2, market_cap).get("wacc", 0.09)
+                        if historical else 0.09
+                    )
+                consensus = fetch_consensus_signals(symbol) if historical else None
+                if historical:
+                    for scen, sd in req.scenarios.items():
+                        if scen not in ("bear", "base", "bull"):
+                            continue
+                        ov = (sd or {}).get("assumption_overrides") or {}
+                        if not ov:
+                            continue
+                        a: dict = {}
+                        if "revenue_growth_cagr" in ov:
+                            a[f"growth_{scen}"] = ov["revenue_growth_cagr"]
+                        if "margin_y5" in ov:
+                            a["margin_y5"] = ov["margin_y5"]
+                        if "exit_multiple" in ov:
+                            a["exit_multiple"] = ov["exit_multiple"]
+                        if "terminal_growth" in ov:
+                            a["terminal_growth"] = ov["terminal_growth"]
+                        wacc = ov.get("wacc_override", base_wacc)
+                        live = _project_scenario(
+                            historical=historical, scenario=scen,
+                            consensus_anchor=consensus, wacc=wacc, assumptions=a or None,
+                        )
+                        base = _project_scenario(
+                            historical=historical, scenario=scen,
+                            consensus_anchor=consensus, wacc=base_wacc, assumptions=None,
+                        )
+                        lp = live.get("implied_price") or live.get("implied_price_per_share")
+                        bp = base.get("implied_price") or base.get("implied_price_per_share")
+                        if lp and bp and bp > 0:
+                            dcf_ratio[scen] = float(lp) / float(bp)
+            except Exception as e:
+                log.warning("valuation_blend reassume DCF recompute failed for %s: %s", symbol, e)
+
         per_scenario: dict[str, Any] = {}
         live_blended: dict[str, float] = {}
         anchor_ratio_by_scenario: dict[str, float] = {}
@@ -9865,8 +9931,14 @@ async def valuation_blend(
             if not methods:
                 continue
             # Live blend at the user's weights (the analyze-time helper verbatim).
+            # reassume: the persisted DCF price is scaled by the assumption-edit
+            # ratio for the LIVE blend only; the analyst (anchor) blend keeps the
+            # persisted methods so display moves solely by the user's edit.
+            live_methods = dict(methods)
+            if scen in dcf_ratio and live_methods.get("dcf") is not None:
+                live_methods["dcf"] = live_methods["dcf"] * dcf_ratio[scen]
             blend = _blend_scenario_valuations(
-                methods, weights=live_weights, optionality_value_per_share=opt_vps,
+                live_methods, weights=live_weights, optionality_value_per_share=opt_vps,
             )
             live_price = blend.get("blended_price")
             # Anchor denominator: re-blend the SAME per-method prices at the

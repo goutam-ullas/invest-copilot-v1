@@ -3542,7 +3542,10 @@ export async function blendValuation(
   opts: {
     methodWeights?: Record<string, number>;
     probabilities?: Record<string, number>;
-    mode?: "reweight" | "reprobability";
+    /** reassume: {scenario: {assumption_overrides: {param: value}}} — only the
+     *  parameters the user actually changed. */
+    scenarios?: Record<string, { assumption_overrides: Record<string, number> }>;
+    mode?: "reweight" | "reprobability" | "reassume";
   } = {},
 ): Promise<import("./symbolTypes").BlendResult> {
   return fetchJson<import("./symbolTypes").BlendResult>("/engines/valuation/blend", {
@@ -3552,6 +3555,7 @@ export async function blendValuation(
       mode: opts.mode ?? "reweight",
       method_weights: opts.methodWeights ?? null,
       probabilities: opts.probabilities ?? null,
+      scenarios: opts.scenarios ?? null,
     }),
   });
 }

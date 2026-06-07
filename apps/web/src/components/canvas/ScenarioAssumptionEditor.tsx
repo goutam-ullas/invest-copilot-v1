@@ -1,0 +1,318 @@
+"use client";
+
+/**
+ * ScenarioAssumptionEditor — Interactive Valuation, Phase 3.
+ *
+ * Pick a scenario (bear/base/bull) and edit its DCF assumptions; the scenario's
+ * BLENDED fair value (and the probability-weighted expected value) reprice live
+ * via blendValuation(mode:"reassume") — which re-runs only the DCF method for
+ * the edited scenario and re-blends with the other (persisted) methods.
+ *
+ * Anchoring: the editor sends ONLY the parameters the user actually moves, so a
+ * no-change state sends nothing → the backend reads the persisted base → the
+ * readout shows EXACTLY the analyst number. Each moved parameter shifts the
+ * displayed value by the DCF's weight in the blend. Edits persist per scenario
+ * as you switch tabs, so the expected value reflects all of them.
+ *
+ * Self-contained (mirrors MethodWeightBar / ScenarioProbabilityDials): own
+ * state + blend call + readout; sliders come from the shared assumptionFields
+ * config so the guardrails never drift from the base-case AssumptionSliders.
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { blendValuation } from "@/lib/client";
+import type { BlendResult } from "@/lib/symbolTypes";
+import { Jargon } from "@/components/shared/Jargon";
+import { SLIDERS, seedFromScenarioAssumptions } from "./assumptionFields";
+
+const SCEN = ["bear", "base", "bull"] as const;
+type Scen = (typeof SCEN)[number];
+const SCEN_LABEL: Record<Scen, string> = { bear: "Bear", base: "Base", bull: "Bull" };
+const SCEN_COLOR: Record<Scen, string> = {
+  bear: "var(--tone-bad)",
+  base: "var(--text-2)",
+  bull: "var(--tone-good)",
+};
+
+type Props = {
+  symbol: string;
+  /** Persisted per-scenario assumptions blob (scenario_detail.per_scenario_assumptions). */
+  perScenarioAssumptions: Partial<Record<Scen, Record<string, any>>> | null | undefined;
+  onResult?: (r: BlendResult) => void;
+  variant?: "panel" | "inline";
+};
+
+type ScenValues = Record<Scen, Record<string, number>>;
+
+function seedAll(psa: Props["perScenarioAssumptions"]): ScenValues {
+  return {
+    bear: seedFromScenarioAssumptions(psa?.bear),
+    base: seedFromScenarioAssumptions(psa?.base),
+    bull: seedFromScenarioAssumptions(psa?.bull),
+  };
+}
+
+function fmtPrice(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  return `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+}
+
+export function ScenarioAssumptionEditor({
+  symbol,
+  perScenarioAssumptions,
+  onResult,
+  variant = "panel",
+}: Props) {
+  const seeds = useMemo(() => seedAll(perScenarioAssumptions), [perScenarioAssumptions]);
+  const seedsKey = useMemo(() => JSON.stringify(seeds), [seeds]);
+
+  const [active, setActive] = useState<Scen>("base");
+  const [values, setValues] = useState<ScenValues>(seeds);
+  const [result, setResult] = useState<BlendResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  // Re-seed when the persisted assumptions (re)load or the symbol changes.
+  useEffect(() => {
+    setValues(seeds);
+    setResult(null);
+    setFailed(false);
+  }, [seedsKey, symbol]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onResultRef = useRef(onResult);
+  onResultRef.current = onResult;
+
+  // Only-changed overrides per scenario (delta from the seed) → empty when
+  // untouched, so the backend skips the recompute and reads the persisted base.
+  const changedByScen = useMemo(() => {
+    const out: Record<string, Record<string, number>> = {};
+    for (const s of SCEN) {
+      const ov: Record<string, number> = {};
+      for (const sl of SLIDERS) {
+        const cur = values[s][sl.key];
+        const seed = seeds[s][sl.key];
+        if (cur != null && Math.abs(cur - seed) > 1e-9) ov[sl.paramKey] = cur;
+      }
+      if (Object.keys(ov).length) out[s] = ov;
+    }
+    return out;
+  }, [values, seeds]);
+
+  // Build the scenarios payload (only scenarios with real edits).
+  const scenariosPayload = useMemo(() => {
+    const p: Record<string, { assumption_overrides: Record<string, number> }> = {};
+    for (const s of Object.keys(changedByScen)) p[s] = { assumption_overrides: changedByScen[s] };
+    return p;
+  }, [changedByScen]);
+  const payloadKey = useMemo(() => JSON.stringify(scenariosPayload), [scenariosPayload]);
+
+  const reqIdRef = useRef(0);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!symbol || symbol === "???") return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const myId = ++reqIdRef.current;
+    debounceRef.current = setTimeout(async () => {
+      setLoading(true);
+      setFailed(false);
+      try {
+        const r = await blendValuation(symbol, { mode: "reassume", scenarios: scenariosPayload });
+        if (myId !== reqIdRef.current) return;
+        if (r && r.ok) {
+          setResult(r);
+          onResultRef.current?.(r);
+        } else {
+          setResult(r ?? null);
+          setFailed(true);
+        }
+      } catch {
+        if (myId === reqIdRef.current) setFailed(true);
+      } finally {
+        if (myId === reqIdRef.current) setLoading(false);
+      }
+    }, 280);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [payloadKey, symbol]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onSlide = useCallback((key: string, v: number) => {
+    setValues((prev) => ({ ...prev, [active]: { ...prev[active], [key]: v } }));
+  }, [active]);
+
+  const dirty = useMemo(() => Object.keys(changedByScen).length > 0, [changedByScen]);
+  const activeDirty = useMemo(() => !!changedByScen[active], [changedByScen, active]);
+  const resetActive = useCallback(() => {
+    setValues((prev) => ({ ...prev, [active]: { ...seeds[active] } }));
+  }, [active, seeds]);
+
+  // Headline = the active scenario's anchored display price + its delta vs the
+  // analyst base (anchor_ratio − 1, supplied by the endpoint).
+  const display = result?.per_scenario?.[active]?.display_price ?? null;
+  const ratio = result?.anchor_ratio_by_scenario?.[active];
+  const deltaPct = typeof ratio === "number" ? (ratio - 1) * 100 : null;
+  const moved = deltaPct != null && Math.abs(deltaPct) >= 0.1;
+  const limitedNote = result && !result.ok ? result.note : null;
+  const activeValues = values[active];
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 9,
+        padding: "12px 0",
+        borderTop: variant === "panel" ? "1px solid var(--border-soft, var(--border))" : "none",
+      }}
+    >
+      {/* Header: label + reset + live scenario fair value */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
+          Scenario assumptions
+        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {activeDirty && (
+            <button
+              type="button"
+              onClick={resetActive}
+              style={{
+                fontSize: "0.66rem", fontWeight: 600, color: "var(--text-2, var(--muted))",
+                background: "transparent", border: "1px solid var(--border)", borderRadius: 5,
+                padding: "2px 8px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
+              }}
+            >
+              ↺ Reset {SCEN_LABEL[active]}
+            </button>
+          )}
+          <span style={{ fontSize: "0.84rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
+            {display != null ? (
+              <>
+                {SCEN_LABEL[active]} fair value:{" "}
+                <span style={{ color: moved ? (deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)" }}>
+                  {fmtPrice(display)}
+                </span>
+                {moved ? (
+                  <span style={{ fontSize: "0.74rem", fontWeight: 400, marginLeft: 6, color: deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                    ({deltaPct! > 0 ? "+" : ""}{deltaPct!.toFixed(1)}% vs analyst)
+                  </span>
+                ) : (
+                  <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 6 }}>· matches analyst</span>
+                )}
+                {loading && <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 6 }}>…</span>}
+              </>
+            ) : loading ? (
+              <span style={{ fontWeight: 400, color: "var(--muted)" }}>Calculating…</span>
+            ) : failed && !limitedNote ? (
+              <span style={{ fontWeight: 400, color: "var(--muted)" }}>Couldn’t recompute right now</span>
+            ) : null}
+          </span>
+        </div>
+      </div>
+
+      {limitedNote ? (
+        <div style={{ fontSize: "0.66rem", color: "var(--muted)", lineHeight: 1.4 }}>{limitedNote}</div>
+      ) : (
+        <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: -2 }}>
+          Edit a scenario’s assumptions — only the DCF leg re-runs; the blended scenario value reprices live, anchored to the analyst.
+        </div>
+      )}
+
+      {/* Scenario tabs */}
+      <div style={{ display: "flex", gap: 4 }}>
+        {SCEN.map((s) => {
+          const isActive = s === active;
+          const edited = !!changedByScen[s];
+          return (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setActive(s)}
+              style={{
+                flex: 1,
+                padding: "4px 6px",
+                fontSize: "0.68rem",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                borderRadius: 6,
+                border: `1px solid ${isActive ? "var(--border-strong, var(--border))" : "var(--border)"}`,
+                background: isActive ? "var(--card2, var(--bg-inset))" : "transparent",
+                color: SCEN_COLOR[s],
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {SCEN_LABEL[s]}{edited ? " •" : ""}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sliders for the active scenario */}
+      {SLIDERS.map((s) => {
+        const v = activeValues[s.key];
+        const caution = s.caution(v, activeValues);
+        const seed = seeds[active][s.key];
+        const movedFromSeed = Math.abs(v - seed) > 1e-9;
+        return (
+          <div key={s.key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{
+                width: 110, flexShrink: 0, fontSize: "0.72rem", fontWeight: 500,
+                color: "var(--text-2, var(--text))", display: "inline-flex", alignItems: "center", gap: 3,
+              }}>
+                {s.label}
+                {s.term && <Jargon term={s.term} iconOnly />}
+              </span>
+              <input
+                type="range"
+                min={s.min}
+                max={s.max}
+                step={s.step}
+                value={v}
+                onChange={(e) => onSlide(s.key, parseFloat(e.target.value))}
+                style={{
+                  flex: 1,
+                  accentColor: caution?.level === "bad" ? "var(--tone-bad, #f87171)"
+                    : caution?.level === "warn" ? "var(--tone-warn, #fbbf24)"
+                    : "var(--accent, #1578B5)",
+                }}
+              />
+              <span style={{
+                width: 52, flexShrink: 0, textAlign: "right", fontSize: "0.72rem", fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+                color: caution?.level === "bad" ? "var(--tone-bad, #f87171)" : "var(--text)",
+              }}>
+                {s.format(v)}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, paddingLeft: 118 }}>
+              {movedFromSeed && (
+                <span style={{ fontSize: "0.64rem", color: "var(--muted)", flexShrink: 0 }}>
+                  analyst: {s.format(seed)}
+                </span>
+              )}
+              {caution && (
+                <span style={{
+                  fontSize: "0.64rem", lineHeight: 1.35,
+                  color: caution.level === "bad" ? "var(--tone-bad, #f87171)" : "var(--tone-warn, #d97706)",
+                }}>
+                  ⚠ {caution.msg}
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Probability-weighted expected value across all (possibly edited) scenarios */}
+      {result?.ok && result.display_expected_price != null && (
+        <div style={{ fontSize: "0.66rem", color: "var(--muted)", marginTop: 2 }}>
+          Probability-weighted expected:{" "}
+          <strong style={{ color: "var(--text-2)" }}>{fmtPrice(result.display_expected_price)}</strong>
+          {dirty && <span> (reflects your edits across scenarios)</span>}
+        </div>
+      )}
+    </div>
+  );
+}

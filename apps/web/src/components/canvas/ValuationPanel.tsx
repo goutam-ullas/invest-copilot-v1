@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AssumptionSliders } from "./AssumptionSliders";
 import { MethodWeightBar } from "./MethodWeightBar";
 import { ScenarioProbabilityDials } from "./ScenarioProbabilityDials";
+import { ScenarioAssumptionEditor } from "./ScenarioAssumptionEditor";
 import { SensitivityHeatmap } from "./SensitivityHeatmap";
 import { ScenarioDistribution } from "@/components/symbol/valuation/ScenarioDistribution";
 import { analystResearch } from "@/lib/client";
@@ -41,6 +42,8 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
   // Surfaced under `scenario_detail.modeling_frame` by /analyst/research (not
   // in the response's narrow TS type, so read defensively).
   const [frame, setFrame] = useState<ModelingFrame | null>(null);
+  // Persisted per-scenario assumptions — seed the per-scenario editor (Phase 3).
+  const [psa, setPsa] = useState<Record<string, Record<string, unknown>> | null>(null);
 
   useEffect(() => {
     if (!sym || sym === "???") return;
@@ -50,10 +53,16 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
         if (cancelled) return;
         setMcDist(r?.price_distribution ?? null);
         setMcCurrentPrice(n(r?.price_snapshot?.price));
-        const sd = (r as { scenario_detail?: { modeling_frame?: ModelingFrame } } | null)?.scenario_detail;
+        const sd = (r as {
+          scenario_detail?: {
+            modeling_frame?: ModelingFrame;
+            per_scenario_assumptions?: Record<string, Record<string, unknown>>;
+          };
+        } | null)?.scenario_detail;
         setFrame(sd?.modeling_frame ?? null);
+        setPsa(sd?.per_scenario_assumptions ?? null);
       })
-      .catch(() => { if (!cancelled) { setMcDist(null); setFrame(null); } });
+      .catch(() => { if (!cancelled) { setMcDist(null); setFrame(null); setPsa(null); } });
     return () => { cancelled = true; };
   }, [sym]);
 
@@ -217,14 +226,25 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
         />
       )}
 
-      {/* Interactive sliders — auto-recalc; the result also drives the curve marker */}
-      <AssumptionSliders
-        symbol={sym}
-        scenario="base"
-        defaults={defaults}
-        originalPrice={originalPrice}
-        onRecalcResult={(r) => setLiveEstimate(n(r?.implied_price))}
-      />
+      {/* Per-scenario assumption editor (Phase 3): pick bear/base/bull and edit
+          its assumptions → the blended scenario value reprices live (DCF re-runs,
+          re-blends, anchored). Falls back to the base-only pure-DCF sliders when
+          the verdict has no persisted per-scenario assumptions. */}
+      {psa ? (
+        <ScenarioAssumptionEditor
+          symbol={sym}
+          perScenarioAssumptions={psa}
+          onResult={(r) => setLiveEstimate(r.display_expected_price ?? r.per_scenario?.base?.display_price ?? null)}
+        />
+      ) : (
+        <AssumptionSliders
+          symbol={sym}
+          scenario="base"
+          defaults={defaults}
+          originalPrice={originalPrice}
+          onRecalcResult={(r) => setLiveEstimate(n(r?.implied_price))}
+        />
+      )}
 
       {/* Sensitivity heatmap toggle */}
       <button

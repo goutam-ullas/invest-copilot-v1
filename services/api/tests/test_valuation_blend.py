@@ -138,6 +138,44 @@ def test_blend_reprobability_changes_expected(client):
     assert data["probability_weights"]["bull"] == pytest.approx(0.6)
 
 
+def test_blend_reassume_moves_dcf_and_anchors_others(client, monkeypatch):
+    """reassume re-runs the DCF method for the edited scenario (mocked here so
+    the test doesn't need real historicals), applies the live/analyst DCF ratio
+    to the PERSISTED dcf price, re-blends, and anchors the display. Unedited
+    scenarios stay at the persisted base."""
+    import app.engines.forward_model as fm
+    import app.engines.consensus_engine as ce
+
+    monkeypatch.setattr(fm, "_extract_historical", lambda symbol, conn: {"ok": True})
+    monkeypatch.setattr(fm, "_compute_wacc", lambda symbol, conn, mc: {"wacc": 0.09})
+    monkeypatch.setattr(ce, "fetch_consensus_signals", lambda symbol: None)
+    # Baseline DCF (no overrides) → 100; with overrides → 120 (a +20% edit).
+    monkeypatch.setattr(
+        fm, "_project_scenario",
+        lambda **kw: {"implied_price": 120.0 if kw.get("assumptions") else 100.0},
+    )
+
+    resp = client.post(
+        "/engines/valuation/blend",
+        json={"symbol": "TEST", "mode": "reassume",
+              "scenarios": {"base": {"assumption_overrides": {"margin_y5": 0.30}}}},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["ok"] is True
+
+    analyst_blend = _blend_scenario_valuations(_BASE_METHODS, weights=_ANALYST_W)["blended_price"]  # 112.5
+    live_methods = {**_BASE_METHODS, "dcf": 100.0 * (120.0 / 100.0)}  # dcf scaled 1.2 → 120
+    live_blend = _blend_scenario_valuations(live_methods, weights=_ANALYST_W)["blended_price"]  # 118.5
+    expected_display = _PERSISTED["base"] * (live_blend / analyst_blend)  # ≈ 121.1
+
+    base = data["per_scenario"]["base"]
+    assert base["display_price"] == pytest.approx(expected_display, rel=1e-3)
+    assert base["display_price"] > _PERSISTED["base"]  # margin up → value up
+    # The scenario the user did NOT edit stays anchored at the analyst base.
+    assert data["per_scenario"]["bear"]["display_price"] == pytest.approx(_PERSISTED["bear"], rel=1e-3)
+
+
 def test_blend_missing_symbol_404(client):
     resp = client.post("/engines/valuation/blend", json={"symbol": "NOPE"})
     assert resp.status_code == 404

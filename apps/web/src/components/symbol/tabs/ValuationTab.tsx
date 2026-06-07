@@ -45,6 +45,7 @@ import type { LazySection } from "../useSymbolData";
 import { AssumptionSliders } from "@/components/canvas/AssumptionSliders";
 import { MethodWeightBar } from "@/components/canvas/MethodWeightBar";
 import { ScenarioProbabilityDials } from "@/components/canvas/ScenarioProbabilityDials";
+import { ScenarioAssumptionEditor } from "@/components/canvas/ScenarioAssumptionEditor";
 import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
 
 export type ValuationTabProps = {
@@ -291,6 +292,13 @@ export function ValuationTab(props: ValuationTabProps) {
                   base: probs?.base ?? scenarios?.base?.weight ?? null,
                   bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
                 }}
+                variant="inline"
+              />
+              {/* Per-scenario assumption editor — edit bear/base/bull DCF
+                  inputs; the blended scenario value reprices live. */}
+              <ScenarioAssumptionEditor
+                symbol={symbol}
+                perScenarioAssumptions={scenarioDetail.per_scenario_assumptions}
                 variant="inline"
               />
             </div>
