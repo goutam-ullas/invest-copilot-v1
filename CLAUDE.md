@@ -718,6 +718,7 @@ The repo is a **monorepo**: `apps/web` (Next.js, built standalone by Vercel — 
 - **M1 — legibility + conversation-driven surface (2026-06)**: verdict-first card redesign (screener/compare/valuation), universal `Jargon`/glossary, single-focus conversation-driven working surface (`PanelCommandProvider` promote-whitelist + "open in panel" + pin strip), investment-memo export → `.md`/`.pdf` with citations
 - **M2 — file bridge + workspaces + trust + onboarding + mobile (2026-06)**: file import as advisor context (`doc_context.py`, `POST /advisor/import-document` — csv/xlsx/pdf/md/txt), round-trip diff (`compare_my_assumptions` — diff your model vs Dawo + reprice), persistent research workspaces (`workspace_engine.py` + `research_workspaces`), per-symbol trust/track-record on the verdict (`compute_symbol_track_record` + `VerdictTrustLine`), onboarding first-wow (auto-populate working surface + greeting), native iOS app merged to main (`apps/mobile`, Expo/RN)
 - **Interactive valuation**: live re-blend (`valuation_blend.compute_blend`) — reweight methods, reshape scenario odds, edit per-scenario assumptions, NL "what if X" (`whatif_valuation`) — all anchored to the analyst's view
+- **Agentic flagship (`run_research_plan`, 2026-06)**: the "Dawo does the multi-step analyst work" flow — one request → screen → parallel fan-out of persisted Lead Analyst verdicts → portfolio-fit → conviction-weighted allocation + phased entry plan, with the work shown (`ResearchPlanCard`). Deterministic orchestrator (not LLM-improvised), Pro-gated, research-not-advice, **no trade execution**, cost-capped (persisted reads + one synthesis call, never a fresh analysis)
 
 ### To Do (Launch Readiness)
 - **Custom domain**: Buy dawo.ai, point to Vercel + update CORS
@@ -729,7 +730,7 @@ The repo is a **monorepo**: `apps/web` (Next.js, built standalone by Vercel — 
 - **Content/SEO**: Blog, public research pages for top 50 stocks
 
 ### Next Product Bets (post-M2)
-- **Agentic "do multi-step work" flagship** — the marquee promise (screen → deep-dive N → portfolio stress → write memos → phased plan). Scaffold exists (`propose_plan`/`finalize_analysis` + `investigation_engine`) but doesn't yet autonomously fan out + synthesize. Biggest differentiation lever.
+- **Agentic flagship v2** — the v1 `run_research_plan` ships the screen→evaluate→allocate→phase flow off persisted verdicts. v2: trigger fresh analysis for uncovered candidates, per-symbol memo export attached to the allocation, richer portfolio-fit (factor/overlap), and a true multi-turn "iterate on the plan" loop.
 - **Options-flow sentiment scoring** — Polygon data already ingested; needs the scoring engine (cheapest contained win).
 - **Fund-Manager tier ($299/mo)** — multi-portfolio (client books), bulk research (50+ batch), custom per-user screens, team seats, PDF/CSV export.
 - **Programmatic access (post-validation, behind a metered tier)** — CLI + MCP server over the existing `run_tool` dispatch.

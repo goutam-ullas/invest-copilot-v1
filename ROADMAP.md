@@ -11,7 +11,8 @@
 **Demand-gated milestones** (not a rigid plan):
 - **M1 — legible, conversation-driven, on the web** ✅ (2026-06): verdict-first card redesign + universal `Jargon` glossary; single-focus conversation-driven working surface (`PanelCommandProvider` promote-whitelist + "open in panel" + pin strip); investment-memo export → `.md`/`.pdf` with citations; interactive valuation (re-blend methods / odds / per-scenario assumptions / NL "what if").
 - **M2 — make it a tool you live in** ✅ (2026-06): file import as advisor context (`doc_context.py`) + round-trip diff (`compare_my_assumptions` reprices your edited model); persistent research workspaces (`workspace_engine.py`); per-symbol trust/track-record on the verdict (`compute_symbol_track_record` + `VerdictTrustLine`); onboarding first-wow (auto-populate the working surface + greeting); native iOS (`apps/mobile`, Expo/RN) merged + on the release track.
-- **Next** (demand-gated): launch readiness (domain, Plaid prod, transactional emails, demo mode) · the agentic "do multi-step work" flagship flow · deeper signals (options-flow scoring, social, ESG) · Fund-Manager tier · post-validation backlog (CLI / MCP server behind a metered tier).
+- **Agentic flagship** ✅ (2026-06): `run_research_plan` — the "Dawo does the multi-step analyst work" flow: one request → screen → fan-out persisted verdicts → portfolio-fit → conviction-weighted allocation + phased entry plan, with the work shown (`ResearchPlanCard`). Pro-gated, research-not-advice, no trade execution.
+- **Next** (demand-gated): launch readiness (domain, Plaid prod, transactional emails, demo mode) · deeper signals (options-flow scoring, social, ESG) · Fund-Manager tier · native iOS → TestFlight/App Store · post-validation backlog (CLI / MCP server behind a metered tier).
 
 ---
 
