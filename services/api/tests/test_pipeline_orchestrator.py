@@ -118,7 +118,11 @@ def test_run_orchestrated_refresh_no_symbols(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.pipeline_orchestrator.ORCHESTRATOR_ENABLED", True)
     result = run_orchestrated_refresh()
     assert result["ok"] is True
-    assert result["stats"]["hot"] == 0
+    # Default (covered-universe) path returns held/opportunities/recently_researched
+    # counts; with an empty DB the covered universe is empty, so all are 0.
+    assert result["stats"]["held"] == 0
+    assert result["stats"]["opportunities"] == 0
+    assert result["stats"]["recently_researched"] == 0
 
 
 def test_promote_symbols_disabled(db_engine, monkeypatch):
