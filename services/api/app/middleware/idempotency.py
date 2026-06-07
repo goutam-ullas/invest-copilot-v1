@@ -51,6 +51,10 @@ IDEMPOTENCY_TTL_SECONDS = int(os.getenv("IDEMPOTENCY_TTL_SECONDS", "600"))
 _SKIP_PATHS = (
     "/advisor/stream",
     "/advisor/analysis-stream",
+    # The create-key response carries a ONE-TIME plaintext API key — it must
+    # never be persisted to the idempotency cache. (startswith match also
+    # covers DELETE /auth/api-keys/{id}, which is harmless.)
+    "/auth/api-keys",
 )
 
 _RETRIABLE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}

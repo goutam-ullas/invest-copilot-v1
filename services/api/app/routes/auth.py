@@ -341,3 +341,47 @@ def login_methods():
             "supabase_oauth",
         ],
     }
+
+
+# ---------------------------------------------------------------------------
+# Per-user API keys (MCP / CLI — a Pro perk). JWT-only + Pro-gated: you manage
+# keys from the logged-in web app, you don't mint keys with a key. The key
+# itself only works while the owner is Pro (re-checked live on tool calls).
+# ---------------------------------------------------------------------------
+def _require_pro(user_id: str) -> None:
+    from ..core.config import settings as _s
+    from ..engines.billing import is_plan_at_least
+    if _s.PLAN_GATING_ENABLED and not is_plan_at_least(user_id, "pro"):
+        raise HTTPException(status_code=403, detail={"detail": "upgrade_required", "required_tier": "pro"})
+
+
+class CreateApiKeyReq(BaseModel):
+    name: str | None = None
+
+
+@router.post("/auth/api-keys", dependencies=[Depends(rate_limit("10/hour"))])
+def create_api_key(body: CreateApiKeyReq, user_id: str = Depends(get_current_user_id)):
+    """Mint a personal API key (Pro). The plaintext is returned ONCE."""
+    _require_pro(user_id)
+    from ..engines import api_key_engine
+    res = api_key_engine.create_key(user_id, name=body.name)
+    if not res.get("ok"):
+        code = 400 if res.get("error") == "key_limit_reached" else 500
+        raise HTTPException(status_code=code, detail=res.get("error") or "key_create_failed")
+    return res
+
+
+@router.get("/auth/api-keys", dependencies=[Depends(rate_limit("30/minute"))])
+def list_api_keys(user_id: str = Depends(get_current_user_id)):
+    """List the user's API keys (masked — no plaintext/hashes)."""
+    _require_pro(user_id)
+    from ..engines import api_key_engine
+    return api_key_engine.list_keys(user_id)
+
+
+@router.delete("/auth/api-keys/{key_id}", dependencies=[Depends(rate_limit("30/minute"))])
+def revoke_api_key(key_id: str, user_id: str = Depends(get_current_user_id)):
+    """Revoke one of the user's API keys."""
+    _require_pro(user_id)
+    from ..engines import api_key_engine
+    return api_key_engine.revoke_key(user_id, key_id)

@@ -147,6 +147,9 @@ class Settings:
     # Auth
     ENABLE_AUTH: bool = os.getenv("ENABLE_AUTH", "false").lower() in {"1", "true", "yes"}
     SERVICE_API_KEY: str = os.getenv("SERVICE_API_KEY", "")
+    # Per-user API keys (MCP / CLI — a Pro perk; tool exec stays Pro-gated)
+    USER_API_KEYS_ENABLED: bool = os.getenv("USER_API_KEYS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    API_KEY_PREFIX: str = os.getenv("API_KEY_PREFIX", "dwo_")
     DEFAULT_USER_ID: str = os.getenv("DEFAULT_USER_ID", "default")
     REQUIRE_USER_LOGIN: bool = os.getenv(
         "REQUIRE_USER_LOGIN",

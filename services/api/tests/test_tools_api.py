@@ -18,9 +18,12 @@ def client(monkeypatch):
     from app.main import app
     from app.core.auth import require_api_key
     from app.core.user_scope import get_authenticated_user_id
+    from app.security.api_key_auth import require_pro_via_key_or_jwt
 
     app.dependency_overrides[require_api_key] = lambda: None
     app.dependency_overrides[get_authenticated_user_id] = lambda: "test-user"
+    # /engines/tools/* now use the key-or-JWT composite dep — override it too.
+    app.dependency_overrides[require_pro_via_key_or_jwt] = lambda: "test-user"
     c = TestClient(app, raise_server_exceptions=False)
     yield c
     app.dependency_overrides.clear()

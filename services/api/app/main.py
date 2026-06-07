@@ -25,6 +25,7 @@ if settings.SENTRY_DSN:
             "api_key", "password", "stripe_customer_id",
             "stripe_subscription_id", "snaptrade_user_id",
             "broker_account_ref", "authorization", "authorizationid",
+            "x-dawo-key",  # per-user API key (plaintext bearer) — scrub from telemetry
         }
         _REDACTED = "[redacted]"
 
@@ -117,7 +118,7 @@ app.add_middleware(
     allow_origins=_cors_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-User-Id", "Idempotency-Key"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-User-Id", "Idempotency-Key", "X-Dawo-Key"],
 )
 
 # 2026-05-18 — Idempotency middleware so retried POSTs from the frontend

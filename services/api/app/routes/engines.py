@@ -16,6 +16,7 @@ from ..core.config import settings
 from ..core.rate_limit import rate_limit
 from ..core.ops_control import DEFAULT_OPS_CONFIG, get_ops_control_config, set_ops_control_config
 from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id, require_plan
+from ..security.api_key_auth import require_pro_via_key_or_jwt
 from ..db import get_engine
 from ..utils.serialize import serialize_row
 from ..data import market_data
@@ -9903,7 +9904,7 @@ class ToolExecuteRequest(BaseModel):
 
 
 @router.get("/tools/list", dependencies=[Depends(rate_limit("60/minute"))])
-def list_executable_tools(user_id: str = Depends(require_plan("pro"))):
+def list_executable_tools(user_id: str = Depends(require_pro_via_key_or_jwt)):
     """List the copilot tools callable via POST /engines/tools/execute (Pro)."""
     if not TOOLS_API_ENABLED:
         raise HTTPException(status_code=503, detail="Tools API disabled")
@@ -9919,7 +9920,7 @@ def list_executable_tools(user_id: str = Depends(require_plan("pro"))):
 
 
 @router.post("/tools/execute", dependencies=[Depends(rate_limit("30/minute"))])
-def execute_tool(req: ToolExecuteRequest, user_id: str = Depends(require_plan("pro"))):
+def execute_tool(req: ToolExecuteRequest, user_id: str = Depends(require_pro_via_key_or_jwt)):
     """Execute a copilot tool by name (Pro). The MCP/CLI substrate — reuses the
     same run_tool dispatch as the in-app advisor, so behavior is identical."""
     if not TOOLS_API_ENABLED:

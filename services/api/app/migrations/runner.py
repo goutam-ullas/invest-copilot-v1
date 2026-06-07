@@ -948,6 +948,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260607_0166",
         module="app.migrations.versions.v20260607_0167_email_log",
     ),
+    Migration(
+        revision="20260607_0168",
+        down_revision="20260607_0167",
+        module="app.migrations.versions.v20260607_0168_user_api_keys",
+    ),
 ]
 
 
