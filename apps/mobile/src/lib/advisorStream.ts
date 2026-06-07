@@ -25,6 +25,7 @@ export function streamAdvisorMessage(
     onError: (err: string) => void;
     onThinking?: (text: string) => void;
   },
+  context?: { screen?: string; current_symbol?: string | null },
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -43,7 +44,14 @@ export function streamAdvisorMessage(
       const res = await expoFetch(url, {
         method: "POST",
         headers,
-        body: JSON.stringify({ message, session_id: sessionId, history }),
+        body: JSON.stringify({
+          message,
+          session_id: sessionId,
+          history,
+          // Context bridge — same fields the web sends so the advisor tailors its answer.
+          screen: context?.screen ?? null,
+          current_symbol: context?.current_symbol ?? null,
+        }),
         signal: controller.signal,
       });
 

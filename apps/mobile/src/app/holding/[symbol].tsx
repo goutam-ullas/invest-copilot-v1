@@ -96,6 +96,11 @@ export default function HoldingDetail() {
         {h.thesis ? <Section title="Thesis"><Card><Txt>{h.thesis}</Txt></Card></Section> : null}
         {h.why_now ? <Section title="Why now"><Card><Txt>{h.why_now}</Txt></Card></Section> : null}
 
+        <Button
+          title={`Ask Dawo about ${sym}`}
+          variant="secondary"
+          onPress={() => router.push(`/chat?ask=${encodeURIComponent(`What's your take on ${sym}?`)}&symbol=${sym}`)}
+        />
         <Button title="Open full research →" onPress={() => router.push(`/symbol/${sym}`)} />
       </ScrollView>
     </Screen>

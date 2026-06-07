@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { ScrollView, View, ActivityIndicator, Pressable, RefreshControl } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { portfolioMetrics, enrichedHoldings, type EnrichedHolding } from "@dawo/core";
+import { portfolioMetrics, enrichedHoldings, portfolioRiskAnalytics, type EnrichedHolding } from "@dawo/core";
 import { space } from "@dawo/tokens";
 import { Screen, Section, Card, Txt, Pill, useTheme } from "../../ui";
 import { useAuth } from "../../auth/AuthProvider";
 import { HoldingRow } from "../../components/HoldingRow";
+import { RiskCard } from "../../components/RiskCard";
 import { money, pctValue, pnlTone } from "../../lib/verdict";
 
 export default function PortfolioScreen() {
@@ -27,6 +28,12 @@ export default function PortfolioScreen() {
     const list = holdingsQ.data?.holdings ?? [];
     return [...list].sort((a, b) => (b.mkt_value ?? 0) - (a.mkt_value ?? 0));
   }, [holdingsQ.data]);
+
+  const riskQ = useQuery({
+    queryKey: ["portfolio", "risk-analytics"],
+    queryFn: () => portfolioRiskAnalytics(),
+    enabled: holdings.length > 1,
+  });
 
   const diag = useMemo(() => computeDiagnostics(holdings), [holdings]);
 
@@ -96,6 +103,17 @@ export default function PortfolioScreen() {
               tone={diag.flags > 0 ? "bad" : undefined}
             />
           </View>
+        ) : null}
+
+        {/* Risk analytics */}
+        {holdings.length > 1 ? (
+          <Section title="Risk">
+            {riskQ.isLoading ? (
+              <Card><Row spinner t={t} label="Computing risk…" /></Card>
+            ) : riskQ.isError || !riskQ.data ? null : (
+              <RiskCard data={riskQ.data} />
+            )}
+          </Section>
         ) : null}
 
         {/* Holdings */}

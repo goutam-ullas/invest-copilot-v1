@@ -3,7 +3,8 @@
  * through @dawo/core's authenticated adapter. History carries context across
  * turns (session_id left to the backend).
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import {
   View,
   TextInput,
@@ -26,12 +27,16 @@ const SUGGESTIONS = [
 
 export default function ChatScreen() {
   const t = useTheme();
+  // Context bridge: opened from a symbol/holding → { ask, symbol } prefilled.
+  const { ask, symbol } = useLocalSearchParams<{ ask?: string; symbol?: string }>();
+  const activeSymbol = typeof symbol === "string" && symbol ? symbol.toUpperCase() : null;
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [thinking, setThinking] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const cancelRef = useRef<(() => void) | null>(null);
+  const autoSentRef = useRef<string | null>(null);
 
   const scrollToEnd = () =>
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -76,10 +81,18 @@ export default function ChatScreen() {
             return next;
           });
         },
-      });
+      }, { screen: "chat", current_symbol: activeSymbol });
     },
-    [messages, streaming],
+    [messages, streaming, activeSymbol],
   );
+
+  // Opened from a symbol/holding ("Ask Dawo about SYM") → auto-send once.
+  useEffect(() => {
+    if (typeof ask === "string" && ask && autoSentRef.current !== ask) {
+      autoSentRef.current = ask;
+      send(ask);
+    }
+  }, [ask, send]);
 
   return (
     <Screen edges={["top"]}>

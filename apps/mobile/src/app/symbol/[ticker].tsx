@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ScrollView, View, ActivityIndicator, Pressable, StyleSheet } from "react-native";
-import { useLocalSearchParams, Stack } from "expo-router";
+import { useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   analystResearch,
@@ -8,7 +8,7 @@ import {
   type AnalystResearchResponse,
 } from "@dawo/core";
 import { radius, space } from "@dawo/tokens";
-import { Screen, Section, Card, Txt, Pill, useTheme } from "../../ui";
+import { Screen, Section, Card, Txt, Pill, Button, useTheme } from "../../ui";
 import { Sparkline } from "../../components/Sparkline";
 
 type Tone = "good" | "warn" | "bad";
@@ -130,6 +130,7 @@ export default function SymbolScreen() {
   const scen = data?.scenarios ?? null;
   const tr = data?.target_range ?? r?.target_range ?? null;
   const upside = data?.upside_pct ?? r?.upside_pct ?? null;
+  const router = useRouter();
 
   return (
     <Screen edges={[]}>
@@ -221,6 +222,12 @@ export default function SymbolScreen() {
             ) : null}
           </>
         )}
+
+        <Button
+          title={`Ask Dawo about ${symbol}`}
+          variant="secondary"
+          onPress={() => router.push(`/chat?ask=${encodeURIComponent(`What's your take on ${symbol}?`)}&symbol=${symbol}`)}
+        />
       </ScrollView>
     </Screen>
   );
