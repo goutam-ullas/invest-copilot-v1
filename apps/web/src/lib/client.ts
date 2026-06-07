@@ -1968,6 +1968,26 @@ export async function deleteAccount(confirmation: string) {
   });
 }
 
+// ── Per-user API keys (MCP / CLI — Pro). JWT-authed; create returns plaintext once.
+export type ApiKeyItem = {
+  key_id: string; prefix: string; name: string | null;
+  created_at: string | null; last_used_at: string | null; revoked: boolean;
+};
+export async function listApiKeys() {
+  return fetchJson<{ ok: boolean; keys: ApiKeyItem[] }>("/auth/api-keys");
+}
+export async function createApiKey(name?: string) {
+  return fetchJson<{ ok: boolean; key_id?: string; plaintext?: string; prefix?: string; name?: string; error?: string }>(
+    "/auth/api-keys",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) },
+  );
+}
+export async function revokeApiKey(keyId: string) {
+  return fetchJson<{ ok: boolean; revoked?: boolean }>(
+    `/auth/api-keys/${encodeURIComponent(keyId)}`, { method: "DELETE" },
+  );
+}
+
 export async function syncBrokerConnection(connectionId: string) {
   return fetchJson<{ ok: boolean; positions_synced: number; lots_inserted: number }>(
     `/portfolio/brokers/${encodeURIComponent(connectionId)}/sync`,

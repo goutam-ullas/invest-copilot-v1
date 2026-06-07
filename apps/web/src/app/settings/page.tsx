@@ -22,6 +22,10 @@ import {
   getDerivedTaxRates,
   cancelSubscription,
   deleteAccount,
+  listApiKeys,
+  createApiKey,
+  revokeApiKey,
+  type ApiKeyItem,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
@@ -35,7 +39,7 @@ type PlanInfo = {
   trial_ends_at: string | null;
 };
 
-type SectionKey = "billing" | "account" | "appearance" | "preferences" | "brokers" | "tax" | "feedback" | "danger";
+type SectionKey = "billing" | "account" | "appearance" | "preferences" | "brokers" | "api_keys" | "tax" | "feedback" | "danger";
 
 const TAX_COUNTRIES = [
   { code: "US", label: "United States" }, { code: "GB", label: "United Kingdom" },
@@ -95,6 +99,7 @@ const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolea
   { key: "appearance", label: "Appearance", icon: "\u{1F3A8}" },
   { key: "preferences", label: "Region & Currency", icon: "\u{1F30D}" },
   { key: "brokers", label: "Broker Connections", icon: "\u{1F517}" },
+  { key: "api_keys", label: "API Keys", icon: "\u{1F511}", proOnly: true },
   { key: "tax", label: "Tax Settings", icon: "\u{1F4CB}" },
   { key: "feedback", label: "Feedback", icon: "\u{1F4AC}" },
   { key: "danger", label: "Advanced", icon: "\u{2699}\u{FE0F}" },
@@ -110,6 +115,15 @@ function SettingsPageInner() {
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // API keys (MCP/CLI — Pro). mintedKey holds the show-once plaintext.
+  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyMsg, setKeyMsg] = useState<string | null>(null);
+  const [keysLocked, setKeysLocked] = useState(false);
+  const [newKeyName, setNewKeyName] = useState("");
+  const [mintedKey, setMintedKey] = useState<string | null>(null);
+  const [keyCopied, setKeyCopied] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
   const [billingMsg, setBillingMsg] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
   const [billingBusy, setBillingBusy] = useState(false);
@@ -156,7 +170,7 @@ function SettingsPageInner() {
 
   // Section refs for scrolling
   const sectionRefs = useRef<Record<SectionKey, HTMLDivElement | null>>({
-    billing: null, account: null, appearance: null, preferences: null, brokers: null, tax: null, feedback: null, danger: null,
+    billing: null, account: null, appearance: null, preferences: null, brokers: null, api_keys: null, tax: null, feedback: null, danger: null,
   });
 
   useEffect(() => {
@@ -165,6 +179,7 @@ function SettingsPageInner() {
       setEmail(data.session.user.email ?? null);
     }).catch(() => router.replace("/login"));
     void loadConnections();
+    void loadApiKeys();
     void loadPlan();
     void loadPrefs();
     void loadTaxConfig();
@@ -386,6 +401,46 @@ function SettingsPageInner() {
       const res = await fetchBrokerConnections();
       setConnections(res.connections ?? []);
     } catch { /* broker integration may not be enabled */ }
+  }
+
+  async function loadApiKeys() {
+    try {
+      const res = await listApiKeys();
+      setApiKeys(res.keys ?? []);
+      setKeysLocked(false);
+    } catch {
+      // 403 for Starter (Pro feature) or transient — show the Pro nudge.
+      setKeysLocked(true);
+    }
+  }
+
+  async function handleCreateApiKey() {
+    if (keyBusy) return;
+    setKeyBusy(true); setKeyMsg(null);
+    try {
+      const res = await createApiKey(newKeyName.trim() || undefined);
+      if (res.ok && res.plaintext) {
+        setMintedKey(res.plaintext);
+        setKeyCopied(false);
+        setNewKeyName("");
+        await loadApiKeys();
+      } else {
+        setKeyMsg(res.error === "key_limit_reached" ? "You've reached the API key limit — revoke one first." : "Error: couldn't create key.");
+      }
+    } catch {
+      setKeyMsg("Error: couldn't create key (Pro required).");
+    } finally { setKeyBusy(false); }
+  }
+
+  async function handleRevokeApiKey(keyId: string) {
+    setKeyBusy(true); setKeyMsg(null);
+    try {
+      await revokeApiKey(keyId);
+      setRevokeTarget(null);
+      await loadApiKeys();
+    } catch {
+      setKeyMsg("Error: couldn't revoke key.");
+    } finally { setKeyBusy(false); }
   }
 
   async function handleSignOut() {
@@ -754,6 +809,74 @@ function SettingsPageInner() {
               <p className="small settingsMuted">No broker accounts connected.</p>
             )}
             {msg && <div className="small" style={{ marginTop: 8, color: isError(msg) ? "#e05c5c" : "#6ac68e" }}>{msg}</div>}
+          </div>
+
+          {/* ── API Keys (MCP / CLI — Pro) ── */}
+          <div
+            className="settingsCard"
+            data-section="api_keys"
+            ref={(el) => { sectionRefs.current.api_keys = el; }}
+          >
+            <h2 className="settingsSectionTitle">API Keys</h2>
+            {keysLocked ? (
+              <div>
+                <p className="small settingsMuted" style={{ marginBottom: 8 }}>
+                  Use Dawo&apos;s research tools from Claude Desktop, Cursor, or any MCP host. API keys are a Pro feature.
+                </p>
+                <a href="/pricing" className="btn btnPrimary" style={{ fontSize: "0.82rem", textDecoration: "none" }}>Upgrade to Pro</a>
+              </div>
+            ) : (
+              <>
+                <p className="small settingsMuted" style={{ marginBottom: 10 }}>
+                  Connect Dawo to Claude Desktop or any MCP host. Create a key, then set it as <code>DAWO_API_KEY</code> in your MCP config. Treat it like a password — it grants access to your Pro tools.
+                </p>
+
+                {mintedKey && (
+                  <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "rgba(106,198,142,0.08)", border: "1px solid rgba(106,198,142,0.3)" }}>
+                    <div className="small" style={{ marginBottom: 6, color: "#6ac68e", fontWeight: 600 }}>Key created — copy it now, it won&apos;t be shown again.</div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <code style={{ flex: 1, minWidth: 200, padding: "6px 8px", borderRadius: 6, background: "var(--input-bg, var(--bg))", border: "1px solid var(--border)", fontSize: "0.78rem", wordBreak: "break-all" }}>{mintedKey}</code>
+                      <button className="btn" style={{ fontSize: "0.78rem" }} onClick={() => { navigator.clipboard?.writeText(mintedKey).then(() => setKeyCopied(true)).catch(() => {}); }}>{keyCopied ? "Copied!" : "Copy"}</button>
+                      <button className="btn btnPrimary" style={{ fontSize: "0.78rem" }} onClick={() => { setMintedKey(null); setKeyCopied(false); }}>Done</button>
+                    </div>
+                  </div>
+                )}
+
+                {apiKeys.length > 0 ? (
+                  <div className="brokerConnectedList">
+                    {apiKeys.map((k) => (
+                      <div key={k.key_id} className="brokerConnectedRow">
+                        <span className="brokerConnectedName">{k.name || "API key"}</span>
+                        <code className="small settingsMuted">{k.prefix + "…"}</code>
+                        <span className="small settingsMuted">{k.last_used_at ? `used ${fmtDT(k.last_used_at)}` : k.created_at ? `created ${fmtDT(k.created_at)}` : ""}</span>
+                        <button className="btn" onClick={() => setRevokeTarget(k.key_id)} disabled={keyBusy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "#e05c5c" }}>Revoke</button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="small settingsMuted">No API keys yet.</p>
+                )}
+
+                {revokeTarget && (
+                  <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "rgba(220,60,60,0.08)", border: "1px solid rgba(220,60,60,0.3)" }}>
+                    <div className="small" style={{ marginBottom: 6, color: "#e05c5c" }}>Revoke this key? Any MCP host or script using it stops working immediately.</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button className="btn" style={{ fontSize: "0.78rem", color: "#e05c5c" }} onClick={() => void handleRevokeApiKey(revokeTarget)} disabled={keyBusy}>Revoke</button>
+                      <button className="btn" style={{ fontSize: "0.78rem" }} onClick={() => setRevokeTarget(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginTop: 12, flexWrap: "wrap" }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">Key name (optional)</span>
+                    <input value={newKeyName} onChange={(e) => setNewKeyName(e.target.value)} placeholder="e.g. Claude Desktop" className="settingsSelect" />
+                  </label>
+                  <button className="btn btnPrimary" onClick={() => void handleCreateApiKey()} disabled={keyBusy} style={{ fontSize: "0.82rem" }}>{keyBusy ? "Creating…" : "Create key"}</button>
+                </div>
+                {keyMsg && <div className="small" style={{ marginTop: 8, color: keyMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{keyMsg}</div>}
+              </>
+            )}
           </div>
 
           {/* ── Tax Profile (all tiers) ── */}
