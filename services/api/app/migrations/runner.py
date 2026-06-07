@@ -953,6 +953,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260607_0167",
         module="app.migrations.versions.v20260607_0168_user_api_keys",
     ),
+    Migration(
+        revision="20260607_0169",
+        down_revision="20260607_0168",
+        module="app.migrations.versions.v20260607_0169_options_flow_sentiment",
+    ),
 ]
 
 

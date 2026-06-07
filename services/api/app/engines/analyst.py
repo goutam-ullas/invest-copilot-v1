@@ -67,6 +67,7 @@ ANALYST_COVERAGE_AWARE = os.getenv("ANALYST_COVERAGE_AWARE", "1").lower() in ("1
 ETF_VERDICT_IN_ANALYST = os.getenv("ETF_VERDICT_IN_ANALYST", "1").lower() in ("1", "true", "yes")
 ANALYST_INSIDER_ENABLED = os.getenv("ANALYST_INSIDER_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_OPTIONS_FLOW_ENABLED = os.getenv("ANALYST_OPTIONS_FLOW_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_OPTIONS_FLOW_SENTIMENT_ENABLED = os.getenv("ANALYST_OPTIONS_FLOW_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_NEWS_SENTIMENT_ENABLED = os.getenv("ANALYST_NEWS_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
 
 SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
@@ -881,6 +882,21 @@ def _classify_options_flow(of: dict | None) -> dict:
         "put_unusual_prem_usd": of.get("put_unusual_prem_usd"),
         "unusual_contract_count": of.get("unusual_contract_count"),
         "put_call_volume_ratio": of.get("put_call_volume_ratio"),
+    }
+
+
+def _classify_options_flow_sentiment(s: dict | None) -> dict:
+    """Pass-through classifier for the graded options-flow sentiment signal."""
+    if not s or not s.get("label"):
+        return {"label": "neutral", "score": 0.0, "confidence": 0.0}
+    return {
+        "label": str(s.get("label") or "neutral"),
+        "score": float(s.get("score") or 0.0),
+        "confidence": float(s.get("confidence") or 0.0),
+        "put_call_volume_ratio": s.get("put_call_volume_ratio"),
+        "net_premium_score": s.get("net_premium_score"),
+        "unusual_contract_count": s.get("unusual_contract_count"),
+        "data_quality": s.get("data_quality"),
     }
 
 
@@ -4553,6 +4569,14 @@ def run_analyst_latest(
                 checklist["options_flow_signal"] = of_signal
             else:
                 of_signal = {"label": "neutral", "confidence": 0.0}
+            # Graded options-flow sentiment (persisted signal; additive, guarded).
+            if ANALYST_OPTIONS_FLOW_SENTIMENT_ENABLED:
+                try:
+                    from .options_flow_sentiment import fetch_options_flow_sentiment_signal
+                    ofs_raw = fetch_options_flow_sentiment_signal(sym, region=region)
+                except Exception:
+                    ofs_raw = None
+                checklist["options_flow_sentiment_score"] = _classify_options_flow_sentiment(ofs_raw)
             # News sentiment (Polygon: aggregate article sentiment last 14 days)
             if ANALYST_NEWS_SENTIMENT_ENABLED:
                 try:

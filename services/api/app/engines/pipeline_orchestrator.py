@@ -204,6 +204,20 @@ def _refresh_insider(symbol: str, region: str = "us") -> bool:
         return False
 
 
+def _refresh_options_flow_sentiment(symbol: str, region: str = "us") -> bool:
+    """Refresh the graded options-flow sentiment score for a single symbol."""
+    try:
+        from .options_flow_sentiment import run_options_flow_sentiment_signals
+        result = run_options_flow_sentiment_signals([symbol], region=region)
+        if result.get("ok"):
+            mark_refreshed(symbol, "options_flow_sentiment", region)
+            return True
+        return False
+    except Exception as e:
+        log.warning("options_flow_sentiment refresh failed for %s: %s", symbol, e)
+        return False
+
+
 def _refresh_forward_model(symbol: str, region: str = "us") -> bool:
     """Refresh forward valuation model for a single symbol."""
     try:
@@ -259,6 +273,7 @@ _REFRESHERS = {
     "forward_model": _refresh_forward_model,
     "etf_constituents": _refresh_etf_constituents,
     "etf_analysis": _refresh_etf_analysis,
+    "options_flow_sentiment": _refresh_options_flow_sentiment,
 }
 
 

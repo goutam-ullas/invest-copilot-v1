@@ -48,6 +48,8 @@ FRESHNESS_HOURS = {
     "consensus": 24,
     "price": 2,
     "technical": 4,
+    "options_flow_sentiment": 24,  # intraday positioning — refresh daily
+
     "sentiment": 168,     # 7 days — changes only on new filings
     "ratings": 24,
     "forensic": 168,      # 7 days

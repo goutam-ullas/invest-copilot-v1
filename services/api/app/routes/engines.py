@@ -9930,3 +9930,13 @@ def execute_tool(req: ToolExecuteRequest, user_id: str = Depends(require_pro_via
     if name not in {t["name"] for t in TOOLS}:
         raise HTTPException(status_code=404, detail=f"Unknown tool: {name}")
     return run_tool(name, req.params or {}, user_id=user_id)
+
+
+@router.get("/options-flow-sentiment/{symbol}")
+def get_options_flow_sentiment(symbol: str, region: str = "us"):
+    """Graded options-flow sentiment for a symbol (bullish↔bearish positioning)."""
+    from ..engines.options_flow_sentiment import fetch_options_flow_sentiment_signal
+    result = fetch_options_flow_sentiment_signal(symbol.upper(), region=region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No options-flow sentiment for {symbol}")
+    return result

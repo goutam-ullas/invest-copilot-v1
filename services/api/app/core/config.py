@@ -208,6 +208,7 @@ class Settings:
 
     # Options flow signal (Polygon)
     ANALYST_OPTIONS_FLOW_ENABLED: bool = os.getenv("ANALYST_OPTIONS_FLOW_ENABLED", "1").lower() in {"1", "true", "yes"}
+    OPTIONS_FLOW_SENTIMENT_ENABLED: bool = os.getenv("OPTIONS_FLOW_SENTIMENT_ENABLED", "1").lower() in {"1", "true", "yes"}
 
     # News sentiment signal (Polygon)
     ANALYST_NEWS_SENTIMENT_ENABLED: bool = os.getenv("ANALYST_NEWS_SENTIMENT_ENABLED", "1").lower() in {"1", "true", "yes"}
