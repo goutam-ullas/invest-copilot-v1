@@ -7,6 +7,7 @@ import { Screen, Section, Card, Txt, Pill, useTheme } from "../../ui";
 import { useAuth } from "../../auth/AuthProvider";
 import { HoldingRow } from "../../components/HoldingRow";
 import { RiskCard } from "../../components/RiskCard";
+import { ImportPortfolioButton } from "../../components/ImportPortfolioButton";
 import { money, pctValue, pnlTone } from "../../lib/verdict";
 
 export default function PortfolioScreen() {
@@ -125,13 +126,19 @@ export default function PortfolioScreen() {
           ) : holdings.length === 0 ? (
             <Card>
               <Txt weight="700" style={{ marginBottom: 4 }}>No holdings yet</Txt>
-              <Txt tone="muted" variant="small">
-                Import a portfolio (CSV or broker) on the web to populate holdings — they&apos;ll
-                appear here with Dawo&apos;s verdict and conviction.
+              <Txt tone="muted" variant="small" style={{ marginBottom: 10 }}>
+                Import a CSV (symbol, quantity, avg cost) to populate your holdings — they&apos;ll
+                appear here with Dawo&apos;s verdict and conviction. You can also connect a broker on the web.
               </Txt>
+              <ImportPortfolioButton onImported={onRefresh} />
             </Card>
           ) : (
-            holdings.map((h) => <HoldingRow key={`${h.symbol}-${h.account_id ?? ""}`} h={h} />)
+            <>
+              {holdings.map((h) => <HoldingRow key={`${h.symbol}-${h.account_id ?? ""}`} h={h} />)}
+              <View style={{ marginTop: space.sm }}>
+                <ImportPortfolioButton onImported={onRefresh} />
+              </View>
+            </>
           )}
         </Section>
       </ScrollView>
