@@ -191,9 +191,11 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
   const data = panel.data;
   if (!data) return <div style={{ color: "var(--muted)", fontSize: "0.8rem" }}>No data</div>;
 
-  // Valuation tools get interactive sliders + sensitivity heatmap
+  // Valuation tools get interactive sliders + sensitivity heatmap. When the
+  // panel was opened from a copilot what-if, `panel.whatif` pre-applies the
+  // mapped overrides (provenance shown).
   if (panel.tool === "get_la_verdict" || panel.tool === "valuation_deep_dive" || panel.tool === "quick_dcf") {
-    return <ValuationPanel data={data} symbol={panel.symbol} onAskDawo={onAskDawo} onOpenResearch={onOpenResearch} />;
+    return <ValuationPanel data={data} symbol={panel.symbol} whatif={panel.whatif} onAskDawo={onAskDawo} onOpenResearch={onOpenResearch} />;
   }
 
   // Options deep dive gets its own rich card

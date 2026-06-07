@@ -34,15 +34,30 @@ const SCEN_COLOR: Record<Scen, string> = {
   bull: "var(--tone-good)",
 };
 
+/** NL what-if overrides pre-applied to one scenario (Phase 5). Deltas are
+ *  keyed by slider paramKey (revenue_growth_cagr, margin_y5, …). */
+export type AppliedAssumptionOverrides = {
+  scenario?: string;
+  deltas?: Record<string, number>;
+  label?: string;
+};
+
 type Props = {
   symbol: string;
   /** Persisted per-scenario assumptions blob (scenario_detail.per_scenario_assumptions). */
   perScenarioAssumptions: Partial<Record<Scen, Record<string, any>>> | null | undefined;
   onResult?: (r: BlendResult) => void;
   variant?: "panel" | "inline";
+  /** Phase 5 — seed one scenario's sliders to a copilot what-if (provenance
+   *  shown). Absent → unchanged behavior. */
+  appliedOverrides?: AppliedAssumptionOverrides | null;
 };
 
 type ScenValues = Record<Scen, Record<string, number>>;
+
+function isScen(s: string | undefined): s is Scen {
+  return s === "bear" || s === "base" || s === "bull";
+}
 
 function seedAll(psa: Props["perScenarioAssumptions"]): ScenValues {
   return {
@@ -50,6 +65,22 @@ function seedAll(psa: Props["perScenarioAssumptions"]): ScenValues {
     base: seedFromScenarioAssumptions(psa?.base),
     bull: seedFromScenarioAssumptions(psa?.bull),
   };
+}
+
+/** Fold a what-if's paramKey-based deltas into the seeded scenario values,
+ *  clamped to each slider's caution band. Other scenarios untouched. */
+function mergeApplied(base: ScenValues, applied: AppliedAssumptionOverrides | null | undefined): ScenValues {
+  const scen = applied?.scenario;
+  const deltas = applied?.deltas;
+  if (!isScen(scen) || !deltas) return base;
+  const next: ScenValues = { ...base, [scen]: { ...base[scen] } };
+  for (const sl of SLIDERS) {
+    const dv = deltas[sl.paramKey];
+    if (dv != null && Number.isFinite(dv)) {
+      next[scen][sl.key] = Math.max(sl.min, Math.min(sl.max, dv));
+    }
+  }
+  return next;
 }
 
 function fmtPrice(v: number | null | undefined): string {
@@ -62,22 +93,34 @@ export function ScenarioAssumptionEditor({
   perScenarioAssumptions,
   onResult,
   variant = "panel",
+  appliedOverrides,
 }: Props) {
   const seeds = useMemo(() => seedAll(perScenarioAssumptions), [perScenarioAssumptions]);
   const seedsKey = useMemo(() => JSON.stringify(seeds), [seeds]);
+  const appliedKey = useMemo(() => JSON.stringify(appliedOverrides ?? null), [appliedOverrides]);
+  // Slider keys touched by the what-if (for the provenance pill on the active scenario).
+  const appliedSliderKeys = useMemo(() => {
+    const s = new Set<string>();
+    const d = appliedOverrides?.deltas;
+    if (d) for (const sl of SLIDERS) if (d[sl.paramKey] != null) s.add(sl.key);
+    return s;
+  }, [appliedOverrides]);
 
-  const [active, setActive] = useState<Scen>("base");
-  const [values, setValues] = useState<ScenValues>(seeds);
+  const [active, setActive] = useState<Scen>(isScen(appliedOverrides?.scenario) ? appliedOverrides!.scenario as Scen : "base");
+  const [values, setValues] = useState<ScenValues>(() => mergeApplied(seeds, appliedOverrides));
   const [result, setResult] = useState<BlendResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // Re-seed when the persisted assumptions (re)load or the symbol changes.
+  // Re-seed when the persisted assumptions (re)load, the symbol changes, or a
+  // new what-if is applied. The applied deltas survive the async psa load by
+  // being folded back in on every re-seed.
   useEffect(() => {
-    setValues(seeds);
+    setValues(mergeApplied(seeds, appliedOverrides));
     setResult(null);
     setFailed(false);
-  }, [seedsKey, symbol]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (isScen(appliedOverrides?.scenario)) setActive(appliedOverrides!.scenario as Scen);
+  }, [seedsKey, symbol, appliedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
@@ -286,10 +329,20 @@ export function ScenarioAssumptionEditor({
                 {s.format(v)}
               </span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, paddingLeft: 118 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, paddingLeft: 118, flexWrap: "wrap" }}>
               {movedFromSeed && (
                 <span style={{ fontSize: "0.64rem", color: "var(--muted)", flexShrink: 0 }}>
                   analyst: {s.format(seed)}
+                </span>
+              )}
+              {appliedOverrides?.label && active === appliedOverrides.scenario && appliedSliderKeys.has(s.key) && (
+                <span style={{
+                  fontSize: "0.62rem", fontWeight: 600, flexShrink: 0,
+                  color: "var(--accent)", background: "var(--accent-bg)",
+                  border: "1px solid var(--accent-border, var(--border))",
+                  borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap",
+                }}>
+                  ✦ {appliedOverrides.label}
                 </span>
               )}
               {caution && (

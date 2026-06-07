@@ -42,6 +42,12 @@ type Props = {
   onResult?: (r: BlendResult) => void;
   /** 'panel' (canvas) vs 'inline' (board) — only affects the top border. */
   variant?: "panel" | "inline";
+  /** Phase 5 — seed the bar to a copilot what-if's method weights (provenance
+   *  shown). The analyst weights stay the reset/anchor target. Absent →
+   *  unchanged behavior. */
+  appliedWeights?: Record<string, number> | null;
+  /** Provenance label rendered as a pill when appliedWeights is present. */
+  appliedLabel?: string;
 };
 
 const MIN_W = 0.02; // keep a draggable boundary grabbable / re-findable
@@ -73,24 +79,33 @@ export function MethodWeightBar({
   methodLimits,
   onResult,
   variant = "panel",
+  appliedWeights,
+  appliedLabel,
 }: Props) {
   const analyst = useMemo(() => canonical(analystWeights), [analystWeights]);
-  const analystKey = useMemo(() => JSON.stringify(analyst), [analyst]);
+  // A what-if's weights override the initial seed (the analyst stays the anchor).
+  const hasApplied = !!appliedWeights && Object.keys(appliedWeights).length > 0;
+  const seed = useMemo(
+    () => (hasApplied ? canonical(appliedWeights) : analyst),
+    [hasApplied, appliedWeights, analyst],
+  );
+  const seedKey = useMemo(() => JSON.stringify(seed), [seed]);
 
-  const [weights, setWeights] = useState<Record<string, number>>(analyst);
+  const [weights, setWeights] = useState<Record<string, number>>(seed);
   const [result, setResult] = useState<BlendResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // Re-seed when the analyst frame (re)loads or the symbol changes. The
-  // baseline anchor + result reset alongside so the readout re-grounds.
+  // Re-seed when the analyst frame (re)loads, the symbol changes, or a new
+  // what-if is applied. The baseline anchor + result reset alongside so the
+  // readout re-grounds.
   const baselineRef = useRef<number | null>(null);
   useEffect(() => {
-    setWeights(analyst);
+    setWeights(seed);
     setResult(null);
     setFailed(false);
     baselineRef.current = null;
-  }, [analystKey, symbol]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [seedKey, symbol]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep onResult out of effect deps (stable identity not guaranteed).
   const onResultRef = useRef(onResult);
@@ -270,8 +285,20 @@ export function MethodWeightBar({
     >
       {/* Header: label + reset + live blended fair value */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
-          Method weights
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+          <span style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
+            Method weights
+          </span>
+          {hasApplied && appliedLabel && (
+            <span style={{
+              fontSize: "0.62rem", fontWeight: 600,
+              color: "var(--accent)", background: "var(--accent-bg)",
+              border: "1px solid var(--accent-border, var(--border))",
+              borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap",
+            }}>
+              ✦ {appliedLabel}
+            </span>
+          )}
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {dirty && (

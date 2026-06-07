@@ -10,6 +10,7 @@ import { ScreenerResultsTable } from "./ScreenerResultsTable";
 import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 import { CompareResultCard } from "./CompareResultCard";
 import { GenericToolResult } from "./GenericToolResult";
+import { WhatIfResultCard } from "./WhatIfResultCard";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
@@ -1076,6 +1077,42 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                   data={(m as any).result || {}}
                   onAnswer={(reply) => sendWithContext(reply)}
                 />
+              );
+            }
+            // NL what-if (Phase 5) — render a dedicated inline card; the
+            // "Open in valuation panel →" affordance mounts the ValuationPanel
+            // (working surface) with the mapped overrides PRE-APPLIED. Not in
+            // PROMOTE_WHITELIST, so it renders inline (no auto-promote).
+            if (toolName === "whatif_valuation") {
+              const r = (m as any).result || {};
+              const wsym = r?.symbol ? String(r.symbol).toUpperCase() : undefined;
+              const openPanel =
+                !isMobile && r?.ok !== false
+                  ? () =>
+                      panelDispatch({
+                        action: "focus_artifact",
+                        panel: {
+                          id: toolId + "-val",
+                          type: "get_la_verdict",
+                          tool: "get_la_verdict",
+                          data: r.verdict || { symbol: r.symbol, expected_price: r.new_expected },
+                          symbol: wsym,
+                          title: wsym ? `${wsym} valuation — your what-if` : "Valuation — your what-if",
+                          whatif: r.overrides || undefined,
+                        },
+                      })
+                  : undefined;
+              return (
+                <div key={m.id} className="chatToolEvent chatToolDone">
+                  <WhatIfResultCard result={r} onOpenPanel={openPanel} />
+                  {!streaming && r?.next_actions?.length > 0 && (
+                    <NextActionsBar
+                      actions={r.next_actions}
+                      stage={r.workflow_stage}
+                      onActionClick={(q: string) => sendWithContext(q)}
+                    />
+                  )}
+                </div>
               );
             }
             // Tool results render INLINE — this is the unified canvas+chat surface

@@ -3015,6 +3015,8 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
             return f"Compared against {count} peers"
         elif tool_name == "valuation_deep_dive":
             return "Valuation analysis complete"
+        elif tool_name == "whatif_valuation":
+            return result.get("answer") or "What-if valuation repriced"
         elif tool_name == "natural_language_screen":
             count = len(result.get("results", []))
             return f"Found {count} matching stocks"

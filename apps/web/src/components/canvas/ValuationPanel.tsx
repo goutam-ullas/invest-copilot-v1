@@ -9,6 +9,7 @@ import { SensitivityHeatmap } from "./SensitivityHeatmap";
 import { ScenarioDistribution } from "@/components/symbol/valuation/ScenarioDistribution";
 import { analystResearch } from "@/lib/client";
 import type { PriceDistribution, ModelingFrame } from "@/lib/symbolTypes";
+import type { WhatIfOverrides } from "@/providers/PanelCommandProvider";
 
 type Props = {
   data: any;
@@ -16,6 +17,9 @@ type Props = {
   onAskDawo?: (text: string) => void;
   /** Opens the full symbol deep-dive (Board) — the rich, complete valuation. */
   onOpenResearch?: (symbol: string) => void;
+  /** Phase 5 — NL what-if overrides to pre-apply to the editors (provenance
+   *  pill shown). Absent → the panel behaves exactly as before. */
+  whatif?: WhatIfOverrides;
 };
 
 type ScenarioPoint = { label: string; price: number; prob: number | null };
@@ -26,8 +30,18 @@ function n(v: unknown): number | null {
   return Number.isFinite(x) ? x : null;
 }
 
-export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Props) {
+export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif }: Props) {
   const sym = symbol || data?.symbol || "???";
+  const whatifLabel = whatif?.label;
+  const whatifScenario = whatif?.scenario;
+  const whatifDeltas = whatif?.deltas;
+  const hasWhatifDeltas = !!whatifDeltas && Object.keys(whatifDeltas).length > 0;
+  // Applied-overrides bag for the per-scenario editor (provenance shown). Only
+  // when there are real assumption deltas — a probability/weight-only what-if
+  // leaves the assumption editor untouched.
+  const appliedOverrides = hasWhatifDeltas && whatifScenario
+    ? { scenario: whatifScenario, deltas: whatifDeltas, label: whatifLabel }
+    : undefined;
   const slidersRef = useRef<{ setValues?: (v: Record<string, number>) => void }>(null);
   const [showSensitivity, setShowSensitivity] = useState(false);
   // Live fair value from the sliders' auto-recalc — drives the "your estimate"
@@ -85,6 +99,17 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
     exit_multiple: n(assumptions.exit_multiple) ?? n(assumptions.forward_pe?.multiple) ?? 18,
   };
 
+  // When no persisted per-scenario assumptions exist (legacy row → base-only
+  // AssumptionSliders fallback), still reflect a base-targeted what-if by
+  // folding its deltas into the seed (paramKey → slider default key).
+  if (whatifDeltas && (whatifScenario === "base" || !whatifScenario)) {
+    if (whatifDeltas.revenue_growth_cagr != null) defaults.revenue_growth_cagr = whatifDeltas.revenue_growth_cagr;
+    if (whatifDeltas.margin_y5 != null) defaults.margin_y5 = whatifDeltas.margin_y5;
+    if (whatifDeltas.wacc_override != null) defaults.wacc = whatifDeltas.wacc_override;
+    if (whatifDeltas.terminal_growth != null) defaults.terminal_growth = whatifDeltas.terminal_growth;
+    if (whatifDeltas.exit_multiple != null) defaults.exit_multiple = whatifDeltas.exit_multiple;
+  }
+
   const originalPrice = n(data?.expected_price) ?? n(baseScenario?.blended_price) ?? n(data?.target_base);
   const view = data?.view ?? data?.analyst_view;
   const conviction = n(data?.conviction_score) ?? n(data?.conviction);
@@ -127,6 +152,24 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
           >
             Open full analysis →
           </button>
+        </div>
+      )}
+
+      {/* What-if provenance banner — this panel opened from a copilot what-if,
+          so the editors below are pre-applied. Neutral/accent only (no risk
+          coloring on an informational pill). */}
+      {whatifLabel && (
+        <div style={{
+          display: "flex", alignItems: "center", gap: 8,
+          padding: "6px 10px", borderRadius: 8,
+          background: "var(--accent-bg)",
+          border: "1px solid var(--accent-border, var(--border))",
+          fontSize: "0.72rem", color: "var(--text)",
+        }}>
+          <span aria-hidden="true">✦</span>
+          <span>
+            Pre-applied — <strong style={{ color: "var(--accent)" }}>{whatifLabel}</strong>. Adjust below, or reset to the analyst.
+          </span>
         </div>
       )}
 
@@ -209,6 +252,8 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
           symbol={sym}
           analystWeights={frame.valuation_method_weights as Record<string, number>}
           methodLimits={frame.method_limits}
+          appliedWeights={whatif?.weights ?? undefined}
+          appliedLabel={whatifLabel}
         />
       )}
 
@@ -223,6 +268,8 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
             base: scenarioPoints.find((p) => p.label === "base")?.prob ?? null,
             bear: scenarioPoints.find((p) => p.label === "bear")?.prob ?? null,
           }}
+          appliedProbabilities={whatif?.probabilities ?? undefined}
+          appliedLabel={whatifLabel}
         />
       )}
 
@@ -234,6 +281,7 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
         <ScenarioAssumptionEditor
           symbol={sym}
           perScenarioAssumptions={psa}
+          appliedOverrides={appliedOverrides}
           onResult={(r) => setLiveEstimate(r.display_expected_price ?? r.per_scenario?.base?.display_price ?? null)}
         />
       ) : (

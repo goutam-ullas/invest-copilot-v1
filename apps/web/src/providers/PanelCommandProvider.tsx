@@ -16,6 +16,23 @@ export type HighlightTarget =
 
 // ─── Canvas panel types ─────────────────────────────────────────────
 
+/** NL what-if overrides plumbed from the copilot `whatif_valuation` result so
+ *  the ValuationPanel can mount with the change PRE-APPLIED (Phase 5). All
+ *  optional — absent → the panel behaves exactly as before. */
+export type WhatIfOverrides = {
+  /** Which scenario the clause reshapes. */
+  scenario?: "bear" | "base" | "bull";
+  /** Assumption deltas keyed by slider paramKey (revenue_growth_cagr,
+   *  margin_y5, wacc_override, terminal_growth, exit_multiple). */
+  deltas?: Record<string, number>;
+  /** Optional method-weight overrides {dcf, forward_pe, peer, consensus_pt, peg}. */
+  weights?: Record<string, number> | null;
+  /** Optional scenario-probability overrides {bull, base, bear}. */
+  probabilities?: Record<string, number> | null;
+  /** Provenance label, e.g. "your what-if: datacenter growth stalls". */
+  label?: string;
+};
+
 export type CanvasPanel = {
   id: string;
   type: string;
@@ -25,6 +42,9 @@ export type CanvasPanel = {
   title: string;
   minimized: boolean;
   ts: number;
+  /** Phase 5 — NL what-if overrides to pre-apply when this panel is a
+   *  valuation surface opened from a `whatif_valuation` result. */
+  whatif?: WhatIfOverrides;
 };
 
 const MAX_CANVAS_PANELS = 8;

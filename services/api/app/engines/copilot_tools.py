@@ -54,6 +54,7 @@ _TOOL_STAGE: dict[str, str] = {
     "portfolio_what_if": "sizing",
     "options_deep_dive": "deep_dive",
     "quick_dcf": "deep_dive",
+    "whatif_valuation": "deep_dive",
 }
 
 _NEXT_STAGE: dict[str, str] = {
@@ -137,6 +138,11 @@ def _workflow_next_actions(tool_name: str, result: dict) -> list[str]:
         sym = result.get("symbol", "this stock")
         actions.append(f"Stress-test the downside — what if margins compress or growth slows?")
         actions.append(f"Compare {sym}'s valuation to its closest peers")
+
+    elif tool_name == "whatif_valuation":
+        sym = result.get("symbol", "this stock")
+        actions.append(f"Fine-tune the {sym} assumptions in the valuation panel")
+        actions.append("What if the opposite happens instead?")
 
     elif tool_name == "forensic_check":
         flags = result.get("red_flags", result.get("flags", []))
@@ -4198,6 +4204,367 @@ _register(
         "required": ["symbol"],
     },
     handler=_quick_dcf,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: whatif_valuation — natural-language "what if X" → grounded reprice
+# ---------------------------------------------------------------------------
+# Interactive Valuation, Phase 5. A user types a QUALITATIVE / event-driven
+# clause ("what if NVDA datacenter growth stalls", "what if rates stay higher
+# for longer") and we:
+#   1. map it → grounded DCF assumption deltas using the analyst's OWN narrative
+#      drivers + per-scenario assumptions as context (so the move is realistic,
+#      e.g. "growth stalls" → base growth toward the bear value);
+#   2. CLAMP every delta to the slider caution bands (a hallucinated number
+#      can't produce a nonsensical price);
+#   3. reprice via the SAME `compute_blend` service the canvas uses;
+#   4. return a one-line answer + structured `overrides` so the canvas
+#      ValuationPanel can open with the change PRE-APPLIED (provenance shown).
+# Numeric asks ("growth 8%", "WACC 10%") route to `quick_dcf` instead.
+
+# Slider caution bands — MUST mirror apps/web/src/components/canvas/
+# assumptionFields.ts so a mapped delta can never exceed what the sliders allow.
+_WHATIF_BANDS: dict[str, tuple[float, float]] = {
+    "revenue_growth_cagr": (-0.10, 0.40),
+    "margin_y5": (0.05, 0.60),
+    "wacc_override": (0.05, 0.18),
+    "terminal_growth": (0.0, 0.05),
+    "exit_multiple": (8.0, 35.0),
+}
+_WHATIF_METHODS = ("dcf", "forward_pe", "peer", "consensus_pt", "peg")
+_WHATIF_SCENS = ("bear", "base", "bull")
+
+
+def _clamp_band(key: str, value: Any) -> float | None:
+    """Clamp a mapped assumption value into its slider caution band. Returns
+    None for non-numeric input so it's simply dropped."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    band = _WHATIF_BANDS.get(key)
+    if not band:
+        return v
+    lo, hi = band
+    return max(lo, min(hi, v))
+
+
+def _whatif_label(clause: str) -> str:
+    c = (clause or "").strip().rstrip("?.! ")
+    if len(c) > 64:
+        c = c[:61].rstrip() + "…"
+    return f"your what-if: {c}" if c else "your what-if"
+
+
+def _whatif_answer(symbol: str, clause: str, prior: Any, new: Any, interpretation: str) -> str:
+    def f(v: Any) -> str:
+        return f"${v:,.0f}" if isinstance(v, (int, float)) else "—"
+    if isinstance(prior, (int, float)) and isinstance(new, (int, float)) and prior:
+        pct = (new / prior - 1) * 100
+        tail = interpretation or "based on your what-if"
+        return f"Fair value moves {f(prior)}→{f(new)} ({pct:+.0f}%) — {tail}"
+    if isinstance(new, (int, float)):
+        return f"Estimated fair value ≈ {f(new)} under this what-if — {interpretation or clause}"
+    return f"Repriced {symbol} for your what-if — {interpretation or clause}"
+
+
+def _map_whatif_clause(clause: str, symbol: str, context: dict) -> dict:
+    """LLM-map a natural-language what-if clause → structured valuation deltas,
+    grounded in the analyst's own narrative drivers + per-scenario assumptions.
+
+    Factored out (and named at module scope) so tests can monkeypatch it.
+    Returns the RAW, UNCLAMPED map:
+      {target_scenario, assumption_deltas, method_weight_overrides,
+       probability_overrides, rationale, interpretation}.
+    """
+    from ..integrations.openai_llm import call_openai_json
+
+    drivers = context.get("narrative_sensitivity") or []
+    psa = context.get("per_scenario_assumptions") or {}
+    weights = context.get("valuation_method_weights") or {}
+    probs = context.get("scenario_probabilities") or {}
+
+    # Compact grounding so the mapping lands on realistic, analyst-anchored
+    # numbers (e.g. "datacenter growth stalls" → base growth toward the bear).
+    drv_lines: list[str] = []
+    for d in (drivers if isinstance(drivers, list) else [])[:8]:
+        if not isinstance(d, dict):
+            continue
+        drv_lines.append(
+            f"- {d.get('name')}: {d.get('direction')} {d.get('magnitude_dollar')}/sh "
+            f"— {d.get('mechanism')}"
+        )
+    scen_lines: list[str] = []
+    for s in _WHATIF_SCENS:
+        a = psa.get(s) if isinstance(psa, dict) else None
+        if isinstance(a, dict):
+            g = a.get("growth_cagr", a.get("revenue_growth"))
+            m = a.get("margin_y5", a.get("ebitda_margin"))
+            scen_lines.append(
+                f"- {s}: growth={g}, margin_y5={m}, rationale={str(a.get('rationale', ''))[:120]}"
+            )
+
+    system = (
+        "You translate a natural-language investment 'what if' into concrete, "
+        "GROUNDED DCF assumption changes for one stock. Anchor on the analyst's "
+        "own scenario assumptions and narrative drivers — a downside clause "
+        "should move the BASE case toward the analyst's BEAR values (not an "
+        "arbitrary number); an upside clause toward the BULL values. Only "
+        "change assumptions the clause actually implies. Return NEW ABSOLUTE "
+        "values as decimals (growth 0.08 = 8%, margin 0.22 = 22%). Leave "
+        "method_weight_overrides and probability_overrides as {} unless the "
+        "clause is explicitly about weighting methods or how LIKELY a scenario "
+        "is. Be conservative and realistic."
+    )
+    user = (
+        f"Symbol: {symbol}\n"
+        f"User what-if: \"{clause}\"\n\n"
+        "Analyst scenario assumptions:\n" + ("\n".join(scen_lines) or "(none)") + "\n\n"
+        "Analyst narrative drivers (signed $/share impacts):\n" + ("\n".join(drv_lines) or "(none)") + "\n\n"
+        f"Current method weights: {weights}\n"
+        f"Current scenario odds: {probs}\n\n"
+        "Map the what-if to assumption_deltas now."
+    )
+    schema_hint = {
+        "target_scenario": "string — 'bear', 'base', or 'bull'. The scenario the clause reshapes (default 'base').",
+        "assumption_deltas": (
+            "object — NEW absolute DCF values the clause implies. Keys (include only those that "
+            "change): revenue_growth_cagr (decimal), margin_y5 (decimal), wacc_override (decimal), "
+            "terminal_growth (decimal), exit_multiple (number). Use {} if no DCF assumption changes."
+        ),
+        "method_weight_overrides": "object — {} unless the clause is about weighting methods; else {dcf, forward_pe, peer, consensus_pt, peg} fractions.",
+        "probability_overrides": "object — {} unless the clause shifts scenario LIKELIHOOD; else {bull, base, bear} fractions.",
+        "rationale": "string — one sentence: why these deltas follow from the clause, citing the analyst grounding.",
+        "interpretation": "string — plain-English restatement of the change (e.g. 'Base revenue growth cut from 14% to 8%, near the bear path').",
+    }
+    return call_openai_json(system, user, schema_hint)
+
+
+def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
+    """Natural-language what-if → grounded, clamped reprice + canvas overrides."""
+    symbol = (params.get("symbol") or "").upper()
+    clause = (params.get("clause") or params.get("query") or params.get("question") or "").strip()
+    if not symbol:
+        return {"type": "whatif_valuation", "ok": False, "error": "symbol required"}
+    if not clause:
+        return {"type": "whatif_valuation", "ok": False, "symbol": symbol, "error": "clause required"}
+
+    gate = _symbol_coverage_gate("whatif_valuation", symbol, user_id)
+    if gate:
+        return gate
+
+    from ..db import get_engine
+    from sqlalchemy import text
+    import json as _json
+
+    # 1. Load the analyst's persisted grounding context.
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT checklist_json FROM analyst_research "
+                "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+    except Exception as e:
+        log.warning("whatif_valuation(%s) read failed: %s", symbol, e)
+        return {"type": "whatif_valuation", "ok": False, "symbol": symbol, "error": f"DB read failed: {e}"}
+
+    if not row:
+        return {
+            "type": "whatif_valuation", "ok": False, "symbol": symbol,
+            "reason": "no_recent_verdict",
+            "answer": (
+                f"I don't have a Lead Analyst valuation on file for {symbol} yet, so I "
+                "can't run a what-if on it. Open its page to analyze it first."
+            ),
+        }
+
+    def _ld(v: Any) -> dict:
+        if isinstance(v, dict):
+            return v
+        try:
+            return _json.loads(v) if isinstance(v, str) else {}
+        except Exception:
+            return {}
+
+    ck = _ld(row._mapping["checklist_json"])
+    frame = ck.get("modeling_frame") or {}
+    context = {
+        "narrative_sensitivity": ck.get("narrative_sensitivity"),
+        "per_scenario_assumptions": ck.get("per_scenario_assumptions"),
+        "scenario_probabilities": ck.get("scenario_probabilities"),
+        "valuation_method_weights": frame.get("valuation_method_weights"),
+    }
+
+    # 2. LLM-map the clause → structured deltas (monkeypatchable in tests).
+    try:
+        mapped = _map_whatif_clause(clause, symbol, context) or {}
+    except Exception as e:
+        log.warning("whatif_valuation map failed for %s: %s", symbol, e)
+        return {
+            "type": "whatif_valuation", "ok": False, "symbol": symbol, "error": "mapping_failed",
+            "answer": (
+                f"I couldn't translate that what-if into valuation inputs for {symbol}. Try "
+                "phrasing it as a driver (e.g. 'what if datacenter growth stalls') or give a "
+                "number (e.g. 'growth 8%')."
+            ),
+        }
+
+    # 3. Resolve + CLAMP to the slider caution bands.
+    target = str(mapped.get("target_scenario") or "base").lower()
+    if target not in _WHATIF_SCENS:
+        target = "base"
+
+    raw_deltas = mapped.get("assumption_deltas")
+    raw_deltas = raw_deltas if isinstance(raw_deltas, dict) else {}
+    deltas: dict[str, float] = {}
+    for k in _WHATIF_BANDS:
+        if raw_deltas.get(k) is not None:
+            cv = _clamp_band(k, raw_deltas[k])
+            if cv is not None:
+                deltas[k] = cv
+
+    raw_w = mapped.get("method_weight_overrides")
+    raw_w = raw_w if isinstance(raw_w, dict) else {}
+    weights: dict[str, float] = {}
+    for k in _WHATIF_METHODS:
+        if raw_w.get(k) is not None:
+            try:
+                wv = float(raw_w[k])
+            except (TypeError, ValueError):
+                continue
+            if wv >= 0:
+                weights[k] = wv
+    weights_out: dict | None = weights or None
+
+    raw_p = mapped.get("probability_overrides")
+    raw_p = raw_p if isinstance(raw_p, dict) else {}
+    probs: dict[str, float] = {}
+    for k in _WHATIF_SCENS:
+        if raw_p.get(k) is not None:
+            try:
+                pv = float(raw_p[k])
+            except (TypeError, ValueError):
+                continue
+            if pv >= 0:
+                probs[k] = pv
+    probs_out: dict | None = probs or None
+
+    if not deltas and not weights_out and not probs_out:
+        return {
+            "type": "whatif_valuation", "ok": False, "symbol": symbol, "clause": clause,
+            "error": "no_mappable_change",
+            "answer": (
+                f"That what-if didn't map to a concrete valuation change for {symbol}. Try "
+                "naming the driver (growth, margins, discount rate) or give a number."
+            ),
+        }
+
+    # 4. Reprice via the SHARED blend service (prior = no overrides; new = with).
+    from .valuation_blend import compute_blend, BlendNotFound
+
+    if deltas:
+        mode = "reassume"
+        scenarios = {target: {"assumption_overrides": deltas}}
+    elif probs_out and not weights_out:
+        mode = "reprobability"
+        scenarios = None
+    else:
+        mode = "reweight"
+        scenarios = None
+
+    try:
+        prior = compute_blend(symbol, mode="reweight")
+        new = compute_blend(
+            symbol, mode=mode, method_weights=weights_out,
+            probabilities=probs_out, scenarios=scenarios,
+        )
+    except BlendNotFound:
+        return {
+            "type": "whatif_valuation", "ok": False, "symbol": symbol,
+            "reason": "no_recent_verdict",
+            "answer": f"No valuation on file for {symbol} to reprice.",
+        }
+    except Exception as e:
+        log.warning("whatif_valuation blend failed for %s: %s", symbol, e)
+        return {"type": "whatif_valuation", "ok": False, "symbol": symbol, "error": str(e)}
+
+    def _exp(r: Any) -> Any:
+        if not isinstance(r, dict):
+            return None
+        v = r.get("display_expected_price")
+        if v is None:
+            ps = (r.get("per_scenario") or {})
+            cell = ps.get(target) or ps.get("base") or {}
+            v = cell.get("display_price")
+        return v
+
+    prior_exp = _exp(prior)
+    new_exp = _exp(new)
+
+    # 5. One-line answer + structured overrides for the canvas pre-apply.
+    interpretation = str(mapped.get("interpretation") or "").strip()
+    rationale = str(mapped.get("rationale") or "").strip()
+    answer = _whatif_answer(symbol, clause, prior_exp, new_exp, interpretation)
+
+    # Verdict for the canvas ValuationPanel (scenarios + view + base assumptions).
+    verdict = _get_la_verdict({"symbol": symbol, "depth": "summary"}, user_id=user_id)
+
+    overrides = {
+        "scenario": target,
+        "deltas": deltas,
+        "weights": weights_out,
+        "probabilities": probs_out,
+        "label": _whatif_label(clause),
+    }
+
+    return {
+        "type": "whatif_valuation",
+        "ok": True,
+        "symbol": symbol,
+        "clause": clause,
+        "answer": answer,
+        "interpretation": interpretation or None,
+        "rationale": rationale or None,
+        "target_scenario": target,
+        "overrides": overrides,
+        "prior_expected": prior_exp,
+        "new_expected": new_exp,
+        "verdict": verdict if isinstance(verdict, dict) and verdict.get("ok") else None,
+        "note": (new.get("note") if isinstance(new, dict) else None),
+    }
+
+
+_register(
+    name="whatif_valuation",
+    description=(
+        "Answer a NATURAL-LANGUAGE 'what if' question about a stock's fair value when the "
+        "change is QUALITATIVE or event-driven rather than a specific number. Use for clauses "
+        "like 'what if NVDA datacenter growth stalls', 'what if rates stay higher for longer', "
+        "'what if the moat erodes', 'what if margins compress', 'what if the recession hits'. "
+        "It maps the scenario to GROUNDED DCF assumption changes (using the analyst's own "
+        "narrative drivers and scenario assumptions), reprices the blended/expected fair value, "
+        "and opens an interactive valuation panel with the change pre-applied. "
+        "DO NOT use when the user gives a SPECIFIC NUMERIC assumption ('growth 8%', 'WACC 10%', "
+        "'margins to 35%') — use quick_dcf for those. Requires a symbol."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+            "clause": {
+                "type": "string",
+                "description": (
+                    "The natural-language what-if clause, e.g. 'datacenter growth stalls' or "
+                    "'rates stay higher for longer'. Pass the user's scenario phrasing."
+                ),
+            },
+        },
+        "required": ["symbol", "clause"],
+    },
+    handler=_whatif_valuation,
 )
 
 
