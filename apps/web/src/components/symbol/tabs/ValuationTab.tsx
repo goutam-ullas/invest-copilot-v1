@@ -44,6 +44,7 @@ import { useIsMobile } from "@/lib/useIsMobile";
 import type { LazySection } from "../useSymbolData";
 import { AssumptionSliders } from "@/components/canvas/AssumptionSliders";
 import { MethodWeightBar } from "@/components/canvas/MethodWeightBar";
+import { ScenarioProbabilityDials } from "@/components/canvas/ScenarioProbabilityDials";
 import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
 
 export type ValuationTabProps = {
@@ -279,6 +280,17 @@ export function ValuationTab(props: ValuationTabProps) {
                   scenarioDetail.modeling_frame.valuation_method_weights as Record<string, number>
                 }
                 methodLimits={scenarioDetail.modeling_frame.method_limits}
+                variant="inline"
+              />
+              {/* Scenario odds — same canvas component; reprices the expected
+                  value live as the user shifts bull/base/bear likelihoods. */}
+              <ScenarioProbabilityDials
+                symbol={symbol}
+                analystProbabilities={{
+                  bull: probs?.bull ?? scenarios?.bull?.weight ?? null,
+                  base: probs?.base ?? scenarios?.base?.weight ?? null,
+                  bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
+                }}
                 variant="inline"
               />
             </div>

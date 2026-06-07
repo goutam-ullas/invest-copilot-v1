@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AssumptionSliders } from "./AssumptionSliders";
 import { MethodWeightBar } from "./MethodWeightBar";
+import { ScenarioProbabilityDials } from "./ScenarioProbabilityDials";
 import { SensitivityHeatmap } from "./SensitivityHeatmap";
 import { ScenarioDistribution } from "@/components/symbol/valuation/ScenarioDistribution";
 import { analystResearch } from "@/lib/client";
@@ -199,6 +200,20 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch }: Prop
           symbol={sym}
           analystWeights={frame.valuation_method_weights as Record<string, number>}
           methodLimits={frame.method_limits}
+        />
+      )}
+
+      {/* Scenario odds — drag the bull/base/bear likelihoods (they rebalance to
+          100%) and the probability-weighted expected value + risk/reward
+          reprice live (zero model runs). Seeded from the analyst's odds. */}
+      {frame?.valuation_method_weights && scenarioPoints.length >= 2 && (
+        <ScenarioProbabilityDials
+          symbol={sym}
+          analystProbabilities={{
+            bull: scenarioPoints.find((p) => p.label === "bull")?.prob ?? null,
+            base: scenarioPoints.find((p) => p.label === "base")?.prob ?? null,
+            bear: scenarioPoints.find((p) => p.label === "bear")?.prob ?? null,
+          }}
         />
       )}
 
