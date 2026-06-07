@@ -938,6 +938,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260601_0164",
         module="app.migrations.versions.v20260605_0165_saved_analyses",
     ),
+    Migration(
+        revision="20260607_0166",
+        down_revision="20260605_0165",
+        module="app.migrations.versions.v20260607_0166_research_workspaces",
+    ),
 ]
 
 

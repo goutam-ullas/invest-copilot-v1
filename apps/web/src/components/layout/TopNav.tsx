@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useState, useEffect, useRef } from "react";
 import type { Screen } from "./AppLayout";
 import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalysesBadge";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 import type { ViewId } from "@/components/views/ViewSelector";
 
@@ -150,6 +151,7 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
                 the user sees their click is being worked on even
                 after navigating away. Hidden when 0 runs are active. */}
             <RunningAnalysesBadge />
+            <WorkspaceSwitcher />
             {onSetGoal && (
               <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

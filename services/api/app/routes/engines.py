@@ -9822,3 +9822,65 @@ def export_memo(
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{sym}-memo.md"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# Research workspaces (M2.2) — named, persistent research projects. Additive;
+# all routes user-scoped via get_authenticated_user_id.
+# ---------------------------------------------------------------------------
+class WorkspaceCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    thesis_symbol: str | None = None
+    chat_session_id: str | None = None
+    investigation_id: str | None = None
+    pinned_artifacts: list | None = None
+
+
+class WorkspaceUpdate(BaseModel):
+    name: str | None = Field(None, max_length=120)
+    thesis_symbol: str | None = None
+    chat_session_id: str | None = None
+    pinned_artifacts: list | None = None
+
+
+@router.get("/workspaces")
+def list_workspaces_route(user_id: str = Depends(get_authenticated_user_id)):
+    from ..engines.workspace_engine import list_workspaces
+    return {"ok": True, "workspaces": list_workspaces(user_id)}
+
+
+@router.post("/workspaces")
+def create_workspace_route(body: WorkspaceCreate, user_id: str = Depends(get_authenticated_user_id)):
+    from ..engines.workspace_engine import create_workspace
+    return create_workspace(
+        user_id, body.name,
+        investigation_id=body.investigation_id,
+        thesis_symbol=body.thesis_symbol,
+        chat_session_id=body.chat_session_id,
+        pinned_artifacts=body.pinned_artifacts,
+    )
+
+
+@router.get("/workspaces/{workspace_id}")
+def get_workspace_route(workspace_id: str, user_id: str = Depends(get_authenticated_user_id)):
+    from ..engines.workspace_engine import get_workspace
+    ws = get_workspace(workspace_id, user_id=user_id)
+    if ws is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return ws
+
+
+@router.put("/workspaces/{workspace_id}")
+def update_workspace_route(workspace_id: str, body: WorkspaceUpdate, user_id: str = Depends(get_authenticated_user_id)):
+    from ..engines.workspace_engine import update_workspace
+    return update_workspace(
+        workspace_id, user_id=user_id,
+        name=body.name, pinned_artifacts=body.pinned_artifacts,
+        chat_session_id=body.chat_session_id, thesis_symbol=body.thesis_symbol,
+    )
+
+
+@router.delete("/workspaces/{workspace_id}")
+def delete_workspace_route(workspace_id: str, user_id: str = Depends(get_authenticated_user_id)):
+    from ..engines.workspace_engine import delete_workspace
+    return delete_workspace(workspace_id, user_id=user_id)

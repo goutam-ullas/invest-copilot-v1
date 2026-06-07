@@ -925,6 +925,45 @@ export async function symbolTrackRecord(symbol: string, horizon: string = "12mo"
   );
 }
 
+// ── Research workspaces (M2.2) — named, persistent research projects ──────
+export type Workspace = {
+  id: string;
+  name: string;
+  thesis_symbol?: string | null;
+  chat_session_id?: string | null;
+  investigation_id?: string | null;
+  pinned_artifacts?: any[];
+  status?: string;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export async function listWorkspaces() {
+  return fetchJson<{ ok: boolean; workspaces: Workspace[] }>(`/engines/workspaces`);
+}
+export async function createWorkspace(body: {
+  name: string; thesis_symbol?: string | null; chat_session_id?: string | null; pinned_artifacts?: any[];
+}) {
+  return fetchJson<{ ok: boolean; workspace_id?: string }>(
+    `/engines/workspaces`, { method: "POST", body: JSON.stringify(body) }
+  );
+}
+export async function getWorkspace(id: string) {
+  return fetchJson<Workspace>(`/engines/workspaces/${encodeURIComponent(id)}`);
+}
+export async function updateWorkspace(id: string, body: {
+  name?: string; pinned_artifacts?: any[]; thesis_symbol?: string | null; chat_session_id?: string | null;
+}) {
+  return fetchJson<{ ok: boolean }>(
+    `/engines/workspaces/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }
+  );
+}
+export async function deleteWorkspace(id: string) {
+  return fetchJson<{ ok: boolean }>(
+    `/engines/workspaces/${encodeURIComponent(id)}`, { method: "DELETE" }
+  );
+}
+
 // 2026-05-20 Phase B — per-run progress snapshot for the
 // AnalysisProgressChecklist. Returns null on 404 (e.g. when the run
 // pre-dates the Phase B instrumentation) so callers gracefully fall
