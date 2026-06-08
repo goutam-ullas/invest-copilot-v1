@@ -4893,21 +4893,25 @@ _register(
 # ---------------------------------------------------------------------------
 # Tool: assumption_sweep — absolute-range sensitivity ("growth & WACC ±5pp each")
 # ---------------------------------------------------------------------------
+# var name -> (baseline-DCF output key for the base value, quick_dcf override key, is_pct, label)
 _SWEEP_VARS = {
-    "growth": ("revenue_growth_cagr", True), "revenue_growth": ("revenue_growth_cagr", True),
-    "wacc": ("wacc_override", True), "margin": ("margin_y5", True),
-    "terminal_growth": ("terminal_growth", True), "exit_multiple": ("exit_multiple", False),
+    "growth": ("revenue_cagr", "revenue_growth", True, "growth"),
+    "revenue_growth": ("revenue_cagr", "revenue_growth", True, "growth"),
+    "wacc": ("wacc_used", "wacc", True, "wacc"),
+    "margin": ("ebitda_margin_y5", "margin_y5", True, "margin"),
+    "terminal_growth": ("terminal_growth", "terminal_growth", True, "terminal growth"),
+    "exit_multiple": ("exit_multiple_used", "exit_multiple", False, "exit multiple"),
 }
-_SWEEP_LABEL = {"revenue_growth_cagr": "growth", "wacc_override": "wacc", "margin_y5": "margin",
-                "terminal_growth": "terminal growth", "exit_multiple": "exit multiple"}
 
 
 def _assumption_sweep(params: dict, user_id: str | None = None) -> dict:
     """Sweep 1-2 DCF assumptions over an ABSOLUTE range (e.g. growth & WACC ±5pp
     each) and reprice the fair value at each point — a band (1 var) or a grid
     (2 vars). Distinct from sensitivity_analysis (relative ±% tornado): this is
-    'show me the fair value as growth goes 13/18/23% and WACC 8/9/10%'. Reprices
-    via the same compute_blend engine the sliders use."""
+    'show the fair value as growth goes 35/40/45% and WACC 8/13/18%'. Anchors on
+    the symbol's actual baseline DCF assumptions and reprices each point via
+    quick_dcf (the persisted base_assumptions blob is sparse, so we read the live
+    baseline instead)."""
     symbol = (params.get("symbol") or "").upper()
     if not symbol:
         return {"type": "assumption_sweep", "error": "symbol required"}
@@ -4931,52 +4935,39 @@ def _assumption_sweep(params: dict, user_id: str | None = None) -> dict:
     except (TypeError, ValueError):
         range_pp = 5.0
     try:
-        verdict = _get_la_verdict({"symbol": symbol, "depth": "summary"}, user_id=user_id)
-        if not (isinstance(verdict, dict) and verdict.get("ok")):
+        # Baseline DCF — gives the actual base growth/WACC/margin/etc. + the base price.
+        baseline = _quick_dcf({"symbol": symbol}, user_id=user_id)
+        if not isinstance(baseline, dict) or baseline.get("error") or baseline.get("implied_price") is None:
             return {"type": "assumption_sweep", "symbol": symbol,
-                    "answer": f"No Lead Analyst valuation on file for {symbol} to sweep — open its page to analyze it first."}
-        base = _normalize_base_assumptions(verdict.get("base_assumptions"))
-        from .valuation_blend import compute_blend
+                    "answer": f"No DCF baseline available for {symbol} to sweep — open its page to analyze it first."}
 
-        def _exp(r):
-            if not isinstance(r, dict):
-                return None
-            v = r.get("display_expected_price")
-            if v is None:
-                v = (r.get("per_scenario") or {}).get("base", {}).get("display_price")
+        def _price(ovr: dict):
+            r = _quick_dcf({"symbol": symbol, **ovr}, user_id=user_id)
+            v = r.get("implied_price") if isinstance(r, dict) else None
             return round(float(v), 2) if isinstance(v, (int, float)) else None
 
-        def _points(canon, is_pct):
-            b = base.get(canon)
+        def _points(base_key: str, is_pct: bool):
+            b = baseline.get(base_key)
             if not isinstance(b, (int, float)):
-                return None
+                return None, None
             d = (range_pp / 100.0) if is_pct else range_pp
-            lo = max(b - d, 0.0001) if is_pct else b - d
-            return [round(lo, 5), round(b, 5), round(b + d, 5)]
+            lo = max(b - d, 0.0001) if is_pct else max(b - d, 0.1)
+            return [round(lo, 5), round(b, 5), round(b + d, 5)], round(b, 5)
 
-        c1, p1 = resolved[0]
-        pts1 = _points(c1, p1)
+        bk1, ok1, ip1, l1 = resolved[0]
+        pts1, base1 = _points(bk1, ip1)
         if pts1 is None:
-            return {"type": "assumption_sweep", "symbol": symbol, "error": f"no base value for {_SWEEP_LABEL[c1]}"}
+            return {"type": "assumption_sweep", "symbol": symbol, "error": f"no base value for {l1}"}
         if len(resolved) == 1:
-            band = []
-            for v1 in pts1:
-                r = compute_blend(symbol, mode="reassume", scenarios={"base": {"assumption_overrides": {c1: v1}}})
-                band.append({"v1": v1, "price": _exp(r)})
+            band = [{"v1": v1, "price": _price({ok1: v1})} for v1 in pts1]
             return {"type": "assumption_sweep", "symbol": symbol, "range_pp": range_pp,
-                    "axis1": _SWEEP_LABEL[c1], "is_pct1": p1, "base_value_1": base.get(c1), "band": band}
-        c2, p2 = resolved[1]
-        pts2 = _points(c2, p2)
-        grid = []
-        for v1 in pts1:
-            row = []
-            for v2 in pts2:
-                r = compute_blend(symbol, mode="reassume", scenarios={"base": {"assumption_overrides": {c1: v1, c2: v2}}})
-                row.append({"v1": v1, "v2": v2, "price": _exp(r)})
-            grid.append(row)
+                    "axis1": l1, "is_pct1": ip1, "base_value_1": base1, "band": band}
+        bk2, ok2, ip2, l2 = resolved[1]
+        pts2, base2 = _points(bk2, ip2)
+        grid = [[{"v1": v1, "v2": v2, "price": _price({ok1: v1, ok2: v2})} for v2 in pts2] for v1 in pts1]
         return {"type": "assumption_sweep", "symbol": symbol, "range_pp": range_pp,
-                "axis1": _SWEEP_LABEL[c1], "is_pct1": p1, "base_value_1": base.get(c1),
-                "axis2": _SWEEP_LABEL[c2], "is_pct2": p2, "base_value_2": base.get(c2), "grid": grid}
+                "axis1": l1, "is_pct1": ip1, "base_value_1": base1,
+                "axis2": l2, "is_pct2": ip2, "base_value_2": base2, "grid": grid}
     except Exception as e:
         log.exception("assumption_sweep failed for %s: %s", symbol, e)
         return {"type": "assumption_sweep", "symbol": symbol, "error": str(e)}
