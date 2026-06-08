@@ -94,9 +94,14 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
         )}
       </div>
 
-      {/* Inline metrics */}
+      {/* Inline metrics — class-ified (was inline-styled) so a media query
+          can hide them on mobile. The layout styles MUST live in CSS, not
+          inline, or the inline display:flex would beat the media-query
+          display:none. Redundant with .persistentHeader below the nav on
+          mobile, where this block otherwise overflowed the header and pushed
+          the Exit-demo button off-screen. */}
       {metrics && metrics.totalValue > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.72rem", fontVariantNumeric: "tabular-nums", marginLeft: 12 }}>
+        <div className="topNavMetrics">
           <span style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
           <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
             {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
@@ -107,7 +112,8 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
 
       <div style={{ flex: 1 }} />
 
-      <RunningAnalysesBadge />
+      {/* RunningAnalysesBadge renders once, inside .topNavRight below — it was
+          previously duplicated here AND there, wasting scarce header width. */}
 
       <div className="topNavRight">
         {isDemoSession ? (

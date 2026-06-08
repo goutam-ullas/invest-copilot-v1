@@ -4335,7 +4335,23 @@ html { scroll-behavior: smooth; }
 }
 .topNavLink:hover { color: var(--text); background: var(--card2); }
 .topNavLinkActive { color: var(--text); background: var(--accent-subtle); }
-.topNavRight { display: flex; align-items: center; gap: 12px; }
+.topNavRight { display: flex; align-items: center; gap: 12px; min-width: 0; }
+/* Header portfolio metrics — class-ified (was inline-styled, so untargetable by
+   media queries). On mobile they overflowed the nav and pushed the Exit-demo
+   button off-screen; the same data shows in .persistentHeader below the nav,
+   so hide this copy at <=600px. */
+.topNavMetrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  margin-left: 12px;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .topNavMetrics { display: none; }
+}
 .topNavCopilotBtn {
   padding: 6px;
   border-radius: 6px;
