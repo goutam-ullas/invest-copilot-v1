@@ -1,0 +1,29 @@
+name: Publish MCP server to PyPI
+
+# Publishes services/mcp-server to PyPI so `uvx dawo-mcp-server` works for everyone.
+# Trigger: push a tag `mcp-vX.Y.Z` (match pyproject version), or run manually.
+# Auth: the PYPI_API_TOKEN repo secret (Settings → Secrets and variables → Actions).
+on:
+  push:
+    tags:
+      - "mcp-v*"
+  workflow_dispatch: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build wheel + sdist
+        working-directory: services/mcp-server
+        run: |
+          python -m pip install --upgrade build
+          python -m build
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: services/mcp-server/dist/
+          password: ${{ secrets.PYPI_API_TOKEN }}

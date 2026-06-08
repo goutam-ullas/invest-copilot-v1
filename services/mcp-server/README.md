@@ -51,11 +51,25 @@ No data, secrets, or logic are stored locally beyond the API key you provide via
 
 ## Publishing (maintainers)
 
+Publishing is automated by the `publish-mcp` GitHub Action. Bump `version` in
+`pyproject.toml`, then push a matching tag — the workflow builds the wheel + sdist
+and uploads to PyPI:
+
 ```bash
-cd services/mcp-server
-python -m build            # → dist/dawo_mcp_server-<v>.{whl,tar.gz}
-python -m twine upload dist/*   # requires a PyPI API token (TWINE_PASSWORD=pypi-…)
+# after bumping version in pyproject.toml (e.g. to 0.1.0)
+git tag mcp-v0.1.0 && git push origin mcp-v0.1.0
 ```
 
-Bump `version` in `pyproject.toml` per release. Until it's on PyPI, users can run
-it straight from the repo: `uvx --from git+https://github.com/project_owner-ullas/invest-copilot-v1#subdirectory=services/mcp-server dawo-mcp-server`.
+It authenticates with the `PYPI_API_TOKEN` repo secret (Settings → Secrets and
+variables → Actions). You can also trigger it manually from the Actions tab. To
+build/upload locally instead:
+
+```bash
+cd services/mcp-server
+python -m build && python -m twine upload dist/*   # TWINE_PASSWORD=pypi-…
+```
+
+> The canonical install is the PyPI package — `uvx dawo-mcp-server` (see §2) — once
+> published. The `uvx --from git+https://github.com/…#subdirectory=services/mcp-server`
+> form only works for callers who can access the repo, so it's a dev convenience,
+> not the public install path.
