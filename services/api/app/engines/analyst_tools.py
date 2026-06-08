@@ -8504,6 +8504,43 @@ def _synthesize_caveats_from_frame(params, run_overrides):
     return out[:6]
 
 
+def _synthesize_falsifier(params: dict) -> str | None:
+    """Best-effort thesis-breaker for the Opportunities card's "Test" slot when
+    the agent omits `falsifier` (it's soft-required, not in finalize_report's
+    `required` list). Prefer the strongest bear case — the single mechanism
+    that, if it materializes, invalidates the thesis — then fall back to a
+    risk bullet. Kept DISTINCT from `primary_risk` so the card's Risk and Test
+    slots never duplicate. Returns None when there's nothing to synthesize
+    from (the read-path fallback in analyst._build_idea_payload then applies)."""
+    pr = (params.get("primary_risk") or "").strip()
+
+    def _txt(item, *keys) -> str:
+        if isinstance(item, str):
+            return item.strip()
+        if isinstance(item, dict):
+            for k in keys:
+                v = item.get(k)
+                if isinstance(v, str) and v.strip():
+                    return v.strip()
+        return ""
+
+    candidates: list[str] = []
+    for bc in (params.get("bear_cases") or []):
+        t = _txt(bc, "body", "title", "text", "case", "description")
+        if t:
+            candidates.append(t)
+    for r in (params.get("risks") or []):
+        t = _txt(r, "title", "risk", "text", "body")
+        if t:
+            candidates.append(t)
+
+    # Prefer a candidate that isn't the same text as primary_risk.
+    for c in candidates:
+        if c and c != pr:
+            return c
+    return candidates[0] if candidates else None
+
+
 def _variant_commodity_spot_errors(params, current_price):
     """Catch commodity-spot leakage ($/bbl, $/oz) in variant_perception /
     thesis at finalize — a bare $-figure many× the current price is almost
@@ -8707,6 +8744,20 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             if len(_merged) > len(_existing):
                 params = dict(params)
                 params["caveats"] = _merged[:6]
+
+    # Make the card's "Test" slot honest. `falsifier` is the single condition
+    # that would invalidate the thesis. It's soft-required (NOT in the schema's
+    # `required` list), so the agent often omits it; synthesize from the
+    # strongest bear case / first risk when missing so the persisted verdict —
+    # and thus checklist.falsifier (lead_analyst.py persist_verdict) — is
+    # reliably populated. The read-path fallback in analyst._build_idea_payload
+    # stays as a final safety net. Applies to BOTH the legacy and reconcile
+    # paths below (both return these params as the verdict).
+    if not (params.get("falsifier") or "").strip():
+        _fals = _synthesize_falsifier(params)
+        if _fals:
+            params = dict(params)
+            params["falsifier"] = _fals
 
     if not _reconcile_enabled():
         # Legacy path. Loop short-circuits and uses params verbatim.
@@ -9115,6 +9166,20 @@ _register(
             "confidence_rationale": {"type": "string"},
             "explanation_short": {"type": "string", "description": "One-line summary (10-15 words)"},
             "primary_risk": {"type": "string"},
+            "falsifier": {
+                "type": "string",
+                "description": (
+                    "The single specific, ideally machine-checkable condition that "
+                    "would invalidate the ENTIRE thesis (not merely dent it) — the "
+                    "one number that, if it prints, means you were wrong. State a "
+                    "concrete metric + threshold a reader could later check, e.g. "
+                    "'gross margin below 38% for two consecutive quarters' or "
+                    "'datacenter revenue growth decelerates below 15% YoY for two "
+                    "quarters'. Must be distinct from `primary_risk` (a risk dents "
+                    "the thesis; the falsifier breaks it). This renders as the "
+                    "Opportunities card's 'Test' slot."
+                ),
+            },
             "why_now": {"type": "string", "description": "Why is this actionable now?"},
             "valuation_rank": {
                 "type": "integer",
