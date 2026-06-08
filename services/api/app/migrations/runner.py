@@ -958,6 +958,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260607_0168",
         module="app.migrations.versions.v20260607_0169_options_flow_sentiment",
     ),
+    Migration(
+        revision="20260608_0170",
+        down_revision="20260607_0169",
+        module="app.migrations.versions.v20260608_0170_valuation_edits",
+    ),
+    Migration(
+        revision="20260608_0171",
+        down_revision="20260608_0170",
+        module="app.migrations.versions.v20260608_0171_workspace_research_plan",
+    ),
 ]
 
 

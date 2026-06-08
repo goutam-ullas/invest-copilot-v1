@@ -64,6 +64,7 @@ def _cap_pins(pinned: Any) -> list:
 def _row_to_dict(row) -> dict:
     d = dict(row)
     d["pinned_artifacts"] = _loads(d.pop("pinned_artifacts_json", None)) or []
+    d["research_plan"] = _loads(d.pop("research_plan_json", None))
     return d
 
 
@@ -148,6 +149,7 @@ def update_workspace(
     chat_session_id: str | None = None,
     thesis_symbol: str | None = None,
     investigation_id: str | None = None,
+    research_plan: dict | None = None,
 ) -> dict:
     """Update mutable workspace fields. Only provided fields change."""
     if not WORKSPACES_ENABLED:
@@ -158,6 +160,8 @@ def update_workspace(
         sets.append("name = :name"); params["name"] = name.strip() or "Untitled workspace"
     if pinned_artifacts is not None:
         sets.append("pinned_artifacts_json = :pins"); params["pins"] = _dumps(_cap_pins(pinned_artifacts))
+    if research_plan is not None:
+        sets.append("research_plan_json = :plan"); params["plan"] = _dumps(research_plan)
     if chat_session_id is not None:
         sets.append("chat_session_id = :csid"); params["csid"] = chat_session_id
     if thesis_symbol is not None:

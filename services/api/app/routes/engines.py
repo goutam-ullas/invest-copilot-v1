@@ -9908,6 +9908,7 @@ class WorkspaceUpdate(BaseModel):
     thesis_symbol: str | None = None
     chat_session_id: str | None = None
     pinned_artifacts: list | None = None
+    research_plan: dict | None = None
 
 
 @router.get("/workspaces")
@@ -9944,6 +9945,7 @@ def update_workspace_route(workspace_id: str, body: WorkspaceUpdate, user_id: st
         workspace_id, user_id=user_id,
         name=body.name, pinned_artifacts=body.pinned_artifacts,
         chat_session_id=body.chat_session_id, thesis_symbol=body.thesis_symbol,
+        research_plan=body.research_plan,
     )
 
 
@@ -9951,6 +9953,43 @@ def update_workspace_route(workspace_id: str, body: WorkspaceUpdate, user_id: st
 def delete_workspace_route(workspace_id: str, user_id: str = Depends(get_authenticated_user_id)):
     from ..engines.workspace_engine import delete_workspace
     return delete_workspace(workspace_id, user_id=user_id)
+
+
+# ---------------------------------------------------------------------------
+# Valuation edits — persist a user's reworked valuation ("Save my model").
+# User-scoped (logged-in); the user's own data, not Pro-gated.
+# ---------------------------------------------------------------------------
+@router.post("/valuation-edits/{symbol}")
+def save_valuation_edits_route(
+    symbol: str,
+    body: dict = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Save the user's edited valuation (assumptions / method weights / scenario
+    probabilities) for a symbol. Empty body clears any saved edits."""
+    from ..engines.valuation_edits import save_valuation_edits
+    r = save_valuation_edits(
+        user_id=user_id, symbol=symbol,
+        assumptions=body.get("assumptions"),
+        method_weights=body.get("method_weights"),
+        probabilities=body.get("probabilities"),
+        region=body.get("region", "us"),
+    )
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("error", "save failed"))
+    return r
+
+
+@router.get("/valuation-edits/{symbol}")
+def get_valuation_edits_route(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Fetch the user's saved valuation edits for a symbol (for rehydrate)."""
+    from ..engines.valuation_edits import get_valuation_edits
+    r = get_valuation_edits(user_id=user_id, symbol=symbol, region=region)
+    return {**r, "found": True} if r else {"found": False, "symbol": symbol.upper()}
 
 
 # ---------------------------------------------------------------------------
