@@ -1069,8 +1069,11 @@ def export_csv(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Export portfolio positions as a CSV download."""
+    """Export portfolio positions as a CSV download — enriched with market value,
+    cost basis, P&L and sector/valuation metrics (was bare symbol,qty,avg_cost,
+    and hand-concatenated which broke on any comma in a field)."""
     import io as _io
+    import csv as _csv
     acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
@@ -1078,20 +1081,60 @@ def export_csv(
     engine = get_engine()
     with engine.connect() as conn:
         rows = conn.execute(text("""
-            SELECT symbol, qty, avg_cost
+            SELECT symbol, qty, avg_cost, mkt_value
             FROM portfolio_positions
             WHERE account_id = :acct AND (user_id = :uid OR user_id IS NULL)
               AND COALESCE(qty, 0) <> 0
             ORDER BY symbol ASC
-        """), {"acct": acct, "uid": uid}).all()
+        """), {"acct": acct, "uid": uid}).mappings().all()
+
+    symbols = [str(r["symbol"]).upper() for r in rows if r.get("symbol")]
+    # Batch enrichment (sector + key valuation metrics). Never breaks the export.
+    enr: dict = {}
+    try:
+        from ..engines.symbol_enrichment import get_enriched_symbols
+        enr = get_enriched_symbols(symbols) or {}
+    except Exception:
+        enr = {}
 
     buf = _io.StringIO()
-    buf.write("symbol,qty,avg_cost\n")
+    w = _csv.writer(buf)
+    w.writerow(["symbol", "qty", "avg_cost", "market_value", "cost_basis",
+                "pnl", "pnl_pct", "sector", "fwd_pe", "div_yield", "beta"])
     for r in rows:
-        buf.write(f"{r[0]},{r[1]},{r[2] or 0}\n")
+        sym = str(r["symbol"]).upper()
+        try:
+            qty = float(r.get("qty") or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        try:
+            avg = float(r.get("avg_cost") or 0)
+        except (TypeError, ValueError):
+            avg = 0.0
+        mv = r.get("mkt_value")
+        try:
+            mv = float(mv) if mv is not None else None
+        except (TypeError, ValueError):
+            mv = None
+        cost_basis = qty * avg if (qty and avg) else None
+        pnl = (mv - cost_basis) if (mv is not None and cost_basis is not None) else None
+        pnl_pct = (pnl / cost_basis) if (pnl is not None and cost_basis) else None
+        e = enr.get(sym, {}) if isinstance(enr, dict) else {}
+
+        def _g(key):
+            v = e.get(key) if isinstance(e, dict) else None
+            return v if v is not None else ""
+
+        w.writerow([
+            sym, qty, round(avg, 4) if avg else "",
+            round(mv, 2) if mv is not None else "",
+            round(cost_basis, 2) if cost_basis is not None else "",
+            round(pnl, 2) if pnl is not None else "",
+            f"{pnl_pct * 100:.1f}%" if pnl_pct is not None else "",
+            _g("sector"), _g("pe_fwd"), _g("div_yield"), _g("beta"),
+        ])
 
     from starlette.responses import StreamingResponse
-    buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv",
