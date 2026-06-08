@@ -89,6 +89,9 @@ export function SymbolPage({
   }, [lazyLoad]);
 
   const [tab, setTab] = useHashTab("thesis");
+  // Hero "Adjust the assumptions" CTA opens the Valuation tab with the
+  // interactive editors auto-expanded (see goCustomize below).
+  const [autoExpandValuation, setAutoExpandValuation] = useState(false);
 
   // Phase X — scroll tab content to the top when the user clicks a
   // different tab. Without this, switching from a long Thesis tab
@@ -113,6 +116,14 @@ export function SymbolPage({
     },
     [setTab],
   );
+
+  // Hero "Adjust the assumptions" CTA → jump to the Valuation tab with the
+  // interactive editors (method weights, scenario odds, assumption sliders)
+  // auto-expanded, so the user lands directly on a model they can drive.
+  const goCustomize = useCallback(() => {
+    setAutoExpandValuation(true);
+    handleTabChange("valuation");
+  }, [handleTabChange]);
 
   // On initial mount (or hash-sync entry), don't scroll — the user
   // arrives at the top of the page and should see the hero first.
@@ -180,10 +191,34 @@ export function SymbolPage({
         </div>
       ) : (
         <>
-          {/* Export the analyst verdict as a portable memo (the "save to
-              your world" file bridge). Sits between hero and tabs. */}
+          {/* "Make it yours" — the analysis is a model the user can drive, not
+              a fixed report. This accent CTA (+ the signpost line) is the
+              first-screen invitation that the discoverability audit found
+              missing; it jumps to the Valuation tab with the editors open.
+              The export-memo button (the "save to your world" file bridge)
+              sits beside it. */}
           <div style={{ padding: "8px 0 4px" }}>
-            <ExportMemoButton symbol={symbol} />
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={goCustomize}
+                title="Change the assumptions and watch the fair value recalculate live"
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 6,
+                  background: "var(--accent)", color: "#fff",
+                  border: "1px solid var(--accent)", borderRadius: 8,
+                  padding: "7px 14px", fontSize: "0.82rem", fontWeight: 600,
+                  cursor: "pointer", fontFamily: "inherit",
+                }}
+              >
+                Adjust the assumptions
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </button>
+              <ExportMemoButton symbol={symbol} />
+            </div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 7, lineHeight: 1.5 }}>
+              These are Dawo&apos;s assumptions, not a fixed report — change any of them and the fair value recalculates live.
+            </div>
           </div>
 
           {/* ───────────────── Tab bar (sticky) ───────────────── */}
@@ -198,7 +233,7 @@ export function SymbolPage({
               <ScenariosTab data={data} held={held} symbol={symbol} />
             )}
             {tab === "valuation" && (
-              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} />
+              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} autoExpand={autoExpandValuation} />
             )}
             {tab === "quality" && (
               <QualityTab

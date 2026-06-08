@@ -67,15 +67,16 @@ export function EditableAssumption({
   return (
     <div style={{ position: "relative", display: "inline-block" }}>
       {/* Display mode — clickable value */}
+      {/* Editable "chip" — reads as a tappable control, not static text, so a
+          non-expert discovers they can drive the model (discoverability audit). */}
       <button
         type="button"
         onClick={() => setEditing(true)}
-        title={hint || `Click to adjust ${label}`}
+        title={hint || `Tap to test your own ${label}`}
         style={{
-          background: "transparent",
-          border: "none",
-          borderBottom: "1px dashed var(--border-strong, rgba(255,255,255,0.2))",
-          padding: "1px 2px",
+          background: isModified ? "var(--accent-bg, rgba(26,143,212,0.14))" : "var(--accent-bg, rgba(26,143,212,0.07))",
+          border: "1px solid var(--accent-border, rgba(26,143,212,0.35))",
+          padding: "1px 7px",
           cursor: "pointer",
           fontFamily: "inherit",
           fontVariantNumeric: "tabular-nums",
@@ -83,21 +84,22 @@ export function EditableAssumption({
           fontWeight: 600,
           color: isModified ? "var(--accent, #1A8FD4)" : "var(--text)",
           transition: "background 0.15s, color 0.15s",
-          borderRadius: 2,
+          borderRadius: 6,
+          lineHeight: 1.5,
         }}
         onMouseEnter={(e) => {
-          (e.currentTarget).style.background = "var(--accent-bg, rgba(26,143,212,0.1))";
+          (e.currentTarget).style.background = "var(--accent-bg, rgba(26,143,212,0.2))";
         }}
         onMouseLeave={(e) => {
-          (e.currentTarget).style.background = "transparent";
+          (e.currentTarget).style.background = isModified ? "var(--accent-bg, rgba(26,143,212,0.14))" : "var(--accent-bg, rgba(26,143,212,0.07))";
         }}
       >
         {format(value)}
         <span style={{
-          marginLeft: 3,
-          fontSize: "0.6em",
-          opacity: 0.5,
-          transition: "opacity 0.15s",
+          marginLeft: 4,
+          fontSize: "0.72em",
+          opacity: 0.95,
+          color: "var(--accent, #1A8FD4)",
         }}>✎</span>
       </button>
 

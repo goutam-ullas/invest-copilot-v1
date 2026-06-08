@@ -53,6 +53,9 @@ export type ValuationTabProps = {
   lazyLoad?: (section: LazySection) => void;
   symbol?: string | null;
   onAskDawo?: (prompt: string) => void;
+  // When the user arrives via the hero "Adjust the assumptions" CTA, open the
+  // interactive editors (method weights / odds dials / sliders) on mount.
+  autoExpand?: boolean;
 };
 
 // 2026-05-16 — slimmed back to pure valuation work after promoting a
@@ -60,8 +63,8 @@ export type ValuationTabProps = {
 // + management execution all moved there). The methodology rhythm here
 // is now: methodology → headline → sensitivities → cross-method →
 // alternatives → reference metrics. No quality content below.
-function SensitivityExplorer({ symbol, data }: { symbol: string; data: any }) {
-  const [open, setOpen] = React.useState(false);
+function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; data: any; initiallyOpen?: boolean }) {
+  const [open, setOpen] = React.useState(initiallyOpen ?? false);
   const research = data?.research || {};
   const scenarios = data?.scenarios || data?.scenario_detail?.per_scenario_assumptions || {};
   const baseAssumptions = scenarios?.base || {};
@@ -140,11 +143,12 @@ function SensitivityExplorer({ symbol, data }: { symbol: string; data: any }) {
 }
 
 export function ValuationTab(props: ValuationTabProps) {
-  const { data, lazyLoad, symbol } = props;
+  const { data, lazyLoad, symbol, autoExpand } = props;
   const isMobile = useIsMobile();
   // Interactive Valuation Phase 1 — inline editable method weights toggled
-  // from the read-only MethodologyFrame's "Adjust →" affordance.
-  const [adjustWeights, setAdjustWeights] = React.useState(false);
+  // from the read-only MethodologyFrame's "Adjust →" affordance. Opens on
+  // mount when the user arrived via the hero "Adjust the assumptions" CTA.
+  const [adjustWeights, setAdjustWeights] = React.useState(autoExpand ?? false);
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
   const scenarios = data?.scenarios || {};
@@ -401,7 +405,7 @@ export function ValuationTab(props: ValuationTabProps) {
       />
 
       {/* Interactive sensitivity explorer — reuses canvas components */}
-      {symbol && <SensitivityExplorer symbol={symbol} data={data} />}
+      {symbol && <SensitivityExplorer symbol={symbol} data={data} initiallyOpen={autoExpand} />}
 
       <CoverageFooter data={data} tab="valuation" />
     </div>
