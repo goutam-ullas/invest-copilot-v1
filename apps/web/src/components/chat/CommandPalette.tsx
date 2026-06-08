@@ -25,6 +25,8 @@ const COMMANDS: Command[] = [
   { cmd: "/screen", label: "Screen for stocks", stage: "Idea Discovery", action: { type: "prompt", prompt: "Screen for quality stocks: " } },
   { cmd: "/ideas", label: "Top opportunities", stage: "Idea Discovery", action: { type: "view", view: "ideas" } },
   { cmd: "/compare", label: "Compare symbols head to head", stage: "Idea Discovery", action: { type: "prompt", prompt: "Compare " } },
+  { cmd: "/batch", label: "What-if scenario across several symbols", stage: "Idea Discovery", action: { type: "prompt", prompt: "What happens to these stocks if " } },
+  { cmd: "/sectorscenario", label: "What-if scenario across a whole sector", stage: "Idea Discovery", action: { type: "prompt", prompt: "What happens across the " } },
 
   // Deep Dive
   { cmd: "/board", label: "Open research board for a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "/board " } },

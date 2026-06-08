@@ -430,5 +430,10 @@ function sectorChips(): SuggestionChip[] {
       label: "Macro impact on sectors",
       message: "How would rising rates / slowing growth / inflation affect each sector? Map the macro risks to my holdings.",
     },
+    {
+      // → sector_whatif
+      label: "Reprice a sector under a scenario",
+      message: "Apply a macro scenario across a sector's top names and show which move most — e.g. financials if rates rise 200bp, or semiconductors if a demand drop hits. Tell me the sector and the scenario.",
+    },
   ];
 }

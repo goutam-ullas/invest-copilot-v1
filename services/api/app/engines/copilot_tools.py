@@ -4759,6 +4759,138 @@ _register(
 
 
 # ---------------------------------------------------------------------------
+# Tool: batch_whatif — one what-if scenario across a SET of symbols
+# ---------------------------------------------------------------------------
+_BATCH_WHATIF_MAX = 8
+
+
+def _batch_whatif(params: dict, user_id: str | None = None) -> dict:
+    """Apply one natural-language what-if clause to MULTIPLE symbols and compare the
+    repriced fair values. Each symbol is grounded in its OWN analyst scenario drivers
+    (the same clause moves each name realistically). Loops _whatif_valuation — so it
+    costs ~one LLM mapping call per symbol; capped at _BATCH_WHATIF_MAX."""
+    syms = [str(s).strip().upper() for s in (params.get("symbols") or []) if str(s).strip()]
+    syms = list(dict.fromkeys(syms))[:_BATCH_WHATIF_MAX]
+    clause = (params.get("clause") or params.get("query") or params.get("question") or "").strip()
+    if len(syms) < 2:
+        return {"type": "batch_whatif", "error": "provide 2+ symbols"}
+    if not clause:
+        return {"type": "batch_whatif", "error": "clause required (the scenario to apply)"}
+    rows: list[dict] = []
+    for s in syms:
+        try:
+            r = _whatif_valuation({"symbol": s, "clause": clause}, user_id=user_id)
+        except Exception as e:
+            rows.append({"symbol": s, "ok": False, "answer": f"failed: {e}"})
+            continue
+        if not isinstance(r, dict):
+            continue
+        prior, new = r.get("analyst_expected"), r.get("new_expected")
+        move = None
+        if isinstance(prior, (int, float)) and isinstance(new, (int, float)) and prior:
+            move = round((new / prior - 1) * 100, 1)
+        rows.append({
+            "symbol": s,
+            "ok": bool(r.get("ok")),
+            "analyst_expected": prior,
+            "new_expected": new,
+            "move_pct": move,
+            "answer": r.get("answer") or r.get("error") or r.get("message"),
+        })
+    rows.sort(key=lambda x: x["move_pct"] if isinstance(x.get("move_pct"), (int, float)) else -9999, reverse=True)
+    return {
+        "type": "batch_whatif",
+        "clause": clause,
+        "count": len(rows),
+        "results": rows,
+        "guidance": ("Same scenario applied to each symbol, each grounded in its own analyst "
+                     "drivers. move_pct = repriced fair value vs that name's analyst base case."),
+    }
+
+
+_register(
+    name="batch_whatif",
+    description=(
+        "Apply ONE what-if scenario to MULTIPLE symbols and compare the repriced fair values. "
+        "Use for 'how would the inference supercycle hit NVDA, AMD and AVGO?', 'reprice my "
+        "watchlist if rates stay higher for longer', or any cross-symbol what-if. Pass `symbols` "
+        "(2-8 tickers) and a natural-language `clause`. Each name is grounded in its OWN analyst "
+        "scenario drivers."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbols": {"type": "array", "items": {"type": "string"}, "description": "2-8 tickers"},
+            "clause": {"type": "string", "description": "The scenario, e.g. 'the inference supercycle accelerates' or 'rates stay higher for longer'"},
+        },
+        "required": ["symbols", "clause"],
+    },
+    handler=_batch_whatif,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: sector_whatif — fan a what-if across a sector's top covered names
+# ---------------------------------------------------------------------------
+def _sector_whatif(params: dict, user_id: str | None = None) -> dict:
+    """Apply one what-if clause across the top covered names in a SECTOR (resolve
+    sector → top names by screener score → batch_whatif)."""
+    sector = (params.get("sector") or "").strip()
+    clause = (params.get("clause") or params.get("query") or params.get("question") or "").strip()
+    if not sector:
+        return {"type": "sector_whatif", "error": "sector required (e.g. Technology, Financials, Energy)"}
+    if not clause:
+        return {"type": "sector_whatif", "error": "clause required (the scenario to apply)"}
+    top_n = max(2, min(int(params.get("top_n") or 6), _BATCH_WHATIF_MAX))
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        with get_engine().connect() as conn:
+            resolved, available = _resolve_sector(conn, sector)
+            if not resolved:
+                return {"type": "sector_whatif", "sector": sector,
+                        "error": f"Sector '{sector}' not recognized.",
+                        "available_sectors": sorted(available)}
+            rows = conn.execute(text("""
+                SELECT symbol FROM screen_results
+                WHERE sector = :sec AND run_ts = (SELECT MAX(run_ts) FROM screen_results)
+                  AND score_total IS NOT NULL
+                ORDER BY score_total DESC LIMIT :n
+            """), {"sec": resolved, "n": top_n}).fetchall()
+        syms = [r[0] for r in rows]
+    except Exception as e:
+        log.warning("sector_whatif(%s) failed: %s", sector, e)
+        return {"type": "sector_whatif", "sector": sector, "error": str(e)}
+    if len(syms) < 2:
+        return {"type": "sector_whatif", "sector": resolved, "error": "not enough covered names in this sector"}
+    out = _batch_whatif({"symbols": syms, "clause": clause}, user_id=user_id)
+    out["type"] = "sector_whatif"
+    out["sector"] = resolved
+    return out
+
+
+_register(
+    name="sector_whatif",
+    description=(
+        "Apply ONE what-if scenario across the top covered names in a SECTOR and compare the "
+        "repriced fair values. Use for 'what if rates rise 200bp across financials?', 'how does "
+        "a demand drop hit semiconductors?'. Pass `sector` (e.g. Technology, Financials, Energy) "
+        "and a natural-language `clause`; optional `top_n` (default 6, max 8)."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "sector": {"type": "string", "description": "Sector name, e.g. Technology, Financials, Energy"},
+            "clause": {"type": "string", "description": "The scenario to apply across the sector"},
+            "top_n": {"type": "integer", "description": "How many top names to reprice (default 6, max 8)"},
+        },
+        "required": ["sector", "clause"],
+    },
+    handler=_sector_whatif,
+)
+
+
+# ---------------------------------------------------------------------------
 # Tool: compare_my_assumptions — diff the user's own model vs Dawo + reprice
 # ---------------------------------------------------------------------------
 # The IMPORT→DIFF half of the file round-trip (M2.1 import + M1c export). The
