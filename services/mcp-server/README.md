@@ -60,8 +60,10 @@ and uploads to PyPI:
 git tag mcp-v0.1.0 && git push origin mcp-v0.1.0
 ```
 
-It authenticates with the `PYPI_API_TOKEN` repo secret (Settings → Secrets and
-variables → Actions). You can also trigger it manually from the Actions tab. To
+It uses **PyPI Trusted Publishing** (OIDC) — no API token. One-time setup on PyPI:
+project `dawo-mcp-server` → Manage → Publishing → Add a GitHub publisher (owner
+`project_owner-ullas`, repo `invest-copilot-v1`, workflow `publish-mcp.yml`, environment
+blank). You can also trigger the workflow manually from the Actions tab. To
 build/upload locally instead:
 
 ```bash

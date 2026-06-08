@@ -2,7 +2,12 @@ name: Publish MCP server to PyPI
 
 # Publishes services/mcp-server to PyPI so `uvx dawo-mcp-server` works for everyone.
 # Trigger: push a tag `mcp-vX.Y.Z` (match pyproject version), or run manually.
-# Auth: the PYPI_API_TOKEN repo secret (Settings → Secrets and variables → Actions).
+#
+# Auth: PyPI Trusted Publishing (OIDC) — NO API token. One-time PyPI setup:
+#   PyPI → project `dawo-mcp-server` → Manage → Publishing → Add a publisher (GitHub):
+#     Owner: project_owner-ullas · Repository: invest-copilot-v1
+#     Workflow: publish-mcp.yml · Environment: (leave blank)
+# After that the PYPI_API_TOKEN secret can be deleted.
 on:
   push:
     tags:
@@ -12,6 +17,9 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # mint the OIDC token PyPI verifies (trusted publishing)
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,8 +30,7 @@ jobs:
         run: |
           python -m pip install --upgrade build
           python -m build
-      - name: Publish to PyPI
+      - name: Publish to PyPI (trusted publishing — no token)
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: services/mcp-server/dist/
-          password: ${{ secrets.PYPI_API_TOKEN }}
