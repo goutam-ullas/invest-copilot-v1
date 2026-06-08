@@ -265,9 +265,9 @@ export function FaqAccordion({ faqs }: { faqs: { q: string; a: string }[] }) {
             <span>{faq.q}</span>
             <span className="landingFaqChevron">{openFaq === i ? "\u2212" : "+"}</span>
           </div>
-          {openFaq === i && (
-            <div className="landingFaqA">{faq.a}</div>
-          )}
+          {/* Always in the DOM (SSR-visible to crawlers / answer engines);
+              toggled via `hidden`, not conditional mount. */}
+          <div className="landingFaqA" hidden={openFaq !== i}>{faq.a}</div>
         </button>
       ))}
     </div>

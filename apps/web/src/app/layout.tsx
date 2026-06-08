@@ -18,7 +18,9 @@ export const metadata: Metadata = {
   title: { default: "Dawo - Equity Research & Portfolio Analysis", template: "%s - Dawo" },
   description: DESCRIPTION,
   robots: { index: true, follow: true },
-  alternates: { canonical: "/" },
+  // NOTE: no global canonical here — a root default leaks to every child route
+  // (it was making /research/*, /track-record, /pricing all canonical to "/").
+  // Each page sets its own self-referential canonical; the homepage sets "/" in page.tsx.
   openGraph: {
     title: "Dawo - Equity Research & Portfolio Analysis",
     description: DESCRIPTION,
@@ -59,13 +61,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               "@context": "https://schema.org",
               "@type": "SoftwareApplication",
               name: "Dawo",
+              url: SITE_URL,
               applicationCategory: "FinanceApplication",
               operatingSystem: "Web",
-              offers: {
-                "@type": "Offer",
-                price: "0",
-                priceCurrency: "USD",
-              },
+              offers: [
+                { "@type": "Offer", name: "Starter", price: "0", priceCurrency: "USD" },
+                { "@type": "Offer", name: "Pro", price: "19", priceCurrency: "USD" },
+              ],
               description:
                 "Institutional-grade equity research and portfolio analysis with a verifiable evidence trail",
             }),

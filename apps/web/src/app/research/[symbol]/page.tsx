@@ -1,19 +1,16 @@
 import { Metadata } from "next";
 import Link from "next/link";
+import { TOP_SYMBOLS } from "@/lib/topSymbols";
 
 /* ------------------------------------------------------------------ */
-/*  Top 50 symbols for static generation                               */
+/*  Static generation — shared top-50 list (see lib/topSymbols)        */
 /* ------------------------------------------------------------------ */
-const TOP_50 = [
-  "AAPL","MSFT","GOOGL","AMZN","NVDA","META","TSLA","BRK-B","JPM","V",
-  "UNH","MA","HD","PG","JNJ","ABBV","MRK","AVGO","COST","PEP",
-  "KO","WMT","ADBE","CRM","NFLX","AMD","CSCO","TMO","ACN","LIN",
-  "TXN","QCOM","DHR","AMGN","PM","LOW","NEE","UNP","HON","RTX",
-  "INTC","BA","CAT","GE","ISRG","SPGI","BLK","ADP","MDLZ","GILD",
-];
+// Only the prebuilt top-50 tickers are valid routes; any other symbol 404s
+// (stops an unlimited supply of thin "no data" pages diluting crawl budget).
+export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return TOP_50.map((s) => ({ symbol: s.toLowerCase() }));
+  return TOP_SYMBOLS.map((s) => ({ symbol: s.toLowerCase() }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -63,7 +60,14 @@ export async function generateMetadata({
   const sector = data?.sector ? ` | ${data.sector}` : "";
 
   return {
-    title: `${sym} Stock Research — ${verdict}${sector} | Dawo`,
+    // Self-referential canonical (was inheriting the homepage's "/" default →
+    // every research page was telling Google it was a duplicate of the home page).
+    alternates: { canonical: `/research/${symbol.toLowerCase()}` },
+    // No real data yet → noindex the thin shell; it flips to indexable
+    // automatically once the public endpoint serves data for this symbol.
+    robots: data ? undefined : { index: false, follow: true },
+    // absolute → bypass the root "%s - Dawo" template (avoids "… | Dawo - Dawo")
+    title: { absolute: `${sym} Stock Research — ${verdict}${sector} | Dawo` },
     // Phase 7.36 — research-not-predictions framing in metadata too.
     description: `Scenario-anchored research for ${sym} with explicit assumptions. Valuation analysis, forensic checks, and the conditions that hold or change the view. Current research view: ${verdict}.`,
     openGraph: {
@@ -232,60 +236,34 @@ export default async function PublicResearchPage({
           </div>
         )}
 
-        {/* Blurred preview teaser */}
+        {/* What's inside — generic, no fabricated numbers (the old block shipped
+            hardcoded fake forensic/valuation figures into crawlable HTML). */}
         <div
           style={{
-            position: "relative",
             background: "#18181b",
             border: "1px solid #27272a",
             borderRadius: 12,
             padding: 24,
             marginBottom: 32,
-            overflow: "hidden",
           }}
         >
-          <div style={{ filter: "blur(6px)", pointerEvents: "none" }}>
-            <div
-              style={{
-                fontSize: 14,
-                color: "#71717a",
-                marginBottom: 12,
-                textTransform: "uppercase",
-                letterSpacing: 1,
-              }}
-            >
-              Deep Research
-            </div>
-            <p style={{ color: "#a1a1aa", lineHeight: 1.6 }}>
-              Forensic quality score: 7.2 / 9 (Strong). Beneish M-Score
-              indicates low manipulation risk. Piotroski F-Score suggests solid
-              financial health. Cash conversion ratio is healthy at 1.15x.
-              Accruals quality is in the top quartile for the sector.
-            </p>
-            <p style={{ color: "#a1a1aa", lineHeight: 1.6, marginTop: 12 }}>
-              Valuation: Trading at 18.3x forward earnings vs sector median
-              22.1x. Reverse DCF implies 8.2% growth — below consensus 12.4%.
-              FCF yield of 5.1% is attractive relative to peers.
-            </p>
-          </div>
           <div
             style={{
-              position: "absolute",
-              inset: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              fontSize: 14,
+              color: "#71717a",
+              marginBottom: 12,
+              textTransform: "uppercase",
+              letterSpacing: 1,
             }}
           >
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 8 }}>
-                Full research available on Dawo
-              </div>
-              <div style={{ fontSize: 14, color: "#a1a1aa", marginBottom: 16 }}>
-                Forensic checks, valuation models, peer comparisons, and more
-              </div>
-            </div>
+            Full research on Dawo
           </div>
+          <p style={{ color: "#a1a1aa", lineHeight: 1.6 }}>
+            Inside Dawo, {sym} gets a complete research file: a valuation verdict with a conviction
+            score, a DCF and peer-comparison fair-value range, forensic accounting checks (Beneish
+            M-score, Piotroski F-score, Altman Z), scenario stress tests, and the Wall Street
+            consensus — every figure traceable to its source filing or market feed.
+          </p>
         </div>
 
         {/* CTA */}

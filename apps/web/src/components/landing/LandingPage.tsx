@@ -152,6 +152,7 @@ export function LandingPage() {
         <MobileMenuToggle />
       </nav>
 
+      <main>
       {/* ── Hero: action-oriented copy + the real research card as the artifact ── */}
       <section className="landingSection landingHero">
         <div className="landingHeroGrid">
@@ -381,6 +382,20 @@ export function LandingPage() {
       <section id="faq" className="landingSection">
         <h2 className="landingSectionTitle">Frequently asked questions</h2>
         <FaqAccordion faqs={FAQS} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: FAQS.map((f) => ({
+                "@type": "Question",
+                name: f.q,
+                acceptedAnswer: { "@type": "Answer", text: f.a },
+              })),
+            }),
+          }}
+        />
       </section>
 
       {/* ── Final CTA ─────────────────────────────────────────── */}
@@ -394,6 +409,7 @@ export function LandingPage() {
           <a href="/signup" className="landingHeroSecondary">Create a free account →</a>
         </div>
       </section>
+      </main>
 
       {/* ── Footer ────────────────────────────────────────────── */}
       <footer className="landingFooter">
@@ -403,6 +419,7 @@ export function LandingPage() {
         <div className="landingFooterLinks">
           <a href="/demo">Demo</a>
           <a href="/track-record">Track record</a>
+          <a href="/glossary">Glossary</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>

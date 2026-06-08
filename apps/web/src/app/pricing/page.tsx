@@ -1,14 +1,10 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-
+// Pricing is hidden during beta (not price-gated yet). Server-side redirect so
+// crawlers get a real HTTP 307 to the homepage instead of an empty client-
+// rendered shell (the old useEffect(router.replace) read as a soft-404).
+// Restore a real, indexable /pricing page with Starter/Pro tiers when pricing
+// goes live.
 export default function PricingRedirect() {
-  const router = useRouter();
-  // Pricing section removed during beta (not price-gated yet). Send /pricing
-  // visitors to the home page instead of a now-missing anchor.
-  useEffect(() => {
-    router.replace("/");
-  }, [router]);
-  return null;
+  redirect("/");
 }

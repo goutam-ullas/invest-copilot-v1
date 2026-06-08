@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://www.dawo.ai";
+// .trim() defends against a trailing newline in the Vercel env var that was
+// splitting the robots.txt Sitemap directive across two lines.
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.dawo.ai").trim();
 
 export default function robots(): MetadataRoute.Robots {
   return {

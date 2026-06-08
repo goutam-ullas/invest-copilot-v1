@@ -1,6 +1,13 @@
 {
   "name": "web",
   "private": true,
+  "browserslist": [
+    "chrome >= 90",
+    "edge >= 90",
+    "firefox >= 90",
+    "safari >= 15",
+    "ios_saf >= 15"
+  ],
   "scripts": {
     "dev": "next dev -p 3000",
     "clean": "rm -rf .next",
