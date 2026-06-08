@@ -415,7 +415,7 @@ export function LandingPage() {
       {/* ── Footer ────────────────────────────────────────────── */}
       <footer className="landingFooter">
         <div className="landingFooterCredential" style={{ marginBottom: 14, fontWeight: 600 }}>
-          🏆 Best Project — Product Faculty AI PM Demo Day · judged by product leaders from OpenAI, Anthropic &amp; Menlo Ventures.
+          🏆 Best Project — Product Faculty AI PM Demo Day · judged by OpenAI, Anthropic &amp; Menlo Ventures
         </div>
         <div className="landingFooterLinks">
           <a href="/demo">Demo</a>

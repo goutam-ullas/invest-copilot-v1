@@ -1354,10 +1354,15 @@ html { scroll-behavior: smooth; }
 .landingFooterCredential {
   font-size: 0.72rem;
   color: var(--text-2);
-  max-width: 640px;
+  max-width: 760px;
   margin: 6px auto 0;
   text-align: center;
   line-height: 1.5;
+  white-space: nowrap;
+}
+/* One line on desktop; allow it to wrap on narrow screens so it can't overflow. */
+@media (max-width: 640px) {
+  .landingFooterCredential { white-space: normal; }
 }
 
 /* Phase 7.53 — beta tag adjacent to the FAQ section heading. */
