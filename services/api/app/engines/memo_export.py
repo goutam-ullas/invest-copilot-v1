@@ -593,6 +593,106 @@ def research_plan_to_markdown(result: dict) -> str:
     return "\n".join(L)
 
 
+def build_portfolio_memo(user_id: str, account_id: str | None = None) -> dict | None:
+    """Assemble a portfolio-level review (the multi-symbol memo). Reuses the
+    portfolio_review engine (holdings + concentration + attention + actions).
+    None when there's no portfolio. Never raises."""
+    try:
+        from .portfolio_review import generate_portfolio_review
+        r = generate_portfolio_review(user_id, account_id)
+        review = r.get("review") if isinstance(r, dict) else None
+        if not isinstance(review, dict):
+            return None
+        if not (review.get("summary") or {}).get("position_count"):
+            return None
+        return review
+    except Exception as e:
+        log.warning("build_portfolio_memo failed: %s", e)
+        return None
+
+
+def _weight_pct(v) -> float | None:
+    """Normalize a weight that may be a fraction (0.22) or a percent (22)."""
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return n * 100 if abs(n) <= 1.5 else n
+
+
+def portfolio_memo_to_markdown(review: dict, generated_at: str | None = None) -> str:
+    """Serialize a portfolio_review into a downloadable Markdown review document
+    — the multi-symbol memo that was missing (only a bare CSV existed)."""
+    s = review.get("summary") or {}
+    L: list[str] = ["# Portfolio Review", ""]
+    L.append(f"_Generated {generated_at or datetime.now(timezone.utc).strftime('%Y-%m-%d')}_")
+    L.append("")
+    headline = []
+    if s.get("total_value") is not None:
+        headline.append(f"Total value {_fmt_money(s.get('total_value'))}")
+    if s.get("position_count") is not None:
+        headline.append(f"{s.get('position_count')} positions")
+    status = (review.get("overall_status") or "").replace("_", " ").strip()
+    if status:
+        headline.append(f"Status: {status}")
+    if headline:
+        L.append(" · ".join(headline))
+        L.append("")
+
+    th = s.get("top_holdings") or []
+    if th:
+        L.append("## Top holdings")
+        L.append("")
+        L.append("| Holding | Weight | Market value |")
+        L.append("|---|---|---|")
+        for h in th:
+            sym = h.get("symbol") or h.get("ticker") or "—"
+            w = _weight_pct(h.get("weight_pct") if h.get("weight_pct") is not None else h.get("weight"))
+            mv = h.get("mkt_value") if h.get("mkt_value") is not None else h.get("market_value")
+            L.append(f"| {sym} | {f'{w:.1f}%' if w is not None else '—'} | {_fmt_money(mv) if mv is not None else '—'} |")
+        L.append("")
+
+    sc = s.get("sector_concentration") or []
+    if sc:
+        L.append("## Sector mix")
+        L.append("")
+        for c in sc:
+            w = _weight_pct(c.get("weight_pct") if c.get("weight_pct") is not None else c.get("weight"))
+            L.append(f"- {c.get('sector') or '—'}: {f'{w:.1f}%' if w is not None else '—'}")
+        L.append("")
+
+    ai = review.get("attention_items") or []
+    if ai:
+        L.append("## What needs attention")
+        L.append("")
+        for it in ai:
+            sev = (it.get("severity") or "").upper()
+            sev_s = f"[{sev}] " if sev else ""
+            title = (it.get("title") or "").strip()
+            detail = (it.get("detail") or "").strip()
+            L.append(f"- {sev_s}**{title}**" + (f" — {detail}" if detail else ""))
+        L.append("")
+
+    acts = review.get("actions") or []
+    if acts:
+        L.append("## Suggested actions")
+        L.append("")
+        for a in acts:
+            t = (a.get("title") or a.get("label") or a.get("description") or a.get("action") or "").strip()
+            d = (a.get("detail") or a.get("rationale") or "").strip()
+            if t:
+                L.append(f"- {t}" + (f" — {d}" if d and d != t else ""))
+        L.append("")
+
+    L.append("---")
+    L.append("")
+    L.append("_Research, not personalized advice. You decide what to do._")
+    L.append("")
+    L.append(f"_{DISCLAIMER}_")
+    L.append("")
+    return "\n".join(L)
+
+
 def memo_to_xlsx(memo: dict) -> bytes | None:
     """Editable .xlsx model — the export half of the export→edit→re-import
     round-trip. Sheet 1 'Assumptions' holds the base-case DCF inputs as REAL

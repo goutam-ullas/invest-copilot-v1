@@ -653,6 +653,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     } catch { alert("Failed to export"); }
   };
 
+  const handleExportMemo = async () => {
+    try {
+      const { exportPortfolioMemo } = await import("@/lib/client");
+      await exportPortfolioMemo();
+    } catch (e: any) {
+      alert(
+        e?.status === 403 ? "Portfolio review export is a Pro feature."
+        : e?.status === 404 ? "No portfolio to export yet."
+        : "Failed to export",
+      );
+    }
+  };
+
   const handleInlineEdit = (h: EnrichedHolding) => {
     setEditingSymbol(h.symbol);
     setEditQty(String(h.qty || 0));
@@ -1589,7 +1602,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </button>
               <button className="portfolioActionBtn" onClick={handleExport}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                Export
+                Export CSV
+              </button>
+              <button className="portfolioActionBtn" onClick={handleExportMemo} title="Download a portfolio review memo (.md) — holdings, concentration, attention items, suggested actions">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                Review memo
               </button>
             </div>
             <div className="holdingsViewToggle">

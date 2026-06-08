@@ -109,6 +109,26 @@ def test_research_plan_to_markdown():
     assert "Research, not personalized advice" in md
 
 
+def test_portfolio_memo_to_markdown():
+    md = memo_export.portfolio_memo_to_markdown({
+        "overall_status": "attention_needed",
+        "summary": {
+            "total_value": 125000, "position_count": 8,
+            "top_holdings": [{"symbol": "NVDA", "weight_pct": 28.0, "mkt_value": 35000}],
+            "sector_concentration": [{"sector": "Technology", "weight_pct": 64.0}],
+        },
+        "attention_items": [{"severity": "high", "title": "Tech overweight", "detail": "64% in one sector"}],
+        "actions": [{"title": "Trim NVDA toward 15%", "detail": "frees ~$16k"}],
+    })
+    assert "# Portfolio Review" in md
+    assert "Total value $125,000" in md and "8 positions" in md
+    assert "Top holdings" in md and "NVDA" in md and "28.0%" in md and "$35,000" in md
+    assert "Sector mix" in md and "Technology" in md
+    assert "[HIGH]" in md and "Tech overweight" in md
+    assert "Suggested actions" in md and "Trim NVDA" in md
+    assert "Research, not personalized advice" in md
+
+
 def test_memo_to_xlsx_roundtrip(monkeypatch):
     import io
     from openpyxl import load_workbook

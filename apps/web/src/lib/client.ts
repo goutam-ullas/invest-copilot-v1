@@ -1778,6 +1778,12 @@ export async function exportResearchPlan(result: unknown) {
   return downloadFile("/engines/export/research-plan", { body: result, filename: "research-plan.md" });
 }
 
+/** Download a portfolio-level review as a Markdown memo (the multi-symbol document). */
+export async function exportPortfolioMemo(accountId?: string | null) {
+  const q = accountId ? `account_id=${encodeURIComponent(accountId)}` : undefined;
+  return downloadFile("/engines/export/portfolio-memo", { query: q, filename: "portfolio-review.md" });
+}
+
 export async function portfolioPerformance(
   window: string = "year",
   accountId?: string | null,

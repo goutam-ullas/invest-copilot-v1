@@ -9871,6 +9871,26 @@ def export_research_plan(
     )
 
 
+@router.get("/export/portfolio-memo")
+def export_portfolio_memo(
+    account_id: str | None = Query(None),
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Download a portfolio-level review as a Markdown memo — the multi-symbol
+    document (holdings, concentration, attention items, suggested actions)."""
+    from fastapi.responses import Response
+    from ..engines.memo_export import build_portfolio_memo, portfolio_memo_to_markdown
+    review = build_portfolio_memo(user_id, account_id)
+    if not review:
+        raise HTTPException(status_code=404, detail="No portfolio on file to export.")
+    md = portfolio_memo_to_markdown(review)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="portfolio-review.md"'},
+    )
+
+
 # ---------------------------------------------------------------------------
 # Research workspaces (M2.2) — named, persistent research projects. Additive;
 # all routes user-scoped via get_authenticated_user_id.
