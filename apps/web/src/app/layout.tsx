@@ -44,7 +44,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `(function(){var t=localStorage.getItem("dawo_theme");document.documentElement.dataset.theme=(t==="dark")?"dark":"light";})();` }} />
+        {/* Theme bootstrap (runs before paint, no flash):
+            - explicit pref (dark/light/system) is honored everywhere
+            - no pref + logged in  → follow the OS (app meets you where your OS is)
+            - no pref + logged out → light (the marketing landing stays light) */}
+        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem("dawo_theme");var od=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var r;if(t==="dark"){r="dark";}else if(t==="light"){r="light";}else if(t==="system"){r=od?"dark":"light";}else{var li=false;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("-auth-token")!==-1){li=true;break;}}}catch(e){}if(!li&&document.cookie.indexOf("-auth-token")!==-1){li=true;}r=(li&&od)?"dark":"light";}document.documentElement.dataset.theme=r;}catch(e){document.documentElement.dataset.theme="light";}})();` }} />
       </head>
       <body>
         <ConsentProvider>{children}</ConsentProvider>

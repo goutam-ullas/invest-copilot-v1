@@ -4092,6 +4092,7 @@ select.input,
 }
 .settingsThemePreview[data-preview="dark"] { background: #0a0b0d; }
 .settingsThemePreview[data-preview="light"] { background: #ffffff; border-color: rgba(0,0,0,0.12); }
+.settingsThemePreview[data-preview="system"] { background: linear-gradient(135deg, #ffffff 0 50%, #0a0b0d 50% 100%); }
 
 .settingsFooter {
   text-align: center;

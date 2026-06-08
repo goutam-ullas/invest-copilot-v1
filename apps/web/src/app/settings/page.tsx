@@ -735,9 +735,9 @@ function SettingsPageInner() {
             ref={(el) => { sectionRefs.current.appearance = el; }}
           >
             <h2 className="settingsSectionTitle">Appearance</h2>
-            <p className="small settingsMuted" style={{ marginBottom: 12 }}>Choose your preferred color theme.</p>
+            <p className="small settingsMuted" style={{ marginBottom: 12 }}>Choose your color theme. System follows your device.</p>
             <div style={{ display: "flex", gap: 12 }}>
-              {(["dark", "light"] as const).map((t) => (
+              {(["system", "light", "dark"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTheme(t)}
