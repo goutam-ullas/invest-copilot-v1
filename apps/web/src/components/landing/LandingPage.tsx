@@ -1,26 +1,23 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
 
 // ─── Static data ────────────────────────────────────────────────────────────
-// NOTE: PLANS / pricing section removed during beta — beta access is not
-// price-gated yet. Re-add the PLANS const + <PricingSection> + nav links
-// when pricing goes live.
+// NOTE: pricing stays hidden during beta — access is not price-gated yet.
+// The "free during beta" framing stands in for a plan comparison.
 
 const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
-  { q: "Will Dawo tell me what stocks to buy?", a: "Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research or screen for, and on every holding you own. It shows the math and the conditions that would change the call. You decide what to do." },
-  { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks, valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
-  { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions. Every research view passes a battery of automated checks before it reaches you - scenario probabilities must sum to 1.0, DCF assumptions must stay within industry bands, target prices must reconcile with peer multiples and consensus, and forensic scores (Piotroski, Beneish, Altman Z) must be clean. That's 56 validation metrics across 16 academic frameworks, run every time. Markets are noisy; our targets are conditional on specific assumptions you can see and disagree with. We'll publish detailed accuracy track records as our coverage history matures." },
-  { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic Claude as the primary reasoning model. Every data point is traceable to its source." },
+  { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research and on every holding you own, plus the conditions that would change the call. You decide what to do." },
+  { q: "Can I take my research with me?", a: "Yes. Export any verdict as a Markdown or PDF memo with its citations intact, and import your own spreadsheet model so Dawo can reconcile its view against yours and reprice the difference." },
+  { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks (Beneish, Piotroski, Altman Z), valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
+  { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions - and it measures itself. Every verdict is recorded with its conviction and target, then scored against what the stock actually did at 3, 6, and 12 months, using hit thresholds we publish. We're in beta, so the track record is still building; the live numbers and full methodology are on the track-record page. Our targets are conditional on assumptions you can see and disagree with." },
+  { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude as the primary reasoning model. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full research views including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
-  { q: "Is my portfolio data used to train AI models?", a: "No \u2014 and we contractually require the same of every model provider we use. Your portfolio data is sent only to produce your analysis, encrypted in transit, and isolated per account. We don\u2019t sell data or run ads." },
-  { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "ChatGPT and Perplexity generate answers from a single language model \u2014 they can summarize what they\u2019ve seen in training data, but they don\u2019t run real analysis. Dawo is different: every query activates a full research stack that pulls live SEC filings, runs valuation models, performs forensic accounting checks, and benchmarks results against peer-reviewed sources. You get a conviction score and an evidence trail, not a plausible-sounding paragraph. Think of it as the difference between asking a friend who reads the news and hiring an analyst who runs the numbers." },
+  { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "A general model summarizes what it read in training data - it doesn't run real analysis or measure itself. Dawo pulls live SEC filings, runs valuation models, performs forensic accounting checks, and scores its own track record against outcomes. You get a verdict, a conviction score, and an evidence trail you can open - not a plausible-sounding paragraph. It's the difference between a friend who reads the news and an analyst who runs the numbers." },
 ];
 
-// 2026-05-18 — demo stocks reworked from real tickers (NVDA / AAPL / COST)
-// to abstract illustrative companies. Real-ticker examples on a public
-// marketing surface read as security-specific stock-picking content
-// under the Adviser Act; abstract examples preserve the visual layout
-// of the demo without that exposure. See the pre-launch regulatory plan.
+// 2026-05-18 — abstract illustrative companies (not real tickers). Real-ticker
+// examples on a public marketing surface read as security-specific stock-picking
+// content under the Adviser Act; abstract examples preserve the layout without it.
 const DEMO_STOCKS = [
   {
     name: "Acme Industries", ticker: "ACME", price: "$182.81",
@@ -69,13 +66,14 @@ const DEMO_STOCKS = [
   },
 ];
 
+// Health tiles carry an inline plain-English gloss in the detail line.
 const DEMO_HEALTH_TILES = [
-  { label: "Concentration", value: "HHI: 1,847", status: "caution" as const, detail: "Top holding AAPL is 22%" },
-  { label: "Sector coverage", value: "8/11 sectors", status: "caution" as const, detail: "Missing Energy, Utilities, Materials" },
-  { label: "Valuation", value: "P/E: 24.3", status: "good" as const, detail: "In line with S&P 500" },
-  { label: "Beta", value: "1.12x", status: "good" as const, detail: "Market-like risk" },
-  { label: "Quality", value: "ROE: 28.4%", status: "good" as const, detail: "Above 15% threshold" },
-  { label: "Risk", value: "VaR: 2.8%", status: "good" as const, detail: "Daily 95% Value at Risk" },
+  { label: "Concentration", value: "HHI 1,847", status: "caution" as const, detail: "Top holding is 22% — how lopsided your bets are" },
+  { label: "Sector coverage", value: "8 / 11 sectors", status: "caution" as const, detail: "Missing energy, utilities, materials" },
+  { label: "Valuation", value: "P/E 24.3", status: "good" as const, detail: "In line with the S&P 500" },
+  { label: "Beta", value: "1.12x", status: "good" as const, detail: "Moves a bit more than the market" },
+  { label: "Quality", value: "ROE 28.4%", status: "good" as const, detail: "Well above the 15% bar" },
+  { label: "Risk", value: "VaR 2.8%", status: "good" as const, detail: "Your typical worst day, 95% of the time" },
 ];
 
 const DEMO_STRESS_ROWS = [
@@ -85,14 +83,39 @@ const DEMO_STRESS_ROWS = [
   { scenario: "Recession", impact: "-18.7%", loss: "-$9,350", vsSp: "Similar" },
 ];
 
-// ─── Helper functions ───────────────────────────────────────────────────────
+// What's-behind-a-verdict explainer — every term shown the way the product shows
+// it, paired with a plain-English gloss (the legibility / jargon-translation pillar).
+const VERDICT_ANATOMY = [
+  ["The verdict + conviction", "A clear call — Undervalued, Fairly valued, or Overvalued — and how strongly the evidence backs it."],
+  ["Bear · Base · Bull", "The price under a pessimistic, expected, and optimistic case. 'Now' is today's price; change an assumption and it recomputes."],
+  ["Piotroski 8/9", "Accounting-quality score; 9 is pristine."],
+  ["Beneish: Pass", "Screens for signs of earnings manipulation."],
+  ["Altman Z: Safe", "Bankruptcy-risk score; higher is safer."],
+  ["Valuation, cross-checked", "Fwd P/E, EV/EBITDA, FCF yield — never read alone, always against peers and analyst consensus."],
+];
+
+const SCREEN_EXAMPLES = [
+  "GARP: EPS growth ≥ 15%, PEG < 1.5, mkt cap > $5B",
+  "large-cap quality value, P/E under 18",
+  "dividend stocks with yield above 3%",
+  "high-growth tech, EPS growth ≥ 20%",
+];
+
+// vs-ChatGPT contrast rows: [general chatbot, Dawo].
+const COMPARE_ROWS = [
+  ["Answers from training data", "Pulls live SEC filings and market data on every run"],
+  ["A plausible paragraph", "A verdict, a conviction level, and a fair-value range"],
+  ["No accounting checks", "Beneish, Piotroski, Altman run every time"],
+  ["Can't tell you if it was right", "Scores every call against the outcome — methodology public"],
+  ["You can't open the math", "Every number traces to a dated source"],
+];
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const statusColor = (s: "good" | "caution" | "concern") =>
   s === "good" ? "var(--tone-good)" : s === "caution" ? "var(--tone-warn)" : "var(--tone-bad)";
-
 const statusLabel = (s: "good" | "caution" | "concern") =>
   s === "good" ? "Good" : s === "caution" ? "Caution" : "Concern";
-
 const vsSpColor = (v: string) =>
   v === "Better" ? "var(--tone-good)" : v === "Worse" ? "var(--tone-bad)" : "var(--muted)";
 
@@ -110,8 +133,8 @@ export function LandingPage() {
           <span
             style={{
               fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.08em",
-              textTransform: "uppercase", color: "var(--accent, #1A8FD4)",
-              border: "1px solid rgba(26,143,212,0.4)", borderRadius: 4,
+              textTransform: "uppercase", color: "var(--accent-text, #1A8FD4)",
+              border: "1px solid var(--accent-border, rgba(26,143,212,0.4))", borderRadius: 4,
               padding: "1px 5px", lineHeight: 1.4,
             }}
             title="Dawo is in beta — features and coverage are still evolving."
@@ -121,61 +144,51 @@ export function LandingPage() {
         </span>
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
-          <a href="/accuracy" className="landingNavLink">Accuracy</a>
-          <a href="#faq" className="landingNavLink">FAQ</a>
+          <a href="#depth" className="landingNavLink">What&apos;s behind a verdict</a>
+          <a href="/track-record" className="landingNavLink">Track record</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/signup" className="landingNavCta">Get started free</a>
+          <a href="/demo" className="landingNavCta">See it live</a>
         </div>
         <MobileMenuToggle />
       </nav>
 
-      {/* ── Hero ──────────────────────────────────────────────────
-          Phase 7.54b — text-only hero (no embedded demo). Compact
-          enough that the 2-col Sample section directly underneath
-          falls within the first viewport. */}
-      <section id="hero" className="landingSection landingHero">
-        <h1 className="landingH1">
-          Equity research <span style={{ color: "var(--accent)" }}>that shows its work.</span>
-        </h1>
-        <p className="landingSub">
-          Research any stock. Analyze your whole portfolio. Every call backed by an evidence trail.
-        </p>
-        <div className="landingCtas">
-          <a href="/demo" className="landingCtaPrimary">Try demo</a>
-          <a href="/signup" className="landingCtaPrimary landingCtaAlt">Get started free</a>
+      {/* ── Hero: action-oriented copy + the real research card as the artifact ── */}
+      <section className="landingSection landingHero">
+        <div className="landingHeroGrid">
+          <div className="landingHeroCopy">
+            <h1 className="landingH1">
+              Research any stock — and your whole portfolio — <span style={{ color: "var(--accent)" }}>like a pro.</span>
+            </h1>
+            <p className="landingSub">
+              Dawo runs the valuation, checks the accounting, stress-tests the downside, and answers the
+              questions you actually have — every verdict traceable to SEC filings and market data.
+              Research for your decisions, not stock tips.
+            </p>
+            <div className="landingCtas">
+              <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
+              <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
+            </div>
+            <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
+              Free during beta · Read-only broker access · Not financial advice
+            </p>
+          </div>
+          <div className="landingHeroArtifact">
+            <DemoCycler stocks={DEMO_STOCKS} />
+            <p className="landingHeroArtifactCaption">
+              Every verdict leads with the call and the conviction. The evidence is one click away.
+            </p>
+          </div>
         </div>
-        <p style={{ marginTop: 10, fontSize: "0.78rem", color: "var(--muted)" }}>
-          Free during beta · No credit card required
-        </p>
       </section>
 
-      {/* ── Product Preview (autoplay video of real product) ──── */}
-      <section className="landingSection" style={{ maxWidth: 1000, margin: "0 auto", padding: "0 24px 48px" }}>
-        <div className="landingScreenshotFrame">
-          <video
-            src="/product-preview.mp4"
-            autoPlay
-            muted
-            loop
-            playsInline
-            className="landingScreenshotImg"
-            aria-label="Dawo product demo — diagnosing a portfolio, browsing ideas, and researching a stock"
-          />
-        </div>
-        <p style={{ textAlign: "center", fontSize: "0.74rem", color: "var(--muted)", marginTop: 12 }}>
-          Ask any question. Get institutional-grade research with a full evidence trail.
-        </p>
-      </section>
-
-      {/* ── How it works + Sample ─────────────────────────────── */}
-      <section id="sample" className="landingSection">
-        {/* How it works — merged into the sample section */}
-        <h2 className="landingSectionTitle" id="how">How it works</h2>
-        <div className="landingSteps" style={{ marginBottom: 48 }}>
+      {/* ── How it works ──────────────────────────────────────── */}
+      <section id="how" className="landingSection">
+        <h2 className="landingSectionTitle">How it works</h2>
+        <div className="landingSteps">
           {[
-            { icon: "1", title: "Start with any stock, or your portfolio", desc: "Research any ticker, or connect via CSV or broker link to analyze the full picture - holdings, sectors, concentration, and risk." },
-            { icon: "2", title: "Get your analysis", desc: "Every holding goes through DCF, peer comps, forensic accounting, and scenario stress tests, plus a portfolio-level risk scan. You get a full health report." },
-            { icon: "3", title: "Answers, not opinions", desc: "Every stock has a research view with a conviction score, scenario range, the conditions that flip the view, and forensic checks - each with the evidence trail behind it. Follow up in plain English." },
+            { icon: "1", title: "Start with a ticker or your portfolio", desc: "Research any stock by symbol, or connect your brokerage (read-only) or upload a CSV to bring in everything you own." },
+            { icon: "2", title: "Dawo runs its research pipeline", desc: "Live filings and market data feed a valuation, peer comps, forensic accounting checks, and a scenario stress test — plus a portfolio-level risk scan." },
+            { icon: "3", title: "You get a verdict you can interrogate", desc: "A clear call with a conviction score, the conditions that would flip it, and a source for every number. Follow up in plain English." },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
               <div className="landingStepIcon">{step.icon}</div>
@@ -184,74 +197,43 @@ export function LandingPage() {
             </div>
           ))}
         </div>
+      </section>
 
-        <div className="landingSampleGrid">
-          {/* LHS — every stock, fully analyzed */}
-          <div className="landingSampleCol">
-            <div className="landingSampleColHeader">
-              <h2 className="landingSampleColTitle">Every stock, fully analyzed</h2>
-              <p className="landingSampleColSub">Pick any ticker. Get a valuation verdict, forensic checks, and a conviction score - grounded in SEC filings.</p>
+      {/* ── Depth: what's behind a verdict (legibility + jargon translation) ── */}
+      <section id="depth" className="landingSection">
+        <h2 className="landingSectionTitle">What actually happens behind a verdict</h2>
+        <p className="landingSectionSub">
+          Most AI gives you a paragraph. Dawo gives you a research file — every step visible, every term in plain English.
+        </p>
+        <div style={{ maxWidth: 720, margin: "22px auto 0", display: "grid", gap: 10 }}>
+          {VERDICT_ANATOMY.map(([term, gloss]) => (
+            <div
+              key={term}
+              style={{
+                display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap",
+                background: "var(--card)", border: "1px solid var(--border-soft)",
+                borderRadius: 10, padding: "12px 16px",
+              }}
+            >
+              <strong style={{ color: "var(--text)", fontSize: "0.9rem", minWidth: 150 }}>{term}</strong>
+              <span className="landingTermGloss" style={{ fontSize: "0.86rem", flex: 1, minWidth: 200, lineHeight: 1.5 }}>{gloss}</span>
             </div>
-            <DemoCycler stocks={DEMO_STOCKS} />
-            <p className="landingDemoDisclaimer">Sample layout, illustrative companies. <a href="/demo">Run Dawo live on AAPL, NVDA, or any ticker →</a></p>
-          </div>
-
-          {/* RHS — every portfolio, scored across six health dimensions */}
-          <div className="landingSampleCol">
-            <div className="landingSampleColHeader">
-              <h2 className="landingSampleColTitle">Every portfolio, scored across six health dimensions</h2>
-              <p className="landingSampleColSub">Concentration, sector coverage, valuation, volatility, quality, and downside risk - plus stress tests for real scenarios.</p>
-            </div>
-            <div className="landingHealthGrid">
-              {DEMO_HEALTH_TILES.map((tile) => (
-                <div key={tile.label} className="landingHealthTile">
-                  <div className="landingHealthTileLabel">{tile.label}</div>
-                  <div className="landingHealthTileValue">{tile.value}</div>
-                  <div className="landingHealthTileStatus" style={{ color: statusColor(tile.status) }}>{statusLabel(tile.status)}</div>
-                  <div className="landingHealthTileDetail">{tile.detail}</div>
-                </div>
-              ))}
-            </div>
-            <table className="landingStressTable">
-              <thead>
-                <tr><th>Scenario</th><th>Impact</th><th>Dollar Loss</th><th>vs S&amp;P</th></tr>
-              </thead>
-              <tbody>
-                {DEMO_STRESS_ROWS.map((row) => (
-                  <tr key={row.scenario}>
-                    <td style={{ fontWeight: 500 }}>{row.scenario}</td>
-                    <td style={{ color: "var(--tone-bad)", fontWeight: 600 }}>{row.impact}</td>
-                    <td style={{ color: "var(--tone-bad)" }}>{row.loss}</td>
-                    <td style={{ color: vsSpColor(row.vsSp), fontWeight: 500 }}>{row.vsSp}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
-          </div>
+          ))}
         </div>
+        <p className="landingDemoDisclaimer">
+          Every figure traces to a dated SEC filing or market feed. Nothing here is a guess dressed up as a fact.
+        </p>
 
-        {/* Discover — screening + ranked ideas. Dawo isn't only your
-            portfolio; it researches and screens the whole market. */}
-        <div style={{ marginTop: 56 }}>
-          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>
-            Find ideas, not just track them
-          </h3>
-          <p className="landingSectionSub">
-            Screen the market in plain English, or browse ranked opportunities with the valuation math and evidence behind each one.
-          </p>
+        {/* Screening — Dawo researches the whole market, not just what you own. */}
+        <div style={{ marginTop: 48 }}>
+          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>Not sure what to research? Screen in plain English.</h3>
+          <p className="landingSectionSub">Describe what you&apos;re looking for; Dawo maps it to factor scores, valuation, and consensus — and every match is one click from a full research view.</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 14 }}>
-            {[
-              "GARP: EPS growth ≥ 15%, PEG < 1.5, mkt cap > $5B",
-              "large-cap quality value, P/E under 18",
-              "dividend stocks with yield above 3%",
-              "high-growth tech, EPS growth ≥ 20%",
-            ].map((q) => (
+            {SCREEN_EXAMPLES.map((q) => (
               <span
                 key={q}
                 style={{
-                  fontSize: "0.78rem", color: "var(--muted)",
-                  background: "var(--bg-inset)",
+                  fontSize: "0.78rem", color: "var(--muted)", background: "var(--bg-inset)",
                   border: "1px solid var(--border, rgba(255,255,255,0.10))",
                   borderRadius: 16, padding: "6px 13px", whiteSpace: "nowrap",
                 }}
@@ -260,215 +242,179 @@ export function LandingPage() {
               </span>
             ))}
           </div>
-          <p className="landingDemoDisclaimer">Plain-English screens map to factor scores, valuation, and consensus — every match is researchable in one click.</p>
-        </div>
-
-        {/* Chat preview — Phase 8.1 (2026-05-15). Rewritten to authentically
-            showcase the new agentic flow: visible plan, step-by-step
-            progress, structured synthesis with action items, and context-
-            aware continuation chips. Distinguishes the experience from
-            generic chatbots that just generate text. */}
-        <div style={{ marginTop: 56 }}>
-          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>
-            Ask anything in plain English
-          </h3>
-          <p className="landingSectionSub">
-            Complex questions get a visible plan, step-by-step execution, and a structured conclusion with action items. Quick lookups stay quick. Either way, every number traces back to real tool runs against live data — not a plausible-sounding paragraph.
-          </p>
-          <div className="landingChatWrap">
-            <div className="landingChatBubbleUser">
-              Walk me through what&apos;s wrong with my portfolio. Propose 3 specific rebalancing moves.
-            </div>
-
-            <div className="landingChatBubbleBot">
-              {/* Plan card — steps with completion checks */}
-              <div
-                style={{
-                  fontSize: "0.62rem",
-                  fontWeight: 800,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  color: "var(--muted)",
-                  marginBottom: 6,
-                }}
-              >
-                Plan · 4 of 4 done
-              </div>
-              <ul
-                style={{
-                  margin: "0 0 14px",
-                  padding: 0,
-                  listStyle: "none",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 4,
-                }}
-              >
-                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Mapped concentration — single-stock + sector risk</li>
-                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Pulled factor tilts — growth, value, momentum, quality</li>
-                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Stress-tested top 3 risks across COVID, GFC, rate shock</li>
-                <li><span style={{ color: "var(--tone-good, #4ade80)" }}>✓</span> Surfaced missing sectors → quality candidates</li>
-              </ul>
-
-              {/* Bottom line */}
-              <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
-                <strong>Bottom line:</strong> Your portfolio is fundamentally one bet — tech growth. UBER alone is 34% (7× a typical weight). A market dislocation hits twice as hard as the S&amp;P.
-              </div>
-
-              {/* Action items */}
-              <div style={{ marginTop: 12 }}>
-                <strong>Action items:</strong>
-                <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
-                  <li>Trim UBER 34% → 15%, freeing ~$9.5k</li>
-                  <li>Add VHT (healthcare) + KO (staples) at 5% each</li>
-                  <li>Keep 5% in AGG to dampen rate-shock drawdown</li>
-                </ol>
-              </div>
-
-              {/* Watch-next */}
-              <div
-                style={{
-                  marginTop: 12,
-                  paddingTop: 10,
-                  borderTop: "1px solid var(--border-soft)",
-                  fontSize: "0.82rem",
-                  color: "var(--muted)",
-                }}
-              >
-                <strong>Watch next:</strong> Q2 tech earnings (mid-July) · CPI release May 14
-              </div>
-            </div>
-          </div>
-          <div className="landingChatPills">
-            <span className="landingChatPill">Run the rebalance simulation</span>
-            <span className="landingChatPill">Compare UBER vs LYFT vs DASH</span>
-            <span className="landingChatPill">What if rates spike instead?</span>
-            <span className="landingChatPill">Deep dive on UBER</span>
-          </div>
         </div>
       </section>
 
-      {/* How it works section merged into Sample above */}
-
-      {/* ── Trust Banner ──────────────────────────────────────────
-          Phase 7.23n: numbers refreshed against the actual source-of-
-          truth (not the .md files, which are stale).
-            - 100+ engines: `services/api/app/engines/` has 117 .py
-              files; netting infra → ~100 analysis engines.
-            - 56 validation metrics: sum of per-benchmark metric checks
-              across 16 benchmark categories in `accuracy/page.tsx`.
-            - 16 frameworks: named academic/industry models each
-              benchmark category implements (Beneish, Piotroski,
-              Sloan, Sharpe, Sortino, DCF/Gordon, CAPM, VaR/CVaR,
-              HHI, etc.)
-            - "Sources cited" — LA verdicts include evidence_ids +
-              filing date stamps for every claim. */}
+      {/* ── Portfolio use case (clearly separated) ──────────────── */}
       <section className="landingSection">
-        <div className="landingTrustSection">
-          <h2 className="landingSectionTitle">Verified by construction</h2>
-          <div className="landingTrustStats">
-            <div className="landingTrustStat"><div className="landingTrustStatNum">100+</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Validation checks<br />run on every verdict</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">16</div><div className="landingTrustStatLabel">Academic frameworks<br />Beneish, Piotroski, DCF, CAPM&hellip;</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">SEC</div><div className="landingTrustStatLabel">filings + institutional<br />data on every verdict</div></div>
+        <h2 className="landingSectionTitle">Already invested? See your portfolio the way a risk desk would.</h2>
+        <p className="landingSectionSub">
+          Connect your brokerage read-only, or upload a CSV. Dawo merges every account into one view,
+          scores six health dimensions, and stress-tests it against real market scenarios.
+        </p>
+        <div style={{ maxWidth: 760, margin: "22px auto 0" }}>
+          <div className="landingHealthGrid">
+            {DEMO_HEALTH_TILES.map((tile) => (
+              <div key={tile.label} className="landingHealthTile">
+                <div className="landingHealthTileLabel">{tile.label}</div>
+                <div className="landingHealthTileValue">{tile.value}</div>
+                <div className="landingHealthTileStatus" style={{ color: statusColor(tile.status) }}>{statusLabel(tile.status)}</div>
+                <div className="landingHealthTileDetail">{tile.detail}</div>
+              </div>
+            ))}
+          </div>
+          <table className="landingStressTable">
+            <thead>
+              <tr><th>Scenario</th><th>Impact</th><th>Dollar loss</th><th>vs S&amp;P</th></tr>
+            </thead>
+            <tbody>
+              {DEMO_STRESS_ROWS.map((row) => (
+                <tr key={row.scenario}>
+                  <td style={{ fontWeight: 500 }}>{row.scenario}</td>
+                  <td style={{ color: "var(--tone-bad)", fontWeight: 600 }}>{row.impact}</td>
+                  <td style={{ color: "var(--tone-bad)" }}>{row.loss}</td>
+                  <td style={{ color: vsSpColor(row.vsSp), fontWeight: 500 }}>{row.vsSp}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
+        </div>
+      </section>
+
+      {/* ── Conversational / agentic flow (research-framed) ─────── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">Ask in plain English. Get a plan, the work, and a conclusion.</h2>
+        <p className="landingSectionSub">
+          Complex questions get a visible plan, step-by-step execution against live data, and a structured
+          answer with next steps. Either way, every number comes from a real tool run you can open — not a
+          plausible-sounding paragraph.
+        </p>
+        <div className="landingChatWrap">
+          <div className="landingChatBubbleUser">
+            My portfolio feels too concentrated. Walk me through the risk and suggest how to spread it out.
+          </div>
+          <div className="landingChatBubbleBot">
+            <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
+              Plan · 4 of 4 done
+            </div>
+            <ul style={{ margin: "0 0 14px", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4 }}>
+              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Mapped concentration — single-stock + sector</li>
+              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Pulled factor tilts — growth, value, quality</li>
+              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Stress-tested the top risks — 2008, COVID, rate shock</li>
+              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Found the gaps → screened quality candidates to fill them</li>
+            </ul>
+            <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
+              <strong>Bottom line:</strong> Your portfolio is essentially one bet — large-cap tech. Your top
+              holding is ~34%, about 7× a typical single-name weight, so a tech drawdown would hit you roughly
+              twice as hard as the S&amp;P.
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <strong>Worth considering:</strong> trimming the top name toward ~15%, and adding sectors you
+              don&apos;t hold (healthcare, staples) to cut single-sector risk. Here&apos;s the math behind each →
+            </div>
+            <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-soft)", fontSize: "0.82rem", color: "var(--muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <span><strong>Watch next:</strong> next tech earnings (mid-July) · CPI release</span>
+              <span style={{ color: "var(--accent-text)", fontWeight: 600 }}>3 sources</span>
+            </div>
           </div>
         </div>
-      </section>
-
-      {/* ── Pricing ───────────────────────────────────────────────
-          Removed during beta — beta access is not price-gated yet.
-          Re-add the PLANS const + <PricingSection> + nav/mobile links
-          when pricing goes live. */}
-
-      {/* ── Final CTA ─────────────────────────────────────────────
-          Phase 7.49 (#2, #3) — title rewritten to be less salesy;
-          collapsed two confusing CTAs ("Start 14-day free trial" +
-          "or start free") into one primary `Get started` + secondary
-          anchor jump back to the sample. */}
-      <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
-        <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>See it on your portfolio.</h2>
-        <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-          <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Try demo</a>
-          <a href="/signup" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--card2)", border: "1px solid var(--border-strong)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>Get started free</a>
+        <div className="landingChatPills">
+          <span className="landingChatPill">Show the rebalance math</span>
+          <span className="landingChatPill">Compare my top holding to its closest peers</span>
+          <span className="landingChatPill">What if rates spike instead?</span>
+          <span className="landingChatPill">Deep-dive my top holding</span>
         </div>
+        <p className="landingDemoDisclaimer">Suggestions are research, not personalized advice. You decide what to do.</p>
       </section>
 
-      {/* ── Trust & Privacy ────────────────────────────────────────
-          Phase 7.49 (#4) — section title rewritten from "Your portfolio,
-          your data" (incomplete-sounding) to "What we do with your data".
-          (#5) Added "Read-only broker access" as a 6th tile, broken out
-          from the previous "Secure by design" bundle so it stands alone. */}
-      <section className="landingTrust">
-        <h3 className="landingTrustTitle">What we do with your data</h3>
-        <div className="landingTrustGrid">
+      {/* ── Trust / differentiation (self-measurement-led, condensed) ── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">Why trust a verdict from Dawo?</h2>
+        <div className="landingTrustHero">
+          <div className="landingTrustHeroTitle">We keep score — out loud.</div>
+          <p className="landingTrustHeroBody">
+            Dawo records every verdict and measures it against what the stock actually did at 3, 6, and 12
+            months, using thresholds we publish. We&apos;re in beta, so the track record is still building — but
+            the methodology is public and the live numbers are one click away. A general chatbot can&apos;t show
+            you this, because it never kept score.
+          </p>
+          <a href="/track-record" className="landingCtaPrimary" style={{ fontSize: "0.85rem", padding: "9px 18px" }}>See the live track record →</a>
+        </div>
+        <div className="landingTrustGrid" style={{ marginTop: 8 }}>
           <div className="landingTrustItem">
-            <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-            <strong>We analyze your data. We never train on it.</strong>
-            <span>Your portfolio is used only to run your analysis - never to train AI models or improve anyone else&apos;s.</span>
+            <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
+            <strong>Every claim is sourced.</strong>
+            <span>Filings, analyst consensus, earnings calls, and forensic signals sit next to the verdict — each dated and traceable.</span>
           </div>
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
-            <strong>Encrypted end to end</strong>
-            <span>Your portfolio data is encrypted in transit and at rest.</span>
-          </div>
-          <div className="landingTrustItem">
-            <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg></div>
-            <strong>No ads, ever</strong>
-            <span>We make money from subscriptions, not from selling your data or showing ads.</span>
-          </div>
-          <div className="landingTrustItem">
-            <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
-            <strong>Transparent by design</strong>
-            <span>Every analysis carries an evidence trail - filings, analyst consensus, earnings calls, forensic signals - visible alongside the verdict.</span>
+            <strong>Read-only by design.</strong>
+            <span>Connect your broker to analyze it. Dawo can see balances and positions — it can never place a trade or move money.</span>
           </div>
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
-            <strong>Secure by design</strong>
-            <span>Enterprise-grade encryption, isolated per-account storage, and routine security audits.</span>
-          </div>
-          {/* Phase 7.49 (#5) — sixth tile: read-only broker access. */}
-          <div className="landingTrustItem">
-            <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7"/><path d="M12 5v14"/><path d="M2 12s3 7 10 7 10-7 10-7"/></svg></div>
-            <strong>Read-only broker access</strong>
-            <span>We can see balances and positions. We can&apos;t place trades or move money - ever.</span>
+            <strong>Never used to train AI.</strong>
+            <span>Your portfolio is used only to produce your analysis — we require the same of every model provider, including Anthropic&apos;s Claude. No ads, no data sales.</span>
           </div>
         </div>
       </section>
 
-      {/* ── FAQ (client island) ───────────────────────────────────
-          Phase 7.49 (#6) — moved to the last content section before
-          the footer. The page's longest read sits at the bottom so
-          anyone still scrolling has the answers right there. Trust &
-          Privacy precedes FAQ because FAQ links into it ("Is my
-          portfolio data used to train AI models?"). */}
+      {/* ── vs ChatGPT ────────────────────────────────────────── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">Isn&apos;t this just ChatGPT for stocks?</h2>
+        <p className="landingSectionSub">No. A general model summarizes what it read. Dawo runs the analysis.</p>
+        <div className="landingCompare">
+          <div className="landingCompareCol">
+            <div className="landingCompareHead">A general chatbot</div>
+            {COMPARE_ROWS.map((r) => <div key={r[0]} className="landingCompareRow">{r[0]}</div>)}
+          </div>
+          <div className="landingCompareCol landingCompareColB">
+            <div className="landingCompareHead">Dawo</div>
+            {COMPARE_ROWS.map((r) => <div key={r[1]} className="landingCompareRow">{r[1]}</div>)}
+          </div>
+        </div>
+        <p className="landingDemoDisclaimer">The difference between a friend who reads the news and an analyst who runs the numbers.</p>
+      </section>
+
+      {/* ── FAQ ───────────────────────────────────────────────── */}
       <section id="faq" className="landingSection">
         <h2 className="landingSectionTitle">Frequently asked questions</h2>
         <FaqAccordion faqs={FAQS} />
       </section>
 
-      {/* ── Footer ──────────────────────────────────────────────── */}
+      {/* ── Final CTA ─────────────────────────────────────────── */}
+      <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
+        <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--text)", marginBottom: 8 }}>
+          See what your portfolio looks like under the hood.
+        </h2>
+        <p className="landingSectionSub" style={{ marginBottom: 22 }}>No signup, no credit card — the demo loads a sample portfolio you can poke at.</p>
+        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+          <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
+          <a href="/signup" className="landingHeroSecondary">Create a free account →</a>
+        </div>
+      </section>
+
+      {/* ── Footer ────────────────────────────────────────────── */}
       <footer className="landingFooter">
+        <div className="landingFooterCredential" style={{ marginBottom: 14, fontWeight: 600 }}>
+          🏆 Best Project — Product Faculty AI PM Demo Day · judged by product leaders from OpenAI, Anthropic &amp; Menlo Ventures.
+        </div>
         <div className="landingFooterLinks">
-          <a href="/#sample">Sample</a>
-          <a href="/accuracy">Accuracy</a>
+          <a href="/demo">Demo</a>
+          <a href="/track-record">Track record</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>
-        {/* Social links — add back when profiles are created */}
         <div className="landingFooterCopy">&copy; 2026 Dawo</div>
-        {/* Phase 7.53 — beta indicator on the marketing footer. */}
         <div className="landingFooterBeta">
           <span className="landingFooterBetaTag">BETA</span>
           <span>Feedback shapes the roadmap.</span>
           <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
         </div>
-        {/* Award credential. */}
-        <div className="landingFooterCredential">
-          Best Project — Product Faculty AI PM Demo Day · judged by product leaders from OpenAI, Anthropic &amp; Menlo Ventures.
-        </div>
         <p className="landingDisclaimer">
-          Dawo provides data-driven portfolio analysis for informational and educational purposes only.
+          Dawo provides data-driven investment research for informational and educational purposes only.
           Nothing on this site constitutes investment advice, financial advice, or any form of professional guidance.
           Always conduct your own research and consult a qualified financial advisor before making investment decisions.
           Past performance does not guarantee future results. Investing involves risk, including possible loss of principal.

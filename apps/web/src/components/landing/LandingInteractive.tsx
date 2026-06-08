@@ -94,10 +94,11 @@ type DemoStock = {
   targets: { bear: string; base: string; bull: string };
 };
 
+// Theme-aware tone tokens (light + dark safe) — was raw rgba that broke in light mode.
 const VERDICT_COLORS: Record<string, { bg: string; border: string; text: string }> = {
-  good: { bg: "rgba(52,199,89,0.12)", border: "1px solid rgba(52,199,89,0.3)", text: "var(--tone-good)" },
-  warn: { bg: "rgba(255,204,0,0.12)", border: "1px solid rgba(255,204,0,0.3)", text: "var(--tone-warn)" },
-  bad: { bg: "rgba(255,69,58,0.12)", border: "1px solid rgba(255,69,58,0.3)", text: "var(--tone-bad)" },
+  good: { bg: "var(--tone-good-bg)", border: "1px solid var(--tone-good-border)", text: "var(--tone-good)" },
+  warn: { bg: "var(--tone-warn-bg)", border: "1px solid var(--tone-warn-border)", text: "var(--tone-warn)" },
+  bad: { bg: "var(--tone-bad-bg)", border: "1px solid var(--tone-bad-border)", text: "var(--tone-bad)" },
 };
 
 export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
@@ -408,12 +409,12 @@ export function MobileMenuToggle() {
       </button>
       {open && (
         <div className="landingMobileMenu" onClick={() => setOpen(false)}>
-          <a href="#sample">Sample</a>
           <a href="#how">How it works</a>
-          <a href="/accuracy">Accuracy</a>
+          <a href="#depth">What&apos;s behind a verdict</a>
+          <a href="/track-record">Track record</a>
           <a href="#faq">FAQ</a>
           <a href="/login">Sign in</a>
-          <a href="/login" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>Get started free</a>
+          <a href="/demo" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>See it live</a>
         </div>
       )}
     </>
