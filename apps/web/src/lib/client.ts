@@ -3729,6 +3729,34 @@ export async function blendValuation(
   });
 }
 
+// ── Valuation edits (persist "my model") ────────────────────────
+export type SavedValuationEdits = {
+  found?: boolean;
+  symbol?: string;
+  assumptions?: Record<string, Record<string, number>> | null;
+  method_weights?: Record<string, number> | null;
+  probabilities?: Record<string, number> | null;
+  updated_at?: string | null;
+};
+
+/** Persist the user's reworked valuation for a symbol ("Save my model"). Empty edits clears it. */
+export async function saveValuationEdits(
+  symbol: string,
+  edits: { assumptions?: unknown; method_weights?: unknown; probabilities?: unknown },
+): Promise<{ ok?: boolean; symbol?: string; error?: string }> {
+  const sym = symbol.trim().toUpperCase();
+  return fetchJson(`/engines/valuation-edits/${encodeURIComponent(sym)}`, {
+    method: "POST",
+    body: JSON.stringify(edits),
+  });
+}
+
+/** Fetch the user's saved valuation edits for a symbol (rehydrate the editors). */
+export async function getValuationEdits(symbol: string): Promise<SavedValuationEdits> {
+  const sym = symbol.trim().toUpperCase();
+  return fetchJson(`/engines/valuation-edits/${encodeURIComponent(sym)}`);
+}
+
 export type SensitivityGrid = {
   ok: boolean;
   symbol: string;

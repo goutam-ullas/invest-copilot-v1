@@ -150,6 +150,68 @@ export function ValuationTab(props: ValuationTabProps) {
   // from the read-only MethodologyFrame's "Adjust →" affordance. Opens on
   // mount when the user arrived via the hero "Adjust the assumptions" CTA.
   const [adjustWeights, setAdjustWeights] = React.useState(autoExpand ?? false);
+
+  // "Save my model" — persist the user's reworked valuation (method weights /
+  // scenario odds / per-scenario assumptions) to their account; rehydrate the
+  // editors on return. Capture is read off each editor's live blend result;
+  // assumptions come via ScenarioAssumptionEditor's onAssumptionsChange.
+  const [savedEdits, setSavedEdits] = React.useState<{
+    found?: boolean;
+    method_weights?: Record<string, number> | null;
+    probabilities?: Record<string, number> | null;
+    assumptions?: Record<string, Record<string, number>> | null;
+  } | null>(null);
+  const [saveState, setSaveState] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
+  const editsRef = React.useRef<{
+    method_weights?: Record<string, number>;
+    probabilities?: Record<string, number>;
+    assumptions?: Record<string, Record<string, number>>;
+  }>({});
+
+  React.useEffect(() => {
+    if (!symbol || symbol === "???") { setSavedEdits(null); editsRef.current = {}; return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { getValuationEdits } = await import("@/lib/client");
+        const e = await getValuationEdits(symbol);
+        if (cancelled) return;
+        if (e?.found) {
+          setSavedEdits(e);
+          editsRef.current = {
+            method_weights: e.method_weights ?? undefined,
+            probabilities: e.probabilities ?? undefined,
+            assumptions: e.assumptions ?? undefined,
+          };
+        } else {
+          setSavedEdits(null);
+          editsRef.current = {};
+        }
+      } catch { /* no saved edits — fine */ }
+    })();
+    return () => { cancelled = true; };
+  }, [symbol]);
+
+  const touchEdits = React.useCallback(() => setSaveState((s) => (s === "saved" ? "idle" : s)), []);
+  const captureWeights = React.useCallback((r: any) => {
+    if (r?.weights_used) { editsRef.current.method_weights = r.weights_used; touchEdits(); }
+  }, [touchEdits]);
+  const captureProbs = React.useCallback((r: any) => {
+    if (r?.probability_weights) { editsRef.current.probabilities = r.probability_weights; touchEdits(); }
+  }, [touchEdits]);
+  const captureAssumptions = React.useCallback((ov: Record<string, Record<string, number>>) => {
+    editsRef.current.assumptions = ov && Object.keys(ov).length ? ov : undefined;
+    touchEdits();
+  }, [touchEdits]);
+  const handleSaveModel = React.useCallback(async () => {
+    if (!symbol || symbol === "???") return;
+    setSaveState("saving");
+    try {
+      const { saveValuationEdits } = await import("@/lib/client");
+      await saveValuationEdits(symbol, editsRef.current);
+      setSaveState("saved");
+    } catch { setSaveState("error"); }
+  }, [symbol]);
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
   const scenarios = data?.scenarios || {};
@@ -287,6 +349,8 @@ export function ValuationTab(props: ValuationTabProps) {
                 }
                 methodLimits={scenarioDetail.modeling_frame.method_limits}
                 variant="inline"
+                appliedWeights={savedEdits?.method_weights ?? undefined}
+                onResult={captureWeights}
               />
               {/* Scenario odds — same canvas component; reprices the expected
                   value live as the user shifts bull/base/bear likelihoods. */}
@@ -298,6 +362,8 @@ export function ValuationTab(props: ValuationTabProps) {
                   bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
                 }}
                 variant="inline"
+                appliedProbabilities={savedEdits?.probabilities ?? undefined}
+                onResult={captureProbs}
               />
               {/* Per-scenario assumption editor — edit bear/base/bull DCF
                   inputs; the blended scenario value reprices live. */}
@@ -305,7 +371,36 @@ export function ValuationTab(props: ValuationTabProps) {
                 symbol={symbol}
                 perScenarioAssumptions={scenarioDetail.per_scenario_assumptions}
                 variant="inline"
+                savedOverrides={savedEdits?.assumptions ?? undefined}
+                onAssumptionsChange={captureAssumptions}
               />
+
+              {/* Save my model — persist weights / odds / assumptions to the account. */}
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
+                <button
+                  type="button"
+                  onClick={handleSaveModel}
+                  disabled={saveState === "saving"}
+                  style={{
+                    fontSize: "0.74rem", fontWeight: 600,
+                    color: saveState === "saved" ? "var(--tone-good)" : "var(--accent)",
+                    background: "var(--accent-bg, var(--card2))",
+                    border: `1px solid ${saveState === "saved" ? "var(--tone-good-border, var(--border))" : "var(--accent-border, var(--border))"}`,
+                    borderRadius: 7, padding: "5px 12px",
+                    cursor: saveState === "saving" ? "default" : "pointer",
+                    opacity: saveState === "saving" ? 0.6 : 1, fontFamily: "inherit",
+                  }}
+                >
+                  {saveState === "saving" ? "Saving…" : saveState === "saved" ? "✓ Saved" : "Save my model"}
+                </button>
+                <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
+                  {saveState === "error"
+                    ? "Couldn't save — try again."
+                    : savedEdits?.found
+                      ? "Your saved model is loaded — it reopens with your numbers."
+                      : "Keeps your weights, odds & assumptions on your account."}
+                </span>
+              </div>
             </div>
           )}
         </>

@@ -51,6 +51,13 @@ type Props = {
   /** Phase 5 — seed one scenario's sliders to a copilot what-if (provenance
    *  shown). Absent → unchanged behavior. */
   appliedOverrides?: AppliedAssumptionOverrides | null;
+  /** Persisted "save my model" per-scenario overrides (paramKey-based, all
+   *  scenarios). Folded into the initial values so the editor reopens with the
+   *  user's saved numbers; the analyst seed stays the dirty/reset reference. */
+  savedOverrides?: Record<string, Record<string, number>> | null;
+  /** Emits the current per-scenario overrides (paramKey-based) on change, so a
+   *  parent can persist them ("Save my model"). */
+  onAssumptionsChange?: (overrides: Record<string, Record<string, number>>) => void;
 };
 
 type ScenValues = Record<Scen, Record<string, number>>;
@@ -83,6 +90,22 @@ function mergeApplied(base: ScenValues, applied: AppliedAssumptionOverrides | nu
   return next;
 }
 
+/** Fold persisted per-scenario "save my model" overrides (paramKey-based, all
+ *  scenarios) into the seeded values; the seed stays the dirty/reset reference. */
+function mergeSavedAll(base: ScenValues, saved: Record<string, Record<string, number>> | null | undefined): ScenValues {
+  if (!saved) return base;
+  const next: ScenValues = { bear: { ...base.bear }, base: { ...base.base }, bull: { ...base.bull } };
+  for (const s of SCEN) {
+    const ov = saved[s];
+    if (!ov) continue;
+    for (const sl of SLIDERS) {
+      const dv = ov[sl.paramKey];
+      if (dv != null && Number.isFinite(dv)) next[s][sl.key] = Math.max(sl.min, Math.min(sl.max, dv));
+    }
+  }
+  return next;
+}
+
 function fmtPrice(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
   return `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
@@ -94,10 +117,13 @@ export function ScenarioAssumptionEditor({
   onResult,
   variant = "panel",
   appliedOverrides,
+  savedOverrides,
+  onAssumptionsChange,
 }: Props) {
   const seeds = useMemo(() => seedAll(perScenarioAssumptions), [perScenarioAssumptions]);
   const seedsKey = useMemo(() => JSON.stringify(seeds), [seeds]);
   const appliedKey = useMemo(() => JSON.stringify(appliedOverrides ?? null), [appliedOverrides]);
+  const savedKey = useMemo(() => JSON.stringify(savedOverrides ?? null), [savedOverrides]);
   // Slider keys touched by the what-if (for the provenance pill on the active scenario).
   const appliedSliderKeys = useMemo(() => {
     const s = new Set<string>();
@@ -107,7 +133,7 @@ export function ScenarioAssumptionEditor({
   }, [appliedOverrides]);
 
   const [active, setActive] = useState<Scen>(isScen(appliedOverrides?.scenario) ? appliedOverrides!.scenario as Scen : "base");
-  const [values, setValues] = useState<ScenValues>(() => mergeApplied(seeds, appliedOverrides));
+  const [values, setValues] = useState<ScenValues>(() => mergeSavedAll(mergeApplied(seeds, appliedOverrides), savedOverrides));
   const [result, setResult] = useState<BlendResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -116,11 +142,11 @@ export function ScenarioAssumptionEditor({
   // new what-if is applied. The applied deltas survive the async psa load by
   // being folded back in on every re-seed.
   useEffect(() => {
-    setValues(mergeApplied(seeds, appliedOverrides));
+    setValues(mergeSavedAll(mergeApplied(seeds, appliedOverrides), savedOverrides));
     setResult(null);
     setFailed(false);
     if (isScen(appliedOverrides?.scenario)) setActive(appliedOverrides!.scenario as Scen);
-  }, [seedsKey, symbol, appliedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [seedsKey, symbol, appliedKey, savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
@@ -140,6 +166,13 @@ export function ScenarioAssumptionEditor({
     }
     return out;
   }, [values, seeds]);
+
+  // Emit the current per-scenario overrides so a parent can persist them.
+  const onAssumptionsChangeRef = useRef(onAssumptionsChange);
+  onAssumptionsChangeRef.current = onAssumptionsChange;
+  useEffect(() => {
+    onAssumptionsChangeRef.current?.(changedByScen);
+  }, [changedByScen]);
 
   // Build the scenarios payload (only scenarios with real edits).
   const scenariosPayload = useMemo(() => {
