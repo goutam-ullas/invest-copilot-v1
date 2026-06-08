@@ -158,12 +158,13 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              Research any stock — and your whole portfolio — <span style={{ color: "var(--accent)" }}>like a pro.</span>
+              Take charge of your investments through research that <span style={{ color: "var(--accent)" }}>shows the math.</span>
             </h1>
             <p className="landingSub">
-              Dawo runs the valuation, checks the accounting, stress-tests the downside, and answers the
-              questions you actually have — every verdict traceable to SEC filings and market data.
-              Research for your decisions, not stock tips.
+              Institutional-grade analysis in plain language: Dawo runs the valuation, checks the
+              accounting, and stress-tests the downside, then answers the questions you actually
+              have — every verdict traceable to SEC filings and market data. Research for your
+              decisions, not stock tips.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
