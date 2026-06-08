@@ -6618,7 +6618,11 @@ html { scroll-behavior: smooth; }
 .portfolioSectionTabs {
   display: flex;
   gap: 4px;
-  padding: 8px 16px;
+  /* 5.5px bottom (vs 8px top) bottom-aligns this section-tab underline with the
+     left view-tabs bar's underline. The left bar's pills render taller than
+     these text tabs, so a smaller bottom pad brings the two underlines flush
+     (both bars are top-aligned; this matches their bottom borders). */
+  padding: 8px 16px 5.5px;
   border-bottom: 1px solid var(--border);
 }
 .portfolioScreen > section { scroll-margin-top: 120px; }
