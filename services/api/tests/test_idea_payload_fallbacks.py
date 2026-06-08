@@ -37,6 +37,20 @@ def test_blank_slots_filled_and_risk_differs_from_test():
     assert "Gross margin" in idea["falsifier"]
 
 
+def test_bear_scenario_fallback_when_no_risk_content():
+    # canonical_template-style row: empty risks, no bear_cases/monitoring. The
+    # "Watch out for" tile must still render via the bear-scenario downside.
+    row = {
+        "symbol": "TST", "view": "POSITIVE", "conviction": 60,
+        "thesis": "Quality compounder.", "risks": "",
+        "target_range": {"target_low": 80, "target_base": 120, "target_high": 150},
+        "checklist_json": {},
+    }
+    idea = _build_idea_payload(row)
+    assert idea["primary_risk"], "primary_risk should fall back to the bear scenario"
+    assert "Bear case" in idea["primary_risk"] and "80" in idea["primary_risk"]
+
+
 def test_explicit_values_are_not_overwritten():
     row = {
         "symbol": "TST", "view": "POSITIVE", "conviction": 70,

@@ -6349,6 +6349,18 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
     if not primary_risk:
         primary_risk = (risk_bullets[0] if risk_bullets else None) \
             or _first_text(bear_cases, "title", "body", "text")
+    if not primary_risk:
+        # Final tier — canonical_template / risk-less rows (composer failed, agent
+        # omitted risks/bear_cases, no _tool_derived to recover). The analyst's own
+        # bear scenario is a real, always-present downside; surfacing it guarantees
+        # the "Watch out for" tile renders instead of vanishing.
+        bear_t = None
+        if per_scenario_blended_prices and isinstance(per_scenario_blended_prices.get("bear"), (int, float)):
+            bear_t = per_scenario_blended_prices["bear"]
+        elif isinstance(tr_dict, dict) and isinstance(tr_dict.get("target_low"), (int, float)):
+            bear_t = tr_dict["target_low"]
+        if isinstance(bear_t, (int, float)) and bear_t > 0:
+            primary_risk = f"Bear case: the downside scenario sees ${bear_t:,.0f}."
     if not falsifier:
         falsifier = (
             _first_text(monitoring_triggers, "trigger", "condition", "label", "text", "title")
