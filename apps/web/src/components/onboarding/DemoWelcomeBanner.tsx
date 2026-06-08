@@ -116,7 +116,7 @@ export function DemoWelcomeBanner({ isDemo, onOpenTour }: DemoWelcomeBannerProps
           <span style={{ color: "var(--text)", fontWeight: 600 }}>You're in demo</span>
           <span style={{ color: "var(--muted)" }}>
             {" — "}
-            Sample 8-stock portfolio with full research + risk depth.
+            Sample 8-stock portfolio<span className="demoBannerExtra"> with full research + risk depth</span>.
           </span>
         </span>
       </span>

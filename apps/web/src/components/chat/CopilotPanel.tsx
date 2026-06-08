@@ -963,7 +963,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       ) : (
       <>
       {/* ── Messages (flex: 1, scrollable) ──────────────────── */}
-      <div ref={messageListRef} className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
+      <div ref={messageListRef} className={`copilotMessages${messages.length <= 1 && isDemoSession ? " copilotMessagesGreeting" : ""}`} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
         {/* Path C extension (2026-05-18) — the research-publication
             disclaimer moved into the copilotHeader (compressed) to
             save vertical space inside the chat panel. The per-message

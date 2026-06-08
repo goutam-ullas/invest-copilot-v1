@@ -5028,6 +5028,15 @@ html { scroll-behavior: smooth; }
   overflow-y: auto;
   padding: 12px 16px;
 }
+/* Demo greeting-only state: with just the seeded welcome message the chat left a
+   big blank middle (message top-anchored, input pinned at the bottom). Center it.
+   Scoped to <=1 message + demo, so any real conversation keeps the normal
+   top-anchored, scrollable flow — no flex/overflow regression. */
+.copilotMessagesGreeting {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
 /* Phase D8 (2026-05-15) — was max-width: 800px on the inner blocks
    when expanded so wall-of-text reading stayed in a comfortable
    column. User asked for TRULY full-screen width when expanded, so
@@ -7933,6 +7942,23 @@ html { scroll-behavior: smooth; }
     padding-bottom: 2px; scrollbar-width: none;
   }
   .screenerPresetRow::-webkit-scrollbar { display: none; }
+}
+/* Opportunity lens pills (All / High Conviction / Sector Gap / …) — same story:
+   was inline flex-wrap, wrapped to ~2 rows on mobile. One scrollable row at
+   <=600px; pills keep their text on one line. */
+.oppLensRow { display: flex; flex-wrap: wrap; gap: 4px; }
+.oppLensRow button { white-space: nowrap; }
+@media (max-width: 600px) {
+  .oppLensRow {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px; scrollbar-width: none;
+  }
+  .oppLensRow::-webkit-scrollbar { display: none; }
+}
+/* Demo welcome banner: trim the verbose suffix on mobile so the banner is one
+   tight line ("Sample 8-stock portfolio.") instead of wrapping to two. */
+@media (max-width: 600px) {
+  .demoBannerExtra { display: none; }
 }
 .researchSearchBtn {
   background: var(--accent); color: #fff; border: none;
