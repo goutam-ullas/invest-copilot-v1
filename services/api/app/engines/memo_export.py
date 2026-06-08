@@ -122,6 +122,10 @@ def build_memo(symbol: str, user_id: str | None = None) -> dict | None:
         # Base-case DCF inputs — drive the editable "Key assumptions" block that
         # powers the export→edit→re-import→diff round-trip (M2.2).
         "base_assumptions": v.get("base_assumptions"),
+        # Dated source/evidence trail — the appendix that makes "citations
+        # intact" true. None when the verdict carries no evidence (ETF / legacy /
+        # no-data) → the static footer remains as the graceful fallback.
+        "sources": _build_sources(v),
     }
 
 
@@ -154,6 +158,125 @@ def _norm_assumptions(memo: dict) -> dict:
         return _normalize_base_assumptions(memo.get("base_assumptions"))
     except Exception:
         return {}
+
+
+# ── Sources & evidence trail (makes "citations intact" true) ─────────
+# Reads the SAME persisted data the on-screen SourceCard / SourcesIndependence
+# panel render — evidence_ledger_v2 (preferred, dated + deep-linked per source),
+# else the legacy `citations` pool — and shapes a numbered, bucket-grouped trail
+# with a one-line independence stamp. Returns None when there is no evidence so
+# the memo's static footer remains the graceful fallback. Never raises.
+
+def _fmt_datapoint(dp) -> str | None:
+    if not isinstance(dp, dict):
+        return None
+    label = (dp.get("label") or "").strip()
+    val = dp.get("value")
+    unit = (dp.get("unit") or "").strip()
+    if val is None:
+        return label or None
+    pieces = []
+    if label:
+        pieces.append(f"{label}:")
+    pieces.append(str(val))
+    if unit:
+        pieces.append(unit)
+    return " ".join(pieces).strip() or None
+
+
+def _as_of_from_line(source_line: str | None) -> str | None:
+    """Parse a YYYY-MM-DD out of a legacy citation source_line (e.g. '… filed
+    2025-09-28'). Reuses evidence_ledger's parser when available."""
+    if not source_line:
+        return None
+    try:
+        from .evidence_ledger import _as_of_from_source_line  # type: ignore
+        d = _as_of_from_source_line(source_line)
+        if d:
+            return d
+    except Exception:
+        pass
+    import re as _re
+    m = _re.search(r"\b(\d{4}-\d{2}-\d{2})\b", source_line)
+    return m.group(1) if m else None
+
+
+def _build_sources(v: dict) -> dict | None:
+    try:
+        from .friendly_labels import (
+            source_name as _src_name,
+            provenance_bucket as _bucket,
+            BUCKET_TITLE,
+        )
+    except Exception:
+        return None
+    try:
+        ledger = v.get("evidence_ledger_v2")
+        cites = v.get("citations")
+        raw: list[dict] = []
+        basis: str | None = None
+
+        if isinstance(ledger, list) and ledger:
+            basis = "v2"
+            for c in ledger:
+                if not isinstance(c, dict):
+                    continue
+                prov = c.get("provenance_class")
+                raw.append({
+                    "source_name": c.get("source_name") or _src_name(c.get("source_type") or c.get("kind")),
+                    "bucket": _bucket(prov),
+                    "as_of": c.get("as_of") or None,
+                    "detail": (c.get("excerpt") or _fmt_datapoint(c.get("datapoint"))),
+                    "source_url": c.get("source_url") or None,
+                })
+        elif isinstance(cites, list) and cites:
+            basis = "citations"
+            for c in cites:
+                if not isinstance(c, dict):
+                    continue
+                sl = (c.get("source_line") or "").strip()
+                raw.append({
+                    "source_name": c.get("label") or _src_name(c.get("kind")),
+                    "bucket": None,
+                    "as_of": _as_of_from_line(sl),
+                    "detail": sl or None,
+                    "source_url": c.get("source_url") or None,
+                })
+
+        if not raw:
+            return None
+
+        _ORDER = ["independent", "market", "company", "model"]
+        if basis == "v2":
+            raw.sort(key=lambda r: _ORDER.index(r["bucket"]) if r["bucket"] in _ORDER else 99)
+        for i, r in enumerate(raw, 1):
+            r["n"] = i
+
+        buckets: list[dict] = []
+        if basis == "v2":
+            grouped: dict[str, list] = {}
+            for r in raw:
+                grouped.setdefault(r["bucket"], []).append(r)
+            for bk in _ORDER:
+                if grouped.get(bk):
+                    buckets.append({"title": BUCKET_TITLE.get(bk, bk), "items": grouped[bk]})
+        else:
+            # Legacy citations pool isn't provenance-classified → one neutral group.
+            buckets.append({"title": "Sources", "items": raw})
+
+        independence = None
+        prov = v.get("evidence_provenance")
+        if isinstance(prov, dict) and prov.get("independence_ratio") is not None and prov.get("total_blocks"):
+            independence = {
+                "ratio": prov.get("independence_ratio"),
+                "independent": prov.get("independent_blocks"),
+                "total": prov.get("total_blocks"),
+            }
+
+        return {"buckets": buckets, "independence": independence, "basis": basis, "count": len(raw)}
+    except Exception as ex:  # never break the memo
+        log.warning("memo _build_sources failed: %s", ex)
+        return None
 
 
 # ── Formatters ──────────────────────────────────────────────────────
@@ -300,6 +423,38 @@ def memo_to_markdown(memo: dict) -> str:
         L.append(f"_Methodology: {memo['methodology']}_")
         L.append("")
 
+    # Sources & evidence — the dated citation trail ("citations intact").
+    src = memo.get("sources")
+    if src and src.get("buckets"):
+        L.append("## Sources & evidence")
+        L.append("")
+        ind = src.get("independence")
+        if ind:
+            try:
+                pct = round(float(ind["ratio"]) * 100)
+                L.append(
+                    f"_Evidence base: {pct}% independent / market-derived "
+                    f"({ind.get('independent')} of {ind.get('total')} sources)._"
+                )
+                L.append("")
+            except (TypeError, ValueError, KeyError):
+                pass
+        for b in src["buckets"]:
+            L.append(f"**{b['title']}**")
+            L.append("")
+            for it in b["items"]:
+                seg = [f"[{it['n']}] **{it['source_name']}**"]
+                if it.get("as_of"):
+                    seg.append(str(it["as_of"]))
+                if it.get("detail"):
+                    d = str(it["detail"])
+                    seg.append(d if len(d) <= 280 else d[:277] + "…")
+                line = " — ".join(seg)
+                if it.get("source_url"):
+                    line += f" [Open source]({it['source_url']})"
+                L.append(f"- {line}")
+            L.append("")
+
     L.append("---")
     L.append("")
     L.append("_Source: Dawo Lead Analyst (lead_analyst:v1)._")
@@ -393,6 +548,34 @@ def memo_to_html(memo: dict, auto_print: bool = False) -> str:
     if memo.get("methodology"):
         parts.append(f'<p class="meta"><em>Methodology: {e(memo["methodology"])}</em></p>')
 
+    src = memo.get("sources")
+    if src and src.get("buckets"):
+        parts.append("<h2>Sources &amp; evidence</h2>")
+        ind = src.get("independence")
+        if ind:
+            try:
+                pct = round(float(ind["ratio"]) * 100)
+                parts.append(
+                    f'<p class="meta">Evidence base: {pct}% independent / market-derived '
+                    f'({e(str(ind.get("independent")))} of {e(str(ind.get("total")))} sources).</p>'
+                )
+            except (TypeError, ValueError, KeyError):
+                pass
+        for b in src["buckets"]:
+            parts.append(f"<h3>{e(str(b['title']))}</h3><ul>")
+            for it in b["items"]:
+                seg = f"<strong>[{it['n']}] {e(str(it['source_name']))}</strong>"
+                if it.get("as_of"):
+                    seg += f" — {e(str(it['as_of']))}"
+                if it.get("detail"):
+                    d = str(it["detail"])
+                    d = d if len(d) <= 280 else d[:277] + "…"
+                    seg += f" — {e(d)}"
+                if it.get("source_url"):
+                    seg += f' — <a href="{e(str(it["source_url"]))}" rel="noopener">Open source</a>'
+                parts.append(f"<li>{seg}</li>")
+            parts.append("</ul>")
+
     body = "\n".join(parts)
     print_script = "<script>window.addEventListener('load',function(){setTimeout(function(){window.print();},250);});</script>" if auto_print else ""
 
@@ -405,6 +588,7 @@ def memo_to_html(memo: dict, auto_print: bool = False) -> str:
          max-width: 760px; margin: 40px auto; padding: 0 24px; color: #1a1a1a; line-height: 1.55; }}
   h1 {{ font-size: 1.6rem; margin: 0 0 4px; }}
   h2 {{ font-size: 1.05rem; margin: 22px 0 6px; border-bottom: 1px solid #e5e7eb; padding-bottom: 3px; }}
+  h3 {{ font-size: 0.92rem; margin: 14px 0 4px; color: #374151; }}
   .verdict {{ font-weight: 700; font-size: 1.05rem; letter-spacing: 0.02em; }}
   .meta {{ color: #6b7280; font-size: 0.82rem; margin: 2px 0 12px; }}
   blockquote {{ margin: 12px 0; padding: 8px 14px; border-left: 3px solid #1A8FD4;

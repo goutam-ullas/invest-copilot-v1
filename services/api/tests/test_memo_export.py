@@ -1,0 +1,96 @@
+"""Memo export — the dated 'Sources & evidence' citation trail.
+
+Covers the three fidelity tiers (evidence_ledger_v2 → legacy citations → none)
+plus HTML escaping, so the landing-page "export the memo with its citations
+intact" claim is actually backed by the export.
+"""
+from app.engines import memo_export
+
+
+def _verdict(**extra) -> dict:
+    v = {
+        "ok": True,
+        "symbol": "TESTCO",
+        "view": "POSITIVE",
+        "conviction_score": 72,
+        "scenarios": {"base": {"price": 100, "probability": 0.5}},
+        "reasoning": {"bull_cases": [{"title": "Growth", "body": "Strong runway."}]},
+        "base_assumptions": {},
+    }
+    v.update(extra)
+    return v
+
+
+def _patch(monkeypatch, verdict):
+    # Patch the canonical reader so build_memo gets a canned verdict (no DB / no
+    # copilot_tools import needed for the source-trail logic under test).
+    monkeypatch.setattr(memo_export, "_verdict", lambda sym, uid=None: verdict)
+
+
+def test_v2_sources_render_with_dates_and_links(monkeypatch):
+    _patch(monkeypatch, _verdict(
+        evidence_ledger_v2=[
+            {"id": 1, "source_name": "10-K risk factors", "source_type": "item_1a",
+             "provenance_class": "self_reported", "as_of": "2025-09-28",
+             "excerpt": "Customer concentration in top-4 buyers.",
+             "source_url": "https://www.sec.gov/Archives/edgar/data/1/000.htm"},
+            {"id": 2, "source_name": "Sell-side price target", "source_type": "price_target",
+             "provenance_class": "independent", "as_of": "2026-05-01",
+             "datapoint": {"label": "Mean target", "value": 120, "unit": "USD"},
+             "source_url": None},
+        ],
+        evidence_provenance={"independence_ratio": 0.5, "independent_blocks": 1, "total_blocks": 2},
+    ))
+    memo = memo_export.build_memo("TESTCO")
+    assert memo and memo.get("sources") and memo["sources"]["basis"] == "v2"
+
+    md = memo_export.memo_to_markdown(memo)
+    assert "## Sources & evidence" in md
+    assert "2025-09-28" in md                       # dated
+    assert "https://www.sec.gov" in md              # deep-linked
+    assert "Evidence base:" in md                   # independence stamp
+    assert "Mean target: 120 USD" in md             # datapoint rendered
+
+    html = memo_export.memo_to_html(memo)
+    assert "Sources &amp; evidence" in html
+    assert 'href="https://www.sec.gov' in html
+
+
+def test_citations_fallback_parses_dates(monkeypatch):
+    _patch(monkeypatch, _verdict(
+        evidence_ledger_v2=None,
+        citations=[
+            {"id": 1, "kind": "filing", "label": "10-K Item 1A",
+             "source_line": "10-K Item 1A · Accession 0000320193-26-x · filed 2025-09-28",
+             "source_url": "https://www.sec.gov/x.htm"},
+        ],
+    ))
+    memo = memo_export.build_memo("TESTCO")
+    assert memo["sources"]["basis"] == "citations"
+    md = memo_export.memo_to_markdown(memo)
+    assert "## Sources & evidence" in md
+    assert "2025-09-28" in md                       # date parsed out of source_line
+
+
+def test_no_evidence_omits_section_keeps_footer(monkeypatch):
+    _patch(monkeypatch, _verdict(evidence_ledger_v2=None, citations=None, evidence_provenance=None))
+    memo = memo_export.build_memo("TESTCO")
+    assert memo.get("sources") is None
+    md = memo_export.memo_to_markdown(memo)
+    assert "## Sources & evidence" not in md        # gracefully omitted
+    assert "Source: Dawo Lead Analyst" in md        # static footer remains
+
+
+def test_html_escapes_and_omits_missing_link(monkeypatch):
+    _patch(monkeypatch, _verdict(
+        evidence_ledger_v2=[
+            {"id": 1, "source_name": "News article", "source_type": "news",
+             "provenance_class": "independent", "as_of": "2026-01-01",
+             "excerpt": "<script>alert('x')</script> headline", "source_url": None},
+        ],
+    ))
+    memo = memo_export.build_memo("TESTCO")
+    html = memo_export.memo_to_html(memo)
+    assert "<script>alert" not in html              # hostile excerpt escaped
+    assert "&lt;script&gt;" in html
+    assert "Open source" not in html                # no url → no anchor

@@ -2747,6 +2747,13 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
     # checklist_json) so a deep dive cites the actual case, not just the target.
     if depth in ("full", "deep", "reasoning"):
         out["reasoning"] = _la_reasoning_block(cl)
+        # Source/evidence trail — the SAME persisted data the on-screen SourceCard /
+        # SourcesIndependencePanel render, passed through so the exported memo can
+        # carry a real dated citation appendix ("citations intact"). Null on legacy
+        # rows → memo degrades to the citations pool then the static footer.
+        out["evidence_ledger_v2"] = cl.get("evidence_ledger_v2")
+        out["citations"] = cl.get("citations")
+        out["evidence_provenance"] = cl.get("evidence_provenance")
         out["guidance"] += (
             " DEEP DIVE: the `reasoning` block carries the analyst's structured bull/base/bear "
             "cases, quality narrative, methodology, catalysts, per-scenario assumptions, and "
