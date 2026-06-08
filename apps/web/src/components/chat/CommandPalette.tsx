@@ -32,6 +32,10 @@ const COMMANDS: Command[] = [
   { cmd: "/forensic", label: "Check accounting quality", stage: "Stock Research", action: { type: "prompt", prompt: "Run forensic checks on " } },
   { cmd: "/options", label: "Options market & dealer positioning", stage: "Stock Research", action: { type: "prompt", prompt: "What are options saying about " } },
   { cmd: "/verdict", label: "Get analyst verdict on a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "What's your verdict on " } },
+  { cmd: "/scenario", label: "What-if scenario on a symbol (e.g. 'if the drug gets approved')", stage: "Stock Research", action: { type: "prompt", prompt: "What happens to " } },
+  { cmd: "/sensitivity", label: "Which assumptions move the fair value most (tornado)", stage: "Stock Research", action: { type: "prompt", prompt: "Run a sensitivity analysis on " } },
+  { cmd: "/reverse", label: "What growth is priced into a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "What growth is the market pricing into " } },
+  { cmd: "/mymodel", label: "Test your own assumptions vs Dawo's", stage: "Stock Research", action: { type: "prompt", prompt: "Compare my own assumptions for " } },
 
   // Risks
   { cmd: "/stress", label: "Stress test all scenarios", stage: "Risk Assessment", action: { type: "prompt", prompt: "Stress test my portfolio against all scenarios — 2008 crash, 2020 COVID, rate shock, tech crash." } },

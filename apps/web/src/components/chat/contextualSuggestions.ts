@@ -77,20 +77,24 @@ function symbolChips(symbol: string): SuggestionChip[] {
       message: `Deep dive on ${symbol}. Is the valuation justified, what's the bear case, and what would break the thesis?`,
     },
     {
-      label: "What if growth halves?",
-      message: `Run a quick DCF on ${symbol} with revenue growth cut in half from the base case. How does the fair value change?`,
+      // → whatif_valuation: NL scenario what-if, repriced
+      label: "Test a scenario →",
+      message: `Run a what-if scenario on ${symbol}: model its single most important catalyst playing out (or tell me you'd like a different one — e.g. an approval, a demand surge, a policy/tariff change), reprice the fair value, and show the new bull case.`,
     },
     {
-      label: `Compare ${symbol} to peers`,
-      message: `Compare ${symbol} to its 2-3 closest peers across quality, valuation, and momentum. Which is the best risk-adjusted bet?`,
+      // → sensitivity_analysis (tornado)
+      label: "Which assumptions matter?",
+      message: `Run a sensitivity analysis on ${symbol} — shock revenue growth, margin, and WACC and show me which assumptions move the fair value most.`,
     },
     {
+      // → reverse_dcf
       label: "What growth is priced in?",
-      message: `What revenue growth rate is the market pricing into ${symbol} at the current price? How does that compare to consensus?`,
+      message: `What revenue growth is the market pricing into ${symbol} at the current price, and how does that compare to consensus?`,
     },
     {
-      label: "What are options saying?",
-      message: `What are options saying about ${symbol}? Show me the IV surface, dealer gamma positioning, and unusual flow.`,
+      // → quick_dcf / compare_my_assumptions
+      label: "Test my own assumptions",
+      message: `I want to test my own assumptions on ${symbol}. Reprice it with revenue growth and WACC I'll specify, and compare the fair value to your base case.`,
     },
   ];
 }

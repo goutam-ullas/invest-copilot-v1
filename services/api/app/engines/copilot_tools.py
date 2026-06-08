@@ -4235,6 +4235,102 @@ _register(
 
 
 # ---------------------------------------------------------------------------
+# Tool: reverse_dcf — what growth does the current price imply?
+# ---------------------------------------------------------------------------
+def _reverse_dcf_tool(params: dict, user_id: str | None = None) -> dict:
+    """Back-solve the revenue growth the current price implies (reverse DCF).
+    Thin copilot wrapper over the Lead Analyst's _handle_run_reverse_dcf, which
+    fetches historicals / WACC / price by symbol and adds a consensus comparison."""
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+    gate = _symbol_coverage_gate("reverse_dcf", symbol, user_id)
+    if gate:
+        return gate
+    try:
+        from .analyst_tools import _handle_run_reverse_dcf
+        result = _handle_run_reverse_dcf({}, symbol=symbol)
+        if isinstance(result, dict):
+            result["type"] = "reverse_dcf"
+            result["symbol"] = symbol
+        return result
+    except Exception as e:
+        log.exception("reverse_dcf failed for %s: %s", symbol, e)
+        return {"error": str(e), "symbol": symbol}
+
+
+_register(
+    name="reverse_dcf",
+    description=(
+        "Back-solve the 5-year revenue growth rate the CURRENT share price implies, and "
+        "compare it to consensus. Use when the user asks 'what growth is priced into NVDA?', "
+        "'is the market assuming unrealistic growth?', or 'what does today's price imply?'. "
+        "Returns market-implied growth, consensus growth, the gap, and a one-line read. "
+        "Single symbol; requires coverage."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Ticker symbol"}},
+        "required": ["symbol"],
+    },
+    handler=_reverse_dcf_tool,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: sensitivity_analysis — per-assumption tornado (which inputs matter most)
+# ---------------------------------------------------------------------------
+def _sensitivity_analysis_tool(params: dict, user_id: str | None = None) -> dict:
+    """Per-assumption DCF sensitivity (tornado): shock each input ±shock_pct and
+    rank by impact on fair value. Thin copilot wrapper over the Lead Analyst's
+    _handle_run_tornado_analysis (callable standalone by symbol)."""
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+    gate = _symbol_coverage_gate("sensitivity_analysis", symbol, user_id)
+    if gate:
+        return gate
+    try:
+        from .analyst_tools import _handle_run_tornado_analysis
+        tool_params: dict[str, Any] = {}
+        if params.get("shock_pct") is not None:
+            try:
+                tool_params["shock_pct"] = float(params["shock_pct"])
+            except (TypeError, ValueError):
+                pass
+        result = _handle_run_tornado_analysis(tool_params, symbol=symbol)
+        if isinstance(result, dict):
+            result["type"] = "sensitivity_analysis"
+            result["symbol"] = symbol
+        return result
+    except Exception as e:
+        log.exception("sensitivity_analysis failed for %s: %s", symbol, e)
+        return {"error": str(e), "symbol": symbol}
+
+
+_register(
+    name="sensitivity_analysis",
+    description=(
+        "Sensitivity / tornado analysis on a symbol's DCF: shock each assumption (revenue "
+        "growth, margin, terminal growth, exit multiple, WACC) by ±shock_pct and rank them by "
+        "impact on fair value. Use for 'which assumptions matter most for NVDA?', 'run a "
+        "sensitivity on growth and WACC', or 'how sensitive is the fair value to my "
+        "assumptions?'. shock_pct is a relative shock (default 0.10 = ±10%). Single symbol; "
+        "requires coverage."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+            "shock_pct": {"type": "number", "description": "Relative shock per assumption as a decimal (default 0.10 = ±10%)"},
+        },
+        "required": ["symbol"],
+    },
+    handler=_sensitivity_analysis_tool,
+)
+
+
+# ---------------------------------------------------------------------------
 # Tool: whatif_valuation — natural-language "what if X" → grounded reprice
 # ---------------------------------------------------------------------------
 # Interactive Valuation, Phase 5. A user types a QUALITATIVE / event-driven
