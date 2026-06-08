@@ -4,7 +4,7 @@
  * and will later read a persisted `dawo_theme` override (P2).
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { useColorScheme } from "react-native";
+import { Appearance, useColorScheme } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { darkTheme, lightTheme, type ThemeTokens } from "@dawo/tokens";
 
@@ -35,6 +35,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setModeState(m);
     AsyncStorage.setItem(THEME_KEY, m).catch(() => { /* non-critical */ });
   }, []);
+
+  // Drive the NATIVE color scheme so iOS chrome (header + bottom-tab-bar blur
+  // material, action sheets, keyboard) follows our app theme rather than the
+  // device. Without this, forcing the app to light on a dark device (or vice
+  // versa) leaves the header/tab bar black. null = follow the device.
+  useEffect(() => {
+    // 'unspecified' clears the override → follow the device.
+    Appearance.setColorScheme(mode === "system" ? "unspecified" : mode);
+  }, [mode]);
 
   const value = useMemo<ThemeContextValue>(() => {
     const resolved = mode === "system" ? (system ?? "dark") : mode;
