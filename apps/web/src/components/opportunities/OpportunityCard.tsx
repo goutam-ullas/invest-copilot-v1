@@ -336,7 +336,16 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
   return (
     <div
       className={highlighted ? "oppCardHighlighted" : undefined}
-      onClick={() => setExpanded(p => !p)}
+      role="button"
+      tabIndex={0}
+      title={`Open ${o.symbol} research →`}
+      // Primary click opens the board directly (one click). The inline thesis
+      // preview is a secondary "Preview ▾" toggle in the header (was: card click
+      // only expanded, forcing a second "Open Board →" click — discoverability fix).
+      onClick={() => onOpenResearch(o.symbol, buildContext(o))}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenResearch(o.symbol, buildContext(o)); }
+      }}
       style={{
         background: "var(--card, #12121e)",
         border: "1px solid var(--border)",
@@ -427,6 +436,18 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
                 Ask the Analyst
               </span>
             )}
+            {/* Secondary: peek the thesis inline without leaving the feed
+                (the card body itself now opens the board). */}
+            <span
+              role="button"
+              onClick={(e) => { e.stopPropagation(); setExpanded(p => !p); }}
+              style={{ fontSize: "0.68rem", fontWeight: 600, color: "var(--muted)", cursor: "pointer", opacity: 0.7 }}
+              onMouseEnter={(e) => { (e.target as HTMLElement).style.opacity = "1"; (e.target as HTMLElement).style.color = "var(--text)"; }}
+              onMouseLeave={(e) => { (e.target as HTMLElement).style.opacity = "0.7"; (e.target as HTMLElement).style.color = "var(--muted)"; }}
+              title={expanded ? "Hide the inline preview" : "Preview the thesis without leaving the feed"}
+            >
+              {expanded ? "Hide ▴" : "Preview ▾"}
+            </span>
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flexShrink: 0 }}>
@@ -697,9 +718,11 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         </div>
       )}
 
-      {/* Expanded detail — thesis, risks, actions */}
+      {/* Expanded detail — thesis, risks, actions. stopPropagation so reading
+          the preview doesn't bubble to the card's open-board click; the footer
+          "Open Board →" button is the explicit open from here. */}
       {expanded && (
-        <div style={{ marginTop: 12, borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12 }}>
+        <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12 }}>
           {o.thesis && (
             <div style={{ marginBottom: 10 }}>
               <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Thesis</div>
