@@ -78,7 +78,6 @@ export function TabBar({ active, onChange }: TabBarProps) {
         display: "flex",
         gap: 2,
         padding: "4px 0",
-        borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
         background: "var(--bg, #0a0b0d)",
         position: "sticky",
         top: TAB_BAR_STICKY_TOP,

@@ -82,6 +82,11 @@ export function ResearchChecklist({ symbol, onRunAnalysis }: Props) {
       borderBottom: "1px solid var(--border-soft, var(--border))",
       flexShrink: 0,
       flexWrap: "wrap",
+      // Match the left view-tabs bar's height (33.5px) so this RESEARCH strip's
+      // bottom border lines up with the left bar's underline. Content stays
+      // vertically centered via align-items:center; border-box is the global default.
+      minHeight: 33.5,
+      boxSizing: "border-box",
     }}>
       <span style={{ fontSize: "0.56rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginRight: 4 }}>
         Research
