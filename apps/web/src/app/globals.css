@@ -32,6 +32,7 @@
   --bg: #0a0b0d;
   --bg-rgb: 10, 11, 13;
   --card: #16181c;
+  --card-rgb: 22, 24, 28;    /* rgb(#16181c) — backs translucent mobile nav/bars */
   --card2: #1a1c20;
   --card-hover: #1e2024;
   /* 2026-05-17 — `--surface` was referenced by 8 components (FirstRunTour
@@ -103,6 +104,7 @@
   --bg: #f1f3f6;              /* soft cool-gray page (was #ffffff) */
   --bg-rgb: 241, 243, 246;
   --card: #ffffff;           /* pure white now reads as elevated (was #f5f6f8) */
+  --card-rgb: 255, 255, 255; /* rgb(#ffffff) — fixes black mobile nav/bars in light mode */
   --card2: #f5f7fa;          /* inset surface (was #eceef1) */
   --card-hover: #eef1f5;     /* (was #e8eaed) */
   --surface: #ffffff;        /* overlay/popover surface = white card (override the dark var(--card2) map) */
