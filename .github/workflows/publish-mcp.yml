@@ -34,3 +34,4 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: services/mcp-server/dist/
+          skip-existing: true   # idempotent: re-runs / already-published versions don't error
