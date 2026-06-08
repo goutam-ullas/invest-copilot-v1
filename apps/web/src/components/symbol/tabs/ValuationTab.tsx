@@ -37,6 +37,7 @@ import { ConsensusTrendPanel } from "../valuation/ConsensusTrendPanel";
 // so the methodology (headline + sensitivity + comps) sits next to the
 // proof-of-quality (forensic flags + capital allocation + segments).
 import { MethodologyFrame } from "../scenarios/MethodologyFrame";
+import { ExportableChart } from "@/components/charts/ExportableChart";
 import { approachDescription } from "../scenarios/approachHelpers";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { TabSectionDivider } from "./TabSectionDivider";
@@ -316,7 +317,8 @@ export function ValuationTab(props: ValuationTabProps) {
           the backend has computed one; fall back to discrete
           bull/base/bear bars on legacy / ETF / insufficient-input rows. */}
       {hasHeadline && (
-        data?.price_distribution ? (
+        <ExportableChart filename={`${symbol || "valuation"}-valuation`}>
+          {data?.price_distribution ? (
           <ScenarioDistribution
             distribution={data.price_distribution}
             currentPrice={price}
@@ -338,7 +340,8 @@ export function ValuationTab(props: ValuationTabProps) {
             baseTrigger={scenarios?.base?.trigger}
             bearTrigger={scenarios?.bear?.trigger}
           />
-        )
+          )}
+        </ExportableChart>
       )}
 
       {/* 2026-05-15 — per-scenario assumptions + method prices live
@@ -373,7 +376,9 @@ export function ValuationTab(props: ValuationTabProps) {
           headline bull/bear bars. */}
       {hasCrossCheck && <TabSectionDivider label="Cross-method check" />}
       {hasCrossCheck && (
-        <FootballFieldChart methods={methods} currentPrice={price} />
+        <ExportableChart filename={`${symbol || "valuation"}-comps`}>
+          <FootballFieldChart methods={methods} currentPrice={price} />
+        </ExportableChart>
       )}
 
       {/* ─── Group 5: Alternative lenses (PROMOTED from collapsed) ─── */}
