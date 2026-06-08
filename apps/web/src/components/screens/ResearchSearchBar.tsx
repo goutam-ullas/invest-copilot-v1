@@ -251,7 +251,7 @@ export function ResearchSearchBar({
 
       {/* Preset one-click screens */}
       {presets && presets.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+        <div className="screenerPresetRow">
           {presets.map((p) => (
             <button
               key={p.label}

@@ -67,12 +67,15 @@ type Props = {
   onCloseBoard?: () => void;
 };
 
+// Concise single-line prompts — the previous dual-example strings
+// ("'X?' or 'Y?'") wrapped to two lines and clipped in the 1-row mobile
+// input (min-height 38px). Short, concrete examples read fine on desktop too.
 const PLACEHOLDERS: Record<Screen, string> = {
-  updates: "Ask about what changed today...",
-  portfolio: "'Is my portfolio too risky?' or 'What should I do with NVDA?'",
-  analysis: "'What are my top priorities?' or 'Analyze a rebalance'",
-  research: "'Is AAPL expensive?' or 'Find me dividend stocks'",
-  opportunities: "'Why this stock?' or 'Find me something safer'",
+  updates: "What changed today?",
+  portfolio: "Is my portfolio too risky?",
+  analysis: "What should I prioritize?",
+  research: "Is AAPL expensive?",
+  opportunities: "Why this stock — or find safer?",
 };
 
 // 2026-05-15 (Phase 8.1 Day 4) — QUICK_ACTIONS + DEMO_QUICK_ACTIONS
