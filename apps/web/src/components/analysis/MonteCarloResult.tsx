@@ -158,7 +158,7 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
       <div className="analysisResultActions">
         {onAskDawo && (
           <button className="analysisActionBtn" onClick={() => onAskDawo(`I ran a Monte Carlo simulation on my portfolio. The probability of loss over ${months} months is ${(probLoss * 100).toFixed(0)}%. The 5th percentile outcome is ${p5Return.toFixed(1)}%. What should I understand about these results?`)}>
-            Ask Dawo about this
+            Ask the Analyst about this
           </button>
         )}
       </div>

@@ -87,7 +87,7 @@ export function FactorProfileResult({ data, onAskDawo }: Props) {
       <div className="analysisResultActions">
         {onAskDawo && (
           <button className="analysisActionBtn" onClick={() => onAskDawo("Explain my portfolio's factor profile and what it means for my risk exposure")}>
-            Ask Dawo about this
+            Ask the Analyst about this
           </button>
         )}
       </div>

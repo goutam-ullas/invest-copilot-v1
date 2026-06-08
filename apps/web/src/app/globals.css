@@ -7677,7 +7677,7 @@ html { scroll-behavior: smooth; }
 .workingCardWeight { font-size: 0.75rem; color: var(--muted); }
 .workingCardConv { font-size: 0.72rem; color: var(--muted); opacity: 0.8; }
 
-/* Ask Dawo button */
+/* Ask the Analyst button */
 .strategyAskBtn {
   color: var(--accent) !important; border-color: rgba(51, 136, 204, 0.3) !important;
 }

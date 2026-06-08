@@ -339,7 +339,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
                       <div className="insightActions">
                         <button className="insightActionBtn" onClick={() => onOpenResearch(item.symbol!)}>Research {item.symbol} &#9656;</button>
                         <button className="insightActionBtn strategyAskBtn" onClick={() => askDawo(`Should I trim ${item.symbol} from ${item.trade.current_weight_pct?.toFixed(1)}% to ${item.trade.target_weight_pct?.toFixed(1)}%? ${item.trade.reason || ""}`)}>
-                          Ask Dawo
+                          Ask the Analyst
                         </button>
                       </div>
                     </div>
@@ -618,7 +618,7 @@ function StrategyTradeCard({ trade, onClick, onAsk }: { trade: any; onClick: () 
         <button className="insightActionBtn strategyAskBtn" onClick={() => onAsk(
           `Tell me more about the recommendation to ${trade.action.toLowerCase()} ${trade.symbol}${trade.swap_to ? ` for ${trade.swap_to}` : ""}. ${trade.reason || ""}`
         )} style={{ fontSize: "0.72rem" }}>
-          Ask Dawo
+          Ask the Analyst
         </button>
       </div>
     </div>

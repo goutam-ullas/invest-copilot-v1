@@ -1,5 +1,5 @@
 /**
- * Ask Dawo — streaming chat (P7). Token-by-token rendering via expo/fetch SSE
+ * Analyst — streaming chat (P7). Token-by-token rendering via expo/fetch SSE
  * through @dawo/core's authenticated adapter. History carries context across
  * turns (session_id left to the backend).
  */
@@ -86,7 +86,7 @@ export default function ChatScreen() {
     [messages, streaming, activeSymbol],
   );
 
-  // Opened from a symbol/holding ("Ask Dawo about SYM") → auto-send once.
+  // Opened from a symbol/holding ("Ask the Analyst about SYM") → auto-send once.
   useEffect(() => {
     if (typeof ask === "string" && ask && autoSentRef.current !== ask) {
       autoSentRef.current = ask;
@@ -103,7 +103,7 @@ export default function ChatScreen() {
       >
         {/* Header */}
         <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: 6 }}>
-          <Txt variant="title" weight="800">Ask Dawo</Txt>
+          <Txt variant="title" weight="800">Analyst</Txt>
           <Pill tone="warn">Research · not personalized advice</Pill>
         </View>
 
@@ -140,7 +140,7 @@ export default function ChatScreen() {
           {thinking ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 4 }}>
               <ActivityIndicator color={t.accent} size="small" />
-              <Txt variant="caption" tone="muted">Dawo is thinking…</Txt>
+              <Txt variant="caption" tone="muted">The Analyst is thinking…</Txt>
             </View>
           ) : null}
         </ScrollView>
@@ -161,7 +161,7 @@ export default function ChatScreen() {
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder="Ask Dawo…"
+            placeholder="Ask the Analyst…"
             placeholderTextColor={t.muted}
             multiline
             style={{

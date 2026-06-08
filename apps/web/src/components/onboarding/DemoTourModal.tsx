@@ -136,7 +136,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                   </svg>
                 ),
-                title: "Ask Dawo to review this portfolio",
+                title: "Ask the Analyst to review this portfolio",
                 body:
                   "Plain English — Dawo runs the actual analysis on these specific holdings, not generic AI prose.",
                 cta: "Open chat →",

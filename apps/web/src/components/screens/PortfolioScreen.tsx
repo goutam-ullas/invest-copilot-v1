@@ -1214,7 +1214,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     </div>
                   ) : (
                     <div className="htActionBtns">
-                      <button className="htActionBtn" title={`Ask Dawo about ${h.symbol}`} onClick={() => askDawo(`Deep dive on ${h.symbol}. How does it look in my portfolio at ${weight.toFixed(1)}%?`)}>
+                      <button className="htActionBtn" title={`Ask the Analyst about ${h.symbol}`} onClick={() => askDawo(`Deep dive on ${h.symbol}. How does it look in my portfolio at ${weight.toFixed(1)}%?`)}>
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                       </button>
                       <button className="htActionBtn htEditBtn" title="Edit position" onClick={() => handleInlineEdit(h)}>
@@ -1256,7 +1256,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                       type="button"
                       onClick={(e) => { e.stopPropagation(); askDawo(`Deep dive on ${h.symbol}`); }}
                       style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
-                    >Ask Dawo</button>
+                    >Ask the Analyst</button>
                   </div>
                 </div>
                 );

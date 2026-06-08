@@ -35,7 +35,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="chat"
         options={{
-          title: "Ask Dawo",
+          title: "Analyst",
           tabBarIcon: ({ color }) => <TabIcon glyph="✦" color={color} />,
         }}
       />

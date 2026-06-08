@@ -1,5 +1,5 @@
 /**
- * Ask Dawo streaming chat client (P7).
+ * Analyst streaming chat client (P7).
  *
  * RN's built-in fetch can't stream a response body, so we use `expo/fetch`,
  * which exposes a real ReadableStream. Auth + base URL come from @dawo/core's

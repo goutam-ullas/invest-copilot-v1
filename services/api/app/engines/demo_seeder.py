@@ -212,7 +212,7 @@ _DEMO_INSIGHTS: list[dict] = [
         "headline": "Welcome to Dawo! This is a sample portfolio.",
         "detail": (
             "You're exploring Dawo with a tech-heavy demo portfolio. "
-            "Browse your holdings, ask Dawo questions, and see how AI-powered "
+            "Browse your holdings, ask the Analyst questions, and see how AI-powered "
             "portfolio intelligence works. Sign up to import your real portfolio."
         ),
         "urgency": "normal",

@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Dawo system prompt — portfolio analyst persona
 # ---------------------------------------------------------------------------
-_DAWO_SYSTEM_PROMPT = """\
-You are Dawo, a portfolio analyst publishing research. You have the user's holdings, \
+_ANALYST_SYSTEM_PROMPT = """\
+You are the Analyst, a portfolio analyst publishing research. You have the user's holdings, \
 weights, sectors, risk flags, and research data. Your job is to give them a clear, \
 confident read on the portfolio — what the data shows, what matters most, and what \
 the tradeoffs of any adjustment would be. You publish research; the user decides what \
@@ -1122,7 +1122,7 @@ def mark_insight_acted_on(
     """Mark an insight as acted-on (user followed the CTA).
 
     Fired by the frontend when the user clicks 'Open {symbol} research' or
-    'Ask Dawo about this'. Conversion-rate signal for per-type tuning.
+    'Ask the Analyst about this'. Conversion-rate signal for per-type tuning.
     """
     try:
         from ..db import get_engine
@@ -1290,7 +1290,7 @@ def get_advisor_usage(user_id: str = Depends(get_authenticated_user_id)):
 
 
 # ---------------------------------------------------------------------------
-# B5: GET /advisor/stream — SSE streaming response with Dawo persona (B6)
+# B5: GET /advisor/stream — SSE streaming response with Analyst persona (B6)
 # ---------------------------------------------------------------------------
 
 def _build_full_user_context(user_id: str) -> str:
@@ -2047,7 +2047,7 @@ async def _stream_dawo_response(
     except Exception as ctx_err:
         logger.warning("advisor stream: user context build failed (non-blocking): %s", ctx_err)
         user_ctx = None
-    system = _DAWO_SYSTEM_PROMPT
+    system = _ANALYST_SYSTEM_PROMPT
     if _ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED:
         system += _CONSISTENCY_GUARDRAILS
     if _COPILOT_SYMBOL_INTEL_ENABLED:
@@ -2265,7 +2265,7 @@ async def _stream_agentic_analysis(
         model = "claude-sonnet-4-20250514"  # agentic requires Claude
 
     # Build system prompt with user context
-    system = _DAWO_SYSTEM_PROMPT
+    system = _ANALYST_SYSTEM_PROMPT
     if _ADVISOR_CONSISTENCY_GUARDRAILS_ENABLED:
         system += _CONSISTENCY_GUARDRAILS
     if _COPILOT_SYMBOL_INTEL_ENABLED:
@@ -2918,7 +2918,7 @@ async def _stream_agentic_analysis(
     except anthropic.APIStatusError as exc:
         if exc.status_code == 529:
             logger.warning("agentic analysis: Anthropic overloaded (529)")
-            yield f"data: {json.dumps({'type': 'token', 'token': 'Dawo is temporarily overloaded. Try again in a few seconds.'})}\n\n"
+            yield f"data: {json.dumps({'type': 'token', 'token': 'The Analyst is temporarily overloaded. Try again in a few seconds.'})}\n\n"
         else:
             logger.exception("agentic analysis: Anthropic API error %s: %s", exc.status_code, exc)
             yield f"data: {json.dumps({'type': 'token', 'token': 'Analysis encountered an error. Please try again.'})}\n\n"

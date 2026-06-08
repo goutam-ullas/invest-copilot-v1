@@ -166,7 +166,7 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
             </div>
           )}
 
-          {/* Expanded view: interactive sliders + ask Dawo */}
+          {/* Expanded view: interactive sliders + ask the Analyst */}
           {expanded && (
             <div style={{ padding: "8px 10px", borderTop: "1px solid #1a1a1a" }}>
               <AssumptionSliders

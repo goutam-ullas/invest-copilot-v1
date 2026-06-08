@@ -82,9 +82,9 @@ describe('CopilotPanel', () => {
     vi.clearAllMocks()
   })
 
-  it('renders "Ask Dawo" header', () => {
+  it('renders "Ask the Analyst" header', () => {
     render(<CopilotPanel {...defaultProps} />)
-    expect(screen.getByText('Ask Dawo')).toBeInTheDocument()
+    expect(screen.getByText('Ask the Analyst')).toBeInTheDocument()
   })
 
   it('renders input area for messages', () => {
@@ -95,7 +95,7 @@ describe('CopilotPanel', () => {
 
   it('shows empty state prompt when no messages', () => {
     render(<CopilotPanel {...defaultProps} />)
-    expect(screen.getByText(/Ask Dawo anything about your portfolio/i)).toBeInTheDocument()
+    expect(screen.getByText(/Ask the Analyst anything about your portfolio/i)).toBeInTheDocument()
   })
 
   it('renders close button', () => {

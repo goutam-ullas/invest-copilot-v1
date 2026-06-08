@@ -201,7 +201,7 @@ def send_welcome_email(email: str, name: str | None = None) -> dict:
       <ol>
         <li><strong>Import your portfolio</strong> — drop a screenshot of your brokerage app, paste a CSV, or connect a broker. (Or load our sample mega-cap portfolio to look around first.)</li>
         <li><strong>See your first diagnosis</strong> — Dawo's Lead Analyst evaluates every holding across valuation, quality, momentum, and risk.</li>
-        <li><strong>Ask Dawo anything</strong> — "What's my biggest concentration risk?", "Compare AAPL vs MSFT", "Should I rebalance?"</li>
+        <li><strong>Ask the Analyst anything</strong> — "What's my biggest concentration risk?", "Compare AAPL vs MSFT", "Should I rebalance?"</li>
       </ol>
       <p>During beta, research refreshes daily. You can re-trigger analysis on any holding from the research card.</p>
       <p style="margin-top: 24px;">
@@ -230,7 +230,7 @@ def send_trial_expiring_email(email: str, days_left: int, tier: str = "Pro") -> 
       <p>With {tier}, you keep:</p>
       <ul>
         <li>Unlimited stock research with full signal depth</li>
-        <li>Unlimited AI chat with Dawo</li>
+        <li>Unlimited AI chat with the Analyst</li>
         <li>Risk analytics, VaR, correlation matrix</li>
         <li>Deep coverage on all holdings</li>
       </ul>
@@ -363,7 +363,7 @@ def send_onboarding_reminder_email(email: str, name: str | None = None) -> dict:
       <ul>
         <li>Drop a screenshot of your brokerage app and we'll read your positions</li>
         <li>See concentration risks, quality flags, and rebalancing suggestions</li>
-        <li>Ask Dawo any question about your portfolio or any stock</li>
+        <li>Ask the Analyst any question about your portfolio or any stock</li>
       </ul>
       <p style="margin-top: 24px;">
         <a href="https://dawo.ai/onboarding" style="background: #3388CC; color: #fff; padding: 10px 24px; border-radius: 6px; text-decoration: none; font-weight: 500;">Finish setup</a>

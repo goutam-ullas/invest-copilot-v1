@@ -133,7 +133,7 @@ export function CanvasPanel({ panel, onAskDawo, onOpenResearch, onClose, hideMin
         <PanelBody panel={panel} onOpenResearch={onOpenResearch} onAskDawo={onAskDawo} />
       </div>
 
-      {/* Footer — Ask Dawo about this panel */}
+      {/* Footer — Ask the Analyst about this panel */}
       {onAskDawo && (
         <div style={{
           display: "flex",
@@ -146,7 +146,7 @@ export function CanvasPanel({ panel, onAskDawo, onOpenResearch, onClose, hideMin
             value={askInput}
             onChange={(e) => setAskInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") handleAsk(); }}
-            placeholder="Ask Dawo about this..."
+            placeholder="Ask the Analyst about this..."
             style={{
               flex: 1,
               background: "var(--input-bg, var(--bg))",

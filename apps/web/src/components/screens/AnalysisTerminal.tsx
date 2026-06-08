@@ -1345,7 +1345,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       {!perfLoading && perfChartData.length === 0 && !perfData?.metrics && (
         <div className="anEmptyState">
           <div style={{ fontSize: "0.88rem", fontWeight: 600, marginBottom: 8 }}>Performance data unavailable</div>
-          <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Try a different time window or ask Dawo to refresh your portfolio data.</div>
+          <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Try a different time window or ask the Analyst to refresh your portfolio data.</div>
         </div>
       )}
       {perfChartData.length > 0 && (

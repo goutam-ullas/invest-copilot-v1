@@ -33,7 +33,7 @@ export function IdeasView({ onOpenSymbol }: Props) {
   }, [sendMessage]);
 
   if (loading) return <div style={{ padding: 20, color: "var(--muted)" }}>Loading ideas...</div>;
-  if (opps.length === 0) return <div style={{ padding: 20, color: "var(--muted)" }}>No ideas yet. Ask Dawo to screen for opportunities.</div>;
+  if (opps.length === 0) return <div style={{ padding: 20, color: "var(--muted)" }}>No ideas yet. Ask the Analyst to screen for opportunities.</div>;
 
   return (
     <div style={{ padding: "8px 12px" }}>

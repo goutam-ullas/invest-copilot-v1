@@ -154,7 +154,7 @@ export function TodayScreen({ onOpenResearch, onNavigate, onOpenContribution, on
         {onToggleCopilot && (
           <button className="todayQuickBtn" onClick={onToggleCopilot}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            Ask Dawo
+            Ask the Analyst
           </button>
         )}
       </div>
@@ -166,7 +166,7 @@ export function TodayScreen({ onOpenResearch, onNavigate, onOpenContribution, on
           <div>
             <h3 className="todayCardTitle">Your portfolio looks fine</h3>
             <p className="todayCardDetail">
-              All positions reviewed — nothing needs urgent attention. Dawo is monitoring continuously.
+              All positions reviewed — nothing needs urgent attention. The Analyst is monitoring continuously.
             </p>
           </div>
           <button className="todayTextBtn" onClick={() => onNavigate("portfolio")}>

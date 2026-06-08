@@ -185,7 +185,7 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
               Drag stocks from Portfolio or Ideas to analyze
             </div>
             <div style={{ color: "#2a2a2a", fontSize: "0.72rem" }}>
-              or ask Dawo below
+              or ask the Analyst below
             </div>
           </div>
         ) : (

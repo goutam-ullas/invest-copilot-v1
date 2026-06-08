@@ -224,7 +224,7 @@ export default function SymbolScreen() {
         )}
 
         <Button
-          title={`Ask Dawo about ${symbol}`}
+          title={`Ask the Analyst about ${symbol}`}
           variant="secondary"
           onPress={() => router.push(`/chat?ask=${encodeURIComponent(`What's your take on ${symbol}?`)}&symbol=${symbol}`)}
         />

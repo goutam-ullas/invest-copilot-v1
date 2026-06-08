@@ -167,7 +167,7 @@ function SectorDetail({ row }: { row: SectorRow }) {
         className="ssAskDawo"
         onClick={() => askDawo(`Deep dive on the ${row.sector} sector. What's driving the view, what are the risks, and which stocks should I look at?`)}
       >
-        Ask Dawo about {row.sector}
+        Ask the Analyst about {row.sector}
       </button>
     </div>
   );
