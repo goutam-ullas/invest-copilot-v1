@@ -17,6 +17,8 @@ const AuthenticatedApp = dynamic(
 // The win: logged-out visitors never download the app chunk at all.
 function hasAuthSignal(): boolean {
   try {
+    // Demo session (no Supabase token — see lib/client.ts dawo_demo_token).
+    if (localStorage.getItem("dawo_demo_token")) return true;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && k.indexOf("-auth-token") !== -1) return true;
