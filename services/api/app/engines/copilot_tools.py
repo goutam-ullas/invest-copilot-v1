@@ -4237,6 +4237,22 @@ _register(
 # ---------------------------------------------------------------------------
 # Tool: reverse_dcf — what growth does the current price imply?
 # ---------------------------------------------------------------------------
+def _latest_close_price(symbol: str) -> float | None:
+    """Latest daily close for a symbol — used to supply a current price to tools
+    whose LA handlers normally receive it from the analyst loop (not screen_results)."""
+    try:
+        from sqlalchemy import text as _text
+        from ..db import get_engine
+        with get_engine().connect() as conn:
+            row = conn.execute(_text(
+                "SELECT close FROM market_price_daily WHERE symbol = :s AND close > 0 "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+        return float(row[0]) if row and row[0] else None
+    except Exception:
+        return None
+
+
 def _reverse_dcf_tool(params: dict, user_id: str | None = None) -> dict:
     """Back-solve the revenue growth the current price implies (reverse DCF).
     Thin copilot wrapper over the Lead Analyst's _handle_run_reverse_dcf, which
@@ -4249,7 +4265,14 @@ def _reverse_dcf_tool(params: dict, user_id: str | None = None) -> dict:
         return gate
     try:
         from .analyst_tools import _handle_run_reverse_dcf
-        result = _handle_run_reverse_dcf({}, symbol=symbol)
+        # The LA handler only looks up price in screen_results (the LA loop passes
+        # it in); from a copilot context that table can be empty, so supply the
+        # current price from market_price_daily.
+        tool_params: dict[str, Any] = {}
+        cp = _latest_close_price(symbol)
+        if cp:
+            tool_params["current_price"] = cp
+        result = _handle_run_reverse_dcf(tool_params, symbol=symbol)
         if isinstance(result, dict):
             result["type"] = "reverse_dcf"
             result["symbol"] = symbol
