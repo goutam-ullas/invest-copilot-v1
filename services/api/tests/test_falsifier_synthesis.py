@@ -38,6 +38,13 @@ def test_synth_returns_none_when_nothing_to_use():
     assert _synthesize_falsifier({"primary_risk": "x"}) is None
 
 
+def test_synth_returns_none_when_only_candidate_equals_primary_risk():
+    # The lone candidate is identical to primary_risk → None, so "Test" never
+    # duplicates "Risk" (the read-path fallback then sources Test from elsewhere).
+    params = {"primary_risk": "Demand softens.", "bear_cases": ["Demand softens."]}
+    assert _synthesize_falsifier(params) is None
+
+
 def test_synth_handles_string_bear_cases():
     params = {"bear_cases": ["Backlog conversion stalls below 70%."]}
     assert _synthesize_falsifier(params) == "Backlog conversion stalls below 70%."

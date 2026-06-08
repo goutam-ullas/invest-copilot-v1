@@ -8534,11 +8534,14 @@ def _synthesize_falsifier(params: dict) -> str | None:
         if t:
             candidates.append(t)
 
-    # Prefer a candidate that isn't the same text as primary_risk.
+    # Prefer a candidate that isn't the same text as primary_risk. If every
+    # candidate equals primary_risk, return None so "Test" never duplicates
+    # "Risk" — the read-path fallback (analyst._build_idea_payload) then sources
+    # the Test slot from a distinct field (monitoring trigger / 2nd risk bullet).
     for c in candidates:
         if c and c != pr:
             return c
-    return candidates[0] if candidates else None
+    return None
 
 
 def _variant_commodity_spot_errors(params, current_price):
