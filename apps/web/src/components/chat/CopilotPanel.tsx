@@ -13,7 +13,7 @@ import { GenericToolResult } from "./GenericToolResult";
 import { WhatIfResultCard } from "./WhatIfResultCard";
 import { ModelDiffCard } from "./ModelDiffCard";
 import { ResearchPlanCard } from "./ResearchPlanCard";
-import { SensitivityCard, ReverseDcfCard, BatchWhatIfCard } from "./AnalysisResultCards";
+import { SensitivityCard, ReverseDcfCard, BatchWhatIfCard, SweepCard } from "./AnalysisResultCards";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
@@ -1243,6 +1243,17 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
                   <BatchWhatIfCard result={r} />
+                  {!streaming && r?.next_actions?.length > 0 && (
+                    <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
+                  )}
+                </div>
+              );
+            }
+            if (toolName === "assumption_sweep") {
+              const r = (m as any).result || {};
+              return (
+                <div key={m.id} className="chatToolEvent chatToolDone">
+                  <SweepCard result={r} />
                   {!streaming && r?.next_actions?.length > 0 && (
                     <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
                   )}

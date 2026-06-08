@@ -36,6 +36,7 @@ const COMMANDS: Command[] = [
   { cmd: "/verdict", label: "Get analyst verdict on a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "What's your verdict on " } },
   { cmd: "/scenario", label: "What-if scenario on a symbol (e.g. 'if the drug gets approved')", stage: "Stock Research", action: { type: "prompt", prompt: "What happens to " } },
   { cmd: "/sensitivity", label: "Which assumptions move the fair value most (tornado)", stage: "Stock Research", action: { type: "prompt", prompt: "Run a sensitivity analysis on " } },
+  { cmd: "/sweep", label: "Fair value across an assumption range (e.g. growth & WACC ±5pp)", stage: "Stock Research", action: { type: "prompt", prompt: "Show the fair value for " } },
   { cmd: "/reverse", label: "What growth is priced into a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "What growth is the market pricing into " } },
   { cmd: "/mymodel", label: "Test your own assumptions vs Dawo's", stage: "Stock Research", action: { type: "prompt", prompt: "Compare my own assumptions for " } },
 

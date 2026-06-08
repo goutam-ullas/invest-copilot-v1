@@ -182,3 +182,68 @@ export function BatchWhatIfCard({ result }: { result: any }) {
     </div>
   );
 }
+
+// ── assumption_sweep (absolute-range band / grid) ───────────────────────────
+const thS: React.CSSProperties = { fontWeight: 600, padding: "5px 4px", fontSize: "0.62rem", textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--muted)" };
+function fmtAxis(v: unknown, isPct?: boolean): string {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  return isPct ? `${(n * 100).toFixed(1)}%` : `${n.toFixed(1)}×`;
+}
+export function SweepCard({ result }: { result: any }) {
+  if (!result || result.error || (!result.band && !result.grid)) {
+    return errBox(result?.error || result?.answer || "Couldn't run the sweep.");
+  }
+  const band: any[] | undefined = Array.isArray(result.band) ? result.band : undefined;
+  const grid: any[][] | undefined = Array.isArray(result.grid) ? result.grid : undefined;
+  return (
+    <div style={cardStyle}>
+      <div style={{ padding: "11px 13px 8px", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <span style={tag}>Fair value · {result.symbol} · {grid ? `${result.axis1} × ${result.axis2}` : result.axis1}</span>
+        <span style={{ fontSize: "0.66rem", color: "var(--muted)" }}>±{result.range_pp}pp</span>
+      </div>
+      <div style={{ padding: "2px 13px 10px" }}>
+        {band ? (
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
+            <thead><tr><th style={{ ...thS, textAlign: "left" }}>{result.axis1}</th><th style={{ ...thS, textAlign: "right" }}>fair value</th></tr></thead>
+            <tbody>
+              {band.map((c, i) => (
+                <tr key={i} style={{ borderTop: "1px solid var(--border-soft, var(--border))" }}>
+                  <td style={{ padding: "6px 0", color: i === 1 ? "var(--text)" : "var(--text-2)", fontWeight: i === 1 ? 600 : 400, ...numCell }}>{fmtAxis(c.v1, result.is_pct1)}{i === 1 ? " · base" : ""}</td>
+                  <td style={{ padding: "6px 0", textAlign: "right", color: "var(--text)", ...numCell }}>{money(c.price)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : grid ? (
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.72rem" }}>
+            <thead>
+              <tr>
+                <th style={{ ...thS, textAlign: "left" }}>{result.axis1} ↓ / {result.axis2} →</th>
+                {grid[0].map((c: any, j: number) => (
+                  <th key={j} style={{ ...thS, textAlign: "right", color: j === 1 ? "var(--text-2)" : "var(--muted)" }}>{fmtAxis(c.v2, result.is_pct2)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {grid.map((row, i) => (
+                <tr key={i} style={{ borderTop: "1px solid var(--border-soft, var(--border))" }}>
+                  <td style={{ padding: "6px 4px 6px 0", color: i === 1 ? "var(--text-2)" : "var(--muted)", fontWeight: i === 1 ? 600 : 400, ...numCell }}>{fmtAxis(row[0].v1, result.is_pct1)}</td>
+                  {row.map((c: any, j: number) => {
+                    const isBase = i === 1 && j === 1;
+                    return (
+                      <td key={j} style={{ padding: "6px 4px", textAlign: "right", color: isBase ? "var(--text)" : "var(--text-2)", fontWeight: isBase ? 700 : 400, ...numCell }}>{money(c.price)}</td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+        <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 6 }}>
+          Fair value at each combination (base centered, ±{result.range_pp}pp absolute).
+        </div>
+      </div>
+    </div>
+  );
+}

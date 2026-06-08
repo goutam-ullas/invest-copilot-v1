@@ -4891,6 +4891,122 @@ _register(
 
 
 # ---------------------------------------------------------------------------
+# Tool: assumption_sweep — absolute-range sensitivity ("growth & WACC ±5pp each")
+# ---------------------------------------------------------------------------
+_SWEEP_VARS = {
+    "growth": ("revenue_growth_cagr", True), "revenue_growth": ("revenue_growth_cagr", True),
+    "wacc": ("wacc_override", True), "margin": ("margin_y5", True),
+    "terminal_growth": ("terminal_growth", True), "exit_multiple": ("exit_multiple", False),
+}
+_SWEEP_LABEL = {"revenue_growth_cagr": "growth", "wacc_override": "wacc", "margin_y5": "margin",
+                "terminal_growth": "terminal growth", "exit_multiple": "exit multiple"}
+
+
+def _assumption_sweep(params: dict, user_id: str | None = None) -> dict:
+    """Sweep 1-2 DCF assumptions over an ABSOLUTE range (e.g. growth & WACC ±5pp
+    each) and reprice the fair value at each point — a band (1 var) or a grid
+    (2 vars). Distinct from sensitivity_analysis (relative ±% tornado): this is
+    'show me the fair value as growth goes 13/18/23% and WACC 8/9/10%'. Reprices
+    via the same compute_blend engine the sliders use."""
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"type": "assumption_sweep", "error": "symbol required"}
+    gate = _symbol_coverage_gate("assumption_sweep", symbol, user_id)
+    if gate:
+        return gate
+    vars_in = params.get("vars") or params.get("assumptions") or []
+    if isinstance(vars_in, str):
+        vars_in = [vars_in]
+    resolved = []
+    for v in vars_in:
+        key = str(v).strip().lower().replace(" ", "_")
+        if key in _SWEEP_VARS:
+            resolved.append(_SWEEP_VARS[key])
+    resolved = resolved[:2]
+    if not resolved:
+        return {"type": "assumption_sweep", "symbol": symbol,
+                "error": "specify 1-2 of: growth, wacc, margin, terminal_growth, exit_multiple"}
+    try:
+        range_pp = float(params.get("range_pp") or 5)
+    except (TypeError, ValueError):
+        range_pp = 5.0
+    try:
+        verdict = _get_la_verdict({"symbol": symbol, "depth": "summary"}, user_id=user_id)
+        if not (isinstance(verdict, dict) and verdict.get("ok")):
+            return {"type": "assumption_sweep", "symbol": symbol,
+                    "answer": f"No Lead Analyst valuation on file for {symbol} to sweep — open its page to analyze it first."}
+        base = _normalize_base_assumptions(verdict.get("base_assumptions"))
+        from .valuation_blend import compute_blend
+
+        def _exp(r):
+            if not isinstance(r, dict):
+                return None
+            v = r.get("display_expected_price")
+            if v is None:
+                v = (r.get("per_scenario") or {}).get("base", {}).get("display_price")
+            return round(float(v), 2) if isinstance(v, (int, float)) else None
+
+        def _points(canon, is_pct):
+            b = base.get(canon)
+            if not isinstance(b, (int, float)):
+                return None
+            d = (range_pp / 100.0) if is_pct else range_pp
+            lo = max(b - d, 0.0001) if is_pct else b - d
+            return [round(lo, 5), round(b, 5), round(b + d, 5)]
+
+        c1, p1 = resolved[0]
+        pts1 = _points(c1, p1)
+        if pts1 is None:
+            return {"type": "assumption_sweep", "symbol": symbol, "error": f"no base value for {_SWEEP_LABEL[c1]}"}
+        if len(resolved) == 1:
+            band = []
+            for v1 in pts1:
+                r = compute_blend(symbol, mode="reassume", scenarios={"base": {"assumption_overrides": {c1: v1}}})
+                band.append({"v1": v1, "price": _exp(r)})
+            return {"type": "assumption_sweep", "symbol": symbol, "range_pp": range_pp,
+                    "axis1": _SWEEP_LABEL[c1], "is_pct1": p1, "base_value_1": base.get(c1), "band": band}
+        c2, p2 = resolved[1]
+        pts2 = _points(c2, p2)
+        grid = []
+        for v1 in pts1:
+            row = []
+            for v2 in pts2:
+                r = compute_blend(symbol, mode="reassume", scenarios={"base": {"assumption_overrides": {c1: v1, c2: v2}}})
+                row.append({"v1": v1, "v2": v2, "price": _exp(r)})
+            grid.append(row)
+        return {"type": "assumption_sweep", "symbol": symbol, "range_pp": range_pp,
+                "axis1": _SWEEP_LABEL[c1], "is_pct1": p1, "base_value_1": base.get(c1),
+                "axis2": _SWEEP_LABEL[c2], "is_pct2": p2, "base_value_2": base.get(c2), "grid": grid}
+    except Exception as e:
+        log.exception("assumption_sweep failed for %s: %s", symbol, e)
+        return {"type": "assumption_sweep", "symbol": symbol, "error": str(e)}
+
+
+_register(
+    name="assumption_sweep",
+    description=(
+        "Sweep 1-2 DCF assumptions over an ABSOLUTE range and reprice the fair value at each "
+        "point — a band (one variable) or a grid (two). Use for 'show NVDA's fair value with "
+        "growth and WACC ±5pp each', 'how does fair value move as growth goes 13/18/23%?'. Pass "
+        "`vars` (1-2 of: growth, wacc, margin, terminal_growth, exit_multiple) and `range_pp` "
+        "(absolute ± in percentage points, default 5). Distinct from sensitivity_analysis (which "
+        "ranks relative ±% shocks). Single symbol; requires a valuation on file."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+            "vars": {"type": "array", "items": {"type": "string"},
+                     "description": "1-2 of: growth, wacc, margin, terminal_growth, exit_multiple"},
+            "range_pp": {"type": "number", "description": "Absolute ± range in percentage points (default 5)"},
+        },
+        "required": ["symbol", "vars"],
+    },
+    handler=_assumption_sweep,
+)
+
+
+# ---------------------------------------------------------------------------
 # Tool: compare_my_assumptions — diff the user's own model vs Dawo + reprice
 # ---------------------------------------------------------------------------
 # The IMPORT→DIFF half of the file round-trip (M2.1 import + M1c export). The
