@@ -1971,6 +1971,24 @@ def run_lead_analyst(
                         "keeping agent draft (DRIFT RISK)", symbol, reason,
                     )
                 verdict["_narrative_fallback_reason"] = reason
+                # Both fallback branches (canonical_template / agent_draft_fallback)
+                # previously left why_now/primary_risk as the (often empty) agent
+                # draft → blank opportunity-card slots. Fill them deterministically
+                # from reliable verdict fields when empty (additive, only-when-empty).
+                if not (verdict.get("why_now") or "").strip():
+                    verdict["why_now"] = (verdict.get("explanation_short") or "").strip() or None
+                if not (verdict.get("primary_risk") or "").strip():
+                    _r = verdict.get("risks")
+                    _first_risk = None
+                    if isinstance(_r, list):
+                        for _it in _r:
+                            if isinstance(_it, str) and _it.strip():
+                                _first_risk = _it.strip(); break
+                            if isinstance(_it, dict):
+                                _t = _it.get("title") or _it.get("risk") or _it.get("text")
+                                if isinstance(_t, str) and _t.strip():
+                                    _first_risk = _t.strip(); break
+                    verdict["primary_risk"] = _first_risk
         except Exception as _nrv_e:
             log.warning(
                 "run_lead_analyst(%s): narrative composer crashed: %s — keeping agent draft",

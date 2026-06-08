@@ -6223,6 +6223,25 @@ def _summary_from_thesis(thesis: str | None) -> str | None:
     return first
 
 
+def _first_text(val: Any, *keys: str) -> str | None:
+    """First non-empty human string from a list of strings/dicts (or a string).
+    For dicts, tries `keys` in order. Used for deterministic card-field fallbacks
+    when an LLM-authored field (why_now / primary_risk / falsifier) is empty."""
+    default_keys = keys or ("title", "text", "body", "label", "trigger", "condition")
+    if isinstance(val, str):
+        return val.strip() or None
+    if isinstance(val, list):
+        for item in val:
+            if isinstance(item, str) and item.strip():
+                return item.strip()
+            if isinstance(item, dict):
+                for k in default_keys:
+                    v = item.get(k)
+                    if isinstance(v, str) and v.strip():
+                        return v.strip()
+    return None
+
+
 def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
     checklist = row.get("checklist_json") or {}
     if not isinstance(checklist, dict):
@@ -6317,6 +6336,31 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
     risks = row.get("risks")
     summary = _summary_from_thesis(thesis) or row.get("insight") or row.get("explanation_short")
 
+    # Deterministic fallbacks so the card's three thesis slots (Why Now / Risk /
+    # Test) are never blank when the Lead Analyst left an optional field empty.
+    # Risk and Test MUST draw from different sources so they never duplicate.
+    risk_bullets = _split_bullets(risks, limit=3) if risks else []
+    if not why_now:
+        why_now = (
+            _first_text(checklist.get("catalysts"), "title", "label", "text", "catalyst")
+            or row.get("explanation_short")
+            or summary
+        )
+    if not primary_risk:
+        primary_risk = (risk_bullets[0] if risk_bullets else None) \
+            or _first_text(bear_cases, "title", "body", "text")
+    if not falsifier:
+        falsifier = (
+            _first_text(monitoring_triggers, "trigger", "condition", "label", "text", "title")
+            or _first_text(bear_cases, "title", "body", "text")
+            or (risk_bullets[1] if len(risk_bullets) > 1 else None)
+        )
+        # Never let "Test" duplicate "Risk".
+        if falsifier and falsifier == primary_risk:
+            falsifier = risk_bullets[1] if len(risk_bullets) > 1 else None
+            if falsifier == primary_risk:
+                falsifier = None
+
     idea = {
         "symbol": row.get("symbol"),
         "name": row.get("name"),
@@ -6326,7 +6370,7 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
         "summary": summary,
         "why_now": why_now,
         "key_risks": _split_bullets(risks, limit=3),
-        "falsifier": falsifier or (_split_bullets(risks, limit=1)[0] if risks else None),
+        "falsifier": falsifier,
         "monitoring_triggers": monitoring_triggers if isinstance(monitoring_triggers, list) else [],
         "uncertainty_flags": uncertainty_flags if isinstance(uncertainty_flags, list) else [],
         "decision_card": decision_card if isinstance(decision_card, dict) else None,
