@@ -101,17 +101,19 @@
    Page moves off pure white to a soft cool-gray so white --card surfaces
    float with real elevation. Slate-tinted neutrals + solid pale tints. */
 [data-theme="light"] {
-  --bg: #f1f3f6;              /* soft cool-gray page (was #ffffff) */
-  --bg-rgb: 241, 243, 246;
-  --card: #ffffff;           /* pure white now reads as elevated (was #f5f6f8) */
+  /* Tightened 2026-06-08: deeper cool-slate page so white cards pop with clear
+     separation; inset/hover steps spaced wider for crisper hierarchy. */
+  --bg: #e9edf3;             /* deeper soft cool-slate page (was #f1f3f6) */
+  --bg-rgb: 233, 237, 243;
+  --card: #ffffff;           /* pure white floats above the slate page */
   --card-rgb: 255, 255, 255; /* rgb(#ffffff) — fixes black mobile nav/bars in light mode */
-  --card2: #f5f7fa;          /* inset surface (was #eceef1) */
-  --card-hover: #eef1f5;     /* (was #e8eaed) */
+  --card2: #eff2f7;          /* inset surface — a clear step under white (was #f5f7fa) */
+  --card-hover: #e3e8ef;     /* interactive lift (was #eef1f5) */
   --surface: #ffffff;        /* overlay/popover surface = white card (override the dark var(--card2) map) */
   --input-bg: #ffffff;       /* white field on gray page (was #f0f1f3) */
-  --border: rgba(15, 23, 42, 0.12);     /* slate hairline (was rgba(0,0,0,0.12)) */
-  --border-soft: rgba(15, 23, 42, 0.07);
-  --border-strong: rgba(15, 23, 42, 0.18);
+  --border: rgba(15, 23, 42, 0.15);     /* crisper slate hairline (tightened from 0.12) */
+  --border-soft: rgba(15, 23, 42, 0.10);
+  --border-strong: rgba(15, 23, 42, 0.22);
   --overlay-rgb: 0, 0, 0;
   --text: #0f172a;           /* slate-900 (was #1a1a2e) */
   --text-2: #475569;         /* slate-600 secondary, ~7:1 on #fff */
@@ -138,7 +140,7 @@
   --tone-bad-bg: #fde8e8;    --tone-bad-border: #f4bcbc;
   --tone-info-bg: #e0f2f7;   --tone-info-border: #b3dfeb;
   --accent-bg: #e3f0f8;      --accent-border: #b8dcf0;
-  --bg-inset: rgba(15, 23, 42, 0.04);
+  --bg-inset: rgba(15, 23, 42, 0.05);
   --shadow: 0 1px 3px rgba(0,0,0,0.08);
   --fg: #0f172a;
   /* Elevation — soft slate shadows that lift white cards off the gray page */

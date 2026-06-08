@@ -105,7 +105,7 @@ const CHART_COLORS_LIGHT = {
   mutedBar: "rgba(15,23,42,0.10)",
   muted: "#64748b",
   // SVG data-label halo: stroke == light page bg so dark label text reads
-  labelStroke: "#f1f3f6",
+  labelStroke: "#e9edf3",
   labelFill: "#0f172a",
   cursor: "rgba(15,23,42,0.22)",
   referenceLine: "rgba(15,23,42,0.28)",
