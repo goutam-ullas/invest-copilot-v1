@@ -18,6 +18,7 @@
  */
 
 import React from "react";
+import { exportComparison } from "@/lib/client";
 
 type Diff = {
   key: string;
@@ -157,6 +158,23 @@ export function ModelDiffCard({
             </tbody>
           </table>
         </div>
+      )}
+
+      {diffs.length > 0 && (
+        <button
+          type="button"
+          onClick={() => { void exportComparison(result).catch(() => {}); }}
+          title="Download this comparison as a Markdown memo"
+          style={{
+            display: "block", width: "100%", textAlign: "left",
+            padding: "8px 13px", borderTop: "1px solid var(--border-soft, var(--border))",
+            background: "transparent", border: "none", cursor: "pointer",
+            fontFamily: "inherit", fontSize: "0.74rem", fontWeight: 600,
+            color: "var(--text-2, var(--muted))",
+          }}
+        >
+          ↓ Download comparison (.md)
+        </button>
       )}
 
       {onOpenPanel && !matches && (

@@ -1709,7 +1709,7 @@ export async function importDocumentContext(file: File): Promise<DocImportResult
  */
 export async function downloadFile(
   path: string,
-  opts: { filename?: string; openInTab?: boolean; query?: string } = {},
+  opts: { filename?: string; openInTab?: boolean; query?: string; body?: unknown } = {},
 ): Promise<void> {
   const { data: { session } } = await supabase.auth.getSession();
   const headers: Record<string, string> = {};
@@ -1722,7 +1722,13 @@ export async function downloadFile(
     } catch { /* localStorage blocked */ }
   }
   const url0 = `${STREAM_BASE}${path}${opts.query ? `?${opts.query}` : ""}`;
-  const res = await fetch(url0, { headers });
+  const init: RequestInit = { headers };
+  if (opts.body !== undefined) {
+    init.method = "POST";
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(url0, init);
   if (!res.ok) {
     const err = new Error(`Download failed: ${res.status}`) as Error & { status?: number };
     err.status = res.status;
@@ -1759,6 +1765,17 @@ export async function exportMemo(symbol: string, format: "md" | "pdf" | "xlsx" =
 export async function downloadMyData() {
   const today = new Date().toISOString().slice(0, 10);
   return downloadFile("/auth/data-export", { filename: `dawo-export-${today}.json` });
+}
+
+/** Download a "your model vs Dawo" comparison (the file back from the round-trip). */
+export async function exportComparison(result: unknown) {
+  const sym = String((result as { symbol?: string })?.symbol || "model").toUpperCase();
+  return downloadFile("/engines/export/comparison", { body: result, filename: `${sym}-model-comparison.md` });
+}
+
+/** Download an agentic research plan as a Markdown memo (so it doesn't vanish with the chat). */
+export async function exportResearchPlan(result: unknown) {
+  return downloadFile("/engines/export/research-plan", { body: result, filename: "research-plan.md" });
 }
 
 export async function portfolioPerformance(

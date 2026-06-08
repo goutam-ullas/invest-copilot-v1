@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header, Query, Body
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -9833,6 +9833,41 @@ def export_memo(
         content=md,
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{sym}-memo.md"'},
+    )
+
+
+@router.post("/export/comparison")
+def export_comparison(
+    body: dict = Body(...),
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Download a 'your model vs Dawo' comparison as a Markdown memo — the file
+    back from the compare-my-model round-trip. Accepts the compare-tool result."""
+    from fastapi.responses import Response
+    from ..engines.memo_export import comparison_to_markdown
+    sym = str(body.get("symbol") or "model").upper()
+    md = comparison_to_markdown(body)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{sym}-model-comparison.md"'},
+    )
+
+
+@router.post("/export/research-plan")
+def export_research_plan(
+    body: dict = Body(...),
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Download an agentic research plan (screen → allocation → phased entry) as a
+    Markdown memo so it doesn't vanish with the chat. Accepts the plan result."""
+    from fastapi.responses import Response
+    from ..engines.memo_export import research_plan_to_markdown
+    md = research_plan_to_markdown(body)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="research-plan.md"'},
     )
 
 

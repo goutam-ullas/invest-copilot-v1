@@ -12,6 +12,7 @@
  */
 
 import React from "react";
+import { exportResearchPlan } from "@/lib/client";
 
 type View = string | null | undefined;
 type Candidate = {
@@ -230,6 +231,19 @@ export function ResearchPlanCard({
           )}
         </div>
       )}
+
+      {(result?.allocation?.length || result?.candidates?.length) ? (
+        <button
+          type="button"
+          onClick={() => { void exportResearchPlan(result).catch(() => {}); }}
+          title="Download this research plan as a Markdown memo"
+          style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 13px",
+            borderTop: "1px solid var(--border-soft, var(--border))", background: "transparent",
+            border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: "0.74rem", fontWeight: 600, color: "var(--text-2, var(--muted))" }}
+        >
+          ↓ Download plan (.md)
+        </button>
+      ) : null}
 
       {/* Disclaimer */}
       {result?.disclaimer && (

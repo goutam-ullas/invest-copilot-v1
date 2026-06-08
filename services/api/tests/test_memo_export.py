@@ -81,6 +81,34 @@ def test_no_evidence_omits_section_keeps_footer(monkeypatch):
     assert "Source: Dawo Lead Analyst" in md        # static footer remains
 
 
+def test_comparison_to_markdown():
+    md = memo_export.comparison_to_markdown({
+        "symbol": "NVDA", "answer": "Your model implies more upside.",
+        "analyst_expected": 150.0, "new_expected": 175.0,
+        "diffs": [{"key": "revenue_growth_cagr", "label": "Revenue growth",
+                   "analyst_value": 0.20, "your_value": 0.28, "is_pct": True, "direction": "higher"}],
+    })
+    assert "# NVDA — Model Comparison" in md
+    assert "Repriced fair value" in md and "$150" in md and "$175" in md
+    assert "Revenue growth" in md and "28.0%" in md and "↑ higher" in md
+
+
+def test_research_plan_to_markdown():
+    md = memo_export.research_plan_to_markdown({
+        "objective": "quality growth", "amount_usd": 50000, "cash_buffer_pct": 5,
+        "overall_rationale": "Diversify into quality compounders.",
+        "allocation": [{"symbol": "MSFT", "pct_of_plan": 22.0, "dollars": 11000,
+                        "view": "POSITIVE", "conviction_score": 78, "positioning_rationale": "Durable moat."}],
+        "phasing": [{"tranche": 1, "symbols": ["MSFT"], "day_offset": 0, "note": "core"}],
+        "portfolio_fit": {"fills_gaps": ["MSFT"], "concentration_warnings": []},
+        "candidates": [{"symbol": "MSFT", "view": "POSITIVE", "conviction_score": 78, "upside_pct": 0.18}],
+    })
+    assert "# Research Plan — quality growth" in md
+    assert "Allocation" in md and "MSFT" in md and "22.0%" in md and "$11,000" in md
+    assert "Phased entry" in md and "Tranche 1" in md
+    assert "Research, not personalized advice" in md
+
+
 def test_memo_to_xlsx_roundtrip(monkeypatch):
     import io
     from openpyxl import load_workbook

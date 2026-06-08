@@ -464,6 +464,135 @@ def memo_to_markdown(memo: dict) -> str:
     return "\n".join(L)
 
 
+def _fmt_diff_val(v, is_pct: bool = False) -> str:
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return "—"
+    if is_pct:
+        return f"{n * 100:.1f}%"
+    return f"{n:.1f}×" if n < 100 else f"{n:.0f}×"
+
+
+def comparison_to_markdown(result: dict) -> str:
+    """Serialize a `compare_my_assumptions` result (your model vs Dawo + reprice)
+    into a downloadable Markdown memo — the missing 'file back' from the round-trip."""
+    sym = (result.get("symbol") or "MODEL").upper()
+    L: list[str] = [f"# {sym} — Model Comparison", ""]
+    L.append(f"_Your assumptions vs Dawo's base case · generated {datetime.now(timezone.utc).strftime('%Y-%m-%d')}_")
+    L.append("")
+    if result.get("answer"):
+        L.append(f"> {result['answer']}")
+        L.append("")
+    prior, new = result.get("analyst_expected"), result.get("new_expected")
+    if prior is not None or new is not None:
+        L.append("## Repriced fair value")
+        L.append("")
+        L.append("| | Fair value |")
+        L.append("|---|---|")
+        L.append(f"| Dawo base case | {_fmt_money(prior)} |")
+        L.append(f"| Your model | {_fmt_money(new)} |")
+        L.append("")
+    diffs = result.get("diffs") or []
+    if diffs:
+        L.append("## Assumption differences")
+        L.append("")
+        L.append("| Assumption | Dawo | Your model | Direction |")
+        L.append("|---|---|---|---|")
+        for d in diffs:
+            arrow = "↑ higher" if d.get("direction") == "higher" else "↓ lower" if d.get("direction") == "lower" else "—"
+            L.append(
+                f"| {(d.get('label') or d.get('key') or '').replace('|', '/')} "
+                f"| {_fmt_diff_val(d.get('analyst_value'), d.get('is_pct'))} "
+                f"| {_fmt_diff_val(d.get('your_value'), d.get('is_pct'))} | {arrow} |"
+            )
+        L.append("")
+    L.append("---")
+    L.append("")
+    L.append(f"_{DISCLAIMER}_")
+    L.append("")
+    return "\n".join(L)
+
+
+def research_plan_to_markdown(result: dict) -> str:
+    """Serialize a `run_research_plan` result (the agentic screen→allocate→phase
+    output) into a downloadable Markdown memo — so the flagship plan stops
+    vanishing with the chat."""
+    obj = (result.get("objective") or "").strip()
+    L: list[str] = [f"# Research Plan{(' — ' + obj) if obj else ''}", ""]
+    meta = f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
+    if result.get("amount_usd"):
+        meta += f" · Budget {_fmt_money(result['amount_usd'])}"
+    if result.get("cash_buffer_pct") is not None:
+        try:
+            meta += f" · {float(result['cash_buffer_pct']):.0f}% cash buffer"
+        except (TypeError, ValueError):
+            pass
+    L.append(f"_{meta}_")
+    L.append("")
+    if result.get("overall_rationale"):
+        L.append(f"> {result['overall_rationale']}")
+        L.append("")
+
+    alloc = result.get("allocation") or []
+    if alloc:
+        has_dollars = any(a.get("dollars") is not None for a in alloc)
+        L.append("## Allocation")
+        L.append("")
+        L.append("| Symbol | Weight |" + (" Amount |" if has_dollars else "") + " View | Conviction | Rationale |")
+        L.append("|---|---|" + ("---|" if has_dollars else "") + "---|---|---|")
+        for a in alloc:
+            conv = a.get("conviction_score")
+            row = f"| {a.get('symbol')} | {a.get('pct_of_plan')}% |"
+            if has_dollars:
+                row += f" {_fmt_money(a.get('dollars'))} |"
+            row += f" {a.get('view') or '—'} | {int(conv) if conv is not None else '—'} | {(a.get('positioning_rationale') or '').replace('|', '/')} |"
+            L.append(row)
+        L.append("")
+
+    phasing = result.get("phasing") or []
+    if phasing:
+        L.append("## Phased entry")
+        L.append("")
+        for p in phasing:
+            syms = ", ".join(p.get("symbols") or [])
+            note = f" — {p['note']}" if p.get("note") else ""
+            L.append(f"- **Tranche {p.get('tranche')}** (day {p.get('day_offset')}): {syms}{note}")
+        L.append("")
+
+    fit = result.get("portfolio_fit") or {}
+    if fit.get("fills_gaps") or fit.get("concentration_warnings"):
+        L.append("## Portfolio fit")
+        L.append("")
+        if fit.get("fills_gaps"):
+            L.append(f"- Fills gaps: {', '.join(fit['fills_gaps'])}")
+        for w in (fit.get("concentration_warnings") or []):
+            L.append(f"- ⚠ {w}")
+        L.append("")
+
+    considered = [c for c in (result.get("candidates") or []) if isinstance(c, dict) and c.get("symbol")]
+    if considered:
+        L.append("## Candidates considered")
+        L.append("")
+        L.append("| Symbol | View | Conviction | Upside | Note |")
+        L.append("|---|---|---|---|---|")
+        for c in considered[:25]:
+            conv = c.get("conviction_score")
+            up = _fmt_pct(c["upside_pct"]) if c.get("upside_pct") is not None else "—"
+            note = (c.get("skip_reason") or c.get("thesis_one_liner") or "")
+            note = (note[:120] + "…") if len(note) > 120 else note
+            L.append(f"| {c.get('symbol')} | {c.get('view') or '—'} | {int(conv) if conv is not None else '—'} | {up} | {note.replace('|', '/')} |")
+        L.append("")
+
+    L.append("---")
+    L.append("")
+    L.append("_Research, not personalized advice. Dawo does not place trades — you decide what to do._")
+    L.append("")
+    L.append(f"_{DISCLAIMER}_")
+    L.append("")
+    return "\n".join(L)
+
+
 def memo_to_xlsx(memo: dict) -> bytes | None:
     """Editable .xlsx model — the export half of the export→edit→re-import
     round-trip. Sheet 1 'Assumptions' holds the base-case DCF inputs as REAL
