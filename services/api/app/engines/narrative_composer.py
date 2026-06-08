@@ -182,6 +182,7 @@ def generate_final_narrative(
     # ONCE before falling back, so we keep LLM-rich prose on the common case.
     schema_hint = _SCHEMA_HINT
     narrative = None
+    last_norm = None
     last_val_err = None
     retry_note = ""
     n_attempts = 0
@@ -212,6 +213,7 @@ def generate_final_narrative(
         # Normalize + validate.
         try:
             narrative = _normalize_narrative(raw, source_pool=source_pool)
+            last_norm = narrative
             _validate_narrative(
                 narrative,
                 verdict,
@@ -244,6 +246,13 @@ def generate_final_narrative(
                 "narrative: validation failed for %s after %d attempts: %s",
                 symbol, n_attempts, e,
             )
+            _salvaged = _salvage_variant_dollars(
+                last_norm, verdict, symbol, current_price, source_pool, e,
+            )
+            if _salvaged is not None:
+                narrative = _salvaged
+                last_val_err = None
+                break
             return _fallback(f"validation_failed: {e}")
         except Exception as e:
             log.warning("narrative: normalize failed for %s: %s", symbol, e)
@@ -927,6 +936,43 @@ def _extract_parenthetical_upside(text: str) -> list[float]:
         except ValueError:
             continue
     return out
+
+
+def _salvage_variant_dollars(
+    narrative: dict[str, Any] | None,
+    verdict: dict[str, Any],
+    symbol: str,
+    current_price: float | None,
+    source_pool: list[dict[str, Any]] | None,
+    err: Exception,
+) -> dict[str, Any] | None:
+    """Last-resort salvage for the dominant composer failure mode: a
+    variant_perception that cites an off-anchor $-figure. Rule 2d says variant
+    should be QUALITATIVE, so rather than drop the whole rich narrative to the
+    deterministic canonical template (which loses primary_risk / why_now and
+    blanks the Opportunities "Watch out for" tile), strip the $-figures from
+    variant and re-validate ONCE. Returns the salvaged narrative (rich thesis +
+    real primary_risk/why_now kept) or None to fall back. Only triggers on
+    variant_perception failures — thesis / per-share spot-leak failures still
+    fall back to the template (their tile is covered by the read-path bear
+    scenario)."""
+    import re as _re
+    if not isinstance(narrative, dict) or "variant_perception" not in str(err):
+        return None
+    v = narrative.get("variant_perception") or ""
+    v2 = _re.sub(r"\$\s?\d[\d,]*(?:\.\d+)?", "", v)
+    v2 = _re.sub(r"\s{2,}", " ", v2).replace(" ,", ",").replace(" .", ".").strip()
+    if len(v2) < 100:  # would fail the min-length check → no clean salvage
+        return None
+    cand = dict(narrative)
+    cand["variant_perception"] = v2
+    try:
+        _validate_narrative(cand, verdict, symbol, current_price=current_price, source_pool=source_pool)
+    except NarrativeValidationError:
+        return None
+    cand["_narrative_salvaged"] = "variant_dollars_stripped"
+    log.info("narrative: salvaged %s by stripping off-anchor $-figures from variant", symbol)
+    return cand
 
 
 def _validate_narrative(
