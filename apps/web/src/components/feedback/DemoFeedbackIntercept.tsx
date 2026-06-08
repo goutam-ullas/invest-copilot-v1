@@ -77,6 +77,11 @@ export function DemoFeedbackIntercept() {
   // beta testers and the intercept is exactly the kind of low-friction
   // feedback path that maximizes their signal.
   useEffect(() => {
+    // Demo sessions no longer get the "How's your demo so far?" pulse — it
+    // interrupted/cluttered the demo (esp. on mobile, overlapping the empty
+    // state) for users still finding their feet. The signed-in beta-feedback
+    // variant ("How's Dawo working for you?") still fires.
+    if (isDemoSession) return;
     if (isWithinCooldown()) return;
     const t = setTimeout(() => {
       setPhase("asking");
