@@ -19,7 +19,7 @@ type Status = { kind: "idle" | "working" | "pro" | "none" | "error"; msg?: strin
 export function ExportMemoButton({ symbol }: { symbol: string }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
-  const run = useCallback(async (format: "md" | "pdf") => {
+  const run = useCallback(async (format: "md" | "pdf" | "xlsx") => {
     setStatus({ kind: "working" });
     try {
       await exportMemo(symbol, format);
@@ -41,6 +41,9 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
       </span>
       <button type="button" onClick={() => run("md")} disabled={working} style={btnStyle(working)} title="Download as Markdown — opens in Word, Notion, Obsidian">
         {working ? "…" : "Markdown"}
+      </button>
+      <button type="button" onClick={() => run("xlsx")} disabled={working} style={btnStyle(working)} title="Download an editable Excel model — tweak the assumptions and re-import to reprice">
+        {working ? "…" : "Excel"}
       </button>
       <button type="button" onClick={() => run("pdf")} disabled={working} style={btnStyle(working)} title="Open a print-ready page — save as PDF from the print dialog">
         {working ? "…" : "PDF"}

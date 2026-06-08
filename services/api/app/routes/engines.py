@@ -9798,13 +9798,14 @@ async def valuation_blend(
 @router.get("/export/memo/{symbol}")
 def export_memo(
     symbol: str,
-    format: str = Query("md", pattern="^(md|html)$"),
+    format: str = Query("md", pattern="^(md|html|xlsx)$"),
     print: bool = Query(False, description="When html, auto-open the print dialog"),
     user_id: str = Depends(require_plan("pro")),
 ):
-    """Export an investment memo for a symbol as Markdown or print-ready HTML."""
+    """Export an investment memo for a symbol as Markdown, print-ready HTML, or
+    an editable .xlsx model (export→edit→re-import round-trip)."""
     from fastapi.responses import HTMLResponse, Response
-    from ..engines.memo_export import build_memo, memo_to_markdown, memo_to_html
+    from ..engines.memo_export import build_memo, memo_to_markdown, memo_to_html, memo_to_xlsx
 
     sym = (symbol or "").strip().upper()
     memo = build_memo(sym, user_id)
@@ -9812,6 +9813,16 @@ def export_memo(
         raise HTTPException(
             status_code=404,
             detail=f"No analysis on file for {sym}. Open its page to run one first.",
+        )
+
+    if format == "xlsx":
+        xb = memo_to_xlsx(memo)
+        if not xb:
+            raise HTTPException(status_code=500, detail="Excel export is unavailable right now.")
+        return Response(
+            content=xb,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{sym}-model.xlsx"'},
         )
 
     if format == "html":

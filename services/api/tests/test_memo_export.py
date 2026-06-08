@@ -81,6 +81,25 @@ def test_no_evidence_omits_section_keeps_footer(monkeypatch):
     assert "Source: Dawo Lead Analyst" in md        # static footer remains
 
 
+def test_memo_to_xlsx_roundtrip(monkeypatch):
+    import io
+    from openpyxl import load_workbook
+    _patch(monkeypatch, _verdict(
+        base_assumptions={"revenue_growth_cagr": 0.12, "margin_y5": 0.22,
+                          "wacc_override": 0.09, "terminal_growth": 0.025, "exit_multiple": 18},
+        scenarios={"base": {"price": 100, "probability": 0.5}, "bull": {"price": 140, "probability": 0.3}},
+    ))
+    memo = memo_export.build_memo("TESTCO")
+    xb = memo_export.memo_to_xlsx(memo)
+    assert isinstance(xb, (bytes, bytearray)) and len(xb) > 200
+    wb = load_workbook(io.BytesIO(xb))
+    assert "Assumptions" in wb.sheetnames and "Valuation" in wb.sheetnames
+    # The base scenario price is written as a REAL number (not a "$100" string).
+    vnums = [c.value for r in wb["Valuation"].iter_rows() for c in r if isinstance(c.value, (int, float))]
+    assert any(abs(v - 100) < 1e-6 for v in vnums)
+    assert "Assumption" in [c.value for r in wb["Assumptions"].iter_rows() for c in r]
+
+
 def test_html_escapes_and_omits_missing_link(monkeypatch):
     _patch(monkeypatch, _verdict(
         evidence_ledger_v2=[

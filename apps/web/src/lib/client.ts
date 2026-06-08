@@ -1700,34 +1700,65 @@ export async function importDocumentContext(file: File): Promise<DocImportResult
   return res.json();
 }
 
-export async function exportMemo(symbol: string, format: "md" | "pdf" = "md") {
-  const sym = symbol.trim().toUpperCase();
+/**
+ * Generic authenticated file download — the single source of truth for every
+ * "save to your world" export button. Resolves the Supabase session (or a demo
+ * token), fetches with the bearer header, and either downloads the blob as a
+ * file or opens it in a new tab (print/view). Preserves `err.status` so callers
+ * can show the 403 (Pro) / 404 (no analysis) nudges.
+ */
+export async function downloadFile(
+  path: string,
+  opts: { filename?: string; openInTab?: boolean; query?: string } = {},
+): Promise<void> {
   const { data: { session } } = await supabase.auth.getSession();
   const headers: Record<string, string> = {};
-  if (session?.access_token) headers["Authorization"] = `Bearer ${session.access_token}`;
-  const isPdf = format === "pdf";
-  // PDF path requests HTML with auto-print enabled.
-  const qs = isPdf ? "format=html&print=1" : "format=md";
-  const res = await fetch(`${STREAM_BASE}/engines/export/memo/${encodeURIComponent(sym)}?${qs}`, { headers });
+  if (session?.access_token) {
+    headers["Authorization"] = `Bearer ${session.access_token}`;
+  } else {
+    try {
+      const dt = typeof localStorage !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+      if (dt) headers["Authorization"] = `Bearer ${dt}`;
+    } catch { /* localStorage blocked */ }
+  }
+  const url0 = `${STREAM_BASE}${path}${opts.query ? `?${opts.query}` : ""}`;
+  const res = await fetch(url0, { headers });
   if (!res.ok) {
-    const err = new Error(`Memo export failed: ${res.status}`) as Error & { status?: number };
+    const err = new Error(`Download failed: ${res.status}`) as Error & { status?: number };
     err.status = res.status;
     throw err;
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
-  if (isPdf) {
-    // Open the print-ready HTML in a new tab; it auto-invokes window.print().
+  if (opts.openInTab) {
     window.open(url, "_blank", "noopener");
-    // Give the new tab time to load before revoking.
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } else {
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${sym}-memo.md`;
+    a.download = opts.filename || "download";
     a.click();
     URL.revokeObjectURL(url);
   }
+}
+
+export async function exportMemo(symbol: string, format: "md" | "pdf" | "xlsx" = "md") {
+  const sym = symbol.trim().toUpperCase();
+  const base = `/engines/export/memo/${encodeURIComponent(sym)}`;
+  if (format === "pdf") {
+    // Print-ready HTML in a new tab; it auto-invokes window.print().
+    return downloadFile(base, { query: "format=html&print=1", openInTab: true });
+  }
+  if (format === "xlsx") {
+    return downloadFile(base, { query: "format=xlsx", filename: `${sym}-model.xlsx` });
+  }
+  return downloadFile(base, { query: "format=md", filename: `${sym}-memo.md` });
+}
+
+/** GDPR / data-portability: download the user's full data bundle as JSON. */
+export async function downloadMyData() {
+  const today = new Date().toISOString().slice(0, 10);
+  return downloadFile("/auth/data-export", { filename: `dawo-export-${today}.json` });
 }
 
 export async function portfolioPerformance(

@@ -464,6 +464,67 @@ def memo_to_markdown(memo: dict) -> str:
     return "\n".join(L)
 
 
+def memo_to_xlsx(memo: dict) -> bytes | None:
+    """Editable .xlsx model — the export half of the export→edit→re-import
+    round-trip. Sheet 1 'Assumptions' holds the base-case DCF inputs as REAL
+    numbers (Excel %/× formatting) so the user can tweak them and re-import;
+    sheet 2 'Valuation' is the scenario reference. None if openpyxl is missing
+    or on failure (the route falls back / errors cleanly)."""
+    try:
+        from openpyxl import Workbook
+        import io as _io
+    except Exception:
+        return None
+    try:
+        sym = memo.get("symbol") or ""
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Assumptions"
+        ws.append([f"{sym} — base-case assumptions"])
+        ws.append(["Edit any Value below, then re-import this file into Dawo to diff against its model and reprice."])
+        ws.append([])
+        ws.append(["Assumption", "Value"])
+        norm = _norm_assumptions(memo)
+        for canon, label, kind in _ASSUMPTION_DISPLAY:
+            if canon in norm:
+                try:
+                    val = float(norm[canon])
+                except (TypeError, ValueError):
+                    continue
+                ws.append([label, val])
+                ws.cell(row=ws.max_row, column=2).number_format = "0.0%" if kind == "pct" else '0.0"×"'
+        ws.column_dimensions["A"].width = 34
+        ws.column_dimensions["B"].width = 14
+
+        scenarios = memo.get("scenarios") or []
+        if scenarios:
+            ws2 = wb.create_sheet("Valuation")
+            ws2.append(["Scenario", "Target", "Probability"])
+            for s in scenarios:
+                ws2.append([s.get("label"), None, None])
+                r = ws2.max_row
+                try:
+                    ws2.cell(row=r, column=2, value=float(s.get("price"))).number_format = "$#,##0.00"
+                except (TypeError, ValueError):
+                    pass
+                if s.get("probability") is not None:
+                    try:
+                        p = float(s["probability"])
+                        ws2.cell(row=r, column=3, value=p if abs(p) <= 1.5 else p / 100).number_format = "0%"
+                    except (TypeError, ValueError):
+                        pass
+            ws2.column_dimensions["A"].width = 14
+            ws2.column_dimensions["B"].width = 12
+            ws2.column_dimensions["C"].width = 12
+
+        bio = _io.BytesIO()
+        wb.save(bio)
+        return bio.getvalue()
+    except Exception as e:
+        log.warning("memo_to_xlsx failed: %s", e)
+        return None
+
+
 def memo_to_html(memo: dict, auto_print: bool = False) -> str:
     """Self-contained, print-ready HTML doc. When auto_print, triggers the
     browser print dialog on load (the 'Save as PDF' path)."""

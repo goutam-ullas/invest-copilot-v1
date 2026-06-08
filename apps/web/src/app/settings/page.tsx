@@ -22,6 +22,7 @@ import {
   getDerivedTaxRates,
   cancelSubscription,
   deleteAccount,
+  downloadMyData,
   listApiKeys,
   createApiKey,
   revokeApiKey,
@@ -115,6 +116,7 @@ function SettingsPageInner() {
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [dataMsg, setDataMsg] = useState<string | null>(null);
   // API keys (MCP/CLI — Pro). mintedKey holds the show-once plaintext.
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
   const [keyBusy, setKeyBusy] = useState(false);
@@ -681,6 +683,27 @@ function SettingsPageInner() {
             <div style={{ marginBottom: 20 }}>
               <p className="settingsEmail">{email || "\u2014"}</p>
               <button className="btn" onClick={() => void handleSignOut()} style={{ fontSize: "0.82rem" }}>Sign out</button>
+            </div>
+
+            {/* Your data (GDPR / data portability) */}
+            <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginBottom: 20 }}>
+              <h3 style={{ margin: "0 0 8px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Your data</h3>
+              <p className="small settingsMuted" style={{ marginBottom: 10 }}>
+                Download everything Dawo stores about you \u2014 portfolio, theses, goals, preferences, chat history \u2014 as a JSON file.
+              </p>
+              <button
+                className="btn"
+                onClick={() => {
+                  setDataMsg(null);
+                  downloadMyData().catch((e: any) =>
+                    setDataMsg(e?.status === 429 ? "Please wait a bit before exporting again." : "Export failed \u2014 please try again."),
+                  );
+                }}
+                style={{ fontSize: "0.82rem" }}
+              >
+                Download my data
+              </button>
+              {dataMsg && <div className="small" style={{ marginTop: 8, color: "var(--tone-bad, #e05c5c)" }}>{dataMsg}</div>}
             </div>
 
             {/* Change Password */}
