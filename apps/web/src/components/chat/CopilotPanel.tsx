@@ -1778,6 +1778,12 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             </button>
           ))}
         </div>
+        <span className="copilotSlashHint" aria-hidden="true"
+          style={{ fontSize: "0.64rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+          Type
+          <kbd style={{ fontFamily: "ui-monospace, monospace", fontSize: "0.7rem", lineHeight: 1.4, background: "var(--card2, var(--bg-inset))", border: "1px solid var(--border)", borderRadius: 4, padding: "0 5px", color: "var(--text-2)" }}>/</kbd>
+          for commands
+        </span>
         {isStarter && chatUsage && (
           <div className="copilotUsage">
             {chatUsage.remaining} of {chatUsage.limit} left{" "}
