@@ -3387,3 +3387,55 @@ async def import_document(
     return extract_document_context(
         content, filename=file.filename or "upload", content_type=file.content_type
     )
+
+
+# ---------------------------------------------------------------------------
+# Morning Brief — daily portfolio intelligence brief
+# ---------------------------------------------------------------------------
+
+@router.get("/brief/morning")
+def get_morning_brief(user_id: str = Depends(get_authenticated_user_id)):
+    """Return today's morning brief for the authenticated user.
+
+    Starter users see portfolio recap + calendar + pulse but thesis dashboard
+    and daily insight are gated behind Pro.
+    """
+    from ..engines.morning_brief import generate_morning_brief
+    brief = generate_morning_brief(user_id)
+
+    if not brief.get("ok") or brief.get("empty") or brief.get("skipped"):
+        return brief
+
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from ..engines.billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                td = brief.get("thesis_dashboard") or []
+                # Starter: gated thesis dashboard — just count + pulse
+                pulse_counts = {}
+                for item in td:
+                    s = item.get("status", "on_track")
+                    pulse_counts[s] = pulse_counts.get(s, 0) + 1
+                brief["thesis_dashboard"] = {
+                    "gated": True,
+                    "count": len(td),
+                    "pulse": brief.get("pulse", "steady"),
+                    "status_counts": pulse_counts,
+                }
+                # Starter: gated daily insight — headline only
+                di = brief.get("daily_insight") or {}
+                brief["daily_insight"] = {
+                    "gated": True,
+                    "headline": di.get("headline", ""),
+                }
+        except Exception:
+            pass  # On error, show full brief
+
+    return brief
+
+
+@router.post("/brief/morning/read")
+def mark_morning_brief_read(user_id: str = Depends(get_authenticated_user_id)):
+    """Mark today's brief as read and update the user's streak."""
+    from ..engines.morning_brief import record_brief_read
+    return record_brief_read(user_id)

@@ -1518,6 +1518,34 @@ def job_send_daily_digest():
         log.exception("scheduler: send_daily_digest failed: %s", e)
 
 
+def job_morning_brief_prebuild():
+    """Pre-generate morning briefs for active users (06:45 UTC, after insights at 06:30).
+
+    Warms the per-user cache so the GET /brief/morning endpoint returns
+    instantly instead of assembling on demand.
+    """
+    log.info("scheduler: starting morning_brief_prebuild")
+    try:
+        from ..engines.morning_brief import generate_morning_brief, MORNING_BRIEF_ENABLED
+        if not MORNING_BRIEF_ENABLED:
+            log.info("scheduler: morning_brief_prebuild skipped (disabled)")
+            return
+        from ..db import get_engine
+        from sqlalchemy import text
+        with get_engine().connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT user_id FROM portfolio_positions "
+                "WHERE qty > 0 AND user_id IS NOT NULL "
+                "LIMIT 500"
+            )).fetchall()
+        user_ids = [str(r[0]) for r in rows if r[0]]
+        for uid in user_ids:
+            generate_morning_brief(uid)
+        log.info("scheduler: morning_brief_prebuild done for %d users", len(user_ids))
+    except Exception as e:
+        log.exception("scheduler: morning_brief_prebuild failed: %s", e)
+
+
 def job_advisor_insights_intraday():
     """2026-05-18 — intraday refresh during US market hours (every 3h).
 
@@ -3293,6 +3321,16 @@ def start_scheduler():
             max_instances=1,
             coalesce=True,
         )
+
+    # Morning Brief prebuild — 06:45 UTC daily (after advisor insights at 06:30)
+    sched.add_job(
+        job_morning_brief_prebuild,
+        CronTrigger(hour=6, minute=45),
+        id="morning_brief.prebuild",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
 
     # Broker auto-sync — every 4 hours (10, 14, 18, 22 UTC)
     sched.add_job(

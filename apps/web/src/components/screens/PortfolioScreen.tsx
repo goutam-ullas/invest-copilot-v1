@@ -24,6 +24,7 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
+import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
@@ -1288,6 +1289,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             else window.location.hash = "goal";
           }}
           onOpenCsvImport={() => setShowCsvImport(true)}
+        />
+      )}
+
+      {/* Morning Brief — daily portfolio intelligence */}
+      {!holdingsOnly && holdings.length > 0 && (
+        <MorningBriefCard
+          onOpenSymbol={(sym) => onOpenResearch(sym)}
+          onNavigate={(screen) => {
+            if (screen.startsWith("symbol/")) {
+              onOpenResearch(screen.replace("symbol/", ""));
+            } else {
+              window.location.hash = screen;
+            }
+          }}
         />
       )}
 

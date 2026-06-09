@@ -3072,6 +3072,26 @@ export async function dismissAdvisorInsight(insightId: number) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Morning Brief
+// ---------------------------------------------------------------------------
+
+import type { MorningBrief } from "./types";
+
+export async function fetchMorningBrief() {
+  return fetchJson<MorningBrief>("/advisor/brief/morning", undefined, {
+    timeoutMs: 30_000,
+    directBackend: true,
+  });
+}
+
+export async function markBriefRead() {
+  return fetchJson<{ ok: boolean; streak: { current: number; longest: number; frost_available: boolean }; already_read?: boolean }>(
+    "/advisor/brief/morning/read",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+  );
+}
+
 // 2026-05-18 — Updates rebuild C2 helpers.
 
 export type InsightFeedItem = {

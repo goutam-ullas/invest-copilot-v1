@@ -1778,3 +1778,83 @@ export type PolicyStanceSnapshot = {
   rows: PolicyStanceRow[];
   aggregate_by_region: PolicyStanceAggregate;
 };
+
+// ---------------------------------------------------------------------------
+// Morning Brief
+// ---------------------------------------------------------------------------
+
+export type TopMover = {
+  symbol: string;
+  change_pct: number;
+  change_value: number;
+};
+
+export type ThesisHealthItem = {
+  symbol: string;
+  status: "on_track" | "watch" | "threatened" | "playing_out";
+  reason: string;
+  conviction_delta: number;
+  signals_checked: number;
+  score: number;
+};
+
+export type ThesisHealthGated = {
+  gated: true;
+  count: number;
+  pulse: string;
+  status_counts: Record<string, number>;
+};
+
+export type CalendarEvent = {
+  symbol: string;
+  event_type: "earnings" | "catalyst";
+  date: string;
+  detail: string;
+};
+
+export type DailyInsight = {
+  headline: string;
+  detail: string;
+  category: string;
+  data: Record<string, unknown>;
+};
+
+export type DailyInsightGated = {
+  gated: true;
+  headline: string;
+};
+
+export type SuggestedAction = {
+  action_type: string;
+  symbol: string | null;
+  reason: string;
+  target_screen: string;
+};
+
+export type BriefStreak = {
+  current: number;
+  longest: number;
+  frost_available: boolean;
+};
+
+export type MorningBrief = {
+  ok: boolean;
+  empty?: boolean;
+  skipped?: boolean;
+  reason?: string;
+  portfolio_recap: {
+    total_value: number;
+    day_change: number;
+    day_change_pct: number;
+    spy_change_pct: number;
+    top_movers: TopMover[];
+    position_count: number;
+  };
+  thesis_dashboard: ThesisHealthItem[] | ThesisHealthGated;
+  calendar: CalendarEvent[];
+  daily_insight: DailyInsight | DailyInsightGated;
+  suggested_action: SuggestedAction;
+  pulse: "strong" | "steady" | "attention";
+  streak: BriefStreak;
+  generated_at: string;
+};
