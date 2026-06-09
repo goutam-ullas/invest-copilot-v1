@@ -100,6 +100,15 @@
   --fs-label: 1rem;
   --fs-small: 0.94rem;
   --fs-caption: 0.82rem;
+  /* Weight + tracking scale (2026-06-09) — hierarchy via size+weight, not color.
+     Shared by both themes; the light-mode layer leans on the heavier end. */
+  --fw-body: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-headline: 700;
+  --fw-display: 800;
+  --tracking-display: -0.01em;
+  --tracking-label: 0.12em;
 }
 
 /* ── Light theme overrides (bolder v2, 2026-05-31) ──
@@ -108,8 +117,8 @@
 [data-theme="light"] {
   /* Tightened 2026-06-08: deeper cool-slate page so white cards pop with clear
      separation; inset/hover steps spaced wider for crisper hierarchy. */
-  --bg: #eef3f8;             /* cool-slate page: livelier, still finance-clean */
-  --bg-rgb: 238, 243, 248;
+  --bg: #eff4f9;             /* cool-slate page: slightly deeper so white cards separate by contrast */
+  --bg-rgb: 239, 244, 249;
   --card: #ffffff;           /* pure white floats above the slate page */
   --card-rgb: 255, 255, 255; /* rgb(#ffffff) — fixes black mobile nav/bars in light mode */
   --card2: #f7fafd;          /* inset surface — a clear step under white */
@@ -124,15 +133,19 @@
   --text-2: #475467;
   --text-inv: #e8eaed;
   --muted: #667085;
-  --accent: #1478B5;
-  --accent-2: #1478B5;
-  --accent-rgb: 20, 120, 181;
-  --accent-hover: #0f6698;
-  --accent-subtle: rgba(var(--accent-rgb), 0.10);
-  --accent-text: #0f6698;
-  --brand-blue: #1478B5;
-  --brand-blue-hover: #0f6698;
-  --status-green: #1478B5;
+  /* Refresh 2026-06-09 ("awake but trustworthy"): accent moved off the dusty
+     navy toward the brand-heritage vividness (#1A8FD4) for a modern-fintech
+     read, without going neon. --accent is AA for >=18px/bold + UI chrome;
+     use --accent-text (#0A6BAF, ~5.3:1 on white) for body-size text/links. */
+  --accent: #1183D1;
+  --accent-2: #1183D1;
+  --accent-rgb: 17, 131, 209;
+  --accent-hover: #0E6FB4;
+  --accent-subtle: rgba(var(--accent-rgb), 0.12);
+  --accent-text: #0A6BAF;
+  --brand-blue: #1183D1;
+  --brand-blue-hover: #0E6FB4;
+  --status-green: #1183D1;
   /* Light-mode status tones darkened to clear WCAG AA (≥4.5:1 on #fff) for
      small text use — the green/amber/red 600-shades render ~3-3.4:1 which
      fails for badges, deltas and the conviction number. 700-shades pass and
@@ -143,20 +156,27 @@
   --tone-info: #0e7490;
   /* Solid pale tint fills — translucent washes vanish on the gray page, so
      light tints are near-white pastels; the 700-shade tone text clears AA. */
-  --tone-good-bg: #e7f6ec;   --tone-good-border: #b7e3c4;
-  --tone-warn-bg: #fdf0dc;   --tone-warn-border: #f3d9a8;
-  --tone-bad-bg: #fde8e8;    --tone-bad-border: #f4bcbc;
-  --tone-info-bg: #e0f2f7;   --tone-info-border: #b3dfeb;
-  --accent-bg: #e6f3fa;      --accent-border: #b9ddef;
+  --tone-good-bg: #dcf2e3;   --tone-good-border: #a6dab8;
+  --tone-warn-bg: #fceacb;   --tone-warn-border: #eecf93;
+  --tone-bad-bg: #fbdddd;    --tone-bad-border: #f0aeae;
+  --tone-info-bg: #d3edf4;   --tone-info-border: #a0d7e7;
+  --accent-bg: #dceffb;      --accent-border: #8fc8ea;
   --bg-inset: rgba(15, 23, 42, 0.05);
   --shadow: 0 1px 3px rgba(0,0,0,0.08);
   --fg: #0f172a;
-  /* Elevation — soft slate shadows that lift white cards off the gray page */
+  /* Elevation — the atmospheric shadow carries a faint accent micro-tint so
+     white cards float "in brand space"; the grounding shadow stays neutral. */
   --elev-1: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --elev-2: 0 14px 34px -20px rgba(15, 23, 42, 0.25), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --elev-3: 0 26px 64px -26px rgba(15, 23, 42, 0.30), 0 6px 18px rgba(15, 23, 42, 0.08);
+  --elev-2: 0 14px 34px -20px rgba(17, 131, 209, 0.10), 0 2px 6px rgba(15, 23, 42, 0.07);
+  --elev-3: 0 26px 64px -26px rgba(17, 131, 209, 0.13), 0 6px 18px rgba(15, 23, 42, 0.09);
   --glow-accent: 0 18px 44px -26px rgba(var(--accent-rgb), 0.46);
   --glow-soft: 0 12px 34px -24px rgba(var(--accent-rgb), 0.36);
+  /* Gradient family (light) — energy on CTAs + section washes only, never
+     on or behind text. Used by .btnPrimary, active tabs, verdict pills. */
+  --accent-gradient: linear-gradient(135deg, #1183D1 0%, #0E6FB4 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #1B8FDD 0%, #0E6FB4 100%);
+  --accent-gradient-subtle: linear-gradient(135deg, rgba(17,131,209,0.10) 0%, rgba(17,131,209,0.02) 100%);
+  --surface-glow: radial-gradient(120% 140% at 50% -20%, rgba(17,131,209,0.07) 0%, rgba(17,131,209,0) 60%);
   /* Scrim + tooltip — dark tooltip on light is a deliberate contrast pop */
   --scrim: rgba(15, 23, 42, 0.45);
   --tooltip-bg: #0f172a;
@@ -9778,4 +9798,34 @@ textarea.input:focus {
   .card:hover {
     transform: none;
   }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Light-mode "alive" layer (2026-06-09): gradient CTAs, bolder section titles,
+   accent conviction, accent-washed active tab. Light-scoped + last in the file
+   so it wins over the multiple base .btnPrimary/.sectionTitleMain definitions
+   by specificity (0,2,0 > 0,1,0) without editing them. Energy via accent +
+   gradient + contrast + type — never a color flood.
+   ───────────────────────────────────────────────────────────────────────── */
+[data-theme="light"] .btnPrimary {
+  background: var(--accent-gradient);
+  border-color: transparent;
+}
+[data-theme="light"] .btnPrimary:hover {
+  background: var(--accent-gradient-hover);
+  box-shadow: var(--glow-accent);
+  transform: translateY(-1px);
+}
+[data-theme="light"] .sectionTitleMain,
+[data-theme="light"] .paramBlockTitle {
+  font-weight: var(--fw-display);
+  letter-spacing: var(--tracking-display);
+}
+[data-theme="light"] .verdictConviction {
+  color: var(--accent-text);
+  font-weight: var(--fw-semibold);
+}
+[data-theme="light"] .topNavTabActive {
+  background: var(--accent-gradient-subtle) !important;
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.20);
 }

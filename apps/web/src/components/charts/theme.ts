@@ -112,7 +112,7 @@ const CHART_COLORS_LIGHT = {
   volumeBar: "rgba(15,23,42,0.16)",
   eventDot: "rgba(15,23,42,0.45)",
   // Series tones tuned for white background (slightly deeper than dark mode)
-  seriesPrimary: "#1478B5",
+  seriesPrimary: "#1183D1",  /* match the refreshed light UI accent (2026-06-09) */
   seriesPositive: "#16a34a",
   seriesNegative: "#dc2626",
   seriesWarning: "#d97706",
