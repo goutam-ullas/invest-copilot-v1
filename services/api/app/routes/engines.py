@@ -6498,6 +6498,24 @@ def analyst_research(
     row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
     deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
 
+    # ── IPO fallback: if no analyst_research, check ipo_research ──
+    if not row:
+        try:
+            from app.engines.ipo_analyst import get_latest_ipo_research
+            ipo_row = get_latest_ipo_research(symbol.upper(), region or "us")
+            if ipo_row:
+                return {
+                    "research": ipo_row,
+                    "facts": None,
+                    "narrative": None,
+                    "signals": None,
+                    "deep_dive": serialize_row(deep) if deep else None,
+                    "disclosure": DISCLOSURE_TEXT,
+                    "is_ipo": True,
+                }
+        except Exception:
+            pass
+
     # ── Cache miss: delegate to analysis_eligibility for trigger policy ──
     if not row:
         try:
@@ -6505,6 +6523,24 @@ def analyst_research(
             trigger = ensure_analysis_for_click(user_id, symbol, region or "us")
         except Exception:
             trigger = {"status": "blocked", "reason": "trigger_failed"}
+
+        # If IPO analysis just completed synchronously, read and return it
+        if trigger.get("is_ipo") and trigger.get("status") == "ready":
+            try:
+                from app.engines.ipo_analyst import get_latest_ipo_research
+                ipo_row = get_latest_ipo_research(symbol.upper(), region or "us")
+                if ipo_row:
+                    return {
+                        "research": ipo_row,
+                        "facts": None,
+                        "narrative": None,
+                        "signals": None,
+                        "deep_dive": serialize_row(deep) if deep else None,
+                        "disclosure": DISCLOSURE_TEXT,
+                        "is_ipo": True,
+                    }
+            except Exception:
+                pass
 
         if trigger.get("status") == "blocked" and trigger.get("reason") == "starter_quota":
             raise HTTPException(

@@ -89,6 +89,39 @@ def get_symbols_needing_analysis(region: str = "us") -> list[str]:
     return missing
 
 
+def _is_ipo_symbol(symbol: str, region: str = "us") -> bool:
+    """Check if a symbol is in the ipo_calendar (upcoming/priced/trading)."""
+    try:
+        from .ipo_calendar_engine import get_ipo_info
+        info = get_ipo_info(symbol, region)
+        return info is not None and info.get("status") in ("upcoming", "priced", "trading")
+    except Exception:
+        return False
+
+
+def _ensure_ipo_analysis(
+    user_id: str,
+    symbol: str,
+    region: str = "us",
+) -> dict[str, Any]:
+    """IPO-specific analysis path — routes to run_ipo_analyst instead of the
+    standard Lead Analyst pipeline."""
+    from .ipo_analyst import get_latest_ipo_research, run_ipo_analyst
+
+    existing = get_latest_ipo_research(symbol, region)
+    if existing:
+        return {"status": "ready", "cached": True, "is_ipo": True}
+
+    try:
+        result = run_ipo_analyst(symbol, region)
+        if result.get("ok"):
+            return {"status": "ready", "cached": False, "is_ipo": True}
+        return {"status": "blocked", "reason": result.get("error", "ipo_analyst_failed"), "is_ipo": True}
+    except Exception as e:
+        log.warning("_ensure_ipo_analysis(%s) failed: %s", symbol, e)
+        return {"status": "blocked", "reason": "ipo_analyst_error", "is_ipo": True}
+
+
 def ensure_analysis_for_click(
     user_id: str,
     symbol: str,
@@ -97,6 +130,7 @@ def ensure_analysis_for_click(
     """Ensure Lead Analyst output exists for (user_id, symbol).
 
     Policy:
+      - IPO symbols (in ipo_calendar): route to IPO analyst pipeline.
       - Pro users: no quota; enqueue if data is missing.
       - Starter users: check daily 'research' quota; if blocked, return
         without enqueueing. If allowed AND data is missing, increment the
@@ -113,6 +147,10 @@ def ensure_analysis_for_click(
     sym = (symbol or "").strip().upper()
     if not sym:
         return {"status": "blocked", "reason": "invalid_symbol"}
+
+    # 0. IPO routing — if symbol is in ipo_calendar, use the IPO pipeline.
+    if _is_ipo_symbol(sym, region):
+        return _ensure_ipo_analysis(user_id, sym, region)
 
     # 1. Cache check — if Lead Analyst output already exists, no trigger needed.
     #    The function in analyst.py is `get_research`; the route module re-exports
