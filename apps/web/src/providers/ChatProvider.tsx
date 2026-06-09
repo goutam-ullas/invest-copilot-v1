@@ -269,15 +269,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         // 2026-05-16 migration: strip legacy "Welcome! " prefix from
         // the cached opening assistant message in demo sessions, so
         // returning visitors don't see the old text.
+        // Also: a demo welcome that persisted in chat history must NOT leak into
+        // a signed-in (non-demo) session. Sign-out/in clears the demo token but
+        // not the stored chat, so the seeded DEMO_WELCOME would otherwise be
+        // restored here — and because the chat then has a message, it hides the
+        // per-tab empty state. Drop a leading DEMO_WELCOME when not in demo.
         const migrated = isDemoSession
           ? restored.map((m, i) =>
               i === 0 && m.type === "assistant" && typeof m.content === "string" && m.content.startsWith("Welcome! ")
                 ? { ...m, content: m.content.slice("Welcome! ".length) }
                 : m
             )
-          : restored;
+          : (restored.length > 0 && restored[0].type === "assistant" && restored[0].content === DEMO_WELCOME
+              ? restored.slice(1)
+              : restored);
         setMessages(migrated);
-        if (isDemoSession && migrated !== restored) {
+        if (migrated !== restored) {
           try { saveMessages(stored[0].id, migrated); } catch {}
         }
       }
