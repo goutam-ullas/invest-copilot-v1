@@ -343,8 +343,6 @@ function postAnalysisChips(
 // ─── Public entry ──────────────────────────────────────────────────
 
 export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] {
-  if (ctx.isDemoSession) return DEMO_CHIPS;
-
   const mc = ctx.messageCount ?? 0;
   const tools = ctx.completedTools ?? new Set<string>();
 
@@ -361,8 +359,11 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
 
   const holdings = Array.isArray(ctx.holdings) ? ctx.holdings : [];
 
-  // Per-view chips take priority — user switched tabs, show relevant chips
-  // even if tools ran previously in the session
+  // Per-view chips take priority — show each tab its OWN prompts. This now
+  // applies in demo too: previously demo short-circuited to the generic
+  // DEMO_CHIPS on every tab, so Ideas / Sectors / Positions all showed the same
+  // portfolio-focused set. The sample portfolio populates `holdings`, so the
+  // tab-specific chips work fine in demo.
   if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "positions") return positionsChips(holdings);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
@@ -372,11 +373,14 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
     return postAnalysisChips(tools, holdings, ctx.lastToolResults);
   }
 
-  if (ctx.screen === "portfolio") return portfolioChips(holdings);
+  // Portfolio tab: demo keeps the curated sample-portfolio set (no real-entity
+  // assumptions, lighter for first-time visitors); real users get the
+  // holdings-derived chips.
+  if (ctx.screen === "portfolio") return ctx.isDemoSession ? DEMO_CHIPS : portfolioChips(holdings);
   if (ctx.screen === "analysis") return analysisChips(holdings);
   if (ctx.screen === "research") return researchChips(holdings);
 
-  return portfolioChips(holdings);
+  return ctx.isDemoSession ? DEMO_CHIPS : portfolioChips(holdings);
 }
 
 // ─── Positions-specific chips ────────────────────────────────────
