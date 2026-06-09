@@ -9829,3 +9829,24 @@ textarea.input:focus {
   background: var(--accent-gradient-subtle) !important;
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.20);
 }
+
+/* Logged-in cards float (resting shadow) + pop on hover — the landing-card
+   effect brought to the app surfaces. This is the fix for the "flat / dull"
+   feel: white cards on a near-white page read flat until they have elevation. */
+[data-theme="light"] .morningBriefCard,
+[data-theme="light"] .chatEmptyCard,
+[data-theme="light"] .metricTile {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px -18px rgba(15, 23, 42, 0.22);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+[data-theme="light"] .chatEmptyCard:hover,
+[data-theme="light"] .metricTile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 48px -24px rgba(var(--accent-rgb), 0.42), 0 8px 18px rgba(15, 23, 42, 0.10);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+}
+/* The Morning Brief is a large panel — float it, but a gentler hover (shadow
+   bump only, no lift; it's not a whole-card click target). */
+[data-theme="light"] .morningBriefCard:hover {
+  box-shadow: 0 20px 50px -26px rgba(var(--accent-rgb), 0.38), 0 8px 18px rgba(15, 23, 42, 0.10);
+}

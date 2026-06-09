@@ -118,6 +118,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate }: Props) {
   if (!expanded) {
     return (
       <button
+        className="morningBriefCard"
         onClick={() => setExpanded(true)}
         style={{
           width: "100%", display: "flex", alignItems: "center", gap: 12,
@@ -152,7 +153,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate }: Props) {
   }
 
   return (
-    <div style={{
+    <div className="morningBriefCard" style={{
       background: "var(--card)", border: "1px solid var(--border)",
       borderRadius: 14, marginBottom: 16, overflow: "hidden",
     }}>

@@ -6892,17 +6892,21 @@ textarea.input:focus {
     var(--bg);
 }
 
-[data-theme="light"] .appShell {
-  /* Dot-grid texture (like the landing) + corner glows so the page reads alive,
-     not a flat slate. Texture layer on top, then the accent + cyan washes. */
-  background-color: var(--bg);
+/* The rendered scroll container in the logged-in app is .appLayout (NOT
+   .appShell, which the current layout never mounts — the dot-grid was landing
+   on a dead element). Dot-grid texture (like the landing) + corner glows + a
+   hair-deeper slate so white cards pop — the page reads alive, not flat slate. */
+[data-theme="light"] .appLayout {
+  background-color: #ebf0f7;
   background-image:
-    radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px),
-    radial-gradient(900px 560px at 8% -10%, rgba(var(--accent-rgb), 0.15), transparent 64%),
-    radial-gradient(760px 520px at 92% 6%, rgba(34, 211, 238, 0.13), transparent 62%);
+    radial-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+    radial-gradient(1100px 680px at 2% -12%, rgba(var(--accent-rgb), 0.20), transparent 56%),
+    radial-gradient(900px 600px at 98% -2%, rgba(34, 211, 238, 0.15), transparent 54%);
   background-size: 22px 22px, auto, auto;
-  background-attachment: fixed, scroll, scroll;
+  background-repeat: repeat, no-repeat, no-repeat;
 }
+/* Small breathing gap so the first tile (Morning Brief) doesn't butt the header. */
+.portfolioScreen { padding-top: 12px; }
 
 .appShell > .topBar,
 .topNav {
