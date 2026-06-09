@@ -6893,10 +6893,15 @@ textarea.input:focus {
 }
 
 [data-theme="light"] .appShell {
-  background:
-    radial-gradient(900px 560px at 8% -10%, rgba(var(--accent-rgb), 0.13), transparent 64%),
-    radial-gradient(760px 520px at 92% 6%, rgba(34, 211, 238, 0.11), transparent 62%),
-    var(--bg);
+  /* Dot-grid texture (like the landing) + corner glows so the page reads alive,
+     not a flat slate. Texture layer on top, then the accent + cyan washes. */
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    radial-gradient(900px 560px at 8% -10%, rgba(var(--accent-rgb), 0.15), transparent 64%),
+    radial-gradient(760px 520px at 92% 6%, rgba(34, 211, 238, 0.13), transparent 62%);
+  background-size: 22px 22px, auto, auto;
+  background-attachment: fixed, scroll, scroll;
 }
 
 .appShell > .topBar,
@@ -6908,6 +6913,16 @@ textarea.input:focus {
   -webkit-backdrop-filter: saturate(150%) blur(18px);
   border-bottom-color: color-mix(in srgb, var(--border) 76%, var(--accent) 24%) !important;
   box-shadow: 0 14px 34px -28px rgba(var(--accent-rgb), 0.44) !important;
+}
+
+/* Light mode: the shared 0.78 white + dark overlay above reads GRAY against the
+   crisp white cards. Override with a near-opaque white + a faint ACCENT wash so
+   the header stays crisp and on-brand (frosted glass, not a gray slab). */
+[data-theme="light"] .appShell > .topBar,
+[data-theme="light"] .topNav {
+  background:
+    linear-gradient(180deg, rgba(var(--accent-rgb), 0.05), rgba(var(--accent-rgb), 0.012)),
+    rgba(255, 255, 255, 0.94) !important;
 }
 
 .vizPanel,
