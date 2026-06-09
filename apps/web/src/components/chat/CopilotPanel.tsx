@@ -870,7 +870,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           flexShrink: 0,
           flexWrap: "wrap",
         }}>
-          {(["portfolio", "ideas", "positions", "ipo", "sectors", "saved"] as ViewId[]).map(v => (
+          {(["portfolio", "positions", "ideas", "ipo", "sectors", "saved"] as ViewId[]).map(v => (
             <button
               key={v}
               type="button"
