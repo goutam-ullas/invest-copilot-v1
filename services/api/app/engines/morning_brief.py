@@ -153,50 +153,52 @@ def _build_calendar(conn, symbols: list[str]) -> list[dict]:
 
     # Earnings calendar
     try:
-        placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
-        params = {f"s{i}": s for i, s in enumerate(symbols)}
-        params["start"] = now.strftime("%Y-%m-%d")
-        params["end"] = week_end.strftime("%Y-%m-%d")
-        rows = conn.execute(text(
-            f"SELECT symbol, report_date FROM earnings_calendar "
-            f"WHERE symbol IN ({placeholders}) "
-            f"AND report_date >= :start AND report_date <= :end "
-            f"ORDER BY report_date ASC LIMIT 10"
-        ), params).fetchall()
-        for r in rows:
-            events.append({
-                "symbol": str(r[0]),
-                "event_type": "earnings",
-                "date": str(r[1]),
-                "detail": f"{r[0]} earnings report",
-            })
+        with conn.begin_nested():
+            placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+            params = {f"s{i}": s for i, s in enumerate(symbols)}
+            params["start"] = now.strftime("%Y-%m-%d")
+            params["end"] = week_end.strftime("%Y-%m-%d")
+            rows = conn.execute(text(
+                f"SELECT symbol, report_date FROM earnings_calendar "
+                f"WHERE symbol IN ({placeholders}) "
+                f"AND report_date >= :start AND report_date <= :end "
+                f"ORDER BY report_date ASC LIMIT 10"
+            ), params).fetchall()
+            for r in rows:
+                events.append({
+                    "symbol": str(r[0]),
+                    "event_type": "earnings",
+                    "date": str(r[1]),
+                    "detail": f"{r[0]} earnings report",
+                })
     except Exception:
         pass
 
     # Catalyst windows from analyst_research
     try:
-        placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
-        params = {f"s{i}": s for i, s in enumerate(symbols)}
-        rows = conn.execute(text(
-            f"SELECT symbol, checklist_json FROM analyst_research "
-            f"WHERE symbol IN ({placeholders}) AND model_version = 'lead_analyst:v1' "
-            f"ORDER BY run_ts DESC"
-        ), params).fetchall()
-        seen = set()
-        for r in rows:
-            sym = str(r[0])
-            if sym in seen:
-                continue
-            seen.add(sym)
-            cj = _json_loads_safe(r[1]) or {}
-            ttc = cj.get("time_to_catalyst_days")
-            if ttc and int(ttc) <= 30:
-                events.append({
-                    "symbol": sym,
-                    "event_type": "catalyst",
-                    "date": (now + timedelta(days=int(ttc))).strftime("%Y-%m-%d"),
-                    "detail": f"{sym} catalyst window ~{ttc} days",
-                })
+        with conn.begin_nested():
+            placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+            params = {f"s{i}": s for i, s in enumerate(symbols)}
+            rows = conn.execute(text(
+                f"SELECT symbol, checklist_json FROM analyst_research "
+                f"WHERE symbol IN ({placeholders}) AND model_version = 'lead_analyst:v1' "
+                f"ORDER BY run_ts DESC"
+            ), params).fetchall()
+            seen = set()
+            for r in rows:
+                sym = str(r[0])
+                if sym in seen:
+                    continue
+                seen.add(sym)
+                cj = _json_loads_safe(r[1]) or {}
+                ttc = cj.get("time_to_catalyst_days")
+                if ttc and int(ttc) <= 30:
+                    events.append({
+                        "symbol": sym,
+                        "event_type": "catalyst",
+                        "date": (now + timedelta(days=int(ttc))).strftime("%Y-%m-%d"),
+                        "detail": f"{sym} catalyst window ~{ttc} days",
+                    })
     except Exception:
         pass
 
@@ -214,20 +216,21 @@ def _build_daily_insight(conn, user_id: str, symbols: list[str]) -> dict:
     insight = {"headline": "", "detail": "", "category": "general", "data": {}}
 
     try:
-        if day_index == 0:
-            insight = _insight_insider_activity(conn, symbols)
-        elif day_index == 1:
-            insight = _insight_sector_concentration(conn, user_id)
-        elif day_index == 2:
-            insight = _insight_forensic_flags(conn, symbols)
-        elif day_index == 3:
-            insight = _insight_estimate_momentum(conn, symbols)
-        elif day_index == 4:
-            insight = _insight_conviction_spread(conn, symbols)
-        elif day_index == 5:
-            insight = _insight_earnings_track_record(conn, symbols)
-        else:
-            insight = _insight_price_momentum(conn, symbols)
+        with conn.begin_nested():
+            if day_index == 0:
+                insight = _insight_insider_activity(conn, symbols)
+            elif day_index == 1:
+                insight = _insight_sector_concentration(conn, user_id)
+            elif day_index == 2:
+                insight = _insight_forensic_flags(conn, symbols)
+            elif day_index == 3:
+                insight = _insight_estimate_momentum(conn, symbols)
+            elif day_index == 4:
+                insight = _insight_conviction_spread(conn, symbols)
+            elif day_index == 5:
+                insight = _insight_earnings_track_record(conn, symbols)
+            else:
+                insight = _insight_price_momentum(conn, symbols)
     except Exception as e:
         log.warning("daily insight generation failed: %s", e)
 
@@ -407,18 +410,23 @@ def _insight_earnings_track_record(conn, symbols: list[str]) -> dict:
 def _insight_price_momentum(conn, symbols: list[str]) -> dict:
     if not symbols:
         return {}
-    placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
-    params = {f"s{i}": s for i, s in enumerate(symbols)}
-    rows = conn.execute(text(
-        f"SELECT symbol, momentum_1m FROM technical_signals "
-        f"WHERE symbol IN ({placeholders}) "
-        f"ORDER BY run_ts DESC"
-    ), params).fetchall()
     seen: dict[str, float] = {}
-    for r in rows:
-        sym = str(r[0])
-        if sym not in seen and r[1] is not None:
-            seen[sym] = float(r[1])
+    cutoff_30d = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+    for sym in symbols:
+        rows = conn.execute(text(
+            "SELECT close FROM market_price_daily "
+            "WHERE symbol = :sym AND ts >= :cutoff "
+            "ORDER BY ts ASC LIMIT 1"
+        ), {"sym": sym, "cutoff": cutoff_30d}).fetchall()
+        latest = conn.execute(text(
+            "SELECT close FROM market_price_daily "
+            "WHERE symbol = :sym ORDER BY ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if rows and latest and rows[0][0]:
+            old_price = float(rows[0][0])
+            new_price = float(latest[0])
+            if old_price > 0:
+                seen[sym] = round((new_price - old_price) / old_price * 100, 1)
     if not seen:
         return {}
     strong = [s for s, v in seen.items() if v > 5]
@@ -537,17 +545,18 @@ def _compute_pulse(thesis_dashboard: list[dict], day_change_pct: float,
 def _get_streak(conn, user_id: str) -> dict:
     """Read current streak state."""
     try:
-        row = conn.execute(text(
-            "SELECT current_streak, longest_streak, last_read_date, frost_available "
-            "FROM user_brief_streaks WHERE user_id = :uid"
-        ), {"uid": user_id}).fetchone()
-        if row:
-            return {
-                "current": int(row[0]),
-                "longest": int(row[1]),
-                "last_read_date": str(row[2]) if row[2] else None,
-                "frost_available": bool(row[3]),
-            }
+        with conn.begin_nested():
+            row = conn.execute(text(
+                "SELECT current_streak, longest_streak, last_read_date, frost_available "
+                "FROM user_brief_streaks WHERE user_id = :uid"
+            ), {"uid": user_id}).fetchone()
+            if row:
+                return {
+                    "current": int(row[0]),
+                    "longest": int(row[1]),
+                    "last_read_date": str(row[2]) if row[2] else None,
+                    "frost_available": bool(row[3]),
+                }
     except Exception:
         pass
     return {"current": 0, "longest": 0, "last_read_date": None, "frost_available": True}
