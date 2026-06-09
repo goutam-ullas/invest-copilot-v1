@@ -10138,7 +10138,6 @@ def ipo_prospectus_detail(
 @router.get("/ipo/s1-filings")
 def ipo_s1_filings(
     region: str = "us",
-    user=Depends(get_current_user_optional),
 ):
     """S-1 filed IPOs discovered from SEC EDGAR — not yet on FMP calendar."""
     from ..engines.s1_scanner_engine import get_s1_filed_ipos
@@ -10148,7 +10147,6 @@ def ipo_s1_filings(
 @router.get("/ipo/watchlist")
 def ipo_watchlist(
     region: str = "us",
-    user=Depends(get_current_user_optional),
 ):
     """Pre-IPO watchlist — curated rumored and pre-filing names."""
     from ..engines.ipo_watchlist_engine import get_active_watchlist
