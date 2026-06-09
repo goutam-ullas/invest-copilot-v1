@@ -63,7 +63,7 @@ def refresh_ipo_calendar(region: str = "us") -> dict[str, Any]:
                 price_range = row.get("priceRange") or ""
                 price_low, price_high = _parse_price_range(price_range)
                 offer_price = _safe_float(row.get("price") or row.get("ipoPrice"))
-                shares = _safe_int(row.get("sharesOffered") or row.get("numberOfShares"))
+                shares = _safe_int(row.get("shares") or row.get("sharesOffered") or row.get("numberOfShares"))
                 total_raised = _safe_float(row.get("totalSharesValue"))
                 market_cap = _safe_float(row.get("marketCap"))
 
