@@ -16,6 +16,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { opportunities, watchlistGet } from "@/lib/client";
 import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem } from "@/lib/types";
+import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { useChat } from "@/providers/ChatProvider";
@@ -29,7 +30,7 @@ import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
-type OppView = "ideas" | "saved" | "sectors" | "macro";
+type OppView = "ideas" | "saved" | "sectors" | "macro" | "ipo";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -53,6 +54,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
     if (section === "sectors") setView("sectors");
     else if (section === "saved") setView("saved");
     else if (section === "macro") setView("macro");
+    else if (section === "ipo") setView("ipo");
     else if (section === "ideas") setView("ideas");
   }, [lastNavigate, consumeNavigate]);
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
@@ -192,9 +194,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
 
       {/* ── Ideas · Saved · Market backdrop segment ──────────────── */}
       <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
-        {(["ideas", "saved", "sectors", "macro"] as OppView[]).map((v) => (
+        {(["ideas", "ipo", "saved", "sectors", "macro"] as OppView[]).map((v) => (
           <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-            {v === "ideas" ? "Ideas" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
+            {v === "ideas" ? "Ideas" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
           </button>
         ))}
       </div>
@@ -234,6 +236,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
       {view === "macro" && (
         <div style={{ marginTop: 12 }}>
           <MacroResearchPanel />
+        </div>
+      )}
+
+      {/* ── IPOs ────────────────────────────────────────────────── */}
+      {view === "ipo" && (
+        <div style={{ marginTop: 12 }}>
+          <IpoPanel onOpenResearch={(sym) => onOpenResearch(sym)} onAskDawo={askDawo} />
         </div>
       )}
 

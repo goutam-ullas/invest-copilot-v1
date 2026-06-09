@@ -2008,6 +2008,21 @@ def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
         if sym_match:
             return run_tool("filing_evidence", {"symbol": sym_match.group(1)}, user_id=user_id)
 
+    # IPO research — calendar, watchlist, or symbol-specific IPO analysis
+    _ipo_kw = (
+        "ipo", "ipos", "upcoming ipo", "recent ipo", "ipo calendar",
+        "pre-ipo", "pre ipo", "s-1", "s1 filing", "lockup",
+        "lock-up", "going public", "new listing", "new offering",
+        "ipo pricing", "ipo price", "offer price", "first trade",
+        "ipo watchlist", "ipo radar",
+    )
+    if any(kw in lower for kw in _ipo_kw):
+        sym_match = re.search(r"\b([A-Z]{1,5})\b", message)
+        symbol = sym_match.group(1) if sym_match else ""
+        if symbol and symbol in ("IPO", "IPOS", "THE", "FOR", "ARE", "AND", "HOW", "PRE"):
+            symbol = ""
+        return run_tool("ipo_research", {"symbol": symbol} if symbol else {}, user_id=user_id)
+
     return None
 
 

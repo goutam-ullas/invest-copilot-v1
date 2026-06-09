@@ -57,6 +57,7 @@ _TOOL_STAGE: dict[str, str] = {
     "whatif_valuation": "deep_dive",
     "compare_my_assumptions": "deep_dive",
     "run_research_plan": "idea_generation",
+    "ipo_research": "deep_dive",
 }
 
 _NEXT_STAGE: dict[str, str] = {
@@ -203,6 +204,17 @@ def _workflow_next_actions(tool_name: str, result: dict) -> list[str]:
     elif tool_name == "position_sizing":
         actions.append("What-if: see how this sizing changes your portfolio")
         actions.append("Stress-test the position at this size")
+
+    elif tool_name == "ipo_research":
+        symbol = result.get("symbol", "")
+        if result.get("research"):
+            actions.append(f"What are the lockup risks for {symbol}?")
+            actions.append(f"How does {symbol}'s valuation compare to peers?")
+        elif result.get("calendar"):
+            actions.append(f"When should I expect {symbol} to price?")
+        else:
+            actions.append("What IPOs are coming up this month?")
+        actions.append("Show me the full IPO calendar")
 
     if not actions:
         actions.append("What else should I be paying attention to?")
@@ -5634,4 +5646,107 @@ _register(
         "required": ["symbol"],
     },
     handler=_options_deep_dive,
+)
+
+
+# ---------------------------------------------------------------------------
+# IPO Research — unified IPO intelligence for a symbol or general calendar
+# ---------------------------------------------------------------------------
+
+def _ipo_research(params: dict, user_id: str | None = None) -> dict:
+    """Return IPO research, calendar info, watchlist data, and prospectus for a symbol.
+
+    When no symbol is provided, returns the upcoming IPO calendar and watchlist.
+    """
+    symbol = str(params.get("symbol") or "").upper().strip()
+    result: dict[str, Any] = {"ok": True, "symbol": symbol}
+
+    try:
+        from .ipo_calendar_engine import get_upcoming_ipos, get_recent_ipos, get_ipo_info
+        from .ipo_watchlist_engine import get_active_watchlist
+
+        if symbol:
+            ipo_info = get_ipo_info(symbol)
+            if ipo_info:
+                result["calendar"] = ipo_info
+
+            try:
+                from .ipo_analyst import get_latest_ipo_research
+                research = get_latest_ipo_research(symbol)
+                if research:
+                    result["research"] = research
+            except Exception as e:
+                log.debug("ipo_research: analyst lookup failed for %s: %s", symbol, e)
+
+            try:
+                from .ipo_prospectus_engine import get_latest_prospectus
+                prospectus = get_latest_prospectus(symbol)
+                if prospectus:
+                    for k in ("business_description", "use_of_proceeds", "competitive_landscape"):
+                        v = prospectus.get(k)
+                        if isinstance(v, str) and len(v) > 500:
+                            prospectus[k] = v[:500] + "..."
+                    result["prospectus"] = prospectus
+            except Exception as e:
+                log.debug("ipo_research: prospectus lookup failed for %s: %s", symbol, e)
+
+            try:
+                from .ipo_calendar_engine import get_peer_ipo_comps
+                peers = get_peer_ipo_comps(symbol)
+                if peers:
+                    result["peer_comps"] = peers[:5]
+            except Exception as e:
+                log.debug("ipo_research: peer comps failed for %s: %s", symbol, e)
+
+            # Check watchlist for pre-IPO info
+            try:
+                watchlist = get_active_watchlist()
+                for entry in watchlist:
+                    if str(entry.get("symbol") or "").upper() == symbol or str(entry.get("company_name") or "").upper() == symbol:
+                        result["watchlist_entry"] = entry
+                        break
+            except Exception:
+                pass
+        else:
+            upcoming = get_upcoming_ipos(days_ahead=90)
+            recent = get_recent_ipos(days_back=30)
+            watchlist = get_active_watchlist()
+            result["upcoming"] = upcoming[:10]
+            result["recent"] = recent[:10]
+            result["watchlist"] = watchlist[:10]
+            result["summary"] = (
+                f"{len(upcoming)} upcoming IPOs in next 90 days, "
+                f"{len(recent)} recently IPO'd in last 30 days, "
+                f"{len(watchlist)} on pre-IPO radar"
+            )
+
+    except Exception as e:
+        log.warning("ipo_research tool failed: %s", e)
+        result["ok"] = False
+        result["error"] = str(e)
+
+    return result
+
+
+_register(
+    name="ipo_research",
+    description=(
+        "IPO intelligence — research, calendar, and prospectus data for upcoming "
+        "and recent IPOs. Pass a symbol to get detailed IPO research (pricing "
+        "assessment, first-trade range, lockup analysis, peer comps, S-1 highlights). "
+        "Call without a symbol for the full IPO calendar and pre-IPO watchlist. "
+        "Use when the user asks about IPOs, upcoming offerings, S-1 filings, "
+        "lockup expirations, or any pre-IPO company."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {
+                "type": "string",
+                "description": "Ticker symbol (optional — omit for general IPO calendar)",
+            },
+        },
+        "required": [],
+    },
+    handler=_ipo_research,
 )

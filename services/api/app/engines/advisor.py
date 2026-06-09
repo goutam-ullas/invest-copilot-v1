@@ -2468,6 +2468,107 @@ def _sc_load_research_row(symbol: str) -> dict[str, Any] | None:
     return d
 
 
+def _build_ipo_context_block(symbol: str) -> str | None:
+    """Fallback context block when symbol is in ipo_research but not analyst_research."""
+    try:
+        from .ipo_analyst import get_latest_ipo_research
+        from .ipo_calendar_engine import get_ipo_info
+        from .ipo_watchlist_engine import get_active_watchlist
+    except Exception:
+        return None
+
+    research = None
+    try:
+        research = get_latest_ipo_research(symbol)
+    except Exception:
+        pass
+
+    cal = None
+    try:
+        cal = get_ipo_info(symbol)
+    except Exception:
+        pass
+
+    wl_entry = None
+    try:
+        for e in get_active_watchlist():
+            if str(e.get("symbol") or "").upper() == symbol or str(e.get("company_name") or "").upper() == symbol:
+                wl_entry = e
+                break
+    except Exception:
+        pass
+
+    if not research and not cal and not wl_entry:
+        return None
+
+    parts: list[str] = [f"## IPO CONTEXT — {symbol}"]
+
+    if research:
+        view = str(research.get("view") or "").upper()
+        pricing = str(research.get("pricing_view") or "").upper()
+        ftr = research.get("first_trade_view")
+        plv = research.get("post_lockup_view")
+        conv = research.get("conviction")
+        parts.append(f"IPO Analyst verdict: {view} (conviction {conv})" if conv else f"IPO Analyst verdict: {view}")
+        if pricing:
+            parts.append(f"Pricing assessment: {pricing}")
+        if ftr:
+            parts.append(f"First-trade outlook: {ftr}")
+        if plv:
+            parts.append(f"Post-lockup thesis: {plv}")
+        thesis = research.get("thesis")
+        if thesis:
+            parts.append(f"Thesis: {thesis[:300]}")
+        ftr_range = research.get("first_trade_range")
+        if isinstance(ftr_range, dict):
+            lo = ftr_range.get("low_pct")
+            mid = ftr_range.get("mid_pct")
+            hi = ftr_range.get("high_pct")
+            if mid is not None:
+                parts.append(f"Expected first-trade range: +{lo}% / +{mid}% / +{hi}% above offer")
+        lockup = research.get("lockup_analysis")
+        if isinstance(lockup, dict) and lockup.get("expiry_date"):
+            parts.append(f"Lockup expiry: {lockup['expiry_date']} ({lockup.get('shares_pct', '?')}% float expansion, {lockup.get('risk_level', '?')} risk)")
+        valuation = research.get("valuation_vs_peers")
+        if isinstance(valuation, dict) and valuation.get("implied_ps") is not None:
+            parts.append(f"Implied P/S at offer: {valuation['implied_ps']:.1f}x (peers: {valuation.get('peer_median_ps', '?')}x, premium: {valuation.get('premium_pct', '?')}%)")
+        for case_key, label in [("bull_cases", "Bull"), ("bear_cases", "Bear")]:
+            cases = research.get(case_key)
+            if isinstance(cases, list) and cases:
+                bullets = [str(c.get("title") or c) if isinstance(c, dict) else str(c) for c in cases[:3]]
+                parts.append(f"{label} cases: " + "; ".join(bullets))
+
+    if cal:
+        bits = []
+        if cal.get("ipo_date"):
+            bits.append(f"IPO date: {cal['ipo_date']}")
+        if cal.get("offer_price"):
+            bits.append(f"offer price: ${cal['offer_price']}")
+        elif cal.get("price_range_low") and cal.get("price_range_high"):
+            bits.append(f"range: ${cal['price_range_low']}-${cal['price_range_high']}")
+        if cal.get("market_cap_at_ipo"):
+            bits.append(f"mkt cap: ${cal['market_cap_at_ipo']/1e9:.1f}B" if cal['market_cap_at_ipo'] >= 1e9 else f"mkt cap: ${cal['market_cap_at_ipo']/1e6:.0f}M")
+        if cal.get("exchange"):
+            bits.append(f"exchange: {cal['exchange']}")
+        if cal.get("status"):
+            bits.append(f"status: {cal['status']}")
+        if bits:
+            parts.append("Calendar: " + ", ".join(bits))
+
+    if wl_entry:
+        bits = [f"stage: {wl_entry.get('stage', '?')}"]
+        if wl_entry.get("last_private_valuation"):
+            val = wl_entry["last_private_valuation"]
+            bits.append(f"last private valuation: ${val/1e9:.1f}B" if val >= 1e9 else f"last private valuation: ${val/1e6:.0f}M")
+        if wl_entry.get("estimated_timeline"):
+            bits.append(f"timeline: {wl_entry['estimated_timeline']}")
+        if wl_entry.get("notes"):
+            bits.append(wl_entry["notes"][:200])
+        parts.append("Pre-IPO radar: " + ", ".join(bits))
+
+    return "\n".join(parts) if len(parts) > 1 else None
+
+
 def build_symbol_context_block(symbol: str, is_pro: bool = True) -> str | None:
     """Phase 7.40 — build a rich per-symbol research digest for the chat
     system prompt. Covers every Phase 7.5+ field that the research card
@@ -2487,7 +2588,7 @@ def build_symbol_context_block(symbol: str, is_pro: bool = True) -> str | None:
         return None
     row = _sc_load_research_row(sym)
     if not row:
-        return None
+        return _build_ipo_context_block(sym)
 
     ck = row.get("checklist_json") or {}
     if not isinstance(ck, dict):
