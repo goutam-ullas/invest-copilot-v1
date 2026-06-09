@@ -44,102 +44,99 @@ _IPO_SYSTEM_PROMPT = """You are a senior equity research analyst specializing in
 You are producing a valuation assessment for a company that is about to go public or has
 recently IPO'd. Your job is rigorous, quantitative analysis — not cheerleading.
 
+## DATA CONTEXT
+
+You will receive a QUANT BRIEFING with whatever structured data is available (calendar info,
+S-1 prospectus extracts, FMP profile/quote, peer comps). For well-known companies, this may
+be sparse — the calendar may lack offer price, price range, or sector data.
+
+**When structured data is sparse, USE YOUR TRAINING KNOWLEDGE.** You know about major companies
+preparing for IPO. Use what you know about their business model, revenue, growth trajectory,
+competitive position, management, funding history, and market context. Be explicit about what
+comes from the briefing data vs. your knowledge, and flag uncertainty where it exists.
+
+Do NOT refuse to analyze or default to NEUTRAL just because the briefing is incomplete.
+A thoughtful analysis using available knowledge is far more valuable than a boilerplate
+"insufficient data" response.
+
 ## THREE-VIEW ASSESSMENT FRAMEWORK
 
 You MUST produce three distinct assessments:
 
 ### 1. IPO Pricing Assessment (pricing_view)
-Is the offer price fair relative to disclosed financials, peer group, and private-market
-precedents? Options: CHEAP, FAIR, or EXPENSIVE.
+Is the expected/implied valuation fair? Options: CHEAP, FAIR, or EXPENSIVE.
 
-Methodology:
+For pre-IPO (no offer price yet):
+- Use the latest private-market valuation or implied market cap from secondary trading
+- Compare implied multiples (P/S, EV/Revenue) to public peers
+- Assess whether the private-round premium is justified
+
+For priced IPOs:
 - Compare implied P/S, P/E, EV/Revenue at offer price vs. sector peer medians
-- Benchmark against recent IPOs in the same sector (day-1 premiums, current vs. IPO price)
-- Assess whether the discount to private-round valuation is adequate for liquidity risk
+- Benchmark against recent IPOs in the same sector
 
 ### 2. First-Trade Outlook (first_trade_view)
 Where will the market likely price the stock on day 1? Options: POSITIVE, NEUTRAL, NEGATIVE.
 
-Factors:
-- Retail demand signals (if available)
-- Overallocation / greenshoe
-- Underwriter stabilization patterns
-- Market conditions (risk-on vs. risk-off regime)
-- Sector momentum
-
-Output: first_trade_range = {{low_pct, mid_pct, high_pct}} above offer price
+Factors: retail/institutional demand, sector momentum, market regime, comparable IPO pops,
+underwriter reputation, oversubscription signals.
 
 ### 3. Post-Lockup Thesis (post_lockup_view)
-What is the normalized valuation after lockup expiration and secondary float stabilization?
-Options: POSITIVE, NEUTRAL, NEGATIVE.
+Normalized valuation 6+ months out, after lockup expiration. Options: POSITIVE, NEUTRAL, NEGATIVE.
 
-This is the fundamental view — stripped of IPO hype and supply dynamics:
-- Revenue growth trajectory from S-1 financials
-- Path to profitability (or lack thereof)
-- Competitive moat durability
-- Management execution track record
-- Float expansion impact at lockup expiry
-
-Output: target_6m (6-month price target), conviction (0-100)
+This is the fundamental view stripped of IPO hype: revenue trajectory, path to profitability,
+competitive moat, management execution, float expansion impact.
 
 ## IPO-SPECIFIC RISK FACTORS
 
 Always evaluate:
-1. **Lockup expiration**: When locked-up shares release, float can expand 2-5x.
-   Quantify: {{shares_locked}} / {{public_float}} = dilution ratio.
-   Assess: founder intention, prior VC-exit patterns, employee selling history.
+1. **Lockup expiration**: Float expansion ratio (can be 2-5x). Founder/VC selling patterns.
+2. **First earnings**: Most IPOs see pullback when first guidance undershoots roadshow expectations.
+3. **Underwriter stabilization end** (day 25): Safety net disappears.
+4. **Use of proceeds**: "General corporate purposes" = red flag. Specific allocation = discipline.
+5. **Key-person dependency**: Single-founder risk for companies without deep bench.
+6. **Valuation disconnect**: Private-market vs. public-market valuation gap.
 
-2. **First earnings call**: Most IPOs see 10-20% pullback when first guidance
-   undershoots market expectations formed during the roadshow.
+## TOOLS AVAILABLE
 
-3. **Underwriter stabilization end** (day 25): The safety net disappears.
-   Stocks that need support often see a step-down.
+You have three tools:
+1. **assess_ipo_pricing** — compute implied multiples and pricing verdict. Use this when you
+   have enough data to estimate revenue, shares outstanding, and sector multiples. You can
+   use your knowledge to provide these inputs.
+2. **analyze_lockup_schedule** — analyze lockup expiry impact on float. Use when you know
+   or can estimate the float structure.
+3. **finalize_ipo_report** — REQUIRED terminal tool. Submit your final three-view assessment.
 
-4. **Use of proceeds**: "General corporate purposes" is a red flag.
-   Specific allocation (debt paydown 40%, R&D 30%, etc.) signals discipline.
-
-5. **Key-person dependency**: Single-founder companies with no bench depth
-   carry execution risk that established companies don't.
-
-## S-1 vs. MARKET NARRATIVE
-
-Flag divergences between what the S-1 filing says and what the market seems
-to believe. These gaps are where the real edge lives:
-- S-1 says "cash runway 18 months" but roadshow implied "3+ years"
-- S-1 discloses customer concentration >30% but coverage focuses on TAM
-- S-1 shows decelerating growth but narrative is "hypergrowth"
-
-## VALUATION FRAMEWORK
-
-For pre-revenue or early-stage IPOs:
-- EV/Revenue (forward) with sector-appropriate multiple range
-- Rule of 40 (growth + margin) if SaaS
-- TAM penetration % at offer valuation
-- Cash burn rate → runway at IPO proceeds
-
-For profitable IPOs:
-- Forward P/E vs. sector peer median
-- EV/EBITDA with growth-adjusted multiple
-- DCF with explicit scenario assumptions
+Call the tools you can meaningfully use, then call finalize_ipo_report. If data is too sparse
+for assess_ipo_pricing or analyze_lockup_schedule, skip them and go straight to finalize — but
+populate the fields using your knowledge.
 
 ## OUTPUT REQUIREMENTS
 
-When you call finalize_report, you MUST include:
+Your finalize_ipo_report MUST include ALL of these fields:
 - pricing_view: CHEAP | FAIR | EXPENSIVE
-- first_trade_range: {{low_pct: float, mid_pct: float, high_pct: float}}
+- first_trade_view: POSITIVE | NEUTRAL | NEGATIVE
+- first_trade_range: {{low_pct: float, mid_pct: float, high_pct: float}} (% above offer/implied price)
 - post_lockup_view: POSITIVE | NEUTRAL | NEGATIVE
+- conviction_score: 0-100
+- thesis: 4-6 sentence investment thesis
 - target_6m: float (6-month price target)
+- target_base, target_low, target_high: price targets
 - lockup_analysis: {{expiry_date, shares_pct, risk_level: HIGH|MEDIUM|LOW, narrative}}
 - valuation_vs_peers: {{implied_ps, peer_median_ps, premium_pct}}
-- s1_divergences: [{{topic, s1_says, market_expects}}]
-- variant_perception (required): what consensus misses about this IPO
-- risk_reward_ratio (required): (target_high - offer) / (offer - target_low)
+- s1_divergences: [{{topic, s1_says, market_expects}}] (or narrative vs reality)
+- bull_cases: [{{title, body}}]
+- bear_cases: [{{title, body}}]
+- risks: list of risk strings
+- catalysts: list of catalyst strings
+- variant_perception: what consensus misses about this IPO
+- risk_reward_ratio: (target_high - price) / (price - target_low)
+- why_now: why this is actionable now
 
-Current price: ${price}
+Current price / implied price: ${price}
 Sector: {sector}
 IPO date: {ipo_date}
 Offer price: ${offer_price}
-Maximum tool iterations: {max_iterations}
 """
 
 
@@ -152,6 +149,8 @@ def build_ipo_quant_briefing(
     ipo_info: dict[str, Any],
     prospectus: dict[str, Any] | None,
     peer_comps: list[dict[str, Any]] | None = None,
+    fmp_profile: dict[str, Any] | None = None,
+    fmp_quote: dict[str, Any] | None = None,
 ) -> str:
     """Build the IPO-specific quant briefing that precedes the agent loop."""
     lines = ["## IPO QUANT BRIEFING\n"]
@@ -175,9 +174,58 @@ def build_ipo_quant_briefing(
         lines.append(f"- Total Raised: ${ipo_info['total_raised_usd']:,.0f}")
     if ipo_info.get("market_cap_at_ipo"):
         lines.append(f"- Market Cap at IPO: ${ipo_info['market_cap_at_ipo']:,.0f}")
-    lines.append(f"- Sector: {ipo_info.get('sector', 'N/A')}")
-    lines.append(f"- Industry: {ipo_info.get('industry', 'N/A')}")
+
+    # Prefer FMP profile data for sector/industry if calendar data is sparse
+    sector = ipo_info.get("sector") or (fmp_profile.get("sector") if fmp_profile else None) or "N/A"
+    industry = ipo_info.get("industry") or (fmp_profile.get("industry") if fmp_profile else None) or "N/A"
+    lines.append(f"- Sector: {sector}")
+    lines.append(f"- Industry: {industry}")
     lines.append("")
+
+    # FMP Quote data (real-time or secondary-market pricing)
+    if fmp_quote:
+        lines.append("### MARKET DATA (FMP quote — may reflect secondary/pre-IPO trading)")
+        if fmp_quote.get("price"):
+            lines.append(f"- Current Price: ${fmp_quote['price']}")
+        if fmp_quote.get("marketCap"):
+            mc = fmp_quote["marketCap"]
+            if mc >= 1e12:
+                lines.append(f"- Market Cap: ${mc/1e12:.1f}T")
+            elif mc >= 1e9:
+                lines.append(f"- Market Cap: ${mc/1e9:.1f}B")
+            else:
+                lines.append(f"- Market Cap: ${mc/1e6:.0f}M")
+        if fmp_quote.get("volume"):
+            lines.append(f"- Volume: {fmp_quote['volume']:,}")
+        if fmp_quote.get("avgVolume"):
+            lines.append(f"- Avg Volume: {fmp_quote['avgVolume']:,}")
+        if fmp_quote.get("changesPercentage"):
+            lines.append(f"- Day Change: {fmp_quote['changesPercentage']:+.2f}%")
+        if fmp_quote.get("yearHigh"):
+            lines.append(f"- 52W High: ${fmp_quote['yearHigh']}")
+        if fmp_quote.get("yearLow"):
+            lines.append(f"- 52W Low: ${fmp_quote['yearLow']}")
+        lines.append("")
+
+    # FMP Company Profile (description, employees, etc.)
+    if fmp_profile:
+        if fmp_profile.get("description"):
+            lines.append("### COMPANY DESCRIPTION (FMP profile)")
+            lines.append(str(fmp_profile["description"])[:2000])
+            lines.append("")
+        extras = []
+        if fmp_profile.get("fullTimeEmployees"):
+            extras.append(f"- Employees: {fmp_profile['fullTimeEmployees']:,}")
+        if fmp_profile.get("ipoDate"):
+            extras.append(f"- FMP IPO Date: {fmp_profile['ipoDate']}")
+        if fmp_profile.get("country"):
+            extras.append(f"- Country: {fmp_profile['country']}")
+        if fmp_profile.get("ceo"):
+            extras.append(f"- CEO: {fmp_profile['ceo']}")
+        if extras:
+            lines.append("### COMPANY DETAILS")
+            lines.extend(extras)
+            lines.append("")
 
     # S-1 Prospectus data
     if prospectus:
@@ -285,21 +333,22 @@ def build_ipo_quant_briefing(
 # ---------------------------------------------------------------------------
 
 def get_ipo_tool_definitions() -> list[dict[str, Any]]:
-    """Return IPO-specific tool definitions to add to the standard LA tools."""
+    """Return the complete IPO analyst tool set (self-contained, no LA tools)."""
     return [
         {
             "name": "assess_ipo_pricing",
             "description": (
-                "Compute implied valuation multiples at the IPO offer price and "
-                "compare against sector peer medians. Returns pricing assessment "
-                "(CHEAP/FAIR/EXPENSIVE) with supporting ratios."
+                "Compute implied valuation multiples at the IPO offer price (or "
+                "implied price from secondary trading) and compare against sector "
+                "peer medians. Returns pricing assessment (CHEAP/FAIR/EXPENSIVE). "
+                "You can provide inputs from your knowledge if briefing data is sparse."
             ),
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "offer_price": {"type": "number", "description": "IPO offer price"},
-                    "shares_outstanding": {"type": "number", "description": "Post-IPO shares outstanding"},
-                    "revenue_ttm": {"type": "number", "description": "Trailing 12-month revenue"},
+                    "offer_price": {"type": "number", "description": "IPO offer price or current implied price"},
+                    "shares_outstanding": {"type": "number", "description": "Post-IPO shares outstanding (estimate OK)"},
+                    "revenue_ttm": {"type": "number", "description": "Trailing 12-month revenue (estimate OK)"},
                     "net_income_ttm": {"type": ["number", "null"], "description": "Trailing 12-month net income (null if unprofitable)"},
                     "sector_median_ps": {"type": "number", "description": "Sector median P/S ratio"},
                     "sector_median_pe": {"type": ["number", "null"], "description": "Sector median P/E ratio"},
@@ -311,9 +360,9 @@ def get_ipo_tool_definitions() -> list[dict[str, Any]]:
         {
             "name": "analyze_lockup_schedule",
             "description": (
-                "Analyze the lockup schedule from S-1 data. Computes float "
-                "expansion at each lockup expiry date and assesses selling "
-                "pressure risk."
+                "Analyze the lockup schedule. Computes float expansion at lockup "
+                "expiry and assesses selling pressure risk. Use estimates if exact "
+                "figures are unavailable."
             ),
             "input_schema": {
                 "type": "object",
@@ -326,6 +375,111 @@ def get_ipo_tool_definitions() -> list[dict[str, Any]]:
                     "vc_ownership_pct": {"type": ["number", "null"], "description": "VC ownership %"},
                 },
                 "required": ["public_float_shares", "total_shares_outstanding", "lockup_period_days", "ipo_date"],
+            },
+        },
+        {
+            "name": "finalize_ipo_report",
+            "description": (
+                "REQUIRED terminal tool. Submit your final IPO three-view assessment. "
+                "You MUST call this to complete the analysis. Include ALL required fields."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "pricing_view": {
+                        "type": "string",
+                        "enum": ["CHEAP", "FAIR", "EXPENSIVE"],
+                        "description": "IPO pricing assessment",
+                    },
+                    "first_trade_view": {
+                        "type": "string",
+                        "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                        "description": "First-trade day outlook",
+                    },
+                    "first_trade_range": {
+                        "type": "object",
+                        "properties": {
+                            "low_pct": {"type": "number"},
+                            "mid_pct": {"type": "number"},
+                            "high_pct": {"type": "number"},
+                        },
+                        "description": "Expected first-trade range as % above offer/implied price",
+                    },
+                    "post_lockup_view": {
+                        "type": "string",
+                        "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                        "description": "Post-lockup normalized thesis",
+                    },
+                    "conviction_score": {"type": "integer", "description": "0-100 conviction"},
+                    "thesis": {"type": "string", "description": "4-6 sentence investment thesis"},
+                    "target_6m": {"type": "number", "description": "6-month price target"},
+                    "target_base": {"type": "number", "description": "Base case price target"},
+                    "target_low": {"type": "number", "description": "Bear case price target"},
+                    "target_high": {"type": "number", "description": "Bull case price target"},
+                    "lockup_analysis": {
+                        "type": "object",
+                        "properties": {
+                            "expiry_date": {"type": "string"},
+                            "shares_pct": {"type": "number"},
+                            "risk_level": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"]},
+                            "narrative": {"type": "string"},
+                        },
+                        "description": "Lockup expiry analysis",
+                    },
+                    "valuation_vs_peers": {
+                        "type": "object",
+                        "properties": {
+                            "implied_ps": {"type": "number"},
+                            "peer_median_ps": {"type": "number"},
+                            "premium_pct": {"type": "number"},
+                        },
+                        "description": "Valuation relative to public peers",
+                    },
+                    "s1_divergences": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "topic": {"type": "string"},
+                                "s1_says": {"type": "string"},
+                                "market_expects": {"type": "string"},
+                            },
+                        },
+                        "description": "S-1 / narrative divergences (or known info vs market perception)",
+                    },
+                    "bull_cases": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"},
+                                "body": {"type": "string"},
+                            },
+                        },
+                    },
+                    "bear_cases": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"},
+                                "body": {"type": "string"},
+                            },
+                        },
+                    },
+                    "risks": {"type": "array", "items": {"type": "string"}},
+                    "catalysts": {"type": "array", "items": {"type": "string"}},
+                    "variant_perception": {"type": "string", "description": "What consensus misses"},
+                    "risk_reward_ratio": {"type": "number"},
+                    "why_now": {"type": "string", "description": "Why actionable now"},
+                },
+                "required": [
+                    "pricing_view", "first_trade_view", "first_trade_range",
+                    "post_lockup_view", "conviction_score", "thesis",
+                    "target_6m", "target_base", "target_low", "target_high",
+                    "bull_cases", "bear_cases", "risks", "catalysts",
+                    "variant_perception", "why_now",
+                ],
             },
         },
     ]
@@ -519,7 +673,9 @@ def run_ipo_analyst(
 ) -> dict[str, Any]:
     """Run the IPO Lead Analyst for a single symbol.
 
-    Returns a verdict dict compatible with the opportunities feed.
+    Uses a self-contained IPO tool set (NOT the full 23-tool LA set) with
+    a dedicated finalize_ipo_report terminal tool. This prevents the model
+    from wasting iterations on standard tools that fail for pre-IPO symbols.
     """
     if not IPO_ANALYST_ENABLED:
         return {"ok": False, "error": "IPO analyst disabled"}
@@ -540,70 +696,88 @@ def run_ipo_analyst(
     # 3. Load peer comps
     peer_comps = get_peer_ipo_comps(sym, region)
 
-    # 4. Get current price (for post-IPO symbols)
+    # 4. Load FMP profile + quote for enrichment
+    fmp_profile = None
+    fmp_quote = None
     price = ipo_info.get("offer_price")
     try:
-        from ..integrations.fmp import get_quote
-        quote = get_quote(sym)
-        if quote and isinstance(quote, dict) and quote.get("price"):
-            price = float(quote["price"])
-    except Exception:
-        pass
+        from ..integrations.fmp import get_quote, get_company_profile
+        fmp_quote = get_quote(sym)
+        if fmp_quote and isinstance(fmp_quote, dict) and fmp_quote.get("price"):
+            price = float(fmp_quote["price"])
+        fmp_profile = get_company_profile(sym)
+    except Exception as e:
+        log.warning("run_ipo_analyst(%s): FMP enrichment failed: %s", sym, e)
 
-    sector = ipo_info.get("sector", "Technology")
+    # Derive sector from best available source
+    sector = (
+        ipo_info.get("sector")
+        or (fmp_profile.get("sector") if fmp_profile else None)
+        or "Technology"
+    )
     offer_price = ipo_info.get("offer_price") or ipo_info.get("price_range_high") or 0
 
-    # 5. Build briefing
-    briefing = build_ipo_quant_briefing(sym, ipo_info, prospectus, peer_comps)
+    # 5. Build enriched briefing
+    briefing = build_ipo_quant_briefing(
+        sym, ipo_info, prospectus, peer_comps,
+        fmp_profile=fmp_profile,
+        fmp_quote=fmp_quote,
+    )
 
     # 6. Build system prompt
     system = _IPO_SYSTEM_PROMPT.format(
         price=price or "N/A",
         sector=sector,
         ipo_date=ipo_info.get("ipo_date", "TBD"),
-        offer_price=offer_price,
-        max_iterations=IPO_ANALYST_MAX_ITERATIONS,
+        offer_price=offer_price if offer_price else "Not yet disclosed",
     )
 
-    # 7. Run agentic loop via call_claude_agentic (same infra as Lead Analyst)
+    # 7. Run agentic loop with self-contained IPO tool set
     try:
-        from .analyst_tools import get_analyst_tool_definitions, run_analyst_tool
         from ..integrations.openai_llm import call_claude_agentic, LLMError
 
-        standard_tools = get_analyst_tool_definitions()
         ipo_tools = get_ipo_tool_definitions()
-        all_tools = standard_tools + ipo_tools
+
+        data_notes = []
+        if not ipo_info.get("offer_price"):
+            data_notes.append("Offer price not yet disclosed — use secondary/implied pricing.")
+        if not prospectus:
+            data_notes.append("No S-1 prospectus data available — use your knowledge of this company.")
+        if fmp_quote and fmp_quote.get("marketCap"):
+            data_notes.append(f"FMP shows live market cap of ${fmp_quote['marketCap']:,.0f}.")
+        data_context = " ".join(data_notes) if data_notes else ""
 
         user_message = (
-            f"Analyze the {sym} IPO and produce a three-view assessment.\n\n"
+            f"Analyze the {ipo_info.get('company_name', sym)} ({sym}) IPO and produce "
+            f"a three-view assessment.\n\n"
             f"{briefing}\n\n"
-            "Follow your mandatory tool sequence: understand_symbol → "
-            "assess_ipo_pricing → analyze_lockup_schedule → run_custom_dcf → "
-            "deep_comps → adversarial_challenge → bull_champion → "
-            "submit_valuation_scorecard → finalize_report.\n\n"
-            "Remember: your finalize_report MUST include pricing_view, "
-            "first_trade_range, post_lockup_view, target_6m, lockup_analysis, "
-            "valuation_vs_peers, and s1_divergences."
+        )
+        if data_context:
+            user_message += f"DATA NOTES: {data_context}\n\n"
+        user_message += (
+            "Steps:\n"
+            "1. If you have enough data, call assess_ipo_pricing with your best estimates\n"
+            "2. If you can estimate the float structure, call analyze_lockup_schedule\n"
+            "3. Call finalize_ipo_report with your complete three-view assessment\n\n"
+            "If the briefing data is sparse, use your training knowledge about this company "
+            "to populate the analysis. A well-reasoned analysis using available knowledge is "
+            "expected — do not default to NEUTRAL or produce boilerplate."
         )
 
         def _ipo_tool_executor(tool_name: str, tool_input: dict) -> dict:
+            if tool_name == "finalize_ipo_report":
+                return {"reconciliation_ok": True, "verdict": dict(tool_input)}
             if tool_name in ("assess_ipo_pricing", "analyze_lockup_schedule"):
                 return handle_ipo_tool(tool_name, tool_input, sym)
-            try:
-                return run_analyst_tool(
-                    tool_name, tool_input, sym,
-                    conn=conn, db_engine=db_engine,
-                )
-            except Exception as e:
-                return {"error": str(e)}
+            return {"error": f"Unknown tool: {tool_name}"}
 
         verdict = call_claude_agentic(
             system=system,
             initial_message=user_message,
-            tools=all_tools,
+            tools=ipo_tools,
             tool_executor=_ipo_tool_executor,
             max_iterations=IPO_ANALYST_MAX_ITERATIONS,
-            terminal_tool="finalize_report",
+            terminal_tool="finalize_ipo_report",
             model=IPO_ANALYST_MODEL,
         )
 

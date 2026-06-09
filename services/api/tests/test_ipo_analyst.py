@@ -111,18 +111,54 @@ class TestBuildIpoQuantBriefing:
         assert "PEER1" in result
         assert "PEER IPO COMPARISONS" in result
 
+    def test_with_fmp_enrichment(self):
+        ipo_info = {"company_name": "SpaceCo", "exchange": "NASDAQ", "status": "upcoming"}
+        fmp_profile = {
+            "sector": "Industrials",
+            "industry": "Aerospace",
+            "description": "Spacecraft manufacturer and operator",
+            "fullTimeEmployees": 13000,
+            "ceo": "Jane Doe",
+            "country": "US",
+        }
+        fmp_quote = {
+            "price": 135.0,
+            "marketCap": 605000000000,
+            "volume": 1234567,
+            "changesPercentage": 2.5,
+        }
+        result = build_ipo_quant_briefing(
+            "SPCO", ipo_info, None,
+            fmp_profile=fmp_profile, fmp_quote=fmp_quote,
+        )
+        assert "Industrials" in result
+        assert "Aerospace" in result
+        assert "$135" in result
+        assert "$605.0B" in result
+        assert "Spacecraft manufacturer" in result
+        assert "13,000" in result
+        assert "Jane Doe" in result
+
+    def test_fmp_enrichment_fills_missing_sector(self):
+        ipo_info = {"company_name": "TestCo"}
+        fmp_profile = {"sector": "Healthcare", "industry": "Biotech"}
+        result = build_ipo_quant_briefing("TEST", ipo_info, None, fmp_profile=fmp_profile)
+        assert "Healthcare" in result
+        assert "Biotech" in result
+
 
 # ---------------------------------------------------------------------------
 # Tool definitions
 # ---------------------------------------------------------------------------
 
 class TestToolDefinitions:
-    def test_returns_two_tools(self):
+    def test_returns_three_tools(self):
         tools = get_ipo_tool_definitions()
-        assert len(tools) == 2
+        assert len(tools) == 3
         names = {t["name"] for t in tools}
         assert "assess_ipo_pricing" in names
         assert "analyze_lockup_schedule" in names
+        assert "finalize_ipo_report" in names
 
     def test_tool_schemas_valid(self):
         for t in get_ipo_tool_definitions():
