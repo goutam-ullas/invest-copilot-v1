@@ -12,8 +12,8 @@ type Props = {
 
 const VIEWS: { id: ViewId; label: string }[] = [
   { id: "portfolio", label: "Portfolio" },
-  { id: "ideas", label: "Ideas" },
   { id: "positions", label: "Positions" },
+  { id: "ideas", label: "Ideas" },
   { id: "ipo", label: "IPOs" },
   { id: "saved", label: "Saved" },
 ];

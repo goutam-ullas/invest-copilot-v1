@@ -224,8 +224,8 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
 // Inline view selector for the TopBar
 const VIEW_OPTIONS: { id: ViewId; label: string }[] = [
   { id: "portfolio", label: "Portfolio" },
-  { id: "ideas", label: "Ideas" },
   { id: "positions", label: "Positions" },
+  { id: "ideas", label: "Ideas" },
   { id: "ipo", label: "IPOs" },
   { id: "sectors", label: "Markets" },
   { id: "saved", label: "Saved" },

@@ -224,7 +224,7 @@ export function AppLayout() {
       if (meta && e.key === "b" && !e.shiftKey) {
         e.preventDefault();
         panelDispatch({ action: "clear_focus" });
-        const views: ViewId[] = ["portfolio", "ideas", "positions", "ipo", "saved"];
+        const views: ViewId[] = ["portfolio", "positions", "ideas", "ipo", "saved"];
         setRightView(prev => {
           const idx = views.indexOf(prev as any);
           return views[(idx + 1) % views.length];
