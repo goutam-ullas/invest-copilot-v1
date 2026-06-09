@@ -6416,6 +6416,10 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
         # Base 50% $100 | Bear 20% $80" instead of a bare probability bar.
         "scenario_probabilities": scenario_probs,
         "per_scenario_blended_prices": per_scenario_blended_prices,
+        # Monte-Carlo KDE (computed per LA run / lazily in get_research). Passing
+        # it through lets the opportunity card plot the SAME density curve as the
+        # Valuation tab instead of a 3-point approximation.
+        "price_distribution": checklist.get("price_distribution"),
         "variant_perception": variant_perception,
         "thesis": thesis,
     }

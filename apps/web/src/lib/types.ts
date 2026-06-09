@@ -514,6 +514,9 @@ export type UnifiedOpportunity = AnalystIdea & {
   // Both must be present for the bar to render; otherwise suppressed.
   scenario_probabilities?: ScenarioProbabilities | null;
   per_scenario_blended_prices?: PerScenarioBlendedPrices | null;
+  // Monte-Carlo KDE — lets the card plot the same density curve as the
+  // Valuation tab (falls back to the 3-point scenario curve when absent).
+  price_distribution?: PriceDistribution | null;
   // Phase 7.23g — goal alignment rationale (only present when channel
   // is goal_alignment).
   goal_alignment?: GoalAlignment;

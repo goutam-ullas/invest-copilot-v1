@@ -526,6 +526,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             <ScenarioDistribution
               probabilities={o.scenario_probabilities}
               prices={o.per_scenario_blended_prices}
+              distribution={o.price_distribution}
               currentPrice={currentPrice}
             />
           </div>

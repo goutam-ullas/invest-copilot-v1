@@ -16,10 +16,14 @@
 
 import { useId } from "react";
 import type { ScenarioProbabilities, PerScenarioBlendedPrices } from "@/lib/types";
+import type { PriceDistribution } from "@/lib/symbolTypes";
 
 type Props = {
   probabilities?: ScenarioProbabilities | null;
   prices?: PerScenarioBlendedPrices | null;
+  /** Server-computed Monte-Carlo KDE — when present, the card plots the SAME
+   *  density curve as the Valuation tab (instead of the 3-point fallback). */
+  distribution?: PriceDistribution | null;
   currentPrice?: number | null;
   formatPrice?: (v: number) => string;
 };
@@ -45,7 +49,7 @@ function smooth(p: [number, number][]): string {
   return d;
 }
 
-export function ScenarioDistribution({ probabilities, prices, currentPrice, formatPrice = DEFAULT_FMT }: Props) {
+export function ScenarioDistribution({ probabilities, prices, distribution, currentPrice, formatPrice = DEFAULT_FMT }: Props) {
   const gid = useId();
   if (!probabilities || !prices) return null;
   const { bull: pb, base: pba, bear: pbe } = probabilities;
@@ -55,26 +59,50 @@ export function ScenarioDistribution({ probabilities, prices, currentPrice, form
   if (sum < 0.95 || sum > 1.05) return null;
 
   const W = 240, H = 42, PADX = 6, BASE = H - 4, TOP = 5;
-  const lo = Math.min(bearP, currentPrice ?? bearP);
-  const hi = Math.max(bullP, currentPrice ?? bullP);
+
+  // Prefer the server-computed Monte-Carlo KDE (the exact data the Valuation
+  // tab plots) so the card's shape matches the deep-dive. Legacy rows without
+  // price_distribution fall back to a 3-point smoothed curve through the
+  // bear/base/bull anchors.
+  const kde = distribution?.kde;
+  const haveKde = !!(
+    kde && Array.isArray(kde.x) && Array.isArray(kde.y) &&
+    kde.x.length >= 2 && kde.x.length === kde.y.length &&
+    kde.x.every(isNum) && kde.y.every(isNum)
+  );
+
+  const domainXs = haveKde ? kde!.x : [bearP, baseP, bullP];
+  let lo = Math.min(...domainXs);
+  let hi = Math.max(...domainXs);
+  if (isNum(currentPrice)) { lo = Math.min(lo, currentPrice); hi = Math.max(hi, currentPrice); }
   const span = hi - lo || 1;
-  const d0 = lo - span * 0.08;
-  const d1 = hi + span * 0.08;
+  const d0 = lo - span * 0.06;
+  const d1 = hi + span * 0.06;
   const x = (price: number) => PADX + ((price - d0) / (d1 - d0)) * (W - 2 * PADX);
-  const maxP = Math.max(pb, pba, pbe) || 1;
-  const y = (prob: number) => BASE - (prob / maxP) * (BASE - TOP);
 
-  const peaks = [
-    { price: bearP, prob: pbe },
-    { price: baseP, prob: pba },
-    { price: bullP, prob: pb },
-  ].sort((a, b) => a.price - b.price);
-
-  const curve: [number, number][] = [
-    [x(d0), BASE],
-    ...peaks.map((p) => [x(p.price), y(p.prob)] as [number, number]),
-    [x(d1), BASE],
-  ];
+  let curve: [number, number][];
+  if (haveKde) {
+    const maxY = Math.max(...kde!.y) || 1;
+    const yk = (dens: number) => BASE - (dens / maxY) * (BASE - TOP);
+    curve = [
+      [x(d0), BASE],
+      ...kde!.x.map((px, i) => [x(px), yk(kde!.y[i])] as [number, number]),
+      [x(d1), BASE],
+    ];
+  } else {
+    const maxP = Math.max(pb, pba, pbe) || 1;
+    const y = (prob: number) => BASE - (prob / maxP) * (BASE - TOP);
+    const peaks = [
+      { price: bearP, prob: pbe },
+      { price: baseP, prob: pba },
+      { price: bullP, prob: pb },
+    ].sort((a, b) => a.price - b.price);
+    curve = [
+      [x(d0), BASE],
+      ...peaks.map((p) => [x(p.price), y(p.prob)] as [number, number]),
+      [x(d1), BASE],
+    ];
+  }
   const area = `${smooth(curve)} Z`;
   const cx = currentPrice != null ? x(currentPrice) : null;
   const pct = (v: number) => Math.round(v * 100);
