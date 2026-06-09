@@ -102,14 +102,16 @@ class TestGetActiveWatchlist:
         assert "Active" in names
         assert "Removed" not in names
 
-    def test_ordering_confidential_before_rumored(self, db_engine, monkeypatch):
+    def test_ordering_by_stage_certainty_then_valuation(self, db_engine, monkeypatch):
         monkeypatch.setattr("app.engines.ipo_watchlist_engine.get_engine", lambda: db_engine)
         add_watchlist_entry("Rumored Co", stage="rumored", last_private_valuation=100e9)
         add_watchlist_entry("Confidential Co", stage="confidential_filing", last_private_valuation=5e9)
+        add_watchlist_entry("S1 Filed Co", stage="s1_filed", last_private_valuation=2e9)
 
         results = get_active_watchlist()
-        assert results[0]["company_name"] == "Confidential Co"
-        assert results[1]["company_name"] == "Rumored Co"
+        assert results[0]["company_name"] == "S1 Filed Co"
+        assert results[1]["company_name"] == "Confidential Co"
+        assert results[2]["company_name"] == "Rumored Co"
 
     def test_empty_when_none(self, db_engine, monkeypatch):
         monkeypatch.setattr("app.engines.ipo_watchlist_engine.get_engine", lambda: db_engine)

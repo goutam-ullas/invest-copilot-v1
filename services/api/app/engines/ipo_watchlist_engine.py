@@ -31,9 +31,10 @@ def get_active_watchlist(region: str = "us") -> list[dict[str, Any]]:
                   AND region = :region
                 ORDER BY
                     CASE stage
-                        WHEN 'confidential_filing' THEN 1
-                        WHEN 'rumored' THEN 2
-                        ELSE 3
+                        WHEN 's1_filed' THEN 1
+                        WHEN 'confidential_filing' THEN 2
+                        WHEN 'rumored' THEN 3
+                        ELSE 4
                     END,
                     last_private_valuation DESC NULLS LAST
             """), {"region": region}).fetchall()
