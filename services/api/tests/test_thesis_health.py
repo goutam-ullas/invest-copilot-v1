@@ -65,8 +65,20 @@ def _seed_analyst_ranking(conn, symbol="AAPL", conviction=75):
     conn.execute(text(
         "INSERT INTO analyst_rankings (symbol, analyst_view, conviction, upside_pct, "
         "target_range, run_ts, region, user_id) "
-        "VALUES (:sym, 'POSITIVE', :conv, 15.0, '180-220', datetime('now'), 'us', 'system')"
+        "VALUES (:sym, 'POSITIVE', :conv, 15.0, "
+        "'{\"target_base\": 200, \"target_high\": 250, \"target_low\": 150}', "
+        "datetime('now'), 'us', 'system')"
     ), {"sym": symbol, "conv": conviction})
+
+
+def _seed_analyst_research(conn, symbol="AAPL", view="POSITIVE", conviction=75):
+    conn.execute(text(
+        "INSERT INTO analyst_research (symbol, view, conviction, run_ts, "
+        "model_version, target_range, thesis_json) "
+        "VALUES (:sym, :view, :conv, datetime('now'), 'lead_analyst:v1', "
+        "'{\"target_base\": 200, \"target_high\": 250, \"target_low\": 150}', "
+        "'{\"target_base\": 200}')"
+    ), {"sym": symbol, "view": view, "conv": conviction})
 
 
 def test_empty_symbols(db_engine, monkeypatch):
@@ -138,16 +150,29 @@ def test_multiple_negative_signals_threatened(db_engine, monkeypatch):
     assert result[0]["score"] <= -2
 
 
-def test_fallback_to_analyst_rankings(db_engine, monkeypatch):
-    """No thesis_versions → falls back to analyst_rankings as lightweight thesis."""
+def test_fallback_to_analyst_research(db_engine, monkeypatch):
+    """No thesis_versions → falls back to analyst_research (Lead Analyst) as thesis source."""
     monkeypatch.setattr("app.engines.thesis_health.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
-        _seed_analyst_ranking(conn, "GOOGL", 80)
+        _seed_analyst_research(conn, "GOOGL", "POSITIVE", 80)
         _seed_earnings_beat(conn, "GOOGL")
         conn.commit()
     result = compute_thesis_health("u1", ["GOOGL"])
     assert len(result) == 1
     assert result[0]["symbol"] == "GOOGL"
+    assert result[0]["score"] >= 1
+
+
+def test_fallback_to_analyst_rankings(db_engine, monkeypatch):
+    """No thesis_versions or analyst_research → falls back to analyst_rankings."""
+    monkeypatch.setattr("app.engines.thesis_health.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_analyst_ranking(conn, "AMZN", 80)
+        _seed_earnings_beat(conn, "AMZN")
+        conn.commit()
+    result = compute_thesis_health("u1", ["AMZN"])
+    assert len(result) == 1
+    assert result[0]["symbol"] == "AMZN"
     assert result[0]["score"] >= 1
 
 

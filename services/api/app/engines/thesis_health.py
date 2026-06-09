@@ -231,38 +231,49 @@ def compute_thesis_health(user_id: str, symbols: list[str]) -> list[dict]:
                     pass
 
                 if not thesis:
+                    # Fall back to Lead Analyst research (most common source of thesis data)
                     try:
                         row = conn.execute(text(
-                            "SELECT id, symbol, user_id, view, conviction, thesis_json, status "
-                            "FROM thesis_versions "
-                            "WHERE symbol = :sym AND user_id = 'system' AND status = 'active' "
-                            "ORDER BY version_number DESC LIMIT 1"
+                            "SELECT symbol, view, conviction, thesis_json, target_range "
+                            "FROM analyst_research "
+                            "WHERE symbol = :sym AND model_version = 'lead_analyst:v1' "
+                            "ORDER BY run_ts DESC LIMIT 1"
                         ), {"sym": sym}).fetchone()
                         if row:
-                            thesis = dict(row._mapping)
-                            thesis["thesis_json"] = _json_loads_safe(thesis.get("thesis_json"))
+                            d = dict(row._mapping)
+                            tj = _json_loads_safe(d.get("thesis_json")) or {}
+                            tr = _json_loads_safe(d.get("target_range")) or {}
+                            thesis = {
+                                "view": d.get("view"),
+                                "conviction": d.get("conviction"),
+                                "thesis_json": {
+                                    "target_base": tj.get("target_base") or tr.get("target_base"),
+                                    "target_high": tj.get("target_high") or tr.get("target_high"),
+                                    "target_low": tj.get("target_low") or tr.get("target_low"),
+                                },
+                            }
                     except Exception:
                         pass
 
                 if not thesis:
-                    # Fall back to analyst_research view as a lightweight "thesis"
+                    # Fall back to analyst_rankings (target_range is JSONB, not flat columns)
                     try:
                         row = conn.execute(text(
-                            "SELECT symbol, analyst_view AS view, conviction, "
-                            "target_base, target_high, target_low "
+                            "SELECT symbol, analyst_view, conviction, target_range "
                             "FROM analyst_rankings "
                             "WHERE symbol = :sym "
                             "ORDER BY run_ts DESC LIMIT 1"
                         ), {"sym": sym}).fetchone()
                         if row:
                             d = dict(row._mapping)
+                            tr = _json_loads_safe(d.get("target_range")) or {}
                             thesis = {
-                                "view": d.get("view"),
+                                "view": d.get("analyst_view"),
                                 "conviction": d.get("conviction"),
                                 "thesis_json": {
-                                    "target_base": d.get("target_base"),
-                                    "target_high": d.get("target_high"),
-                                    "target_low": d.get("target_low"),
+                                    "target_base": tr.get("target_base"),
+                                    "target_high": tr.get("target_high"),
+                                    "target_low": tr.get("target_low"),
                                 },
                             }
                     except Exception:
