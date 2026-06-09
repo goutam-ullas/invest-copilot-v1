@@ -29,12 +29,12 @@
   --mbs-z-toast: 121;
 
   /* ── Core palette: minimalist B&W + Pantone 648 C lightened ── */
-  --bg: #0a0b0d;
-  --bg-rgb: 10, 11, 13;
-  --card: #16181c;
-  --card-rgb: 22, 24, 28;    /* rgb(#16181c) — backs translucent mobile nav/bars */
-  --card2: #1a1c20;
-  --card-hover: #1e2024;
+  --bg: #0a0f14;
+  --bg-rgb: 10, 15, 20;
+  --card: #121820;
+  --card-rgb: 18, 24, 32;    /* rgb(#121820) - backs translucent mobile nav/bars */
+  --card2: #17202a;
+  --card-hover: #1b2632;
   /* 2026-05-17 — `--surface` was referenced by 8 components (FirstRunTour
      tip, htActionBtn, mobileMoreSheet, unsubscribe page, HeroVideo
      poster, etc.) but never defined. Each fell back to transparent
@@ -43,18 +43,21 @@
      content bleeding through behind it). Map `--surface` to `--card2`
      so all consumers resolve to the canonical elevated-overlay color. */
   --surface: var(--card2);
-  --input-bg: #0d0e10;
-  --border: rgba(255, 255, 255, 0.06);
-  --border-soft: rgba(255, 255, 255, 0.04);
+  --input-bg: #0c1218;
+  --border: rgba(198, 218, 235, 0.10);
+  --border-soft: rgba(198, 218, 235, 0.07);
   --overlay-rgb: 255, 255, 255;
-  --text: #e8eaed;
+  --text: #eaf0f6;
   --text-inv: #1a1a2e;
-  --muted: #9ca3af;
+  --muted: #8f9ba8;
   --accent: #1578B5;
   --accent-2: #1578B5;
-  --accent-subtle: rgba(21, 120, 181, 0.12);
-  --accent-text: #1A8FD4;
+  --accent-rgb: 21, 120, 181;
+  --accent-hover: #0f6698;
+  --accent-subtle: rgba(var(--accent-rgb), 0.13);
+  --accent-text: #47b4e8;
   --brand-blue: #1578B5;
+  --brand-blue-hover: #0f6698;
   --status-green: #1578B5;
   /* ── Signal colors (kept for data viz) ── */
   --tone-good: #4ade80;
@@ -66,19 +69,21 @@
   --fg: #e8eaed;
   /* ── Design-system v2 tokens (2026-05-31) — additive; dark values chosen
      to keep existing dark output identical. Light overrides below. ── */
-  --text-2: #b4bac4;                          /* secondary text, between --text and --muted */
-  --border-strong: rgba(255, 255, 255, 0.12); /* emphasis dividers */
+  --text-2: #b7c1cc;                          /* secondary text, between --text and --muted */
+  --border-strong: rgba(198, 218, 235, 0.16); /* emphasis dividers */
   /* Elevation ladder — cards adopt elev-2, dialogs elev-3 */
-  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.40);
-  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.45);
-  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --elev-2: 0 12px 30px -18px rgba(0, 0, 0, 0.90), 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --elev-3: 0 28px 72px -34px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
   /* Theme-aware semantic tints — fill (-bg) + outline (-border); the solid
      --tone-* above stays the AA text/dot color on top of the tint */
   --tone-good-bg: rgba(74, 222, 128, 0.14);   --tone-good-border: rgba(74, 222, 128, 0.30);
   --tone-warn-bg: rgba(251, 191, 36, 0.14);   --tone-warn-border: rgba(251, 191, 36, 0.30);
   --tone-bad-bg: rgba(248, 113, 113, 0.14);   --tone-bad-border: rgba(248, 113, 113, 0.30);
   --tone-info-bg: rgba(34, 211, 238, 0.14);   --tone-info-border: rgba(34, 211, 238, 0.30);
-  --accent-bg: rgba(21, 120, 181, 0.16);      --accent-border: rgba(21, 120, 181, 0.34);
+  --accent-bg: rgba(var(--accent-rgb), 0.16); --accent-border: rgba(71, 180, 232, 0.30);
+  --glow-accent: 0 18px 56px -28px rgba(var(--accent-rgb), 0.78);
+  --glow-soft: 0 16px 42px -30px rgba(71, 180, 232, 0.72);
   /* Overlay scrim for modal/drawer backdrops */
   --scrim: rgba(0, 0, 0, 0.62);
   /* Tooltip / popover surface */
@@ -103,27 +108,30 @@
 [data-theme="light"] {
   /* Tightened 2026-06-08: deeper cool-slate page so white cards pop with clear
      separation; inset/hover steps spaced wider for crisper hierarchy. */
-  --bg: #e9edf3;             /* deeper soft cool-slate page (was #f1f3f6) */
-  --bg-rgb: 233, 237, 243;
+  --bg: #eef3f8;             /* cool-slate page: livelier, still finance-clean */
+  --bg-rgb: 238, 243, 248;
   --card: #ffffff;           /* pure white floats above the slate page */
   --card-rgb: 255, 255, 255; /* rgb(#ffffff) — fixes black mobile nav/bars in light mode */
-  --card2: #eff2f7;          /* inset surface — a clear step under white (was #f5f7fa) */
-  --card-hover: #e3e8ef;     /* interactive lift (was #eef1f5) */
+  --card2: #f7fafd;          /* inset surface — a clear step under white */
+  --card-hover: #e7edf4;     /* interactive lift */
   --surface: #ffffff;        /* overlay/popover surface = white card (override the dark var(--card2) map) */
   --input-bg: #ffffff;       /* white field on gray page (was #f0f1f3) */
-  --border: rgba(15, 23, 42, 0.15);     /* crisper slate hairline (tightened from 0.12) */
-  --border-soft: rgba(15, 23, 42, 0.10);
-  --border-strong: rgba(15, 23, 42, 0.22);
+  --border: rgba(15, 23, 42, 0.12);
+  --border-soft: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.20);
   --overlay-rgb: 0, 0, 0;
-  --text: #0f172a;           /* slate-900 (was #1a1a2e) */
-  --text-2: #475569;         /* slate-600 secondary, ~7:1 on #fff */
+  --text: #0b1220;           /* deep ink */
+  --text-2: #475467;
   --text-inv: #e8eaed;
-  --muted: #64748b;          /* slate-500, AA on white surfaces (was #4b5563) */
+  --muted: #667085;
   --accent: #1478B5;
   --accent-2: #1478B5;
-  --accent-subtle: rgba(20, 120, 181, 0.10);
-  --accent-text: #1478B5;
+  --accent-rgb: 20, 120, 181;
+  --accent-hover: #0f6698;
+  --accent-subtle: rgba(var(--accent-rgb), 0.10);
+  --accent-text: #0f6698;
   --brand-blue: #1478B5;
+  --brand-blue-hover: #0f6698;
   --status-green: #1478B5;
   /* Light-mode status tones darkened to clear WCAG AA (≥4.5:1 on #fff) for
      small text use — the green/amber/red 600-shades render ~3-3.4:1 which
@@ -139,14 +147,16 @@
   --tone-warn-bg: #fdf0dc;   --tone-warn-border: #f3d9a8;
   --tone-bad-bg: #fde8e8;    --tone-bad-border: #f4bcbc;
   --tone-info-bg: #e0f2f7;   --tone-info-border: #b3dfeb;
-  --accent-bg: #e3f0f8;      --accent-border: #b8dcf0;
+  --accent-bg: #e6f3fa;      --accent-border: #b9ddef;
   --bg-inset: rgba(15, 23, 42, 0.05);
   --shadow: 0 1px 3px rgba(0,0,0,0.08);
   --fg: #0f172a;
   /* Elevation — soft slate shadows that lift white cards off the gray page */
   --elev-1: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --elev-2: 0 6px 16px -4px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --elev-3: 0 18px 40px -8px rgba(15, 23, 42, 0.18), 0 4px 10px rgba(15, 23, 42, 0.08);
+  --elev-2: 0 14px 34px -20px rgba(15, 23, 42, 0.25), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --elev-3: 0 26px 64px -26px rgba(15, 23, 42, 0.30), 0 6px 18px rgba(15, 23, 42, 0.08);
+  --glow-accent: 0 18px 44px -26px rgba(var(--accent-rgb), 0.46);
+  --glow-soft: 0 12px 34px -24px rgba(var(--accent-rgb), 0.36);
   /* Scrim + tooltip — dark tooltip on light is a deliberate contrast pop */
   --scrim: rgba(15, 23, 42, 0.45);
   --tooltip-bg: #0f172a;
@@ -9563,3 +9573,209 @@ html { scroll-behavior: smooth; }
 [data-theme="light"] .chatVerdict--trim { color: var(--tone-warn); }
 /* "add" verdict — monochrome in the minimalist chat (no standing accent). */
 [data-theme="light"] .chatVerdict--add { color: var(--text); }
+
+/* ── Dawo vitality pass (2026-06-09) ─────────────────────────────────
+   More depth and movement for a tech-savvy finance user: luminous edges,
+   blue-tinted glass, and restrained hover lift. The palette stays Dawo's
+   cool slate + brand blue, with data/status colors kept semantic. */
+body {
+  background:
+    radial-gradient(900px 560px at 12% -12%, rgba(var(--accent-rgb), 0.12), transparent 66%),
+    radial-gradient(760px 520px at 88% 8%, rgba(34, 211, 238, 0.055), transparent 62%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 88%, #122033), var(--bg) 42%);
+}
+
+[data-theme="light"] body {
+  background:
+    radial-gradient(900px 560px at 8% -10%, rgba(var(--accent-rgb), 0.13), transparent 64%),
+    radial-gradient(760px 520px at 92% 6%, rgba(34, 211, 238, 0.11), transparent 62%),
+    linear-gradient(180deg, #f7fbff 0%, var(--bg) 44%, #e8eef6 100%);
+}
+
+.landing,
+.authPageCentered,
+.appShell {
+  position: relative;
+  isolation: isolate;
+}
+
+.landing::before,
+.authPageCentered::before,
+.appShell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(110deg, transparent 0 38%, rgba(var(--accent-rgb), 0.055) 48%, transparent 58%),
+    radial-gradient(560px 360px at 22% 18%, rgba(var(--accent-rgb), 0.09), transparent 70%),
+    radial-gradient(480px 340px at 78% 12%, rgba(34, 211, 238, 0.055), transparent 70%);
+  opacity: 0.95;
+}
+
+[data-theme="light"] .landing::before,
+[data-theme="light"] .authPageCentered::before,
+[data-theme="light"] .appShell::before {
+  background:
+    linear-gradient(110deg, transparent 0 38%, rgba(var(--accent-rgb), 0.055) 48%, transparent 58%),
+    radial-gradient(560px 360px at 22% 18%, rgba(var(--accent-rgb), 0.10), transparent 70%),
+    radial-gradient(480px 340px at 78% 12%, rgba(34, 211, 238, 0.10), transparent 70%);
+}
+
+.btnPrimary,
+.landingCtaPrimary,
+.landingNavCta,
+.pricingNavCta,
+.topNavSignupBtn,
+.betaDismissBtn,
+.consentBannerBtnPrimary {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 78%, #6fd3ff)) !important;
+  border-color: color-mix(in srgb, var(--accent) 84%, #ffffff) !important;
+  color: #f8fbff !important;
+  box-shadow: var(--glow-accent);
+}
+
+.btnPrimary:hover,
+.landingCtaPrimary:hover,
+.landingNavCta:hover,
+.pricingNavCta:hover,
+.topNavSignupBtn:hover,
+.betaDismissBtn:hover,
+.consentBannerBtnPrimary:hover {
+  opacity: 1;
+  background: linear-gradient(135deg, var(--accent-hover), var(--accent)) !important;
+  transform: translateY(-1px);
+  box-shadow: 0 20px 56px -24px rgba(var(--accent-rgb), 0.62);
+}
+
+.input:focus,
+select.input:focus,
+textarea.input:focus {
+  border-color: rgba(var(--accent-rgb), 0.46);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.14);
+}
+
+.landingNav,
+.authPageCentered .authFormPanel,
+.landingDemoCard,
+.landingStep,
+.pricingCard,
+.vizSection,
+.card,
+.betaModal,
+.demoPortfolioCard {
+  background:
+    linear-gradient(180deg, rgba(var(--overlay-rgb), 0.035), transparent 42%),
+    color-mix(in srgb, var(--card) 94%, var(--accent) 6%);
+  border-color: color-mix(in srgb, var(--border) 76%, var(--accent) 24%);
+  box-shadow: var(--elev-2), var(--glow-soft);
+}
+
+[data-theme="light"] .landingNav,
+[data-theme="light"] .authPageCentered .authFormPanel,
+[data-theme="light"] .landingDemoCard,
+[data-theme="light"] .landingStep,
+[data-theme="light"] .pricingCard,
+[data-theme="light"] .vizSection,
+[data-theme="light"] .card,
+[data-theme="light"] .betaModal,
+[data-theme="light"] .demoPortfolioCard {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.78)),
+    color-mix(in srgb, var(--card) 94%, var(--accent) 6%);
+}
+
+.landingDemoCard,
+.landingHeroArtifact,
+.authPageCentered .authFormPanel,
+.pricingCard,
+.vizSection,
+.card {
+  backdrop-filter: saturate(135%) blur(18px);
+  -webkit-backdrop-filter: saturate(135%) blur(18px);
+}
+
+.landingStep,
+.landingDemoCard,
+.pricingCard,
+.vizSection,
+.demoPortfolioCard,
+.card,
+.btn,
+.landingDemoPill,
+.pfWindowBtn,
+.pfBenchmarkChip,
+.pfReturnToggle,
+.topNavActionBtn,
+.topNavExitDemoBtn {
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease,
+    color 0.18s ease;
+}
+
+.landingStep:hover,
+.landingDemoCard:hover,
+.pricingCard:hover,
+.vizSectionClickable:hover,
+.demoPortfolioCard:hover,
+.card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: var(--elev-3), 0 22px 58px -34px rgba(var(--accent-rgb), 0.55);
+}
+
+.landingStepIcon,
+.landingDemoPillActive,
+.cardTab.cardTabActive,
+.pfWindowBtn.active,
+.pfBenchmarkChip.active,
+.pfReturnToggle.active,
+.topNavLinkActive,
+.topNavTabActive,
+.demoPortfolioActive {
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.18), rgba(var(--accent-rgb), 0.07)) !important;
+  border-color: rgba(var(--accent-rgb), 0.30) !important;
+  color: var(--accent-text) !important;
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.08) inset;
+}
+
+.landingHeroGrid .landingH1 span,
+.pricingHeadlineAccent,
+.authTaglineAccent {
+  color: var(--accent-text) !important;
+  text-shadow: 0 16px 46px rgba(var(--accent-rgb), 0.28);
+}
+
+.landingDemoVerdictBadge,
+.pill,
+.vizBadge,
+.topNavBadge,
+.topNavDemoBadge {
+  box-shadow: 0 1px 0 rgba(var(--overlay-rgb), 0.06) inset;
+}
+
+.consentBannerLink {
+  color: var(--accent-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btnPrimary:hover,
+  .landingCtaPrimary:hover,
+  .landingNavCta:hover,
+  .pricingNavCta:hover,
+  .topNavSignupBtn:hover,
+  .betaDismissBtn:hover,
+  .consentBannerBtnPrimary:hover,
+  .landingStep:hover,
+  .landingDemoCard:hover,
+  .pricingCard:hover,
+  .vizSectionClickable:hover,
+  .demoPortfolioCard:hover,
+  .card:hover {
+    transform: none;
+  }
+}

@@ -6860,3 +6860,140 @@ select.input,
 @media (max-width: 500px) {
   .demoPortfoliosGrid { grid-template-columns: 1fr; }
 }
+
+/* ── Dawo vitality pass: authenticated app overrides ────────────────
+   app.css loads after globals.css for signed-in surfaces, so this small
+   layer keeps the richer palette/effects consistent inside the product. */
+.input:focus,
+select.input:focus,
+textarea.input:focus {
+  border-color: rgba(var(--accent-rgb), 0.46);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.14);
+}
+
+.btnPrimary {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 78%, #6fd3ff));
+  border-color: color-mix(in srgb, var(--accent) 84%, #ffffff);
+  color: #f8fbff;
+  box-shadow: var(--glow-accent);
+}
+
+.btnPrimary:hover {
+  background: linear-gradient(135deg, var(--accent-hover), var(--accent));
+  border-color: var(--accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 20px 56px -24px rgba(var(--accent-rgb), 0.62);
+}
+
+.appShell {
+  background:
+    radial-gradient(900px 560px at 12% -12%, rgba(var(--accent-rgb), 0.12), transparent 66%),
+    radial-gradient(760px 520px at 88% 8%, rgba(34, 211, 238, 0.055), transparent 62%),
+    var(--bg);
+}
+
+[data-theme="light"] .appShell {
+  background:
+    radial-gradient(900px 560px at 8% -10%, rgba(var(--accent-rgb), 0.13), transparent 64%),
+    radial-gradient(760px 520px at 92% 6%, rgba(34, 211, 238, 0.11), transparent 62%),
+    var(--bg);
+}
+
+.appShell > .topBar,
+.topNav {
+  background:
+    linear-gradient(180deg, rgba(var(--overlay-rgb), 0.045), rgba(var(--overlay-rgb), 0.015)),
+    rgba(var(--card-rgb), 0.78) !important;
+  backdrop-filter: saturate(150%) blur(18px);
+  -webkit-backdrop-filter: saturate(150%) blur(18px);
+  border-bottom-color: color-mix(in srgb, var(--border) 76%, var(--accent) 24%) !important;
+  box-shadow: 0 14px 34px -28px rgba(var(--accent-rgb), 0.44) !important;
+}
+
+.vizPanel,
+.chatPanel,
+.chatDrawerHeader,
+.cardTabBar,
+.vizCollapsedStrip,
+.chatCollapsedStrip,
+.mobileTabBar {
+  background:
+    linear-gradient(180deg, rgba(var(--overlay-rgb), 0.026), transparent 46%),
+    color-mix(in srgb, var(--card) 94%, var(--accent) 6%);
+}
+
+.vizPanel,
+.chatPanel,
+.vizCollapsedStrip,
+.chatCollapsedStrip {
+  border-color: color-mix(in srgb, var(--border) 78%, var(--accent) 22%) !important;
+  box-shadow: var(--glow-soft);
+}
+
+.authPageCentered {
+  background:
+    radial-gradient(760px 460px at 50% 26%, rgba(var(--accent-rgb), 0.13), transparent 70%),
+    radial-gradient(520px 360px at 82% 72%, rgba(34, 211, 238, 0.08), transparent 66%),
+    var(--bg);
+}
+
+.authPageCentered .authFormPanel {
+  background:
+    linear-gradient(180deg, rgba(var(--overlay-rgb), 0.035), transparent 42%),
+    color-mix(in srgb, var(--card) 94%, var(--accent) 6%);
+  border-color: color-mix(in srgb, var(--border) 76%, var(--accent) 24%);
+  box-shadow: var(--elev-3), var(--glow-soft);
+  backdrop-filter: saturate(140%) blur(18px);
+  -webkit-backdrop-filter: saturate(140%) blur(18px);
+}
+
+.vizSection,
+.portfolioNarrative,
+.portfolioStatCardHighlight,
+.demoPortfolioCard,
+.atToolCardCompact,
+.metricChipAccent,
+.outcomeChipAccent {
+  border-color: color-mix(in srgb, var(--border) 72%, var(--accent) 28%);
+  background:
+    linear-gradient(180deg, rgba(var(--accent-rgb), 0.055), transparent 52%),
+    color-mix(in srgb, var(--card) 95%, var(--accent) 5%);
+  box-shadow: var(--glow-soft);
+}
+
+.topNavTabActive,
+.cardTab.cardTabActive,
+.pfWindowBtn.active,
+.pfBenchmarkChip.active,
+.pfReturnToggle.active,
+.demoPortfolioActive {
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.18), rgba(var(--accent-rgb), 0.07)) !important;
+  border-color: rgba(var(--accent-rgb), 0.30) !important;
+  color: var(--accent-text) !important;
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.08) inset;
+}
+
+.authHero,
+.authVpIcon {
+  background:
+    radial-gradient(700px 500px at 10% 40%, rgba(var(--accent-rgb), 0.18), transparent 70%),
+    radial-gradient(500px 400px at 85% 70%, rgba(34, 211, 238, 0.08), transparent 65%);
+}
+
+.authMsgInfo {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  border: 1px solid var(--accent-border);
+}
+
+.authMsgSuccess {
+  background: var(--tone-good-bg);
+  color: var(--tone-good);
+  border: 1px solid var(--tone-good-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btnPrimary:hover {
+    transform: none;
+  }
+}
