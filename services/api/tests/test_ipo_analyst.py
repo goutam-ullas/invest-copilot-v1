@@ -139,6 +139,18 @@ class TestBuildIpoQuantBriefing:
         assert "13,000" in result
         assert "Jane Doe" in result
 
+    def test_fmp_enrichment_string_values(self):
+        """FMP sometimes returns numeric fields as strings."""
+        ipo_info = {"company_name": "StrCo"}
+        fmp_profile = {"fullTimeEmployees": "8500", "sector": "Tech"}
+        fmp_quote = {"marketCap": "2000000000", "volume": "999999", "changesPercentage": "-1.5"}
+        result = build_ipo_quant_briefing("STR", ipo_info, None,
+                                          fmp_profile=fmp_profile, fmp_quote=fmp_quote)
+        assert "8,500" in result
+        assert "$2.0B" in result
+        assert "999,999" in result
+        assert "-1.50%" in result
+
     def test_fmp_enrichment_fills_missing_sector(self):
         ipo_info = {"company_name": "TestCo"}
         fmp_profile = {"sector": "Healthcare", "industry": "Biotech"}
