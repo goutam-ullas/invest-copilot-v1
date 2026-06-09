@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 
-export type ViewId = "portfolio" | "ideas" | "board" | "positions" | "sectors" | "saved";
+export type ViewId = "portfolio" | "ideas" | "board" | "positions" | "sectors" | "saved" | "ipo";
 
 type Props = {
   activeView: ViewId;
@@ -14,6 +14,7 @@ const VIEWS: { id: ViewId; label: string }[] = [
   { id: "portfolio", label: "Portfolio" },
   { id: "ideas", label: "Ideas" },
   { id: "positions", label: "Positions" },
+  { id: "ipo", label: "IPOs" },
   { id: "saved", label: "Saved" },
 ];
 

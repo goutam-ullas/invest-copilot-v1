@@ -21,6 +21,7 @@ import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { ResearchChecklist } from "@/components/board/ResearchChecklist";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
+import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -223,7 +224,7 @@ export function AppLayout() {
       if (meta && e.key === "b" && !e.shiftKey) {
         e.preventDefault();
         panelDispatch({ action: "clear_focus" });
-        const views: ViewId[] = ["portfolio", "ideas", "positions", "saved"];
+        const views: ViewId[] = ["portfolio", "ideas", "positions", "ipo", "saved"];
         setRightView(prev => {
           const idx = views.indexOf(prev as any);
           return views[(idx + 1) % views.length];
@@ -881,6 +882,9 @@ export function AppLayout() {
                   </>
                 )}
               </div>
+            )}
+            {rightView === "ipo" && (
+              <IpoPanel onOpenResearch={openBoard} />
             )}
             {rightView === "saved" && (
               <SavedView onOpenSymbol={openBoard} />
