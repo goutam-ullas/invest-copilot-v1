@@ -188,19 +188,31 @@ def build_ipo_quant_briefing(
         if fmp_quote.get("price"):
             lines.append(f"- Current Price: ${fmp_quote['price']}")
         if fmp_quote.get("marketCap"):
-            mc = fmp_quote["marketCap"]
-            if mc >= 1e12:
-                lines.append(f"- Market Cap: ${mc/1e12:.1f}T")
-            elif mc >= 1e9:
-                lines.append(f"- Market Cap: ${mc/1e9:.1f}B")
-            else:
-                lines.append(f"- Market Cap: ${mc/1e6:.0f}M")
+            try:
+                mc = float(fmp_quote["marketCap"])
+                if mc >= 1e12:
+                    lines.append(f"- Market Cap: ${mc/1e12:.1f}T")
+                elif mc >= 1e9:
+                    lines.append(f"- Market Cap: ${mc/1e9:.1f}B")
+                else:
+                    lines.append(f"- Market Cap: ${mc/1e6:.0f}M")
+            except (ValueError, TypeError):
+                lines.append(f"- Market Cap: {fmp_quote['marketCap']}")
         if fmp_quote.get("volume"):
-            lines.append(f"- Volume: {fmp_quote['volume']:,}")
+            try:
+                lines.append(f"- Volume: {int(fmp_quote['volume']):,}")
+            except (ValueError, TypeError):
+                lines.append(f"- Volume: {fmp_quote['volume']}")
         if fmp_quote.get("avgVolume"):
-            lines.append(f"- Avg Volume: {fmp_quote['avgVolume']:,}")
+            try:
+                lines.append(f"- Avg Volume: {int(fmp_quote['avgVolume']):,}")
+            except (ValueError, TypeError):
+                lines.append(f"- Avg Volume: {fmp_quote['avgVolume']}")
         if fmp_quote.get("changesPercentage"):
-            lines.append(f"- Day Change: {fmp_quote['changesPercentage']:+.2f}%")
+            try:
+                lines.append(f"- Day Change: {float(fmp_quote['changesPercentage']):+.2f}%")
+            except (ValueError, TypeError):
+                lines.append(f"- Day Change: {fmp_quote['changesPercentage']}")
         if fmp_quote.get("yearHigh"):
             lines.append(f"- 52W High: ${fmp_quote['yearHigh']}")
         if fmp_quote.get("yearLow"):
@@ -215,7 +227,10 @@ def build_ipo_quant_briefing(
             lines.append("")
         extras = []
         if fmp_profile.get("fullTimeEmployees"):
-            extras.append(f"- Employees: {fmp_profile['fullTimeEmployees']:,}")
+            try:
+                extras.append(f"- Employees: {int(fmp_profile['fullTimeEmployees']):,}")
+            except (ValueError, TypeError):
+                extras.append(f"- Employees: {fmp_profile['fullTimeEmployees']}")
         if fmp_profile.get("ipoDate"):
             extras.append(f"- FMP IPO Date: {fmp_profile['ipoDate']}")
         if fmp_profile.get("country"):
