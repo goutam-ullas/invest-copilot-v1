@@ -892,19 +892,35 @@ def get_ipo_research_for_opportunities(
 
 
 def get_unanalyzed_ipo_symbols(region: str = "us") -> list[str]:
-    """Return IPO symbols that have prospectus data but no research."""
+    """Return IPO symbols from calendar (upcoming/priced/trading) without research.
+
+    Prioritises symbols that also have prospectus data, but includes
+    calendar-only symbols so the analyst can still produce a verdict
+    using FMP quotes + peer comps even before the S-1 is extracted.
+    """
     try:
         eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+        date_filter = (
+            "ic.ipo_date >= date('now', '-90 days')"
+            if is_sqlite
+            else "ic.ipo_date >= CURRENT_DATE - INTERVAL '90 days'"
+        )
         with eng.connect() as conn:
-            rows = conn.execute(text("""
-                SELECT ip.symbol
-                FROM ipo_prospectus ip
-                JOIN ipo_calendar ic ON ip.symbol = ic.symbol AND ip.region = ic.region
+            rows = conn.execute(text(f"""
+                SELECT ic.symbol,
+                       CASE WHEN ip.id IS NOT NULL THEN 1 ELSE 0 END AS has_prospectus
+                FROM ipo_calendar ic
+                LEFT JOIN ipo_prospectus ip
+                    ON ic.symbol = ip.symbol AND ic.region = ip.region
                 LEFT JOIN ipo_research ir
-                    ON ip.symbol = ir.symbol AND ip.region = ir.region
-                WHERE ip.region = :region
-                  AND ic.status != 'withdrawn'
+                    ON ic.symbol = ir.symbol AND ic.region = ir.region
+                WHERE ic.region = :region
+                  AND ic.status IN ('upcoming', 'priced', 'trading')
+                  AND {date_filter}
                   AND ir.id IS NULL
+                ORDER BY has_prospectus DESC, ic.ipo_date DESC
+                LIMIT 20
             """), {"region": region}).fetchall()
         return [r[0] for r in rows]
     except Exception as e:
