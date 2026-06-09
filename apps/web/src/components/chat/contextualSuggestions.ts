@@ -21,7 +21,7 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions";
+  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo";
   isDemoSession?: boolean;
   holdings: Holding[];
   currentSymbol?: string | null;
@@ -240,6 +240,39 @@ function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
   ];
 }
 
+// ─── IPO-tab chips ──────────────────────────────────────────────────
+// Each message routes to a focused IPO tool (ipo_calendar / ipo_prospectus_risks
+// / ipo_verdict / ipo_lockup).
+function ipoChips(): SuggestionChip[] {
+  return [
+    {
+      // → ipo_calendar (upcoming)
+      label: "IPO calendar",
+      message: "What IPOs are coming up in the next few weeks? Show the calendar with price ranges, expected proceeds, and sectors.",
+    },
+    {
+      // → ipo_prospectus_risks
+      label: "Scan an S-1's risks",
+      message: "Scan the S-1 for an IPO I'll name and pull out the most serious risk factors — concentration, dilution, governance, and cash runway.",
+    },
+    {
+      // → ipo_verdict (carries valuation_vs_peers)
+      label: "Is this IPO fairly priced?",
+      message: "Give me your IPO verdict on a ticker I'll name — is it fairly priced? Compare its implied valuation to peers and call it cheap, fair, or expensive.",
+    },
+    {
+      // → ipo_lockup
+      label: "Lockup expiry risk",
+      message: "When does the lockup expire on an IPO I'll name, and how much does the float expand? Flag the selling-pressure risk.",
+    },
+    {
+      // → ipo_calendar (recent)
+      label: "Recent IPO performance",
+      message: "Which IPOs priced in the last 90 days, and how are they trading versus their offer price?",
+    },
+  ];
+}
+
 // ─── Workflow stage detection ──────────────────────────────────────
 
 const _STAGE_TOOLS: [string, string[]][] = [
@@ -364,6 +397,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   // DEMO_CHIPS on every tab, so Ideas / Sectors / Positions all showed the same
   // portfolio-focused set. The sample portfolio populates `holdings`, so the
   // tab-specific chips work fine in demo.
+  if (ctx.screen === "ipo") return ipoChips();
   if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "positions") return positionsChips(holdings);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);

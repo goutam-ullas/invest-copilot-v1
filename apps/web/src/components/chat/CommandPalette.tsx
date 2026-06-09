@@ -54,6 +54,14 @@ const COMMANDS: Command[] = [
   { cmd: "/positions", label: "Switch to Positions view", stage: "Views", action: { type: "view", view: "positions" } },
   { cmd: "/markets", label: "Switch to Markets view", stage: "Views", action: { type: "view", view: "sectors" } },
   { cmd: "/saved", label: "Switch to Saved view", stage: "Views", action: { type: "view", view: "saved" } },
+
+  // IPOs
+  { cmd: "/ipos", label: "Upcoming IPO calendar", stage: "IPOs", action: { type: "prompt", prompt: "What IPOs are coming up in the next few weeks? Show the calendar with price ranges, proceeds, and sectors." } },
+  { cmd: "/recent-ipos", label: "Recent IPO performance", stage: "IPOs", action: { type: "prompt", prompt: "Which IPOs priced in the last 90 days, and how are they trading versus their offer price?" } },
+  { cmd: "/ipo-verdict", label: "IPO analyst verdict on a symbol", stage: "IPOs", action: { type: "prompt", prompt: "What's your IPO verdict on " } },
+  { cmd: "/s1", label: "Scan an S-1's risk factors", stage: "IPOs", action: { type: "prompt", prompt: "Scan the S-1 and pull the top risk factors for " } },
+  { cmd: "/lockup", label: "IPO lockup expiry risk", stage: "IPOs", action: { type: "prompt", prompt: "When does the lockup expire, and how much does float expand, for " } },
+  { cmd: "/ipo-watchlist", label: "Pre-IPO radar / watchlist", stage: "IPOs", action: { type: "prompt", prompt: "Show me the pre-IPO watchlist — which companies are closest to filing or pricing?" } },
 ];
 
 type Props = {

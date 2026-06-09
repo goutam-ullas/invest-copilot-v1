@@ -58,6 +58,10 @@ _TOOL_STAGE: dict[str, str] = {
     "compare_my_assumptions": "deep_dive",
     "run_research_plan": "idea_generation",
     "ipo_research": "deep_dive",
+    "ipo_calendar": "idea_generation",
+    "ipo_verdict": "deep_dive",
+    "ipo_prospectus_risks": "deep_dive",
+    "ipo_lockup": "risks",
 }
 
 _NEXT_STAGE: dict[str, str] = {
@@ -5749,4 +5753,172 @@ _register(
         "required": [],
     },
     handler=_ipo_research,
+)
+
+
+# ---------------------------------------------------------------------------
+# Granular IPO tools — decompose the catch-all ipo_research so the IPO tab's
+# chips + /-commands route to focused answers. All read-only, ungated (matching
+# ipo_research), each wrapping a verified engine function.
+# ---------------------------------------------------------------------------
+def _ipo_trunc(v: Any, n: int = 500) -> Any:
+    return (v[:n] + "...") if isinstance(v, str) and len(v) > n else v
+
+
+def _ipo_calendar(params: dict, user_id: str | None = None) -> dict:
+    """Upcoming or recently-priced IPOs from the calendar (no symbol needed)."""
+    mode = str(params.get("mode") or "upcoming").lower().strip()
+    try:
+        days = int(params.get("days") or 90)
+    except (TypeError, ValueError):
+        days = 90
+    try:
+        from .ipo_calendar_engine import get_upcoming_ipos, get_recent_ipos
+        if mode == "recent":
+            ipos = get_recent_ipos(days_back=days) or []
+        else:
+            mode = "upcoming"
+            ipos = get_upcoming_ipos(days_ahead=days) or []
+        return {"ok": True, "type": "ipo_calendar", "mode": mode, "days": days,
+                "count": len(ipos), "ipos": ipos[:25]}
+    except Exception as e:
+        log.warning("ipo_calendar failed: %s", e)
+        return {"ok": False, "type": "ipo_calendar", "error": str(e)}
+
+
+_register(
+    name="ipo_calendar",
+    description=(
+        "List upcoming or recently-priced IPOs from the calendar — pricing range, expected "
+        "proceeds, exchange, sector, status. Use for 'what IPOs are coming up?', 'IPO calendar "
+        "this month', 'recent IPO performance'. No symbol needed. mode: 'upcoming' (default) or "
+        "'recent'; days: the look-ahead/look-back window (default 90)."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "mode": {"type": "string", "enum": ["upcoming", "recent"], "description": "upcoming (default) or recent"},
+            "days": {"type": "number", "description": "Look-ahead (upcoming) or look-back (recent) window in days, default 90"},
+        },
+        "required": [],
+    },
+    handler=_ipo_calendar,
+)
+
+
+def _ipo_verdict(params: dict, user_id: str | None = None) -> dict:
+    """Dawo's IPO analyst verdict for a symbol (pricing / first-trade / post-lockup)."""
+    symbol = str(params.get("symbol") or "").upper().strip()
+    if not symbol:
+        return {"ok": False, "type": "ipo_verdict", "error": "symbol required"}
+    try:
+        from .ipo_analyst import get_latest_ipo_research
+        research = get_latest_ipo_research(symbol)
+        if not research:
+            return {"ok": True, "type": "ipo_verdict", "symbol": symbol,
+                    "answer": f"No IPO analyst verdict on file for {symbol} yet."}
+        research["ok"] = True
+        research["type"] = "ipo_verdict"
+        research["symbol"] = symbol
+        return research
+    except Exception as e:
+        log.warning("ipo_verdict(%s) failed: %s", symbol, e)
+        return {"ok": False, "type": "ipo_verdict", "symbol": symbol, "error": str(e)}
+
+
+_register(
+    name="ipo_verdict",
+    description=(
+        "Dawo's IPO analyst verdict for a symbol — pricing / first-trade / post-lockup views, "
+        "conviction, thesis, target range, valuation vs peers (implied P/S vs peer median), "
+        "bull/bear cases, risk-reward. Use for 'what's your IPO verdict on X', 'is X's IPO fairly "
+        "priced/overpriced', 'should I buy the X IPO'. Single symbol."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Ticker symbol"}},
+        "required": ["symbol"],
+    },
+    handler=_ipo_verdict,
+)
+
+
+def _ipo_prospectus_risks(params: dict, user_id: str | None = None) -> dict:
+    """Extracted S-1 prospectus for a symbol — top risk factors, business, use of proceeds."""
+    symbol = str(params.get("symbol") or "").upper().strip()
+    if not symbol:
+        return {"ok": False, "type": "ipo_prospectus_risks", "error": "symbol required"}
+    try:
+        from .ipo_prospectus_engine import get_latest_prospectus
+        p = get_latest_prospectus(symbol)
+        if not p:
+            return {"ok": True, "type": "ipo_prospectus_risks", "symbol": symbol,
+                    "answer": f"No extracted S-1 prospectus on file for {symbol} yet."}
+        risks = p.get("risk_factors")
+        if isinstance(risks, list):
+            risks = risks[:8]
+        return {
+            "ok": True, "type": "ipo_prospectus_risks", "symbol": symbol,
+            "risk_factors": risks,
+            "business_description": _ipo_trunc(p.get("business_description")),
+            "use_of_proceeds": _ipo_trunc(p.get("use_of_proceeds")),
+            "financials_summary": p.get("financials_summary"),
+            "cap_table_summary": p.get("cap_table_summary"),
+        }
+    except Exception as e:
+        log.warning("ipo_prospectus_risks(%s) failed: %s", symbol, e)
+        return {"ok": False, "type": "ipo_prospectus_risks", "symbol": symbol, "error": str(e)}
+
+
+_register(
+    name="ipo_prospectus_risks",
+    description=(
+        "Pull the extracted S-1 prospectus for a symbol — the top risk factors (concentration, "
+        "dilution, governance, cash runway), business description, use of proceeds, financials, and "
+        "cap table. Use for 'scan the S-1 risks for X', 'what does X's prospectus say', 'why is the "
+        "X IPO risky'. Single symbol."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Ticker symbol"}},
+        "required": ["symbol"],
+    },
+    handler=_ipo_prospectus_risks,
+)
+
+
+def _ipo_lockup(params: dict, user_id: str | None = None) -> dict:
+    """IPO lockup expiry + float-expansion / selling-pressure risk (from persisted research)."""
+    symbol = str(params.get("symbol") or "").upper().strip()
+    if not symbol:
+        return {"ok": False, "type": "ipo_lockup", "error": "symbol required"}
+    try:
+        from .ipo_analyst import get_latest_ipo_research
+        from .ipo_calendar_engine import get_ipo_info
+        research = get_latest_ipo_research(symbol)
+        lockup = (research or {}).get("lockup_analysis")
+        if not lockup:
+            return {"ok": True, "type": "ipo_lockup", "symbol": symbol,
+                    "answer": f"No lockup analysis on file for {symbol} — run the IPO analyst on it first."}
+        info = get_ipo_info(symbol) or {}
+        return {"ok": True, "type": "ipo_lockup", "symbol": symbol,
+                "lockup": lockup, "ipo_date": info.get("ipo_date")}
+    except Exception as e:
+        log.warning("ipo_lockup(%s) failed: %s", symbol, e)
+        return {"ok": False, "type": "ipo_lockup", "symbol": symbol, "error": str(e)}
+
+
+_register(
+    name="ipo_lockup",
+    description=(
+        "Analyze an IPO's lockup for a symbol — expiry date, float expansion, and selling-pressure "
+        "risk (HIGH/MEDIUM/LOW) — from the persisted IPO research. Use for 'when does X's lockup "
+        "expire', 'lockup risk on X', 'how much float unlocks for X'. Single symbol."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Ticker symbol"}},
+        "required": ["symbol"],
+    },
+    handler=_ipo_lockup,
 )

@@ -1523,7 +1523,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       <div className="copilotChips">
         {contextualSuggestions({
           screen:
-            rightView === "ideas" ? "opportunities"
+            rightView === "ipo" ? "ipo"
+              : rightView === "ideas" ? "opportunities"
               : rightView === "board" && boardSymbol ? "research"
               : rightView === "positions" ? "positions"
               : rightView === "sectors" ? "sectors"
