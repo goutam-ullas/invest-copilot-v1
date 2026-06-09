@@ -997,7 +997,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         {messages.length === 0 && !sessionLoading && (
           <EmptyState
             screen={
-              rightView === "ideas" ? "opportunities"
+              rightView === "ipo" ? "ipo" as any
+                : rightView === "ideas" ? "opportunities"
                 : rightView === "board" && boardSymbol ? "research"
                 : rightView === "positions" ? "positions" as any
                 : rightView === "sectors" ? "sectors" as any
