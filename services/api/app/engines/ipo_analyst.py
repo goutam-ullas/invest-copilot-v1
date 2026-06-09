@@ -565,12 +565,11 @@ def run_ipo_analyst(
         max_iterations=IPO_ANALYST_MAX_ITERATIONS,
     )
 
-    # 7. Run agentic loop
+    # 7. Run agentic loop via call_claude_agentic (same infra as Lead Analyst)
     try:
         from .analyst_tools import get_analyst_tool_definitions, run_analyst_tool
         from ..integrations.openai_llm import call_claude_agentic, LLMError
 
-        # Merge standard LA tools + IPO tools
         standard_tools = get_analyst_tool_definitions()
         ipo_tools = get_ipo_tool_definitions()
         all_tools = standard_tools + ipo_tools
@@ -587,68 +586,32 @@ def run_ipo_analyst(
             "valuation_vs_peers, and s1_divergences."
         )
 
-        messages = [{"role": "user", "content": user_message}]
+        def _ipo_tool_executor(tool_name: str, tool_input: dict) -> dict:
+            if tool_name in ("assess_ipo_pricing", "analyze_lockup_schedule"):
+                return handle_ipo_tool(tool_name, tool_input, sym)
+            try:
+                return run_analyst_tool(
+                    tool_name, tool_input, sym,
+                    conn=conn, db_engine=db_engine,
+                )
+            except Exception as e:
+                return {"error": str(e)}
 
-        for iteration in range(IPO_ANALYST_MAX_ITERATIONS):
-            response = call_claude_agentic(
-                system=system,
-                messages=messages,
-                tools=all_tools,
-                model=IPO_ANALYST_MODEL,
-            )
+        verdict = call_claude_agentic(
+            system=system,
+            initial_message=user_message,
+            tools=all_tools,
+            tool_executor=_ipo_tool_executor,
+            max_iterations=IPO_ANALYST_MAX_ITERATIONS,
+            terminal_tool="finalize_report",
+            model=IPO_ANALYST_MODEL,
+        )
 
-            if not response:
-                break
+        if not verdict or not isinstance(verdict, dict):
+            log.warning("run_ipo_analyst(%s): no verdict returned", sym)
+            return {"ok": False, "error": "no_verdict"}
 
-            # Check for tool use
-            tool_calls = []
-            text_parts = []
-            for block in (response.get("content") or []):
-                if block.get("type") == "tool_use":
-                    tool_calls.append(block)
-                elif block.get("type") == "text":
-                    text_parts.append(block.get("text", ""))
-
-            if not tool_calls:
-                break
-
-            messages.append({"role": "assistant", "content": response.get("content", [])})
-
-            tool_results = []
-            for tc in tool_calls:
-                tool_name = tc.get("name", "")
-                tool_input = tc.get("input", {})
-                tool_id = tc.get("id", "")
-
-                if tool_name in ("assess_ipo_pricing", "analyze_lockup_schedule"):
-                    result = handle_ipo_tool(tool_name, tool_input, sym)
-                else:
-                    try:
-                        result = run_analyst_tool(
-                            tool_name, tool_input, sym,
-                            conn=conn, db_engine=db_engine,
-                        )
-                    except Exception as e:
-                        result = {"error": str(e)}
-
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": tool_id,
-                    "content": json.dumps(result, default=str) if isinstance(result, dict) else str(result),
-                })
-
-            messages.append({"role": "user", "content": tool_results})
-
-            # Check if finalize_report was called
-            for tc in tool_calls:
-                if tc.get("name") == "finalize_report":
-                    verdict = tc.get("input", {})
-                    return _process_ipo_verdict(sym, region, ipo_info, verdict, price)
-
-        # If we exhausted iterations without finalize, extract what we can
-        log.warning("run_ipo_analyst(%s): exhausted %d iterations without finalize",
-                     sym, IPO_ANALYST_MAX_ITERATIONS)
-        return {"ok": False, "error": "exhausted_iterations"}
+        return _process_ipo_verdict(sym, region, ipo_info, verdict, price)
 
     except Exception as e:
         log.exception("run_ipo_analyst(%s) failed: %s", sym, e)
