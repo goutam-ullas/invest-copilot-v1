@@ -6919,14 +6919,17 @@ textarea.input:focus {
   box-shadow: 0 14px 34px -28px rgba(var(--accent-rgb), 0.44) !important;
 }
 
-/* Light mode: the shared 0.78 white + dark overlay above reads GRAY against the
-   crisp white cards. Override with a near-opaque white + a faint ACCENT wash so
-   the header stays crisp and on-brand (frosted glass, not a gray slab). */
+/* Light mode: the shared 0.78 white + dark overlay reads GRAY, and even 0.94
+   let the (now deeper) slate page bleed through the blur. Use SOLID white so
+   nothing tints it — crisp, matches the white cards — with a barely-there
+   accent wash on top for a brand tint (not a gray slab). */
 [data-theme="light"] .appShell > .topBar,
 [data-theme="light"] .topNav {
   background:
-    linear-gradient(180deg, rgba(var(--accent-rgb), 0.05), rgba(var(--accent-rgb), 0.012)),
-    rgba(255, 255, 255, 0.94) !important;
+    linear-gradient(180deg, rgba(var(--accent-rgb), 0.04), rgba(var(--accent-rgb), 0)),
+    #ffffff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .vizPanel,
