@@ -2156,6 +2156,17 @@ def job_ipo_analyst_batch():
         log.exception("scheduler: ipo_analyst_batch failed: %s", e)
 
 
+def job_s1_scanner():
+    """Daily: scan SEC EDGAR for new S-1 filings not yet in ipo_calendar."""
+    log.info("scheduler: starting s1_scanner")
+    try:
+        from app.engines.s1_scanner_engine import scan_s1_filings
+        result = scan_s1_filings(region="us")
+        log.info("scheduler: s1_scanner done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: s1_scanner failed: %s", e)
+
+
 def job_market_price_intraday_cleanup():
     """Retain 7 days of intraday polls — enough for post-hoc event replay,
     not so much that the table becomes a storage burden. Env-override
@@ -3667,6 +3678,15 @@ def start_scheduler():
         job_ipo_analyst_batch,
         CronTrigger(hour="*/6", minute=30),
         id="ipo_analyst_batch",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+    sched.add_job(
+        job_s1_scanner,
+        CronTrigger(hour=5, minute=30),
+        id="s1_scanner",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

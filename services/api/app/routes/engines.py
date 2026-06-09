@@ -10133,3 +10133,68 @@ def ipo_prospectus_detail(
     if result is None:
         raise HTTPException(status_code=404, detail=f"No prospectus data for {symbol}")
     return result
+
+
+@router.get("/ipo/s1-filings")
+def ipo_s1_filings(
+    region: str = "us",
+    user=Depends(get_current_user_optional),
+):
+    """S-1 filed IPOs discovered from SEC EDGAR — not yet on FMP calendar."""
+    from ..engines.s1_scanner_engine import get_s1_filed_ipos
+    return {"ok": True, "filings": get_s1_filed_ipos(region=region)}
+
+
+@router.get("/ipo/watchlist")
+def ipo_watchlist(
+    region: str = "us",
+    user=Depends(get_current_user_optional),
+):
+    """Pre-IPO watchlist — curated rumored and pre-filing names."""
+    from ..engines.ipo_watchlist_engine import get_active_watchlist
+    return {"ok": True, "entries": get_active_watchlist(region=region)}
+
+
+@router.post("/ipo/watchlist")
+def ipo_watchlist_add(
+    body: dict,
+    user=Depends(get_authenticated_user_id),
+):
+    """Add or update a watchlist entry. Requires authentication."""
+    from ..engines.ipo_watchlist_engine import add_watchlist_entry
+    company_name = body.get("company_name", "").strip()
+    if not company_name:
+        raise HTTPException(status_code=400, detail="company_name required")
+    result = add_watchlist_entry(
+        company_name=company_name,
+        region=body.get("region", "us"),
+        symbol=body.get("symbol"),
+        sector=body.get("sector"),
+        stage=body.get("stage", "rumored"),
+        last_private_valuation=body.get("last_private_valuation"),
+        estimated_timeline=body.get("estimated_timeline"),
+        source_url=body.get("source_url"),
+        notes=body.get("notes"),
+        added_by=user or "admin",
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "unknown"))
+    return result
+
+
+@router.post("/ipo/watchlist/seed")
+def ipo_watchlist_seed(
+    user=Depends(get_authenticated_user_id),
+):
+    """Seed the watchlist with well-known pre-IPO names. Idempotent."""
+    from ..engines.ipo_watchlist_engine import seed_initial_watchlist
+    return seed_initial_watchlist()
+
+
+@router.post("/ipo/scan-s1")
+def ipo_scan_s1(
+    user=Depends(get_authenticated_user_id),
+):
+    """Manually trigger SEC EDGAR S-1 filing scan."""
+    from ..engines.s1_scanner_engine import scan_s1_filings
+    return scan_s1_filings(region="us")

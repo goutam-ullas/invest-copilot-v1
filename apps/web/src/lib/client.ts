@@ -3856,3 +3856,29 @@ export async function ipoProspectus(symbol: string) {
     `/engines/ipo/prospectus/${encodeURIComponent(symbol)}`,
   );
 }
+
+export async function ipoS1Filings() {
+  return fetchJson<{ ok: boolean; filings: import("./types").IpoCalendarEntry[] }>(
+    "/engines/ipo/s1-filings",
+  );
+}
+
+export async function ipoWatchlist() {
+  return fetchJson<{ ok: boolean; entries: import("./types").IpoWatchlistEntry[] }>(
+    "/engines/ipo/watchlist",
+  );
+}
+
+export async function ipoWatchlistAdd(entry: Partial<import("./types").IpoWatchlistEntry>) {
+  return fetchJson<{ ok: boolean }>("/engines/ipo/watchlist", {
+    method: "POST",
+    body: JSON.stringify(entry),
+  });
+}
+
+export async function ipoWatchlistSeed() {
+  return fetchJson<{ ok: boolean; count: number }>(
+    "/engines/ipo/watchlist/seed",
+    { method: "POST" },
+  );
+}

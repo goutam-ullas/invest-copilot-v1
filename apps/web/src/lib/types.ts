@@ -1928,3 +1928,20 @@ export type IpoPeersResponse = {
   symbol: string;
   peers: IpoCalendarEntry[];
 };
+
+export type IpoWatchlistEntry = {
+  id?: number;
+  company_name: string;
+  symbol?: string | null;
+  region?: string;
+  sector?: string | null;
+  stage: "rumored" | "confidential_filing" | "s1_filed" | "listed";
+  last_private_valuation?: number | null;
+  estimated_timeline?: string | null;
+  source_url?: string | null;
+  notes?: string | null;
+  added_by?: string;
+  is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
+};

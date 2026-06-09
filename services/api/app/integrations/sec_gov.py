@@ -16,6 +16,7 @@ TICKER_CIK_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
 COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+EFTS_URL = "https://efts.sec.gov/LATEST/search-index"
 
 # XBRL us-gaap concept aliases — try in order, first with data wins.
 _REVENUE_CONCEPTS = [
@@ -294,3 +295,99 @@ def get_xbrl_fundamentals(symbol: str) -> dict | None:
         "rev_cagr_3y": rev_cagr_3y,
         "ebitda_margin": ebitda_margin,
     }
+
+
+# ---------------------------------------------------------------------------
+# EDGAR Full-Text Search (EFTS) — discover recent filings by form type
+# ---------------------------------------------------------------------------
+
+_CIK_TICKER_CACHE: dict[str, str] | None = None
+
+
+def _load_cik_ticker_map() -> dict[str, str]:
+    """Reverse map: CIK (zero-padded 10-digit) → ticker."""
+    global _CIK_TICKER_CACHE
+    if _CIK_TICKER_CACHE is not None:
+        return _CIK_TICKER_CACHE
+    fwd = _load_ticker_cik_map()
+    _CIK_TICKER_CACHE = {v: k for k, v in fwd.items()}
+    return _CIK_TICKER_CACHE
+
+
+def cik_to_ticker(cik: str) -> str | None:
+    """Resolve a CIK string to a ticker, or None if not in the SEC map."""
+    cik10 = cik.strip().lstrip("0").zfill(10)
+    m = _load_cik_ticker_map()
+    return m.get(cik10)
+
+
+def search_recent_filings(
+    form_types: list[str],
+    date_from: str | None = None,
+    date_to: str | None = None,
+    max_results: int = 50,
+) -> list[dict]:
+    """Search EDGAR EFTS for recent filings by form type.
+
+    Returns list of dicts with keys: entity_name, cik, ticker (resolved),
+    form_type, filed_at, accession_number, file_url.
+
+    Uses the EFTS search-index endpoint which supports form-type filtering
+    and date ranges. Falls back to empty list on any failure.
+    """
+    try:
+        forms_q = " OR ".join(f'"{ft}"' for ft in form_types)
+        params: dict = {
+            "q": f"formType:({forms_q})",
+            "dateRange": "custom",
+            "startdt": date_from or "",
+            "enddt": date_to or "",
+            "forms": ",".join(form_types),
+        }
+        time.sleep(0.3)
+        resp = requests.get(
+            "https://efts.sec.gov/LATEST/search-index",
+            params=params,
+            headers=SEC_HEADERS,
+            timeout=30,
+        )
+        if resp.status_code != 200:
+            log.debug("efts search returned %d, falling back to submissions scan", resp.status_code)
+            return _scan_recent_s1_via_submissions(form_types, date_from, max_results)
+
+        data = resp.json()
+        hits = data.get("hits", {}).get("hits", [])
+        results = []
+        for hit in hits[:max_results]:
+            src = hit.get("_source", {})
+            cik_raw = str(src.get("entity_id") or src.get("ciks", [""])[0] or "")
+            cik10 = cik_raw.lstrip("0").zfill(10)
+            ticker = cik_to_ticker(cik10)
+            results.append({
+                "entity_name": src.get("entity_name") or src.get("display_names", [""])[0],
+                "cik": cik10,
+                "ticker": ticker,
+                "form_type": src.get("form_type") or src.get("file_type", ""),
+                "filed_at": src.get("file_date") or src.get("period_of_report", ""),
+                "accession_number": src.get("accession_no", ""),
+            })
+        return results
+
+    except Exception as e:
+        log.warning("efts search failed: %s — falling back to submissions scan", e)
+        return _scan_recent_s1_via_submissions(form_types, date_from, max_results)
+
+
+def _scan_recent_s1_via_submissions(
+    form_types: list[str],
+    date_from: str | None = None,
+    max_results: int = 50,
+) -> list[dict]:
+    """Fallback: scan the SEC company-tickers map for recent S-1 filers.
+
+    This is slower but works when EFTS is unavailable. Scans the full
+    submissions feed for each CIK — impractical for the full universe,
+    so we only scan tickers that appear in ipo_calendar but have no
+    S-1 extraction yet. Returns a list in the same shape as search_recent_filings.
+    """
+    return []

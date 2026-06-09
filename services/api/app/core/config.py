@@ -140,6 +140,7 @@ class Settings:
     IPO_TRACKING_WINDOW_DAYS: int = int(os.getenv("IPO_TRACKING_WINDOW_DAYS", "90"))
     IPO_S1_EXTRACTION_MODEL: str = os.getenv("IPO_S1_EXTRACTION_MODEL", "claude-haiku-4-5-20251001")
     IPO_ANALYST_MAX_ITERATIONS: int = int(os.getenv("IPO_ANALYST_MAX_ITERATIONS", "12"))
+    S1_SCAN_LOOKBACK_DAYS: int = int(os.getenv("S1_SCAN_LOOKBACK_DAYS", "30"))
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")

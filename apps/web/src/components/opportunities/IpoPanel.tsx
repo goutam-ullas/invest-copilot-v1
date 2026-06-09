@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { ipoCalendar, ipoResearch } from "@/lib/client";
-import type { IpoCalendarEntry, IpoCalendarResponse, IpoResearch } from "@/lib/types";
+import { ipoCalendar, ipoResearch, ipoS1Filings, ipoWatchlist } from "@/lib/client";
+import type { IpoCalendarEntry, IpoCalendarResponse, IpoResearch, IpoWatchlistEntry } from "@/lib/types";
 import { IpoResearchCard } from "./IpoResearchCard";
 import { useAuth } from "@/providers/AuthProvider";
 import UpgradeGate from "@/app/components/UpgradeGate";
@@ -46,6 +46,8 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
   const [calLoading, setCalLoading] = useState(true);
   const [researchMap, setResearchMap] = useState<Record<string, IpoResearch>>({});
   const [researchLoading, setResearchLoading] = useState(false);
+  const [watchlistEntries, setWatchlistEntries] = useState<IpoWatchlistEntry[]>([]);
+  const [s1Entries, setS1Entries] = useState<IpoCalendarEntry[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,6 +56,12 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
       .then((r) => { if (!cancelled) setCalData(r); })
       .catch(() => { if (!cancelled) setCalData(null); })
       .finally(() => { if (!cancelled) setCalLoading(false); });
+    ipoWatchlist()
+      .then((r: any) => { if (!cancelled) setWatchlistEntries(Array.isArray(r?.entries) ? r.entries : Array.isArray(r) ? r : []); })
+      .catch(() => {});
+    ipoS1Filings()
+      .then((r: any) => { if (!cancelled) setS1Entries(Array.isArray(r?.filings) ? r.filings : Array.isArray(r) ? r : []); })
+      .catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
@@ -102,8 +110,59 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
     return m;
   }, [upcoming, recent]);
 
+  const radarEntries = useMemo(() =>
+    watchlistEntries.filter(e => e.stage !== "listed"),
+  [watchlistEntries]);
+
   return (
     <div style={{ marginTop: 12 }}>
+      {/* Section 0a: Pre-IPO Radar (curated watchlist) */}
+      {radarEntries.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-warn, #f59e0b)", flexShrink: 0 }} />
+            Pre-IPO Radar
+            <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
+              ({radarEntries.length} tracked)
+            </span>
+          </h3>
+          <div style={{
+            display: "flex", gap: 10, overflowX: "auto", paddingBottom: 8,
+            scrollSnapType: "x mandatory",
+          }}>
+            {radarEntries.map((entry) => (
+              <WatchlistCard key={entry.company_name} entry={entry} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Section 0b: S-1 Filed (auto-detected) */}
+      {s1Entries.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-info, #60a5fa)", flexShrink: 0 }} />
+            S-1 Filed
+            <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
+              ({s1Entries.length} detected)
+            </span>
+          </h3>
+          <div style={{
+            display: "flex", gap: 10, overflowX: "auto", paddingBottom: 8,
+            scrollSnapType: "x mandatory",
+          }}>
+            {s1Entries.map((ipo) => (
+              <CalendarCard
+                key={ipo.symbol}
+                ipo={ipo}
+                hasResearch={!!researchMap[ipo.symbol]}
+                onClick={() => onOpenResearch(ipo.symbol)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Section 1: IPO Calendar strip */}
       <div style={{ marginBottom: 24 }}>
         <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
@@ -273,6 +332,73 @@ function CalendarCard({ ipo, hasResearch, onClick }: {
       {hasResearch && (
         <div style={{ marginTop: 8, fontSize: "0.62rem", fontWeight: 700, color: "#a78bfa", letterSpacing: "0.04em" }}>
           Research available &rarr;
+        </div>
+      )}
+    </div>
+  );
+}
+
+function stageBadge(stage: string): { label: string; color: string } {
+  switch (stage) {
+    case "s1_filed": return { label: "S-1 Filed", color: "var(--tone-info, #60a5fa)" };
+    case "confidential_filing": return { label: "Confidential", color: "var(--tone-warn, #f59e0b)" };
+    case "rumored": return { label: "Rumored", color: "var(--muted)" };
+    default: return { label: stage, color: "var(--muted)" };
+  }
+}
+
+function WatchlistCard({ entry }: { entry: IpoWatchlistEntry }) {
+  const st = stageBadge(entry.stage);
+
+  return (
+    <div
+      style={{
+        minWidth: 200, maxWidth: 240, flexShrink: 0,
+        scrollSnapAlign: "start",
+        background: "var(--card, #12121e)",
+        border: "1px solid var(--border)",
+        borderRadius: 10,
+        padding: "14px 16px",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
+        <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--text)" }}>
+          {entry.company_name}
+        </span>
+        <span style={{
+          fontSize: "0.55rem", fontWeight: 700, color: st.color,
+          letterSpacing: "0.04em", textTransform: "uppercase", flexShrink: 0, marginLeft: 6,
+        }}>
+          {st.label}
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "0.68rem" }}>
+        {entry.sector && (
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={{ color: "var(--muted)" }}>Sector</span>
+            <span style={{ color: "var(--text)" }}>{entry.sector}</span>
+          </div>
+        )}
+        {entry.last_private_valuation != null && (
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={{ color: "var(--muted)" }}>Valuation</span>
+            <span style={{ color: "var(--text)", fontWeight: 600 }}>{fmtMoney(entry.last_private_valuation)}</span>
+          </div>
+        )}
+        {entry.estimated_timeline && (
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={{ color: "var(--muted)" }}>Timeline</span>
+            <span style={{ color: "var(--text)" }}>{entry.estimated_timeline}</span>
+          </div>
+        )}
+      </div>
+      {entry.notes && (
+        <div style={{
+          marginTop: 8, fontSize: "0.62rem", color: "var(--muted)",
+          lineHeight: 1.4, overflow: "hidden",
+          display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+        }}>
+          {entry.notes}
         </div>
       )}
     </div>

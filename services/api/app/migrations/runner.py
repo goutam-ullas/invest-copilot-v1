@@ -988,6 +988,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260609_0173",
         module="app.migrations.versions.v20260609_0174_ipo_research",
     ),
+    Migration(
+        revision="20260609_0175",
+        down_revision="20260609_0174",
+        module="app.migrations.versions.v20260609_0175_ipo_watchlist",
+    ),
 ]
 
 
