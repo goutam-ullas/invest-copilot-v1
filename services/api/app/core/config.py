@@ -132,6 +132,15 @@ class Settings:
     # legacy auto-run behavior.
     REANALYSIS_MANUAL_GATE: bool = os.getenv("REANALYSIS_MANUAL_GATE", "true").lower() in {"1", "true", "yes"}
 
+    # IPO Research feature
+    IPO_ENGINE_ENABLED: bool = os.getenv("IPO_ENGINE_ENABLED", "true").lower() in {"1", "true", "yes"}
+    IPO_ANALYST_ENABLED: bool = os.getenv("IPO_ANALYST_ENABLED", "true").lower() in {"1", "true", "yes"}
+    IPO_ANALYST_MODEL: str = os.getenv("IPO_ANALYST_MODEL", "claude-sonnet-4-20250514")
+    IPO_CALENDAR_SOURCE: str = os.getenv("IPO_CALENDAR_SOURCE", "fmp")
+    IPO_TRACKING_WINDOW_DAYS: int = int(os.getenv("IPO_TRACKING_WINDOW_DAYS", "90"))
+    IPO_S1_EXTRACTION_MODEL: str = os.getenv("IPO_S1_EXTRACTION_MODEL", "claude-haiku-4-5-20251001")
+    IPO_ANALYST_MAX_ITERATIONS: int = int(os.getenv("IPO_ANALYST_MAX_ITERATIONS", "12"))
+
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
     LLM_MODEL: str = os.getenv("LLM_MODEL", "claude-opus-4-6")

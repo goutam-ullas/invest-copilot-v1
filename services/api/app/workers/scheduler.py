@@ -2123,6 +2123,39 @@ def job_intraday_price_poll():
     return {"ok": True, "polled": len(symbols), "written": written, "errors": errors}
 
 
+def job_ipo_calendar_refresh():
+    """Daily: refresh IPO calendar from FMP."""
+    log.info("scheduler: starting ipo_calendar_refresh")
+    try:
+        from app.engines.ipo_calendar_engine import refresh_ipo_calendar
+        result = refresh_ipo_calendar(region="us")
+        log.info("scheduler: ipo_calendar_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: ipo_calendar_refresh failed: %s", e)
+
+
+def job_s1_extraction():
+    """Daily: extract S-1 prospectus for IPOs missing extraction."""
+    log.info("scheduler: starting s1_extraction")
+    try:
+        from app.engines.ipo_prospectus_engine import run_s1_extraction_batch
+        result = run_s1_extraction_batch(region="us")
+        log.info("scheduler: s1_extraction done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: s1_extraction failed: %s", e)
+
+
+def job_ipo_analyst_batch():
+    """Every 6h: run IPO analyst for unanalyzed IPOs with S-1 data."""
+    log.info("scheduler: starting ipo_analyst_batch")
+    try:
+        from app.engines.ipo_analyst import run_ipo_analyst_batch
+        result = run_ipo_analyst_batch(region="us")
+        log.info("scheduler: ipo_analyst_batch done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: ipo_analyst_batch failed: %s", e)
+
+
 def job_market_price_intraday_cleanup():
     """Retain 7 days of intraday polls — enough for post-hoc event replay,
     not so much that the table becomes a storage burden. Env-override
@@ -3604,6 +3637,36 @@ def start_scheduler():
         job_market_price_intraday_cleanup,
         CronTrigger(hour=23, minute=35),
         id="market_price_intraday_cleanup",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+
+    # IPO pipeline: calendar refresh (daily 06:00 UTC), S-1 extraction
+    # (daily 07:00 UTC), IPO analyst batch (every 6h at :30).
+    sched.add_job(
+        job_ipo_calendar_refresh,
+        CronTrigger(hour=6, minute=0),
+        id="ipo_calendar_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+    sched.add_job(
+        job_s1_extraction,
+        CronTrigger(hour=7, minute=0),
+        id="s1_extraction",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+    sched.add_job(
+        job_ipo_analyst_batch,
+        CronTrigger(hour="*/6", minute=30),
+        id="ipo_analyst_batch",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

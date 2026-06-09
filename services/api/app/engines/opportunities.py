@@ -940,6 +940,20 @@ def _assign_channel(
     fit_score = float(c.get("portfolio_fit_score") or 0)
     short_int = float(c.get("_short_interest_pct") or 0)
 
+    # 0. IPO WINDOW — highest priority when source is ipo_analyst
+    if c.get("is_ipo") and conviction >= 50:
+        ipo_status = c.get("ipo_status", "upcoming")
+        days_since = c.get("days_since_ipo", 0)
+        pricing_view = c.get("pricing_view", "")
+        if ipo_status == "upcoming" or days_since == 0:
+            return ("ipo_upcoming", f"IPO expected {c.get('ipo_date') or c.get('cal_ipo_date', 'soon')}")
+        elif days_since <= 7:
+            return ("ipo_new", f"IPO'd {days_since}d ago, {pricing_view} pricing")
+        else:
+            days_lock = c.get("days_to_lockup")
+            lock_str = f", lockup in {days_lock}d" if days_lock else ""
+            return ("ipo_tracking", f"Day {days_since} post-IPO{lock_str}")
+
     # Extract momentum signal label (used only by contrarian check now).
     signals = c.get("signals") or {}
     momentum_label = ""
@@ -1040,6 +1054,20 @@ def get_unified_opportunities(
             idea["data_depth"] = "deep"
             idea["source"] = "lead_analyst"
             candidates[sym] = idea
+
+    # IPO pool — POSITIVE IPO research rows surface alongside LA ideas
+    try:
+        from .ipo_analyst import get_ipo_research_for_opportunities
+        ipo_ideas = get_ipo_research_for_opportunities(region=region)
+        for idea in ipo_ideas:
+            sym = idea.get("symbol")
+            if sym and sym not in candidates:
+                idea["data_depth"] = "deep"
+                idea["source"] = "ipo_analyst"
+                idea["is_ipo"] = True
+                candidates[sym] = idea
+    except Exception as _ipo_e:
+        log.debug("opportunities: IPO pool load failed (non-fatal): %s", _ipo_e)
 
     if not candidates:
         return {"ok": True, "opportunities": [],

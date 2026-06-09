@@ -44,6 +44,25 @@ const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string;
     bg: "var(--bg-inset)",
     explanation: "POSITIVE verdict despite bearish market signals \u2014 potential mispricing, research output only",
   },
+  // IPO channels
+  ipo_upcoming: {
+    label: "IPO Soon",
+    color: "#a78bfa",
+    bg: "var(--bg-inset)",
+    explanation: "Upcoming IPO with research analysis \u2014 pricing assessment and first-trade outlook",
+  },
+  ipo_new: {
+    label: "New IPO",
+    color: "#a78bfa",
+    bg: "var(--bg-inset)",
+    explanation: "Recently priced IPO in its first week of trading \u2014 early assessment available",
+  },
+  ipo_tracking: {
+    label: "IPO Watch",
+    color: "#a78bfa",
+    bg: "var(--bg-inset)",
+    explanation: "Post-IPO tracking window \u2014 monitoring through lockup expiration",
+  },
   // Legacy aliases \u2014 same visuals as their Phase 7.23g successors.
   high_conviction: {
     label: "Highest Upside",

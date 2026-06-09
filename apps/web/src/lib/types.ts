@@ -456,6 +456,9 @@ export type OpportunityChannel =
   | "portfolio_fit"
   | "goal_alignment"
   | "contrarian"
+  | "ipo_upcoming"      // IPO expected soon
+  | "ipo_new"           // recently IPO'd (first 7 days)
+  | "ipo_tracking"      // post-IPO tracking window
   | "high_conviction"   // legacy alias for highest_upside
   | "momentum";         // retired bucket
 
@@ -503,7 +506,7 @@ export type UnifiedOpportunity = AnalystIdea & {
   portfolio_fit_score: number;
   methodology_alignment?: number;
   held: boolean;
-  source: "analyst_pipeline" | "universe_scorer" | "lead_analyst";
+  source: "analyst_pipeline" | "universe_scorer" | "lead_analyst" | "ipo_analyst";
   industry?: string | null;
   market_cap?: number | null;
   forensic_flags?: string[] | null;
@@ -1857,4 +1860,71 @@ export type MorningBrief = {
   pulse: "strong" | "steady" | "attention";
   streak: BriefStreak;
   generated_at: string;
+};
+
+// ── IPO Research ────────────────────────────────────────────────────────────
+
+export type IpoCalendarEntry = {
+  symbol: string;
+  company_name?: string | null;
+  region: string;
+  exchange?: string | null;
+  ipo_date?: string | null;
+  price_range_low?: number | null;
+  price_range_high?: number | null;
+  offer_price?: number | null;
+  shares_offered?: number | null;
+  total_raised_usd?: number | null;
+  market_cap_at_ipo?: number | null;
+  sector?: string | null;
+  industry?: string | null;
+  status: "upcoming" | "priced" | "trading" | "withdrawn";
+};
+
+export type IpoCalendarResponse = {
+  ok: boolean;
+  upcoming: IpoCalendarEntry[];
+  recent: IpoCalendarEntry[];
+  total: number;
+};
+
+export type IpoPricingView = "CHEAP" | "FAIR" | "EXPENSIVE";
+
+export type IpoResearch = {
+  symbol: string;
+  region: string;
+  run_ts: string;
+  ipo_date?: string | null;
+  pricing_view?: IpoPricingView | null;
+  first_trade_view?: string | null;
+  post_lockup_view?: string | null;
+  view: "POSITIVE" | "NEUTRAL" | "NEGATIVE";
+  conviction?: number | null;
+  thesis?: string | null;
+  first_trade_range?: { low_pct: number; mid_pct: number; high_pct: number } | null;
+  target_6m?: number | null;
+  target_range?: { low?: number; base?: number; high?: number } | null;
+  upside_pct?: number | null;
+  lockup_analysis?: {
+    expiry_date?: string;
+    shares_pct?: number;
+    risk_level?: "HIGH" | "MEDIUM" | "LOW";
+    narrative?: string;
+  } | null;
+  peer_ipo_comps?: Array<Record<string, unknown>> | null;
+  s1_vs_roadshow?: { divergences?: Array<{ topic: string; s1_says: string; market_expects: string }> } | null;
+  valuation_vs_peers?: { implied_ps?: number; peer_median_ps?: number; premium_pct?: number } | null;
+  bull_cases?: Array<{ title: string; body: string }> | null;
+  bear_cases?: Array<{ title: string; body: string }> | null;
+  risks?: string | null;
+  catalysts?: Array<Record<string, unknown>> | null;
+  why_now?: string | null;
+  checklist_json?: Record<string, unknown> | null;
+  price_snapshot?: { price?: number; market_cap?: number } | null;
+};
+
+export type IpoPeersResponse = {
+  ok: boolean;
+  symbol: string;
+  peers: IpoCalendarEntry[];
 };

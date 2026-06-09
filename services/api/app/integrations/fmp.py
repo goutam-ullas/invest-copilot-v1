@@ -453,3 +453,16 @@ def get_stock_splits(symbol: str) -> list[dict[str, Any]] | None:
         return data
     # Unexpected shape — treat as failure rather than assert.
     return None
+
+
+# ── IPO Calendar ────────────────────────────────────────────────────────────
+
+
+def get_ipo_calendar(from_date: str, to_date: str) -> list[dict[str, Any]] | None:
+    """Fetch IPO calendar for a date range. Returns list of IPO entries or None."""
+    data = _get("/ipo-calendar", {"from": from_date, "to": to_date})
+    if data is None:
+        return None
+    if isinstance(data, list):
+        return data
+    return None

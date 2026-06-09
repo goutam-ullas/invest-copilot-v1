@@ -27,9 +27,10 @@ import { CompareTable } from "@/components/shared/CompareTable";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
+import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
-type OppView = "ideas" | "saved" | "sectors" | "macro";
+type OppView = "ideas" | "saved" | "ipo" | "sectors" | "macro";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -52,6 +53,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
     const section = (lastNavigate as any).section;
     if (section === "sectors") setView("sectors");
     else if (section === "saved") setView("saved");
+    else if (section === "ipo") setView("ipo");
     else if (section === "macro") setView("macro");
     else if (section === "ideas") setView("ideas");
   }, [lastNavigate, consumeNavigate]);
@@ -192,9 +194,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
 
       {/* ── Ideas · Saved · Market backdrop segment ──────────────── */}
       <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
-        {(["ideas", "saved", "sectors", "macro"] as OppView[]).map((v) => (
+        {(["ideas", "saved", "ipo", "sectors", "macro"] as OppView[]).map((v) => (
           <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-            {v === "ideas" ? "Ideas" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
+            {v === "ideas" ? "Ideas" : v === "saved" ? "Saved" : v === "ipo" ? "IPOs" : v === "sectors" ? "Sectors" : "Market backdrop"}
           </button>
         ))}
       </div>
@@ -214,6 +216,11 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
             ))}
           </div>
         ))}
+
+      {/* ── IPOs ─────────────────────────────────────────────────── */}
+      {view === "ipo" && (
+        <IpoPanel onOpenResearch={onOpenResearch} onAskDawo={askDawo} />
+      )}
 
       {/* ── Sectors (sector research scorecard or detail page) ──── */}
       {view === "sectors" && (

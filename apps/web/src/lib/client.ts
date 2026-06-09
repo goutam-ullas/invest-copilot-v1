@@ -3814,3 +3814,45 @@ export async function dcfSensitivity(
     body: JSON.stringify({ symbol, scenario: scenario || "base" }),
   });
 }
+
+// ── IPO Research ────────────────────────────────────────────────────────────
+
+export async function ipoCalendar(
+  daysAhead = 90,
+  daysBack = 90,
+) {
+  return fetchJson<import("./types").IpoCalendarResponse>(
+    `/engines/ipo/calendar?days_ahead=${daysAhead}&days_back=${daysBack}`,
+  );
+}
+
+export async function ipoResearch(symbol: string) {
+  return fetchJson<import("./types").IpoResearch>(
+    `/engines/ipo/research/${encodeURIComponent(symbol)}`,
+  );
+}
+
+export async function ipoInfo(symbol: string) {
+  return fetchJson<import("./types").IpoCalendarEntry>(
+    `/engines/ipo/info/${encodeURIComponent(symbol)}`,
+  );
+}
+
+export async function ipoPeers(symbol: string) {
+  return fetchJson<import("./types").IpoPeersResponse>(
+    `/engines/ipo/peers/${encodeURIComponent(symbol)}`,
+  );
+}
+
+export async function triggerIpoAnalysis(symbol: string) {
+  return fetchJson<{ ok: boolean; view?: string; error?: string }>(
+    `/engines/ipo/analyze/${encodeURIComponent(symbol)}`,
+    { method: "POST" },
+  );
+}
+
+export async function ipoProspectus(symbol: string) {
+  return fetchJson<Record<string, unknown>>(
+    `/engines/ipo/prospectus/${encodeURIComponent(symbol)}`,
+  );
+}

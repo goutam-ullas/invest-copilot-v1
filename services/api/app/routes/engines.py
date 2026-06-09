@@ -10045,3 +10045,91 @@ def get_options_flow_sentiment(symbol: str, region: str = "us"):
     if result is None:
         raise HTTPException(status_code=404, detail=f"No options-flow sentiment for {symbol}")
     return result
+
+
+# ── IPO Research ────────────────────────────────────────────────────────────
+
+
+@router.get("/ipo/calendar")
+def ipo_calendar_list(
+    days_ahead: int = 90,
+    days_back: int = 90,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """IPO calendar — upcoming + recently priced. Visible to all users."""
+    from ..engines.ipo_calendar_engine import get_upcoming_ipos, get_recent_ipos
+    upcoming = get_upcoming_ipos(days_ahead=days_ahead, region=region)
+    recent = get_recent_ipos(days_back=days_back, region=region)
+    return {
+        "ok": True,
+        "upcoming": upcoming,
+        "recent": recent,
+        "total": len(upcoming) + len(recent),
+    }
+
+
+@router.get("/ipo/research/{symbol}")
+def ipo_research_detail(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Full IPO research card — Pro only."""
+    from ..engines.ipo_analyst import get_latest_ipo_research
+    result = get_latest_ipo_research(symbol.upper(), region=region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No IPO research for {symbol}")
+    return result
+
+
+@router.get("/ipo/peers/{symbol}")
+def ipo_peer_comps(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """Peer IPO comparisons in the same sector."""
+    from ..engines.ipo_calendar_engine import get_peer_ipo_comps
+    peers = get_peer_ipo_comps(symbol.upper(), region=region)
+    return {"ok": True, "symbol": symbol.upper(), "peers": peers}
+
+
+@router.get("/ipo/info/{symbol}")
+def ipo_info(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """Single IPO calendar entry."""
+    from ..engines.ipo_calendar_engine import get_ipo_info
+    result = get_ipo_info(symbol.upper(), region=region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No IPO entry for {symbol}")
+    return result
+
+
+@router.post("/ipo/analyze/{symbol}")
+def trigger_ipo_analysis(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Trigger on-demand IPO analysis — Pro only."""
+    from ..engines.ipo_analyst import run_ipo_analyst
+    result = run_ipo_analyst(symbol.upper(), region=region)
+    return result
+
+
+@router.get("/ipo/prospectus/{symbol}")
+def ipo_prospectus_detail(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(require_plan("pro")),
+):
+    """S-1 prospectus extracted data — Pro only."""
+    from ..engines.ipo_prospectus_engine import get_latest_prospectus
+    result = get_latest_prospectus(symbol.upper(), region=region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No prospectus data for {symbol}")
+    return result
