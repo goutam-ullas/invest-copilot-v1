@@ -11,6 +11,7 @@ import { RiskCard } from "../../components/RiskCard";
 import { PerformanceChart } from "../../components/PerformanceChart";
 import { AllocationCharts } from "../../components/AllocationCharts";
 import { ImportPortfolioButton } from "../../components/ImportPortfolioButton";
+import { ActionsCard } from "../../components/ActionsCard";
 import { money, pctValue, pnlTone } from "../../lib/verdict";
 
 type SortKey = "value" | "pnl" | "upside" | "weight" | "alpha";
@@ -220,6 +221,13 @@ export default function PortfolioScreen() {
             ) : riskQ.isError || !riskQ.data ? null : (
               <RiskCard data={riskQ.data} holdings={allHoldings} />
             )}
+          </Section>
+        ) : null}
+
+        {/* Actions / recommendations */}
+        {allHoldings.length > 0 ? (
+          <Section title="Actions">
+            <ActionsCard accountId={accountId} />
           </Section>
         ) : null}
 

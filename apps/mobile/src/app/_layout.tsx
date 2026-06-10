@@ -13,19 +13,27 @@ import {
   DarkTheme as NavDark,
 } from "expo-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { ThemeProvider, useTheme } from "../theme/ThemeProvider";
 import { installMobileAdapter } from "../platform/adapter";
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
 import { ToastProvider } from "../ui/Toast";
 
-// Configure @dawo/core with the mobile PlatformAdapter once, at module load.
 installMobileAdapter();
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 60_000, retry: 1, refetchOnWindowFocus: false },
+    queries: { staleTime: 60_000, retry: 1, refetchOnWindowFocus: false, gcTime: 24 * 60 * 60_000 },
   },
+});
+
+const asyncStoragePersister = createAsyncStoragePersister({
+  storage: AsyncStorage,
+  key: "dawo-query-cache",
+  throttleTime: 2000,
 });
 
 function RootStack() {
@@ -99,7 +107,10 @@ function RootStack() {
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <QueryClientProvider client={queryClient}>
+      <PersistQueryClientProvider
+        client={queryClient}
+        persistOptions={{ persister: asyncStoragePersister, maxAge: 24 * 60 * 60_000 }}
+      >
         <SafeAreaProvider>
           <ThemeProvider>
             <ToastProvider>
@@ -109,7 +120,7 @@ export default function RootLayout() {
             </ToastProvider>
           </ThemeProvider>
         </SafeAreaProvider>
-      </QueryClientProvider>
+      </PersistQueryClientProvider>
     </GestureHandlerRootView>
   );
 }

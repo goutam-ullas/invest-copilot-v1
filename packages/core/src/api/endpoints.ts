@@ -27,6 +27,7 @@ import type {
   FactorExposureResponse,
   SymbolLookupResponse,
   AccountInfo,
+  ChatSession,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -220,5 +221,108 @@ export function nlScreen(query: string, region = "us") {
   return request<any>(
     `/portfolio/nl-screen${qs({ region })}`,
     { method: "POST", body: { query } },
+  );
+}
+
+/* ── Action plan ────────────────────────────────────────────────── */
+export function portfolioActionPlan(accountId?: string | null, region = "us") {
+  return request<any>(
+    `/portfolio/action-plan${qs({ account_id: accountId, region })}`,
+    { timeoutMs: 30_000 },
+  );
+}
+
+/* ── IPO ─────────────────────────────────────────────────────────── */
+export function ipoCalendar() {
+  return request<any>("/engines/ipo/calendar");
+}
+export function ipoResearch(symbol: string) {
+  return request<any>(`/engines/ipo/research/${symbol.toUpperCase()}`);
+}
+export function ipoInfo(symbol: string) {
+  return request<any>(`/engines/ipo/info/${symbol.toUpperCase()}`);
+}
+
+/* ── Tax ─────────────────────────────────────────────────────────── */
+export function getTaxUnrealized(accountId?: string | null) {
+  return request<any>(
+    `/portfolio/tax/unrealized${qs({ account_id: accountId })}`,
+  );
+}
+export function getTaxHarvestCandidates(accountId?: string | null) {
+  return request<any>(
+    `/portfolio/tax/harvest-candidates${qs({ account_id: accountId })}`,
+  );
+}
+export function getTaxLiability(accountId?: string | null) {
+  return request<any>(
+    `/portfolio/tax/liability${qs({ account_id: accountId })}`,
+  );
+}
+
+/* ── Broker connect ──────────────────────────────────────────────── */
+export function snaptradeConnectUrl(accountId?: string | null) {
+  return request<{ redirect_url: string; state: string }>(
+    `/portfolio/brokers/snaptrade/connect-url${qs({ account_id: accountId })}`,
+    { method: "POST" },
+  );
+}
+export function snaptradeCallback(authorizationId: string) {
+  return request<{ ok: boolean; connections_created: number }>(
+    "/portfolio/brokers/snaptrade/callback",
+    { method: "POST", body: { authorization_id: authorizationId } },
+  );
+}
+export function snaptradeResolvePending() {
+  return request<{ ok: boolean; connections_created: number; status: string }>(
+    "/portfolio/brokers/snaptrade/resolve-pending",
+    { method: "POST" },
+  );
+}
+
+/* ── Feedback ────────────────────────────────────────────────────── */
+export function sendFeedback(body: { category: string; message: string; page?: string }) {
+  return request<{ ok: boolean }>("/feedback", { method: "POST", body });
+}
+
+/* ── Goals ────────────────────────────────────────────────────────── */
+export function fetchGoals() {
+  return request<any>("/portfolio/goals");
+}
+export function upsertGoal(data: {
+  name: string; goal_type?: string; target_amount: number;
+  target_date?: string; current_amount?: number;
+}) {
+  return request<any>("/portfolio/goals", { method: "POST", body: data });
+}
+
+/* ── Chat sessions ─────────────────────────────────────────────── */
+export function listChatSessions() {
+  return request<{ sessions: ChatSession[] }>("/advisor/chat/sessions");
+}
+export function upsertChatSession(
+  sessionId: string,
+  data: { title?: string; last_message?: string; updated_at?: number },
+) {
+  return request<{ ok: boolean }>(
+    `/advisor/chat/sessions/${sessionId}`,
+    { method: "PUT", body: data },
+  );
+}
+export function deleteChatSession(sessionId: string) {
+  return request<{ ok: boolean }>(
+    `/advisor/chat/sessions/${sessionId}`,
+    { method: "DELETE" },
+  );
+}
+export function getChatMessages(sessionId: string) {
+  return request<{ messages: any[] }>(
+    `/advisor/chat/sessions/${sessionId}/messages`,
+  );
+}
+export function upsertChatMessages(sessionId: string, messages: any[]) {
+  return request<{ ok: boolean }>(
+    `/advisor/chat/sessions/${sessionId}/messages`,
+    { method: "PUT", body: { messages } },
   );
 }

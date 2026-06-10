@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import {
   ideasToday, watchlistGet, symbolLookup, sectorResearch, fetchMacroSnapshot,
+  ipoCalendar,
 } from "@dawo/core";
 import { radius, space } from "@dawo/tokens";
 import {
@@ -13,11 +14,12 @@ import {
 import { OpportunityCard } from "../../components/OpportunityCard";
 import { WatchlistRow } from "../../components/WatchlistRow";
 
-type Tab = "ideas" | "saved" | "sectors";
+type Tab = "ideas" | "saved" | "sectors" | "ipos";
 const TABS = [
   { key: "ideas" as const, label: "Ideas" },
   { key: "saved" as const, label: "Saved" },
   { key: "sectors" as const, label: "Sectors" },
+  { key: "ipos" as const, label: "IPOs" },
 ];
 
 export default function OpportunitiesScreen() {
@@ -30,6 +32,7 @@ export default function OpportunitiesScreen() {
   const ideas = useQuery({ queryKey: ["ideas", "today"], queryFn: () => ideasToday(20) });
   const saved = useQuery({ queryKey: ["watchlist"], queryFn: () => watchlistGet("us"), enabled: tab === "saved" });
   const sectors = useQuery({ queryKey: ["sector-research"], queryFn: () => sectorResearch(), enabled: tab === "sectors" });
+  const ipos = useQuery({ queryKey: ["ipo-calendar"], queryFn: () => ipoCalendar(), enabled: tab === "ipos" });
 
   const lookupQ = useQuery({
     queryKey: ["symbol-lookup", search],
@@ -108,8 +111,10 @@ export default function OpportunitiesScreen() {
               <IdeasTab ideas={ideaList} loading={ideas.isLoading} error={ideas.isError} theme={t} />
             ) : tab === "saved" ? (
               <SavedTab items={savedList} loading={saved.isLoading} error={saved.isError} refetch={() => saved.refetch()} theme={t} />
-            ) : (
+            ) : tab === "sectors" ? (
               <SectorsTab sectors={sectorList} loading={sectors.isLoading} error={sectors.isError} theme={t} />
+            ) : (
+              <IpoTab data={ipos.data} loading={ipos.isLoading} error={ipos.isError} theme={t} />
             )}
 
             {/* Market backdrop */}
@@ -222,6 +227,90 @@ function SectorsTab({
           </Card>
         </Pressable>
       ))}
+    </>
+  );
+}
+
+function IpoTab({
+  data, loading, error, theme,
+}: {
+  data: any; loading: boolean; error: boolean; theme: ReturnType<typeof useTheme>;
+}) {
+  const router = useRouter();
+  if (loading) {
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <ActivityIndicator color={theme.accent} />
+        <Txt tone="muted" variant="small">Loading IPOs…</Txt>
+      </View>
+    );
+  }
+  if (error) {
+    return <Card><Txt tone="bad" weight="700">Couldn't load IPO calendar</Txt></Card>;
+  }
+  const upcoming: any[] = data?.upcoming ?? [];
+  const recent: any[] = data?.recent ?? [];
+  const all = [...upcoming, ...recent];
+  if (all.length === 0) {
+    return <Card><Txt tone="muted" variant="small">No IPOs tracked yet.</Txt></Card>;
+  }
+  return (
+    <>
+      {upcoming.length > 0 ? (
+        <View style={{ marginBottom: space.sm }}>
+          <Txt variant="caption" weight="700" tone="muted" style={{ marginBottom: 6 }}>UPCOMING</Txt>
+          {upcoming.map((ipo: any) => (
+            <Pressable
+              key={ipo.symbol}
+              onPress={() => router.push(`/symbol/${ipo.symbol}`)}
+              style={{ marginBottom: space.sm }}
+            >
+              <Card>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                  <Txt weight="700">{ipo.symbol}</Txt>
+                  <Pill tone="accent">{ipo.expected_date || "TBD"}</Pill>
+                </View>
+                {ipo.company_name ? <Txt variant="small" tone="muted" numberOfLines={1}>{ipo.company_name}</Txt> : null}
+                {ipo.price_range ? (
+                  <Txt variant="caption" tone="muted" style={{ marginTop: 4 }}>
+                    Range: {ipo.price_range}
+                  </Txt>
+                ) : null}
+                {ipo.valuation_range ? (
+                  <Txt variant="caption" tone="muted">
+                    Valuation: {ipo.valuation_range}
+                  </Txt>
+                ) : null}
+              </Card>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {recent.length > 0 ? (
+        <View>
+          <Txt variant="caption" weight="700" tone="muted" style={{ marginBottom: 6 }}>RECENT</Txt>
+          {recent.map((ipo: any) => (
+            <Pressable
+              key={ipo.symbol}
+              onPress={() => router.push(`/symbol/${ipo.symbol}`)}
+              style={{ marginBottom: space.sm }}
+            >
+              <Card>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <View style={{ flex: 1 }}>
+                    <Txt weight="700">{ipo.symbol}</Txt>
+                    {ipo.company_name ? <Txt variant="caption" tone="muted" numberOfLines={1}>{ipo.company_name}</Txt> : null}
+                  </View>
+                  <View style={{ alignItems: "flex-end" }}>
+                    {ipo.ipo_date ? <Txt variant="caption" tone="muted">{ipo.ipo_date}</Txt> : null}
+                    {ipo.ipo_price != null ? <Txt variant="caption" weight="700">${ipo.ipo_price}</Txt> : null}
+                  </View>
+                </View>
+              </Card>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
     </>
   );
 }

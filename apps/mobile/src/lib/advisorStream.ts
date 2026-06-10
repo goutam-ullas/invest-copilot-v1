@@ -1,5 +1,5 @@
 /**
- * Analyst streaming chat client (P7).
+ * Analyst streaming chat client.
  *
  * RN's built-in fetch can't stream a response body, so we use `expo/fetch`,
  * which exposes a real ReadableStream. Auth + base URL come from @dawo/core's
@@ -8,23 +8,29 @@
  * SSE protocol (matches the web's streamAdvisorMessage):
  *   POST {streamUrl}/advisor/stream
  *   body: { message, session_id, history: [{role, content}] }
- *   each line "data: {json}" → { type?, token?, thinking?, done? }
+ *   each line "data: {json}" → { type?, token?, thinking?, done?,
+ *     tool?, id?, result?, summary?, error? }
  */
 import { fetch as expoFetch } from "expo/fetch";
 import { getAdapter } from "@dawo/core";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
+export type StreamHandlers = {
+  onToken: (token: string) => void;
+  onDone: () => void;
+  onError: (err: string) => void;
+  onThinking?: (text: string) => void;
+  onToolStart?: (tool: string, toolId: string) => void;
+  onToolComplete?: (tool: string, toolId: string, result: any, summary: string) => void;
+  onToolError?: (tool: string, toolId: string, error: string) => void;
+};
+
 export function streamAdvisorMessage(
   message: string,
   sessionId: string | null,
   history: ChatTurn[],
-  handlers: {
-    onToken: (token: string) => void;
-    onDone: () => void;
-    onError: (err: string) => void;
-    onThinking?: (text: string) => void;
-  },
+  handlers: StreamHandlers,
   context?: { screen?: string; current_symbol?: string | null },
 ): () => void {
   let aborted = false;
@@ -48,7 +54,6 @@ export function streamAdvisorMessage(
           message,
           session_id: sessionId,
           history,
-          // Context bridge — same fields the web sends so the advisor tailors its answer.
           screen: context?.screen ?? null,
           current_symbol: context?.current_symbol ?? null,
         }),
@@ -77,11 +82,24 @@ export function streamAdvisorMessage(
           if (!line.startsWith("data: ")) continue;
           try {
             const chunk = JSON.parse(line.slice(6));
+
             if (chunk.type === "thinking" && chunk.thinking && handlers.onThinking) {
               handlers.onThinking(chunk.thinking);
+            } else if (chunk.type === "tool_start" && handlers.onToolStart) {
+              handlers.onToolStart(chunk.tool ?? "", chunk.id ?? "");
+            } else if (chunk.type === "tool_complete" && handlers.onToolComplete) {
+              handlers.onToolComplete(
+                chunk.tool ?? "",
+                chunk.id ?? "",
+                chunk.result ?? null,
+                chunk.summary ?? "",
+              );
+            } else if (chunk.type === "tool_error" && handlers.onToolError) {
+              handlers.onToolError(chunk.tool ?? "", chunk.id ?? "", chunk.error ?? "");
             } else if (chunk.token) {
               handlers.onToken(chunk.token);
             }
+
             if (chunk.done) {
               handlers.onDone();
               return;
