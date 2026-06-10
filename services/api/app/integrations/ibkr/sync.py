@@ -54,7 +54,7 @@ def sync_ibkr_positions(account_id: str | None = None) -> dict:
                     ) VALUES (
                         :account_id, :symbol, :qty, :avg_cost, :mkt_price, :mkt_value, :currency, :updated_at, :source
                     )
-                    ON CONFLICT (account_id, symbol) DO UPDATE SET
+                    ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                         qty        = EXCLUDED.qty,
                         avg_cost   = EXCLUDED.avg_cost,
                         currency   = EXCLUDED.currency,

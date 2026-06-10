@@ -1628,6 +1628,9 @@ def job_broker_auto_sync():
                 elif provider == "schwab":
                     from ..engines.broker_schwab import sync_schwab_connection
                     sync_schwab_connection(uid, conn_id)
+                elif provider == "snaptrade":
+                    from ..integrations.snaptrade.sync import sync_snaptrade_connection
+                    sync_snaptrade_connection(conn_id, uid, engine=eng)
                 else:
                     log.debug("broker_auto_sync: unknown provider %s for user %s", provider, uid)
                     continue
@@ -1648,8 +1651,132 @@ def job_broker_auto_sync():
                 log.warning("broker_auto_sync: sync failed for user %s conn %s: %s", uid, conn_id, e)
 
         log.info("scheduler: broker_auto_sync done, synced %d connections", synced)
+
+        # --- Resolve stale pending SnapTrade connections ---
+        # Async brokerages (e.g. IBKR) may complete authorization after the
+        # frontend redirect, leaving orphaned pending rows.  Poll SnapTrade
+        # for accounts and promote any that are now ready.
+        _resolve_pending_snaptrade_connections(eng)
+
     except Exception as e:
         log.exception("scheduler: broker_auto_sync failed: %s", e)
+
+
+def _resolve_pending_snaptrade_connections(eng) -> None:
+    """Check if any pending SnapTrade connections now have accounts and activate them."""
+    from sqlalchemy import text
+    from ..integrations.broker_crypto import decrypt_token
+
+    try:
+        with eng.connect() as conn:
+            # Find users with pending SnapTrade connections (>5 min old to
+            # avoid racing with the normal callback flow)
+            is_pg = eng.dialect.name != "sqlite"
+            age_clause = (
+                "created_at < NOW() - INTERVAL '5 minutes'"
+                if is_pg
+                else "created_at < datetime('now', '-5 minutes')"
+            )
+            pending_users = conn.execute(text(f"""
+                SELECT DISTINCT bc.user_id, ss.snaptrade_user_id, ss.user_secret_enc
+                FROM broker_connections bc
+                JOIN snaptrade_user_secrets ss ON ss.user_id = bc.user_id
+                WHERE bc.broker = 'snaptrade'
+                  AND bc.status = 'pending'
+                  AND bc.{age_clause}
+            """)).fetchall()
+
+        resolved = 0
+        for row in pending_users:
+            uid, snap_uid, secret_enc = str(row[0]), str(row[1]), row[2]
+            try:
+                user_secret = decrypt_token(secret_enc)
+
+                from ..integrations.snaptrade.client import list_accounts
+                accounts = list_accounts(snap_uid, user_secret)
+                if not accounts:
+                    continue
+
+                # Get target_account from the most recent pending row
+                with eng.connect() as conn:
+                    pending = conn.execute(text(
+                        "SELECT account_id FROM broker_connections "
+                        "WHERE user_id = :uid AND broker = 'snaptrade' AND status = 'pending' "
+                        "ORDER BY created_at DESC LIMIT 1"
+                    ), {"uid": uid}).first()
+                target_account = (pending[0] if pending else None) or settings.DEFAULT_ACCOUNT_ID
+
+                # Get authorization id
+                auth_id = None
+                try:
+                    from ..integrations.snaptrade.client import _client
+                    client = _client()
+                    auths = client.connections.list_brokerage_authorizations(
+                        user_id=snap_uid, user_secret=user_secret,
+                    )
+                    if auths.body:
+                        a = auths.body[0] if isinstance(auths.body[0], dict) else auths.body[0].to_dict()
+                        auth_id = a.get("id") or a.get("ID") or ""
+                except Exception:
+                    auth_id = ""
+
+                from datetime import datetime, timezone
+                now = datetime.now(timezone.utc)
+
+                with eng.begin() as conn:
+                    # Delete pending rows
+                    conn.execute(text(
+                        "DELETE FROM broker_connections "
+                        "WHERE user_id = :uid AND broker = 'snaptrade' AND status = 'pending'"
+                    ), {"uid": uid})
+
+                    # Upsert active connection for each account
+                    for acct in accounts:
+                        snap_acct_id = acct.get("id", "")
+                        acct_name = acct.get("name", "")
+                        inst = acct.get("institution_name", "SnapTrade")
+                        display = f"{inst} – {acct_name}" if acct_name else inst
+                        cid = f"snaptrade_{snap_acct_id}"
+
+                        conn.execute(text(
+                            "INSERT INTO broker_connections "
+                            "  (connection_id, user_id, broker, display_name, account_id, "
+                            "   broker_account_ref, snaptrade_account_id, snaptrade_authorization_id, "
+                            "   status, created_at, updated_at) "
+                            "VALUES "
+                            "  (:cid, :uid, 'snaptrade', :display, :acct, "
+                            "   :snap_acct_id, :snap_acct_id, :auth_id, "
+                            "   'active', :now, :now) "
+                            "ON CONFLICT (connection_id) DO UPDATE SET "
+                            "  display_name = EXCLUDED.display_name, "
+                            "  snaptrade_authorization_id = EXCLUDED.snaptrade_authorization_id, "
+                            "  status = 'active', updated_at = EXCLUDED.updated_at"
+                        ), {
+                            "cid": cid, "uid": uid, "display": display,
+                            "acct": target_account, "snap_acct_id": snap_acct_id,
+                            "auth_id": auth_id or "", "now": now,
+                        })
+
+                # Trigger sync for each account
+                from ..integrations.snaptrade.sync import sync_snaptrade_connection
+                for acct in accounts:
+                    cid = f"snaptrade_{acct.get('id', '')}"
+                    try:
+                        sync_snaptrade_connection(cid, uid, engine=eng)
+                    except Exception as e:
+                        log.warning("snaptrade pending resolve: sync failed for %s: %s", cid, e)
+
+                resolved += 1
+                log.info("snaptrade pending resolve: activated %d accounts for user %s", len(accounts), uid)
+
+            except Exception as e:
+                log.warning("snaptrade pending resolve: failed for user %s: %s", uid, e)
+
+        if resolved:
+            log.info("scheduler: resolved %d pending SnapTrade connections", resolved)
+
+    except Exception as e:
+        log.warning("scheduler: _resolve_pending_snaptrade_connections failed: %s", e)
 
 
 def job_refresh_mkt_values():

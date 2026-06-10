@@ -569,6 +569,134 @@ def snaptrade_callback(req: SnapTradeCallbackReq, user_id: str = Depends(get_aut
     return {"ok": True, "connections_created": created}
 
 
+@router.post("/snaptrade/resolve-pending")
+def snaptrade_resolve_pending(user_id: str = Depends(get_authenticated_user_id)):
+    """Try to resolve pending SnapTrade connections for async brokerages.
+
+    Some brokerages (e.g. IBKR) complete authorization asynchronously — the
+    redirect back to our callback may not include an authorizationId.  This
+    endpoint polls SnapTrade for accounts and promotes any pending connections
+    that are now ready.
+    """
+    if not settings.SNAPTRADE_ENABLED:
+        raise HTTPException(status_code=503, detail="SnapTrade integration not enabled")
+
+    eng = get_engine()
+    now = datetime.now(timezone.utc)
+
+    # Check for pending connections
+    with eng.connect() as conn:
+        has_pending = conn.execute(
+            text(
+                "SELECT 1 FROM broker_connections "
+                "WHERE user_id = :uid AND broker = 'snaptrade' AND status = 'pending' "
+                "LIMIT 1"
+            ),
+            {"uid": user_id},
+        ).first()
+
+    if not has_pending:
+        return {"ok": True, "connections_created": 0, "status": "no_pending"}
+
+    # Load SnapTrade credentials
+    with eng.connect() as conn:
+        secret_row = conn.execute(
+            text("SELECT snaptrade_user_id, user_secret_enc FROM snaptrade_user_secrets WHERE user_id = :uid"),
+            {"uid": user_id},
+        ).mappings().first()
+
+    if not secret_row:
+        return {"ok": False, "error": "No SnapTrade registration found"}
+
+    snap_user_id = secret_row["snaptrade_user_id"]
+    user_secret = decrypt_token(secret_row["user_secret_enc"])
+
+    # Check if SnapTrade has accounts for this user
+    from ..integrations.snaptrade.client import list_accounts
+    accounts = list_accounts(snap_user_id, user_secret)
+
+    if not accounts:
+        return {"ok": True, "connections_created": 0, "status": "pending"}
+
+    # Get target_account from pending row
+    with eng.connect() as conn:
+        pending = conn.execute(
+            text(
+                "SELECT account_id FROM broker_connections "
+                "WHERE user_id = :uid AND broker = 'snaptrade' AND status = 'pending' "
+                "ORDER BY created_at DESC LIMIT 1"
+            ),
+            {"uid": user_id},
+        ).first()
+    target_account = (pending[0] if pending else None) or settings.DEFAULT_ACCOUNT_ID
+
+    # Get authorization id
+    auth_id = ""
+    try:
+        from ..integrations.snaptrade.client import _client
+        client = _client()
+        auths = client.connections.list_brokerage_authorizations(
+            user_id=snap_user_id, user_secret=user_secret,
+        )
+        if auths.body:
+            a = auths.body[0] if isinstance(auths.body[0], dict) else auths.body[0].to_dict()
+            auth_id = a.get("id") or a.get("ID") or ""
+    except Exception:
+        pass
+
+    # Clean up pending + create active connections
+    with eng.begin() as conn:
+        conn.execute(
+            text("DELETE FROM broker_connections WHERE user_id = :uid AND broker = 'snaptrade' AND status = 'pending'"),
+            {"uid": user_id},
+        )
+
+    created = 0
+    for acct in accounts:
+        snap_acct_id = acct.get("id", "")
+        acct_name = acct.get("name", "")
+        institution_name = acct.get("institution_name", "SnapTrade")
+        display_name = f"{institution_name} – {acct_name}" if acct_name else institution_name
+        connection_id = f"snaptrade_{snap_acct_id}"
+
+        with eng.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO broker_connections "
+                    "  (connection_id, user_id, broker, display_name, account_id, "
+                    "   broker_account_ref, snaptrade_account_id, snaptrade_authorization_id, "
+                    "   status, created_at, updated_at) "
+                    "VALUES "
+                    "  (:cid, :uid, 'snaptrade', :display_name, :account_id, "
+                    "   :broker_acct_ref, :snap_acct_id, :auth_id, "
+                    "   'active', :now, :now) "
+                    "ON CONFLICT (connection_id) DO UPDATE SET "
+                    "  display_name = EXCLUDED.display_name, "
+                    "  snaptrade_authorization_id = EXCLUDED.snaptrade_authorization_id, "
+                    "  status = 'active', updated_at = EXCLUDED.updated_at"
+                ),
+                {
+                    "cid": connection_id, "uid": user_id,
+                    "display_name": display_name, "account_id": target_account,
+                    "broker_acct_ref": snap_acct_id, "snap_acct_id": snap_acct_id,
+                    "auth_id": auth_id, "now": now,
+                },
+            )
+        created += 1
+
+    # Trigger sync
+    from ..integrations.snaptrade.sync import sync_snaptrade_connection
+    for acct in accounts:
+        snap_acct_id = acct.get("id", "")
+        cid = f"snaptrade_{snap_acct_id}"
+        try:
+            sync_snaptrade_connection(cid, user_id, engine=eng)
+        except Exception as e:
+            logger.warning("resolve-pending sync failed for %s: %s", cid, e)
+
+    return {"ok": True, "connections_created": created, "status": "resolved"}
+
+
 # ---------------------------------------------------------------------------
 # Connection list, sync, delete
 # ---------------------------------------------------------------------------

@@ -586,7 +586,7 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                             (account_id, symbol, user_id, qty, avg_cost, mkt_value, currency, updated_at, source)
                         VALUES
                             (:account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_value, :currency, :updated_at, :source)
-                        ON CONFLICT (account_id, symbol) DO UPDATE SET
+                        ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                             qty = EXCLUDED.qty,
                             avg_cost = EXCLUDED.avg_cost,
                             mkt_value = EXCLUDED.mkt_value,

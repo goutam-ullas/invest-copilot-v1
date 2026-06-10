@@ -122,6 +122,47 @@ def list_accounts(
     return accounts
 
 
+def _extract_ticker(symbol_data, _depth: int = 0) -> str:
+    """Extract ticker string from various SnapTrade symbol formats.
+
+    The SDK nests the symbol field: position["symbol"] is a dict whose
+    "symbol" key is ANOTHER dict whose "symbol" key is the actual ticker.
+    Recurse up to 3 levels to find the string.
+    """
+    if not symbol_data or _depth > 3:
+        return ""
+    if isinstance(symbol_data, str):
+        return symbol_data
+    if isinstance(symbol_data, dict):
+        for key in ("raw_symbol", "RAW_SYMBOL", "symbol", "SYMBOL"):
+            val = symbol_data.get(key)
+            if val is None:
+                continue
+            if isinstance(val, str):
+                return val
+            # Nested dict/object — recurse
+            nested = _extract_ticker(val, _depth + 1)
+            if nested:
+                return nested
+        return ""
+    # SDK model object — try attribute access
+    for attr in ("raw_symbol", "symbol"):
+        val = getattr(symbol_data, attr, None)
+        if val is None:
+            continue
+        if isinstance(val, str):
+            return val
+        nested = _extract_ticker(val, _depth + 1)
+        if nested:
+            return nested
+    try:
+        d = symbol_data.to_dict()
+        return _extract_ticker(d, _depth + 1)
+    except Exception:
+        pass
+    return ""
+
+
 def get_holdings(
     snaptrade_user_id: str,
     user_secret: str,
@@ -140,8 +181,7 @@ def get_holdings(
     positions = []
     for pos in response.body:
         p = pos if isinstance(pos, dict) else pos.to_dict()
-        symbol_data = p.get("symbol") or {}
-        ticker = symbol_data.get("symbol", "") if isinstance(symbol_data, dict) else str(symbol_data)
+        ticker = _extract_ticker(p.get("symbol"))
         if not ticker:
             continue
 
@@ -192,8 +232,7 @@ def get_activities(
         else:
             continue  # skip dividends, fees, transfers, etc.
 
-        symbol_data = a.get("symbol") or {}
-        ticker = symbol_data.get("symbol", "") if isinstance(symbol_data, dict) else str(symbol_data)
+        ticker = _extract_ticker(a.get("symbol"))
         if not ticker:
             continue
 

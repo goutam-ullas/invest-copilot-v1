@@ -2,12 +2,12 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { snaptradeCallback } from "@/lib/client";
+import { snaptradeCallback, snaptradeResolvePending } from "@/lib/client";
 
 function SnapTradeCallbackInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "success" | "pending" | "error">("loading");
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -15,10 +15,6 @@ function SnapTradeCallbackInner() {
     const error = searchParams.get("error");
     const statusParam = searchParams.get("status");
 
-    // Did the user start the flow from /onboarding step 2? We persisted that
-    // intent in sessionStorage right before calling snaptradeConnectUrl so we
-    // can route back to the right place even though SnapTrade only honors a
-    // single fixed redirect URI.
     let returnTarget = "/";
     let returnLabel = "back to the app";
     try {
@@ -30,33 +26,48 @@ function SnapTradeCallbackInner() {
       sessionStorage.removeItem("dawo_snap_return");
     } catch {}
 
-    // User cancelled or closed the portal — friendly message + bounce back
-    if (!authorizationId && !error) {
-      if (returnTarget !== "/") {
-        setStatus("error");
-        setMessage("Looks like the broker connect didn't finish — try CSV instead?");
-        setTimeout(() => router.replace(returnTarget), 1800);
-        return;
-      }
-      router.replace(returnTarget);
-      return;
-    }
-
     if (error || statusParam === "error") {
       setStatus("error");
       setMessage(`Brokerage authorization failed: ${error || "Unknown error"}`);
       return;
     }
 
-    snaptradeCallback(authorizationId!)
+    if (authorizationId) {
+      snaptradeCallback(authorizationId)
+        .then((res) => {
+          setStatus("success");
+          setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}. Heading ${returnLabel}…`);
+          setTimeout(() => router.push(returnTarget), 1500);
+        })
+        .catch((err) => {
+          setStatus("error");
+          setMessage(err?.message || "Failed to connect brokerage account.");
+        });
+      return;
+    }
+
+    // No authorizationId — async brokerage (e.g. IBKR). Try to resolve
+    // server-side by polling SnapTrade for accounts.
+    snaptradeResolvePending()
       .then((res) => {
-        setStatus("success");
-        setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}. Heading ${returnLabel}…`);
-        setTimeout(() => router.push(returnTarget), 1500);
+        if (res.status === "resolved" && res.connections_created > 0) {
+          setStatus("success");
+          setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}. Heading ${returnLabel}…`);
+          setTimeout(() => router.push(returnTarget), 1500);
+        } else {
+          setStatus("pending");
+          setMessage(
+            "Your brokerage is still processing the connection — this can take up to 48 hours for some brokers (e.g. Interactive Brokers). " +
+            "We'll automatically sync your holdings once it's ready. You can close this page."
+          );
+        }
       })
-      .catch((err) => {
-        setStatus("error");
-        setMessage(err?.message || "Failed to connect brokerage account.");
+      .catch(() => {
+        setStatus("pending");
+        setMessage(
+          "Your brokerage connection is being set up. Some brokers take up to 48 hours to complete. " +
+          "We'll automatically sync your holdings once it's ready."
+        );
       });
   }, [searchParams, router]);
 
@@ -73,6 +84,15 @@ function SnapTradeCallbackInner() {
           <div className="schwabCallbackIcon schwabCallbackIcon--success">&#10003;</div>
           <p>{message}</p>
           <p className="schwabCallbackSub">Redirecting you back…</p>
+        </>
+      )}
+      {status === "pending" && (
+        <>
+          <div className="schwabCallbackIcon schwabCallbackIcon--success" style={{ color: "#f59e0b" }}>&#9203;</div>
+          <p>{message}</p>
+          <button onClick={() => router.push("/")} className="schwabCallbackBtn">
+            Return to app
+          </button>
         </>
       )}
       {status === "error" && (

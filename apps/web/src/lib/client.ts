@@ -2000,6 +2000,13 @@ export async function snaptradeCallback(authorizationId: string) {
   );
 }
 
+export async function snaptradeResolvePending() {
+  return fetchJson<{ ok: boolean; connections_created: number; status: string }>(
+    "/portfolio/brokers/snaptrade/resolve-pending",
+    { method: "POST" }
+  );
+}
+
 /* ── Contact form (public, no auth) ── */
 export async function submitContact(body: { name: string; email: string; message: string }) {
   return fetchJsonNoAuth<{ ok: boolean; error?: string }>("/feedback/contact", {

@@ -752,8 +752,7 @@ async def import_csv_v2(
             conn.execute(text("""
                 INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
                 VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
-                ON CONFLICT (account_id, symbol) DO UPDATE SET
-                    user_id    = EXCLUDED.user_id,
+                ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                     qty        = EXCLUDED.qty,
                     avg_cost   = CASE WHEN EXCLUDED.avg_cost > 0 THEN EXCLUDED.avg_cost
                                       ELSE portfolio_positions.avg_cost END,
@@ -954,7 +953,7 @@ def add_position(
         conn.execute(text("""
             INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, purchase_date, updated_at)
             VALUES (:acct, :sym, :uid, :qty, :cost, :pd, :ts)
-            ON CONFLICT (account_id, symbol) DO UPDATE SET
+            ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                 qty = EXCLUDED.qty,
                 avg_cost = EXCLUDED.avg_cost,
                 purchase_date = COALESCE(EXCLUDED.purchase_date, portfolio_positions.purchase_date),
@@ -1626,8 +1625,7 @@ def add_lot(
         conn.execute(text("""
             INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
             VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
-            ON CONFLICT (account_id, symbol) DO UPDATE SET
-                user_id    = EXCLUDED.user_id,
+            ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                 qty        = EXCLUDED.qty,
                 avg_cost   = EXCLUDED.avg_cost,
                 updated_at = EXCLUDED.updated_at
@@ -1688,8 +1686,7 @@ def delete_lot(
         conn.execute(text("""
             INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
             VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
-            ON CONFLICT (account_id, symbol) DO UPDATE SET
-                user_id    = EXCLUDED.user_id,
+            ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                 qty        = EXCLUDED.qty,
                 avg_cost   = EXCLUDED.avg_cost,
                 updated_at = EXCLUDED.updated_at

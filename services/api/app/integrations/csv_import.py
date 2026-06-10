@@ -191,8 +191,7 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
                     :currency, :updated_at, :exchange_suffix, :region, :local_currency,
                     :purchase_date
                 )
-                ON CONFLICT (account_id, symbol) DO UPDATE SET
-                    user_id          = EXCLUDED.user_id,
+                ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                     qty              = EXCLUDED.qty,
                     avg_cost         = EXCLUDED.avg_cost,
                     mkt_price        = EXCLUDED.mkt_price,
@@ -336,8 +335,7 @@ def _recompute_positions_from_lots(conn, user_id: str, account_id: str, now) -> 
         conn.execute(text("""
             INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
             VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
-            ON CONFLICT (account_id, symbol) DO UPDATE SET
-                user_id    = EXCLUDED.user_id,
+            ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                 qty        = EXCLUDED.qty,
                 avg_cost   = EXCLUDED.avg_cost,
                 updated_at = EXCLUDED.updated_at

@@ -558,8 +558,7 @@ def seed_eval_portfolios(region: str = "us") -> dict[str, Any]:
                            mkt_price, mkt_value, currency, updated_at, source)
                         VALUES (:aid, :sym, :uid, :qty, :avg_cost,
                                 :mkt_price, :mkt_value, 'USD', :now, 'eval_seed')
-                        ON CONFLICT(account_id, symbol) DO UPDATE SET
-                          user_id = excluded.user_id,
+                        ON CONFLICT(account_id, symbol, user_id) DO UPDATE SET
                           qty = excluded.qty,
                           avg_cost = excluded.avg_cost,
                           mkt_price = excluded.mkt_price,
@@ -579,8 +578,7 @@ def seed_eval_portfolios(region: str = "us") -> dict[str, Any]:
                            mkt_price, mkt_value, currency, updated_at, source)
                         VALUES (:aid, :sym, :uid, :qty, :avg_cost,
                                 :mkt_price, :mkt_value, 'USD', now(), 'eval_seed')
-                        ON CONFLICT(account_id, symbol) DO UPDATE SET
-                          user_id = EXCLUDED.user_id,
+                        ON CONFLICT(account_id, symbol, user_id) DO UPDATE SET
                           qty = EXCLUDED.qty,
                           avg_cost = EXCLUDED.avg_cost,
                           mkt_price = EXCLUDED.mkt_price,

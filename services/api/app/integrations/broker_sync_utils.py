@@ -59,8 +59,7 @@ def upsert_broker_positions(
                 (account_id, symbol, user_id, qty, avg_cost, mkt_price, mkt_value, currency, updated_at, source)
             VALUES
                 (:account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_price, :mkt_value, :currency, :updated_at, :source)
-            ON CONFLICT (account_id, symbol) DO UPDATE SET
-                user_id    = EXCLUDED.user_id,
+            ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                 qty        = EXCLUDED.qty,
                 avg_cost   = EXCLUDED.avg_cost,
                 mkt_price  = EXCLUDED.mkt_price,
@@ -182,8 +181,7 @@ def recompute_positions_for_account(conn, account_id: str, user_id: str) -> None
                 (account_id, symbol, user_id, qty, avg_cost, updated_at)
             VALUES
                 (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
-            ON CONFLICT (account_id, symbol) DO UPDATE SET
-                user_id    = EXCLUDED.user_id,
+            ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                 qty        = EXCLUDED.qty,
                 avg_cost   = EXCLUDED.avg_cost,
                 updated_at = EXCLUDED.updated_at
