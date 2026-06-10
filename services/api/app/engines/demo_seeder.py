@@ -160,10 +160,10 @@ _DEMO_SCREEN_DATA: dict[str, dict] = {
     # ── Tech-Heavy Growth ──
     "AAPL":  {"sector": "Technology", "industry": "Consumer Electronics",      "country": "United States", "market_cap": 3400e9, "price": 228.0, "pe_fwd": 31.2, "ps_fwd": 8.9,  "ev_ebitda": 25.4, "roe": 1.47, "ebitda_margin": 0.34, "div_yield": 0.005,  "vol_1y": 0.22, "beta": 1.18, "drawdown_1y": -0.14, "rev_cagr_3y": 0.08, "mom_12m": 0.18, "score_value": 42, "score_growth": 55, "score_quality": 88, "score_momentum": 62, "score_risk": 70},
     "MSFT":  {"sector": "Technology", "industry": "Software - Infrastructure", "country": "United States", "market_cap": 3200e9, "price": 430.0, "pe_fwd": 33.5, "ps_fwd": 13.2, "ev_ebitda": 26.1, "roe": 0.38, "ebitda_margin": 0.52, "div_yield": 0.007,  "vol_1y": 0.21, "beta": 0.92, "drawdown_1y": -0.12, "rev_cagr_3y": 0.14, "mom_12m": 0.12, "score_value": 38, "score_growth": 72, "score_quality": 91, "score_momentum": 55, "score_risk": 75},
-    "GOOGL": {"sector": "Technology", "industry": "Internet Content & Info",   "country": "United States", "market_cap": 2100e9, "price": 172.0, "pe_fwd": 22.8, "ps_fwd": 6.5,  "ev_ebitda": 17.9, "roe": 0.31, "ebitda_margin": 0.38, "div_yield": 0.004,  "vol_1y": 0.25, "beta": 1.08, "drawdown_1y": -0.18, "rev_cagr_3y": 0.12, "mom_12m": 0.22, "score_value": 65, "score_growth": 68, "score_quality": 78, "score_momentum": 68, "score_risk": 65},
-    "AMZN":  {"sector": "Technology", "industry": "Internet Retail",           "country": "United States", "market_cap": 2200e9, "price": 192.0, "pe_fwd": 35.1, "ps_fwd": 3.4,  "ev_ebitda": 19.8, "roe": 0.22, "ebitda_margin": 0.28, "div_yield": 0.0,    "vol_1y": 0.27, "beta": 1.15, "drawdown_1y": -0.19, "rev_cagr_3y": 0.11, "mom_12m": 0.15, "score_value": 35, "score_growth": 65, "score_quality": 72, "score_momentum": 58, "score_risk": 60},
+    "GOOGL": {"sector": "Communication Services", "industry": "Internet Content & Info",   "country": "United States", "market_cap": 2100e9, "price": 172.0, "pe_fwd": 22.8, "ps_fwd": 6.5,  "ev_ebitda": 17.9, "roe": 0.31, "ebitda_margin": 0.38, "div_yield": 0.004,  "vol_1y": 0.25, "beta": 1.08, "drawdown_1y": -0.18, "rev_cagr_3y": 0.12, "mom_12m": 0.22, "score_value": 65, "score_growth": 68, "score_quality": 78, "score_momentum": 68, "score_risk": 65},
+    "AMZN":  {"sector": "Consumer Cyclical", "industry": "Internet Retail",           "country": "United States", "market_cap": 2200e9, "price": 192.0, "pe_fwd": 35.1, "ps_fwd": 3.4,  "ev_ebitda": 19.8, "roe": 0.22, "ebitda_margin": 0.28, "div_yield": 0.0,    "vol_1y": 0.27, "beta": 1.15, "drawdown_1y": -0.19, "rev_cagr_3y": 0.11, "mom_12m": 0.15, "score_value": 35, "score_growth": 65, "score_quality": 72, "score_momentum": 58, "score_risk": 60},
     "NVDA":  {"sector": "Technology", "industry": "Semiconductors",            "country": "United States", "market_cap": 2800e9, "price": 118.0, "pe_fwd": 38.5, "ps_fwd": 28.1, "ev_ebitda": 35.2, "roe": 1.15, "ebitda_margin": 0.65, "div_yield": 0.0003, "vol_1y": 0.48, "beta": 1.72, "drawdown_1y": -0.28, "rev_cagr_3y": 0.82, "mom_12m": 0.45, "score_value": 22, "score_growth": 95, "score_quality": 85, "score_momentum": 88, "score_risk": 30},
-    "META":  {"sector": "Technology", "industry": "Internet Content & Info",   "country": "United States", "market_cap": 1500e9, "price": 590.0, "pe_fwd": 24.6, "ps_fwd": 9.1,  "ev_ebitda": 17.5, "roe": 0.35, "ebitda_margin": 0.42, "div_yield": 0.003,  "vol_1y": 0.30, "beta": 1.22, "drawdown_1y": -0.22, "rev_cagr_3y": 0.15, "mom_12m": 0.35, "score_value": 58, "score_growth": 70, "score_quality": 80, "score_momentum": 75, "score_risk": 55},
+    "META":  {"sector": "Communication Services", "industry": "Internet Content & Info",   "country": "United States", "market_cap": 1500e9, "price": 590.0, "pe_fwd": 24.6, "ps_fwd": 9.1,  "ev_ebitda": 17.5, "roe": 0.35, "ebitda_margin": 0.42, "div_yield": 0.003,  "vol_1y": 0.30, "beta": 1.22, "drawdown_1y": -0.22, "rev_cagr_3y": 0.15, "mom_12m": 0.35, "score_value": 58, "score_growth": 70, "score_quality": 80, "score_momentum": 75, "score_risk": 55},
     "TSM":   {"sector": "Technology", "industry": "Semiconductors",            "country": "Taiwan",        "market_cap": 900e9,  "price": 178.0, "pe_fwd": 22.5, "ps_fwd": 10.8, "ev_ebitda": 14.2, "roe": 0.28, "ebitda_margin": 0.55, "div_yield": 0.014,  "vol_1y": 0.28, "beta": 1.15, "drawdown_1y": -0.20, "rev_cagr_3y": 0.18, "mom_12m": 0.25, "score_value": 60, "score_growth": 78, "score_quality": 90, "score_momentum": 70, "score_risk": 55},
     "AVGO":  {"sector": "Technology", "industry": "Semiconductors",            "country": "United States", "market_cap": 850e9,  "price": 185.0, "pe_fwd": 28.5, "ps_fwd": 16.2, "ev_ebitda": 22.8, "roe": 0.45, "ebitda_margin": 0.48, "div_yield": 0.012,  "vol_1y": 0.32, "beta": 1.25, "drawdown_1y": -0.18, "rev_cagr_3y": 0.20, "mom_12m": 0.30, "score_value": 45, "score_growth": 72, "score_quality": 82, "score_momentum": 72, "score_risk": 58},
 
@@ -409,7 +409,7 @@ _DEMO_RESEARCH: dict[str, dict] = {
         },
     },
     "GOOGL": {
-        "view": "BUY", "conviction": 70, "sector": "Technology",
+        "view": "BUY", "conviction": 70, "sector": "Communication Services",
         "thesis": "Google's search dominance with AI integration, YouTube's $40B+ ad revenue, and Cloud at 30%+ growth create a diversified growth engine. Trading at a discount to mega-cap peers despite AI Overviews actually increasing engagement and monetization.",
         "why_now": "AI Overviews rollout showing increased search engagement, disproving the narrative that AI search disrupts Google's moat.",
         "risks": "DOJ antitrust ruling could force distribution changes for Chrome and Android, costing billions in traffic acquisition savings.",
@@ -434,7 +434,7 @@ _DEMO_RESEARCH: dict[str, dict] = {
         },
     },
     "META": {
-        "view": "BUY", "conviction": 68, "sector": "Technology",
+        "view": "BUY", "conviction": 68, "sector": "Communication Services",
         "thesis": "Meta's Reels monetization, AI-driven engagement improvements, and WhatsApp business platform create a multi-year growth runway. Cost discipline under the 'Year of Efficiency' framework structurally improved margins. Reality Labs losses are contained relative to core profitability.",
         "why_now": "Reels monetization reaching parity with Feed, and AI recommendation engine driving 20%+ engagement increases.",
         "risks": "Reality Labs cash burn and regulatory pressure on data collection practices.",
@@ -459,7 +459,7 @@ _DEMO_RESEARCH: dict[str, dict] = {
         },
     },
     "AMZN": {
-        "view": "BUY", "conviction": 72, "sector": "Technology",
+        "view": "BUY", "conviction": 72, "sector": "Consumer Cyclical",
         "thesis": "Amazon's AWS reacceleration and retail margin expansion create a dual-engine growth story. AWS at $100B+ run-rate with AI services as the growth driver. Retail operating margins expanding from 2% to 5%+ as logistics network matures and ad revenue scales.",
         "why_now": "AWS growth reaccelerating to 17%+ as enterprise cloud migration resumes and AI workload demand surges.",
         "risks": "FTC antitrust actions and margin pressure from logistics investment cycles.",
