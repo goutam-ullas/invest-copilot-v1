@@ -8090,8 +8090,11 @@ html { scroll-behavior: smooth; }
 
 .researchEmpty { text-align: center; padding: 40px 20px; color: var(--muted); font-size: 0.88rem; }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .researchCardGrid { grid-template-columns: 1fr; }
+  .opportunityCard { padding: 14px !important; }
+  .oppWatchOut { padding: 5px 8px !important; margin: 6px 0 2px !important; gap: 3px !important; }
+  .portfolioStickyHeader { background: transparent; }
 }
 
 /* ── V2 Mobile Responsive ────────────────────────────────── */

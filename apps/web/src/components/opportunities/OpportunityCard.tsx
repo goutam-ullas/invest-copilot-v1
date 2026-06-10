@@ -335,13 +335,10 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
 
   return (
     <div
-      className={highlighted ? "oppCardHighlighted" : undefined}
+      className={`opportunityCard${highlighted ? " oppCardHighlighted" : ""}`}
       role="button"
       tabIndex={0}
       title={`Open ${o.symbol} research →`}
-      // Primary click opens the board directly (one click). The inline thesis
-      // preview is a secondary "Preview ▾" toggle in the header (was: card click
-      // only expanded, forcing a second "Open Board →" click — discoverability fix).
       onClick={() => onOpenResearch(o.symbol, buildContext(o))}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenResearch(o.symbol, buildContext(o)); }
@@ -354,6 +351,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         cursor: "pointer",
         transition: "border-color 0.15s",
         position: "relative",
+        overflow: "hidden",
       }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(26,143,212,0.4)")}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
@@ -637,12 +635,13 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
       {/* 8. Watch out for — Risk + Test/Falsifier */}
       {(o.primary_risk || o.falsifier) && (
         <div
+          className="oppWatchOut"
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 6,
-            margin: "12px 0 4px",
-            padding: "8px 10px",
+            gap: 4,
+            margin: "8px 0 4px",
+            padding: "6px 10px",
             background: "var(--bg-inset)",
             border: "1px solid var(--border, rgba(255,255,255,0.08))",
             borderRadius: 6,
@@ -650,55 +649,55 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         >
           <div
             style={{
-              fontSize: "0.6rem",
+              fontSize: "0.55rem",
               fontWeight: 700,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               color: "var(--muted)",
-              marginBottom: 2,
+              marginBottom: 1,
             }}
           >
             Watch out for
           </div>
           {o.primary_risk && (
-            <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
               <span
                 style={{
-                  fontSize: "0.62rem",
+                  fontSize: "0.58rem",
                   fontWeight: 700,
                   color: "var(--tone-bad, #f87171)",
                   textTransform: "uppercase",
                   letterSpacing: "0.04em",
                   flexShrink: 0,
-                  paddingTop: 2,
-                  minWidth: 38,
+                  paddingTop: 1,
+                  minWidth: 32,
                 }}
               >
                 Risk
               </span>
-              <span style={{ fontSize: "0.72rem", color: "var(--text)", lineHeight: 1.45 }}>
-                {truncateAtWord(o.primary_risk, 130)}
+              <span style={{ fontSize: "0.66rem", color: "var(--text)", lineHeight: 1.4 }}>
+                {truncateAtWord(o.primary_risk, 100)}
               </span>
             </div>
           )}
           {o.falsifier && (
-            <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
               <span
                 style={{
-                  fontSize: "0.62rem",
+                  fontSize: "0.58rem",
                   fontWeight: 700,
                   color: "var(--tone-warn, #fbbf24)",
                   textTransform: "uppercase",
                   letterSpacing: "0.04em",
                   flexShrink: 0,
-                  paddingTop: 2,
-                  minWidth: 38,
+                  paddingTop: 1,
+                  minWidth: 32,
                 }}
               >
                 Test
               </span>
-              <span style={{ fontSize: "0.72rem", color: "var(--text)", lineHeight: 1.45 }}>
-                {truncateAtWord(o.falsifier, 130)}
+              <span style={{ fontSize: "0.66rem", color: "var(--text)", lineHeight: 1.4 }}>
+                {truncateAtWord(o.falsifier, 100)}
               </span>
             </div>
           )}
