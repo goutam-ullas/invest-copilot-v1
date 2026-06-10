@@ -6827,7 +6827,7 @@ html { scroll-behavior: smooth; }
   .portfolioTabRow { flex-wrap: wrap; gap: 8px; }
   .portfolioSectionTabs { flex: 1 1 100%; min-width: 0; }
   .portfolioSectionTab {
-    min-height: 44px;
+    min-height: 34px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -8094,7 +8094,7 @@ html { scroll-behavior: smooth; }
   .researchCardGrid { grid-template-columns: 1fr; }
   .opportunityCard { padding: 14px !important; }
   .oppWatchOut { padding: 5px 8px !important; margin: 6px 0 2px !important; gap: 3px !important; }
-  .portfolioStickyHeader { background: transparent; }
+  .portfolioStickyHeader { margin-top: -8px; }
 }
 
 /* ── V2 Mobile Responsive ────────────────────────────────── */
@@ -8113,12 +8113,12 @@ html { scroll-behavior: smooth; }
   .rebalanceHeader { flex-direction: column; align-items: flex-start; }
   /* Fit all 6 section tabs within the screen width (no horizontal scroll):
      distribute them equally across the row with tighter padding/font. */
-  .portfolioSectionTabs { overflow-x: visible; gap: 2px; padding: 8px 8px; }
+  .portfolioSectionTabs { overflow-x: visible; gap: 2px; padding: 4px 8px 3px; }
   .portfolioSectionTab {
     flex: 1 1 0;
     min-width: 0;
-    padding: 6px 3px;
-    font-size: 0.72rem;
+    padding: 4px 3px;
+    font-size: 0.68rem;
     text-align: center;
     white-space: nowrap;
     /* Ellipsize rather than let a long label (Exposure/Findings/
