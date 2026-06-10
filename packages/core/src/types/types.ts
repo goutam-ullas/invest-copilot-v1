@@ -1758,3 +1758,26 @@ export type PolicyStanceSnapshot = {
   rows: PolicyStanceRow[];
   aggregate_by_region: PolicyStanceAggregate;
 };
+
+// Symbol lookup
+export type SymbolLookupResponse = {
+  count: number;
+  results: Array<{ symbol: string; name?: string | null; source?: string | null }>;
+};
+
+// Portfolio accounts
+export type AccountType =
+  | "taxable" | "traditional_ira" | "roth_ira" | "401k" | "403b"
+  | "hsa" | "529" | "trust" | "joint" | "custodial"
+  | "isa" | "sipp" | "lisa" | "gia" | "pea"
+  | "tax_deferred_intl" | "tax_free_intl" | "other";
+
+export type AccountInfo = {
+  account_id: string;
+  client_name?: string;
+  portfolio_type?: string;
+  account_type?: AccountType;
+  status?: string;
+  notes?: string;
+  created_at?: string;
+};

@@ -10,19 +10,10 @@ import {
 import { radius, space } from "@dawo/tokens";
 import { Screen, Section, Card, Txt, Pill, Button, useTheme } from "../../ui";
 import { Sparkline } from "../../components/Sparkline";
+import { viewTone, money, pctRatio, pctValue, type Tone } from "../../lib/verdict";
 
-type Tone = "good" | "warn" | "bad";
-function viewTone(view?: string | null): { tone: Tone; label: string } {
-  const v = (view ?? "").toUpperCase();
-  if (v === "POSITIVE") return { tone: "good", label: "Undervalued" };
-  if (v === "NEGATIVE") return { tone: "bad", label: "Overvalued" };
-  return { tone: "warn", label: "Fair value" };
-}
-const money = (v?: number | null) => (typeof v === "number" ? `$${v.toFixed(v < 10 ? 2 : 0)}` : "—");
-const pct = (v?: number | null) =>
-  typeof v === "number" ? `${v * 100 >= 0 ? "+" : ""}${(v * 100).toFixed(0)}%` : "—";
-const pctRaw = (v?: number | null) =>
-  typeof v === "number" ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%` : "—";
+const pct = (v?: number | null) => pctRatio(v);
+const pctRaw = (v?: number | null) => pctValue(v, 1);
 
 const WINDOWS: { key: string; label: string }[] = [
   { key: "month", label: "1M" },

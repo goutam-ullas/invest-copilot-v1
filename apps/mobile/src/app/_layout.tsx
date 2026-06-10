@@ -17,6 +17,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider, useTheme } from "../theme/ThemeProvider";
 import { installMobileAdapter } from "../platform/adapter";
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
+import { ToastProvider } from "../ui/Toast";
 
 // Configure @dawo/core with the mobile PlatformAdapter once, at module load.
 installMobileAdapter();
@@ -101,9 +102,11 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <SafeAreaProvider>
           <ThemeProvider>
-            <AuthProvider>
-              <RootStack />
-            </AuthProvider>
+            <ToastProvider>
+              <AuthProvider>
+                <RootStack />
+              </AuthProvider>
+            </ToastProvider>
           </ThemeProvider>
         </SafeAreaProvider>
       </QueryClientProvider>

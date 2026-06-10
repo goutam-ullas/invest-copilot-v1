@@ -23,6 +23,10 @@ import type {
   EnrichedHolding,
   PortfolioRiskAnalyticsResponse,
   StockPriceHistoryResponse,
+  PortfolioPerfResponse,
+  FactorExposureResponse,
+  SymbolLookupResponse,
+  AccountInfo,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -151,5 +155,70 @@ export function portfolioRiskAnalytics(accountId?: string | null) {
   return request<PortfolioRiskAnalyticsResponse>(
     `/portfolio/risk-analytics${qs({ account_id: accountId })}`,
     { timeoutMs: 45_000 },
+  );
+}
+
+/* ── Portfolio performance ───────────────────────────────────────── */
+export function portfolioPerformance(
+  window = "year",
+  accountId?: string | null,
+  region?: string | null,
+  benchmarks: string[] = ["SPY"],
+  opts: { includeSummary?: boolean } = {},
+) {
+  const params: Record<string, string | number | null | undefined> = {
+    window,
+    account_id: accountId,
+    region,
+  };
+  if (benchmarks.length) params.benchmarks = benchmarks.join(",");
+  if (!opts.includeSummary) params.include_summary = "false";
+  return request<PortfolioPerfResponse>(
+    `/portfolio/performance${qs(params)}`,
+    { timeoutMs: 30_000 },
+  );
+}
+
+/* ── Portfolio factor exposure ───────────────────────────────────── */
+export function portfolioFactorExposure(accountId?: string | null) {
+  return request<FactorExposureResponse>(
+    `/portfolio/factor-exposure${qs({ account_id: accountId })}`,
+    { timeoutMs: 60_000 },
+  );
+}
+
+/* ── Portfolio accounts ──────────────────────────────────────────── */
+export function portfolioAccounts() {
+  return request<{ ok: boolean; accounts: AccountInfo[] }>("/portfolio/accounts");
+}
+
+/* ── Position management ─────────────────────────────────────────── */
+export function addPosition(symbol: string, qty: number, avgCost: number, accountId?: string | null) {
+  return request<{ ok: boolean; symbol: string }>(
+    `/portfolio/positions${qs({ account_id: accountId })}`,
+    { method: "POST", body: { symbol, qty, avg_cost: avgCost } },
+  );
+}
+
+/* ── Symbol lookup ───────────────────────────────────────────────── */
+export function symbolLookup(q: string, region?: string | null, limit = 8) {
+  return request<SymbolLookupResponse>(
+    `/engines/symbol-lookup${qs({ q, limit, region })}`,
+  );
+}
+
+/* ── Sector research ─────────────────────────────────────────────── */
+export function sectorResearch() {
+  return request<any>("/engines/sector-research");
+}
+export function sectorDetail(sector: string) {
+  return request<any>(`/engines/sector-research/${encodeURIComponent(sector)}`);
+}
+
+/* ── NL Screener ─────────────────────────────────────────────────── */
+export function nlScreen(query: string, region = "us") {
+  return request<any>(
+    `/portfolio/nl-screen${qs({ region })}`,
+    { method: "POST", body: { query } },
   );
 }
