@@ -26,6 +26,10 @@ apps/web/.next/
 apps/web/.turbo/
 apps/web/tsconfig.tsbuildinfo
 
+# Tauri / Rust
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
 # Env / Secrets
 .env
 .env.*

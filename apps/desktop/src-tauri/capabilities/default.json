@@ -1,0 +1,28 @@
+{
+  "identifier": "default",
+  "description": "Default capabilities for the Dawo desktop app",
+  "windows": ["main", "symbol-*"],
+  "remote": {
+    "urls": ["https://www.dawo.ai/*", "https://dawo.ai/*"]
+  },
+  "permissions": [
+    "core:default",
+    "core:window:default",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-title",
+    "core:webview:default",
+    "opener:default",
+    "window-state:default",
+    "notification:default",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify",
+    "deep-link:default"
+  ]
+}

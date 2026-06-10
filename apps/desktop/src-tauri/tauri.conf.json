@@ -1,0 +1,47 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicedoc/schemas/main/tauri/tauri.conf.json",
+  "productName": "Dawo",
+  "version": "0.1.0",
+  "identifier": "ai.dawo.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "https://www.dawo.ai"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "title": "Dawo",
+        "url": "https://www.dawo.ai",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 700,
+        "hiddenTitle": true,
+        "decorations": true,
+        "center": true
+      }
+    ],
+    "withGlobalTauri": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "app"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/contact@example.com",
+      "icons/icon.icns"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["dawo"]
+      }
+    }
+  }
+}
