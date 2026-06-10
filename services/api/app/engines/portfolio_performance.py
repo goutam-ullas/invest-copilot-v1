@@ -335,6 +335,8 @@ def _compute_mwr_from_rows(
             td = row["trade_date"]
             if isinstance(td, str):
                 td = datetime.strptime(td[:10], "%Y-%m-%d")
+            elif hasattr(td, "year") and not isinstance(td, datetime):
+                td = datetime(td.year, td.month, td.day)
             amount = qty * px
         except Exception:
             continue
