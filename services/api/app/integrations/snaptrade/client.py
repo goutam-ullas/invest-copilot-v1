@@ -293,6 +293,13 @@ def get_activities(
     fallback = str(end_date)
     lots: list[dict] = []
     seen_ids: set[str] = set()
+    # Content-based dedup key to prevent the same trade from being imported
+    # twice via different sources (activities use activity_id, orders use
+    # brokerage_order_id — different IDs for the same underlying trade).
+    seen_trades: set[tuple] = set()
+
+    def _trade_key(lot: dict) -> tuple:
+        return (lot["symbol"], lot["action"], lot["qty"], lot["price"], lot["trade_date"])
 
     # 1. Paginated activities (primary source — full history)
     try:
@@ -316,6 +323,7 @@ def get_activities(
                 if lot and lot["lot_id"] not in seen_ids:
                     lots.append(lot)
                     seen_ids.add(lot["lot_id"])
+                    seen_trades.add(_trade_key(lot))
             if len(data) < limit:
                 break
             offset += limit
@@ -323,7 +331,8 @@ def get_activities(
         logger.warning("get_account_activities failed, trying fallback: %s", e)
 
     # 2. Orders fallback — catches recent executed orders that may not
-    #    yet appear in the activities feed
+    #    yet appear in the activities feed. Dedup by content so the same
+    #    trade isn't double-counted when it later appears in activities.
     try:
         response = client.account_information.get_user_account_orders(
             user_id=snaptrade_user_id,
@@ -337,9 +346,14 @@ def get_activities(
             if status not in ("EXECUTED", "FILLED"):
                 continue
             lot = _normalise_activity(o, fallback)
-            if lot and lot["lot_id"] not in seen_ids:
-                lots.append(lot)
-                seen_ids.add(lot["lot_id"])
+            if not lot or lot["lot_id"] in seen_ids:
+                continue
+            tk = _trade_key(lot)
+            if tk in seen_trades:
+                continue
+            lots.append(lot)
+            seen_ids.add(lot["lot_id"])
+            seen_trades.add(tk)
     except Exception as e:
         logger.warning("get_user_account_orders fallback failed: %s", e)
 

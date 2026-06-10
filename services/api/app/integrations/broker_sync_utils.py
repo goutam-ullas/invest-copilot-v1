@@ -122,6 +122,27 @@ def insert_new_lots(
         if qty <= 0 or price <= 0 or not trade_date:
             continue
 
+        # Content-based dedup: skip if an identical trade already exists under
+        # a different lot_id (e.g. order ID vs activity ID for the same trade).
+        existing = conn.execute(text("""
+            SELECT 1 FROM portfolio_lots
+            WHERE user_id = :user_id AND account_id = :account_id
+              AND symbol = :symbol AND action = :action
+              AND qty = :qty AND price = :price
+              AND trade_date = CAST(:trade_date AS DATE)
+            LIMIT 1
+        """), {
+            "user_id": user_id,
+            "account_id": account_id,
+            "symbol": sym,
+            "action": action,
+            "qty": round(qty, 6),
+            "price": round(price, 6),
+            "trade_date": trade_date,
+        }).first()
+        if existing:
+            continue
+
         result = conn.execute(text("""
             INSERT INTO portfolio_lots
                 (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, notes, source, created_at)
