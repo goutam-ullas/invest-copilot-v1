@@ -3,6 +3,7 @@ import "./globals.css";
 import { Inter } from "next/font/google";
 import type { Metadata, Viewport } from "next";
 import { ConsentProvider } from "@/providers/ConsentProvider";
+import { PostHogProvider } from "@/providers/PostHogProvider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -53,7 +54,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem("dawo_theme");var od=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var r;if(t==="dark"){r="dark";}else if(t==="light"){r="light";}else if(t==="system"){r=od?"dark":"light";}else{var li=false;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("-auth-token")!==-1){li=true;break;}}}catch(e){}if(!li&&document.cookie.indexOf("-auth-token")!==-1){li=true;}r=(li&&od)?"dark":"light";}document.documentElement.dataset.theme=r;}catch(e){document.documentElement.dataset.theme="light";}})();` }} />
       </head>
       <body>
-        <ConsentProvider>{children}</ConsentProvider>
+        {/* PostHog mounts at the ROOT (inside consent) so EVERY visitor is
+            tracked — incl. anonymous landing-page traffic. It used to live only
+            inside AuthenticatedApp, which mounts only when a session/demo token
+            exists, so fresh anonymous visitors were never initialized (no
+            metrics) and the anonymous→demo→signup funnel couldn't be stitched. */}
+        <ConsentProvider><PostHogProvider>{children}</PostHogProvider></ConsentProvider>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

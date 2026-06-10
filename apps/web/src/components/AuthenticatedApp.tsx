@@ -6,7 +6,6 @@ import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { PlanProvider } from "@/components/chat/PlanContext";
 import { PanelCommandProvider } from "@/providers/PanelCommandProvider";
-import { PostHogProvider } from "@/providers/PostHogProvider";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { AuthExpiredBanner } from "@/components/AuthExpiredBanner";
 
@@ -62,13 +61,13 @@ function AuthGate() {
 }
 
 export function AuthenticatedApp() {
+  // PostHog now initializes at the root layout (covers anonymous landing
+  // traffic too), so it's no longer wrapped here.
   return (
-    <PostHogProvider>
-      <Suspense fallback={<LoadingOverlay />}>
-        <AuthProvider skipRedirect>
-          <AuthGate />
-        </AuthProvider>
-      </Suspense>
-    </PostHogProvider>
+    <Suspense fallback={<LoadingOverlay />}>
+      <AuthProvider skipRedirect>
+        <AuthGate />
+      </AuthProvider>
+    </Suspense>
   );
 }
