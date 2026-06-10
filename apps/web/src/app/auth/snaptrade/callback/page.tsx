@@ -35,9 +35,17 @@ function SnapTradeCallbackInner() {
     if (authorizationId) {
       snaptradeCallback(authorizationId)
         .then((res) => {
-          setStatus("success");
-          setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}. Heading ${returnLabel}…`);
-          setTimeout(() => router.push(returnTarget), 1500);
+          if (res.status === "pending" || res.connections_created === 0) {
+            setStatus("pending");
+            setMessage(
+              "Your brokerage is still processing the connection — this can take up to 48 hours for some brokers (e.g. Interactive Brokers). " +
+              "We'll automatically sync your holdings once it's ready. You can close this page."
+            );
+          } else {
+            setStatus("success");
+            setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}. Heading ${returnLabel}…`);
+            setTimeout(() => router.push(returnTarget), 1500);
+          }
         })
         .catch((err) => {
           setStatus("error");

@@ -1775,6 +1775,21 @@ def _resolve_pending_snaptrade_connections(eng) -> None:
         if resolved:
             log.info("scheduler: resolved %d pending SnapTrade connections", resolved)
 
+        # Clean up stale pending rows older than 72 hours — user started the
+        # flow but never completed it (closed the SnapTrade portal, etc.)
+        with eng.begin() as conn:
+            stale_clause = (
+                "created_at < NOW() - INTERVAL '72 hours'"
+                if is_pg
+                else "created_at < datetime('now', '-72 hours')"
+            )
+            cleaned = conn.execute(text(
+                f"DELETE FROM broker_connections "
+                f"WHERE broker = 'snaptrade' AND status = 'pending' AND {stale_clause}"
+            )).rowcount
+            if cleaned:
+                log.info("scheduler: cleaned up %d stale pending SnapTrade rows (>72h)", cleaned)
+
     except Exception as e:
         log.warning("scheduler: _resolve_pending_snaptrade_connections failed: %s", e)
 

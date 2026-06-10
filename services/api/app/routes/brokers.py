@@ -503,7 +503,16 @@ def snaptrade_callback(req: SnapTradeCallbackReq, user_id: str = Depends(get_aut
 
     target_account = (pending[1] if pending else None) or settings.DEFAULT_ACCOUNT_ID
 
-    # Remove pending row(s)
+    # List new accounts from SnapTrade
+    from ..integrations.snaptrade.client import list_accounts
+    accounts = list_accounts(snap_user_id, user_secret)
+
+    # If brokerage hasn't finished processing yet (list_accounts empty),
+    # keep the pending rows so the background resolver can pick them up later.
+    if not accounts:
+        return {"ok": True, "connections_created": 0, "status": "pending"}
+
+    # Remove pending row(s) — only now that we have real accounts to replace them
     with eng.begin() as conn:
         conn.execute(
             text(
@@ -511,10 +520,6 @@ def snaptrade_callback(req: SnapTradeCallbackReq, user_id: str = Depends(get_aut
             ),
             {"uid": user_id},
         )
-
-    # List new accounts from SnapTrade
-    from ..integrations.snaptrade.client import list_accounts
-    accounts = list_accounts(snap_user_id, user_secret)
 
     created = 0
     for acct in accounts:
@@ -711,7 +716,7 @@ def list_connections(user_id: str = Depends(get_authenticated_user_id)):
                 SELECT connection_id, broker, display_name, account_id,
                        plaid_institution_name, status, last_sync_at, last_error, created_at
                 FROM broker_connections
-                WHERE user_id = :uid AND status != 'disconnected' AND status != 'pending'
+                WHERE user_id = :uid AND status != 'disconnected'
                 ORDER BY created_at DESC
                 """
             ),

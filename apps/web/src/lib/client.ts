@@ -1990,7 +1990,7 @@ export async function snaptradeConnectUrl(accountId?: string | null) {
 }
 
 export async function snaptradeCallback(authorizationId: string) {
-  return fetchJson<{ ok: boolean; connections_created: number }>(
+  return fetchJson<{ ok: boolean; connections_created: number; status?: string }>(
     "/portfolio/brokers/snaptrade/callback",
     {
       method: "POST",
