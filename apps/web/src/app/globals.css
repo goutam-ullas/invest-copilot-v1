@@ -8047,7 +8047,7 @@ html { scroll-behavior: smooth; }
    card grid keeps full width and doesn't push content past 375px. */
 .opportunitiesScreenRoot { padding-left: 28px; padding-right: 28px; }
 @media (max-width: 768px) {
-  .opportunitiesScreenRoot { padding-left: 10px; padding-right: 10px; overflow-x: hidden; }
+  .opportunitiesScreenRoot { padding-left: 10px; padding-right: 10px; overflow-x: hidden; width: 100%; min-width: 0; box-sizing: border-box; }
 }
 @media (max-width: 640px) {
   .opportunitiesScreenRoot { padding-left: 2px; padding-right: 2px; }
