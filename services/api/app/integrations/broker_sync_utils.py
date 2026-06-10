@@ -44,7 +44,7 @@ def upsert_broker_positions(
         sym = str(pos.get("symbol", "")).upper().strip()
         if not sym:
             continue
-        if _is_crypto_symbol(sym):
+        if len(sym) > 10 or _is_crypto_symbol(sym):
             skipped_crypto.append(sym)
             continue
         qty = float(pos.get("qty") or 0.0)
