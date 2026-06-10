@@ -272,10 +272,31 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
         </div>
       </div>
 
-      {/* MWR/TWR explainer when gap is large */}
+      {/* Return headline + MWR/TWR context */}
+      {returnMode === "mwr" && mwr != null && (
+        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "var(--card2, rgba(51,136,204,0.06))", borderRadius: 8, fontSize: "0.82rem", lineHeight: 1.5, display: "flex", alignItems: "baseline", gap: 8 }}>
+          <span style={{ fontWeight: 700, fontSize: "1.05rem", color: mwr >= 0 ? TONE_GOOD : TONE_BAD }}>
+            {mwr >= 0 ? "+" : ""}{(mwr * 100).toFixed(2)}%
+          </span>
+          <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
+            MWR (annualized, accounts for your buy/sell timing)
+            {twr != null ? ` · TWR ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
+          </span>
+        </div>
+      )}
+      {returnMode === "twr" && twr != null && (
+        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "var(--card2, rgba(51,136,204,0.06))", borderRadius: 8, fontSize: "0.82rem", lineHeight: 1.5, display: "flex", alignItems: "baseline", gap: 8 }}>
+          <span style={{ fontWeight: 700, fontSize: "1.05rem", color: twr >= 0 ? TONE_GOOD : TONE_BAD }}>
+            {twr >= 0 ? "+" : ""}{(twr * 100).toFixed(2)}%
+          </span>
+          <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
+            TWR (pure market performance, ignores cash flow timing)
+          </span>
+        </div>
+      )}
       {twr != null && mwr != null && Math.abs((mwr - twr) * 100) > 10 && (
-        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "rgba(51,136,204,0.08)", borderRadius: 8, fontSize: "0.75rem", color: "var(--muted)", lineHeight: 1.4 }}>
-          <strong style={{ color: "var(--fg)" }}>Why the gap?</strong>{" "}
+        <div style={{ padding: "6px 12px", margin: "0 0 4px", background: "rgba(51,136,204,0.08)", borderRadius: 8, fontSize: "0.75rem", color: "var(--muted)", lineHeight: 1.4 }}>
+          <strong style={{ color: "var(--text)" }}>Why the gap?</strong>{" "}
           TWR ({(twr * 100).toFixed(1)}%) measures pure market performance.
           MWR ({(mwr * 100).toFixed(1)}%) reflects your actual experience, accounting for contribution timing.
           A large gap means the timing of deposits or withdrawals significantly affected your returns.
