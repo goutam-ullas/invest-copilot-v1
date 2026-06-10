@@ -50,9 +50,12 @@ const STATUS_COLOR: Record<string, string> = {
 type Props = {
   onOpenSymbol?: (symbol: string) => void;
   onNavigate?: (screen: string) => void;
+  portfolioValue?: number;
+  portfolioDayChange?: number;
+  portfolioDayChangePct?: number;
 };
 
-export function MorningBriefCard({ onOpenSymbol, onNavigate }: Props) {
+export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, portfolioDayChange, portfolioDayChangePct }: Props) {
   const [brief, setBrief] = useState<MorningBrief | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(false);
@@ -108,8 +111,13 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate }: Props) {
     return null;
   }
 
-  const { portfolio_recap: recap, thesis_dashboard, calendar, daily_insight,
+  const { portfolio_recap: recapRaw, thesis_dashboard, calendar, daily_insight,
           suggested_action, pulse, streak } = brief;
+
+  const recap = { ...recapRaw };
+  if (portfolioValue != null) recap.total_value = portfolioValue;
+  if (portfolioDayChange != null) recap.day_change = portfolioDayChange;
+  if (portfolioDayChangePct != null) recap.day_change_pct = portfolioDayChangePct;
 
   const isThesisDashboardGated = thesis_dashboard && "gated" in thesis_dashboard;
   const isInsightGated = daily_insight && "gated" in daily_insight;

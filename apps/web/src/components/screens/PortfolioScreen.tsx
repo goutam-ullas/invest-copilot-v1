@@ -1303,6 +1303,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               window.location.hash = screen;
             }
           }}
+          portfolioValue={totalValue}
+          portfolioDayChange={dayChange}
+          portfolioDayChangePct={dayChangePct}
         />
       )}
 
