@@ -8094,10 +8094,9 @@ html { scroll-behavior: smooth; }
 .researchEmpty { text-align: center; padding: 40px 20px; color: var(--muted); font-size: 0.88rem; }
 
 @media (max-width: 768px) {
-  .researchCardGrid { grid-template-columns: 1fr; }
-  .opportunityCard { padding: 12px !important; overflow: hidden !important; word-wrap: break-word !important; overflow-wrap: break-word !important; }
-  .opportunityCard * { max-width: 100%; }
-  .oppWatchOut { padding: 6px 10px !important; margin: 6px 0 2px !important; gap: 4px !important; }
+  .contentZone { overflow-x: hidden; }
+  .researchCardGrid { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+  .opportunityCard { padding: 12px !important; overflow: hidden !important; width: 100% !important; max-width: 100% !important; overflow-wrap: break-word !important; }
   .portfolioStickyHeader { margin-top: -8px; }
 }
 

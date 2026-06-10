@@ -641,10 +641,14 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             flexDirection: "column",
             gap: 4,
             margin: "8px 0 4px",
-            padding: "6px 10px",
+            padding: "8px 12px",
             background: "var(--bg-inset)",
             border: "1px solid var(--border, rgba(255,255,255,0.08))",
             borderRadius: 6,
+            fontSize: "0.78rem",
+            color: "var(--text)",
+            lineHeight: 1.4,
+            overflow: "hidden",
           }}
         >
           <div
@@ -675,8 +679,8 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
               >
                 Risk
               </span>
-              <span style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.4 }}>
-                {truncateAtWord(o.primary_risk, 100)}
+              <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }}>
+                {truncateAtWord(o.primary_risk, 120)}
               </span>
             </div>
           )}
@@ -696,8 +700,8 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
               >
                 Test
               </span>
-              <span style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.4 }}>
-                {truncateAtWord(o.falsifier, 100)}
+              <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }}>
+                {truncateAtWord(o.falsifier, 120)}
               </span>
             </div>
           )}
