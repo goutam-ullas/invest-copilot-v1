@@ -8047,7 +8047,7 @@ html { scroll-behavior: smooth; }
    card grid keeps full width and doesn't push content past 375px. */
 .opportunitiesScreenRoot { padding-left: 28px; padding-right: 28px; }
 @media (max-width: 768px) {
-  .opportunitiesScreenRoot { padding-left: 10px; padding-right: 10px; }
+  .opportunitiesScreenRoot { padding-left: 10px; padding-right: 10px; overflow-x: hidden; }
 }
 @media (max-width: 640px) {
   .opportunitiesScreenRoot { padding-left: 2px; padding-right: 2px; }
@@ -8095,10 +8095,9 @@ html { scroll-behavior: smooth; }
 
 @media (max-width: 768px) {
   .researchCardGrid { grid-template-columns: 1fr; }
-  .opportunityCard { padding: 12px !important; }
-  .oppWatchOut { padding: 4px 6px !important; margin: 4px 0 2px !important; gap: 2px !important; }
-  .oppWatchOut > div:first-child { font-size: 0.44rem !important; margin-bottom: 0 !important; }
-  .oppWatchOut span { font-size: 0.54rem !important; line-height: 1.35 !important; }
+  .opportunityCard { padding: 12px !important; overflow: hidden !important; word-wrap: break-word !important; overflow-wrap: break-word !important; }
+  .opportunityCard * { max-width: 100%; }
+  .oppWatchOut { padding: 6px 10px !important; margin: 6px 0 2px !important; gap: 4px !important; }
   .portfolioStickyHeader { margin-top: -8px; }
 }
 

@@ -649,12 +649,12 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         >
           <div
             style={{
-              fontSize: "0.55rem",
+              fontSize: "0.6rem",
               fontWeight: 700,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               color: "var(--muted)",
-              marginBottom: 1,
+              marginBottom: 2,
             }}
           >
             Watch out for
@@ -675,7 +675,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
               >
                 Risk
               </span>
-              <span style={{ fontSize: "0.66rem", color: "var(--text)", lineHeight: 1.4 }}>
+              <span style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.4 }}>
                 {truncateAtWord(o.primary_risk, 100)}
               </span>
             </div>
@@ -696,7 +696,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
               >
                 Test
               </span>
-              <span style={{ fontSize: "0.66rem", color: "var(--text)", lineHeight: 1.4 }}>
+              <span style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.4 }}>
                 {truncateAtWord(o.falsifier, 100)}
               </span>
             </div>
