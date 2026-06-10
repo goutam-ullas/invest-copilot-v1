@@ -198,6 +198,81 @@ def get_holdings(
     return positions
 
 
+def trigger_transaction_sync(
+    snaptrade_user_id: str,
+    user_secret: str,
+) -> None:
+    """Trigger SnapTrade to pull transaction history from the brokerage.
+
+    Some brokers (e.g. IBKR) don't provide transactions until this is called.
+    The pull is async on SnapTrade's side; activities appear after a delay.
+    """
+    client = _client()
+    try:
+        auths = client.connections.list_brokerage_authorizations(
+            user_id=snaptrade_user_id,
+            user_secret=user_secret,
+        )
+        for auth in auths.body:
+            a = auth if isinstance(auth, dict) else auth.to_dict()
+            auth_id = a.get("id")
+            if not auth_id:
+                continue
+            client.connections.sync_brokerage_authorization_transactions(
+                authorization_id=auth_id,
+                user_id=snaptrade_user_id,
+                user_secret=user_secret,
+            )
+            logger.info("SnapTrade transaction sync triggered for auth=%s", auth_id)
+    except Exception as e:
+        logger.warning("trigger_transaction_sync failed: %s", e)
+
+
+_BUY_TYPES = {"BUY", "REINVEST", "BUY_TO_COVER"}
+_SELL_TYPES = {"SELL", "SELL_SHORT"}
+
+
+def _normalise_activity(a: dict, fallback_end_date: str) -> dict | None:
+    """Convert a raw SnapTrade activity/order dict into a normalised lot dict."""
+    action_raw = (a.get("type") or a.get("action") or "").upper().strip()
+    if action_raw in _BUY_TYPES:
+        action = "buy"
+    elif action_raw in _SELL_TYPES:
+        action = "sell"
+    else:
+        return None
+
+    ticker = _extract_ticker(a.get("symbol") or a.get("universal_symbol"))
+    if not ticker:
+        return None
+
+    qty = abs(float(a.get("units") or a.get("quantity") or a.get("filled_quantity") or a.get("total_quantity") or 0))
+    price = float(a.get("price") or a.get("execution_price") or 0)
+    if qty <= 0 or price <= 0:
+        return None
+
+    activity_id = (
+        a.get("id") or a.get("activity_id")
+        or a.get("brokerage_order_id") or ""
+    )
+    trade_date = (
+        a.get("trade_date") or a.get("settlement_date")
+        or a.get("time_executed") or a.get("time_placed")
+        or fallback_end_date
+    )
+    if isinstance(trade_date, str):
+        trade_date = trade_date[:10]
+
+    return {
+        "lot_id": f"snaptrade_{activity_id}",
+        "symbol": ticker,
+        "action": action,
+        "qty": qty,
+        "price": price,
+        "trade_date": trade_date,
+    }
+
+
 def get_activities(
     snaptrade_user_id: str,
     user_secret: str,
@@ -207,50 +282,63 @@ def get_activities(
 ) -> list[dict]:
     """
     Fetch transaction activities for a SnapTrade account.
+    Uses the newer paginated get_account_activities endpoint, then fills
+    in from get_user_account_orders for any recent executed orders not
+    already covered (some brokers populate orders before activities).
     Returns normalised lot list: [{lot_id, symbol, action, qty, price, trade_date}]
     """
     client = _client()
-    response = client.transactions_and_reporting.get_activities(
-        user_id=snaptrade_user_id,
-        user_secret=user_secret,
-        start_date=str(start_date),
-        end_date=str(end_date),
-    )
-
-    _BUY_TYPES = {"BUY", "REINVEST", "BUY_TO_COVER"}
-    _SELL_TYPES = {"SELL", "SELL_SHORT"}
-
+    fallback = str(end_date)
     lots: list[dict] = []
-    for act in response.body:
-        a = act if isinstance(act, dict) else act.to_dict()
-        action_raw = (a.get("type") or a.get("action") or "").upper().strip()
+    seen_ids: set[str] = set()
 
-        if action_raw in _BUY_TYPES:
-            action = "buy"
-        elif action_raw in _SELL_TYPES:
-            action = "sell"
-        else:
-            continue  # skip dividends, fees, transfers, etc.
+    # 1. Paginated activities (primary source — full history)
+    try:
+        offset = 0
+        limit = 1000
+        while True:
+            response = client.account_information.get_account_activities(
+                user_id=snaptrade_user_id,
+                user_secret=user_secret,
+                account_id=account_id,
+                start_date=str(start_date),
+                end_date=str(end_date),
+                offset=offset,
+                limit=limit,
+            )
+            body = response.body
+            data = body.get("data", []) if isinstance(body, dict) else (body if isinstance(body, list) else [])
+            for act in data:
+                a = act if isinstance(act, dict) else act.to_dict()
+                lot = _normalise_activity(a, fallback)
+                if lot and lot["lot_id"] not in seen_ids:
+                    lots.append(lot)
+                    seen_ids.add(lot["lot_id"])
+            if len(data) < limit:
+                break
+            offset += limit
+    except Exception as e:
+        logger.warning("get_account_activities failed, trying fallback: %s", e)
 
-        ticker = _extract_ticker(a.get("symbol"))
-        if not ticker:
-            continue
-
-        qty = abs(float(a.get("units") or a.get("quantity") or 0))
-        price = float(a.get("price") or 0)
-        if qty <= 0 or price <= 0:
-            continue
-
-        activity_id = a.get("id") or a.get("activity_id") or ""
-        trade_date = a.get("trade_date") or a.get("settlement_date") or str(end_date)
-
-        lots.append({
-            "lot_id": f"snaptrade_{activity_id}",
-            "symbol": ticker,
-            "action": action,
-            "qty": qty,
-            "price": price,
-            "trade_date": trade_date,
-        })
+    # 2. Orders fallback — catches recent executed orders that may not
+    #    yet appear in the activities feed
+    try:
+        response = client.account_information.get_user_account_orders(
+            user_id=snaptrade_user_id,
+            user_secret=user_secret,
+            account_id=account_id,
+        )
+        orders = response.body if isinstance(response.body, list) else response.body.get("data", [])
+        for order in orders:
+            o = order if isinstance(order, dict) else order.to_dict()
+            status = (o.get("status") or "").upper()
+            if status not in ("EXECUTED", "FILLED"):
+                continue
+            lot = _normalise_activity(o, fallback)
+            if lot and lot["lot_id"] not in seen_ids:
+                lots.append(lot)
+                seen_ids.add(lot["lot_id"])
+    except Exception as e:
+        logger.warning("get_user_account_orders fallback failed: %s", e)
 
     return lots

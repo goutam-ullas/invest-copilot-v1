@@ -82,7 +82,12 @@ def sync_snaptrade_connection(
     snap_user_id = secret_row["snaptrade_user_id"]
     user_secret = decrypt_token(secret_row["user_secret_enc"])
 
-    # 3. Fetch holdings → positions
+    # 3. Trigger transaction sync so SnapTrade pulls history from the brokerage.
+    #    This is async — the data may not appear until the next sync cycle,
+    #    but we call it every time to ensure the pipeline stays primed.
+    snaptrade_client.trigger_transaction_sync(snap_user_id, user_secret)
+
+    # 4. Fetch holdings → positions
     raw_positions = snaptrade_client.get_holdings(snap_user_id, user_secret, snap_account_id)
 
     positions: list[dict] = []
@@ -97,7 +102,7 @@ def sync_snaptrade_connection(
             "avg_cost": p.get("avg_cost"),
         })
 
-    # 4. Fetch activities → lots
+    # 5. Fetch activities → lots
     end_date = date.today()
     if last_sync_at:
         start_date = end_date - timedelta(days=_REFRESH_DAYS)
@@ -108,7 +113,7 @@ def sync_snaptrade_connection(
         snap_user_id, user_secret, snap_account_id, start_date, end_date,
     )
 
-    # 5. Write to DB using shared broker_sync_utils
+    # 6. Write to DB using shared broker_sync_utils
     positions_upserted = 0
     lots_inserted = 0
 
@@ -118,7 +123,7 @@ def sync_snaptrade_connection(
         if lots_inserted > 0:
             recompute_positions_for_account(conn, account_id, user_id)
 
-    # 6. Update connection status
+    # 7. Update connection status
     now = datetime.now(timezone.utc)
     with eng.begin() as conn:
         conn.execute(
