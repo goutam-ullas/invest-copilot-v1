@@ -6735,7 +6735,9 @@ html { scroll-behavior: smooth; }
   position: sticky;
   top: 0;
   z-index: 10;
-  background: var(--bg);
+  background: var(--bg-blur, color-mix(in srgb, var(--bg) 82%, transparent));
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
   padding-top: 0;
   margin-top: 0;
 }
