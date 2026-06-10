@@ -72,21 +72,22 @@ def _build_portfolio_recap(conn, user_id: str) -> dict:
         return {"total_value": 0, "day_change": 0, "day_change_pct": 0,
                 "spy_change_pct": 0, "top_movers": [], "position_count": 0}
 
-    symbols = [str(r[0]).upper() for r in positions if r[0]]
-    total_value = 0.0
     holdings = []
 
     for row in positions:
         sym = str(row[0]).upper()
         qty = float(row[1] or 0)
-        price = float(row[3] or row[2] or 0)
-        val = qty * price
-        total_value += val
-        holdings.append({"symbol": sym, "qty": qty, "price": price, "value": val})
+        holdings.append({"symbol": sym, "qty": qty})
 
-    # Get yesterday's close for each symbol to compute day change
+    # Use market_price_daily as the single price source for both
+    # total_value and day_change so the numbers are consistent.
+    # Previous logic mixed broker mkt_price (denominator) with daily
+    # closes (numerator), and divided by today's value instead of
+    # yesterday's — both caused the % to diverge from the header.
     movers = []
     total_day_change = 0.0
+    total_prev_value = 0.0
+    total_value = 0.0
     for h in holdings:
         sym = h["symbol"]
         try:
@@ -100,11 +101,16 @@ def _build_portfolio_recap(conn, user_id: str) -> dict:
                 change_pct = ((today_close - prev_close) / prev_close * 100) if prev_close else 0
                 day_change_val = (today_close - prev_close) * h["qty"]
                 total_day_change += day_change_val
+                total_prev_value += prev_close * h["qty"]
+                total_value += today_close * h["qty"]
                 movers.append({
                     "symbol": sym,
                     "change_pct": round(change_pct, 2),
                     "change_value": round(day_change_val, 2),
                 })
+            elif len(rows) == 1:
+                total_value += float(rows[0][0]) * h["qty"]
+                total_prev_value += float(rows[0][0]) * h["qty"]
         except Exception:
             pass
 
@@ -126,7 +132,7 @@ def _build_portfolio_recap(conn, user_id: str) -> dict:
     except Exception:
         pass
 
-    day_change_pct = round((total_day_change / total_value * 100) if total_value else 0, 2)
+    day_change_pct = round((total_day_change / total_prev_value * 100) if total_prev_value else 0, 2)
 
     return {
         "total_value": round(total_value, 2),
