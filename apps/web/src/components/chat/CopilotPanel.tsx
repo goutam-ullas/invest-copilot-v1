@@ -1007,7 +1007,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             }
             currentSymbol={rightView === "board" ? boardSymbol : currentSymbolForChat}
             holdings={portfolioSymbols}
-            hasPortfolio={portfolioSymbols.length > 0}
+            hasPortfolio={portfolioSymbols.length > 0 || isDemoSession}
             isDemoSession={isDemoSession}
             onSend={(msg) => { sendWithContext(msg); setChatSendCount((c) => c + 1); }}
             onUpload={() => fileInputRef.current?.click()}

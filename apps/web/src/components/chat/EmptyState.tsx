@@ -58,19 +58,12 @@ function biggestSector(holdings: Holding[]): { name: string; pct: number } | nul
 }
 
 function buildCards(props: Props): { heading: string; cards: Card[] } {
-  const { screen, currentSymbol, holdings, hasPortfolio, isDemoSession } = props;
+  const { screen, currentSymbol, holdings, hasPortfolio } = props;
 
-  if (isDemoSession) {
-    return {
-      heading: "Exploring a sample portfolio",
-      cards: [
-        { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Review this portfolio", subtitle: "What stands out?", message: "Give me a quick review of this sample portfolio. What stands out?" },
-        { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Biggest risk?", subtitle: "Where could this go wrong", message: "What is the single biggest risk in this portfolio?" },
-        { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Stress test: tech crash", subtitle: "What if tech drops 30%?", message: "What happens to this portfolio if tech stocks drop 30%?" },
-        { icon: "M4 6h16M4 12h8m-8 6h16", label: "Missing sectors?", subtitle: "Find the gaps", message: "What sectors is this portfolio missing? Suggest quality stocks to fill the gaps." },
-      ],
-    };
-  }
+  // Demo runs the same per-tab logic as a signed-in session — the sample
+  // portfolio (holdings populated, hasPortfolio true) drives the cards. The
+  // sample context is conveyed by the slim banner in EmptyState, not by
+  // overriding every tab with a generic demo set.
 
   if (currentSymbol) {
     return {
@@ -113,7 +106,9 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     cards.push({ icon: "M12 6v6m0 0v6m0-6h6m-6 0H6", label: "What's my best move?", subtitle: "Top priorities right now", message: "What are the top 3 things I should be paying attention to in my portfolio right now? Rank by impact." });
 
     // Data-derived heading — brief observation, not a greeting
-    let heading = `${holdings.length} holdings`;
+    // holdings can be momentarily empty in demo (the chat's enriched-holdings
+    // fetch may lag the sample load); show a clean heading instead of "0 holdings".
+    let heading = holdings.length > 0 ? `${holdings.length} holdings` : "Your sample portfolio";
     if (top.length > 0) {
       const topSym = top[0].symbol;
       const topPct = ((top[0].weight ?? 0) * 100).toFixed(0);
@@ -238,6 +233,12 @@ export function EmptyState(props: Props) {
 
   return (
     <div className="chatEmpty">
+      {props.isDemoSession && (
+        <div className="chatEmptyDemoBanner">
+          You&rsquo;re exploring a sample 8-stock tech-heavy portfolio. When you&rsquo;re ready,{" "}
+          <a href="/signup">sign up free</a> to import your own holdings.
+        </div>
+      )}
       <div className="chatEmptyTitle">{heading}</div>
       <div className="chatEmptyCards">
         {cards.map((c) => (

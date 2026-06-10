@@ -3802,6 +3802,28 @@ html { scroll-behavior: smooth; }
   padding: 40px 20px;
 }
 
+/* Slim sample banner shown above the per-tab empty state in demo mode (the
+   demo now mirrors a signed-in session — per-tab heading + cards + chips — with
+   just this banner for sample context). */
+.chatEmptyDemoBanner {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-2, var(--muted));
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  padding: 8px 13px;
+  margin-bottom: 16px;
+  max-width: 420px;
+  text-align: center;
+}
+.chatEmptyDemoBanner a {
+  color: var(--accent-text, var(--accent));
+  font-weight: 600;
+  text-decoration: none;
+}
+.chatEmptyDemoBanner a:hover { text-decoration: underline; }
+
 .chatEmptyTitle {
   font-size: 1.5rem;
   font-weight: 700;

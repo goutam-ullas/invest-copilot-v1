@@ -407,10 +407,10 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
     return postAnalysisChips(tools, holdings, ctx.lastToolResults);
   }
 
-  // Portfolio tab: demo keeps the curated sample-portfolio set (no real-entity
-  // assumptions, lighter for first-time visitors); real users get the
-  // holdings-derived chips.
-  if (ctx.screen === "portfolio") return ctx.isDemoSession ? DEMO_CHIPS : portfolioChips(holdings);
+  // Portfolio tab: holdings-derived chips for everyone, demo included — the
+  // sample portfolio behaves like a real one, so demo gets the same per-tab
+  // experience as a signed-in session (just with a slim sample banner).
+  if (ctx.screen === "portfolio") return portfolioChips(holdings);
   if (ctx.screen === "analysis") return analysisChips(holdings);
   if (ctx.screen === "research") return researchChips(holdings);
 

@@ -260,33 +260,31 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions(stored);
       setCurrentSessionId(stored[0].id);
       const restored = loadMessages(stored[0].id);
-      // For demo sessions: if the restored messages are empty, seed the welcome message
-      if (isDemoSession && restored.length === 0) {
-        const welcomeMsg: UnifiedMessage = { id: genId(), type: "assistant", content: DEMO_WELCOME, streaming: false, ts: Date.now() };
-        setMessages([welcomeMsg]);
-        saveMessages(stored[0].id, [welcomeMsg]);
-      } else {
-        // 2026-05-16 migration: strip legacy "Welcome! " prefix from
-        // the cached opening assistant message in demo sessions, so
-        // returning visitors don't see the old text.
-        // Also: a demo welcome that persisted in chat history must NOT leak into
-        // a signed-in (non-demo) session. Sign-out/in clears the demo token but
-        // not the stored chat, so the seeded DEMO_WELCOME would otherwise be
-        // restored here — and because the chat then has a message, it hides the
-        // per-tab empty state. Drop a leading DEMO_WELCOME when not in demo.
-        const migrated = isDemoSession
-          ? restored.map((m, i) =>
-              i === 0 && m.type === "assistant" && typeof m.content === "string" && m.content.startsWith("Welcome! ")
-                ? { ...m, content: m.content.slice("Welcome! ".length) }
-                : m
-            )
-          : (restored.length > 0 && restored[0].type === "assistant" && restored[0].content === DEMO_WELCOME
-              ? restored.slice(1)
-              : restored);
-        setMessages(migrated);
-        if (migrated !== restored) {
-          try { saveMessages(stored[0].id, migrated); } catch {}
-        }
+      // Demo no longer shows a blocking welcome message — it shows the per-tab
+      // empty state (heading + cards + chips), exactly like a signed-in session,
+      // plus a slim sample banner (rendered in EmptyState). So migrate the
+      // cached opening message: strip the legacy "Welcome! " prefix, and DROP a
+      // leading DEMO_WELCOME (demo OR signed-in — a persisted demo welcome must
+      // not hide the per-tab empty state).
+      let migrated = restored;
+      let changed = false;
+      const first = restored[0];
+      if (first && first.type === "assistant" && typeof first.content === "string" && first.content.startsWith("Welcome! ")) {
+        migrated = restored.map((m, i) =>
+          i === 0 && m.type === "assistant" && typeof m.content === "string"
+            ? { ...m, content: m.content.slice("Welcome! ".length) }
+            : m
+        );
+        changed = true;
+      }
+      const head = migrated[0];
+      if (head && head.type === "assistant" && head.content === DEMO_WELCOME) {
+        migrated = migrated.slice(1);
+        changed = true;
+      }
+      setMessages(migrated);
+      if (changed) {
+        try { saveMessages(stored[0].id, migrated); } catch {}
       }
     } else {
       const id = genId();
@@ -294,12 +292,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions([initial]);
       setCurrentSessionId(id);
       saveSessions([initial]);
-      // Seed demo welcome message into the fresh session
-      if (isDemoSession) {
-        const welcomeMsg: UnifiedMessage = { id: genId(), type: "assistant", content: DEMO_WELCOME, streaming: false, ts: Date.now() };
-        setMessages([welcomeMsg]);
-        saveMessages(id, [welcomeMsg]);
-      }
+      // No demo welcome seeding — demo shows the per-tab empty state + a slim
+      // sample banner (EmptyState), same as a signed-in session.
     }
     mountedRef.current = true;
   }, [isDemoSession]);
