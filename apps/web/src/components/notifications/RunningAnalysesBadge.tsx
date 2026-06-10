@@ -33,15 +33,25 @@ export function RunningAnalysesBadge() {
     return () => window.removeEventListener("mousedown", onClick);
   }, [open]);
 
-  if (activeRuns.length === 0) return null;
+  // Client-side staleness: hide runs with no update in 15+ min (likely crashed)
+  const STALE_MS = 15 * 60 * 1000;
+  const STUCK_MS = 10 * 60 * 1000;
+  const now = Date.now();
+  const liveRuns = activeRuns.filter((r) => {
+    const ts = r.updated_at || r.started_at;
+    if (!ts) return true;
+    return now - new Date(ts).getTime() < STALE_MS;
+  });
 
-  const hasRunning = activeRuns.some((r) => r.status === "running");
+  if (liveRuns.length === 0) return null;
+
+  const hasRunning = liveRuns.some((r) => r.status === "running");
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
         onClick={() => setOpen((v) => !v)}
-        title={`${activeRuns.length} analysis${activeRuns.length > 1 ? "es" : ""} running`}
+        title={`${liveRuns.length} analysis${liveRuns.length > 1 ? "es" : ""} running`}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -67,7 +77,7 @@ export function RunningAnalysesBadge() {
             animation: hasRunning ? "dawoBadgePulse 1.6s ease-in-out infinite" : "none",
           }}
         />
-        {activeRuns.length} running
+        {liveRuns.length} running
       </button>
       {open && (
         <div
@@ -98,24 +108,38 @@ export function RunningAnalysesBadge() {
           >
             Running analyses
           </div>
-          {activeRuns.map((r) => {
-            const stageLabel = r.current_stage_name || (r.status === "queued" ? "Queued" : "Starting");
+          {liveRuns.map((r) => {
             const elapsedSec = r.started_at
-              ? Math.max(0, Math.floor((Date.now() - new Date(r.started_at).getTime()) / 1000))
+              ? Math.max(0, Math.floor((now - new Date(r.started_at).getTime()) / 1000))
               : null;
+            const isStuck = elapsedSec != null && elapsedSec >= STUCK_MS / 1000;
+            const stageLabel = isStuck
+              ? "May be stuck"
+              : r.current_stage_name || (r.status === "queued" ? "Queued" : "Starting");
             const elapsedLabel =
               elapsedSec == null
                 ? ""
                 : elapsedSec < 60
                   ? `${elapsedSec}s`
-                  : `${Math.floor(elapsedSec / 60)}m ${elapsedSec % 60}s`;
+                  : `${Math.floor(elapsedSec / 60)}m`;
             return (
               <button
                 key={r.run_id}
                 onClick={() => {
                   setOpen(false);
                   if (typeof window !== "undefined") {
-                    window.location.hash = `symbol/${r.symbol}`;
+                    const target = `#symbol/${r.symbol}`;
+                    if (window.location.hash === target) {
+                      // Already on this symbol — force re-navigation by
+                      // briefly clearing hash then restoring it so the
+                      // hashchange listener re-processes the symbol.
+                      window.location.hash = "";
+                      requestAnimationFrame(() => {
+                        window.location.hash = `symbol/${r.symbol}`;
+                      });
+                    } else {
+                      window.location.hash = `symbol/${r.symbol}`;
+                    }
                   }
                 }}
                 style={{
@@ -143,9 +167,13 @@ export function RunningAnalysesBadge() {
                     width: 12,
                     height: 12,
                     borderRadius: "50%",
-                    border: "2px solid rgba(26, 143, 212, 0.25)",
-                    borderTopColor: "var(--accent, #1A8FD4)",
-                    animation: "dawoSpin 0.9s linear infinite",
+                    border: isStuck
+                      ? "2px solid var(--tone-warn, #e6a700)"
+                      : "2px solid rgba(26, 143, 212, 0.25)",
+                    borderTopColor: isStuck
+                      ? "var(--tone-warn, #e6a700)"
+                      : "var(--accent, #1A8FD4)",
+                    animation: isStuck ? "none" : "dawoSpin 0.9s linear infinite",
                     flexShrink: 0,
                   }}
                 />
@@ -154,7 +182,9 @@ export function RunningAnalysesBadge() {
                   <div
                     style={{
                       fontSize: "0.72rem",
-                      color: "var(--muted, rgba(255,255,255,0.6))",
+                      color: isStuck
+                        ? "var(--tone-warn, #e6a700)"
+                        : "var(--muted, rgba(255,255,255,0.6))",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
