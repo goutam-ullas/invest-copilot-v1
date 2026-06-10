@@ -157,7 +157,9 @@ def _build_calendar(conn, symbols: list[str]) -> list[dict]:
     now = datetime.now(timezone.utc)
     week_end = now + timedelta(days=7)
 
-    # Earnings calendar
+    # Earnings calendar — deduplicate by symbol, keeping the most
+    # recently updated row (Finnhub often shifts the report_date as
+    # the actual date approaches, creating near-duplicate rows).
     try:
         with conn.begin_nested():
             placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
@@ -165,17 +167,22 @@ def _build_calendar(conn, symbols: list[str]) -> list[dict]:
             params["start"] = now.strftime("%Y-%m-%d")
             params["end"] = week_end.strftime("%Y-%m-%d")
             rows = conn.execute(text(
-                f"SELECT symbol, report_date FROM earnings_calendar "
+                f"SELECT symbol, report_date, updated_at FROM earnings_calendar "
                 f"WHERE symbol IN ({placeholders}) "
                 f"AND report_date >= :start AND report_date <= :end "
-                f"ORDER BY report_date ASC LIMIT 10"
+                f"ORDER BY updated_at DESC LIMIT 50"
             ), params).fetchall()
+            seen_earnings: set[str] = set()
             for r in rows:
+                sym = str(r[0])
+                if sym in seen_earnings:
+                    continue
+                seen_earnings.add(sym)
                 events.append({
-                    "symbol": str(r[0]),
+                    "symbol": sym,
                     "event_type": "earnings",
                     "date": str(r[1]),
-                    "detail": f"{r[0]} earnings report",
+                    "detail": f"{sym} earnings report",
                 })
     except Exception:
         pass
