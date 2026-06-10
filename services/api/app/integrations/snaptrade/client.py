@@ -242,8 +242,10 @@ def _normalise_activity(a: dict, fallback_end_date: str) -> dict | None:
     else:
         return None
 
-    ticker = _extract_ticker(a.get("symbol") or a.get("universal_symbol"))
-    if not ticker:
+    # Try universal_symbol first (orders use UUID in "symbol", real ticker in
+    # "universal_symbol"), then fall back to "symbol" for activities.
+    ticker = _extract_ticker(a.get("universal_symbol")) or _extract_ticker(a.get("symbol"))
+    if not ticker or len(ticker) > 10:
         return None
 
     qty = abs(float(a.get("units") or a.get("quantity") or a.get("filled_quantity") or a.get("total_quantity") or 0))
