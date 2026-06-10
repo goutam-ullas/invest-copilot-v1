@@ -708,15 +708,33 @@ def compute_portfolio_performance(
         n_days=calendar_days,
     )
 
-    # Compute MWR from lots + NAV
-    mwr = _compute_mwr_from_rows(
+    # Compute MWR from lots + NAV.
+    # XIRR returns an annualized rate; de-annualize to a cumulative return
+    # for the actual window so it's comparable to the cumulative TWR shown
+    # alongside it (e.g. 14.5% TWR vs 70.9% MWR was confusing when both
+    # represent the same ~3-month period — the gap was annualization, not
+    # a real difference in money-weighted performance).
+    mwr_annualized = _compute_mwr_from_rows(
         lots_rows=_lots_rows,
         start_nav=nav_values[0] if nav_values else 0,
         end_nav=nav_values[-1] if nav_values else 0,
         start_date_str=dates[0] if dates else since_date,
         end_date_str=dates[-1] if dates else since_date,
     )
-    metrics["mwr"] = round(mwr, 4) if mwr is not None else None
+    if mwr_annualized is not None and len(dates) >= 2:
+        try:
+            _d0 = datetime.strptime(dates[0], "%Y-%m-%d")
+            _d1 = datetime.strptime(dates[-1], "%Y-%m-%d")
+            period_days = max((_d1 - _d0).days, 1)
+            mwr_cumulative = (1 + mwr_annualized) ** (period_days / 365.25) - 1
+            metrics["mwr"] = round(mwr_cumulative, 4)
+            metrics["mwr_annualized"] = round(mwr_annualized, 4)
+        except Exception:
+            metrics["mwr"] = round(mwr_annualized, 4)
+            metrics["mwr_annualized"] = round(mwr_annualized, 4)
+    else:
+        metrics["mwr"] = round(mwr_annualized, 4) if mwr_annualized is not None else None
+        metrics["mwr_annualized"] = round(mwr_annualized, 4) if mwr_annualized is not None else None
 
     plain_english = _plain_english_summary(metrics, positions, window, bench_found) if include_summary else ""
 

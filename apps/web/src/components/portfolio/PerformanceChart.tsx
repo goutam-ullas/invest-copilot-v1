@@ -178,6 +178,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
   const metrics = data?.metrics || {};
   const twr = data?.twr ?? metrics.twr;
   const mwr = metrics.mwr;
+  const mwrAnnualized = metrics.mwr_annualized;
 
   const totalReturn = data?.portfolio_return_series;
   const lastReturn = Array.isArray(totalReturn) && totalReturn.length > 0
@@ -274,12 +275,13 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
 
       {/* Return headline + MWR/TWR context */}
       {returnMode === "mwr" && mwr != null && (
-        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "var(--card2, rgba(51,136,204,0.06))", borderRadius: 8, fontSize: "0.82rem", lineHeight: 1.5, display: "flex", alignItems: "baseline", gap: 8 }}>
+        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "var(--card2, rgba(51,136,204,0.06))", borderRadius: 8, fontSize: "0.82rem", lineHeight: 1.5, display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
           <span style={{ fontWeight: 700, fontSize: "1.05rem", color: mwr >= 0 ? TONE_GOOD : TONE_BAD }}>
             {mwr >= 0 ? "+" : ""}{(mwr * 100).toFixed(2)}%
           </span>
           <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
-            MWR (annualized, accounts for your buy/sell timing)
+            MWR (accounts for your buy/sell timing)
+            {mwrAnnualized != null && Math.abs(mwrAnnualized - mwr) > 0.005 ? ` · ${mwrAnnualized >= 0 ? "+" : ""}${(mwrAnnualized * 100).toFixed(1)}% annualized` : ""}
             {twr != null ? ` · TWR ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
           </span>
         </div>
