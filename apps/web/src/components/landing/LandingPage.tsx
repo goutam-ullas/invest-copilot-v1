@@ -146,7 +146,7 @@ export function LandingPage() {
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="#depth" className="landingNavLink">What&apos;s behind a verdict</a>
-          <a href="/track-record" className="landingNavLink">Methodology</a>
+          <a href="/methodology" className="landingNavLink">Methodology</a>
           <a href="/login" className="landingNavLink">Sign in</a>
           <a href="/demo" className="landingNavCta">See it live</a>
         </div>
@@ -342,7 +342,7 @@ export function LandingPage() {
             the methodology is public and the live numbers are one click away. A general chatbot can&apos;t show
             you this, because it never kept score.
           </p>
-          <a href="/track-record" className="landingCtaPrimary" style={{ fontSize: "0.85rem", padding: "9px 18px" }}>See our methodology →</a>
+          <a href="/methodology" className="landingCtaPrimary" style={{ fontSize: "0.85rem", padding: "9px 18px" }}>See our methodology →</a>
         </div>
         <div className="landingTrustGrid" style={{ marginTop: 8 }}>
           <div className="landingTrustItem">
@@ -420,7 +420,7 @@ export function LandingPage() {
         </div>
         <div className="landingFooterLinks">
           <a href="/demo">Demo</a>
-          <a href="/track-record">Methodology</a>
+          <a href="/methodology">Methodology</a>
           <a href="/glossary">Glossary</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>

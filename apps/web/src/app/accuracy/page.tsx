@@ -490,11 +490,10 @@ export default function BenchmarksPage() {
         <a href="/" className="landingBrand">Dawo</a>
         <div className="landingNavLinks">
           <a href="/#how" className="landingNavLink">How it works</a>
-          <a href="/#sample" className="landingNavLink">Sample</a>
-          <a href="/accuracy" className="landingNavLink">Accuracy</a>
-          <a href="/#faq" className="landingNavLink">FAQ</a>
+          <a href="/#depth" className="landingNavLink">What&apos;s behind a verdict</a>
+          <a href="/methodology" className="landingNavLink">Methodology</a>
           <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/signup" className="landingNavCta">Get started free</a>
+          <a href="/demo" className="landingNavCta">See it live</a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -793,7 +792,7 @@ export default function BenchmarksPage() {
               metrics will publish as they reach statistical significance.
             </p>
             <a
-              href="/track-record"
+              href="/methodology"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -809,7 +808,7 @@ export default function BenchmarksPage() {
                 textDecoration: "none",
               }}
             >
-              View the live track record →
+              View the methodology →
             </a>
           </div>
         </div>

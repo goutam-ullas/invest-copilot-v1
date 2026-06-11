@@ -1,19 +1,19 @@
 import type { Metadata } from "next";
 
 // The page itself is a Client Component (live calibration data), so it can't
-// export metadata. This server-side segment layout gives /track-record its own
+// export metadata. This server-side segment layout gives /methodology its own
 // title + self-referential canonical (was inheriting the homepage's).
 export const metadata: Metadata = {
   title: { absolute: "Dawo Methodology — Research Accuracy, Hit Rate & Calibration" },
   description:
     "How accurate is Dawo's stock research? Directional hit rate, Information Coefficient, profit factor, and conviction calibration — measured against real market returns with pre-committed, published thresholds. We publish misses as loudly as wins.",
-  alternates: { canonical: "/track-record" },
+  alternates: { canonical: "/methodology" },
   openGraph: {
     title: "Dawo Methodology — Research Accuracy & Calibration",
     description:
       "Directional hit rate, IC, profit factor, and conviction calibration measured against real outcomes with published thresholds.",
     type: "website",
-    url: "/track-record",
+    url: "/methodology",
   },
   twitter: {
     card: "summary_large_image",

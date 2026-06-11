@@ -411,7 +411,7 @@ export function MobileMenuToggle() {
         <div className="landingMobileMenu" onClick={() => setOpen(false)}>
           <a href="#how">How it works</a>
           <a href="#depth">What&apos;s behind a verdict</a>
-          <a href="/track-record">Track record</a>
+          <a href="/methodology">Methodology</a>
           <a href="#faq">FAQ</a>
           <a href="/login">Sign in</a>
           <a href="/demo" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>See it live</a>

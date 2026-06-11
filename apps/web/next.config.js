@@ -39,6 +39,13 @@ const nextConfig = {
         destination: "/#sample",
         permanent: true,
       },
+      {
+        // The track-record page was renamed to /methodology (2026-06-11).
+        // Preserve old links/SEO with a permanent redirect.
+        source: "/track-record",
+        destination: "/methodology",
+        permanent: true,
+      },
     ];
   },
   async headers() {
