@@ -25,11 +25,14 @@ async function needsOnboarding(_userId: string): Promise<boolean> {
 
 type Mode = "signin" | "signup" | "reset";
 
-/** Google/Apple OAuth buttons. The handlers are wired (signInWithOAuth), but
- *  keep this OFF until the providers + redirect URLs are configured in the
- *  Supabase dashboard — otherwise the buttons error on click. Flip to true once
- *  the dashboard side is done. */
-const OAUTH_ENABLED = false;
+/** Google/Apple OAuth buttons. The handlers are wired (signInWithOAuth); each
+ *  provider is gated by its own flag. Flip a provider on only once it's enabled
+ *  in the Supabase dashboard AND the app's redirect URLs are allowlisted there
+ *  (Supabase → Authentication → URL Configuration → Redirect URLs), otherwise
+ *  the button errors on click.
+ *  Google: enabled 2026-06-11. Apple: still pending dashboard config. */
+const OAUTH_GOOGLE_ENABLED = true;
+const OAUTH_APPLE_ENABLED = false;
 
 function getInitialMode(fallback: Mode = "signin"): Mode {
   if (typeof window === "undefined") return fallback;
@@ -191,7 +194,17 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
     // AuthProvider callback once the OAuth redirect returns.
     trackEvent("oauth_initiated", { provider });
     try {
-      const { error } = await withTimeout(supabase.auth.signInWithOAuth({ provider }), 15000);
+      const { error } = await withTimeout(
+        supabase.auth.signInWithOAuth({
+          provider,
+          // Return to the current origin's root; the Supabase client's
+          // detectSessionInUrl picks up the session and AuthProvider's
+          // onAuthStateChange signs the user in. This origin must be in the
+          // Supabase Redirect URLs allowlist (dawo.ai, localhost, preview).
+          options: { redirectTo: `${window.location.origin}/` },
+        }),
+        15000,
+      );
       if (error) {
         trackEvent("oauth_failed", { provider, error_message: error.message.slice(0, 120) });
         setError(error.message);
@@ -221,36 +234,39 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
           </div>
           <h2 className="authFormTitle">{title}</h2>
 
-          {/* OAuth buttons (Google + Apple). Gated by OAUTH_ENABLED until the
-              providers are configured in the Supabase dashboard. */}
-          {mode !== "reset" && OAUTH_ENABLED && (
+          {/* OAuth buttons — each provider gated by its own flag (see top of file). */}
+          {mode !== "reset" && (OAUTH_GOOGLE_ENABLED || OAUTH_APPLE_ENABLED) && (
             <>
-              <button
-                type="button"
-                className="authOAuthBtn"
-                onClick={() => void oauth("google")}
-                disabled={anyBusy}
-              >
-                <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                  <path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.875 2.684-6.615z" fill="#4285F4"/>
-                  <path d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 009 18z" fill="#34A853"/>
-                  <path d="M3.964 10.71A5.41 5.41 0 013.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 000 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" fill="#FBBC05"/>
-                  <path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 00.957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" fill="#EA4335"/>
-                </svg>
-                {busy === "oauth-google" ? "Opening Google..." : "Continue with Google"}
-              </button>
+              {OAUTH_GOOGLE_ENABLED && (
+                <button
+                  type="button"
+                  className="authOAuthBtn"
+                  onClick={() => void oauth("google")}
+                  disabled={anyBusy}
+                >
+                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                    <path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.875 2.684-6.615z" fill="#4285F4"/>
+                    <path d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 009 18z" fill="#34A853"/>
+                    <path d="M3.964 10.71A5.41 5.41 0 013.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 000 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" fill="#FBBC05"/>
+                    <path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 00.957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" fill="#EA4335"/>
+                  </svg>
+                  {busy === "oauth-google" ? "Opening Google..." : "Continue with Google"}
+                </button>
+              )}
 
-              <button
-                type="button"
-                className="authOAuthBtn"
-                onClick={() => void oauth("apple")}
-                disabled={anyBusy}
-              >
-                <svg width="18" height="18" viewBox="0 0 814 1000" fill="currentColor">
-                  <path d="M788.1 340.9c-5.8 4.5-108.2 62.2-108.2 190.5 0 148.4 130.3 200.9 134.2 202.2-.6 3.2-20.7 71.9-68.7 141.9-42.8 61.6-87.5 123.1-155.5 123.1s-85.5-39.5-164-39.5c-76 0-103.7 40.8-165.9 40.8s-105-37.5-155.5-93.1c-58.3-62.7-109.8-163.2-109.8-258.5 0-174.2 113.5-266.3 224.8-266.3 60.1 0 110 39.5 147.2 39.5 35.5 0 91.2-41.8 159.2-41.8 25.7 0 108.2 2.6 168.7 74.3zm-164.5-150.2c31-36.8 53.1-87.9 53.1-139 0-7.1-.6-14.3-1.9-20.1-50.6 1.9-110.8 33.7-147.1 75.8-28.5 32.4-55.1 83.5-55.1 135.5 0 7.8 1.3 15.6 1.9 18.1 3.2.6 8.4 1.3 13.6 1.3 45.4 0 102.5-30.4 135.5-71.6z"/>
-                </svg>
-                {busy === "oauth-apple" ? "Opening Apple..." : "Continue with Apple"}
-              </button>
+              {OAUTH_APPLE_ENABLED && (
+                <button
+                  type="button"
+                  className="authOAuthBtn"
+                  onClick={() => void oauth("apple")}
+                  disabled={anyBusy}
+                >
+                  <svg width="18" height="18" viewBox="0 0 814 1000" fill="currentColor">
+                    <path d="M788.1 340.9c-5.8 4.5-108.2 62.2-108.2 190.5 0 148.4 130.3 200.9 134.2 202.2-.6 3.2-20.7 71.9-68.7 141.9-42.8 61.6-87.5 123.1-155.5 123.1s-85.5-39.5-164-39.5c-76 0-103.7 40.8-165.9 40.8s-105-37.5-155.5-93.1c-58.3-62.7-109.8-163.2-109.8-258.5 0-174.2 113.5-266.3 224.8-266.3 60.1 0 110 39.5 147.2 39.5 35.5 0 91.2-41.8 159.2-41.8 25.7 0 108.2 2.6 168.7 74.3zm-164.5-150.2c31-36.8 53.1-87.9 53.1-139 0-7.1-.6-14.3-1.9-20.1-50.6 1.9-110.8 33.7-147.1 75.8-28.5 32.4-55.1 83.5-55.1 135.5 0 7.8 1.3 15.6 1.9 18.1 3.2.6 8.4 1.3 13.6 1.3 45.4 0 102.5-30.4 135.5-71.6z"/>
+                  </svg>
+                  {busy === "oauth-apple" ? "Opening Apple..." : "Continue with Apple"}
+                </button>
+              )}
 
               <div className="authDivider"><span>or continue with email</span></div>
             </>
