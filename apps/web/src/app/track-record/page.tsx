@@ -241,16 +241,19 @@ export default function TrackRecordPage() {
         <strong>Honest scoring.</strong> Hit thresholds are defined before each prediction is
         evaluated; we never delete a view; misses are reported alongside wins. Markets are noisy and
         our hit rate will never be 100% — what matters is whether the analytical process is
-        directionally useful and whether you can see exactly when it isn't.
+        directionally useful and whether you can see exactly when it isn't.{" "}
+        <strong>First published hit-rate metrics are expected Q3–Q4 2026</strong>, once views reach
+        their 3/6/12-month evaluation horizons and samples clear significance.
       </div>
 
       <header style={{ marginBottom: 32 }}>
         <h1 style={{ fontSize: "2.2rem", fontWeight: 800, margin: 0, lineHeight: 1.2 }}>
-          Track record
+          Methodology
         </h1>
         <p style={{ marginTop: 8, fontSize: "0.95rem", color: "var(--muted)", lineHeight: 1.55 }}>
-          How directionally accurate Dawo&apos;s research views have been over their stated horizon,
-          measured against actual market returns and the S&amp;P 500 benchmark.
+          How Dawo scores its own research views: every verdict is measured against actual market
+          returns and the S&amp;P 500 over its stated 3/6/12-month horizon, using hit thresholds fixed
+          in advance. The track record below builds as views mature.
         </p>
       </header>
 
@@ -301,7 +304,7 @@ export default function TrackRecordPage() {
             {empty ? (
               <div style={{ fontSize: "1rem", color: "var(--muted)", lineHeight: 1.55 }}>
                 No predictions are old enough to evaluate over a {horizon === "12mo" ? "12-month" : horizon === "6mo" ? "6-month" : "3-month"} horizon yet. Predictions land in this view{" "}
-                {horizon === "12mo" ? "12 months" : horizon === "6mo" ? "6 months" : "3 months"} after the published date.
+                {horizon === "12mo" ? "12 months" : horizon === "6mo" ? "6 months" : "3 months"} after the published date — first published metrics are expected Q3–Q4 2026 as samples reach significance.
               </div>
             ) : (
               <>

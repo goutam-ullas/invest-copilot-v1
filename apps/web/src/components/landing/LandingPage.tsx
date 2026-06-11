@@ -6,10 +6,11 @@ import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./Land
 
 const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
+  { q: "What will Dawo cost after beta?", a: "Dawo is free during beta - no credit card. After beta, the core product stays free (the Starter tier), and Pro will be $19/mo for unlimited research, full analytical depth, and portfolio risk analytics. There's no surprise paywall on what you're already using today." },
   { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research and on every holding you own, plus the conditions that would change the call. You decide what to do." },
   { q: "Can I take my research with me?", a: "Yes. Export any verdict as a Markdown or PDF memo with its citations intact, and import your own spreadsheet model so Dawo can reconcile its view against yours and reprice the difference." },
   { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks (Beneish, Piotroski, Altman Z), valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
-  { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions - and it measures itself. Every verdict is recorded with its conviction and target, then scored against what the stock actually did at 3, 6, and 12 months, using hit thresholds we publish. We're in beta, so the track record is still building; the live numbers and full methodology are on the track-record page. Our targets are conditional on assumptions you can see and disagree with." },
+  { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions - and it measures itself. Every verdict is recorded with its conviction and target, then scored against what the stock actually did at 3, 6, and 12 months, using hit thresholds we publish. We're in beta, so the track record is still building; the live numbers and full methodology are on the methodology page. Our targets are conditional on assumptions you can see and disagree with." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude as the primary reasoning model. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full research views including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
   { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "A general model summarizes what it read in training data - it doesn't run real analysis or measure itself. Dawo pulls live SEC filings, runs valuation models, performs forensic accounting checks, and scores its own track record against outcomes. You get a verdict, a conviction score, and an evidence trail you can open - not a plausible-sounding paragraph. It's the difference between a friend who reads the news and an analyst who runs the numbers." },
@@ -145,7 +146,7 @@ export function LandingPage() {
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="#depth" className="landingNavLink">What&apos;s behind a verdict</a>
-          <a href="/track-record" className="landingNavLink">Track record</a>
+          <a href="/track-record" className="landingNavLink">Methodology</a>
           <a href="/login" className="landingNavLink">Sign in</a>
           <a href="/demo" className="landingNavCta">See it live</a>
         </div>
@@ -171,7 +172,7 @@ export function LandingPage() {
               <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
             </div>
             <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
-              Free during beta · Read-only broker access · Not financial advice
+              Free during beta · then Pro $19/mo, free tier stays · Read-only broker access · Not financial advice
             </p>
           </div>
           <div className="landingHeroArtifact">
@@ -341,7 +342,7 @@ export function LandingPage() {
             the methodology is public and the live numbers are one click away. A general chatbot can&apos;t show
             you this, because it never kept score.
           </p>
-          <a href="/track-record" className="landingCtaPrimary" style={{ fontSize: "0.85rem", padding: "9px 18px" }}>See the live track record →</a>
+          <a href="/track-record" className="landingCtaPrimary" style={{ fontSize: "0.85rem", padding: "9px 18px" }}>See our methodology →</a>
         </div>
         <div className="landingTrustGrid" style={{ marginTop: 8 }}>
           <div className="landingTrustItem">
@@ -419,7 +420,7 @@ export function LandingPage() {
         </div>
         <div className="landingFooterLinks">
           <a href="/demo">Demo</a>
-          <a href="/track-record">Track record</a>
+          <a href="/track-record">Methodology</a>
           <a href="/glossary">Glossary</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>

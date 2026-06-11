@@ -22,6 +22,12 @@ export type DawoCallCardProps = {
   conviction?: number | null;
   currentPrice?: number | null;
   baseTargetPrice?: number | null;
+  /** True base-scenario (DCF) price — drives the rail's "Base" marker so it
+   *  matches the verdict prose, distinct from the blended headline target. */
+  baseScenarioPrice?: number | null;
+  /** When true, the headline target is the probability-weighted blend (not a
+   *  single scenario), so it's labeled "Blended target" instead of "12-mo target". */
+  isBlended?: boolean;
   bearPrice?: number | null;
   bullPrice?: number | null;
   upsidePct?: number | null;
@@ -167,7 +173,7 @@ function DawoScenarioRail({
 }
 
 export function DawoCallCard(props: DawoCallCardProps) {
-  const { symbol, view, conviction, currentPrice, baseTargetPrice, bearPrice, bullPrice, upsidePct } = props;
+  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, bearPrice, bullPrice, upsidePct } = props;
 
   const tone = viewTone(view);
   const hasUpside = typeof upsidePct === "number" && Number.isFinite(upsidePct);
@@ -245,7 +251,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
                 letterSpacing: "0.08em",
               }}
             >
-              12-mo target
+              {isBlended ? "Blended target" : "12-mo target"}
             </span>
             <span
               style={{
@@ -266,10 +272,11 @@ export function DawoCallCard(props: DawoCallCardProps) {
           </span>
         </div>
 
-        {/* Row 2 — scenario rail */}
+        {/* Row 2 — scenario rail. "Base" uses the true base scenario (not the
+            blended headline) so it matches the verdict prose's "base case". */}
         <DawoScenarioRail
           bearPrice={bearPrice}
-          basePrice={baseTargetPrice}
+          basePrice={baseScenarioPrice ?? baseTargetPrice}
           bullPrice={bullPrice}
           currentPrice={currentPrice}
           viewColor={tone.color}

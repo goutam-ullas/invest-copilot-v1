@@ -5046,8 +5046,19 @@ html { scroll-behavior: smooth; }
   flex: 1; display: flex; flex-direction: column; min-height: 0;
 }
 .copilotSessionsHeader {
-  padding: 12px 16px 8px; font-size: 0.75rem; font-weight: 600;
-  color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 10px 8px;
+}
+.copilotSessionsBack {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: none; border: none; margin: 0; padding: 4px 8px;
+  border-radius: 7px; cursor: pointer;
+  color: var(--accent-text, var(--accent)); font-size: 0.78rem; font-weight: 700;
+}
+.copilotSessionsBack:hover { background: var(--accent-subtle); }
+.copilotSessionsHeaderLabel {
+  margin-left: auto; font-size: 0.7rem; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.06em;
 }
 .copilotSessionsList {
   flex: 1; overflow-y: auto;
@@ -5068,7 +5079,7 @@ html { scroll-behavior: smooth; }
   border-bottom: 1px solid var(--border-soft);
 }
 .copilotSession:hover { background: var(--card2); }
-.copilotSessionActive { background: var(--card2); }
+.copilotSessionActive { background: var(--card2); box-shadow: inset 3px 0 0 var(--accent); }
 .copilotSessionTitle { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copilotSessionDelete {
   background: none; border: none; color: var(--muted); cursor: pointer;

@@ -816,6 +816,8 @@ export function SymbolHero({
           conviction={conviction}
           currentPrice={price}
           baseTargetPrice={headlineTarget}
+          baseScenarioPrice={targetBase}
+          isBlended={headlineIsProbWeighted}
           bearPrice={bearPrice}
           bullPrice={targetHigh}
           upsidePct={upsidePct}
