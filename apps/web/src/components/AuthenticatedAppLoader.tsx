@@ -17,6 +17,21 @@ const AuthenticatedApp = dynamic(
 // The win: logged-out visitors never download the app chunk at all.
 function hasAuthSignal(): boolean {
   try {
+    // OAuth callback in the URL — Supabase PKCE (`?code=`), implicit
+    // (`#access_token=`), or a provider `error=`. On the return from Google
+    // there is NO `-auth-token` yet (the code hasn't been exchanged), so
+    // without this the app never mounts, the Supabase client never runs, the
+    // code is never consumed, and the user lands back on the logged-out landing
+    // page. Mounting the app lets AuthProvider's getSession() (→
+    // detectSessionInUrl) exchange the code and establish the session.
+    // (Google-sign-in fix, 2026-06-11.)
+    const { search, hash } = window.location;
+    if (/[?&](code|error|error_description)=/.test(search) ||
+        /(access_token|error|error_description)=/.test(hash)) {
+      return true;
+    }
+  } catch {}
+  try {
     // Demo session (no Supabase token — see lib/client.ts dawo_demo_token).
     if (localStorage.getItem("dawo_demo_token")) return true;
     for (let i = 0; i < localStorage.length; i++) {
