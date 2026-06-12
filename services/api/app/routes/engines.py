@@ -7003,17 +7003,47 @@ def price_snapshot_endpoint(
         return {"ok": False, "error": "symbol required"}
     try:
         from app.data import market_data
-        snap = market_data.fetch_price_snapshot(
-            sym, currency=None, region=region or "us", max_stored_age_hours=2,
-        )
-        if snap is None:
-            raise RuntimeError("no_live_quote")
-        ps: dict = {
-            "price": snap.price,
-            "currency": snap.currency,
-            "asof_ts": snap.asof_ts,
-            "source": snap.source,
-        }
+        ps: dict | None = None
+        # IPO ticker-collision guard — a just-listed IPO frequently shares its
+        # ticker with a delisted company that the generic providers
+        # (Finnhub/Polygon) still price, so the hero showed the OLD company's
+        # quote (e.g. SPCX → ~$22 instead of SpaceX ~$170). FMP maps the ticker
+        # to the newly-listed company, so take its quote for active IPOs.
+        try:
+            from app.engines.analysis_eligibility import _is_ipo_symbol
+            if _is_ipo_symbol(sym, region or "us"):
+                from app.integrations.fmp import get_quote as _fmp_quote
+                fq = _fmp_quote(sym) or {}
+                _fp = fq.get("price")
+                _fp = float(_fp) if _fp not in (None, "") else None
+                if _fp and _fp > 0:
+                    ps = {
+                        "price": _fp,
+                        "currency": "USD",
+                        "asof_ts": None,
+                        "source": "fmp_ipo",
+                    }
+                    _mc = fq.get("marketCap")
+                    if _mc not in (None, ""):
+                        try:
+                            ps["market_cap"] = float(_mc)
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+
+        if ps is None:
+            snap = market_data.fetch_price_snapshot(
+                sym, currency=None, region=region or "us", max_stored_age_hours=2,
+            )
+            if snap is None:
+                raise RuntimeError("no_live_quote")
+            ps = {
+                "price": snap.price,
+                "currency": snap.currency,
+                "asof_ts": snap.asof_ts,
+                "source": snap.source,
+            }
         # Enrich with 52w / beta / market_cap from FMP profile (primary) +
         # Finnhub (fallback). Phase 7.24/Bug (split-related): FMP's profile
         # JSON uses the key `marketCap` (lowercase c) — the prior reader
