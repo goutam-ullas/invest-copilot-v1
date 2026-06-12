@@ -143,6 +143,54 @@ def _history_from_store(sym: str, region_key: str, from_ts: int, to_ts: int) -> 
     return out
 
 
+def _get_ipo_cutoff(sym: str) -> datetime | None:
+    """IPO date for `sym` if it is in the ipo_calendar (non-withdrawn), else None.
+
+    Used to drop pre-IPO price rows at ingestion: a freshly-listed ticker often
+    reuses a delisted company's symbol and the providers backfill that prior
+    holder's history (e.g. SPCX → a ~$22 company back to 2021). Any close dated
+    before the IPO date is not this company; it pollutes the chart/52w/technicals
+    and otherwise re-appears after manual deletion. Region-agnostic by design (a
+    ticker is a single company). Never raises.
+    """
+    try:
+        engine = get_engine()
+        with engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT ipo_date FROM ipo_calendar "
+                    "WHERE symbol = :s AND status != 'withdrawn' "
+                    "AND ipo_date IS NOT NULL ORDER BY ipo_date DESC LIMIT 1"
+                ),
+                {"s": sym.upper()},
+            ).fetchone()
+        if not row or not row[0]:
+            return None
+        return datetime.fromisoformat(str(row[0])[:10]).replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _drop_pre_ipo_rows(sym: str, payload: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop price rows dated before the symbol's IPO date (ticker-collision guard).
+
+    No-op for symbols not in the ipo_calendar. Runs on every ingestion so it is
+    durable — it survives the provider re-fetch that previously undid manual
+    deletions of the polluted pre-IPO history.
+    """
+    cutoff = _get_ipo_cutoff(sym)
+    if cutoff is None or not payload:
+        return payload
+    kept = [r for r in payload if r.get("ts") is not None and r["ts"] >= cutoff]
+    dropped = len(payload) - len(kept)
+    if dropped:
+        logger.info(
+            "market_data: dropped %d pre-IPO rows for %s (ipo_date %s)",
+            dropped, sym, cutoff.date(),
+        )
+    return kept
+
+
 def _upsert_history_rows(sym: str, region_key: str, source: str, rows: list[dict[str, Any]]) -> None:
     if not rows or not _ensure_price_store():
         return
@@ -168,6 +216,12 @@ def _upsert_history_rows(sym: str, region_key: str, source: str, rows: list[dict
             payload.append(rec)
         except Exception:
             continue
+
+    # Pre-IPO guard (ticker-collision) — this is the chokepoint every provider
+    # funnels through, so filtering here keeps the polluted prior-holder history
+    # out durably, even after the provider re-fetches it.
+    payload = _drop_pre_ipo_rows(sym, payload)
+
     if not payload:
         return
     try:

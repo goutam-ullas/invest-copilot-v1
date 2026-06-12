@@ -800,11 +800,57 @@ def run_ipo_analyst(
             log.warning("run_ipo_analyst(%s): no verdict returned", sym)
             return {"ok": False, "error": "no_verdict"}
 
-        return _process_ipo_verdict(sym, region, ipo_info, verdict, price)
+        return _process_ipo_verdict(
+            sym, region, ipo_info, verdict, price,
+            peer_comps=peer_comps, prospectus=prospectus, fmp_quote=fmp_quote,
+        )
 
     except Exception as e:
         log.exception("run_ipo_analyst(%s) failed: %s", sym, e)
         return {"ok": False, "error": str(e)}
+
+
+def _format_peer_ipo_comps(peer_comps: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Project fetched peer-IPO calendar rows into a compact comparison list.
+
+    The peers are fetched in run_ipo_analyst (get_peer_ipo_comps) and shown in the
+    briefing, but the output field used to read verdict["peer_ipo_comps"] — a key
+    the LLM is never told to set — so it was always NULL. Populate it
+    deterministically from the fetched peers instead.
+    """
+    out: list[dict[str, Any]] = []
+    for pc in (peer_comps or [])[:5]:
+        out.append({
+            "symbol": pc.get("symbol"),
+            "company_name": pc.get("company_name"),
+            "ipo_date": pc.get("ipo_date"),
+            "offer_price": pc.get("offer_price"),
+            "market_cap_at_ipo": pc.get("market_cap_at_ipo"),
+            "sector": pc.get("sector"),
+        })
+    return out
+
+
+def _build_sources_used(
+    prospectus: dict[str, Any] | None,
+    fmp_quote: dict[str, Any] | None,
+    peer_comps: list[dict[str, Any]] | None,
+    ipo_info: dict[str, Any] | None,
+) -> str:
+    """Assemble a real, checkable provenance trail (was a hardcoded 45-char string)."""
+    parts: list[str] = ["IPO calendar (FMP)"]
+    if prospectus:
+        fd = prospectus.get("filing_date")
+        parts.append("S-1 prospectus (SEC EDGAR" + (f", filed {fd}" if fd else "") + ")")
+    if fmp_quote and fmp_quote.get("price") is not None:
+        try:
+            parts.append(f"FMP live quote ${float(fmp_quote['price']):,.2f}")
+        except Exception:
+            parts.append("FMP live quote")
+    peers = [str(pc.get("symbol")) for pc in (peer_comps or []) if pc.get("symbol")]
+    if peers:
+        parts.append("Peer IPOs: " + ", ".join(peers[:5]))
+    return " · ".join(parts)
 
 
 def _process_ipo_verdict(
@@ -813,6 +859,9 @@ def _process_ipo_verdict(
     ipo_info: dict[str, Any],
     verdict: dict[str, Any],
     price: float | None,
+    peer_comps: list[dict[str, Any]] | None = None,
+    prospectus: dict[str, Any] | None = None,
+    fmp_quote: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Process the finalize_report output and persist to ipo_research."""
     pricing_view = str(verdict.get("pricing_view", "FAIR")).upper()
@@ -855,7 +904,7 @@ def _process_ipo_verdict(
         "target_range": target_range,
         "upside_pct": upside_pct,
         "lockup_analysis": verdict.get("lockup_analysis"),
-        "peer_ipo_comps": verdict.get("peer_ipo_comps"),
+        "peer_ipo_comps": _format_peer_ipo_comps(peer_comps),
         "s1_vs_roadshow": verdict.get("s1_divergences"),
         "valuation_vs_peers": verdict.get("valuation_vs_peers"),
         "bull_cases": verdict.get("bull_cases", []),
@@ -865,6 +914,7 @@ def _process_ipo_verdict(
         "why_now": verdict.get("why_now", ""),
         "variant_perception": verdict.get("variant_perception", ""),
         "risk_reward_ratio": verdict.get("risk_reward_ratio"),
+        "sources_used": _build_sources_used(prospectus, fmp_quote, peer_comps, ipo_info),
     }
 
     # Persist
@@ -954,7 +1004,7 @@ def _persist_ipo_research(
             "checklist_json": json.dumps(checklist, default=str),
             "price_snapshot": price_snapshot,
             "why_now": result.get("why_now"),
-            "sources_used": "ipo_calendar+ipo_prospectus+fmp+sec_edgar+llm",
+            "sources_used": result.get("sources_used") or "ipo_calendar+fmp+sec_edgar",
         })
 
 
