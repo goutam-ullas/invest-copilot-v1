@@ -30,6 +30,20 @@ def _today() -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
+def _is_fabricated_terms(shares: int | None) -> bool:
+    """FMP fabricates "upcoming" calendar entries for famous private companies
+    (e.g. SpaceX → SPCX) with placeholder share counts like 555,555,555 and a
+    bogus market cap (the $86B SpaceX bug, 2026-06-11). A real IPO never offers
+    an all-identical-digit share count, so treat a large repdigit count as a
+    fabricated entry. These names belong in the curated watchlist
+    (last_private_valuation), not the live IPO calendar.
+    """
+    if not shares or shares <= 0:
+        return False
+    s = str(int(shares))
+    return len(s) >= 6 and len(set(s)) == 1
+
+
 # ---------------------------------------------------------------------------
 # Refresh — fetch from FMP and upsert
 # ---------------------------------------------------------------------------
@@ -66,6 +80,13 @@ def refresh_ipo_calendar(region: str = "us") -> dict[str, Any]:
                 shares = _safe_int(row.get("shares") or row.get("sharesOffered") or row.get("numberOfShares"))
                 total_raised = _safe_float(row.get("totalSharesValue"))
                 market_cap = _safe_float(row.get("marketCap"))
+
+                # Drop FMP's fabricated speculative entries (placeholder share
+                # counts → bogus market cap, e.g. SpaceX/SPCX). They live in the
+                # curated watchlist, not the live calendar.
+                if _is_fabricated_terms(shares):
+                    log.info("ipo_calendar: skipping fabricated FMP entry %s (placeholder shares=%s, mcap=%s)", symbol, shares, market_cap)
+                    continue
 
                 status = _determine_status(ipo_date, offer_price, today)
 
