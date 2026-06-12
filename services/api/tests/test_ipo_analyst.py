@@ -474,3 +474,45 @@ class TestProcessVerdictTargetRange:
         result = _process_ipo_verdict("X", "us", {}, self._verdict(), price=40.0)
         assert result["target_range"] == {}
         assert result["upside_pct"] is None
+
+
+def test_pre_pricing_strips_fabricated_valuation(monkeypatch):
+    # Anthropic case: no S-1, no offer price → the LLM fabricated a CHEAP verdict
+    # with a 9.4x P/S, $32 target, etc. The pre-pricing backstop must strip it.
+    monkeypatch.setattr("app.engines.ipo_analyst._persist_ipo_research", lambda *a, **k: None)
+    verdict = {
+        "pricing_view": "CHEAP", "first_trade_view": "POSITIVE", "post_lockup_view": "NEUTRAL",
+        "conviction_score": 75, "thesis": "Leading AI lab.",
+        "target_base": 35.0, "target_low": 22.0, "target_high": 45.0, "target_6m": 32.0,
+        "valuation_vs_peers": {"implied_ps": 9.4, "peer_median_ps": 12.0, "premium_pct": -22},
+        "first_trade_range": {"low_pct": 15, "mid_pct": 35, "high_pct": 60},
+        "bull_cases": [{"title": "AI duopoly"}],
+    }
+    result = _process_ipo_verdict("ANTR", "us", {}, verdict, price=None, pre_pricing=True)
+    assert result["view"] == "NEUTRAL"
+    assert result["pricing_view"] is None
+    assert result["valuation_vs_peers"] is None
+    assert result["target_range"] == {}
+    assert result["target_6m"] is None
+    assert result["first_trade_range"] is None
+    assert result["conviction"] <= 45
+    assert result["pre_pricing"] is True
+    # The qualitative narrative is kept.
+    assert result["thesis"] == "Leading AI lab."
+    assert result["bull_cases"]
+
+
+def test_priced_ipo_keeps_valuation(monkeypatch):
+    # Regression: a priced IPO (SpaceX) must be unaffected by the guard.
+    monkeypatch.setattr("app.engines.ipo_analyst._persist_ipo_research", lambda *a, **k: None)
+    verdict = {
+        "pricing_view": "EXPENSIVE", "first_trade_view": "POSITIVE", "post_lockup_view": "NEUTRAL",
+        "conviction_score": 75, "thesis": "x",
+        "target_base": 195.0, "target_low": 140.0, "target_high": 250.0,
+        "valuation_vs_peers": {"implied_ps": 94.5},
+    }
+    result = _process_ipo_verdict("SPCX", "us", {}, verdict, price=165.0, pre_pricing=False)
+    assert result["pricing_view"] == "EXPENSIVE"
+    assert result["valuation_vs_peers"] == {"implied_ps": 94.5}
+    assert result["target_range"]["base"] == 195.0
+    assert result.get("pre_pricing") is None

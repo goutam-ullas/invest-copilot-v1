@@ -824,6 +824,18 @@ def run_ipo_analyst(
     except Exception as e:
         log.warning("run_ipo_analyst(%s): quality flags failed: %s", sym, e)
 
+    # Pre-pricing guard — an IPO with NO S-1 financials AND no disclosed/live
+    # price has no basis for valuation. Without this the LLM fabricates a
+    # confident verdict (Anthropic produced a "9.4x P/S, $32 target, CHEAP" call
+    # with zero disclosed pricing). Detect it so we ask for an honest qualitative
+    # watch stance and strip any fabricated valuation downstream.
+    has_financials = bool((prospectus or {}).get("financials_summary"))
+    try:
+        has_price = bool(price) and float(price) > 0
+    except (TypeError, ValueError):
+        has_price = False
+    pre_pricing = (not has_financials) and (not has_price)
+
     # 5. Build enriched briefing
     briefing = build_ipo_quant_briefing(
         sym, ipo_info, prospectus, peer_comps,
@@ -868,10 +880,25 @@ def run_ipo_analyst(
             "1. If you have enough data, call assess_ipo_pricing with your best estimates\n"
             "2. If you can estimate the float structure, call analyze_lockup_schedule\n"
             "3. Call finalize_ipo_report with your complete three-view assessment\n\n"
-            "If the briefing data is sparse, use your training knowledge about this company "
-            "to populate the analysis. A well-reasoned analysis using available knowledge is "
-            "expected — do not default to NEUTRAL or produce boilerplate."
         )
+        if pre_pricing:
+            user_message += (
+                "PRE-PRICING / PRE-S-1 — CRITICAL: this IPO has NO filed S-1 and NO disclosed "
+                "offer price, so there is NO basis to value it. Do NOT invent a P/S multiple, a "
+                "peer-valuation comparison (valuation_vs_peers), a price target (target_*), or a "
+                "first_trade_range — stating any of those would be a fabrication. Give a "
+                "QUALITATIVE WATCH assessment only: what the company does, the bull/bear case for "
+                "the eventual offering, and what to watch before it prices. Be explicit that it is "
+                "too early to value. Set pricing_view to FAIR, leave the numeric target fields "
+                "null/0, and keep conviction modest. An honest 'we're monitoring this' beats a "
+                "confident guess."
+            )
+        else:
+            user_message += (
+                "If the briefing data is sparse, use your training knowledge about this company "
+                "to populate the analysis. A well-reasoned analysis using available knowledge is "
+                "expected — do not default to NEUTRAL or produce boilerplate."
+            )
 
         def _ipo_tool_executor(tool_name: str, tool_input: dict) -> dict:
             if tool_name == "finalize_ipo_report":
@@ -897,7 +924,7 @@ def run_ipo_analyst(
         return _process_ipo_verdict(
             sym, region, ipo_info, verdict, price,
             peer_comps=peer_comps, prospectus=prospectus, fmp_quote=fmp_quote,
-            ipo_dcf=ipo_dcf, ipo_quality=ipo_quality,
+            ipo_dcf=ipo_dcf, ipo_quality=ipo_quality, pre_pricing=pre_pricing,
         )
 
     except Exception as e:
@@ -959,6 +986,7 @@ def _process_ipo_verdict(
     fmp_quote: dict[str, Any] | None = None,
     ipo_dcf: dict[str, Any] | None = None,
     ipo_quality: dict[str, Any] | None = None,
+    pre_pricing: bool = False,
 ) -> dict[str, Any]:
     """Process the finalize_report output and persist to ipo_research."""
     pricing_view = str(verdict.get("pricing_view", "FAIR")).upper()
@@ -1016,6 +1044,23 @@ def _process_ipo_verdict(
         "ipo_quality": ipo_quality,
     }
 
+    # Pre-pricing backstop — with no S-1 and no price there is no valuation
+    # basis, so strip anything the LLM fabricated despite the prompt and present
+    # an honest "pre-S-1, monitoring" stance. The qualitative thesis/bull/bear
+    # (the genuinely useful training-knowledge narrative) is kept.
+    if pre_pricing:
+        result["view"] = "NEUTRAL"
+        result["pricing_view"] = None
+        result["first_trade_view"] = None
+        result["post_lockup_view"] = None
+        result["valuation_vs_peers"] = None
+        result["target_range"] = {}
+        result["target_6m"] = None
+        result["first_trade_range"] = None
+        result["upside_pct"] = None
+        result["conviction"] = min(int(result.get("conviction") or 45), 45)
+        result["pre_pricing"] = True
+
     # Persist
     try:
         _persist_ipo_research(symbol, region, ipo_info, result)
@@ -1043,6 +1088,7 @@ def _persist_ipo_research(
         "post_lockup_view": result.get("post_lockup_view"),
         "ipo_dcf": result.get("ipo_dcf"),
         "ipo_quality": result.get("ipo_quality"),
+        "pre_pricing": result.get("pre_pricing"),
     }
 
     price_snapshot = None

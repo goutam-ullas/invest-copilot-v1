@@ -101,6 +101,7 @@ export function IpoResearchCard({ research: r, calendarEntry: cal, onOpenResearc
   const ck = (r.checklist_json || {}) as Record<string, any>;
   const dcf = ck.ipo_dcf as any | undefined;
   const quality = ck.ipo_quality as any | undefined;
+  const prePricing = !!ck.pre_pricing;
   const ftr = r.first_trade_range;
 
   return (
@@ -154,6 +155,20 @@ export function IpoResearchCard({ research: r, calendarEntry: cal, onOpenResearc
       <div style={{ marginBottom: 10 }}>
         <ChannelBadge channel={channel} />
       </div>
+
+      {/* Pre-pricing notice — no S-1 + not yet priced → no valuation, monitoring only */}
+      {prePricing && (
+        <div style={{
+          padding: "8px 10px", marginBottom: 10, borderRadius: 6,
+          background: "var(--tone-warn-bg, rgba(250,204,21,0.08))",
+          border: "1px solid var(--border)",
+          fontSize: "0.72rem", color: "var(--text-2, var(--text))", lineHeight: 1.5,
+        }}>
+          <b style={{ color: "var(--text)" }}>Pre-S-1 · not yet priced.</b>{" "}
+          No prospectus or offer price has been filed, so there&apos;s no basis to value it yet —
+          Dawo is monitoring. The notes below are a qualitative watch, not a valuation.
+        </div>
+      )}
 
       {/* Pricing view badge */}
       {r.pricing_view && (
