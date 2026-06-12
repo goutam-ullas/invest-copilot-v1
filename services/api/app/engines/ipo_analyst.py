@@ -369,16 +369,20 @@ def build_ipo_quant_briefing(
                 note += f" vs ~{base_g * 100:.0f}% reported"
             lines.append(note + " — i.e. how much growth/optionality is priced in.")
 
-        def _p(name: str) -> str:
-            v = ((dcf.get("scenarios") or {}).get(name) or {}).get("price")
-            return f"${v:,.2f}" if v is not None else "n/a"
+        # Only show the point estimate / scenarios when the DCF is RELIABLE. For
+        # a cash-burning, optionality name the forward DCF collapses to ~$0, and
+        # showing "$0 scenarios" misleads — the reverse DCF above is the signal.
+        if rel != "low":
+            def _p(name: str) -> str:
+                v = ((dcf.get("scenarios") or {}).get(name) or {}).get("price")
+                return f"${v:,.2f}" if v is not None else "n/a"
 
-        exp = dcf.get("expected_price")
-        if exp is not None:
-            lines.append(
-                f"- DCF scenarios (context only): bear {_p('bear')} / base {_p('base')} / "
-                f"bull {_p('bull')}; prob-weighted ${exp:,.2f}"
-            )
+            exp = dcf.get("expected_price")
+            if exp is not None:
+                lines.append(
+                    f"- DCF fair value: bear {_p('bear')} / base {_p('base')} / "
+                    f"bull {_p('bull')}; prob-weighted ${exp:,.2f}"
+                )
         lines.append("")
 
     return "\n".join(lines)
