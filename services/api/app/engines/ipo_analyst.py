@@ -151,6 +151,7 @@ def build_ipo_quant_briefing(
     peer_comps: list[dict[str, Any]] | None = None,
     fmp_profile: dict[str, Any] | None = None,
     fmp_quote: dict[str, Any] | None = None,
+    dcf: dict[str, Any] | None = None,
 ) -> str:
     """Build the IPO-specific quant briefing that precedes the agent loop."""
     lines = ["## IPO QUANT BRIEFING\n"]
@@ -346,6 +347,38 @@ def build_ipo_quant_briefing(
             if raised is not None:
                 parts.append(f"raised ${raised:,.0f}")
             lines.append(", ".join(parts))
+        lines.append("")
+
+    # S-1 DCF — model-derived intrinsic value + reverse DCF. For pre-profitable /
+    # optionality names a forward DCF is unreliable (it implies absurd downside),
+    # so present the REVERSE DCF (the growth the price implies) as the signal and
+    # the point estimate only as context — never as the verdict.
+    if dcf:
+        lines.append("### S-1 DCF (model-derived intrinsic value)")
+        rel = dcf.get("dcf_reliability")
+        rev = dcf.get("reverse_dcf_implied_growth")
+        base_g = (dcf.get("assumptions") or {}).get("start_revenue_growth")
+        if rel == "low":
+            lines.append(
+                f"- DCF reliability: LOW — {dcf.get('reliability_reason') or 'pre-profitable/optionality'}. "
+                "Do NOT treat the point estimate as fair value; reason from the reverse DCF."
+            )
+        if rev is not None:
+            note = f"- REVERSE DCF: the current price implies ~{rev * 100:.0f}% sustained revenue growth"
+            if base_g is not None:
+                note += f" vs ~{base_g * 100:.0f}% reported"
+            lines.append(note + " — i.e. how much growth/optionality is priced in.")
+
+        def _p(name: str) -> str:
+            v = ((dcf.get("scenarios") or {}).get(name) or {}).get("price")
+            return f"${v:,.2f}" if v is not None else "n/a"
+
+        exp = dcf.get("expected_price")
+        if exp is not None:
+            lines.append(
+                f"- DCF scenarios (context only): bear {_p('bear')} / base {_p('base')} / "
+                f"bull {_p('bull')}; prob-weighted ${exp:,.2f}"
+            )
         lines.append("")
 
     return "\n".join(lines)
@@ -740,11 +773,34 @@ def run_ipo_analyst(
     )
     offer_price = ipo_info.get("offer_price") or ipo_info.get("price_range_high") or 0
 
+    # S-1-fed DCF — a deterministic intrinsic-value anchor + reverse DCF (what
+    # growth the price implies). Down-weighted for pre-profitable / optionality
+    # names (see ipo_valuation reliability flag); never the headline verdict.
+    ipo_dcf = None
+    try:
+        from .ipo_valuation import compute_ipo_dcf
+        cap = (prospectus or {}).get("cap_table_summary") or {}
+        if isinstance(cap, str):
+            import json as _json
+            try:
+                cap = _json.loads(cap)
+            except Exception:
+                cap = {}
+        ipo_dcf = compute_ipo_dcf(
+            (prospectus or {}).get("financials_summary"),
+            cap.get("shares_outstanding_post_ipo"),
+            price,
+            sector,
+        )
+    except Exception as e:
+        log.warning("run_ipo_analyst(%s): DCF failed: %s", sym, e)
+
     # 5. Build enriched briefing
     briefing = build_ipo_quant_briefing(
         sym, ipo_info, prospectus, peer_comps,
         fmp_profile=fmp_profile,
         fmp_quote=fmp_quote,
+        dcf=ipo_dcf,
     )
 
     # 6. Build system prompt
@@ -811,6 +867,7 @@ def run_ipo_analyst(
         return _process_ipo_verdict(
             sym, region, ipo_info, verdict, price,
             peer_comps=peer_comps, prospectus=prospectus, fmp_quote=fmp_quote,
+            ipo_dcf=ipo_dcf,
         )
 
     except Exception as e:
@@ -870,6 +927,7 @@ def _process_ipo_verdict(
     peer_comps: list[dict[str, Any]] | None = None,
     prospectus: dict[str, Any] | None = None,
     fmp_quote: dict[str, Any] | None = None,
+    ipo_dcf: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Process the finalize_report output and persist to ipo_research."""
     pricing_view = str(verdict.get("pricing_view", "FAIR")).upper()
@@ -923,6 +981,7 @@ def _process_ipo_verdict(
         "variant_perception": verdict.get("variant_perception", ""),
         "risk_reward_ratio": verdict.get("risk_reward_ratio"),
         "sources_used": _build_sources_used(prospectus, fmp_quote, peer_comps, ipo_info),
+        "ipo_dcf": ipo_dcf,
     }
 
     # Persist
@@ -950,6 +1009,7 @@ def _persist_ipo_research(
         "pricing_view": result.get("pricing_view"),
         "first_trade_view": result.get("first_trade_view"),
         "post_lockup_view": result.get("post_lockup_view"),
+        "ipo_dcf": result.get("ipo_dcf"),
     }
 
     price_snapshot = None
