@@ -80,11 +80,27 @@ function ipoChannel(research: IpoResearch, cal?: IpoCalendarEntry | null): strin
   return "ipo_tracking";
 }
 
+function flagColor(s: string): string {
+  return s === "good" ? "var(--tone-good)"
+    : s === "bad" ? "var(--tone-bad)"
+    : s === "warn" ? "var(--tone-warn)"
+    : "var(--muted)";
+}
+
+function flagMark(s: string): string {
+  return s === "good" ? "✓" : s === "bad" ? "✕" : s === "warn" ? "!" : "·";
+}
+
 export function IpoResearchCard({ research: r, calendarEntry: cal, onOpenResearch, onAskDawo }: Props) {
   const conv = r.conviction ?? null;
   const channel = ipoChannel(r, cal);
   const lockup = r.lockup_analysis;
   const lockupDays = lockup?.expiry_date ? daysUntil(lockup.expiry_date) : null;
+  // P1 — S-1-derived DCF (reverse-DCF insight) + quality flags, persisted in
+  // checklist_json by the IPO analyst.
+  const ck = (r.checklist_json || {}) as Record<string, any>;
+  const dcf = ck.ipo_dcf as any | undefined;
+  const quality = ck.ipo_quality as any | undefined;
   const ftr = r.first_trade_range;
 
   return (
@@ -238,6 +254,69 @@ export function IpoResearchCard({ research: r, calendarEntry: cal, onOpenResearc
               {r.valuation_vs_peers.premium_pct >= 0 ? "+" : ""}{r.valuation_vs_peers.premium_pct.toFixed(0)}% vs peers
             </span>
           )}
+        </div>
+      )}
+
+      {/* S-1 DCF — reverse-DCF insight (the honest signal for optionality names) */}
+      {dcf && dcf.reverse_dcf_implied_growth != null && (
+        <div style={{
+          padding: "8px 10px", marginBottom: 10, background: "var(--bg-inset)",
+          borderRadius: 6, border: "1px solid var(--border)",
+          fontSize: "0.72rem", color: "var(--text-2, var(--text))",
+        }}>
+          <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>
+            Reverse DCF — what&apos;s priced in
+          </div>
+          <div>
+            Price implies <b style={{ color: "var(--text)" }}>~{Math.round(dcf.reverse_dcf_implied_growth * 100)}% sustained revenue growth</b>
+            {dcf.assumptions?.start_revenue_growth != null && (
+              <> vs ~{Math.round(dcf.assumptions.start_revenue_growth * 100)}% reported</>
+            )}.
+          </div>
+          {dcf.dcf_reliability === "low" ? (
+            <div style={{ marginTop: 3, color: "var(--muted)", fontSize: "0.66rem" }}>
+              A conventional DCF can&apos;t value this name (pre-profitable / optionality) — you&apos;re paying for growth, not current cash flows.
+            </div>
+          ) : dcf.expected_price != null ? (
+            <div style={{ marginTop: 3, color: "var(--muted)", fontSize: "0.66rem" }}>
+              Model fair value ~${Number(dcf.expected_price).toFixed(2)}
+              {dcf.scenarios?.bear?.price != null && dcf.scenarios?.bull?.price != null && (
+                <> (bear ${Number(dcf.scenarios.bear.price).toFixed(2)} / bull ${Number(dcf.scenarios.bull.price).toFixed(2)})</>
+              )}.
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {/* S-1 quality flags */}
+      {quality && Array.isArray(quality.flags) && quality.flags.length > 0 && (
+        <div style={{
+          padding: "8px 10px", marginBottom: 10, background: "var(--bg-inset)",
+          borderRadius: 6, border: "1px solid var(--border)",
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+            <span style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              S-1 quality
+            </span>
+            {quality.band && (
+              <span style={{
+                fontSize: "0.58rem", fontWeight: 700, padding: "1px 6px", borderRadius: 4,
+                textTransform: "uppercase", letterSpacing: "0.04em",
+                background: quality.band === "WEAK" ? "var(--tone-bad-bg, rgba(248,113,113,0.1))" : quality.band === "SOLID" ? "var(--tone-good-bg, rgba(74,222,128,0.1))" : "var(--bg-inset)",
+                color: quality.band === "WEAK" ? "var(--tone-bad)" : quality.band === "SOLID" ? "var(--tone-good)" : "var(--tone-warn)",
+              }}>
+                {quality.band}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            {quality.flags.map((fl: any, i: number) => (
+              <div key={i} style={{ display: "flex", gap: 6, fontSize: "0.68rem", color: "var(--text-2, var(--text))" }}>
+                <span style={{ color: flagColor(fl.status), fontWeight: 700, flexShrink: 0 }}>{flagMark(fl.status)}</span>
+                <span><b style={{ color: "var(--text)" }}>{fl.label}:</b> {fl.note}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
