@@ -138,7 +138,11 @@ class Settings:
     IPO_ANALYST_MODEL: str = os.getenv("IPO_ANALYST_MODEL", "claude-sonnet-4-20250514")
     IPO_CALENDAR_SOURCE: str = os.getenv("IPO_CALENDAR_SOURCE", "fmp")
     IPO_TRACKING_WINDOW_DAYS: int = int(os.getenv("IPO_TRACKING_WINDOW_DAYS", "90"))
-    IPO_S1_EXTRACTION_MODEL: str = os.getenv("IPO_S1_EXTRACTION_MODEL", "claude-haiku-4-5-20251001")
+    # Sonnet, not Haiku: the S-1 extraction is a complex multi-field structured
+    # output (nested financials + cap-table objects). Haiku returned empty/partial
+    # results even with a schema (same weakness documented for the Assumptions
+    # Researcher); Sonnet reliably fills the cap table (validated on SPCX).
+    IPO_S1_EXTRACTION_MODEL: str = os.getenv("IPO_S1_EXTRACTION_MODEL", "claude-sonnet-4-6")
     IPO_ANALYST_MAX_ITERATIONS: int = int(os.getenv("IPO_ANALYST_MAX_ITERATIONS", "12"))
     S1_SCAN_LOOKBACK_DAYS: int = int(os.getenv("S1_SCAN_LOOKBACK_DAYS", "30"))
 

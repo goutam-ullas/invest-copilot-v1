@@ -444,16 +444,26 @@ def _resolve_ipo_market_cap(
         # Legacy behavior: raw FMP value, with the override winning.
         return _MARKET_CAP_OVERRIDES.get(symbol, fmp_market_cap)
 
-    # (1) Derived from an authoritative TOTAL share count.
+    # (1) Derived from an authoritative TOTAL share count (prospectus). Guard it
+    # too: a mis-extracted total would imply an impossible float, so the same
+    # plausibility check that catches bad FMP values protects the derived path
+    # before it can reach the UI.
     if offer_price and offer_price > 0:
         total_shares = _prospectus_total_shares(symbol, region)
         if total_shares and total_shares > 0:
             derived = offer_price * total_shares
-            log.info(
-                "ipo_calendar: %s market_cap derived from prospectus shares "
-                "(%.2f × %d = %.3e)", symbol, offer_price, total_shares, derived,
+            if _market_cap_is_plausible(derived, offer_price, shares_offered):
+                log.info(
+                    "ipo_calendar: %s market_cap derived from prospectus shares "
+                    "(%.2f × %d = %.3e)", symbol, offer_price, total_shares, derived,
+                )
+                return derived
+            log.warning(
+                "ipo_calendar: rejected prospectus-derived market_cap %.3e for %s "
+                "(offer=%.2f × total=%d implies %.1f%% float)",
+                derived, symbol, offer_price, total_shares,
+                (_implied_float(derived, offer_price, shares_offered) or 0) * 100,
             )
-            return derived
 
     # (2) Curated override — manually verified, so it beats unreliable FMP.
     # Superseded by the prospectus-derived layer above once that is enabled.

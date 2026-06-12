@@ -25,7 +25,11 @@ log = logging.getLogger(__name__)
 
 IPO_ENGINE_ENABLED = settings.IPO_ENGINE_ENABLED
 S1_EXTRACTION_MODEL = settings.IPO_S1_EXTRACTION_MODEL
-S1_MAX_INPUT_CHARS = int(os.getenv("IPO_S1_MAX_INPUT_CHARS", "80000"))
+# 200K chars (~50K tokens) so the Capitalization / "shares outstanding after
+# this offering" section is in-window — it sits well past the old 80K cutoff in
+# a full S-1 (e.g. SpaceX's was at offset ~106K+). Safe within Sonnet's 200K
+# context; the per-call cost is bounded by the small number of real S-1s.
+S1_MAX_INPUT_CHARS = int(os.getenv("IPO_S1_MAX_INPUT_CHARS", "200000"))
 
 
 _SYSTEM_PROMPT = """You extract structured information from SEC S-1 registration
@@ -99,6 +103,25 @@ Guidelines:
 """
 
 
+# Schema hint for the structured extraction. Without this, _call_claude builds
+# a forced json_result tool with an EMPTY input_schema, and the model returns
+# {} — every cap-table and financial field came back null (the model only
+# sometimes filled early prose fields). Mirrors the keys in _SYSTEM_PROMPT; all
+# keys are marked required by _schema_hint_to_tool, so the model cannot silently
+# drop the late nested objects (financials_summary, cap_table_summary) under
+# token pressure.
+_SCHEMA_HINT: dict[str, Any] = {
+    "business_description": "2-3 paragraph summary of the business, model, revenue drivers, and competitive moat",
+    "risk_factors": "list of {title, body, severity (HIGH|MEDIUM|LOW), category (execution|competition|regulatory|financial|market|key_person)} — the TOP 10 most material risks",
+    "use_of_proceeds": "string — how the company plans to use IPO proceeds, with allocation percentages where stated",
+    "management_team": "list of {name, title, background}",
+    "financials_summary": "object with revenue_latest_fy (number), revenue_prior_fy (number), revenue_growth_pct (number), gross_margin_pct (number), operating_margin_pct (number), net_income_latest_fy (number), cash_and_equivalents (number), total_debt (number), free_cash_flow (number), arr_or_recurring_revenue (number), fiscal_year_end (string), currency (string); use null for unavailable",
+    "cap_table_summary": "object with offer_price (number, the IPO price per share to the public, or the midpoint of the price range if not yet priced), shares_outstanding_pre_ipo (integer), shares_offered (integer, shares sold in this offering), shares_outstanding_post_ipo (integer, the TOTAL shares outstanding immediately AFTER the offering across ALL share classes), public_float_pct (number), founder_ownership_pct (number), vc_ownership_pct (number), employee_pool_pct (number), lockup_period_days (integer), lockup_expiry_date (string); use null for unavailable",
+    "competitive_landscape": "2-3 sentence summary of competitors, market position, and differentiation",
+    "key_metrics": "object mapping company-specific KPI names (ARR, NRR, DAU, GMV, etc.) to their values",
+}
+
+
 def extract_s1_prospectus(symbol: str, region: str = "us") -> dict[str, Any]:
     """Extract structured data from a symbol's S-1 filing.
 
@@ -153,7 +176,7 @@ def extract_s1_prospectus(symbol: str, region: str = "us") -> dict[str, Any]:
         raw = _call_claude(
             system=_SYSTEM_PROMPT,
             user=prompt,
-            schema_hint=None,
+            schema_hint=_SCHEMA_HINT,
             model=S1_EXTRACTION_MODEL,
         )
     except Exception as e:
