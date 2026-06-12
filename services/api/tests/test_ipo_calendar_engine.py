@@ -17,6 +17,9 @@ from app.engines.ipo_calendar_engine import (
     _safe_float,
     _safe_int,
     _determine_status,
+    _implied_float,
+    _market_cap_is_plausible,
+    _resolve_ipo_market_cap,
 )
 
 
@@ -91,6 +94,95 @@ class TestDetermineStatus:
     def test_trading_past_date(self):
         past = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d")
         assert _determine_status(past, 25.0, datetime.now(timezone.utc)) == "trading"
+
+    def test_graduates_after_window(self):
+        # Past the 30-day graduation default → hands off to the standard pipeline.
+        old = (datetime.now(timezone.utc) - timedelta(days=45)).strftime("%Y-%m-%d")
+        assert _determine_status(old, 25.0, datetime.now(timezone.utc)) == "graduated"
+
+    def test_still_trading_within_window(self):
+        recent = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d")
+        assert _determine_status(recent, 25.0, datetime.now(timezone.utc)) == "trading"
+
+
+class TestFloatPlausibilityGuard:
+    """The deterministic guard that catches FMP's offering-size-as-market-cap bug."""
+
+    def test_implied_float_spacex(self):
+        # FMP's bad SPCX value: $86.25B at $135 back-solves to ~639M total shares,
+        # but 555.6M were offered → ~87% float → impossible for an IPO.
+        flt = _implied_float(86_250_000_000.0, 135.0, 555_600_000)
+        assert flt is not None
+        assert flt > 0.85
+
+    def test_guard_rejects_spacex(self):
+        assert _market_cap_is_plausible(86_250_000_000.0, 135.0, 555_600_000) is False
+
+    def test_guard_passes_normal_ipo(self):
+        # $10B company at $20/share = 500M total shares; 50M offered → 10% float.
+        assert _market_cap_is_plausible(10_000_000_000.0, 20.0, 50_000_000) is True
+
+    def test_guard_permissive_without_inputs(self):
+        # Cannot compute an implied float → must not block.
+        assert _implied_float(5_000_000_000.0, None, None) is None
+        assert _market_cap_is_plausible(5_000_000_000.0, None, None) is True
+
+
+class TestResolveIpoMarketCap:
+    """The ordered fallback chain: derived → guarded FMP → override → None."""
+
+    def test_falls_back_to_override_for_spcx(self):
+        # Bad FMP value rejected by the guard → the curated override is reached
+        # legitimately, as a last resort (not unconditionally).
+        mcap = _resolve_ipo_market_cap(
+            symbol="SPCX", region="us",
+            offer_price=135.0, shares_offered=555_600_000,
+            fmp_market_cap=86_250_000_000.0,
+        )
+        assert mcap == 1_770_000_000_000.0
+
+    def test_passes_clean_fmp(self):
+        mcap = _resolve_ipo_market_cap(
+            symbol="NEWCO", region="us",
+            offer_price=20.0, shares_offered=50_000_000,
+            fmp_market_cap=10_000_000_000.0,
+        )
+        assert mcap == 10_000_000_000.0
+
+    def test_returns_none_when_all_fail(self):
+        # Implausible FMP, no override, unknown symbol → None (COALESCE keeps prior).
+        mcap = _resolve_ipo_market_cap(
+            symbol="UNKWN", region="us",
+            offer_price=135.0, shares_offered=555_600_000,
+            fmp_market_cap=86_250_000_000.0,
+        )
+        assert mcap is None
+
+    def test_derives_from_prospectus_when_available(self, monkeypatch):
+        # PR2: an authoritative post-offering total share count → derived market cap,
+        # which makes the override dead weight for SPCX.
+        monkeypatch.setattr(
+            "app.engines.ipo_calendar_engine._prospectus_total_shares",
+            lambda sym, region: 13_100_000_000,
+        )
+        mcap = _resolve_ipo_market_cap(
+            symbol="SPCX", region="us",
+            offer_price=135.0, shares_offered=555_600_000,
+            fmp_market_cap=86_250_000_000.0,
+        )
+        assert mcap == 135.0 * 13_100_000_000
+
+    def test_legacy_path_when_derive_disabled(self, monkeypatch):
+        monkeypatch.setattr("app.engines.ipo_calendar_engine._IPO_DERIVE_MARKET_CAP", False)
+        # Legacy: override wins outright, FMP value passes through unguarded.
+        assert _resolve_ipo_market_cap(
+            symbol="SPCX", region="us", offer_price=135.0,
+            shares_offered=555_600_000, fmp_market_cap=86_250_000_000.0,
+        ) == 1_770_000_000_000.0
+        assert _resolve_ipo_market_cap(
+            symbol="UNKWN", region="us", offer_price=135.0,
+            shares_offered=555_600_000, fmp_market_cap=86_250_000_000.0,
+        ) == 86_250_000_000.0
 
 
 class TestRefreshIpoCalendar:

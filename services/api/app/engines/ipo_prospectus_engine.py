@@ -69,8 +69,10 @@ Return a JSON object with these keys:
     "currency": "USD"
   },
   "cap_table_summary": {
+    "offer_price": null,
     "shares_outstanding_pre_ipo": null,
     "shares_offered": null,
+    "shares_outstanding_post_ipo": null,
     "public_float_pct": null,
     "founder_ownership_pct": null,
     "vc_ownership_pct": null,
@@ -91,6 +93,8 @@ Guidelines:
 - For financials, use the most recent reported period. Use null for unavailable data.
 - Key metrics should capture company-specific KPIs (ARR, NRR, DAU, GMV, etc.)
 - For lockup, note whether it's a standard 180-day or has staged expirations
+- Extract `offer_price` from the cover page / pricing summary (price per share to the public, or the midpoint of the price range if not yet priced)
+- Extract `shares_outstanding_post_ipo` from the capitalization table — the TOTAL shares outstanding AFTER the offering (labels: "shares outstanding after this offering", "pro forma as adjusted", "as adjusted for this offering"). This is the share count used to compute market cap, NOT the shares offered.
 - Be factual — extract what's in the filing, don't editorialize
 """
 

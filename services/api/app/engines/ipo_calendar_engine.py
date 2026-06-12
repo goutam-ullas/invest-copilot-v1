@@ -39,6 +39,23 @@ _MARKET_CAP_OVERRIDES: dict[str, float] = {
     "SPCX": 1_770_000_000_000.0,  # SpaceX — $1.77T at IPO
 }
 
+# --- Structural market-cap derivation tunables -------------------------------
+# An IPO floats only a slice of the company. A public float above ~40% of the
+# shares outstanding at the IPO is implausible and almost always means the
+# "market cap" figure is actually the offering size (FMP's recurring SPCX bug:
+# the $86.25B offering reported as the company's market cap). The guard rejects
+# such values so they never reach the UI.
+_IPO_MAX_PLAUSIBLE_FLOAT = float(os.getenv("IPO_MAX_PLAUSIBLE_FLOAT", "0.40"))
+# Master switch for the derive+guard resolver. Default ON — strictly safer than
+# raw FMP (it only ever rejects values it can prove are implausible).
+_IPO_DERIVE_MARKET_CAP = os.getenv("IPO_DERIVE_MARKET_CAP", "1").lower() in ("1", "true", "yes")
+# Prospectus-derived authoritative layer. OFF until an S-1 backfill confirms the
+# new cap-table fields (offer_price + shares_outstanding_post_ipo) extract well.
+_IPO_USE_PROSPECTUS_SHARES = os.getenv("IPO_USE_PROSPECTUS_SHARES", "0").lower() in ("1", "true", "yes")
+# Days after listing before an IPO "graduates" to the standard public-ticker
+# pipeline (live price × SEC shares outstanding). Set very high to disable.
+_IPO_TRADING_GRADUATION_DAYS = int(os.getenv("IPO_TRADING_GRADUATION_DAYS", "30"))
+
 
 # ---------------------------------------------------------------------------
 # Refresh — fetch from FMP and upsert
@@ -75,11 +92,19 @@ def refresh_ipo_calendar(region: str = "us") -> dict[str, Any]:
                 offer_price = _safe_float(row.get("price") or row.get("ipoPrice"))
                 shares = _safe_int(row.get("shares") or row.get("sharesOffered") or row.get("numberOfShares"))
                 total_raised = _safe_float(row.get("totalSharesValue"))
-                market_cap = _safe_float(row.get("marketCap"))
+                fmp_market_cap = _safe_float(row.get("marketCap"))
 
-                # Correct FMP's wrong market cap for known IPOs (e.g. SPCX).
-                if symbol in _MARKET_CAP_OVERRIDES:
-                    market_cap = _MARKET_CAP_OVERRIDES[symbol]
+                # Structural market cap: derive from authoritative share counts
+                # when possible, reject FMP values that fail a float-plausibility
+                # guard, and fall back to the curated override only as a last
+                # resort (see _resolve_ipo_market_cap).
+                market_cap = _resolve_ipo_market_cap(
+                    symbol=symbol,
+                    region=region,
+                    offer_price=offer_price,
+                    shares_offered=shares,
+                    fmp_market_cap=fmp_market_cap,
+                )
 
                 status = _determine_status(ipo_date, offer_price, today)
 
@@ -312,6 +337,143 @@ def _safe_int(val: Any) -> int | None:
         return None
 
 
+# ---------------------------------------------------------------------------
+# Structural market-cap resolution
+# ---------------------------------------------------------------------------
+
+
+def _implied_float(
+    market_cap: float | None,
+    offer_price: float | None,
+    shares_offered: int | None,
+) -> float | None:
+    """Public float a given market_cap implies = shares_offered / total_shares.
+
+    total_shares is back-solved as market_cap / offer_price. Returns the
+    fraction of the company being floated, or None when inputs are insufficient
+    to judge. A value above ~0.40 means the "market cap" is implausibly small
+    relative to the offering — i.e. it is probably the offering size, not the
+    company valuation.
+    """
+    if not market_cap or not offer_price or not shares_offered:
+        return None
+    if market_cap <= 0 or offer_price <= 0 or shares_offered <= 0:
+        return None
+    implied_total_shares = market_cap / offer_price
+    if implied_total_shares <= 0:
+        return None
+    return shares_offered / implied_total_shares
+
+
+def _market_cap_is_plausible(
+    market_cap: float | None,
+    offer_price: float | None,
+    shares_offered: int | None,
+) -> bool:
+    """True if `market_cap` survives the float-plausibility guard.
+
+    Permissive by design: when we cannot compute an implied float (missing
+    offer_price or shares_offered) we do NOT reject — we only reject values we
+    can prove are implausible.
+    """
+    flt = _implied_float(market_cap, offer_price, shares_offered)
+    if flt is None:
+        return True  # insufficient data to judge — don't block
+    return flt <= _IPO_MAX_PLAUSIBLE_FLOAT
+
+
+def _prospectus_total_shares(symbol: str, region: str) -> int | None:
+    """Post-offering total shares outstanding from the extracted S-1, or None.
+
+    Reads cap_table_summary.shares_outstanding_post_ipo (added to the S-1
+    extraction prompt); falls back to pre-IPO + offered when the post field is
+    absent. Gated by IPO_USE_PROSPECTUS_SHARES (off until backfill validates the
+    new fields). Never raises.
+    """
+    if not _IPO_USE_PROSPECTUS_SHARES:
+        return None
+    try:
+        from .ipo_prospectus_engine import get_latest_prospectus
+
+        pros = get_latest_prospectus(symbol, region)
+        if not pros:
+            return None
+        cap = pros.get("cap_table_summary") or {}
+        if isinstance(cap, str):
+            import json
+
+            try:
+                cap = json.loads(cap)
+            except Exception:
+                return None
+        post = _safe_int(cap.get("shares_outstanding_post_ipo"))
+        if post and post > 0:
+            return post
+        pre = _safe_int(cap.get("shares_outstanding_pre_ipo"))
+        offered = _safe_int(cap.get("shares_offered"))
+        if pre and offered:
+            return pre + offered
+        return None
+    except Exception as e:
+        log.warning("_prospectus_total_shares(%s) failed: %s", symbol, e)
+        return None
+
+
+def _resolve_ipo_market_cap(
+    symbol: str,
+    region: str,
+    offer_price: float | None,
+    shares_offered: int | None,
+    fmp_market_cap: float | None,
+) -> float | None:
+    """Resolve an IPO's market cap with an ordered, guarded fallback chain.
+
+    Order:
+      1. DERIVED (authoritative): offer_price × total_shares_outstanding, where
+         total_shares comes from the prospectus (post-offering) when available.
+         Skipped without an authoritative TOTAL share count — offered-only is
+         the raise, not the market cap.
+      2. FMP marketCap — but only if it passes the float-plausibility guard.
+      3. Curated override (_MARKET_CAP_OVERRIDES) — last resort.
+      4. None — let the DB COALESCE keep any prior value.
+    """
+    if not _IPO_DERIVE_MARKET_CAP:
+        # Legacy behavior: raw FMP value, with the override winning.
+        return _MARKET_CAP_OVERRIDES.get(symbol, fmp_market_cap)
+
+    # (1) Derived from an authoritative TOTAL share count.
+    if offer_price and offer_price > 0:
+        total_shares = _prospectus_total_shares(symbol, region)
+        if total_shares and total_shares > 0:
+            derived = offer_price * total_shares
+            log.info(
+                "ipo_calendar: %s market_cap derived from prospectus shares "
+                "(%.2f × %d = %.3e)", symbol, offer_price, total_shares, derived,
+            )
+            return derived
+
+    # (2) FMP marketCap, gated by the float guard.
+    if fmp_market_cap and fmp_market_cap > 0:
+        if _market_cap_is_plausible(fmp_market_cap, offer_price, shares_offered):
+            return fmp_market_cap
+        flt = _implied_float(fmp_market_cap, offer_price, shares_offered)
+        log.warning(
+            "ipo_calendar: rejected FMP marketCap %.3e for %s — implies %.1f%% "
+            "float (offer=%.2f, offered=%s); guard=%.0f%%",
+            fmp_market_cap, symbol, (flt or 0) * 100, offer_price or 0,
+            shares_offered, _IPO_MAX_PLAUSIBLE_FLOAT * 100,
+        )
+
+    # (3) Curated override — last resort.
+    if symbol in _MARKET_CAP_OVERRIDES:
+        log.info("ipo_calendar: %s using curated market-cap override %.3e",
+                 symbol, _MARKET_CAP_OVERRIDES[symbol])
+        return _MARKET_CAP_OVERRIDES[symbol]
+
+    # (4) Nothing trustworthy — None lets COALESCE keep the prior DB value.
+    return None
+
+
 def _determine_status(
     ipo_date: str | None,
     offer_price: float | None,
@@ -327,8 +489,16 @@ def _determine_status(
 
     if dt > today:
         return "upcoming"
-    if offer_price and (today - dt).days <= 1:
+    days_since = (today - dt).days
+    if offer_price and days_since <= 1:
         return "priced"
-    if (today - dt).days > 1:
+    if days_since > _IPO_TRADING_GRADUATION_DAYS:
+        # Hand off to the standard public-ticker pipeline (live price × SEC
+        # shares outstanding). 'graduated' is intentionally NOT in the IPO
+        # status set that analysis_eligibility._is_ipo_symbol routes on, so the
+        # symbol falls through to the Lead Analyst from here, and the stale
+        # market_cap_at_ipo estimate stops being the displayed value.
+        return "graduated"
+    if days_since > 1:
         return "trading"
     return "upcoming"
