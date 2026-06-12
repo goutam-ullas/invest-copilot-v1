@@ -6471,6 +6471,36 @@ def analyst_profile_update(
     return {"ok": True, "profile": serialize_row(row)}
 
 
+def _ipo_research_symbol_payload(ipo_row: dict, deep) -> dict:
+    """Shape an ipo_research row for the standard symbol hero.
+
+    SymbolHero/DawoCallCard read target_range.{expected,target_base,target_low,
+    target_high} to render the headline target + bear/base/bull rail, but the
+    IPO analyst persists target_range.{low,base,high}. Map the IPO keys onto the
+    hero's keys so a freshly-listed IPO shows its real target (e.g. SPCX $195
+    base, $140/$250 rail) instead of a blank one.
+    """
+    r = dict(ipo_row)
+    tr = r.get("target_range")
+    if isinstance(tr, dict) and tr.get("base") is not None:
+        r["target_range"] = {
+            **tr,
+            "expected": tr.get("base"),
+            "target_base": tr.get("base"),
+            "target_low": tr.get("low"),
+            "target_high": tr.get("high"),
+        }
+    return {
+        "research": r,
+        "facts": None,
+        "narrative": None,
+        "signals": None,
+        "deep_dive": serialize_row(deep) if deep else None,
+        "disclosure": DISCLOSURE_TEXT,
+        "is_ipo": True,
+    }
+
+
 @router.get("/analyst/research", dependencies=[Depends(rate_limit("20/minute"))])
 def analyst_research(
     symbol: str,
@@ -6512,15 +6542,7 @@ def analyst_research(
             from app.engines.ipo_analyst import get_latest_ipo_research
             ipo_row = get_latest_ipo_research(symbol.upper(), region or "us")
             if ipo_row:
-                return {
-                    "research": ipo_row,
-                    "facts": None,
-                    "narrative": None,
-                    "signals": None,
-                    "deep_dive": serialize_row(deep) if deep else None,
-                    "disclosure": DISCLOSURE_TEXT,
-                    "is_ipo": True,
-                }
+                return _ipo_research_symbol_payload(ipo_row, deep)
     except Exception:
         pass
 
@@ -6530,15 +6552,7 @@ def analyst_research(
             from app.engines.ipo_analyst import get_latest_ipo_research
             ipo_row = get_latest_ipo_research(symbol.upper(), region or "us")
             if ipo_row:
-                return {
-                    "research": ipo_row,
-                    "facts": None,
-                    "narrative": None,
-                    "signals": None,
-                    "deep_dive": serialize_row(deep) if deep else None,
-                    "disclosure": DISCLOSURE_TEXT,
-                    "is_ipo": True,
-                }
+                return _ipo_research_symbol_payload(ipo_row, deep)
         except Exception:
             pass
 
@@ -6556,15 +6570,7 @@ def analyst_research(
                 from app.engines.ipo_analyst import get_latest_ipo_research
                 ipo_row = get_latest_ipo_research(symbol.upper(), region or "us")
                 if ipo_row:
-                    return {
-                        "research": ipo_row,
-                        "facts": None,
-                        "narrative": None,
-                        "signals": None,
-                        "deep_dive": serialize_row(deep) if deep else None,
-                        "disclosure": DISCLOSURE_TEXT,
-                        "is_ipo": True,
-                    }
+                    return _ipo_research_symbol_payload(ipo_row, deep)
             except Exception:
                 pass
 
