@@ -6498,6 +6498,32 @@ def analyst_research(
     row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
     deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
 
+    # ── IPO symbols take PRECEDENCE over any standard row ──
+    # The IPO analyst is purpose-built for a freshly-listed name with no earnings
+    # history, consensus, or peer comps. The standard Lead Analyst mis-reads a
+    # just-listed IPO as a momentum "spike" and mean-reverts it to a nonsensical
+    # floor (e.g. SPCX → ~$11 for a $1.77T company), so whenever the symbol is an
+    # active IPO and IPO research exists, prefer it even if a stale standard row
+    # is present. Once the IPO graduates (status leaves upcoming/priced/trading)
+    # _is_ipo_symbol returns False and the standard pipeline takes back over.
+    try:
+        from app.engines.analysis_eligibility import _is_ipo_symbol
+        if _is_ipo_symbol(symbol.upper(), region or "us"):
+            from app.engines.ipo_analyst import get_latest_ipo_research
+            ipo_row = get_latest_ipo_research(symbol.upper(), region or "us")
+            if ipo_row:
+                return {
+                    "research": ipo_row,
+                    "facts": None,
+                    "narrative": None,
+                    "signals": None,
+                    "deep_dive": serialize_row(deep) if deep else None,
+                    "disclosure": DISCLOSURE_TEXT,
+                    "is_ipo": True,
+                }
+    except Exception:
+        pass
+
     # ── IPO fallback: if no analyst_research, check ipo_research ──
     if not row:
         try:

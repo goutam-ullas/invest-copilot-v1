@@ -107,6 +107,17 @@ def detect_reanalysis_candidates(region: str = "us") -> dict:
         relevant_set = set(relevant) if relevant else set()
         candidates = sorted(all_triggered & relevant_set) if relevant_set else sorted(all_triggered)
 
+        # IPO symbols are handled by the dedicated IPO analyst, not the standard
+        # Lead Analyst (which mis-reads a freshly-listed name as a momentum spike
+        # and mean-reverts it to a nonsensical floor). Exclude any active IPO
+        # from standard reanalysis — a post-IPO price move would otherwise keep
+        # re-triggering a wrong standard verdict.
+        try:
+            from .analysis_eligibility import _is_ipo_symbol
+            candidates = [s for s in candidates if not _is_ipo_symbol(s, region)]
+        except Exception as e:
+            log.debug("reanalysis: IPO filter skipped: %s", e)
+
         # Cap for cost control
         candidates = candidates[:TRIGGER_MAX_CANDIDATES]
 
