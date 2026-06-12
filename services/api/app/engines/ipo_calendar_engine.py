@@ -30,18 +30,14 @@ def _today() -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
-def _is_fabricated_terms(shares: int | None) -> bool:
-    """FMP fabricates "upcoming" calendar entries for famous private companies
-    (e.g. SpaceX → SPCX) with placeholder share counts like 555,555,555 and a
-    bogus market cap (the $86B SpaceX bug, 2026-06-11). A real IPO never offers
-    an all-identical-digit share count, so treat a large repdigit count as a
-    fabricated entry. These names belong in the curated watchlist
-    (last_private_valuation), not the live IPO calendar.
-    """
-    if not shares or shares <= 0:
-        return False
-    s = str(int(shares))
-    return len(s) >= 6 and len(set(s)) == 1
+# Curated market-cap overrides for IPOs where FMP's `marketCap` field is wrong.
+# FMP reported SpaceX (SPCX) at $86.25B — that's ~the offering size, not the
+# company's market cap. SpaceX listed 2026-06-12 at $135/share for a ~$1.77T
+# valuation (the largest IPO ever, 555.6M shares raising $75B), so override
+# FMP's bad value rather than dropping the (real) entry.
+_MARKET_CAP_OVERRIDES: dict[str, float] = {
+    "SPCX": 1_770_000_000_000.0,  # SpaceX — $1.77T at IPO
+}
 
 
 # ---------------------------------------------------------------------------
@@ -81,12 +77,9 @@ def refresh_ipo_calendar(region: str = "us") -> dict[str, Any]:
                 total_raised = _safe_float(row.get("totalSharesValue"))
                 market_cap = _safe_float(row.get("marketCap"))
 
-                # Drop FMP's fabricated speculative entries (placeholder share
-                # counts → bogus market cap, e.g. SpaceX/SPCX). They live in the
-                # curated watchlist, not the live calendar.
-                if _is_fabricated_terms(shares):
-                    log.info("ipo_calendar: skipping fabricated FMP entry %s (placeholder shares=%s, mcap=%s)", symbol, shares, market_cap)
-                    continue
+                # Correct FMP's wrong market cap for known IPOs (e.g. SPCX).
+                if symbol in _MARKET_CAP_OVERRIDES:
+                    market_cap = _MARKET_CAP_OVERRIDES[symbol]
 
                 status = _determine_status(ipo_date, offer_price, today)
 
