@@ -152,6 +152,7 @@ def build_ipo_quant_briefing(
     fmp_profile: dict[str, Any] | None = None,
     fmp_quote: dict[str, Any] | None = None,
     dcf: dict[str, Any] | None = None,
+    quality: dict[str, Any] | None = None,
 ) -> str:
     """Build the IPO-specific quant briefing that precedes the agent loop."""
     lines = ["## IPO QUANT BRIEFING\n"]
@@ -383,6 +384,14 @@ def build_ipo_quant_briefing(
                     f"- DCF fair value: bear {_p('bear')} / base {_p('base')} / "
                     f"bull {_p('bull')}; prob-weighted ${exp:,.2f}"
                 )
+        lines.append("")
+
+    # S-1 quality flags — the Quality read a fresh IPO can't get from XBRL.
+    if quality and quality.get("flags"):
+        lines.append(f"### S-1 QUALITY ({quality.get('band', 'MIXED')})")
+        for fl in quality["flags"]:
+            mark = {"good": "+", "neutral": "·", "warn": "!", "bad": "x"}.get(fl.get("status"), "·")
+            lines.append(f"- [{mark}] {fl.get('label')}: {fl.get('note')}")
         lines.append("")
 
     return "\n".join(lines)
@@ -777,27 +786,43 @@ def run_ipo_analyst(
     )
     offer_price = ipo_info.get("offer_price") or ipo_info.get("price_range_high") or 0
 
+    # Parse the cap table once (used by both the DCF and the quality flags).
+    cap_table = (prospectus or {}).get("cap_table_summary") or {}
+    if isinstance(cap_table, str):
+        import json as _json
+        try:
+            cap_table = _json.loads(cap_table)
+        except Exception:
+            cap_table = {}
+
     # S-1-fed DCF — a deterministic intrinsic-value anchor + reverse DCF (what
     # growth the price implies). Down-weighted for pre-profitable / optionality
     # names (see ipo_valuation reliability flag); never the headline verdict.
     ipo_dcf = None
     try:
         from .ipo_valuation import compute_ipo_dcf
-        cap = (prospectus or {}).get("cap_table_summary") or {}
-        if isinstance(cap, str):
-            import json as _json
-            try:
-                cap = _json.loads(cap)
-            except Exception:
-                cap = {}
         ipo_dcf = compute_ipo_dcf(
             (prospectus or {}).get("financials_summary"),
-            cap.get("shares_outstanding_post_ipo"),
+            cap_table.get("shares_outstanding_post_ipo"),
             price,
             sector,
         )
     except Exception as e:
         log.warning("run_ipo_analyst(%s): DCF failed: %s", sym, e)
+
+    # S-1 quality flags — profitability, cash runway, lockup overhang, founder
+    # control, capital discipline (deterministic; fills the Quality dimension
+    # that would otherwise need the multi-year XBRL a fresh IPO lacks).
+    ipo_quality = None
+    try:
+        from .ipo_quality import compute_ipo_quality_flags
+        ipo_quality = compute_ipo_quality_flags(
+            (prospectus or {}).get("financials_summary"),
+            cap_table,
+            (prospectus or {}).get("use_of_proceeds"),
+        )
+    except Exception as e:
+        log.warning("run_ipo_analyst(%s): quality flags failed: %s", sym, e)
 
     # 5. Build enriched briefing
     briefing = build_ipo_quant_briefing(
@@ -805,6 +830,7 @@ def run_ipo_analyst(
         fmp_profile=fmp_profile,
         fmp_quote=fmp_quote,
         dcf=ipo_dcf,
+        quality=ipo_quality,
     )
 
     # 6. Build system prompt
@@ -871,7 +897,7 @@ def run_ipo_analyst(
         return _process_ipo_verdict(
             sym, region, ipo_info, verdict, price,
             peer_comps=peer_comps, prospectus=prospectus, fmp_quote=fmp_quote,
-            ipo_dcf=ipo_dcf,
+            ipo_dcf=ipo_dcf, ipo_quality=ipo_quality,
         )
 
     except Exception as e:
@@ -932,6 +958,7 @@ def _process_ipo_verdict(
     prospectus: dict[str, Any] | None = None,
     fmp_quote: dict[str, Any] | None = None,
     ipo_dcf: dict[str, Any] | None = None,
+    ipo_quality: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Process the finalize_report output and persist to ipo_research."""
     pricing_view = str(verdict.get("pricing_view", "FAIR")).upper()
@@ -986,6 +1013,7 @@ def _process_ipo_verdict(
         "risk_reward_ratio": verdict.get("risk_reward_ratio"),
         "sources_used": _build_sources_used(prospectus, fmp_quote, peer_comps, ipo_info),
         "ipo_dcf": ipo_dcf,
+        "ipo_quality": ipo_quality,
     }
 
     # Persist
@@ -1014,6 +1042,7 @@ def _persist_ipo_research(
         "first_trade_view": result.get("first_trade_view"),
         "post_lockup_view": result.get("post_lockup_view"),
         "ipo_dcf": result.get("ipo_dcf"),
+        "ipo_quality": result.get("ipo_quality"),
     }
 
     price_snapshot = None
