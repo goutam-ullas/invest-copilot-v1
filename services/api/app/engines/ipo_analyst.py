@@ -329,15 +329,23 @@ def build_ipo_quant_briefing(
                     )
             lines.append("")
 
-    # Peer IPO comps
+    # Peer IPO comps. Fields are frequently None (the FMP calendar omits offer
+    # price / raise for many entries), so coerce before formatting — never feed
+    # None into a numeric format spec.
     if peer_comps:
         lines.append("### PEER IPO COMPARISONS (same sector, last 2 years)")
         for pc in peer_comps[:5]:
-            lines.append(
-                f"- {pc.get('symbol', '?')}: IPO {pc.get('ipo_date', '?')}, "
-                f"offer ${pc.get('offer_price', '?')}, "
-                f"raised ${pc.get('total_raised_usd', 0):,.0f}"
-            )
+            offer = pc.get("offer_price")
+            raised = pc.get("total_raised_usd")
+            mcap = pc.get("market_cap_at_ipo")
+            parts = [f"- {pc.get('symbol', '?')}: IPO {pc.get('ipo_date', '?')}"]
+            if offer is not None:
+                parts.append(f"offer ${offer}")
+            if mcap is not None:
+                parts.append(f"mkt cap ${mcap:,.0f}")
+            if raised is not None:
+                parts.append(f"raised ${raised:,.0f}")
+            lines.append(", ".join(parts))
         lines.append("")
 
     return "\n".join(lines)

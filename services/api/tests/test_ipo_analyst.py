@@ -112,6 +112,20 @@ class TestBuildIpoQuantBriefing:
         assert "PEER1" in result
         assert "PEER IPO COMPARISONS" in result
 
+    def test_peer_comps_with_none_fields(self):
+        # Regression: peers frequently have None offer_price/total_raised_usd
+        # (the FMP calendar omits them); formatting must not crash on None.
+        ipo_info = {"company_name": "TestCo", "sector": "Industrials"}
+        peers = [
+            {"symbol": "AADX", "ipo_date": "2026-06-03", "offer_price": None,
+             "total_raised_usd": None, "market_cap_at_ipo": 6.5e8},
+            {"symbol": "EROC", "ipo_date": "2026-05-01", "offer_price": 18,
+             "total_raised_usd": None},
+        ]
+        result = build_ipo_quant_briefing("TEST", ipo_info, None, peers)
+        assert "AADX" in result and "EROC" in result
+        assert "PEER IPO COMPARISONS" in result
+
     def test_with_fmp_enrichment(self):
         ipo_info = {"company_name": "SpaceCo", "exchange": "NASDAQ", "status": "upcoming"}
         fmp_profile = {
