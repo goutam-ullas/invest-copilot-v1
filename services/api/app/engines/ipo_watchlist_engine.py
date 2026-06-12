@@ -8,6 +8,7 @@ from the watchlist automatically.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,9 +18,44 @@ from ..db import get_engine
 
 log = logging.getLogger(__name__)
 
+# Curated aliases for watchlist companies whose common name differs from the
+# legal name FMP uses in the IPO calendar, so normalized-name matching alone
+# would miss the graduation (e.g. "SpaceX" → "Space Exploration Technologies
+# Corp." / SPCX). Maps a normalized watchlist name → the calendar ticker.
+_WATCHLIST_GRADUATED_ALIASES: dict[str, str] = {
+    "spacex": "SPCX",
+    "anthropic": "ANTR",
+}
+
+# Corporate suffixes / qualifiers stripped when normalizing a company name so
+# "Anthropic" matches "Anthropic PBC", "Acme Corp." matches "Acme", etc.
+_NAME_SUFFIXES = frozenset({
+    "corp", "corporation", "inc", "incorporated", "pbc", "plc", "ltd",
+    "limited", "llc", "holdings", "company", "co", "ordinary", "shares",
+    "warrants", "class", "the",
+})
+
+
+def _norm_company_name(s: str) -> str:
+    """Lowercase, strip punctuation + common corporate suffixes, collapse space."""
+    cleaned = re.sub(r"[^a-z0-9 ]", " ", (s or "").lower())
+    toks = [
+        t for t in cleaned.split()
+        if t and len(t) > 1 and t not in _NAME_SUFFIXES
+    ]
+    return " ".join(toks).strip()
+
 
 def get_active_watchlist(region: str = "us") -> list[dict[str, Any]]:
-    """Return all active watchlist entries."""
+    """Return active watchlist entries, EXCLUDING any that have graduated to the
+    IPO calendar.
+
+    A pre-IPO name that now has a real `ipo_calendar` entry (it filed an S-1 or
+    scheduled an offering) belongs in the IPO calendar, not the pre-IPO radar —
+    showing it in both is the duplicate the module docstring warns about (e.g.
+    SpaceX/SPCX, Anthropic/ANTR). Matching is by ticker, normalized company
+    name, or a curated alias for common-vs-legal name mismatches.
+    """
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -38,7 +74,43 @@ def get_active_watchlist(region: str = "us") -> list[dict[str, Any]]:
                     END,
                     last_private_valuation DESC NULLS LAST
             """), {"region": region}).fetchall()
-        return [dict(r._mapping) for r in rows]
+
+            # Anything already on the IPO calendar (any non-withdrawn status) has
+            # graduated and is deduped out of the pre-IPO radar below.
+            cal_symbols: set[str] = set()
+            cal_names: set[str] = set()
+            try:
+                cal = conn.execute(text("""
+                    SELECT symbol, company_name FROM ipo_calendar
+                    WHERE region = :region AND status != 'withdrawn'
+                """), {"region": region}).fetchall()
+                for sym, name in cal:
+                    if sym:
+                        cal_symbols.add(sym.strip().upper())
+                    if name:
+                        cal_names.add(_norm_company_name(name))
+            except Exception as e:
+                log.debug("watchlist dedup: calendar fetch failed: %s", e)
+
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r._mapping)
+            nm = _norm_company_name(d.get("company_name") or "")
+            sym = (d.get("symbol") or "").strip().upper()
+            alias = _WATCHLIST_GRADUATED_ALIASES.get(nm)
+            graduated = (
+                (sym and sym in cal_symbols)
+                or (alias and alias in cal_symbols)
+                or (nm and nm in cal_names)
+            )
+            if graduated:
+                log.debug(
+                    "ipo_watchlist: %s graduated to the calendar — hiding from radar",
+                    d.get("company_name"),
+                )
+                continue
+            out.append(d)
+        return out
     except Exception as e:
         log.warning("get_active_watchlist failed: %s", e)
         return []

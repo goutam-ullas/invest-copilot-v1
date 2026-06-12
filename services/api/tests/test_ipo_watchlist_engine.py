@@ -21,6 +21,17 @@ def db_engine(tmp_path):
     return eng
 
 
+def _insert_calendar(conn, symbol, company_name, region="us", status="upcoming"):
+    from datetime import datetime, timezone
+    conn.execute(text("""
+        INSERT INTO ipo_calendar (symbol, company_name, region, status, source, fetched_at)
+        VALUES (:sym, :name, :region, :status, 'test', :now)
+    """), {
+        "sym": symbol, "name": company_name, "region": region,
+        "status": status, "now": datetime.now(timezone.utc).isoformat(),
+    })
+
+
 class TestAddWatchlistEntry:
     def test_add_new_entry(self, db_engine, monkeypatch):
         monkeypatch.setattr("app.engines.ipo_watchlist_engine.get_engine", lambda: db_engine)
@@ -171,3 +182,44 @@ class TestSeedInitialWatchlist:
         entries = get_active_watchlist()
         spacex_entries = [e for e in entries if e["company_name"] == "SpaceX"]
         assert len(spacex_entries) == 1
+
+
+class TestWatchlistGraduationDedup:
+    """A pre-IPO name that now has an ipo_calendar entry must not appear in both."""
+
+    def test_graduated_hidden_by_alias(self, db_engine, monkeypatch):
+        # SpaceX → "Space Exploration Technologies Corp." (SPCX): the common name
+        # is not a substring of the legal name, so the curated alias links them.
+        monkeypatch.setattr("app.engines.ipo_watchlist_engine.get_engine", lambda: db_engine)
+        add_watchlist_entry("SpaceX", stage="s1_filed", last_private_valuation=350e9)
+        add_watchlist_entry("Stripe", stage="rumored", last_private_valuation=91.5e9)
+        with db_engine.connect() as conn:
+            _insert_calendar(conn, "SPCX", "Space Exploration Technologies Corp.")
+            conn.commit()
+
+        names = [r["company_name"] for r in get_active_watchlist()]
+        assert "SpaceX" not in names   # graduated → hidden from the radar
+        assert "Stripe" in names        # still pre-IPO → still shown
+
+    def test_graduated_hidden_by_normalized_name(self, db_engine, monkeypatch):
+        # Anthropic → "Anthropic PBC": normalized names match once the suffix
+        # is stripped, so no alias is needed.
+        monkeypatch.setattr("app.engines.ipo_watchlist_engine.get_engine", lambda: db_engine)
+        add_watchlist_entry("Anthropic", stage="s1_filed")
+        with db_engine.connect() as conn:
+            _insert_calendar(conn, "ANTR", "Anthropic PBC")
+            conn.commit()
+
+        names = [r["company_name"] for r in get_active_watchlist()]
+        assert "Anthropic" not in names
+
+    def test_withdrawn_calendar_does_not_hide(self, db_engine, monkeypatch):
+        # A withdrawn IPO should NOT graduate the company off the radar.
+        monkeypatch.setattr("app.engines.ipo_watchlist_engine.get_engine", lambda: db_engine)
+        add_watchlist_entry("Anthropic", stage="s1_filed")
+        with db_engine.connect() as conn:
+            _insert_calendar(conn, "ANTR", "Anthropic PBC", status="withdrawn")
+            conn.commit()
+
+        names = [r["company_name"] for r in get_active_watchlist()]
+        assert "Anthropic" in names
