@@ -382,22 +382,26 @@ def _market_cap_is_plausible(
     return flt <= _IPO_MAX_PLAUSIBLE_FLOAT
 
 
-def _prospectus_total_shares(symbol: str, region: str) -> int | None:
-    """Post-offering total shares outstanding from the extracted S-1, or None.
+def _prospectus_market_cap_inputs(
+    symbol: str, region: str
+) -> tuple[float | None, int | None, int | None]:
+    """(offer_price, total_post_offering_shares, shares_offered) from the
+    extracted S-1, or (None, None, None).
 
-    Reads cap_table_summary.shares_outstanding_post_ipo (added to the S-1
-    extraction prompt); falls back to pre-IPO + offered when the post field is
-    absent. Gated by IPO_USE_PROSPECTUS_SHARES (off until backfill validates the
-    new fields). Never raises.
+    BOTH market-cap inputs are read from the prospectus — the FMP calendar
+    routinely ships no offer price pre-pricing (SPCX is exactly this case), so
+    gating the derivation on FMP's offer price would skip it entirely. Total
+    shares prefers cap_table_summary.shares_outstanding_post_ipo, falling back
+    to pre-IPO + offered. Gated by IPO_USE_PROSPECTUS_SHARES. Never raises.
     """
     if not _IPO_USE_PROSPECTUS_SHARES:
-        return None
+        return None, None, None
     try:
         from .ipo_prospectus_engine import get_latest_prospectus
 
         pros = get_latest_prospectus(symbol, region)
         if not pros:
-            return None
+            return None, None, None
         cap = pros.get("cap_table_summary") or {}
         if isinstance(cap, str):
             import json
@@ -405,18 +409,17 @@ def _prospectus_total_shares(symbol: str, region: str) -> int | None:
             try:
                 cap = json.loads(cap)
             except Exception:
-                return None
-        post = _safe_int(cap.get("shares_outstanding_post_ipo"))
-        if post and post > 0:
-            return post
-        pre = _safe_int(cap.get("shares_outstanding_pre_ipo"))
+                return None, None, None
+        offer = _safe_float(cap.get("offer_price"))
         offered = _safe_int(cap.get("shares_offered"))
-        if pre and offered:
-            return pre + offered
-        return None
+        total = _safe_int(cap.get("shares_outstanding_post_ipo"))
+        if not (total and total > 0):
+            pre = _safe_int(cap.get("shares_outstanding_pre_ipo"))
+            total = (pre + offered) if (pre and offered) else None
+        return offer, total, offered
     except Exception as e:
-        log.warning("_prospectus_total_shares(%s) failed: %s", symbol, e)
-        return None
+        log.warning("_prospectus_market_cap_inputs(%s) failed: %s", symbol, e)
+        return None, None, None
 
 
 def _resolve_ipo_market_cap(
@@ -429,10 +432,10 @@ def _resolve_ipo_market_cap(
     """Resolve an IPO's market cap with an ordered, guarded fallback chain.
 
     Order:
-      1. DERIVED (authoritative): offer_price × total_shares_outstanding, where
-         total_shares comes from the prospectus (post-offering) when available.
-         Skipped without an authoritative TOTAL share count — offered-only is
-         the raise, not the market cap.
+      1. DERIVED (authoritative): offer_price × total post-offering shares, BOTH
+         read from the prospectus (the FMP calendar often ships no offer price
+         pre-pricing, so we cannot rely on it). Guarded — a mis-extracted total
+         would imply an impossible float and is rejected.
       2. Curated override (_MARKET_CAP_OVERRIDES) — we've manually verified FMP
          is wrong for this symbol, so it beats the unreliable FMP value. (FMP's
          SPCX payload reports the offering size, not the valuation, and ships
@@ -444,26 +447,27 @@ def _resolve_ipo_market_cap(
         # Legacy behavior: raw FMP value, with the override winning.
         return _MARKET_CAP_OVERRIDES.get(symbol, fmp_market_cap)
 
-    # (1) Derived from an authoritative TOTAL share count (prospectus). Guard it
-    # too: a mis-extracted total would imply an impossible float, so the same
-    # plausibility check that catches bad FMP values protects the derived path
-    # before it can reach the UI.
-    if offer_price and offer_price > 0:
-        total_shares = _prospectus_total_shares(symbol, region)
-        if total_shares and total_shares > 0:
-            derived = offer_price * total_shares
-            if _market_cap_is_plausible(derived, offer_price, shares_offered):
-                log.info(
-                    "ipo_calendar: %s market_cap derived from prospectus shares "
-                    "(%.2f × %d = %.3e)", symbol, offer_price, total_shares, derived,
-                )
-                return derived
-            log.warning(
-                "ipo_calendar: rejected prospectus-derived market_cap %.3e for %s "
-                "(offer=%.2f × total=%d implies %.1f%% float)",
-                derived, symbol, offer_price, total_shares,
-                (_implied_float(derived, offer_price, shares_offered) or 0) * 100,
+    # (1) Derived from the prospectus (authoritative): offer_price × total
+    # post-offering shares, both from the S-1. Falls back to FMP's offer price
+    # only if the prospectus lacks one. Guarded so a mis-extracted total cannot
+    # reach the UI.
+    p_offer, p_total, p_offered = _prospectus_market_cap_inputs(symbol, region)
+    eff_offer = p_offer or offer_price
+    eff_offered = p_offered or shares_offered
+    if eff_offer and eff_offer > 0 and p_total and p_total > 0:
+        derived = eff_offer * p_total
+        if _market_cap_is_plausible(derived, eff_offer, eff_offered):
+            log.info(
+                "ipo_calendar: %s market_cap derived from prospectus "
+                "(%.2f × %d = %.3e)", symbol, eff_offer, p_total, derived,
             )
+            return derived
+        log.warning(
+            "ipo_calendar: rejected prospectus-derived market_cap %.3e for %s "
+            "(offer=%.2f × total=%d implies %.1f%% float)",
+            derived, symbol, eff_offer, p_total,
+            (_implied_float(derived, eff_offer, eff_offered) or 0) * 100,
+        )
 
     # (2) Curated override — manually verified, so it beats unreliable FMP.
     # Superseded by the prospectus-derived layer above once that is enabled.

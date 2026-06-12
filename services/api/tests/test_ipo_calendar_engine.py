@@ -171,15 +171,17 @@ class TestResolveIpoMarketCap:
         assert mcap is None
 
     def test_derives_from_prospectus_when_available(self, monkeypatch):
-        # PR2: an authoritative post-offering total share count → derived market cap,
-        # which makes the override dead weight for SPCX.
+        # PR2: the prospectus supplies BOTH the offer price and the total
+        # post-offering shares → derived market cap, which makes the override
+        # dead weight for SPCX. FMP ships neither here (the real SPCX case), so
+        # the derivation must NOT depend on FMP's offer_price/shares_offered.
         monkeypatch.setattr(
-            "app.engines.ipo_calendar_engine._prospectus_total_shares",
-            lambda sym, region: 13_100_000_000,
+            "app.engines.ipo_calendar_engine._prospectus_market_cap_inputs",
+            lambda sym, region: (135.0, 13_100_000_000, 555_600_000),
         )
         mcap = _resolve_ipo_market_cap(
             symbol="SPCX", region="us",
-            offer_price=135.0, shares_offered=555_600_000,
+            offer_price=None, shares_offered=None,
             fmp_market_cap=86_250_000_000.0,
         )
         assert mcap == 135.0 * 13_100_000_000
