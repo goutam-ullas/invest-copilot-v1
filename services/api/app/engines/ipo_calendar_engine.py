@@ -433,8 +433,11 @@ def _resolve_ipo_market_cap(
          total_shares comes from the prospectus (post-offering) when available.
          Skipped without an authoritative TOTAL share count — offered-only is
          the raise, not the market cap.
-      2. FMP marketCap — but only if it passes the float-plausibility guard.
-      3. Curated override (_MARKET_CAP_OVERRIDES) — last resort.
+      2. Curated override (_MARKET_CAP_OVERRIDES) — we've manually verified FMP
+         is wrong for this symbol, so it beats the unreliable FMP value. (FMP's
+         SPCX payload reports the offering size, not the valuation, and ships
+         no offer price, so the guard below cannot catch it on its own.)
+      3. FMP marketCap — but only if it passes the float-plausibility guard.
       4. None — let the DB COALESCE keep any prior value.
     """
     if not _IPO_DERIVE_MARKET_CAP:
@@ -452,7 +455,14 @@ def _resolve_ipo_market_cap(
             )
             return derived
 
-    # (2) FMP marketCap, gated by the float guard.
+    # (2) Curated override — manually verified, so it beats unreliable FMP.
+    # Superseded by the prospectus-derived layer above once that is enabled.
+    if symbol in _MARKET_CAP_OVERRIDES:
+        log.info("ipo_calendar: %s using curated market-cap override %.3e",
+                 symbol, _MARKET_CAP_OVERRIDES[symbol])
+        return _MARKET_CAP_OVERRIDES[symbol]
+
+    # (3) FMP marketCap, gated by the float-plausibility guard.
     if fmp_market_cap and fmp_market_cap > 0:
         if _market_cap_is_plausible(fmp_market_cap, offer_price, shares_offered):
             return fmp_market_cap
@@ -463,12 +473,6 @@ def _resolve_ipo_market_cap(
             fmp_market_cap, symbol, (flt or 0) * 100, offer_price or 0,
             shares_offered, _IPO_MAX_PLAUSIBLE_FLOAT * 100,
         )
-
-    # (3) Curated override — last resort.
-    if symbol in _MARKET_CAP_OVERRIDES:
-        log.info("ipo_calendar: %s using curated market-cap override %.3e",
-                 symbol, _MARKET_CAP_OVERRIDES[symbol])
-        return _MARKET_CAP_OVERRIDES[symbol]
 
     # (4) Nothing trustworthy — None lets COALESCE keep the prior DB value.
     return None

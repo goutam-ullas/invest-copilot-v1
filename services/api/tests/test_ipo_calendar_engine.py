@@ -141,6 +141,18 @@ class TestResolveIpoMarketCap:
         )
         assert mcap == 1_770_000_000_000.0
 
+    def test_override_wins_when_offer_price_missing(self):
+        # FMP's REAL SPCX payload: marketCap = the $75B raise, NO price field
+        # (offer_price=None). The guard can't compute a float, so the override
+        # must still win — otherwise the bad $75B leaks through (regression
+        # observed in prod 2026-06-12).
+        mcap = _resolve_ipo_market_cap(
+            symbol="SPCX", region="us",
+            offer_price=None, shares_offered=555_555_555,
+            fmp_market_cap=74_999_999_925.0,
+        )
+        assert mcap == 1_770_000_000_000.0
+
     def test_passes_clean_fmp(self):
         mcap = _resolve_ipo_market_cap(
             symbol="NEWCO", region="us",
