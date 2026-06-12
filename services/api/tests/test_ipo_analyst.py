@@ -14,6 +14,7 @@ from app.engines.ipo_analyst import (
     _handle_assess_ipo_pricing,
     _handle_analyze_lockup_schedule,
     _map_to_unified_view,
+    _process_ipo_verdict,
     get_latest_ipo_research,
     get_ipo_research_for_opportunities,
     get_unanalyzed_ipo_symbols,
@@ -421,3 +422,41 @@ class TestRunIpoAnalystBatch:
         result = run_ipo_analyst_batch()
         assert result["ok"] is True
         assert result["count"] == 0
+
+
+class TestProcessVerdictTargetRange:
+    """Regression: the finalize schema emits FLAT target_base/low/high, but the
+    persistence code read a nested `target_range` that never existed — so
+    target_range and upside_pct were always empty on the research card."""
+
+    def _verdict(self, **extra):
+        v = {
+            "pricing_view": "EXPENSIVE",
+            "first_trade_view": "POSITIVE",
+            "post_lockup_view": "NEUTRAL",
+            "conviction_score": 75,
+            "thesis": "x",
+            "target_6m": 118.0,
+        }
+        v.update(extra)
+        return v
+
+    def test_builds_target_range_from_flat_fields(self, monkeypatch):
+        monkeypatch.setattr("app.engines.ipo_analyst._persist_ipo_research", lambda *a, **k: None)
+        verdict = self._verdict(target_base=120.0, target_low=90.0, target_high=160.0)
+        result = _process_ipo_verdict("SPCX", "us", {}, verdict, price=100.0)
+        assert result["target_range"] == {"base": 120.0, "low": 90.0, "high": 160.0}
+        assert result["upside_pct"] == pytest.approx(0.20)
+
+    def test_falls_back_to_nested_target_range(self, monkeypatch):
+        monkeypatch.setattr("app.engines.ipo_analyst._persist_ipo_research", lambda *a, **k: None)
+        verdict = self._verdict(target_range={"base": 50.0, "low": 40.0, "high": 70.0})
+        result = _process_ipo_verdict("X", "us", {}, verdict, price=40.0)
+        assert result["target_range"]["base"] == 50.0
+        assert result["upside_pct"] == pytest.approx(0.25)
+
+    def test_no_target_yields_empty_range(self, monkeypatch):
+        monkeypatch.setattr("app.engines.ipo_analyst._persist_ipo_research", lambda *a, **k: None)
+        result = _process_ipo_verdict("X", "us", {}, self._verdict(), price=40.0)
+        assert result["target_range"] == {}
+        assert result["upside_pct"] is None

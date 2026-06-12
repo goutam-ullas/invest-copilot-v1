@@ -824,10 +824,19 @@ def _process_ipo_verdict(
         pricing_view, first_trade_view, post_lockup_view, conviction,
     )
 
-    target_range = verdict.get("target_range", {})
-    if not isinstance(target_range, dict):
-        target_range = {}
-    target_base = target_range.get("base") or target_range.get("target_base")
+    # The finalize schema emits flat target_base/target_low/target_high (not a
+    # nested target_range object), so assemble the range from those. Fall back to
+    # a nested target_range dict for backward compatibility with older verdicts.
+    nested = verdict.get("target_range")
+    nested = nested if isinstance(nested, dict) else {}
+    target_base = verdict.get("target_base") or nested.get("base") or nested.get("target_base")
+    target_low = verdict.get("target_low") or nested.get("low") or nested.get("target_low")
+    target_high = verdict.get("target_high") or nested.get("high") or nested.get("target_high")
+    target_range = {
+        k: v
+        for k, v in (("base", target_base), ("low", target_low), ("high", target_high))
+        if v is not None
+    }
     upside_pct = None
     if target_base and price and price > 0:
         upside_pct = (float(target_base) - price) / price
