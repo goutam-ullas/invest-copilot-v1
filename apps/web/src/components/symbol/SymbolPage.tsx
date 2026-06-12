@@ -32,6 +32,7 @@ import { ValuationTab } from "./tabs/ValuationTab";
 import { QualityTab } from "./tabs/QualityTab";
 import { CatalystsTab } from "./tabs/CatalystsTab";
 import { EtfBody } from "./EtfBody";
+import { IpoSymbolBody } from "./IpoSymbolBody";
 
 type Props = {
   symbol: string;
@@ -162,6 +163,11 @@ export function SymbolPage({
     );
   }
 
+  // A freshly-listed IPO (the read path returns is_ipo + ipo_research): the
+  // standard equity tabs have no consensus/forensic/segment data to show, so
+  // render the IPO-specific body instead (mirrors the ETF branch).
+  const isIpo = !!(data as any)?.is_ipo;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
       {/* ───────────────── Hero ───────────────── */}
@@ -188,6 +194,10 @@ export function SymbolPage({
       {isEtf ? (
         <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
           <EtfBody symbol={symbol} etfData={etfData} />
+        </div>
+      ) : isIpo ? (
+        <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
+          <IpoSymbolBody research={(data as any).research} onAskDawo={onAskDawo} />
         </div>
       ) : (
         <>
