@@ -55,6 +55,11 @@ _IPO_USE_PROSPECTUS_SHARES = os.getenv("IPO_USE_PROSPECTUS_SHARES", "0").lower()
 # Days after listing before an IPO "graduates" to the standard public-ticker
 # pipeline (live price × SEC shares outstanding). Set very high to disable.
 _IPO_TRADING_GRADUATION_DAYS = int(os.getenv("IPO_TRADING_GRADUATION_DAYS", "30"))
+# Sector backfill — FMP's IPO-calendar feed has no sector, so peer-IPO comps
+# (which match on sector) found nothing. Each refresh enriches up to N missing
+# sectors from FMP company profiles (FMP-profile only, no LLM).
+_IPO_SECTOR_BACKFILL_ENABLED = os.getenv("IPO_SECTOR_BACKFILL_ENABLED", "1").lower() in ("1", "true", "yes")
+_IPO_SECTOR_BACKFILL_PER_RUN = int(os.getenv("IPO_SECTOR_BACKFILL_PER_RUN", "40"))
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +180,14 @@ def refresh_ipo_calendar(region: str = "us") -> dict[str, Any]:
             conn.commit()
 
         log.info("ipo_calendar: refreshed %d entries for region=%s", upserted, region)
+        # Incrementally enrich missing sectors (the FMP calendar feed has none)
+        # so peer-IPO comps can match. Capped to keep the daily refresh light.
+        if _IPO_SECTOR_BACKFILL_ENABLED:
+            try:
+                bf = backfill_ipo_calendar_sectors(limit=_IPO_SECTOR_BACKFILL_PER_RUN, region=region)
+                log.info("ipo_calendar: sector backfill %s", bf)
+            except Exception as e:
+                log.warning("ipo_calendar: sector backfill failed: %s", e)
         return {"ok": True, "count": upserted}
 
     except Exception as e:
@@ -286,7 +299,7 @@ def get_peer_ipo_comps(
                 WHERE region = :region
                   AND sector = :sector
                   AND symbol != :sym
-                  AND status IN ('priced', 'trading')
+                  AND status IN ('priced', 'trading', 'graduated')
                 ORDER BY ipo_date DESC
                 LIMIT :lim
             """), {
@@ -299,6 +312,49 @@ def get_peer_ipo_comps(
     except Exception as e:
         log.warning("get_peer_ipo_comps(%s) failed: %s", symbol, e)
         return []
+
+
+def backfill_ipo_calendar_sectors(limit: int = 200, region: str = "us") -> dict[str, Any]:
+    """Populate ipo_calendar.sector from FMP company profiles.
+
+    The FMP IPO-calendar feed carries no sector, so peer-IPO comps (which match
+    on sector) found nothing calendar-wide. Backfill sector for entries missing
+    it, most-recent first (FMP-profile only, no LLM). SPACs/ETFs without a
+    profile are skipped. Never raises.
+    """
+    try:
+        from ..integrations.fmp import get_company_profile
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT symbol FROM ipo_calendar
+                WHERE region = :region
+                  AND status != 'withdrawn'
+                  AND (sector IS NULL OR sector = '')
+                ORDER BY ipo_date DESC
+                LIMIT :lim
+            """), {"region": region, "lim": limit}).fetchall()
+        symbols = [r[0] for r in rows]
+        updated = 0
+        for sym in symbols:
+            try:
+                prof = get_company_profile(sym) or {}
+                sector = (prof.get("sector") or "").strip()
+                if not sector:
+                    continue
+                eng2 = get_engine()
+                with eng2.begin() as conn:
+                    conn.execute(text(
+                        "UPDATE ipo_calendar SET sector = :s "
+                        "WHERE symbol = :sym AND region = :region"
+                    ), {"s": sector, "sym": sym, "region": region})
+                updated += 1
+            except Exception as e:
+                log.warning("backfill_ipo_calendar_sectors(%s) failed: %s", sym, e)
+        return {"ok": True, "checked": len(symbols), "updated": updated}
+    except Exception as e:
+        log.exception("backfill_ipo_calendar_sectors failed: %s", e)
+        return {"ok": False, "error": str(e)}
 
 
 # ---------------------------------------------------------------------------
