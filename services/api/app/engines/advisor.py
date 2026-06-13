@@ -1180,6 +1180,48 @@ def _known_symbols(region: str | None = None, user_id: str | None = None) -> set
     return {s for s in out if s}
 
 
+# Common English / investing-prose words that uppercase into something that
+# *looks* like a ticker but is almost never meant as one. Some of these are also
+# real tickers (e.g. ALL=Allstate, PLAY=Dave & Buster's, LONG, PLAN), so we do
+# NOT drop them outright — that would break legitimate lookups. Instead they are
+# only treated as a ticker when the user clearly ticker-cased the token (typed it
+# in all-caps) AND it is a recognized symbol in our universe. This keeps
+# "review all my holdings" from injecting Allstate (ALL) and a spurious Sources
+# panel, while "how is ALL doing" still resolves. Genuine ticker tokens that
+# carry '.', '-', or a digit bypass this set entirely.
+_COMMON_WORD_STOPWORDS: frozenset[str] = frozenset({
+    # function words / connectives (also covers the old _resolve stop set)
+    "IS", "A", "AN", "THE", "AND", "OR", "OF", "TO", "IN", "FOR", "ON", "AT",
+    "WITH", "FROM", "INTO", "OVER", "THAN", "ABOUT", "ALSO", "JUST", "EVEN",
+    "THIS", "THAT", "THESE", "THOSE", "THEM", "THEY", "HERE", "THERE",
+    "WHY", "WHAT", "HOW", "WHO", "WHEN", "WHICH", "SO", "GIVEN",
+    # intent / prose verbs + qualifiers common in investing questions
+    "BUY", "SELL", "HOLD", "INVEST", "SHOULD", "COMPARE", "VS", "VERSUS",
+    "I", "ME", "MY", "WE", "YOU", "BETTER", "WORSE", "NOW", "TODAY",
+    "CURRENT", "PRICE", "DEEP", "DIVE", "TERM", "PLAY", "ALL", "LONG",
+    "SHORT", "PLAN", "GAIN", "LOSS", "RISK", "RISKY", "SAFE", "CASH", "DEBT",
+    "FUND", "BULL", "BEAR", "HIGH", "LOW", "MORE", "LESS", "MUCH", "MANY",
+    "SOME", "FEW", "NEW", "OLD", "TOP", "BIG", "DIP", "NEAR", "GOOD", "BAD",
+    "BEST", "WORST", "YEAR", "TIME", "WEEK", "DAYS", "NEED", "WANT", "LIKE",
+    "WILL", "MAY", "GET", "PUT", "SEE",
+})
+
+
+def _ticker_cased_tokens(question: str | None) -> set[str]:
+    """Tokens the user typed in all-caps (>=2 letters) — a deliberate ticker signal.
+
+    "ALL" in "how is ALL doing" is clearly ticker-cased; "all" in
+    "review all my holdings" is not. Single letters (e.g. "I") are ignored.
+    """
+    if not question:
+        return set()
+    out: set[str] = set()
+    for tok in re.findall(r"\b[A-Za-z][A-Za-z0-9.\-]{0,7}\b", question):
+        if len(tok) >= 2 and tok.isupper():
+            out.add(tok.upper())
+    return out
+
+
 def _extract_symbol_candidates(question: str | None) -> list[str]:
     if not question:
         return []
@@ -1217,15 +1259,34 @@ def _extract_question_symbols(question: str | None, user_id: str | None = None) 
     region = _get_advisor_region(user_id=user_id)
     known = _known_symbols(region, user_id=user_id)
     resolved = _resolve_company_names_to_symbols(question, region=region, user_id=user_id) if question else []
+    ticker_cased = _ticker_cased_tokens(question)
+
+    def _is_prose(sym: str) -> bool:
+        """A common English word that should NOT be treated as a ticker.
+
+        Common words are only kept when they are a recognized ticker in our
+        universe AND the user clearly ticker-cased them (typed all-caps) — e.g.
+        "review all my holdings" must not surface Allstate (ALL), but
+        "how is ALL doing" still resolves. Tokens carrying '.', '-', or a digit
+        are genuine tickers and are never treated as prose.
+        """
+        if "." in sym or "-" in sym or any(ch.isdigit() for ch in sym):
+            return False
+        if sym not in _COMMON_WORD_STOPWORDS:
+            return False
+        return not (sym in known and sym in ticker_cased)
+
     out: list[str] = []
     # First prefer symbols present in our known universe.
-    out.extend([s for s in candidates if s in known and s not in out])
+    out.extend([s for s in candidates if s in known and s not in out and not _is_prose(s)])
     # Then include resolved company names (e.g., "netflix" -> "NFLX").
     out.extend([s for s in resolved if s not in out])
     # Finally include explicit ticker-like tokens from user input.
     # Keep short unknown tokens (e.g. "NLC"), but avoid unresolved 5-letter plain words like "TESLA".
     for s in candidates:
         if s in out:
+            continue
+        if _is_prose(s):
             continue
         if s in known:
             out.append(s)
@@ -1249,6 +1310,11 @@ def _resolve_company_names_to_symbols(
     known = _known_symbols(region, user_id=user_id)
     # Split simple comparisons into fragments so each side can resolve.
     parts = re.split(r"\b(?:vs|versus|and|or)\b", q, flags=re.IGNORECASE)
+    # Minimal function-word stoplist for company-name search. Intentionally NOT
+    # the broad _COMMON_WORD_STOPWORDS set used for ticker extraction: descriptive
+    # words like "fund", "bond", "long", "short", "term", "best" are load-bearing
+    # in fund/ETF names ("Vanguard Long-Term Bond Fund"), so stripping them here
+    # would weaken legitimate company-name resolution.
     stop = {
         "is", "a", "an", "the", "buy", "sell", "hold", "invest", "in", "should",
         "i", "me", "my", "we", "you", "compare", "which", "better", "worse",

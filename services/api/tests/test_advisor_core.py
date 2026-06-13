@@ -55,6 +55,87 @@ def test_extract_symbol_candidates_max_eight():
     assert len(result) <= 8
 
 
+def _patch_extraction(monkeypatch, known=None, resolved=None):
+    """Isolate _extract_question_symbols from the DB + symbol-search vendor."""
+    monkeypatch.setattr("app.engines.advisor._get_advisor_region", lambda user_id=None: None)
+    monkeypatch.setattr(
+        "app.engines.advisor._known_symbols",
+        lambda region=None, user_id=None: set(known or set()),
+    )
+    monkeypatch.setattr(
+        "app.engines.advisor._resolve_company_names_to_symbols",
+        lambda *a, **k: list(resolved or []),
+    )
+
+
+def test_extract_question_symbols_filters_prose_words(monkeypatch):
+    """Common words around real tickers must not be extracted as symbols."""
+    from app.engines.advisor import _extract_question_symbols
+
+    _patch_extraction(monkeypatch, known=set())
+    # Pre-fix this returned ['LLY','NVO','DEEP','DIVE',...] in prod.
+    assert _extract_question_symbols("Deep dive on LLY vs NVO") == ["LLY", "NVO"]
+
+
+def test_extract_question_symbols_common_word_not_ticker(monkeypatch):
+    """A lowercase common word that is also a covered ticker (ALL=Allstate)
+    must NOT be treated as a ticker — no spurious symbol context / Sources panel."""
+    from app.engines.advisor import _extract_question_symbols
+
+    # ALL is in the known universe (Allstate is covered) — the trust-bug case.
+    _patch_extraction(monkeypatch, known={"ALL"})
+    assert "ALL" not in _extract_question_symbols("review all my holdings")
+    # Even when the user shouts the prose, an *uncovered* common word stays out.
+    _patch_extraction(monkeypatch, known=set())
+    assert "ALL" not in _extract_question_symbols("review ALL my holdings")
+
+
+def test_extract_question_symbols_ticker_cased_common_word(monkeypatch):
+    """When the user clearly ticker-cases a covered common-word ticker, keep it."""
+    from app.engines.advisor import _extract_question_symbols
+
+    _patch_extraction(monkeypatch, known={"ALL"})
+    assert "ALL" in _extract_question_symbols("how is ALL doing")
+
+
+def test_extract_question_symbols_keeps_genuine_tickers(monkeypatch):
+    """The known-universe, resolved-company, and explicit-ticker paths still work."""
+    from app.engines.advisor import _extract_question_symbols
+
+    # Known-universe path.
+    _patch_extraction(monkeypatch, known={"AAPL"})
+    assert _extract_question_symbols("what about AAPL?") == ["AAPL"]
+    # Resolved-company path (e.g. "netflix" -> "NFLX").
+    _patch_extraction(monkeypatch, known=set(), resolved=["NFLX"])
+    assert "NFLX" in _extract_question_symbols("is netflix a buy")
+    # Tokens carrying '.'/'-'/digits bypass the prose filter entirely.
+    _patch_extraction(monkeypatch, known=set())
+    assert "BRK.B" in _extract_question_symbols("thoughts on BRK.B")
+
+
+def test_resolve_company_names_keeps_fund_descriptor_words(monkeypatch):
+    """Company-name resolution must NOT strip descriptive words like fund/long/
+    term/bond that are load-bearing in fund/ETF names — the ticker-extraction
+    stoplist is intentionally NOT reused here (regression guard)."""
+    from app.engines import advisor as adv
+
+    captured = {}
+
+    def _fake_search(query, limit=8, region=None):
+        captured["query"] = query
+        return [{"symbol": "BND", "type": "etf"}]
+
+    monkeypatch.setattr(adv, "_get_advisor_region", lambda user_id=None: None)
+    monkeypatch.setattr(adv, "_known_symbols", lambda region=None, user_id=None: set())
+    monkeypatch.setattr(adv.market_data, "search_symbols", _fake_search)
+
+    # 4 descriptive words (within the query's 4-word cap) — all must survive the
+    # stoplist; pre-fix, the broad ticker stoplist stripped long/term/bond/fund.
+    adv._resolve_company_names_to_symbols("Long-Term Bond Fund")
+    q = captured.get("query", "")
+    assert "long" in q and "term" in q and "bond" in q and "fund" in q
+
+
 def test_universe_table_for_region():
     from app.engines.advisor import _universe_table_for_region
 
