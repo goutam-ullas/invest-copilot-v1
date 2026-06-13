@@ -104,6 +104,14 @@ class TestDetermineStatus:
         recent = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d")
         assert _determine_status(recent, 25.0, datetime.now(timezone.utc)) == "trading"
 
+    def test_listed_without_offer_price_not_upcoming(self):
+        # A just-listed IPO whose offer_price FMP never populated must NOT stay
+        # 'upcoming' — that drops it from both feeds (the "SPCX disappeared" bug).
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+        assert _determine_status(yesterday, None, datetime.now(timezone.utc)) == "priced"
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        assert _determine_status(today, None, datetime.now(timezone.utc)) == "priced"
+
 
 class TestFloatPlausibilityGuard:
     """The deterministic guard that catches FMP's offering-size-as-market-cap bug."""

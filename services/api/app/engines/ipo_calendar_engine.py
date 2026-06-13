@@ -575,4 +575,10 @@ def _determine_status(
         return "graduated"
     if days_since > 1:
         return "trading"
-    return "upcoming"
+    # The offering date has passed (dt <= today) but we couldn't promote it via
+    # the 'priced' branch because FMP omitted the offer_price (e.g. SPCX). It has
+    # still LISTED, so it must not stay 'upcoming' — that drops it from BOTH the
+    # upcoming feed (future-gated: ipo_date >= today) AND the recent feed
+    # (status-gated: priced/trading), i.e. it vanishes. Treat a just-listed
+    # offering as 'priced'.
+    return "priced"
