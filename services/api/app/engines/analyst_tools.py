@@ -1510,7 +1510,7 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         _resolve("wacc_cost_of_debt", None)
 
         # Get WACC — pass calibrated risk_free/beta through
-        wacc_info = _compute_wacc(symbol, conn, market_cap, assumptions=dcf_assumptions)
+        wacc_info = _compute_wacc(symbol, conn, market_cap, assumptions=dcf_assumptions, historical=historical)
         wacc = wacc_override if wacc_override is not None else wacc_info["wacc"]
         _wacc_input_provs = {
             provenance.get("wacc_risk_free"),
@@ -2207,7 +2207,7 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
             return {"error": f"No historical data for {symbol}"}
 
         market_cap = _fetch_market_cap(symbol, conn)
-        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        wacc_info = _compute_wacc(symbol, conn, market_cap, historical=historical)
         base_wacc = wacc_info["wacc"]
 
         # Phase 3 — pull macro scenario context once. Empty dict when the
@@ -2426,7 +2426,7 @@ def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
             return {"error": "current_price unavailable"}
 
         market_cap = _fetch_market_cap(symbol, conn)
-        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        wacc_info = _compute_wacc(symbol, conn, market_cap, historical=historical)
         wacc = float(params.get("wacc") or wacc_info["wacc"])
 
         rdcf = _reverse_dcf(historical, wacc, float(current_price))
@@ -2611,7 +2611,7 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
             return {"error": f"No historical data for {symbol}"}
 
         market_cap = _fetch_market_cap(symbol, conn)
-        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        wacc_info = _compute_wacc(symbol, conn, market_cap, historical=historical)
         base_wacc = wacc_info["wacc"]
 
         # Baseline DCF

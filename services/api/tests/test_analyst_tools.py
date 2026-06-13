@@ -2078,7 +2078,7 @@ def test_segment_aware_stress_attributes_delta_to_segment_fraction(monkeypatch):
         "latest_revenue": 60e9, "shares_outstanding": 2e9,
         "total_debt": 0, "cash_and_equivalents": 0,
     })
-    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc: {"wacc": 0.10, "beta": 1.0})
+    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc, **kw: {"wacc": 0.10, "beta": 1.0})
     monkeypatch.setattr(at, "_fetch_market_cap", lambda sym, conn: 100e9)
 
     # Use a stub conn — handler uses kwargs.get("conn"), and we already
@@ -2147,7 +2147,7 @@ def test_segment_aware_stress_falls_back_when_segment_not_found(monkeypatch):
         "latest_revenue": 60e9, "shares_outstanding": 2e9,
         "total_debt": 0, "cash_and_equivalents": 0,
     })
-    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc: {"wacc": 0.10, "beta": 1.0})
+    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc, **kw: {"wacc": 0.10, "beta": 1.0})
     monkeypatch.setattr(at, "_fetch_market_cap", lambda sym, conn: 100e9)
 
     from app.engines.analyst_tools import _handle_run_scenario_stress
@@ -2187,7 +2187,7 @@ def test_segment_aware_stress_no_segment_unchanged(monkeypatch):
         "latest_revenue": 60e9, "shares_outstanding": 2e9,
         "total_debt": 0, "cash_and_equivalents": 0,
     })
-    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc: {"wacc": 0.10, "beta": 1.0})
+    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc, **kw: {"wacc": 0.10, "beta": 1.0})
     monkeypatch.setattr(at, "_fetch_market_cap", lambda sym, conn: 100e9)
 
     from app.engines.analyst_tools import _handle_run_scenario_stress

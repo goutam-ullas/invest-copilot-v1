@@ -1003,6 +1003,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260610_0176",
         module="app.migrations.versions.v20260613_0177_chat_messages_sources",
     ),
+    Migration(
+        revision="20260613_0178",
+        down_revision="20260613_0177",
+        module="app.migrations.versions.v20260613_0178_add_roic_terminal_margin",
+    ),
 ]
 
 

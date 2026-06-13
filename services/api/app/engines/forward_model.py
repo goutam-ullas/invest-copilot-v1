@@ -25,6 +25,29 @@ _DEFAULT_TAX_RATE = 0.21
 
 
 # ---------------------------------------------------------------------------
+# Institutional valuation v2 — additive, env-gated. Every flag defaults OFF so
+# the engine is bit-identical until flipped (enables clean A/B). The kernel
+# functions read these as the DEFAULT when their explicit bool param is None,
+# so the golden-symbol regression harness can force a behavior on/off in a
+# single process without touching env. DCF_INSTITUTIONAL_V2_ENABLED is an
+# OR-convenience master switch; keep the granular flags for bisection.
+# ---------------------------------------------------------------------------
+def _v2_flag(name: str) -> bool:
+    if os.getenv(name, "").lower() in ("1", "true", "yes"):
+        return True
+    return os.getenv("DCF_INSTITUTIONAL_V2_ENABLED", "").lower() in ("1", "true", "yes")
+
+
+DCF_AFTER_TAX_WACC_ENABLED = _v2_flag("DCF_AFTER_TAX_WACC_ENABLED")
+DCF_REINVESTMENT_ROIC_ENABLED = _v2_flag("DCF_REINVESTMENT_ROIC_ENABLED")
+DCF_REINVESTMENT_ROIC_SCALE_ENABLED = _v2_flag("DCF_REINVESTMENT_ROIC_SCALE_ENABLED")
+DCF_GROWTH_PATH_V2_ENABLED = _v2_flag("DCF_GROWTH_PATH_V2_ENABLED")
+DCF_MIDYEAR_DISCOUNTING_ENABLED = _v2_flag("DCF_MIDYEAR_DISCOUNTING_ENABLED")
+DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED = _v2_flag("DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED")
+DCF_SECTOR_EXIT_MULTIPLE_ENABLED = _v2_flag("DCF_SECTOR_EXIT_MULTIPLE_ENABLED")
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
@@ -606,6 +629,8 @@ def _compute_wacc(
     conn,
     market_cap: float,
     assumptions: dict | None = None,
+    historical: dict | None = None,
+    after_tax_wacc: bool | None = None,
 ) -> dict:
     """Compute WACC for `symbol`.
 
@@ -615,8 +640,20 @@ def _compute_wacc(
     corresponding default. Unknown/missing keys fall back to module globals
     / DB-derived beta so the existing behaviour is bit-identical when
     `assumptions` is None.
+
+    Phase 1A — capital-structure-weighted after-tax WACC. When
+    `after_tax_wacc` (default: the DCF_AFTER_TAX_WACC_ENABLED flag) is on AND
+    `historical` carries debt, the discount rate becomes
+    `(E/V)·Re + (D/V)·Rd·(1−tax)` instead of cost-of-equity alone, so unlevered
+    FCFF isn't discounted at a levered equity rate (which systematically
+    undervalues debt-bearing names). Gross debt weighting (D = max(total_debt,0))
+    avoids a negative weight on net-cash names. Default OFF → `wacc` equals the
+    prior cost-of-equity value exactly; the extra return keys are additive.
     """
     a = assumptions or {}
+    h = historical or {}
+    if after_tax_wacc is None:
+        after_tax_wacc = DCF_AFTER_TAX_WACC_ENABLED
 
     risk_free = a.get("wacc_risk_free") if a.get("wacc_risk_free") is not None else WACC_RISK_FREE
     # Damodaran-aligned daily-computed implied ERP. Falls back to the
@@ -688,16 +725,53 @@ def _compute_wacc(
     else:
         size_premium = 0.0
 
-    wacc = risk_free + beta * erp + size_premium
+    cost_of_equity = risk_free + beta * erp + size_premium
+
+    # Phase 1A — capital-structure-weighted after-tax WACC (gated, default OFF).
+    # Flag-off path keeps wacc == cost-of-equity, bit-identical to before.
+    wacc_method = "cost_of_equity"
+    cost_of_debt_used: float | None = None
+    debt_weight = 0.0
+    equity_weight = 1.0
+    wacc = cost_of_equity
+    if after_tax_wacc and market_cap and market_cap > 0:
+        debt = max(float(h.get("total_debt") or 0.0), 0.0)  # gross debt → no negative weight (net-cash)
+        if debt > 0:
+            equity = float(market_cap)
+            v = equity + debt
+            # Cost of debt: calibrated → sector spread + rf → rf + 200 bps.
+            rd = a.get("wacc_cost_of_debt")
+            if rd is None:
+                try:
+                    from .assumption_calibrator import _sector_cost_of_debt
+                    rd = _sector_cost_of_debt(_lookup_sector(symbol, conn)) + risk_free
+                except Exception:
+                    rd = None
+            if rd is None:
+                rd = risk_free + 0.02
+            rd = _clamp(float(rd), risk_free, 0.15)  # debt can't cost < rf or be absurd
+            tax = h.get("effective_tax_rate")
+            tax = _clamp(float(tax) if tax is not None else _DEFAULT_TAX_RATE, 0.0, 0.60)
+            equity_weight = equity / v
+            debt_weight = debt / v
+            wacc = equity_weight * cost_of_equity + debt_weight * rd * (1.0 - tax)
+            wacc_method = "after_tax"
+            cost_of_debt_used = rd
+
     wacc = _clamp(wacc, 0.07, 0.15)  # tightened cap from 0.18 → 0.15
 
     return {
         "wacc": wacc,
+        "cost_of_equity": round(cost_of_equity, 6),
+        "wacc_method": wacc_method,
         "beta": beta,
         "risk_free": risk_free,
         "erp": erp,
         "size_premium": size_premium,
         "cost_of_debt": a.get("wacc_cost_of_debt"),  # None when uncalibrated
+        "cost_of_debt_used": cost_of_debt_used,
+        "debt_weight": round(debt_weight, 4),
+        "equity_weight": round(equity_weight, 4),
     }
 
 
@@ -1227,7 +1301,7 @@ def build_forward_model(
     # uses module defaults exactly as before.
     calibrated = _load_symbol_assumptions(sym, region="us", conn=conn)
 
-    wacc_info = _compute_wacc(sym, conn, market_cap, assumptions=calibrated)
+    wacc_info = _compute_wacc(sym, conn, market_cap, assumptions=calibrated, historical=historical)
     wacc = wacc_info["wacc"]
 
     # Consensus anchor (optional)
