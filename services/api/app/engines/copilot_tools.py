@@ -2624,7 +2624,7 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
             "type": "get_la_verdict", "ok": False, "symbol": sym,
             "reason": "no_recent_verdict",
             "guidance": (
-                f"No Lead Analyst verdict on file for {sym}. Tell the user "
+                f"No Dawo Research verdict on file for {sym}. Tell the user "
                 "we haven't analyzed this symbol yet and suggest opening "
                 "the symbol detail page (which triggers a fresh analysis). "
                 "DO NOT fabricate a target or view."
@@ -2710,10 +2710,10 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         )
 
     guidance = (
-        f"Today: {today_str}. This is the canonical Lead Analyst verdict for "
+        f"Today: {today_str}. This is the canonical Dawo Research verdict for "
         f"{sym} (model_version=lead_analyst:v1, run {run_ts_str}). When "
         f"stating our view/target/assessment for {sym}, cite these numbers "
-        "directly with the source tag '[LA verdict · run YYYY-MM-DD]'. Use "
+        "directly with the source tag '[Dawo Research · YYYY-MM-DD]'. Use "
         "the bear/base/bull scenarios with probabilities — not a single "
         "point estimate. If the user asks why we differ from consensus, "
         "lead with the variant_perception text. NEVER fabricate alternate "
@@ -2782,7 +2782,7 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
 _register(
     name="get_la_verdict",
     description=(
-        "Read the canonical Lead Analyst verdict for a single stock — view "
+        "Read the canonical Dawo Research verdict for a single stock — view "
         "(POSITIVE/NEUTRAL/NEGATIVE), conviction score, bear/base/bull "
         "scenarios with probabilities, expected price, variant_perception "
         "(why we differ from consensus), risk/reward, and time-to-catalyst. "
@@ -2932,7 +2932,7 @@ def _get_opportunities_tool(params: dict, user_id: str | None = None) -> dict:
         )
     if refresh_stale and refreshed_syms:
         note += (
-            f" Refresh-on-revise: kicked off fresh Lead Analyst runs for "
+            f" Refresh-on-revise: kicked off fresh Dawo Research runs for "
             f"{len(refreshed_syms)} stale symbol(s): {', '.join(refreshed_syms[:8])}"
             f"{'…' if len(refreshed_syms) > 8 else ''}. Updated targets land within "
             "a few minutes — surface this to the user."
@@ -2977,7 +2977,7 @@ _register(
             "refresh_stale": {
                 "type": "boolean",
                 "description": (
-                    "When true, triggers a fresh Lead Analyst run for every "
+                    "When true, triggers a fresh Dawo Research run for every "
                     "item in the list whose verdict is >30 days old. Use ONLY "
                     "when the user explicitly asks for revised/latest/updated "
                     "results — re-runs are not free (they consume the user's "
@@ -3858,7 +3858,7 @@ def _refresh_la_verdict(params: dict, user_id: str | None = None) -> dict:
         if status == "ready":
             msg = f"{symbol} already has fresh analysis on file — read it with get_la_verdict."
         elif status == "pending":
-            msg = (f"Kicked off a fresh Lead Analyst run for {symbol}. Updated numbers land in a few "
+            msg = (f"Kicked off a fresh Dawo Research run for {symbol}. Updated numbers land in a few "
                    f"minutes — NOT available this turn; tell the user to check back shortly.")
         else:
             reason = res.get("reason")
@@ -3920,7 +3920,7 @@ if _SYMBOL_INTEL_ENABLED:
     _register(
         name="refresh_la_verdict",
         description=(
-            "Trigger a FRESH Lead Analyst run for a symbol whose verdict is stale (>30d) or missing. Async — the updated "
+            "Trigger a FRESH Dawo Research run for a symbol whose verdict is stale (>30d) or missing. Async — the updated "
             "numbers land in a few minutes, NOT in this turn, so never present them as current. Returns status "
             "ready | pending | blocked. Use only after get_la_verdict shows a stale/absent verdict AND the user wants "
             "current numbers. Consumes a Starter research credit (returns blocked/starter_quota if exhausted)."
@@ -4582,7 +4582,7 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
             "type": "whatif_valuation", "ok": False, "symbol": symbol,
             "reason": "no_recent_verdict",
             "answer": (
-                f"I don't have a Lead Analyst valuation on file for {symbol} yet, so I "
+                f"I don't have a Dawo Research valuation on file for {symbol} yet, so I "
                 "can't run a what-if on it. Open its page to analyze it first."
             ),
         }
@@ -5052,7 +5052,7 @@ def _compare_my_assumptions(params: dict, user_id: str | None = None) -> dict:
             "type": "compare_my_assumptions", "ok": False, "symbol": symbol,
             "reason": "no_recent_verdict",
             "answer": (
-                f"I don't have a Lead Analyst valuation on file for {symbol} yet, so I "
+                f"I don't have a Dawo Research valuation on file for {symbol} yet, so I "
                 "can't compare your model to ours. Open its page to analyze it first."
             ),
         }
@@ -5289,7 +5289,7 @@ def _rp_synthesize(selected, seed, fit, sector_weights, objective, amount, phase
         } for c in selected]
         system = (
             "You are Dawo's portfolio strategist. You are given screened candidates, each with our "
-            "existing Lead Analyst verdict, a deterministic seed allocation (%), and the user's portfolio "
+            "existing Dawo Research verdict, a deterministic seed allocation (%), and the user's portfolio "
             "concentration. Refine the RANKING and write the RATIONALE narrative. You may nudge weights "
             "within +/-5 absolute points of the seed but must keep positions modest and favor names that "
             "fill the user's sector gaps. This is research, not advice — never tell the user to place a trade."
@@ -5440,7 +5440,7 @@ def _run_research_plan(params: dict, user_id: str | None = None) -> dict:
         else:
             skipped.append({"symbol": sym, "sector": sector_of.get(sym, "Unknown"), "included": False,
                             "skip_reason": "no verdict yet — open the symbol page to analyze"})
-    steps.append({"label": "Pulled our Lead Analyst verdict for each", "status": "done",
+    steps.append({"label": "Pulled our Dawo Research verdict for each", "status": "done",
                   "note": f"{len(candidates)} analyzed, {len(skipped)} not covered yet"})
 
     # STEP 3 — Rank + select (drop NEGATIVE from buy candidates).

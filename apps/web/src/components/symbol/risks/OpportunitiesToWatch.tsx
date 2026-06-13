@@ -76,7 +76,7 @@ export function OpportunitiesToWatch({ opportunities }: OpportunitiesToWatchProp
             color: "var(--muted)",
             fontStyle: "italic",
           }}
-          title="Upside levers the Lead Analyst identified at modeling-frame stage. These influence per-scenario assumptions but the magnitude is sized in the scenario detail, not here."
+          title="Upside levers Dawo Research identified at modeling-frame stage. These influence per-scenario assumptions but the magnitude is sized in the scenario detail, not here."
         >
           {filtered.length} flagged · upside levers
         </div>

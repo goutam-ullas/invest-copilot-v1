@@ -47,7 +47,7 @@ export function PrimaryRiskCallout({ primaryRisk, citations, symbol }: PrimaryRi
         )}
       </div>
       <div style={{ ...TYPE.caption, fontStyle: "italic" }}>
-        The single most-likely break the Lead Analyst flagged.
+        The single most-likely break Dawo Research flagged.
       </div>
     </Card>
   );

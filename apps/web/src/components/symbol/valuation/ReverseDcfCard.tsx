@@ -25,7 +25,7 @@ export function ReverseDcfCard({ reverseDcf, modelGrowthPct }: ReverseDcfCardPro
         <DataGapBand
           title="Reverse DCF"
           explains="Backs out the revenue growth rate the market is currently pricing into this stock, then compares it to Street consensus. A large gap signals optimism or skepticism baked into the quote."
-          gap="Requires the symbol's WACC + NTM EPS + consensus growth. Pipeline should produce one on every Lead Analyst run — absence typically means the reverse_dcf tool returned null."
+          gap="Requires the symbol's WACC + NTM EPS + consensus growth. Pipeline should produce one on every Dawo Research run — absence typically means the reverse_dcf tool returned null."
         />
       </div>
     );

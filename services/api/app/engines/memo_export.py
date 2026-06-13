@@ -457,7 +457,7 @@ def memo_to_markdown(memo: dict) -> str:
 
     L.append("---")
     L.append("")
-    L.append("_Source: Dawo Lead Analyst (lead_analyst:v1)._")
+    L.append("_Source: Dawo Research._")
     L.append("")
     L.append(f"_{DISCLAIMER}_")
     L.append("")
@@ -895,6 +895,6 @@ def memo_to_html(memo: dict, auto_print: bool = False) -> str:
 <body>
 <h1>{sym} — Investment Memo</h1>
 {body}
-<div class="disclaimer">Source: Dawo Lead Analyst (lead_analyst:v1).<br/>{e(DISCLAIMER)}</div>
+<div class="disclaimer">Source: Dawo Research.<br/>{e(DISCLAIMER)}</div>
 {print_script}
 </body></html>"""

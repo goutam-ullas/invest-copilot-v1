@@ -68,13 +68,13 @@ const CHANNEL_CONFIG: Record<string, { label: string; color: string; bg: string;
     label: "Highest Upside",
     color: "var(--tone-good, #4ade80)",
     bg: "var(--bg-inset)",
-    explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
+    explanation: "Biggest probability-weighted return \u2014 Dawo Research sees the most room to run here",
   },
   momentum: {
     label: "Highest Upside",
     color: "var(--tone-good, #4ade80)",
     bg: "var(--bg-inset)",
-    explanation: "Biggest probability-weighted return \u2014 our Lead Analyst sees the most room to run here",
+    explanation: "Biggest probability-weighted return \u2014 Dawo Research sees the most room to run here",
   },
 };
 

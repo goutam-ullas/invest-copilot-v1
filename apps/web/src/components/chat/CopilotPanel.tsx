@@ -102,7 +102,7 @@ const TOOL_LABELS: Record<string, string> = {
   portfolio_what_if: "Modeling your change",
   position_sizing: "Calculating the right amount",
   // Research tools
-  get_la_verdict: "Analyst verdict",
+  get_la_verdict: "Dawo Research",
   refresh_la_verdict: "Refreshing analysis",
   valuation_deep_dive: "Figuring out fair value",
   quick_dcf: "Running valuation model",

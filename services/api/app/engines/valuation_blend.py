@@ -38,7 +38,7 @@ class BlendNotFound(Exception):
 
     def __init__(self, symbol: str):
         self.symbol = symbol
-        super().__init__(f"No Lead Analyst valuation on file for {symbol}.")
+        super().__init__(f"No Dawo Research valuation on file for {symbol}.")
 
 
 def _load_json(v: Any) -> dict:

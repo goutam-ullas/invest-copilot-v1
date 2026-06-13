@@ -7,10 +7,11 @@ import React from "react";
 // Order matters: a markdown citation link [label](url) must be tried before the
 // bare citation-tag bracket so [Source · date](url) becomes a clickable pill,
 // not a plain pill + leftover "(url)". A citation tag is a bracket that either
-// starts with a known provenance keyword (LA verdict / 10-K|Q / 8-K / SEC /
-// Source / Earlier) or contains the "·" separator the advisor uses in its tags.
+// starts with a known provenance keyword (Dawo Research / 10-K|Q / 8-K / SEC /
+// Source / Earlier — "LA verdict" kept for messages saved before the rename) or
+// contains the "·" separator the advisor uses in its tags.
 const INLINE_RE =
-  /(\*\*.*?\*\*)|\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+?)\)|(\[(?:(?:LA verdict|10-[KQ]|8-K|SEC|Source|Earlier)[^\]\n]*|[^\]\n]*·[^\]\n]*)\])|([+-]\d[\d,.]*%)|\b((?:STRONG )?(?:BUY|SELL|HOLD|TRIM|ADD))\b(?![a-z])|(\$[\d,]+(?:\.\d{1,2})?)/g;
+  /(\*\*.*?\*\*)|\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+?)\)|(\[(?:(?:Dawo Research|LA verdict|10-[KQ]|8-K|SEC|Source|Earlier)[^\]\n]*|[^\]\n]*·[^\]\n]*)\])|([+-]\d[\d,.]*%)|\b((?:STRONG )?(?:BUY|SELL|HOLD|TRIM|ADD))\b(?![a-z])|(\$[\d,]+(?:\.\d{1,2})?)/g;
 
 function verdictClass(v: string): string {
   const lower = v.toLowerCase().replace(/\s+/g, "");
@@ -55,7 +56,7 @@ export function parseInline(text: string): React.ReactNode {
         </a>
       );
     } else if (citeTag) {
-      // Bare provenance tag, e.g. [LA verdict · run 2026-06-13] — styled pill (brackets stripped).
+      // Bare provenance tag, e.g. [Dawo Research · 2026-06-13] — styled pill (brackets stripped).
       parts.push(
         <span key={key} className="chatCite">
           {citeTag.slice(1, -1)}

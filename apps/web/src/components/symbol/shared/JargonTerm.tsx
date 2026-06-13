@@ -57,7 +57,7 @@ export const GLOSSARY: Record<string, string> = {
 
   // Evidence and gap
   "auto-approved": "Assumption pulled from sector/peer defaults — Dawo accepted the baseline without overriding.",
-  "custom": "Assumption manually overridden by the Lead Analyst with evidence — look at the rationale tooltip for the reasoning.",
+  "custom": "Assumption manually overridden by Dawo Research with evidence — look at the rationale tooltip for the reasoning.",
 
   // Business-model classifications (short glosses)
   "platform network effects": "Value compounds as more users + suppliers + merchants join — network effects are the economic moat.",

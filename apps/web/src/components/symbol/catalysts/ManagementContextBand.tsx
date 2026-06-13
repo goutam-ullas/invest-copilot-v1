@@ -123,7 +123,7 @@ export function ManagementContextBand({
         }}
       >
         Management context — limited multi-quarter coverage for this symbol.
-        Credibility + trajectory bands populate after the Lead Analyst has
+        Credibility + trajectory bands populate after Dawo Research has
         2+ quarters of guidance history to evaluate.
       </div>
     );

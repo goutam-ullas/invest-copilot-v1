@@ -493,7 +493,7 @@ export const GLOSSARY = {
     label: "Growth (CAGR)",
     short: "Growth",
     definition:
-      "The Compound Annual Growth Rate the Lead Analyst assumes for the company's revenue under this scenario. It's the steady annual % growth that, compounded year over year, takes today's revenue to the model's forecast revenue at year 5. Higher growth → more optimistic.",
+      "The Compound Annual Growth Rate Dawo Research assumes for the company's revenue under this scenario. It's the steady annual % growth that, compounded year over year, takes today's revenue to the model's forecast revenue at year 5. Higher growth → more optimistic.",
     why_it_matters:
       "Compare across scenarios: a bull case might assume 15% CAGR, base 8%, bear 2%. The gap shows how much the upside relies on growth holding up.",
     domain: "valuation",
@@ -502,7 +502,7 @@ export const GLOSSARY = {
     label: "Year-5 operating margin",
     short: "Margin Y5",
     definition:
-      "The operating margin (operating income ÷ revenue) the Lead Analyst assumes the company will earn in year 5 of the model. Captures whether the scenario assumes margin expansion (good), maintenance, or compression (bad).",
+      "The operating margin (operating income ÷ revenue) Dawo Research assumes the company will earn in year 5 of the model. Captures whether the scenario assumes margin expansion (good), maintenance, or compression (bad).",
     why_it_matters:
       "Margin assumptions matter as much as growth. A 'growth at any cost' bull case with declining margins may not actually flow to free cash flow.",
     domain: "valuation",
@@ -511,7 +511,7 @@ export const GLOSSARY = {
     label: "WACC risk premium",
     short: "WACC premium",
     definition:
-      "An adjustment in basis points (1bp = 0.01%) that the Lead Analyst adds to the base WACC (Weighted Average Cost of Capital) for this scenario. Positive premium = higher discount rate = lower DCF value (more risk assumed). Negative = lower discount rate (less risk, higher value).",
+      "An adjustment in basis points (1bp = 0.01%) that Dawo Research adds to the base WACC (Weighted Average Cost of Capital) for this scenario. Positive premium = higher discount rate = lower DCF value (more risk assumed). Negative = lower discount rate (less risk, higher value).",
     why_it_matters:
       "Bear cases typically add 100-300bps premium for execution / regulatory / cyclical risk. Bull cases occasionally subtract premium when the LA sees structurally lower risk.",
     domain: "valuation",
@@ -529,7 +529,7 @@ export const GLOSSARY = {
     label: "Optionality value",
     short: "Optionality",
     definition:
-      "Extra per-share value the Lead Analyst attributes to high-impact opportunities NOT yet in the base model — new product launches, M&A optionality, latent platform value, etc. Surfaced as a dollar-per-share adder on top of the DCF. The accompanying mechanism + magnitude_source show what assumption it's based on.",
+      "Extra per-share value Dawo Research attributes to high-impact opportunities NOT yet in the base model — new product launches, M&A optionality, latent platform value, etc. Surfaced as a dollar-per-share adder on top of the DCF. The accompanying mechanism + magnitude_source show what assumption it's based on.",
     why_it_matters:
       "Optionality should be modest (≤20% of price). Large values signal the thesis depends heavily on unproved upside — handle with care.",
     domain: "valuation",
@@ -1146,7 +1146,7 @@ export const GLOSSARY = {
     label: "News Event Severity",
     short: "Severity",
     definition:
-      "Dawo's classifier rates each material news event as low / medium / high / severe based on the magnitude and persistence of the implied earnings impact. Only high+ events feed the Lead Analyst's scenario weights, and shifts are capped at ±15pp so a single headline can't whipsaw a thesis.",
+      "Dawo's classifier rates each material news event as low / medium / high / severe based on the magnitude and persistence of the implied earnings impact. Only high+ events feed Dawo Research's scenario weights, and shifts are capped at ±15pp so a single headline can't whipsaw a thesis.",
     why_it_matters:
       "Severe = recession-sized shock (tariffs, war, major guidance cut). High = quarter-mover. Below high = surfaced for awareness only.",
     domain: "macro",

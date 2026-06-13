@@ -84,7 +84,7 @@ export function AnalysisProgressPanel({
     sub = "We'll check every 20 seconds and refresh the page automatically when it's ready.";
   } else if (reanalysis.status === "polling") {
     heading = `Analyzing ${symbol} · ${elapsedLabel}`;
-    body = "Running the full Lead Analyst pipeline.";
+    body = "Running the full Dawo Research pipeline.";
     sub = "Typical runs take 2–5 minutes, sometimes longer for complex names. The page will refresh automatically when it's done — feel free to leave the tab open.";
   } else if (reanalysis.status === "ready") {
     heading = "Analysis complete";

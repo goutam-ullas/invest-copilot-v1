@@ -367,7 +367,7 @@ def catalysts_plus(
                     # Phase 7.25/B2 — the LA surfaced this from its scenario
                     # authoring; the source line points the reader at the
                     # underlying verdict as the provenance.
-                    "source_label": "LA verdict",
+                    "source_label": "Dawo Research",
                     "source_url": None,
                 })
     except Exception as e:

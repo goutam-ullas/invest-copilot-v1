@@ -21,7 +21,7 @@ export type CatalystTimelineItem = {
   days_out?: number | null;
   source?: string | null;
   /** Phase 7.25/B2 — human label for the provenance pill
-   *  (e.g. "Earnings calendar", "LA verdict"). */
+   *  (e.g. "Earnings calendar", "Dawo Research"). */
   source_label?: string | null;
   /** Phase 7.25/B2 — clickable URL when the source has a public page
    *  (Yahoo Finance earnings page for earnings events, press release

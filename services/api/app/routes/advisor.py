@@ -372,10 +372,10 @@ Plan emission decisions you should make:
   • "Should I trim AAPL?" → propose_plan
   • "Show me my returns this year" → no plan (single lookup)
 
-D2 (2026-05-20) — Lead Analyst verdict routing rules (CRITICAL):
+D2 (2026-05-20) — Dawo Research verdict routing rules (CRITICAL):
 - When the user asks about YOUR view / YOUR target / YOUR assessment / YOUR \
   verdict / YOUR scenarios for a specific symbol, your FIRST action is \
-  `get_la_verdict(symbol)`. This returns the canonical persisted Lead Analyst \
+  `get_la_verdict(symbol)`. This returns the canonical persisted Dawo Research \
   output (view, conviction, bear/base/bull scenarios with probabilities, \
   expected_price, variant_perception). It is cheap (single DB read) and \
   always available — no Pro gate.
@@ -388,18 +388,18 @@ D2 (2026-05-20) — Lead Analyst verdict routing rules (CRITICAL):
   predates the latest earnings — here's what it says, but caveat it…") \
   rather than silently overwriting it with web_search numbers.
 - When `get_la_verdict` returns `ok: true`, cite the verdict with the source \
-  tag `[LA verdict · run YYYY-MM-DD]` and use the bear/base/bull scenarios \
+  tag `[Dawo Research · YYYY-MM-DD]` and use the bear/base/bull scenarios \
   with probabilities — NOT a single point estimate. Example: "Our base case \
   is $88 (50% probability), with bear $46 (30%) if X and bull $141 (20%) \
-  if Y [LA verdict · run 2026-04-19]". This is the right form.
+  if Y [Dawo Research · 2026-04-19]". This is the right form.
 - When `get_la_verdict` returns `ok: false` with `reason: no_recent_verdict`, \
   tell the user we haven't analyzed this symbol yet (suggest opening the \
   symbol detail page, which triggers a fresh analysis). DO NOT fabricate a \
   target from web_search or training data.
-- web_search is for events BEYOND what the LA verdict already contains: \
+- web_search is for events BEYOND what the Dawo Research verdict already contains: \
   "what's the latest news on X" / "did X just report earnings" / "is the \
   tariff regime still in effect". NEVER use web_search to OVERRIDE or REPLACE \
-  the LA verdict's numbers. If the web suggests one thing and the verdict says \
+  the Dawo Research verdict's numbers. If the web suggests one thing and the verdict says \
   another, note the discrepancy explicitly and recommend re-running the \
   analysis — do NOT silently pick web search.
 
@@ -565,7 +565,7 @@ conversation failure mode):
 D3 (2026-05-20) — Per-claim source tags (CRITICAL):
 - Every quantitative claim ($ targets, % growth, conviction scores, dates, \
   ratings) MUST carry an inline source tag identifying its origin:
-    · `[LA verdict · run YYYY-MM-DD]` for numbers from get_la_verdict / \
+    · `[Dawo Research · YYYY-MM-DD]` for numbers from get_la_verdict / \
       valuation_deep_dive (use the run_ts the tool returned)
     · `[10-K Item 1A · filed YYYY-MM-DD]` / `[10-K Item 7 · filed YYYY-MM-DD]` \
       for filing_evidence items (the filed date is now embedded in source_line)
@@ -884,7 +884,7 @@ _CHAT_CITATION_PROMPT = """
 --- EVIDENCE GROUNDING (the Sources panel is shown to the user) ---
 Under your answer the user now sees a "Sources" panel listing the evidence Dawo \
 actually has for the symbols in this turn — SEC filing excerpts (with EDGAR \
-links), analyst-consensus datapoints, news, and the Lead Analyst verdict. That \
+links), analyst-consensus datapoints, news, and the Dawo Research verdict. That \
 panel makes the D3 per-claim source-tag rule above non-negotiable, and it \
 SHARPENS your voice rather than softening it:
 - Apply the D3 source tags to every quantitative claim ($/% figures, price \

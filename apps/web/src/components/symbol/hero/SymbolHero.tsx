@@ -208,7 +208,7 @@ function HeroAnalysisProgress({
         />
       ) : (
         <div style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
-          Running the full Lead Analyst pipeline — the page refreshes automatically when it's done.
+          Running the full Dawo Research pipeline — the page refreshes automatically when it's done.
         </div>
       )}
     </div>

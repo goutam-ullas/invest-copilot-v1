@@ -362,7 +362,7 @@ export function IdentityRow({
               title={
                 (businessModelGloss(businessModel) || "") +
                 (businessModelGloss(businessModel) ? "\n\n" : "") +
-                "Modeling frame — how the Lead Analyst classified this business before building scenarios. Shapes the per-method weights shown in the Valuation tab."
+                "Modeling frame — how Dawo Research classified this business before building scenarios. Shapes the per-method weights shown in the Valuation tab."
               }
               style={{
                 fontSize: "0.56rem",
