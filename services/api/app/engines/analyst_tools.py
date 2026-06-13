@@ -4422,6 +4422,20 @@ _DEFAULT_METHOD_WEIGHTS: dict[str, float] = {
     "peg": 0.0,  # agent opts in when consensus growth > 10%
 }
 
+# Phase 4B — DCF-forward default weights, selected when BLEND_REWEIGHT_V2_ENABLED.
+# Shifts weight toward the now-institutional DCF (Phases 1–3) and away from the
+# 1-year-proxy methods (forward_pe / consensus_pt). Conservative tuning; refine
+# against the golden-symbol A/B. Flag-off keeps the original weights exactly, so
+# the deterministic-triad canonical target is unchanged until flipped.
+_DEFAULT_METHOD_WEIGHTS_V2: dict[str, float] = {
+    "dcf": 0.40,
+    "forward_pe": 0.20,
+    "peer": 0.15,
+    "consensus_pt": 0.25,
+    "peg": 0.0,
+}
+_BLEND_REWEIGHT_V2_ENABLED = os.getenv("BLEND_REWEIGHT_V2_ENABLED", "0").lower() in ("1", "true", "yes")
+
 
 def _normalize_method_weights(weights: dict | None) -> dict:
     """Fill missing methods with defaults + renormalise to sum 1.0.
@@ -4439,7 +4453,8 @@ def _normalize_method_weights(weights: dict | None) -> dict:
     w = dict(weights or {})
     if "consensus" in w and "consensus_pt" not in w:
         w["consensus_pt"] = w.pop("consensus")
-    merged = {**_DEFAULT_METHOD_WEIGHTS, **w}
+    _base = _DEFAULT_METHOD_WEIGHTS_V2 if _BLEND_REWEIGHT_V2_ENABLED else _DEFAULT_METHOD_WEIGHTS
+    merged = {**_base, **w}
     # Drop any non-numeric or negative values
     cleaned: dict[str, float] = {}
     for k, v in merged.items():
