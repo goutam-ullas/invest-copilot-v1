@@ -822,6 +822,10 @@ def _project_scenario(
     margin_curve_bps: list[int] | None = None,
     reinvest_roic: bool | None = None,
     reinvest_scale: bool | None = None,
+    growth_path: list[float] | None = None,
+    growth_path_v2: bool | None = None,
+    midyear: bool | None = None,
+    normalized_terminal_margin: bool | None = None,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
@@ -857,6 +861,14 @@ def _project_scenario(
         reinvest_roic = DCF_REINVESTMENT_ROIC_ENABLED
     if reinvest_scale is None:
         reinvest_scale = DCF_REINVESTMENT_ROIC_SCALE_ENABLED
+    # Phase 2 — growth-path v2 (per-year array honored + continuous fade from
+    # year 1 + smooth horizon), mid-year discounting, normalized terminal margin.
+    if growth_path_v2 is None:
+        growth_path_v2 = DCF_GROWTH_PATH_V2_ENABLED
+    if midyear is None:
+        midyear = DCF_MIDYEAR_DISCOUNTING_ENABLED
+    if normalized_terminal_margin is None:
+        normalized_terminal_margin = DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED
     _roic = a.get("roic_target")
     if _roic is None:
         _roic = historical.get("hist_roic")
@@ -1003,7 +1015,13 @@ def _project_scenario(
     # too short — most of the value is in the terminal, which overly
     # penalises companies that haven't yet reached steady-state margins.
     is_high_growth = effective_base_cagr > 0.15
-    n_years = 10 if is_high_growth else 5
+    if growth_path_v2:
+        # Smooth horizon: 5y at/below 10% growth, gliding to 10y at high growth —
+        # removes the hard 5/10 cliff at 15%. (is_high_growth still drives the
+        # terminal-value blend + exit-multiple default below.)
+        n_years = int(round(_clamp(5.0 + 50.0 * max(0.0, effective_base_cagr - 0.10), 5.0, 10.0)))
+    else:
+        n_years = 10 if is_high_growth else 5
 
     # Floor on terminal margin: even in bear case, at-scale businesses maintain
     # some minimum margin. This prevents nonsensical negative FCF → negative
@@ -1032,6 +1050,29 @@ def _project_scenario(
         bps = max(-300.0, min(300.0, bps))
         return wacc + bps / 10000.0
 
+    def _growth_at(t: int) -> float:
+        """Revenue growth for year t. v2: honor an explicit per-year array, else
+        glide continuously from rev_cagr (yr1) toward terminal tg across the
+        horizon. Legacy: flat, with the high-growth yr6-10 linear fade."""
+        if growth_path and t <= len(growth_path):
+            try:
+                return float(growth_path[t - 1])
+            except (TypeError, ValueError):
+                pass
+        if growth_path_v2:
+            if n_years <= 1:
+                return rev_cagr
+            frac = (t - 1) / (n_years - 1)  # 0 at yr1 → 1 at yrN
+            return rev_cagr * (1.0 - frac) + tg * frac
+        if is_high_growth and t > 5:
+            fade = (t - 5) / 5  # 0.2 … 1.0
+            return rev_cagr * (1 - fade) + tg * fade
+        return rev_cagr
+
+    def _disc_exp(t: float) -> float:
+        """Discount exponent — mid-year convention (t−0.5) when enabled."""
+        return (t - 0.5) if midyear else t
+
     # N-year FCF projection (5yr for mature, 10yr for high-growth)
     fcf_list: list[float] = []
     pv_fcfs = 0.0
@@ -1058,14 +1099,7 @@ def _project_scenario(
         return max(-1000.0, min(1000.0, bps))
 
     for t in range(1, n_years + 1):
-        # For high-growth companies in years 6-10, fade growth linearly
-        # toward terminal growth rate — models the natural deceleration
-        # as companies scale and markets mature.
-        if is_high_growth and t > 5:
-            fade = (t - 5) / 5  # 0.2, 0.4, 0.6, 0.8, 1.0
-            growth_t = rev_cagr * (1 - fade) + tg * fade
-        else:
-            growth_t = rev_cagr
+        growth_t = _growth_at(t)
         revenue_t = revenue_t * (1.0 + growth_t)
         margin_t = margin_t + margin_delta_per_yr
         # Apply transient-shock curve on top of the baseline trajectory.
@@ -1087,7 +1121,7 @@ def _project_scenario(
             nwc_delta_t = revenue_t * nwc_pct
             fcf_t = ebitda_t * (1.0 - tax_rate) - capex_t - nwc_delta_t
         fcf_list.append(fcf_t)
-        pv_fcfs += fcf_t / ((1.0 + _wacc_at(t)) ** t)
+        pv_fcfs += fcf_t / ((1.0 + _wacc_at(t)) ** _disc_exp(t))
 
     yearN_fcf = fcf_list[-1] if fcf_list else 0.0
     year1_revenue = rev0 * (1.0 + rev_cagr)
@@ -1106,6 +1140,18 @@ def _project_scenario(
     # (premiums for tail-year risks affect both the discount AND the
     # capitalisation rate). Falls back to base wacc when no curve provided.
     wacc_terminal = _wacc_at(n_years)
+    # Phase 2D — normalized terminal margin: decouple the perpetuity from a
+    # transient year-N trajectory margin. Recompute the year-N FCF (Gordon leg)
+    # off a normalized long-run margin (calibrated terminal_margin, else the
+    # historical average) at steady-state reinvestment. Flag-off → margin_t.
+    terminal_margin_eff = margin_t
+    if normalized_terminal_margin:
+        _nm = a.get("terminal_margin")
+        terminal_margin_eff = _clamp(
+            float(_nm) if _nm is not None else margin_avg, bear_margin_floor, 0.60
+        )
+        yearN_fcf = (yearN_revenue * terminal_margin_eff) * (1.0 - tax_rate) \
+            - yearN_revenue * (capex_pct + nwc_pct)
     # Damodaran-aligned terminal-growth cap (audit fix #2): perpetual growth
     # cannot exceed the long-run nominal-economy proxy (10y UST). Without
     # this guard, a hot calibrator can produce terminal values that imply
@@ -1126,7 +1172,7 @@ def _project_scenario(
 
     # Exit multiple: EV/EBITDA-based terminal value
     # Mature companies trade ~10-14x EBITDA; high-growth ~14-20x
-    ebitda_yearN = yearN_revenue * margin_t
+    ebitda_yearN = yearN_revenue * terminal_margin_eff
     if a.get("exit_multiple") is not None:
         # Calibrated peer-median multiple (clamped to a sane envelope so a
         # single bad peer doesn't blow up TV).
@@ -1146,7 +1192,7 @@ def _project_scenario(
 
     # Phase 6.1e — discount the terminal value at the year-N premium-adjusted
     # WACC (consistent with the Gordon-rate adjustment above).
-    pv_terminal = terminal_value / ((1.0 + wacc_terminal) ** n_years)
+    pv_terminal = terminal_value / ((1.0 + wacc_terminal) ** _disc_exp(n_years))
 
     intrinsic_ev = pv_fcfs + pv_terminal
 
@@ -1273,11 +1319,18 @@ def _reverse_dcf(
     historical: dict,
     wacc: float,
     current_price: float,
+    midyear: bool | None = None,
 ) -> dict | None:
     """
     Back out the revenue growth rate implied by the current market price.
     Uses bisection to find the growth rate g such that implied_price(g) ≈ current_price.
+
+    `midyear` (default: DCF_MIDYEAR_DISCOUNTING_ENABLED) keeps the implied-growth
+    discounting consistent with the forward model's headline DCF.
     """
+    if midyear is None:
+        midyear = DCF_MIDYEAR_DISCOUNTING_ENABLED
+    _de = (lambda t: t - 0.5) if midyear else (lambda t: t)
     shares = historical.get("shares_outstanding")
     if not shares or shares <= 0 or current_price <= 0:
         return None
@@ -1304,11 +1357,11 @@ def _reverse_dcf(
             rev = rev * (1.0 + g)
             ebitda = rev * margin_avg
             fcf = ebitda * (1.0 - tax_rate) - rev * capex_pct - rev * nwc_pct
-            pv_fcfs += fcf / ((1.0 + wacc) ** t)
+            pv_fcfs += fcf / ((1.0 + wacc) ** _de(t))
             last_fcf = fcf
         tg_eff = min(tg, wacc - 0.01)
         tv = last_fcf * (1.0 + tg_eff) / (wacc - tg_eff)
-        pv_tv = tv / ((1.0 + wacc) ** 5)
+        pv_tv = tv / ((1.0 + wacc) ** _de(5))
         equity = pv_fcfs + pv_tv - net_debt
         return equity / shares if shares > 0 else 0.0
 
