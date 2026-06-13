@@ -4,8 +4,13 @@ import React from "react";
 // Replaces the old parseBold(). Detects bold, colored percentages, verdict
 // badges, and dollar amounts in a single regex pass.
 
+// Order matters: a markdown citation link [label](url) must be tried before the
+// bare citation-tag bracket so [Source · date](url) becomes a clickable pill,
+// not a plain pill + leftover "(url)". A citation tag is a bracket that either
+// starts with a known provenance keyword (LA verdict / 10-K|Q / 8-K / SEC /
+// Source / Earlier) or contains the "·" separator the advisor uses in its tags.
 const INLINE_RE =
-  /(\*\*.*?\*\*)|([+-]\d[\d,.]*%)|\b((?:STRONG )?(?:BUY|SELL|HOLD|TRIM|ADD))\b(?![a-z])|(\$[\d,]+(?:\.\d{1,2})?)/g;
+  /(\*\*.*?\*\*)|\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+?)\)|(\[(?:(?:LA verdict|10-[KQ]|8-K|SEC|Source|Earlier)[^\]\n]*|[^\]\n]*·[^\]\n]*)\])|([+-]\d[\d,.]*%)|\b((?:STRONG )?(?:BUY|SELL|HOLD|TRIM|ADD))\b(?![a-z])|(\$[\d,]+(?:\.\d{1,2})?)/g;
 
 function verdictClass(v: string): string {
   const lower = v.toLowerCase().replace(/\s+/g, "");
@@ -31,11 +36,31 @@ export function parseInline(text: string): React.ReactNode {
       parts.push(text.slice(lastIndex, match.index));
     }
 
-    const [full, bold, pct, verdict, dollar] = match;
+    const [full, bold, linkLabel, linkUrl, citeTag, pct, verdict, dollar] = match;
     const key = match.index;
 
     if (bold) {
       parts.push(<strong key={key}>{bold.slice(2, -2)}</strong>);
+    } else if (linkUrl) {
+      // Markdown citation link, e.g. [Source · 2026-06-13](https://…) — clickable pill.
+      parts.push(
+        <a
+          key={key}
+          className="chatCiteLink"
+          href={linkUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {linkLabel}
+        </a>
+      );
+    } else if (citeTag) {
+      // Bare provenance tag, e.g. [LA verdict · run 2026-06-13] — styled pill (brackets stripped).
+      parts.push(
+        <span key={key} className="chatCite">
+          {citeTag.slice(1, -1)}
+        </span>
+      );
     } else if (pct) {
       const isUp = pct.startsWith("+");
       parts.push(

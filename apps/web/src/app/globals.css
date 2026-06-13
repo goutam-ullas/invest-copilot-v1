@@ -3529,6 +3529,28 @@ html { scroll-behavior: smooth; }
 .chatVerdict--trim { background: var(--tone-warn-bg); color: var(--tone-warn); }
 .chatVerdict--add { background: var(--card2); color: var(--text); }
 
+/* Inline source-citation pills — [LA verdict · run …], [10-K Item 1A · filed …],
+   [Source · …](url), [Earlier in this thread]. Styles the provenance tags the
+   advisor emits so they read as intentional chips, not raw bracketed text. */
+.chatCite, .chatCiteLink {
+  display: inline;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--card2);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: baseline;
+}
+.chatCiteLink {
+  text-decoration: none;
+  border-color: var(--accent-border, var(--border));
+  color: var(--accent);
+  cursor: pointer;
+}
+.chatCiteLink:hover { background: var(--accent-bg, var(--card2)); }
+
 /* Section divider in chat */
 .chatMsg.assistant .chatDivider {
   border: none;
