@@ -23,6 +23,8 @@
  */
 
 import React from "react";
+import { Jargon } from "@/components/shared/Jargon";
+import type { GlossaryTerm } from "@/lib/glossary";
 
 type ForensicSignals = {
   beneish_m?: number | null;
@@ -52,7 +54,7 @@ type Props = {
 
 const TONE = {
   good: "var(--text)",
-  warn: "var(--text-2)",
+  warn: "var(--tone-warn, #fbbf24)",
   bad: "var(--tone-bad, #f87171)",
   muted: "var(--muted)",
 } as const;
@@ -65,17 +67,19 @@ type Badge = {
   status: string;
   tone: Tone;
   tip: string;
+  term?: GlossaryTerm;
 };
 
 function buildBadges(signals: ForensicSignals): Badge[] {
   const out: Badge[] = [];
 
   // Beneish M — earnings manipulation likelihood
-  if (typeof signals.beneish_m === "number") {
+  if (typeof signals.beneish_m === "number" && Number.isFinite(signals.beneish_m)) {
     const m = signals.beneish_m;
     const flagged = signals.beneish_flag === true;
     out.push({
       label: "Beneish M",
+      term: "beneish_m",
       value: m.toFixed(2),
       status: flagged ? "Flagged" : "Clean",
       tone: flagged ? "bad" : "good",
@@ -86,12 +90,13 @@ function buildBadges(signals: ForensicSignals): Badge[] {
   }
 
   // Piotroski F — financial-strength scorecard
-  if (typeof signals.piotroski_f === "number") {
+  if (typeof signals.piotroski_f === "number" && Number.isFinite(signals.piotroski_f)) {
     const f = signals.piotroski_f;
     const tone: Tone = f >= 7 ? "good" : f >= 4 ? "warn" : "bad";
     const status = f >= 7 ? "Strong" : f >= 4 ? "Average" : "Weak";
     out.push({
       label: "Piotroski F",
+      term: "piotroski_f",
       value: `${f}/9`,
       status,
       tone,
@@ -100,13 +105,14 @@ function buildBadges(signals: ForensicSignals): Badge[] {
   }
 
   // Accruals — quality of reported earnings
-  if (typeof signals.accruals_ratio === "number") {
+  if (typeof signals.accruals_ratio === "number" && Number.isFinite(signals.accruals_ratio)) {
     const a = signals.accruals_ratio;
     const abs = Math.abs(a);
     const tone: Tone = abs <= 0.05 ? "good" : abs <= 0.10 ? "warn" : "bad";
     const status = abs <= 0.05 ? "Clean" : abs <= 0.10 ? "Moderate" : "Elevated";
     out.push({
       label: "Accruals",
+      term: "accruals_ratio",
       value: `${(a * 100).toFixed(1)}%`,
       status,
       tone,
@@ -121,11 +127,12 @@ function buildBadges(signals: ForensicSignals): Badge[] {
       : typeof signals.fcf_conversion === "number"
       ? signals.fcf_conversion
       : null;
-  if (typeof cc === "number") {
+  if (typeof cc === "number" && Number.isFinite(cc)) {
     const tone: Tone = cc >= 0.85 ? "good" : cc >= 0.5 ? "warn" : "bad";
     const status = cc >= 1.0 ? "Excellent" : cc >= 0.85 ? "Healthy" : cc >= 0.5 ? "Watch" : "Weak";
     out.push({
       label: "Cash conversion",
+      term: "cash_conversion",
       value: cc.toFixed(2),
       status,
       tone,
@@ -245,8 +252,8 @@ function BadgeTile({ badge }: { badge: Badge }) {
   return (
     <div
       style={{
-        background: "var(--bg-inset)",
-        border: "1px solid var(--border, rgba(255,255,255,0.06))",
+        background: "var(--bg-inset, var(--card2))",
+        border: "1px solid var(--border)",
         borderRadius: 6,
         padding: "4px 8px",
         display: "flex",
@@ -262,9 +269,13 @@ function BadgeTile({ badge }: { badge: Badge }) {
           textTransform: "uppercase",
           letterSpacing: "0.06em",
           fontWeight: 600,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 3,
         }}
       >
         {badge.label}
+        {badge.term && <Jargon term={badge.term} iconOnly />}
       </div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
         <span style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>

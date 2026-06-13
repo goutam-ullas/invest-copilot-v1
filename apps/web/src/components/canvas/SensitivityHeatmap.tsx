@@ -108,8 +108,11 @@ export function SensitivityHeatmap({ symbol, scenario, onCellClick }: Props) {
                     transition: "border-color 0.1s",
                   }}
                   title={price ? `$${price} (${upside >= 0 ? "+" : ""}${upside.toFixed(1)}% vs current)` : "N/A"}
+                  aria-label={price ? `WACC ${wacc_values[ri]}%, terminal growth ${tg_values[ci]}%: $${price}, ${upside >= 0 ? "+" : ""}${upside.toFixed(1)}% vs current price` : "No value"}
                 >
-                  {price ? `$${price >= 1000 ? (price / 1000).toFixed(1) + "K" : price.toFixed(0)}` : "—"}
+                  {price
+                    ? `${current_price ? (upside >= 0 ? "▲ " : "▼ ") : ""}$${price >= 1000 ? (price / 1000).toFixed(1) + "K" : price.toFixed(0)}`
+                    : "—"}
                 </button>
               );
             })}
@@ -127,12 +130,12 @@ export function SensitivityHeatmap({ symbol, scenario, onCellClick }: Props) {
 }
 
 function cellBg(upside: number): string {
-  if (upside > 20) return "rgba(74, 222, 128, 0.25)";
-  if (upside > 10) return "rgba(74, 222, 128, 0.15)";
-  if (upside > 0) return "rgba(74, 222, 128, 0.07)";
-  if (upside > -10) return "rgba(248, 113, 113, 0.07)";
-  if (upside > -20) return "rgba(248, 113, 113, 0.15)";
-  return "rgba(248, 113, 113, 0.25)";
+  if (upside > 20) return "var(--tone-good-bg-3)";
+  if (upside > 10) return "var(--tone-good-bg-2)";
+  if (upside > 0) return "var(--tone-good-bg-1)";
+  if (upside > -10) return "var(--tone-bad-bg-1)";
+  if (upside > -20) return "var(--tone-bad-bg-2)";
+  return "var(--tone-bad-bg-3)";
 }
 
 const cornerStyle: React.CSSProperties = {

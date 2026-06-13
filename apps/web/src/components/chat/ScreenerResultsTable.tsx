@@ -55,13 +55,13 @@ function fmtPct(v: number | string | null | undefined): string {
 // so this is the one column where a good/warn/bad tint is unambiguous (unlike a
 // valuation multiple, where "high" can be justified by growth — we deliberately
 // leave those neutral to avoid misleading a non-expert).
-// House style (matches PortfolioSummaryResult): only genuine risk gets color.
-// A strong score reads as neutral-but-bold text, not a green light; a weak one
-// (the actual risk flag) lights up red.
+// House style: color signals "needs attention". A strong score reads as
+// neutral-but-bold text (no green christmas-tree); caution lights amber and
+// genuine risk lights red, so a scanner can spot the caution/risk band at once.
 type Tone = "good" | "warn" | "bad" | "muted";
 const TONE_COLOR: Record<Tone, string> = {
   good: "var(--text)",
-  warn: "var(--text-2, var(--muted))",
+  warn: "var(--tone-warn, #fbbf24)",
   bad: "var(--tone-bad, #f87171)",
   muted: "var(--muted)",
 };
@@ -249,6 +249,8 @@ export function ScreenerResultsTable({
               {COLUMNS.map((col) => (
                 <th
                   key={col.key}
+                  scope="col"
+                  aria-sort={sortKey === col.key ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
                   onClick={() => handleSort(col.key)}
                   style={{
                     textAlign: col.align,
@@ -281,7 +283,7 @@ export function ScreenerResultsTable({
                       </span>
                     )}
                     {sortKey === col.key && (
-                      <span style={{ marginLeft: 1, fontSize: "0.6rem" }}>
+                      <span aria-hidden="true" style={{ marginLeft: 1, fontSize: "0.6rem" }}>
                         {sortDir === "asc" ? "▲" : "▼"}
                       </span>
                     )}

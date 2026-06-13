@@ -154,7 +154,7 @@ export function PlanCard({ data, messageId }: Props) {
                   height: 6,
                   borderRadius: 3,
                   background: "var(--muted)",
-                  animation: "agentPulse 1.4s ease-in-out infinite",
+                  animation: "pulse 1.4s ease-in-out infinite",
                 }}
               />
               Working

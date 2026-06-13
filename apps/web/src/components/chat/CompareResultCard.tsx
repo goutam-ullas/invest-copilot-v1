@@ -30,7 +30,9 @@ type Tone = "good" | "warn" | "bad" | "muted";
 
 const TONE_COLOR: Record<Tone, string> = {
   good: "var(--text)",
-  warn: "var(--text-2)",
+  // Color signals "needs attention": caution → amber, genuine risk → red.
+  // A strong score stays neutral-bold (no green christmas-tree).
+  warn: "var(--tone-warn, #fbbf24)",
   bad: "var(--tone-bad, #f87171)",
   muted: "var(--muted)",
 };

@@ -19,8 +19,12 @@ type Props = {
 };
 
 export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
-  const { symbol, data, expanded } = item;
-  const [loading, setLoading] = useState(!data);
+  const { symbol, expanded } = item;
+  // Hold fetched research in local state rather than mutating the `item` prop
+  // (a direct `item.data = r` mutation doesn't reliably re-render and breaks if
+  // the parent passes a new item object).
+  const [data, setData] = useState<any | null>(item.data);
+  const [loading, setLoading] = useState(!item.data);
 
   useEffect(() => {
     if (data) { setLoading(false); return; }
@@ -31,7 +35,7 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
         const { analystResearch } = await import("@/lib/client");
         const r = await analystResearch(symbol);
         if (!cancelled && r) {
-          item.data = r;
+          setData(r);
           setLoading(false);
         }
       } catch {
@@ -39,7 +43,7 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
       }
     })();
     return () => { cancelled = true; };
-  }, [symbol, data, item]);
+  }, [symbol, data]);
 
   const research = data?.research || data || {};
   const verdict = research.analyst_view || research.view;
@@ -57,22 +61,22 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
   const scenarios = research.scenarios || research.scenario_detail?.per_scenario_assumptions || {};
   const baseAssumptions = scenarios.base || {};
 
-  const verdictColor = verdict === "POSITIVE" ? "#4ade80"
-    : verdict === "NEGATIVE" ? "#f87171"
-    : verdict === "NEUTRAL" ? "#fbbf24"
-    : "#555";
+  const verdictColor = verdict === "POSITIVE" ? "var(--tone-good)"
+    : verdict === "NEGATIVE" ? "var(--tone-bad)"
+    : verdict === "NEUTRAL" ? "var(--tone-warn)"
+    : "var(--muted)";
 
   return (
     <div style={{
-      background: "#111",
-      border: "1px solid #1a1a1a",
+      background: "var(--card)",
+      border: "1px solid var(--border)",
       borderRadius: 8,
       overflow: "hidden",
       transition: "border-color 0.15s",
       gridColumn: expanded ? "1 / -1" : undefined,
     }}
-    onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(26,143,212,0.3)"; }}
-    onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#1a1a1a"; }}
+    onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--accent-border)"; }}
+    onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; }}
     >
       {/* Header */}
       <div style={{
@@ -80,35 +84,35 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
         alignItems: "center",
         padding: "6px 10px",
         gap: 6,
-        borderBottom: "1px solid #1a1a1a",
+        borderBottom: "1px solid var(--border)",
       }}>
-        <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "#e0e0e0", flex: 1 }}>
+        <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--text)", flex: 1 }}>
           {symbol}
         </span>
-        <button type="button" onClick={() => onExpand(item.id)} title={expanded ? "Collapse" : "Expand"} style={iconBtn}>
+        <button type="button" onClick={() => onExpand(item.id)} title={expanded ? "Collapse" : "Expand"} aria-label={expanded ? `Collapse ${symbol} card` : `Expand ${symbol} card`} style={iconBtn}>
           {expanded ? "▾" : "↗"}
         </button>
-        <button type="button" onClick={() => onRemove(item.id)} title="Remove" style={iconBtn}>✕</button>
+        <button type="button" onClick={() => onRemove(item.id)} title="Remove" aria-label={`Remove ${symbol} card`} style={iconBtn}>✕</button>
       </div>
 
       {loading ? (
-        <div style={{ padding: "16px 10px", color: "#444", fontSize: "0.74rem", textAlign: "center" }}>
+        <div style={{ padding: "16px 10px", color: "var(--muted)", fontSize: "0.74rem", textAlign: "center" }}>
           Loading {symbol}...
         </div>
       ) : (
         <>
           {/* Price + verdict */}
           <div style={{ padding: "8px 10px 4px", display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: "1.0rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "#e0e0e0" }}>
+            <span style={{ fontSize: "1.0rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
               {price ? `$${price.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "—"}
             </span>
             {dayPct != null && (
-              <span style={{ fontSize: "0.72rem", fontWeight: 500, color: dayPct >= 0 ? "#4ade80" : "#f87171" }}>
+              <span style={{ fontSize: "0.72rem", fontWeight: 500, color: dayPct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
                 {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(1)}%
               </span>
             )}
             {targetBase != null && (
-              <span style={{ fontSize: "0.72rem", color: "#666" }}>
+              <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
                 Target: ${typeof targetBase === "number" ? targetBase.toFixed(0) : targetBase}
               </span>
             )}
@@ -118,17 +122,17 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
           {verdict && (
             <div style={{ padding: "0 10px 6px", display: "flex", alignItems: "center", gap: 6 }}>
               <span style={{ width: 7, height: 7, borderRadius: "50%", background: verdictColor, flexShrink: 0 }} />
-              <span style={{ fontSize: "0.68rem", fontWeight: 600, color: "#999", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              <span style={{ fontSize: "0.68rem", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
                 {verdict}
               </span>
               {conviction != null && (
-                <span style={{ fontSize: "0.64rem", color: "#666" }}>{conviction}%</span>
+                <span style={{ fontSize: "0.64rem", color: "var(--muted)" }}>{conviction}%</span>
               )}
             </div>
           )}
 
           {/* Metrics 2×2 */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderTop: "1px solid #1a1a1a" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderTop: "1px solid var(--border)" }}>
             <Cell label="P/E" value={peFwd != null ? peFwd.toFixed(1) : "—"} />
             <Cell label="Growth" value={growth != null ? `${(growth * 100).toFixed(0)}%` : "—"} border="left" />
             <Cell label="Margin" value={margin != null ? `${(margin * 100).toFixed(0)}%` : "—"} border="top" />
@@ -137,12 +141,12 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
 
           {/* Target range bar */}
           {targetLow != null && targetHigh != null && price != null && (
-            <div style={{ padding: "6px 10px", borderTop: "1px solid #1a1a1a" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.58rem", color: "#555", marginBottom: 3 }}>
+            <div style={{ padding: "6px 10px", borderTop: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.58rem", color: "var(--muted)", marginBottom: 3 }}>
                 <span>Bear ${typeof targetLow === "number" ? targetLow.toFixed(0) : targetLow}</span>
                 <span>Bull ${typeof targetHigh === "number" ? targetHigh.toFixed(0) : targetHigh}</span>
               </div>
-              <div style={{ height: 4, background: "#1a1a1a", borderRadius: 2, position: "relative" }}>
+              <div style={{ height: 4, background: "var(--border)", borderRadius: 2, position: "relative" }}>
                 {(() => {
                   const low = typeof targetLow === "number" ? targetLow : 0;
                   const high = typeof targetHigh === "number" ? targetHigh : 0;
@@ -157,7 +161,7 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
                       width: 8,
                       height: 8,
                       borderRadius: "50%",
-                      background: "#1A8FD4",
+                      background: "var(--accent)",
                       transform: "translateX(-50%)",
                     }} title={`Current: $${price.toFixed(0)}`} />
                   );
@@ -168,7 +172,7 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
 
           {/* Expanded view: interactive sliders + ask the Analyst */}
           {expanded && (
-            <div style={{ padding: "8px 10px", borderTop: "1px solid #1a1a1a" }}>
+            <div style={{ padding: "8px 10px", borderTop: "1px solid var(--border)" }}>
               <AssumptionSliders
                 symbol={symbol}
                 scenario="base"
@@ -199,9 +203,9 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
                         borderRadius: 4,
                         fontSize: "0.64rem",
                         fontWeight: 500,
-                        border: "1px solid #333",
+                        border: "1px solid var(--border-strong)",
                         background: "transparent",
-                        color: "#888",
+                        color: "var(--muted)",
                         cursor: "pointer",
                         fontFamily: "inherit",
                       }}
@@ -223,13 +227,13 @@ function Cell({ label, value, border }: { label: string; value: string; border?:
   return (
     <div style={{
       padding: "5px 10px",
-      borderLeft: border === "left" || border === "both" ? "1px solid #1a1a1a" : undefined,
-      borderTop: border === "top" || border === "both" ? "1px solid #1a1a1a" : undefined,
+      borderLeft: border === "left" || border === "both" ? "1px solid var(--border)" : undefined,
+      borderTop: border === "top" || border === "both" ? "1px solid var(--border)" : undefined,
     }}>
-      <div style={{ fontSize: "0.56rem", fontWeight: 600, color: "#555", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+      <div style={{ fontSize: "0.56rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
         {label}
       </div>
-      <div style={{ fontSize: "0.78rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "#ccc" }}>
+      <div style={{ fontSize: "0.78rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
         {value}
       </div>
     </div>
@@ -239,7 +243,7 @@ function Cell({ label, value, border }: { label: string; value: string; border?:
 const iconBtn: React.CSSProperties = {
   background: "transparent",
   border: "none",
-  color: "#555",
+  color: "var(--muted)",
   cursor: "pointer",
   fontSize: "0.72rem",
   padding: "2px 4px",

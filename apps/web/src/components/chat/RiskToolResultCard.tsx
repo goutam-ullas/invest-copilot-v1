@@ -75,7 +75,7 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
           fontSize: "0.78rem",
           opacity: 0.7,
           fontStyle: "italic",
-          color: "var(--text-soft, #c8ccd1)",
+          color: "var(--text-2)",
         }}
       >
         {toolLabel} couldn’t run: {errorMsg}
@@ -89,7 +89,7 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
       {tool === "stress_test" && onAskDawo && (
         <>
           {["2008 crisis", "2020 COVID", "Rate shock", "Tech crash", "All scenarios"].map(s => (
-            <button key={s} type="button" onClick={() => onAskDawo(`Stress test my portfolio: ${s}`)}
+            <button key={s} type="button" aria-label={`Stress test portfolio: ${s}`} onClick={() => onAskDawo(`Stress test my portfolio: ${s}`)}
               style={{ padding: "2px 8px", borderRadius: 4, fontSize: "0.64rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
             >{s}</button>
           ))}
@@ -98,7 +98,7 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
       {tool === "monte_carlo_simulation" && onAskDawo && (
         <>
           {[{ label: "3 months", days: 63 }, { label: "6 months", days: 126 }, { label: "1 year", days: 252 }, { label: "2 years", days: 504 }].map(h => (
-            <button key={h.days} type="button" onClick={() => onAskDawo(`Run Monte Carlo on my portfolio for ${h.label}`)}
+            <button key={h.days} type="button" aria-label={`Run Monte Carlo for ${h.label}`} onClick={() => onAskDawo(`Run Monte Carlo on my portfolio for ${h.label}`)}
               style={{ padding: "2px 8px", borderRadius: 4, fontSize: "0.64rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
             >{h.label}</button>
           ))}
@@ -107,7 +107,7 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
       {tool === "historical_scenario_replay" && onAskDawo && (
         <>
           {["2020 COVID crash", "2022 rate hiking", "2008 financial crisis", "2018 Q4 selloff"].map(s => (
-            <button key={s} type="button" onClick={() => onAskDawo(`Historical replay: how would my portfolio have done in the ${s}?`)}
+            <button key={s} type="button" aria-label={`Historical replay: ${s}`} onClick={() => onAskDawo(`Historical replay: how would my portfolio have done in the ${s}?`)}
               style={{ padding: "2px 8px", borderRadius: 4, fontSize: "0.64rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
             >{s}</button>
           ))}

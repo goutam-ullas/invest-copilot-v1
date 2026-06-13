@@ -92,8 +92,8 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
       height: "100%",
       display: "flex",
       flexDirection: "column",
-      background: "#0a0a0a",
-      color: "#e0e0e0",
+      background: "var(--bg)",
+      color: "var(--text)",
       overflow: "hidden",
     }}>
       {/* Header strip */}
@@ -102,7 +102,7 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
         alignItems: "center",
         gap: 8,
         padding: "4px 12px",
-        borderBottom: "1px solid #1a1a1a",
+        borderBottom: "1px solid var(--border)",
         height: 28,
         flexShrink: 0,
       }}>
@@ -111,12 +111,12 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
           fontWeight: 700,
           letterSpacing: "0.08em",
           textTransform: "uppercase",
-          color: "#555",
+          color: "var(--muted)",
         }}>
           Canvas
         </span>
         {(activePanels.length > 0 || canvasItems.length > 0) && (
-          <span style={{ fontSize: "0.6rem", color: "#444" }}>
+          <span style={{ fontSize: "0.6rem", color: "var(--muted)" }}>
             {activePanels.length + canvasItems.length} items
           </span>
         )}
@@ -127,12 +127,12 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
             style={{
               marginLeft: "auto",
               background: "transparent",
-              border: "1px solid #333",
+              border: "1px solid var(--border-strong)",
               borderRadius: 4,
               padding: "1px 6px",
               fontSize: "0.58rem",
               fontWeight: 600,
-              color: "#666",
+              color: "var(--text-2)",
               cursor: "pointer",
               fontFamily: "inherit",
             }}
@@ -147,12 +147,12 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
             style={{
               marginLeft: activePanels.length > 0 ? 0 : "auto",
               background: "transparent",
-              border: "1px solid #333",
+              border: "1px solid var(--border-strong)",
               borderRadius: 4,
               padding: "1px 6px",
               fontSize: "0.58rem",
               fontWeight: 600,
-              color: "#666",
+              color: "var(--text-2)",
               cursor: "pointer",
               fontFamily: "inherit",
             }}
@@ -167,7 +167,7 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
         flex: 1,
         overflow: "auto",
         padding: 8,
-        outline: isOver ? "2px dashed rgba(26,143,212,0.5)" : undefined,
+        outline: isOver ? "2px dashed var(--accent)" : undefined,
         outlineOffset: -2,
         transition: "outline 0.15s",
       }}>
@@ -181,10 +181,10 @@ export function CanvasWhiteboard({ onAskDawo, onOpenResearch }: Props) {
             minHeight: 120,
             gap: 8,
           }}>
-            <div style={{ color: "#333", fontSize: "0.84rem" }}>
+            <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>
               Drag stocks from Portfolio or Ideas to analyze
             </div>
-            <div style={{ color: "#2a2a2a", fontSize: "0.72rem" }}>
+            <div style={{ color: "var(--text-2)", fontSize: "0.72rem" }}>
               or ask the Analyst below
             </div>
           </div>

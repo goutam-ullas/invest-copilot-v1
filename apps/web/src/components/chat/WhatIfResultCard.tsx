@@ -74,7 +74,7 @@ export function WhatIfResultCard({
     typeof prior === "number" && typeof next === "number" && prior
       ? (next / prior - 1) * 100
       : null;
-  const dir = movePct == null ? "flat" : movePct > 0.1 ? "up" : movePct < -0.1 ? "down" : "flat";
+  const dir = !Number.isFinite(movePct) ? "flat" : movePct! > 0.1 ? "up" : movePct! < -0.1 ? "down" : "flat";
   const moveColor = dir === "up" ? "var(--tone-good)" : dir === "down" ? "var(--tone-bad)" : "var(--text)";
 
   const deltas = result?.overrides?.deltas || {};
@@ -134,9 +134,9 @@ export function WhatIfResultCard({
             <span style={{ fontSize: "1.12rem", fontWeight: 700, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
               {fmtMoney(next)}
             </span>
-            {movePct != null && dir !== "flat" && (
+            {Number.isFinite(movePct) && dir !== "flat" && (
               <span style={{ fontSize: "0.8rem", fontWeight: 600, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
-                ({movePct > 0 ? "+" : ""}{movePct.toFixed(0)}%)
+                ({movePct! > 0 ? "+" : ""}{movePct!.toFixed(0)}%)
               </span>
             )}
           </div>
