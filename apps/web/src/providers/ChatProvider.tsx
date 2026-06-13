@@ -43,7 +43,15 @@ function normalizeServerMessage(m: any): UnifiedMessage {
   const base: any = { id: m.id, ts: m.ts };
   if (m.type === "user") return { ...base, type: "user", content: m.content || "" };
   if (m.type === "assistant")
-    return { ...base, type: "assistant", content: m.content || "", streaming: false };
+    return {
+      ...base,
+      type: "assistant",
+      content: m.content || "",
+      streaming: false,
+      // P1.1 — rehydrate the per-answer evidence trail so the Sources panel
+      // survives reload (backend returns it parsed under sources_json).
+      sources: m.sources_json ?? null,
+    };
   if (m.type === "tool_start")
     return { ...base, type: "tool_start", tool: m.tool || "", toolId: m.tool_id || "" };
   if (m.type === "tool_complete")
@@ -330,6 +338,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           if ("tool" in m) base.tool = (m as any).tool;
           if ("toolId" in m) base.tool_id = (m as any).toolId;
           if ("result" in m) base.result_json = (m as any).result;
+          // P1.1 — persist the assistant message's evidence trail (Sources panel).
+          if ("sources" in m && (m as any).sources) base.sources_json = (m as any).sources;
           if ("summary" in m) base.summary = (m as any).summary;
           return base;
         });

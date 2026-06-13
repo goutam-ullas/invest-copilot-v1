@@ -998,6 +998,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260609_0175",
         module="app.migrations.versions.v20260610_0176_fix_positions_unique_constraint",
     ),
+    Migration(
+        revision="20260613_0177",
+        down_revision="20260610_0176",
+        module="app.migrations.versions.v20260613_0177_chat_messages_sources",
+    ),
 ]
 
 

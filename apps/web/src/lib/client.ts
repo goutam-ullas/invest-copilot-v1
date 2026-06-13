@@ -3023,7 +3023,10 @@ export function streamAnalysis(
             } else if (event.type === "findings_update") {
               onFindingsUpdate?.(event.findings || []);
             } else if (event.type === "sources") {
-              onSources?.(event);
+              // Strip the SSE transport field so only the data shape
+              // (symbols / by_symbol / ungrounded_figure_count) is stored.
+              const { type: _t, ...sourcesPayload } = event;
+              onSources?.(sourcesPayload);
             } else if (event.type === "done") {
               onDone();
               return;

@@ -18,6 +18,9 @@ export type ChatSources = {
     independence_ratio: number | null;
     verdict_run_ts: string | null;
   }>;
+  // P1.3 — count of $/% figures in the answer not grounded in Dawo's sources or
+  // any tool result, so the panel can footnote them as general knowledge.
+  ungrounded_figure_count?: number;
 };
 
 // ── Unified message type — supports both simple chat and tool execution ──

@@ -861,6 +861,49 @@ _COPILOT_NUMERIC_SELFCHECK_ENABLED = os.getenv(
 # claims are checkable. Default off; flip CHAT_SOURCES_ENABLED=1 to roll out.
 _CHAT_SOURCES_ENABLED = os.getenv("CHAT_SOURCES_ENABLED", "0").lower() in ("1", "true", "yes", "on")
 
+# Ground-check footer — count $/% figures in the answer that aren't grounded in
+# the assembled sources or any tool result, and surface the count in the sources
+# payload so the frontend can footnote "N figures came from general knowledge".
+# Reuses _numeric_selfcheck; detection + disclosure only (no stripping — that
+# stays behind ADVISOR_STRICT_GROUNDING_ENABLED). Default off; eval before roll.
+_CHAT_GROUNDING_FOOTER_ENABLED = os.getenv(
+    "CHAT_GROUNDING_FOOTER_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+# Chat citation discipline — reinforces the D3 per-claim source-tag rule, tied to
+# the evidence the user now sees in the Sources panel. Tells the model to tag
+# groundable quantitative claims and to NOT state precise figures it can't trace
+# (the trial-% / capex fabrication pattern from the LLY/NVO review). Behaviorally
+# sensitive (touches voice), so eval-gated: default off, flip after review.
+_CHAT_CITATION_PROMPT_ENABLED = os.getenv(
+    "CHAT_CITATION_PROMPT_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+_CHAT_CITATION_PROMPT = """
+
+--- EVIDENCE GROUNDING (the Sources panel is shown to the user) ---
+Under your answer the user now sees a "Sources" panel listing the evidence Dawo \
+actually has for the symbols in this turn — SEC filing excerpts (with EDGAR \
+links), analyst-consensus datapoints, news, and the Lead Analyst verdict. That \
+panel makes the D3 per-claim source-tag rule above non-negotiable, and it \
+SHARPENS your voice rather than softening it:
+- Apply the D3 source tags to every quantitative claim ($/% figures, price \
+  targets, growth rates, multiples, dates) drawn from the user's data, the \
+  research context, a tool result, or the verdict — using the tag formats \
+  already defined in the D3 rule above (don't invent new ones). A tag is a \
+  strength signal — "this number is real, here is where it's from" — not a hedge.
+- This restricts PRECISE FIGURES only, never your judgment. A precise number you \
+  cannot trace to that evidence, a tool result, a web result, or a prior turn — \
+  do NOT state it as a figure. That is the failure mode to kill: never fabricate \
+  trial-efficacy percentages, capex amounts, market-share splits, or valuation \
+  multiples from memory. State them qualitatively instead ("retatrutide has \
+  shown a meaningful trial-efficacy edge") or call a tool to ground them. Stay \
+  direct, confident, and opinionated on what the evidence supports — and on \
+  qualitative judgment you are free as ever; only naked unverifiable NUMBERS are \
+  off-limits.
+--- END EVIDENCE GROUNDING ---
+"""
+
 
 def _filing_evidence_as_ledger(symbol: str, user_id: str | None) -> list[dict] | None:
     """Adapt the filing-evidence tool's bull/bear items into raw evidence-ledger
@@ -2153,6 +2196,8 @@ async def _stream_dawo_response(
         system += _SYMBOL_INTEL_PROMPT
     if _COPILOT_MARKET_TOOLS_ENABLED:
         system += _MARKET_TOOLS_PROMPT
+    if _CHAT_CITATION_PROMPT_ENABLED:
+        system += _CHAT_CITATION_PROMPT
 
     # --- Copilot tools: detect and run analytical tools before LLM call ---
     tool_results = None
@@ -2371,6 +2416,14 @@ async def _stream_agentic_analysis(
         system += _SYMBOL_INTEL_PROMPT
     if _COPILOT_MARKET_TOOLS_ENABLED:
         system += _MARKET_TOOLS_PROMPT
+    if _CHAT_CITATION_PROMPT_ENABLED:
+        system += _CHAT_CITATION_PROMPT
+    # P1.3 — mark where the STATIC system prompt ends. Everything appended after
+    # this is per-turn Dawo data (USER DATA, view context, attached document),
+    # which is exactly the grounding corpus for the chat ground-check footer.
+    # Excluding the static prefix keeps its prose example numbers from falsely
+    # grounding (and thus hiding) a figure the model actually pulled from memory.
+    _base_system_len = len(system)
     try:
         user_ctx = _build_full_user_context(user_id)
         if user_ctx:
@@ -2665,7 +2718,9 @@ async def _stream_agentic_analysis(
                     # Text was already streamed via text_delta above — just track it
                     if block.text.strip():
                         emitted_text = True
-                        if _COPILOT_NUMERIC_SELFCHECK_ENABLED:
+                        # Accumulate prose for the numeric self-check (telemetry)
+                        # AND the chat grounding-footer count (P1.3).
+                        if _COPILOT_NUMERIC_SELFCHECK_ENABLED or _CHAT_GROUNDING_FOOTER_ENABLED:
                             _answer_text_parts.append(block.text)
                     # Extract citations from web search results
                     if hasattr(block, "citations") and block.citations:
@@ -3022,8 +3077,37 @@ async def _stream_agentic_analysis(
                 if current_symbol:
                     _src_syms.append(current_symbol)
                 _sources = _assemble_chat_sources(_src_syms, user_id=user_id)
-                if _sources:
-                    yield f"data: {json.dumps({'type': 'sources', **_sources}, default=str)}\n\n"
+                # P1.3 — ground-check: count $/% figures in the answer that aren't
+                # grounded in the assembled sources or any tool result, so the
+                # frontend can footnote how many came from general knowledge (the
+                # trial-% / capex pattern). Detection + disclosure only — no
+                # stripping. Gated by CHAT_GROUNDING_FOOTER_ENABLED.
+                _ungrounded_ct = 0
+                if _CHAT_GROUNDING_FOOTER_ENABLED and _answer_text_parts:
+                    try:
+                        # Grounding corpus = everything Dawo gave the model this
+                        # turn: the per-turn dynamic system context (USER DATA /
+                        # view / attached doc — NOT the static prompt), the
+                        # conversation history (numbers the model can legitimately
+                        # carry forward), every tool result, and the assembled
+                        # sources. A $/% figure absent from all of these is one the
+                        # model produced from general knowledge.
+                        _dyn_ctx = system[_base_system_len:] if _base_system_len else ""
+                        _hist_text = " ".join(
+                            (h.get("content") or "") for h in (history or []) if isinstance(h, dict)
+                        )
+                        _grounding = [_dyn_ctx, _hist_text] + list(all_tool_results) + ([_sources] if _sources else [])
+                        _nsc = _numeric_selfcheck("".join(_answer_text_parts), _grounding)
+                        _ungrounded_ct = len(_nsc.get("ungrounded") or [])
+                    except Exception as _gfe:
+                        logger.debug("chat grounding-footer count failed: %s", _gfe)
+                        _ungrounded_ct = 0
+                if _sources or _ungrounded_ct > 0:
+                    _payload = dict(_sources or {"symbols": [], "by_symbol": {}})
+                    _payload["type"] = "sources"
+                    if _CHAT_GROUNDING_FOOTER_ENABLED:
+                        _payload["ungrounded_figure_count"] = _ungrounded_ct
+                    yield f"data: {json.dumps(_payload, default=str)}\n\n"
             except Exception:
                 pass  # never break the stream for sources
 
@@ -3297,6 +3381,9 @@ class ChatMessageItem(BaseModel):
     tool: Optional[str] = None
     tool_id: Optional[str] = None
     result_json: Optional[Dict[str, Any]] = None
+    # P1.1 — per-answer evidence trail (the chat Sources panel) for assistant
+    # messages, so the panel survives reload + is auditable. Nullable/additive.
+    sources_json: Optional[Dict[str, Any]] = None
     summary: Optional[str] = None
     ts: int
 
@@ -3404,7 +3491,7 @@ def get_chat_messages(
     try:
         with eng.connect() as conn:
             rows = conn.execute(sa_text("""
-                SELECT id, type, content, tool, tool_id, result_json, summary, ts
+                SELECT id, type, content, tool, tool_id, result_json, sources_json, summary, ts
                 FROM chat_messages
                 WHERE session_id = :sid AND user_id = :uid
                 ORDER BY ts ASC
@@ -3412,12 +3499,13 @@ def get_chat_messages(
         messages = []
         for r in rows:
             m = dict(r)
-            # Parse result_json if it's a string (SQLite)
-            if isinstance(m.get("result_json"), str):
-                try:
-                    m["result_json"] = _json.loads(m["result_json"])
-                except Exception:
-                    pass
+            # Parse result_json / sources_json if stored as a string (SQLite)
+            for _k in ("result_json", "sources_json"):
+                if isinstance(m.get(_k), str):
+                    try:
+                        m[_k] = _json.loads(m[_k])
+                    except Exception:
+                        pass
             messages.append(m)
         return {"ok": True, "messages": messages}
     except Exception as exc:
@@ -3441,32 +3529,37 @@ def upsert_chat_messages(
         with eng.connect() as conn:
             for m in body.messages:
                 result_str = _json.dumps(m.result_json) if m.result_json else None
+                sources_str = _json.dumps(m.sources_json) if m.sources_json else None
                 if is_sqlite:
                     conn.execute(sa_text("""
-                        INSERT INTO chat_messages (id, session_id, user_id, type, content, tool, tool_id, result_json, summary, ts)
-                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, :result_json, :summary, :ts)
+                        INSERT INTO chat_messages (id, session_id, user_id, type, content, tool, tool_id, result_json, sources_json, summary, ts)
+                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, :result_json, :sources_json, :summary, :ts)
                         ON CONFLICT(id) DO UPDATE SET
                             content = EXCLUDED.content,
                             result_json = EXCLUDED.result_json,
+                            sources_json = EXCLUDED.sources_json,
                             summary = EXCLUDED.summary
                     """), {
                         "id": m.id, "sid": session_id, "uid": user_id,
                         "type": m.type, "content": m.content, "tool": m.tool,
                         "tool_id": m.tool_id, "result_json": result_str,
+                        "sources_json": sources_str,
                         "summary": m.summary, "ts": m.ts,
                     })
                 else:
                     conn.execute(sa_text("""
-                        INSERT INTO chat_messages (id, session_id, user_id, type, content, tool, tool_id, result_json, summary, ts)
-                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, CAST(:result_json AS jsonb), :summary, :ts)
+                        INSERT INTO chat_messages (id, session_id, user_id, type, content, tool, tool_id, result_json, sources_json, summary, ts)
+                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, CAST(:result_json AS jsonb), CAST(:sources_json AS jsonb), :summary, :ts)
                         ON CONFLICT(id) DO UPDATE SET
                             content = EXCLUDED.content,
                             result_json = EXCLUDED.result_json,
+                            sources_json = EXCLUDED.sources_json,
                             summary = EXCLUDED.summary
                     """), {
                         "id": m.id, "sid": session_id, "uid": user_id,
                         "type": m.type, "content": m.content, "tool": m.tool,
                         "tool_id": m.tool_id, "result_json": result_str,
+                        "sources_json": sources_str,
                         "summary": m.summary, "ts": m.ts,
                     })
             conn.commit()
