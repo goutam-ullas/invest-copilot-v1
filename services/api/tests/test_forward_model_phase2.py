@@ -82,6 +82,18 @@ def test_normalized_terminal_margin():
     assert lower["implied_price"] < base["implied_price"]
 
 
+def test_sector_exit_multiple_fallback():
+    """Phase 3A — uncalibrated exit-multiple fallback is sector + ROIC aware,
+    replacing the flat 18x/14x."""
+    assert _baseline()["exit_multiple_used"] == 14.0          # mature default
+    assert _proj(sector_exit_multiple=True)["exit_multiple_used"] == 13.0  # no sector → 13
+    h = dict(_HIST); h["sector"] = "Energy"
+    assert _proj(h, sector_exit_multiple=True)["exit_multiple_used"] == 7.0  # energy 7, roic 0.15 no tilt
+    # a calibrated exit_multiple still wins over the sector fallback
+    cal = _proj(assumptions={"exit_multiple": 22.0}, sector_exit_multiple=True)
+    assert cal["exit_multiple_used"] == 22.0
+
+
 def test_all_flags_off_equals_explicit_legacy():
     """No params (all None → module flags, all default off in test env) == explicit-off."""
     assert _proj()["implied_price"] == _baseline()["implied_price"]

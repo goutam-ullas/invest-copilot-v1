@@ -47,6 +47,40 @@ DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED = _v2_flag("DCF_NORMALIZED_TERMINAL_MARGI
 DCF_SECTOR_EXIT_MULTIPLE_ENABLED = _v2_flag("DCF_SECTOR_EXIT_MULTIPLE_ENABLED")
 
 
+# Phase 3A — sector mid-cycle EV/EBITDA defaults for the exit-multiple FALLBACK,
+# used only when the calibrator hasn't supplied a peer-median multiple AND
+# DCF_SECTOR_EXIT_MULTIPLE_ENABLED is on. Replaces the sector-agnostic 18x/14x.
+_SECTOR_EXIT_EV_EBITDA: dict[str, float] = {
+    "Technology": 18.0, "Information Technology": 18.0,
+    "Communication Services": 14.0,
+    "Health Care": 15.0, "Healthcare": 15.0,
+    "Consumer Discretionary": 13.0, "Consumer Cyclical": 13.0,
+    "Consumer Staples": 13.0, "Consumer Defensive": 13.0,
+    "Industrials": 12.0,
+    "Materials": 9.0, "Basic Materials": 9.0,
+    "Energy": 7.0,
+    "Financial Services": 11.0, "Financials": 11.0,
+    "Utilities": 11.0,
+    "Real Estate": 16.0,
+}
+_SECTOR_EXIT_DEFAULT = 13.0
+
+
+def _sector_exit_multiple(sector: str | None, roic: float | None, is_high_growth: bool) -> float:
+    """Sector mid-cycle EV/EBITDA + ROIC quality tilt + growth premium, clamped."""
+    base = _SECTOR_EXIT_EV_EBITDA.get(sector.strip(), _SECTOR_EXIT_DEFAULT) if sector else _SECTOR_EXIT_DEFAULT
+    if roic is not None:
+        if roic > 0.30:
+            base += 3.0
+        elif roic > 0.20:
+            base += 1.5
+        elif roic < 0.05:
+            base -= 2.0
+    if is_high_growth:
+        base += 2.0  # growth premium
+    return _clamp(base, 6.0, 28.0)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -588,6 +622,7 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
         "nwc_delta_approx": nwc_delta_pct,
         "hist_roic": hist_roic,
         "da_pct_rev": da_pct_rev,
+        "sector": _lookup_sector(sym, conn),
         "effective_tax_rate": effective_tax_rate,
         "share_growth_annual": share_growth_annual,
         "rev_std_dev": rev_std_dev,
@@ -826,6 +861,7 @@ def _project_scenario(
     growth_path_v2: bool | None = None,
     midyear: bool | None = None,
     normalized_terminal_margin: bool | None = None,
+    sector_exit_multiple: bool | None = None,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
@@ -869,6 +905,8 @@ def _project_scenario(
         midyear = DCF_MIDYEAR_DISCOUNTING_ENABLED
     if normalized_terminal_margin is None:
         normalized_terminal_margin = DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED
+    if sector_exit_multiple is None:
+        sector_exit_multiple = DCF_SECTOR_EXIT_MULTIPLE_ENABLED
     _roic = a.get("roic_target")
     if _roic is None:
         _roic = historical.get("hist_roic")
@@ -1177,6 +1215,10 @@ def _project_scenario(
         # Calibrated peer-median multiple (clamped to a sane envelope so a
         # single bad peer doesn't blow up TV).
         exit_multiple = _clamp(float(a["exit_multiple"]), 5.0, 30.0)
+    elif sector_exit_multiple:
+        # Phase 3A — sector mid-cycle EV/EBITDA + ROIC quality tilt fallback
+        # (only when uncalibrated), replacing the sector-agnostic 18x/14x.
+        exit_multiple = _sector_exit_multiple(historical.get("sector"), _roic, is_high_growth)
     elif is_high_growth:
         exit_multiple = 18.0  # Growth trades 18-25x; was 16x
     else:

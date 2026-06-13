@@ -1423,6 +1423,18 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         # field falls through to module defaults (pre-calibration behaviour).
         region = params.get("region") or "us"
         calibrated = _load_symbol_assumptions(symbol, region=region, conn=conn) or {}
+        # Phase 3C — on-demand calibration. When the nightly batch hasn't covered
+        # this symbol, compute a grounded baseline synchronously (sub-second;
+        # cached tables) instead of falling back to module defaults. Gated +
+        # best-effort. Default off → behavior unchanged.
+        if not calibrated and os.getenv("CALIBRATOR_ON_DEMAND_ENABLED", "0").lower() in ("1", "true", "yes"):
+            try:
+                from .assumption_calibrator import calibrate_symbol as _calibrate_symbol
+                _on_demand = _calibrate_symbol(symbol, region=region, conn=conn)
+                if _on_demand:
+                    calibrated = _on_demand
+            except Exception as _cod_err:
+                log.debug("on-demand calibration failed for %s: %s", symbol, _cod_err)
 
         # ── Pick up run-scoped overrides (Level 2) ──────────────────────
         # The Lead Analyst can call `propose_assumption_override` mid-run

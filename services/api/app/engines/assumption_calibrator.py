@@ -43,6 +43,29 @@ CALIBRATION_FEEDBACK_ENABLED = os.getenv(
     "CALIBRATION_FEEDBACK_ENABLED", "0"
 ).lower() in ("1", "true", "yes")
 
+# Phase 3B — source the cost-of-debt risk-free base from the live 10y (macro
+# panel) instead of the hardcoded 0.042, so the after-tax WACC (Phase 1A) isn't
+# anchored to a stale rate. Default off → 0.042, bit-identical to before.
+CALIBRATOR_LIVE_RISK_FREE_ENABLED = os.getenv(
+    "CALIBRATOR_LIVE_RISK_FREE_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+
+
+def _calibrator_rfr_base() -> float:
+    """Risk-free base for the cost-of-debt calc. Live 10y when enabled, else the
+    historical 0.042 default; falls back to 0.042 on any lookup failure."""
+    if not CALIBRATOR_LIVE_RISK_FREE_ENABLED:
+        return 0.042
+    try:
+        from .macro_panel import get_latest_panel, rfr_indicator_for_region
+        panel = get_latest_panel()
+        rfr = panel.get(rfr_indicator_for_region(None))  # None → US 10y default
+        if rfr is not None and 0.1 < float(rfr) < 12.0:
+            return float(rfr) / 100.0
+    except Exception:
+        pass
+    return 0.042
+
 # ---------------------------------------------------------------------------
 # Sector cost-of-debt spreads (above the risk-free rate)
 # Rough calibration from aggregate corporate-bond indexes. Keeps this engine
@@ -774,7 +797,7 @@ def _compute_assumptions(
     # Cost of debt: sector spread + risk-free default. Flows into a weighted-
     # average cost of capital calc downstream — not used by today's WACC
     # formula, but available once we fold debt weighting in.
-    cod = _sector_cost_of_debt(sector) + 0.042  # risk_free default
+    cod = _sector_cost_of_debt(sector) + _calibrator_rfr_base()  # live 10y when enabled, else 0.042
     values["wacc_cost_of_debt"] = round(cod, 4)
     prov["wacc_cost_of_debt"] = "calibrator"
 
