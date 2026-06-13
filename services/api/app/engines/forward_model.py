@@ -50,6 +50,14 @@ DCF_SECTOR_EXIT_MULTIPLE_ENABLED = _v2_flag("DCF_SECTOR_EXIT_MULTIPLE_ENABLED")
 # Phase 3A — sector mid-cycle EV/EBITDA defaults for the exit-multiple FALLBACK,
 # used only when the calibrator hasn't supplied a peer-median multiple AND
 # DCF_SECTOR_EXIT_MULTIPLE_ENABLED is on. Replaces the sector-agnostic 18x/14x.
+#
+# Utility-safety revision (2026-06-13): Utilities 11→14 and Real Estate 16→18.
+# The 11x utility default was calibrated for riskier/global utilities; for
+# high-quality US regulated utilities (SO, DUK), which trade ~12–14x EV/EBITDA,
+# 11x combined with their structural leverage drove implied equity toward $0 in
+# the golden-symbol harness. 14x is the conservative top of the regulated band
+# and matches the long-accepted v1 mature anchor. REITs carry heavy D&A and
+# trade richer on EV/EBITDA, so 16→18 is still conservative.
 _SECTOR_EXIT_EV_EBITDA: dict[str, float] = {
     "Technology": 18.0, "Information Technology": 18.0,
     "Communication Services": 14.0,
@@ -60,25 +68,42 @@ _SECTOR_EXIT_EV_EBITDA: dict[str, float] = {
     "Materials": 9.0, "Basic Materials": 9.0,
     "Energy": 7.0,
     "Financial Services": 11.0, "Financials": 11.0,
-    "Utilities": 11.0,
-    "Real Estate": 16.0,
+    "Utilities": 14.0,
+    "Real Estate": 18.0,
 }
 _SECTOR_EXIT_DEFAULT = 13.0
+
+# Capital-intensive regulated sectors earn a structurally low ROIC on a huge
+# rate/asset base by design — it's a regulatory feature, not a quality flag —
+# so the ROIC<5% exit-multiple penalty below must NOT apply to them.
+_REGULATED_EXIT_SECTORS = {"Utilities", "Real Estate"}
 
 
 def _sector_exit_multiple(sector: str | None, roic: float | None, is_high_growth: bool) -> float:
     """Sector mid-cycle EV/EBITDA + ROIC quality tilt + growth premium, clamped."""
-    base = _SECTOR_EXIT_EV_EBITDA.get(sector.strip(), _SECTOR_EXIT_DEFAULT) if sector else _SECTOR_EXIT_DEFAULT
+    s = sector.strip() if sector else None
+    base = _SECTOR_EXIT_EV_EBITDA.get(s, _SECTOR_EXIT_DEFAULT) if s else _SECTOR_EXIT_DEFAULT
+    regulated = bool(s and s in _REGULATED_EXIT_SECTORS)
     if roic is not None:
         if roic > 0.30:
             base += 3.0
         elif roic > 0.20:
             base += 1.5
-        elif roic < 0.05:
+        elif roic < 0.05 and not regulated:
+            # Low ROIC is a quality penalty for normal businesses, but for
+            # regulated utilities/REITs it's structural — don't dock them.
             base -= 2.0
     if is_high_growth:
         base += 2.0  # growth premium
     return _clamp(base, 6.0, 28.0)
+
+
+# Equity-value sanity guard (utility-safety, 2026-06-13): the minimum share of
+# enterprise value that implied equity must represent before we trust the
+# EV→equity bridge for a levered name. Below this, a modest EV change amplifies
+# into an implausibly small (or zero) equity value, so we floor + flag instead
+# of emitting a misleading ~$0 target. See _project_scenario.
+_EQUITY_FLOOR_FRAC = float(os.getenv("DCF_EQUITY_FLOOR_FRAC", "0.10"))
 
 
 # ---------------------------------------------------------------------------
@@ -825,7 +850,14 @@ def _compute_wacc(
             wacc_method = "after_tax"
             cost_of_debt_used = rd
 
-    wacc = _clamp(wacc, 0.07, 0.15)  # tightened cap from 0.18 → 0.15
+    # Utility-safety (2026-06-13): on the after-tax (levered) path, drop the
+    # floor from 7%→6%. A low-beta, debt-heavy regulated name (utility/REIT)
+    # legitimately discounts below 7%, and the prior 0.07 clamp erased the very
+    # after-tax benefit meant to re-rate these names up (SO/DUK raw WACC ~5.9%
+    # was being clamped to 7%). The cost-of-equity path keeps the 0.07 floor, so
+    # the flag-off behaviour is bit-identical.
+    _wacc_floor = 0.06 if after_tax_wacc else 0.07
+    wacc = _clamp(wacc, _wacc_floor, 0.15)  # cap held at 0.15
 
     return {
         "wacc": wacc,
@@ -1185,9 +1217,25 @@ def _project_scenario(
     terminal_margin_eff = margin_t
     if normalized_terminal_margin:
         _nm = a.get("terminal_margin")
-        terminal_margin_eff = _clamp(
-            float(_nm) if _nm is not None else margin_avg, bear_margin_floor, 0.60
-        )
+        if _nm is not None:
+            _norm_margin = float(_nm)
+        elif effective_base_cagr <= 0.10:
+            # Utility-safety (2026-06-13): for a mature/stable franchise
+            # (utility, staple, low-growth compounder) the latest realised
+            # margin is a durable long-run level. Anchoring the perpetuity to
+            # the recency-weighted historical AVERAGE structurally
+            # under-normalises names whose margin stepped up permanently — e.g.
+            # a regulated utility post rate-base growth (DUK 5y-avg ~44% vs
+            # stable ~51%) — which collapsed the Gordon leg and, on a highly
+            # levered balance sheet, drove implied equity to ~$0. Use the higher
+            # of average and latest as the normalized margin.
+            _norm_margin = max(margin_avg, margin_latest)
+        else:
+            # High-growth: today's margin is more likely a transient peak that
+            # competition / scale erodes — mean-revert to the through-cycle
+            # average (the case the normalization was originally built for).
+            _norm_margin = margin_avg
+        terminal_margin_eff = _clamp(_norm_margin, bear_margin_floor, 0.60)
         yearN_fcf = (yearN_revenue * terminal_margin_eff) * (1.0 - tax_rate) \
             - yearN_revenue * (capex_pct + nwc_pct)
     # Damodaran-aligned terminal-growth cap (audit fix #2): perpetual growth
@@ -1247,8 +1295,27 @@ def _project_scenario(
     # Use diluted shares for implied price (accounts for SBC, options, convertibles)
     price_shares = diluted_shares if diluted_shares and diluted_shares > 0 else shares
     implied_price: float | None = None
+    levered_equity_unstable = False
     if price_shares and price_shares > 0:
         implied_price = intrinsic_equity / price_shares
+        # Equity-value sanity guard (utility-safety, 2026-06-13). Gated to the
+        # value-changing v2 levers so the flag-off path is bit-identical. For a
+        # highly levered name, equity = EV − net_debt is a thin, error-amplifying
+        # sliver of EV: a modest EV change (a tighter exit multiple, a
+        # normalized terminal margin) can drive implied equity toward zero even
+        # when the business is plainly solvent. Rather than emit a misleading
+        # ~$0 target, floor the per-share value at that thin equity slice of EV
+        # and flag low confidence for downstream readers.
+        _v2_value_levers = bool(
+            sector_exit_multiple or normalized_terminal_margin
+            or growth_path_v2 or reinvest_scale
+        )
+        if (_v2_value_levers and net_debt > 0 and intrinsic_ev > 0
+                and intrinsic_equity < _EQUITY_FLOOR_FRAC * intrinsic_ev):
+            levered_equity_unstable = True
+            _floor_price = (_EQUITY_FLOOR_FRAC * intrinsic_ev) / price_shares
+            if _floor_price > implied_price:
+                implied_price = _floor_price
         # Sanity: floor at $0 — negative implied prices are not meaningful.
         # A negative equity value means the company can't cover its debt in this
         # scenario, which is a valid bear case finding, but -$X per share is not
@@ -1311,6 +1378,7 @@ def _project_scenario(
         "present_value_fcfs": round(pv_fcfs, 0),
         "intrinsic_value": round(intrinsic_equity, 0),
         "implied_price": round(implied_price, 2) if implied_price is not None else None,
+        "levered_equity_unstable": levered_equity_unstable,
     }
 
 

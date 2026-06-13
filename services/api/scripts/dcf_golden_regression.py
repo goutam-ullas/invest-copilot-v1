@@ -46,17 +46,23 @@ def _run(sym, conn, cfg):
         reinvest_roic=cfg["rr"], reinvest_scale=cfg["rs"], growth_path_v2=cfg["gv2"],
         midyear=cfg["mid"], normalized_terminal_margin=cfg["ntm"], sector_exit_multiple=cfg["sx"],
     )
+    net_debt = float(hist.get("total_debt") or 0) - float(hist.get("cash_and_equivalents") or 0)
+    equity = base.get("intrinsic_value") or 0.0
     return {
         "iv": base.get("implied_price"), "wacc": w["wacc"], "method": w.get("wacc_method"),
         "exit": base.get("exit_multiple_used"), "yrs": base.get("projection_years"),
         "roic_flag": (base.get("reinvestment_consistency") or {}).get("flag"),
+        "net_debt": net_debt, "equity": equity, "ev": equity + net_debt,
+        "guard": bool(base.get("levered_equity_unstable")),
     }
 
 
 def main():
     eng = get_engine()
     conn = eng.connect()
-    hdr = f"{'SYM':6}{'IV_off':>11}{'IV_on':>11}{'Δ%':>8}{'WACC_off':>10}{'WACC_on':>10}{'methodOn':>11}{'exitOn':>8}{'yrsOn':>6}  roic_flag / det"
+    B = 1e9
+    hdr = (f"{'SYM':6}{'IV_off':>11}{'IV_on':>11}{'Δ%':>8}{'WACC_on':>9}{'methodOn':>11}"
+           f"{'exitOn':>7}{'yrs':>4}{'nd/EV_on':>9}{'EV_on$B':>9}  roic_flag / det / guard")
     print(hdr)
     print("-" * len(hdr))
     try:
@@ -70,8 +76,11 @@ def main():
             det = "OK" if (on2["iv"] == on["iv"]) else "FAIL"
             ivo, ivn = off["iv"] or 0.0, on["iv"] or 0.0
             d = ((ivn - ivo) / ivo * 100.0) if ivo else 0.0
-            print(f"{sym:6}{ivo:>11.2f}{ivn:>11.2f}{d:>+7.1f}%{off['wacc']:>10.4f}{on['wacc']:>10.4f}"
-                  f"{str(on['method']):>11}{str(on['exit']):>8}{str(on['yrs']):>6}  {on['roic_flag']} / det={det}")
+            ndev = (on["net_debt"] / on["ev"]) if on["ev"] else 0.0
+            guard = "GUARD" if on["guard"] else "-"
+            print(f"{sym:6}{ivo:>11.2f}{ivn:>11.2f}{d:>+7.1f}%{on['wacc']:>9.4f}"
+                  f"{str(on['method']):>11}{str(on['exit']):>7}{str(on['yrs']):>4}"
+                  f"{ndev:>9.2f}{on['ev']/B:>9.1f}  {on['roic_flag']} / det={det} / {guard}")
     finally:
         conn.close()
 
