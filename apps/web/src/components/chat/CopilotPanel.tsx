@@ -13,6 +13,7 @@ import { GenericToolResult } from "./GenericToolResult";
 import { WhatIfResultCard } from "./WhatIfResultCard";
 import { ModelDiffCard } from "./ModelDiffCard";
 import { ResearchPlanCard } from "./ResearchPlanCard";
+import { ChatSourcesPanel } from "./ChatSourcesPanel";
 import { SensitivityCard, ReverseDcfCard, BatchWhatIfCard, SweepCard } from "./AnalysisResultCards";
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
@@ -1071,6 +1072,13 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                   Copy
                 </button>
               )}
+              {/* P0 — collapsible "Sources" trail: the verdict-backed evidence
+                  (filing excerpts + EDGAR links, consensus datapoints, news)
+                  for the symbols this answer is about, so the user can check
+                  what the claims rest on. Only on completed answers. */}
+              {!m.streaming && m.sources ? (
+                <ChatSourcesPanel sources={m.sources} />
+              ) : null}
             </div>
           );
           if (m.type === "tool_start") {

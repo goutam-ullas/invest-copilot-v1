@@ -51,6 +51,78 @@ def v2_enabled() -> bool:
     )
 
 
+_READER_BUCKET_ORDER = ["independent", "market", "company", "model"]
+
+
+def shape_ledger_for_reader(raw_ledger: Any) -> dict[str, Any]:
+    """Shape a raw evidence_ledger_v2 list into reader-facing cards + buckets +
+    an independence ratio.
+
+    Single source of truth for the transform: both the /analyst/research route
+    and the chat Sources panel call this so they produce byte-identical shapes
+    (no internal jargon — every label runs through friendly_labels). Returns
+    {evidence, evidence_buckets, independence_ratio, total, independent}; safe on
+    empty/non-list input.
+    """
+    empty = {"evidence": [], "evidence_buckets": None,
+             "independence_ratio": None, "total": 0, "independent": 0}
+    if not isinstance(raw_ledger, list) or not raw_ledger:
+        return empty
+    from .friendly_labels import (
+        source_name as _source_name,
+        provenance_bucket as _bucket,
+        provenance_label as _prov_label,
+        BUCKET_TITLE as _BUCKET_TITLE,
+        BUCKET_BLURB as _BUCKET_BLURB,
+    )
+    evidence: list[dict[str, Any]] = []
+    for e in raw_ledger:
+        if not isinstance(e, dict):
+            continue
+        prov = e.get("provenance_class")
+        evidence.append({
+            "id": e.get("id"),
+            "source_name": e.get("source_name") or _source_name(e.get("source_type") or e.get("kind")),
+            "source_type": e.get("source_type"),
+            "provenance_class": prov,
+            "provenance_label": _prov_label(prov),
+            "bucket": _bucket(prov),
+            "source_url": e.get("source_url") or None,
+            "as_of": e.get("as_of") or None,
+            "excerpt": e.get("excerpt") or None,
+            "datapoint": e.get("datapoint") or None,
+            "trust_tier": e.get("trust_tier"),
+        })
+    if not evidence:
+        return empty
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for c in evidence:
+        grouped.setdefault(c["bucket"], []).append(c)
+    evidence_buckets = {
+        "buckets": [
+            {
+                "key": bk,
+                "title": _BUCKET_TITLE.get(bk, bk),
+                "blurb": _BUCKET_BLURB.get(bk, ""),
+                "items": grouped[bk],
+            }
+            for bk in _READER_BUCKET_ORDER
+            if grouped.get(bk)
+        ],
+        "total": len(evidence),
+    }
+    # Independence ratio: independent + market-derived / all classified.
+    indep = sum(1 for c in evidence if c["bucket"] in ("independent", "market"))
+    total = len(evidence)
+    return {
+        "evidence": evidence,
+        "evidence_buckets": evidence_buckets,
+        "independence_ratio": (indep / total) if total else None,
+        "total": total,
+        "independent": indep,
+    }
+
+
 # ── small helpers ───────────────────────────────────────────────────────────
 
 def _clean_excerpt(text: Any, n: int = _EXCERPT_CHARS) -> str | None:

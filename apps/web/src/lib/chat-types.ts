@@ -9,10 +9,21 @@ export type ChatArtifact = {
   refreshKey?: number;
 };
 
+// Per-answer evidence trail attached to an assistant message (the chat
+// Sources panel). by_symbol values carry the reader-shaped evidence buckets.
+export type ChatSources = {
+  symbols: string[];
+  by_symbol: Record<string, {
+    evidence_buckets: any;
+    independence_ratio: number | null;
+    verdict_run_ts: string | null;
+  }>;
+};
+
 // ── Unified message type — supports both simple chat and tool execution ──
 export type UnifiedMessage =
   | { id: string; type: "user"; content: string; ts: number }
-  | { id: string; type: "assistant"; content: string; streaming: boolean; ts: number }
+  | { id: string; type: "assistant"; content: string; streaming: boolean; ts: number; sources?: ChatSources | null }
   | { id: string; type: "tool_start"; tool: string; toolId: string; ts: number }
   | { id: string; type: "tool_complete"; tool: string; toolId: string; result: any; summary: string; ts: number }
   | { id: string; type: "tool_error"; tool: string; toolId: string; error: string; ts: number }

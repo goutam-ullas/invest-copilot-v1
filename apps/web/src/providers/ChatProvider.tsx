@@ -706,6 +706,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         opts?.screen || opts?.currentSymbol || opts?.greeting || opts?.documentContext
           ? { screen: opts?.screen, currentSymbol: opts?.currentSymbol, greeting: opts?.greeting, documentContext: opts?.documentContext }
           : undefined,
+        // onSources — attach the verdict-backed evidence trail to the current
+        // assistant message. Emitted after the text, before done; onDone's
+        // {...m} spread preserves it through finalization.
+        (payload: any) => {
+          const targetId = assistantMsgId;
+          if (!targetId) return;
+          setMessages((prev) => prev.map((m) =>
+            m.id === targetId && m.type === "assistant" ? ({ ...m, sources: payload } as any) : m
+          ));
+        },
       );
       abortRef.current = abort;
     },

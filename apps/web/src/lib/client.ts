@@ -2920,6 +2920,7 @@ export function streamAnalysis(
   depth?: string,
   accountId?: string | null,
   viewContext?: { screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string },
+  onSources?: (payload: any) => void,
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -3021,6 +3022,8 @@ export function streamAnalysis(
               onToken(event.token || "");
             } else if (event.type === "findings_update") {
               onFindingsUpdate?.(event.findings || []);
+            } else if (event.type === "sources") {
+              onSources?.(event);
             } else if (event.type === "done") {
               onDone();
               return;

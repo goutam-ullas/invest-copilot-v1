@@ -857,6 +857,90 @@ _COPILOT_NUMERIC_SELFCHECK_ENABLED = os.getenv(
     "COPILOT_NUMERIC_SELFCHECK_ENABLED", "0"
 ).lower() in ("1", "true", "yes")
 
+# Chat Sources panel — attach the verdict's evidence trail to chat answers so
+# claims are checkable. Default off; flip CHAT_SOURCES_ENABLED=1 to roll out.
+_CHAT_SOURCES_ENABLED = os.getenv("CHAT_SOURCES_ENABLED", "0").lower() in ("1", "true", "yes", "on")
+
+
+def _filing_evidence_as_ledger(symbol: str, user_id: str | None) -> list[dict] | None:
+    """Adapt the filing-evidence tool's bull/bear items into raw evidence-ledger
+    shape (a self-reported SEC-filing source set) so shape_ledger_for_reader can
+    render them. Fallback when a symbol has no persisted evidence_ledger_v2."""
+    try:
+        from app.engines.copilot_tools import _filing_evidence
+        fe = _filing_evidence({"symbol": symbol}, user_id) or {}
+        out: list[dict] = []
+        idx = 1
+        for it in (fe.get("bull_items") or []) + (fe.get("bear_items") or []):
+            if not isinstance(it, dict):
+                continue
+            out.append({
+                "id": idx,
+                "source_type": "sec_filing",
+                "source_name": it.get("source_line") or "SEC filing",
+                "provenance_class": "self_reported",
+                "source_url": it.get("source_url") or None,
+                "as_of": None,
+                "excerpt": (it.get("body") or it.get("title") or None),
+            })
+            idx += 1
+        return out or None
+    except Exception:
+        return None
+
+
+def _assemble_chat_sources(symbols: list[str], user_id: str | None = None) -> dict | None:
+    """Build a per-symbol Sources payload for a chat turn, shaped identically to
+    the research card. Primary source: the symbol's persisted Lead Analyst
+    evidence_ledger_v2; fallback: filing-evidence items. Pure assembly over
+    existing readers — never calls the LLM. Returns None when nothing is found.
+    """
+    syms = list(dict.fromkeys((s or "").strip().upper() for s in (symbols or []) if s))[:3]
+    if not syms:
+        return None
+    try:
+        import json as _json
+        from sqlalchemy import text as _text
+        from app.db import get_engine as _get_engine
+        from app.engines.evidence_ledger import shape_ledger_for_reader as _shape
+        eng = _get_engine()
+        by_symbol: dict[str, dict] = {}
+        for sym in syms:
+            raw_ledger = None
+            verdict_run_ts = None
+            try:
+                with eng.connect() as conn:
+                    row = conn.execute(_text(
+                        "SELECT checklist_json, run_ts FROM analyst_research "
+                        "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
+                        "ORDER BY run_ts DESC LIMIT 1"
+                    ), {"s": sym}).fetchone()
+                if row:
+                    ck = row[0]
+                    if isinstance(ck, str):
+                        ck = _json.loads(ck)
+                    ck = ck or {}
+                    verdict_run_ts = str(row[1]) if row[1] else None
+                    raw_ledger = ck.get("evidence_ledger_v2")
+            except Exception as e:
+                logger.debug("chat sources: research load failed for %s: %s", sym, e)
+            if not raw_ledger:
+                raw_ledger = _filing_evidence_as_ledger(sym, user_id)
+            shaped = _shape(raw_ledger)
+            if shaped.get("evidence"):
+                by_symbol[sym] = {
+                    "evidence": shaped["evidence"],
+                    "evidence_buckets": shaped["evidence_buckets"],
+                    "independence_ratio": shaped["independence_ratio"],
+                    "verdict_run_ts": verdict_run_ts,
+                }
+        if not by_symbol:
+            return None
+        return {"symbols": list(by_symbol.keys()), "by_symbol": by_symbol}
+    except Exception as e:
+        logger.warning("_assemble_chat_sources failed: %s", e)
+        return None
+
 
 def _numeric_selfcheck(answer_text: str, tool_results: list) -> dict:
     """Return {checked, grounded, ungrounded[], tool_value_count}: $ / % figures
@@ -2927,6 +3011,21 @@ async def _stream_agentic_analysis(
                 yield f"data: {json.dumps({'type': 'numeric_selfcheck', **_nsc})}\n\n"
             except Exception:
                 pass  # never break stream for the self-check
+
+        # Sources panel — attach the verdict-backed evidence trail (filing
+        # excerpts + EDGAR links, consensus datapoints, news) for the turn's
+        # symbols so the answer's claims are checkable. Emitted AFTER the text
+        # so token latency is unchanged; gated by CHAT_SOURCES_ENABLED.
+        if _CHAT_SOURCES_ENABLED:
+            try:
+                _src_syms = list(_extract_question_symbols(message, user_id=user_id) or [])
+                if current_symbol:
+                    _src_syms.append(current_symbol)
+                _sources = _assemble_chat_sources(_src_syms, user_id=user_id)
+                if _sources:
+                    yield f"data: {json.dumps({'type': 'sources', **_sources}, default=str)}\n\n"
+            except Exception:
+                pass  # never break the stream for sources
 
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 

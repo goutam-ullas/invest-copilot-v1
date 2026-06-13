@@ -2062,50 +2062,10 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     try:
         _raw_ledger = checklist.get("evidence_ledger_v2")
         if isinstance(_raw_ledger, list) and _raw_ledger:
-            from app.engines.friendly_labels import (
-                source_name as _fl_source_name,
-                provenance_bucket as _fl_bucket,
-                provenance_label as _fl_prov_label,
-                BUCKET_TITLE as _BUCKET_TITLE,
-                BUCKET_BLURB as _BUCKET_BLURB,
-            )
-            _BUCKET_ORDER = ["independent", "market", "company", "model"]
-            evidence_v2 = []
-            for _e in _raw_ledger:
-                if not isinstance(_e, dict):
-                    continue
-                _prov = _e.get("provenance_class")
-                _clean = {
-                    "id": _e.get("id"),
-                    "source_name": _e.get("source_name") or _fl_source_name(_e.get("source_type") or _e.get("kind")),
-                    "source_type": _e.get("source_type"),
-                    "provenance_class": _prov,
-                    "provenance_label": _fl_prov_label(_prov),
-                    "bucket": _fl_bucket(_prov),
-                    "source_url": _e.get("source_url") or None,
-                    "as_of": _e.get("as_of") or None,
-                    "excerpt": _e.get("excerpt") or None,
-                    "datapoint": _e.get("datapoint") or None,
-                    "trust_tier": _e.get("trust_tier"),
-                }
-                evidence_v2.append(_clean)
-            # Group into buckets (only non-empty buckets emitted).
-            _grouped: dict[str, list[dict[str, Any]]] = {}
-            for _c in evidence_v2:
-                _grouped.setdefault(_c["bucket"], []).append(_c)
-            evidence_buckets = {
-                "buckets": [
-                    {
-                        "key": _bk,
-                        "title": _BUCKET_TITLE.get(_bk, _bk),
-                        "blurb": _BUCKET_BLURB.get(_bk, ""),
-                        "items": _grouped[_bk],
-                    }
-                    for _bk in _BUCKET_ORDER
-                    if _grouped.get(_bk)
-                ],
-                "total": len(evidence_v2),
-            }
+            from app.engines.evidence_ledger import shape_ledger_for_reader as _shape_ledger
+            _shaped = _shape_ledger(_raw_ledger)
+            evidence_v2 = _shaped["evidence"]
+            evidence_buckets = _shaped["evidence_buckets"]
     except Exception as _ev2e:
         log.debug("evidence_ledger_v2 shaping failed: %s", _ev2e)
 
