@@ -213,6 +213,10 @@ _CONCEPT_MAP = {
     "current_liabilities": [
         "LiabilitiesCurrent",
     ],
+    "stockholders_equity": [
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    ],
 }
 
 
@@ -501,6 +505,7 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
 
     # Latest revenue
     latest_revenue = rev_values[-1]
+    latest_pe = rev_series[-1][0]
 
     # --- Effective tax rate from actual filings ---
     tax_series = _fetch_concept(sym, conn, _CONCEPT_MAP["income_tax_expense"], anchor_date=anchor_date)
@@ -535,6 +540,31 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
                 (latest_shares / prior_shares) - 1.0, -0.05, 0.10
             )
 
+    # --- Historical ROIC + D&A intensity (Phase 1B — reinvestment ↔ growth) ---
+    # NOPAT = EBIT·(1−tax), EBIT = EBITDA(latest) − D&A(latest) using the
+    # add-back-corrected latest EBITDA margin. Invested capital = book equity +
+    # total debt − cash (Damodaran); fallback total_assets − current_liabilities.
+    # Lets _project_scenario check whether assumed growth is fundable at the
+    # historical ROIC (g ≈ ROIC × reinvestment rate). None when inputs are sparse.
+    da_latest = da_values.get(latest_pe)
+    da_pct_rev = (abs(da_latest) / latest_revenue) if (da_latest is not None and latest_revenue > 0) else None
+    hist_roic: float | None = None
+    if ebitda_margin_latest is not None and latest_revenue > 0:
+        ebit_latest = ebitda_margin_latest * latest_revenue - (abs(da_latest) if da_latest is not None else 0.0)
+        nopat_latest = ebit_latest * (1.0 - effective_tax_rate)
+        eq_series = _fetch_concept(sym, conn, _CONCEPT_MAP["stockholders_equity"], anchor_date=anchor_date)
+        book_equity = eq_series[0][1] if eq_series else None
+        ta_series = _fetch_concept(sym, conn, _CONCEPT_MAP["total_assets"], anchor_date=anchor_date)
+        total_assets_latest = ta_series[0][1] if ta_series else None
+        cl_latest = cl_series[0][1] if cl_series else None
+        invested_capital: float | None = None
+        if book_equity is not None:
+            invested_capital = float(book_equity) + float(total_debt or 0) - float(cash or 0)
+        elif total_assets_latest is not None and cl_latest is not None:
+            invested_capital = float(total_assets_latest) - float(cl_latest)
+        if invested_capital is not None and invested_capital > 0:
+            hist_roic = _clamp(nopat_latest / invested_capital, -1.0, 2.0)
+
     return {
         "latest_revenue": latest_revenue,
         "rev_cagr_5y": rev_cagr,
@@ -556,6 +586,8 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
         "oi_ebt_add_back_fired": _ebt_add_back_fired,
         "capex_pct_rev_avg": capex_pct_rev_avg,
         "nwc_delta_approx": nwc_delta_pct,
+        "hist_roic": hist_roic,
+        "da_pct_rev": da_pct_rev,
         "effective_tax_rate": effective_tax_rate,
         "share_growth_annual": share_growth_annual,
         "rev_std_dev": rev_std_dev,
@@ -788,6 +820,8 @@ def _project_scenario(
     wacc_curve_bps: list[int] | None = None,
     risk_free: float | None = None,
     margin_curve_bps: list[int] | None = None,
+    reinvest_roic: bool | None = None,
+    reinvest_scale: bool | None = None,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
@@ -814,6 +848,19 @@ def _project_scenario(
     bit-identical to the pre-Phase-6.1e implementation.
     """
     a = assumptions or {}
+    # Phase 1B — reinvestment ↔ growth (ROIC). reinvest_roic gates the
+    # consistency FLAG (no IV change); reinvest_scale gates growth-scaled
+    # reinvestment (changes FCF). Both default to their module flags so the
+    # harness can A/B in one process. ROIC: calibrated roic_target, else the
+    # filing-derived hist_roic. D&A intensity falls back to capex intensity.
+    if reinvest_roic is None:
+        reinvest_roic = DCF_REINVESTMENT_ROIC_ENABLED
+    if reinvest_scale is None:
+        reinvest_scale = DCF_REINVESTMENT_ROIC_SCALE_ENABLED
+    _roic = a.get("roic_target")
+    if _roic is None:
+        _roic = historical.get("hist_roic")
+    _roic = float(_roic) if _roic is not None else None
     hist_cagr = historical.get("rev_cagr_5y") or 0.05
     std_dev = historical.get("rev_std_dev") or 0.05
     margin_avg = historical.get("ebitda_margin_avg") or 0.15
@@ -1025,9 +1072,20 @@ def _project_scenario(
         margin_t = margin_t + _margin_curve_bps(t) / 10000.0
         margin_t = _clamp(margin_t, bear_margin_floor, 0.60)
         ebitda_t = revenue_t * margin_t
-        capex_t = revenue_t * capex_pct
-        nwc_delta_t = revenue_t * nwc_pct
-        fcf_t = ebitda_t * (1.0 - tax_rate) - capex_t - nwc_delta_t
+        if reinvest_scale and _roic and _roic > 0:
+            # Phase 1B tier 2 — reinvestment sized to fund growth_t at ROIC:
+            # b = g/ROIC of NOPAT (Damodaran), floored at maintenance capex and
+            # capped at 200% of NOPAT so a hyper-growth assumption can't blow up.
+            _da = historical.get("da_pct_rev")
+            _da = _da if _da is not None else capex_pct
+            nopat_t = max((ebitda_t - revenue_t * _da) * (1.0 - tax_rate), 0.0)
+            reinvest_rate_t = _clamp(growth_t / _roic, 0.0, 2.0)
+            reinvestment_t = max(nopat_t * reinvest_rate_t, revenue_t * capex_pct)
+            fcf_t = ebitda_t * (1.0 - tax_rate) - reinvestment_t
+        else:
+            capex_t = revenue_t * capex_pct
+            nwc_delta_t = revenue_t * nwc_pct
+            fcf_t = ebitda_t * (1.0 - tax_rate) - capex_t - nwc_delta_t
         fcf_list.append(fcf_t)
         pv_fcfs += fcf_t / ((1.0 + _wacc_at(t)) ** t)
 
@@ -1110,8 +1168,41 @@ def _project_scenario(
         if implied_price < 0:
             implied_price = 0.01
 
+    # Phase 1B tier 1 — reinvestment ↔ growth consistency flag (no IV change).
+    # Surfaces whether the assumed growth is fundable at the historical ROIC:
+    # sustainable g* = ROIC × (reinvestment / NOPAT). If the assumed growth
+    # materially exceeds g*, the model is implicitly assuming "free" growth.
+    reinvestment_consistency = None
+    if reinvest_roic:
+        if _roic and _roic > 0:
+            _da = historical.get("da_pct_rev")
+            _da = _da if _da is not None else capex_pct
+            ebit_margin = max(margin_start - _da, 0.01)
+            nopat_margin = ebit_margin * (1.0 - tax_rate)
+            assumed_reinvest_rate = (capex_pct + nwc_pct) / nopat_margin if nopat_margin > 0 else None
+            implied_g = (_roic * assumed_reinvest_rate) if assumed_reinvest_rate is not None else None
+            required_reinvest_rate = rev_cagr / _roic
+            if implied_g is not None and rev_cagr > implied_g + 0.03:
+                _flag = "growth_exceeds_reinvestment"
+            elif (assumed_reinvest_rate is not None and rev_cagr > 0.0
+                  and assumed_reinvest_rate > required_reinvest_rate * 1.5):
+                _flag = "over_reinvesting"
+            else:
+                _flag = "consistent"
+            reinvestment_consistency = {
+                "hist_roic": round(_roic, 4),
+                "assumed_growth": round(rev_cagr, 4),
+                "assumed_reinvest_rate": round(assumed_reinvest_rate, 4) if assumed_reinvest_rate is not None else None,
+                "required_reinvest_rate": round(required_reinvest_rate, 4),
+                "growth_implied_by_assumed_reinvest": round(implied_g, 4) if implied_g is not None else None,
+                "flag": _flag,
+            }
+        else:
+            reinvestment_consistency = {"hist_roic": None, "flag": "unknown"}
+
     return {
         "revenue_cagr": round(rev_cagr, 4),
+        "reinvestment_consistency": reinvestment_consistency,
         "year1_revenue": round(year1_revenue, 0),
         "year5_revenue": round(year5_revenue, 0),
         "ebitda_margin_y1": round(actual_margin_y1, 4),
