@@ -2384,6 +2384,15 @@ def job_analyst_research_cleanup():
 def job_event_driven_reanalysis():
     """Check for material events and re-analyze triggered symbols via full debate."""
     log.info("scheduler: event_driven_reanalysis starting")
+    # Self-heal orphaned analyst-progress rows (e.g. worker-restart casualties)
+    # so the UI's "running"/"stuck" indicators don't linger past the result.
+    try:
+        from app.engines.analyst_progress import reconcile_stale_progress
+        sweep = reconcile_stale_progress()
+        if sweep.get("swept"):
+            log.info("scheduler: progress sweep: %s", sweep)
+    except Exception as e:
+        log.warning("scheduler: progress sweep failed: %s", e)
     try:
         from app.engines.reanalysis_triggers import detect_reanalysis_candidates
         result = detect_reanalysis_candidates(region="us")

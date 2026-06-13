@@ -314,8 +314,13 @@ def list_active_runs(user_id: str) -> list[dict]:
                 "ORDER BY started_at DESC LIMIT 20"
             )
             rows = conn.execute(text(sql), {"uid": user_id, "cutoff": cutoff}).fetchall()
+        from .analyst_progress import reconcile_progress as _reconcile
         out: list[dict] = []
         for r in rows:
+            # Self-heal: if the verdict already landed, drop the phantom
+            # 'running' so the badge doesn't over-count (worker-restart orphans).
+            if _reconcile(r[0], r[1], r[2], r[6]) == "complete":
+                continue
             completed_raw = r[5]
             completed: list[int] = []
             if completed_raw:

@@ -342,6 +342,41 @@ def mark_failed(run_id: str | None, reason: str | None = None) -> dict:
 # ── Read side ─────────────────────────────────────────────────────────
 
 
+def reconcile_progress(
+    run_id: str | None,
+    symbol: str | None,
+    status: str | None,
+    started_at: Any,
+) -> str:
+    """Self-heal a non-terminal progress row against verdict existence.
+
+    If a Lead Analyst verdict for `symbol` was written at/after this run
+    started, the run is effectively done — mark the row complete and return
+    'complete'. Prevents the UI showing "stuck" when the result actually exists
+    (e.g. a worker restart orphaned the row before its completion hook ran).
+    Genuinely in-flight runs (no verdict yet) are left untouched. Never raises.
+    """
+    if status not in ("queued", "running") or not run_id or not symbol or not started_at:
+        return status or "queued"
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT 1 FROM analyst_research "
+                    "WHERE symbol = :sym AND model_version = 'lead_analyst:v1' "
+                    "AND created_at >= :started LIMIT 1"
+                ),
+                {"sym": str(symbol).upper(), "started": started_at},
+            ).fetchone()
+        if row is not None:
+            mark_complete(run_id)
+            return "complete"
+    except Exception as e:
+        log.debug("analyst_progress.reconcile_progress(%s) failed: %s", run_id, e)
+    return status
+
+
 def get_progress(run_id: str) -> dict | None:
     """Return the latest progress snapshot for a run. Returns None if
     no row exists (e.g. run pre-dates this instrumentation)."""
@@ -371,6 +406,15 @@ def get_progress(run_id: str) -> dict | None:
                 completed = []
         started_at = row[8]
         finished_at = row[10]
+        # Self-heal: if the verdict already landed, don't keep reporting
+        # 'queued'/'running' (a worker restart can orphan the row before its
+        # completion hook fires — the "stuck" case).
+        status = row[3]
+        if status in ("queued", "running"):
+            _eff = reconcile_progress(row[0], row[1], status, started_at)
+            if _eff != status:
+                status = _eff
+                finished_at = finished_at or datetime.now(timezone.utc)
         elapsed_sec: float | None = None
         try:
             if started_at:
@@ -395,7 +439,7 @@ def get_progress(run_id: str) -> dict | None:
             "run_id": row[0],
             "symbol": row[1],
             "user_id": row[2],
-            "status": row[3],
+            "status": status,
             "current_stage_index": row[4],
             "current_stage_name": row[5],
             "completed_stage_indices": completed,
@@ -409,6 +453,38 @@ def get_progress(run_id: str) -> dict | None:
     except Exception as e:
         log.warning("analyst_progress.get_progress(%s) failed: %s", run_id, e)
         return None
+
+
+def reconcile_stale_progress(max_age_minutes: int = 20) -> dict:
+    """Sweep non-terminal progress rows older than `max_age_minutes` that the
+    read-path reconcile never touched (no one polled them): mark complete if a
+    verdict landed, else failed. Belt-and-suspenders for orphaned rows. Never
+    raises."""
+    try:
+        from datetime import timedelta
+        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)).isoformat()
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT run_id, symbol, status, started_at "
+                    "FROM analyst_run_progress "
+                    "WHERE status IN ('queued', 'running') AND started_at < :cutoff "
+                    "LIMIT 200"
+                ),
+                {"cutoff": cutoff},
+            ).fetchall()
+        completed = failed = 0
+        for r in rows:
+            if reconcile_progress(r[0], r[1], r[2], r[3]) == "complete":
+                completed += 1
+            else:
+                mark_failed(r[0], "run did not finish (stale sweep)")
+                failed += 1
+        return {"ok": True, "swept": len(rows), "completed": completed, "failed": failed}
+    except Exception as e:
+        log.warning("analyst_progress.reconcile_stale_progress failed: %s", e)
+        return {"ok": False, "error": str(e)}
 
 
 def stages_reference() -> list[dict[str, Any]]:
