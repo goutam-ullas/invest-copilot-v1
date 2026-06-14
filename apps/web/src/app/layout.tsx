@@ -12,7 +12,7 @@ const inter = Inter({
 });
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Institutional-grade equity research with an evidence trail \u2014 valuation, forensic, and scenario analysis on any stock and across your portfolio. SEC filings, sell-side consensus, earnings-call signals, and forensic checks on every research view. Scenario-anchored, not predictions. Research that shows its work.";
+const DESCRIPTION = "Institutional-grade equity research with an evidence trail \u2014 valuation, forensic, and scenario analysis on any stock and across your portfolio. SEC filings, sell-side consensus, earnings-call signals, and forensic checks on every research view. Scenario-anchored, not predictions. Take charge of your investments with institutional-grade research.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
