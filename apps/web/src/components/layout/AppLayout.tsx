@@ -6,8 +6,8 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
-// 2026-05-20 — UpdatesScreen import retired. The screen lives in the
-// repo but is no longer mounted from AppLayout while we redesign it.
+// 2026-06-14 — UpdatesScreen re-mounted as the de-gamified "Today" surface.
+import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
 import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
@@ -503,6 +503,17 @@ export function AppLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Desktop content is rightView-driven (the `screen`-based mobileContentZone
+  // is hidden ≥768px), so mirror the "Today" surface into the right-panel view
+  // whenever screen becomes "updates" — covers the mobile tab, #updates
+  // deep-links (digest / notifications), and initial load with #updates.
+  useEffect(() => {
+    if (screen === "updates") {
+      panelDispatch({ action: "clear_focus" });
+      setRightView("updates");
+    }
+  }, [screen, panelDispatch]);
+
   const pushSymbolHash = useCallback((symbol: string) => {
     // Push so browser Back pops us out of the detail view. Suppress the
     // hashchange listener for this single event (we've already updated state).
@@ -656,6 +667,9 @@ export function AppLayout() {
       {screen === "opportunities" && (
         <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
       )}
+      {screen === "updates" && (
+        <UpdatesScreen onOpenResearch={openResearch} />
+      )}
     </>
   );
 
@@ -763,6 +777,9 @@ export function AppLayout() {
               {screen === "opportunities" && (
                 <OpportunitiesScreen key={refreshKey} onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })} />
               )}
+              {screen === "updates" && (
+                <UpdatesScreen onOpenResearch={(sym) => openResearch(sym, { source: "holding" })} />
+              )}
             </>
           )}
         </div>
@@ -822,6 +839,9 @@ export function AppLayout() {
               </div>
             )}
             {!focusArtifact && (<>
+            {rightView === "updates" && (
+              <UpdatesScreen onOpenResearch={openBoard} />
+            )}
             {rightView === "portfolio" && (
               <PortfolioScreen
                 onOpenResearch={openBoard}
@@ -1140,6 +1160,20 @@ export function AppLayout() {
 
       {/* Mobile: Bottom Tab Bar — 3 tabs + three-dot */}
       <nav className="mobileBottomBar">
+        <button
+          className={`mobileTab ${screen === "updates" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
+          onClick={() => {
+            navigate("updates");
+            if (chatDrawerOpen) toggleChatDrawer();
+            setMobileActionsOpen(false);
+            setMobileMoreOpen(false);
+          }}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+          <span>Today</span>
+        </button>
         <button
           className={`mobileTab ${screen === "portfolio" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
           onClick={() => {

@@ -871,7 +871,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           flexShrink: 0,
           flexWrap: "wrap",
         }}>
-          {(["portfolio", "positions", "ideas", "ipo", "sectors", "saved"] as ViewId[]).map(v => (
+          {(["updates", "portfolio", "positions", "ideas", "ipo", "sectors", "saved"] as ViewId[]).map(v => (
             <button
               key={v}
               type="button"
@@ -889,7 +889,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 textTransform: "capitalize",
               }}
             >
-              {v === "sectors" ? "Markets" : v === "ipo" ? "IPOs" : v}
+              {v === "sectors" ? "Markets" : v === "ipo" ? "IPOs" : v === "updates" ? "Today" : v}
             </button>
           ))}
           {boardSymbol && (

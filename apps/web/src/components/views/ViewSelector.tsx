@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 
-export type ViewId = "portfolio" | "ideas" | "board" | "positions" | "sectors" | "saved" | "ipo";
+export type ViewId = "updates" | "portfolio" | "ideas" | "board" | "positions" | "sectors" | "saved" | "ipo";
 
 type Props = {
   activeView: ViewId;
