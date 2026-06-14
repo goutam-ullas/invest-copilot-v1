@@ -97,10 +97,12 @@ function buildPortfolioOverview(holdings: any[]): Record<string, any> | null {
 }
 
 export function AppLayout() {
-  const [screen, setScreen] = useState<Screen>(screenFromHash);
-
-  // 2026-05-20 — Auto-route-to-#updates effect retired while the
-  // Updates surface is hidden. Portfolio is the default landing.
+  // 2026-06-14 — Default landing is the "Today" surface, not Portfolio.
+  // A specific hash (#portfolio, #symbol/…) is still honoured; only a
+  // bare/empty hash falls through to Today.
+  const _noInitialHash = typeof window !== "undefined" && (!window.location.hash || window.location.hash === "#");
+  const _initialScreen: Screen = _noInitialHash ? "updates" : screenFromHash();
+  const [screen, setScreen] = useState<Screen>(_initialScreen);
 
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   // Symbol detail — rendered as an overlay inside contentZone so chat (left)
@@ -148,7 +150,9 @@ export function AppLayout() {
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
-  const [rightView, setRightView] = useState<ViewId>("portfolio");
+  const [rightView, setRightView] = useState<ViewId>(
+    (_noInitialHash || _initialScreen === "updates") ? "updates" : "portfolio"
+  );
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
   const [prevView, setPrevView] = useState<ViewId>("portfolio");
