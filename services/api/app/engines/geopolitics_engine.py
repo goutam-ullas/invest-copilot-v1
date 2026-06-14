@@ -257,6 +257,32 @@ def refresh_geopolitics() -> dict:
         return {"ok": False, "reason": str(e)}
 
 
+def get_market_headlines(limit: int = 18) -> list[dict[str, Any]]:
+    """Recent macro/market headlines (the Finnhub 'general' feed) for the daily
+    brief's top-market-news pick. Prefers today's stored row (refreshed by the
+    geopolitics job); falls back to a live fetch. Returns
+    [{headline, source, url, datetime}]. Never raises."""
+    try:
+        from ..db import get_engine
+        with get_engine().connect() as conn:
+            row = conn.execute(text(
+                "SELECT raw_headlines FROM geopolitics_state ORDER BY asof_date DESC LIMIT 1"
+            )).fetchone()
+        hl = row[0] if row else None
+        if isinstance(hl, str):
+            hl = json.loads(hl)
+        if isinstance(hl, list) and hl:
+            out = [h for h in hl if isinstance(h, dict) and h.get("headline")]
+            if out:
+                return out[:limit]
+    except Exception as e:
+        log.debug("get_market_headlines: stored read failed: %s", e)
+    try:
+        return _fetch_top_headlines(max_headlines=limit)
+    except Exception:
+        return []
+
+
 def get_latest_geopolitics(conn=None) -> dict | None:
     """Read the latest geopolitics state. Returns None on empty/error."""
     owns_conn = conn is None

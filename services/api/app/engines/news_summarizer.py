@@ -319,30 +319,35 @@ def get_market_news(
 
 
 def render_market_news_block(*, lookback_days: int = 2, limit: int = 18) -> str | None:
-    """Plain-text pool of recent market-wide headlines (source + date +
-    net Polygon sentiment) for the brief's 'top market news' selection.
-    Returns None when no news on file."""
-    articles = get_market_news(lookback_days=lookback_days, limit=limit)
-    if not articles:
-        return None
+    """Plain-text pool of recent BROAD-MARKET headlines for the brief's
+    'top market news' pick. Primary source is the macro/market wire (the
+    Finnhub 'general' feed captured by geopolitics_engine — Fed, rates,
+    indices, policy, geopolitics); supplemented by a few recent high-
+    credibility ingested stories. Returns None when nothing on file."""
     lines: list[str] = []
-    for a in articles:
-        date_s = _fmt_date(a.get("published_at"))
-        src = a.get("source") or a.get("publisher_domain") or "?"
-        tier = a.get("credibility_label") or f"T{a.get('credibility_tier', '?')}"
-        # Net Polygon sentiment across tickers (when present) — a hint, not a label.
-        md = a.get("polygon_metadata") or {}
-        insights = md.get("insights") if isinstance(md, dict) else None
-        senti = ""
-        if isinstance(insights, list) and insights:
-            s = [str(i.get("sentiment") or "").lower() for i in insights if isinstance(i, dict)]
-            pos, neg = s.count("positive"), s.count("negative")
-            if pos or neg:
-                senti = f" · sentiment {'+' if pos >= neg else '-'}"
-        hint = a.get("related_symbols_hint") or ""
-        tickers = f" [{hint[:40]}]" if hint else ""
-        lines.append(f"- {date_s} · {src} ({tier}){senti}{tickers}: {a.get('headline')}")
-    return "## TOP MARKET NEWS (last 48h — pick the 3 MOST impactful to the broad market)\n" + "\n".join(lines)
+    # Primary — the macro/market wire (genuinely market-moving headlines).
+    try:
+        from .geopolitics_engine import get_market_headlines
+        for h in get_market_headlines(limit=limit):
+            src = h.get("source") or "?"
+            hl = (h.get("headline") or "").strip()
+            if hl:
+                lines.append(f"- {src}: {hl}")
+    except Exception as e:
+        log.debug("render_market_news_block: macro wire failed: %s", e)
+    # Supplement — a few recent high-credibility ingested stories (breadth).
+    try:
+        for a in get_market_news(lookback_days=lookback_days, limit=6):
+            src = a.get("source") or a.get("publisher_domain") or "?"
+            hint = a.get("related_symbols_hint") or ""
+            tickers = f" [{hint[:30]}]" if hint else ""
+            lines.append(f"- {src}{tickers}: {a.get('headline')}")
+    except Exception:
+        pass
+    if not lines:
+        return None
+    return ("## TOP MARKET NEWS (macro/market wire — pick the 3 MOST impactful to the "
+            "broad stock market; skip lifestyle/clickbait)\n" + "\n".join(lines))
 
 
 def _insight_for_symbol(article: dict[str, Any], symbol: str) -> dict[str, Any] | None:
