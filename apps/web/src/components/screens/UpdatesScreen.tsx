@@ -149,37 +149,34 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
   }, []);
 
   return (
-    <div ref={containerRef} style={{ maxWidth: 760, margin: "0 auto", padding: "12px 0 60px" }}>
-      <header style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16 }}>
-        <div>
-          <h1 style={{ fontSize: "1.4rem", fontWeight: 700, margin: 0, color: "var(--text)" }}>
-            Today&apos;s updates
-          </h1>
-          <div style={{ marginTop: 4, fontSize: "0.78rem", color: "var(--muted)" }}>
-            {refreshedAt ? (
-              <>Last refreshed {new Date(refreshedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</>
-            ) : (
-              loading ? "Loading…" : ""
-            )}
-            {totalCount > 0 && <span style={{ marginLeft: 8 }}>· {totalCount} item{totalCount === 1 ? "" : "s"} in feed</span>}
-          </div>
+    <div ref={containerRef} style={{ maxWidth: 720, margin: "0 auto", padding: "10px 0 60px" }}>
+      <header style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <h1 style={{ fontSize: "1.05rem", fontWeight: 700, margin: 0, color: "var(--text)" }}>Today</h1>
+          <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+            {new Date().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+          </span>
         </div>
         <button
           onClick={() => { trackEvent("updates_refreshed", {}); load(); }}
           disabled={loading}
+          aria-label="Refresh updates"
+          title={refreshedAt ? `Last refreshed ${new Date(refreshedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Refresh"}
           style={{
-            background: "rgba(26,143,212,0.10)",
-            border: "1px solid rgba(26,143,212,0.30)",
+            background: "transparent",
+            border: "1px solid var(--border)",
             borderRadius: 6,
-            color: "var(--accent, #1A8FD4)",
-            padding: "5px 12px",
-            fontSize: "0.78rem",
-            fontWeight: 600,
+            color: "var(--text-2)",
+            width: 28, height: 28, padding: 0,
+            display: "inline-flex", alignItems: "center", justifyContent: "center",
             cursor: loading ? "default" : "pointer",
             opacity: loading ? 0.5 : 1,
           }}
         >
-          {loading ? "Refreshing…" : "Refresh"}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ animation: loading ? "dawoSpin 0.9s linear infinite" : "none" }}>
+            <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+          </svg>
         </button>
       </header>
 
@@ -218,67 +215,56 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         <div
           role="status"
           style={{
-            padding: "32px 16px",
-            textAlign: "center",
-            color: "var(--muted)",
-            background: "var(--bg-inset)",
-            border: "1px dashed var(--border, rgba(255,255,255,0.08))",
-            borderRadius: 12,
+            marginTop: 14, paddingTop: 14,
+            borderTop: "1px solid var(--border-soft, var(--border))",
+            fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5,
           }}
         >
-          <div style={{ fontSize: "0.95rem", marginBottom: 6, color: "var(--text)" }}>
-            Nothing new on your portfolio this morning
-          </div>
-          <div style={{ fontSize: "0.82rem", lineHeight: 1.5 }}>
-            We&apos;ll keep watching earnings, ratings, news, and price moves on your
-            holdings. Updates surface here when they happen.
-            <br />
-            <a
-              href="#analysis"
-              style={{ color: "var(--accent, #1A8FD4)", textDecoration: "none", fontWeight: 600, marginTop: 8, display: "inline-block" }}
-            >
-              See portfolio diagnostics →
-            </a>
-          </div>
+          Nothing new on your holdings today — earnings, ratings, filings and big
+          moves show up here as they happen.{" "}
+          <a href="#analysis" style={{ color: "var(--accent, #1A8FD4)", textDecoration: "none", fontWeight: 600 }}>
+            Portfolio diagnostics →
+          </a>
         </div>
       )}
 
-      {(["today", "yesterday", "earlier"] as GroupKey[]).map((key) => {
-        const group = grouped[key];
-        if (group.length === 0) return null;
-        return (
-          <section key={key} style={{ marginBottom: 18 }}>
-            <h2
-              style={{
-                fontSize: "0.66rem",
-                fontWeight: 700,
-                textTransform: "uppercase",
-                letterSpacing: "0.12em",
-                color: "var(--muted)",
-                opacity: 0.7,
-                margin: "0 0 4px",
-                paddingLeft: 4,
-              }}
-            >
-              {GROUP_LABELS[key]}
-              <span style={{ marginLeft: 8, fontWeight: 500, opacity: 0.6 }}>· {group.length}</span>
-            </h2>
-            {/* Feed-style stack: rows share a top divider, no inter-card gap */}
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              {group.map((insight, idx) => (
-                <InsightCard
-                  key={insight.id}
-                  insight={insight}
-                  positionInFeed={idx}
-                  isFirstInGroup={idx === 0}
-                  onOpenResearch={onOpenResearch}
-                  onDismissed={onDismissed}
-                />
-              ))}
-            </div>
-          </section>
-        );
-      })}
+      {items.length > 0 && (
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
+          <div style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 4 }}>
+            What changed
+          </div>
+          {(["today", "yesterday", "earlier"] as GroupKey[]).map((key) => {
+            const group = grouped[key];
+            if (group.length === 0) return null;
+            return (
+              <section key={key} style={{ marginBottom: 10 }}>
+                <div
+                  style={{
+                    fontSize: "0.62rem", fontWeight: 600, letterSpacing: "0.04em",
+                    color: "var(--muted)", opacity: 0.7, margin: "8px 0 2px", paddingLeft: 4,
+                  }}
+                >
+                  {GROUP_LABELS[key]}
+                  <span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length}</span>
+                </div>
+                {/* Feed-style stack: rows share a top divider, no inter-card gap */}
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {group.map((insight, idx) => (
+                    <InsightCard
+                      key={insight.id}
+                      insight={insight}
+                      positionInFeed={idx}
+                      isFirstInGroup={idx === 0}
+                      onOpenResearch={onOpenResearch}
+                      onDismissed={onDismissed}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

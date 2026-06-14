@@ -9,33 +9,29 @@ import type {
   CalendarEvent,
   DailyInsight,
   DailyInsightGated,
-  SuggestedAction,
 } from "@/lib/types";
 
-const PULSE_EMOJI: Record<string, string> = {
-  strong: "\u{1F7E2}",   // 🟢
-  steady: "\u{1F7E1}",   // 🟡
-  attention: "\u{1F534}", // 🔴
-};
+// Tight redesign (2026-06-14): one borderless column on the Today surface,
+// led by a pulse summary line. No nested card, no streak, no price-hero.
+// Color = signal only (thesis status + pulse), never decorative.
 
 const PULSE_LABEL: Record<string, string> = {
-  strong: "Strong",
+  strong: "On track",
   steady: "Steady",
-  attention: "Attention",
+  attention: "Needs a look",
 };
 
-const STATUS_EMOJI: Record<string, string> = {
-  on_track: "✅",     // ✅
-  watch: "⚠️",  // ⚠️
-  threatened: "\u{1F534}", // 🔴
-  playing_out: "\u{1F3AF}", // 🎯
+const PULSE_TONE: Record<string, string> = {
+  strong: "var(--tone-good)",
+  steady: "var(--tone-warn)",
+  attention: "var(--tone-bad)",
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  on_track: "On Track",
+  on_track: "On track",
   watch: "Watch",
-  threatened: "Threatened",
-  playing_out: "Playing Out",
+  threatened: "At risk",
+  playing_out: "Playing out",
 };
 
 const STATUS_COLOR: Record<string, string> = {
@@ -43,6 +39,11 @@ const STATUS_COLOR: Record<string, string> = {
   playing_out: "var(--tone-good)",
   watch: "var(--tone-warn)",
   threatened: "var(--tone-bad)",
+};
+
+// Lower = surfaces first. Problems before confirmations.
+const STATUS_RANK: Record<string, number> = {
+  threatened: 0, watch: 1, playing_out: 2, on_track: 3,
 };
 
 type Props = {
@@ -53,61 +54,46 @@ type Props = {
   portfolioDayChangePct?: number;
 };
 
+const LABEL: React.CSSProperties = {
+  fontSize: "0.6rem", letterSpacing: "0.1em", textTransform: "uppercase",
+  color: "var(--muted)", fontWeight: 700, marginBottom: 6,
+};
+
 export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, portfolioDayChange, portfolioDayChangePct }: Props) {
   const [brief, setBrief] = useState<MorningBrief | null>(null);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState(false);
-  const [markedRead, setMarkedRead] = useState(false);
-  const readTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showOnTrack, setShowOnTrack] = useState(false);
+  const markedRef = useRef(false);
 
   useEffect(() => {
-    fetchMorningBrief()
-      .then((data) => {
-        setBrief(data);
-        if (data?.ok && !data.empty && !data.skipped) {
-          setExpanded(true);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    fetchMorningBrief().then(setBrief).catch(() => {}).finally(() => setLoading(false));
   }, []);
 
-  const handleMarkRead = useCallback(() => {
-    if (markedRead) return;
-    setMarkedRead(true);
-    markBriefRead().then((res) => {
-      if (res?.ok && res.streak && brief) {
-        setBrief({ ...brief, streak: res.streak });
-      }
-    }).catch(() => {});
-  }, [markedRead, brief]);
+  const markRead = useCallback(() => {
+    if (markedRef.current) return;
+    markedRef.current = true;
+    markBriefRead().catch(() => {});
+  }, []);
 
-  // Auto-mark read after 10s of being expanded
+  // Mark read after a short dwell (no collapse/expand anymore — the brief
+  // is the always-visible lead of the Today surface).
   useEffect(() => {
-    if (expanded && !markedRead && brief?.ok && !brief.empty) {
-      readTimerRef.current = setTimeout(handleMarkRead, 10_000);
-      return () => {
-        if (readTimerRef.current) clearTimeout(readTimerRef.current);
-      };
+    if (brief?.ok && !brief.empty && !brief.skipped) {
+      const t = setTimeout(markRead, 8_000);
+      return () => clearTimeout(t);
     }
-  }, [expanded, markedRead, brief, handleMarkRead]);
+  }, [brief, markRead]);
 
   if (loading) {
     return (
-      <div style={{
-        background: "var(--card)", border: "1px solid var(--border)",
-        borderRadius: 14, padding: "24px", marginBottom: 16,
-        animation: "pulse 1.5s ease-in-out infinite",
-      }}>
-        <div style={{ height: 16, background: "var(--surface)", borderRadius: 8, width: "60%", marginBottom: 12 }} />
-        <div style={{ height: 12, background: "var(--surface)", borderRadius: 6, width: "40%" }} />
+      <div style={{ padding: "4px 0 14px", animation: "pulse 1.5s ease-in-out infinite" }}>
+        <div style={{ height: 14, background: "var(--card2, var(--bg-inset))", borderRadius: 6, width: "55%", marginBottom: 10 }} />
+        <div style={{ height: 11, background: "var(--card2, var(--bg-inset))", borderRadius: 5, width: "38%" }} />
       </div>
     );
   }
 
-  if (!brief?.ok || brief.empty || brief.skipped) {
-    return null;
-  }
+  if (!brief?.ok || brief.empty || brief.skipped) return null;
 
   const { portfolio_recap: recapRaw, thesis_dashboard, calendar, daily_insight,
           suggested_action, pulse } = brief;
@@ -117,257 +103,156 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   if (portfolioDayChange != null) recap.day_change = portfolioDayChange;
   if (portfolioDayChangePct != null) recap.day_change_pct = portfolioDayChangePct;
 
-  const isThesisDashboardGated = thesis_dashboard && "gated" in thesis_dashboard;
+  const isThesisGated = thesis_dashboard && "gated" in thesis_dashboard;
   const isInsightGated = daily_insight && "gated" in daily_insight;
 
-  // Collapsed state
-  if (!expanded) {
-    return (
-      <button
-        className="morningBriefCard"
-        onClick={() => setExpanded(true)}
-        style={{
-          width: "100%", display: "flex", alignItems: "center", gap: 12,
-          background: "var(--card)", border: "1px solid var(--border)",
-          borderRadius: 14, padding: "16px 20px", marginBottom: 16,
-          cursor: "pointer", textAlign: "left",
-          transition: "border-color 0.15s",
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--border-strong)")}
-        onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
-      >
-        <span style={{ fontSize: "1.1rem" }}>{PULSE_EMOJI[pulse] || PULSE_EMOJI.steady}</span>
-        <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)", flex: 1 }}>
-          Morning Brief
-        </span>
-        {/* Lead with the thesis/pulse verdict, not a price move — engagement
-            here is about your theses, not a daily P&L dopamine check. */}
-        <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--text-2)" }}>
-          {PULSE_LABEL[pulse] || PULSE_LABEL.steady}
-        </span>
-        <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-          ▾
-        </span>
-      </button>
-    );
-  }
+  // Rank thesis rows: problems first, on-track collapsed.
+  const thesisItems: ThesisHealthItem[] =
+    !isThesisGated && Array.isArray(thesis_dashboard)
+      ? [...thesis_dashboard].sort((a, b) => (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9))
+      : [];
+  const attention = thesisItems.filter((t) => t.status === "threatened" || t.status === "watch");
+  const onTrack = thesisItems.filter((t) => t.status !== "threatened" && t.status !== "watch");
+
+  // Pulse summary clause synthesised from the brief's own data.
+  const earningsCount = (calendar || []).filter((e) => e.event_type === "earnings").length;
+  const parts: string[] = [];
+  if (attention.length) parts.push(`${attention.length} ${attention.length === 1 ? "thesis" : "theses"} to review`);
+  if (earningsCount) parts.push(`${earningsCount} ${earningsCount === 1 ? "name reports" : "names report"} this week`);
+  const summaryClause = parts.length ? parts.join(" · ") : "Nothing needs your attention.";
+
+  const verdict = PULSE_LABEL[pulse] || PULSE_LABEL.steady;
+  const verdictTone = PULSE_TONE[pulse] || PULSE_TONE.steady;
+  const hasValue = typeof recap.total_value === "number" && recap.total_value > 0;
+
+  const thesisRow = (item: ThesisHealthItem, first: boolean) => (
+    <button
+      key={item.symbol}
+      onClick={() => onOpenSymbol?.(item.symbol)}
+      style={{
+        display: "flex", alignItems: "baseline", gap: 8, padding: "6px 0", width: "100%",
+        background: "none", border: "none",
+        borderTop: first ? "none" : "1px solid var(--border-soft, var(--border))",
+        cursor: "pointer", textAlign: "left",
+      }}
+    >
+      <span aria-hidden style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, alignSelf: "center", background: STATUS_COLOR[item.status] }} />
+      <span style={{ fontWeight: 600, fontSize: "0.82rem", color: "var(--text)", width: 50, flexShrink: 0 }}>{item.symbol}</span>
+      <span style={{ fontSize: "0.68rem", fontWeight: 600, color: STATUS_COLOR[item.status], width: 64, flexShrink: 0 }}>
+        {STATUS_LABEL[item.status]}
+      </span>
+      <span style={{ fontSize: "0.78rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+        {item.reason}
+      </span>
+    </button>
+  );
 
   return (
-    <div className="morningBriefCard" style={{
-      background: "var(--card)", border: "1px solid var(--border)",
-      borderRadius: 14, marginBottom: 16, overflow: "hidden",
-    }}>
-      {/* Header */}
-      <button
-        onClick={() => { setExpanded(false); handleMarkRead(); }}
-        style={{
-          width: "100%", display: "flex", alignItems: "center", gap: 10,
-          padding: "16px 20px 12px", background: "none", border: "none",
-          cursor: "pointer", textAlign: "left",
-        }}
-      >
-        <span style={{ fontSize: "1.1rem" }}>☀️</span>
-        <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)", flex: 1 }}>
-          Morning Brief
+    <div style={{ marginBottom: 14 }}>
+      {/* Pulse summary line — the one-glance takeaway. Value is context, not hero. */}
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, paddingBottom: 10, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
+        <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, alignSelf: "center", background: verdictTone }} />
+        <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text)" }}>{verdict}</span>
+        <span style={{ fontSize: "0.8rem", color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+          · {summaryClause}
         </span>
-        <span style={{
-          fontSize: "0.75rem", fontWeight: 600, padding: "2px 8px",
-          borderRadius: 10, background: pulse === "strong"
-            ? "var(--tone-good-bg)" : pulse === "attention"
-            ? "var(--tone-bad-bg)" : "var(--tone-warn-bg)",
-          color: STATUS_COLOR[pulse === "strong" ? "on_track" : pulse === "attention" ? "threatened" : "watch"],
-        }}>
-          {PULSE_EMOJI[pulse]} {PULSE_LABEL[pulse]}
-        </span>
-        <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>▴</span>
-      </button>
-
-      <div style={{ padding: "0 20px 20px" }}>
-        {/* Section 1: Portfolio Recap */}
-        <div style={{ marginBottom: 18 }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 8 }}>
-            <span style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--text)" }}>
-              ${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </span>
-            <span style={{
-              fontSize: "0.88rem", fontWeight: 600,
-              color: recap.day_change >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
-            }}>
-              {recap.day_change >= 0 ? "+" : ""}${Math.abs(recap.day_change).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              {" "}/ {recap.day_change >= 0 ? "+" : ""}{recap.day_change_pct.toFixed(2)}%
-            </span>
-          </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 10 }}>
-            vs SPY {recap.spy_change_pct >= 0 ? "+" : ""}{recap.spy_change_pct.toFixed(2)}%
-            {recap.day_change_pct > recap.spy_change_pct ? " · outperforming" : recap.day_change_pct < recap.spy_change_pct ? " · underperforming" : " · matching"}
-          </div>
-
-          {/* 2026-06-14 — "Top movers" gainers/losers chips removed:
-              celebrating daily winners is the attention-utility anti-pattern
-              (it drives churn-trading). Thesis health below is the signal. */}
-        </div>
-
-        {/* Section 2: Thesis Dashboard */}
-        {thesis_dashboard && (
-          <div style={{
-            marginBottom: 18, position: "relative",
-            ...(isThesisDashboardGated ? { filter: "blur(3px)", pointerEvents: "none" as const } : {}),
-          }}>
-            <div style={{
-              fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase",
-              color: "var(--muted)", fontWeight: 600, marginBottom: 10,
-            }}>
-              Thesis Dashboard
-            </div>
-
-            {!isThesisDashboardGated && Array.isArray(thesis_dashboard) && thesis_dashboard.map((item: ThesisHealthItem) => (
-              <button
-                key={item.symbol}
-                onClick={() => onOpenSymbol?.(item.symbol)}
-                style={{
-                  display: "flex", alignItems: "flex-start", gap: 10,
-                  padding: "10px 0", width: "100%",
-                  borderBottom: "1px solid var(--border-soft, var(--border))",
-                  background: "none", border: "none", borderBottomStyle: "solid",
-                  borderBottomWidth: 1, borderBottomColor: "var(--border)",
-                  cursor: "pointer", textAlign: "left",
-                }}
-              >
-                <span style={{ fontSize: "0.95rem", flexShrink: 0, marginTop: 1 }}>
-                  {STATUS_EMOJI[item.status]}
-                </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
-                    <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "var(--text)" }}>
-                      {item.symbol}
-                    </span>
-                    <span style={{
-                      fontSize: "0.72rem", fontWeight: 600, color: STATUS_COLOR[item.status],
-                    }}>
-                      {STATUS_LABEL[item.status]}
-                    </span>
-                    {item.conviction_delta !== 0 && (
-                      <span style={{
-                        fontSize: "0.7rem", color: "var(--muted)",
-                      }}>
-                        Conv: {item.conviction_delta > 0 ? "+" : ""}{item.conviction_delta}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.4 }}>
-                    {item.reason}
-                  </div>
-                </div>
-              </button>
-            ))}
-
-            {isThesisDashboardGated && (
-              <div style={{ padding: "16px 0", textAlign: "center" }}>
-                <div style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
-                  {(thesis_dashboard as ThesisHealthGated).count} positions tracked
-                </div>
-              </div>
+        {hasValue && (
+          <span style={{ marginLeft: "auto", fontSize: "0.76rem", color: "var(--muted)", whiteSpace: "nowrap", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+            ${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            {typeof recap.day_change_pct === "number" && (
+              <> · {recap.day_change_pct >= 0 ? "+" : ""}{recap.day_change_pct.toFixed(1)}%</>
             )}
-          </div>
-        )}
-
-        {/* Gated overlay for thesis */}
-        {isThesisDashboardGated && (
-          <div style={{
-            position: "relative", marginTop: -80, marginBottom: 18,
-            textAlign: "center", padding: "16px",
-          }}>
-            <div style={{
-              fontSize: "0.82rem", fontWeight: 600, color: "var(--text)",
-              marginBottom: 4,
-            }}>
-              Thesis Dashboard is a Pro feature
-            </div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-              See whether each investment thesis is intact, under pressure, or playing out.
-            </div>
-          </div>
-        )}
-
-        {/* Section 3: Calendar */}
-        {calendar.length > 0 && (
-          <div style={{ marginBottom: 18 }}>
-            <div style={{
-              fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase",
-              color: "var(--muted)", fontWeight: 600, marginBottom: 10,
-            }}>
-              This Week
-            </div>
-            {calendar.slice(0, 4).map((ev: CalendarEvent, i: number) => (
-              <div key={`${ev.symbol}-${i}`} style={{
-                display: "flex", alignItems: "center", gap: 8,
-                padding: "6px 0", fontSize: "0.82rem",
-              }}>
-                <span>{ev.event_type === "earnings" ? "📅" : "⏱️"}</span>
-                <span style={{ color: "var(--text)", fontWeight: 500 }}>{ev.symbol}</span>
-                <span style={{ color: "var(--muted)", flex: 1 }}>{ev.detail}</span>
-                <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>{ev.date}</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Section 4: Daily Insight */}
-        {daily_insight && (daily_insight as DailyInsight).headline && (
-          <div style={{
-            marginBottom: 18, padding: "14px 16px",
-            background: "var(--surface)", borderRadius: 10,
-            border: "1px solid var(--border)",
-          }}>
-            <div style={{
-              fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase",
-              color: "var(--muted)", fontWeight: 600, marginBottom: 8,
-            }}>
-              Daily Insight
-            </div>
-            <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)", marginBottom: 4 }}>
-              {isInsightGated
-                ? (daily_insight as DailyInsightGated).headline
-                : (daily_insight as DailyInsight).headline}
-            </div>
-            {!isInsightGated && (daily_insight as DailyInsight).detail && (
-              <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 }}>
-                {(daily_insight as DailyInsight).detail}
-              </div>
-            )}
-            {isInsightGated && (
-              <div style={{ fontSize: "0.75rem", color: "var(--muted)", fontStyle: "italic" }}>
-                Full insight available on Pro
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Section 5: Suggested Action */}
-        {suggested_action && (
-          <button
-            onClick={() => {
-              if (suggested_action.symbol) {
-                onOpenSymbol?.(suggested_action.symbol);
-              } else if (suggested_action.target_screen) {
-                onNavigate?.(suggested_action.target_screen);
-              }
-            }}
-            style={{
-              width: "100%", display: "flex", alignItems: "center", gap: 10,
-              padding: "12px 16px", borderRadius: 10,
-              background: "var(--accent-bg, rgba(26,143,212,0.08))",
-              border: "1px solid var(--accent-border, rgba(26,143,212,0.2))",
-              cursor: "pointer", textAlign: "left",
-            }}
-          >
-            <span style={{ fontSize: "0.88rem" }}>→</span>
-            <span style={{ fontSize: "0.82rem", color: "var(--text)", fontWeight: 500 }}>
-              {suggested_action.reason}
-            </span>
-          </button>
+          </span>
         )}
       </div>
+
+      {/* Your theses — the trust + relevance lead; problems first, on-track collapsed. */}
+      {thesis_dashboard && (
+        <div style={{ marginTop: 12, position: "relative", ...(isThesisGated ? { filter: "blur(3px)", pointerEvents: "none" as const } : {}) }}>
+          <div style={LABEL}>Your theses</div>
+          {!isThesisGated && (
+            <>
+              {attention.map((t, i) => thesisRow(t, i === 0))}
+              {onTrack.length > 0 && (
+                <>
+                  <button
+                    onClick={() => setShowOnTrack((v) => !v)}
+                    style={{ padding: "5px 0 0 14px", fontSize: "0.74rem", color: "var(--muted)", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}
+                  >
+                    {attention.length === 0 ? "All " : ""}{onTrack.length} {onTrack.length === 1 && attention.length > 0 ? "other" : attention.length === 0 ? (onTrack.length === 1 ? "thesis" : "theses") : "others"} on track {showOnTrack ? "▴" : "›"}
+                  </button>
+                  {showOnTrack && <div style={{ marginTop: 2 }}>{onTrack.map((t, i) => thesisRow(t, i === 0))}</div>}
+                </>
+              )}
+            </>
+          )}
+          {isThesisGated && (
+            <div style={{ padding: "10px 0", fontSize: "0.82rem", color: "var(--muted)" }}>
+              {(thesis_dashboard as ThesisHealthGated).count} positions tracked
+            </div>
+          )}
+        </div>
+      )}
+      {isThesisGated && (
+        <div style={{ marginTop: -56, marginBottom: 8, textAlign: "center", padding: "12px" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>Thesis health is a Pro feature</div>
+          <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 2 }}>See whether each thesis is intact, under pressure, or playing out.</div>
+        </div>
+      )}
+
+      {/* This week — compact inline earnings row. */}
+      {calendar && calendar.length > 0 && (
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))", display: "flex", alignItems: "baseline", gap: 8 }}>
+          <span style={{ ...LABEL, marginBottom: 0, flexShrink: 0 }}>This week</span>
+          <span style={{ fontSize: "0.8rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+            {calendar.slice(0, 5).map((ev: CalendarEvent, i: number) => (
+              <span key={`${ev.symbol}-${i}`}>
+                {i > 0 && " · "}
+                <button onClick={() => onOpenSymbol?.(ev.symbol)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontWeight: 600, color: "var(--text)", fontFamily: "inherit", fontSize: "0.8rem" }}>{ev.symbol}</button>
+                {" "}{ev.date}
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+
+      {/* Your focus — one observation + the single suggested action. */}
+      {(suggested_action || (daily_insight && (daily_insight as DailyInsight).headline) || isInsightGated) && (
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
+          <div style={LABEL}>Your focus</div>
+          {daily_insight && !isInsightGated && (daily_insight as DailyInsight).headline && (
+            <div style={{ fontSize: "0.8rem", color: "var(--text-2)", lineHeight: 1.45, marginBottom: suggested_action ? 8 : 0 }}>
+              {(daily_insight as DailyInsight).headline}
+              {(daily_insight as DailyInsight).detail && (
+                <span style={{ color: "var(--muted)" }}> — {(daily_insight as DailyInsight).detail}</span>
+              )}
+            </div>
+          )}
+          {isInsightGated && (
+            <div style={{ fontSize: "0.78rem", color: "var(--muted)", fontStyle: "italic", marginBottom: suggested_action ? 8 : 0 }}>
+              {(daily_insight as DailyInsightGated).headline} — full insight on Pro
+            </div>
+          )}
+          {suggested_action && (
+            <button
+              onClick={() => {
+                if (suggested_action.symbol) onOpenSymbol?.(suggested_action.symbol);
+                else if (suggested_action.target_screen) onNavigate?.(suggested_action.target_screen);
+              }}
+              style={{
+                width: "100%", display: "flex", alignItems: "center", gap: 8,
+                padding: "8px 10px", borderRadius: 8,
+                background: "var(--accent-bg, rgba(26,143,212,0.08))",
+                border: "1px solid var(--accent-border, rgba(26,143,212,0.2))",
+                cursor: "pointer", textAlign: "left",
+              }}
+            >
+              <span aria-hidden style={{ color: "var(--accent)", fontSize: "0.9rem", lineHeight: 1 }}>→</span>
+              <span style={{ fontSize: "0.8rem", color: "var(--text)", fontWeight: 500 }}>{suggested_action.reason}</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
