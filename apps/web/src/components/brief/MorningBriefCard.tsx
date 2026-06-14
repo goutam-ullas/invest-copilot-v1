@@ -87,6 +87,17 @@ function AnalystNoteBlock({ note, onOpenSymbol }: { note: AnalystNote; onOpenSym
           {note.market_take}
         </p>
       )}
+      {Array.isArray(note.market_news) && note.market_news.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <div style={LABEL}>What&apos;s moving markets</div>
+          {note.market_news.map((m, i) => (
+            <p key={i} style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 8px" }}>
+              <span style={{ fontWeight: 700, color: "var(--text)" }}>{m.headline}. </span>
+              {m.analysis}
+            </p>
+          ))}
+        </div>
+      )}
       {note.portfolio_read && (
         <p style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.55, margin: "0 0 14px" }}>
           {note.portfolio_read}

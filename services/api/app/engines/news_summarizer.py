@@ -250,6 +250,101 @@ def get_recent_news(
     return out
 
 
+def get_market_news(
+    *,
+    lookback_days: int = 2,
+    limit: int = 30,
+    include_pr_wires: bool = False,
+) -> list[dict[str, Any]]:
+    """Recent MARKET-WIDE news (NOT symbol-scoped) — newest-first, classified,
+    Tier-4 PR wires dropped, deduped by headline. For the daily brief's
+    "top market news" pick, where the LLM selects the few stories most
+    impactful to the broad market and analyzes them. Never raises."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            since = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).isoformat()
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT id, url, source, headline, body_excerpt,
+                           published_at, related_symbols_hint, polygon_metadata,
+                           publisher_domain, full_text
+                    FROM news_articles_raw
+                    WHERE published_at >= :since
+                      AND LENGTH(headline) >= :min_hl
+                    ORDER BY published_at DESC
+                    LIMIT :lim
+                    """
+                ),
+                {"since": since, "min_hl": _MIN_HEADLINE_LEN, "lim": int(limit) * 3},
+            ).fetchall()
+    except Exception as e:
+        log.warning("get_market_news failed: %s", e)
+        return []
+
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for r in rows:
+        polygon_md_raw = r[7]
+        polygon_md: dict[str, Any] = {}
+        if polygon_md_raw:
+            try:
+                polygon_md = json.loads(polygon_md_raw) if isinstance(polygon_md_raw, str) else polygon_md_raw
+                if not isinstance(polygon_md, dict):
+                    polygon_md = {}
+            except Exception:
+                polygon_md = {}
+        art = {
+            "id": r[0], "url": r[1], "source": r[2],
+            "headline": strip_html(r[3]),
+            "body_excerpt": strip_html(r[4]) or None,
+            "published_at": r[5],
+            "related_symbols_hint": r[6],
+            "polygon_metadata": polygon_md,
+            "publisher_domain": r[8] if len(r) > 8 else None,
+            "full_text": strip_html(r[9]) or None if len(r) > 9 else None,
+        }
+        art = classify_article(art)
+        if not include_pr_wires and art["credibility_tier"] == 4:
+            continue
+        key = (art["headline"] or "").strip().lower()[:90]
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(art)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def render_market_news_block(*, lookback_days: int = 2, limit: int = 18) -> str | None:
+    """Plain-text pool of recent market-wide headlines (source + date +
+    net Polygon sentiment) for the brief's 'top market news' selection.
+    Returns None when no news on file."""
+    articles = get_market_news(lookback_days=lookback_days, limit=limit)
+    if not articles:
+        return None
+    lines: list[str] = []
+    for a in articles:
+        date_s = _fmt_date(a.get("published_at"))
+        src = a.get("source") or a.get("publisher_domain") or "?"
+        tier = a.get("credibility_label") or f"T{a.get('credibility_tier', '?')}"
+        # Net Polygon sentiment across tickers (when present) — a hint, not a label.
+        md = a.get("polygon_metadata") or {}
+        insights = md.get("insights") if isinstance(md, dict) else None
+        senti = ""
+        if isinstance(insights, list) and insights:
+            s = [str(i.get("sentiment") or "").lower() for i in insights if isinstance(i, dict)]
+            pos, neg = s.count("positive"), s.count("negative")
+            if pos or neg:
+                senti = f" · sentiment {'+' if pos >= neg else '-'}"
+        hint = a.get("related_symbols_hint") or ""
+        tickers = f" [{hint[:40]}]" if hint else ""
+        lines.append(f"- {date_s} · {src} ({tier}){senti}{tickers}: {a.get('headline')}")
+    return "## TOP MARKET NEWS (last 48h — pick the 3 MOST impactful to the broad market)\n" + "\n".join(lines)
+
+
 def _insight_for_symbol(article: dict[str, Any], symbol: str) -> dict[str, Any] | None:
     """Pull the Polygon insight entry matching `symbol`, when present."""
     md = article.get("polygon_metadata") or {}

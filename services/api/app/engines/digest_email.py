@@ -129,6 +129,12 @@ def _render_narrative_html(n: dict) -> str:
     parts: list[str] = []
     if n.get("market_take"):
         parts.append(p_lead.format(_esc(n["market_take"])))
+    market_news = n.get("market_news") or []
+    if market_news:
+        parts.append(label.format("What&#39;s moving markets"))
+        for m in market_news:
+            head = _esc(m.get("headline"))
+            parts.append(p_body.format(f"{sym.format(head)}{_esc(m.get('analysis'))}"))
     if n.get("portfolio_read"):
         parts.append(p_body.format(_esc(n["portfolio_read"])))
     stock_notes = n.get("stock_notes") or []

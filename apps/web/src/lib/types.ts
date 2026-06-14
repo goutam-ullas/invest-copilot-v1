@@ -1872,9 +1872,11 @@ export type MorningBrief = {
 export type AnalystNoteRef = { symbol: string; insight_id?: number | null };
 export type AnalystStockNote = { symbol: string; body: string; evidence_refs?: AnalystNoteRef[] };
 export type AnalystWatchItem = { symbol?: string | null; body: string };
+export type AnalystMarketNews = { headline: string; analysis: string };
 export type AnalystNote = {
   headline: string;
   market_take: string;
+  market_news?: AnalystMarketNews[];
   portfolio_read: string;
   stock_notes: AnalystStockNote[];
   idea_pitch?: { symbol: string; body: string } | null;

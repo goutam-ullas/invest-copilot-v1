@@ -120,6 +120,29 @@ def test_successful_note_persists_and_refs(db_engine, monkeypatch):
     assert len(persisted["stock_notes"]) == 2
 
 
+def test_market_news_normalized():
+    raw = {
+        "market_take": "lede", "portfolio_read": "read",
+        "stock_notes": [], "idea_pitch": {}, "watch_items": [],
+        "market_news": [
+            {"headline": "Fed holds rates", "analysis": "Signals a pause; supports duration."},
+            {"headline": "", "analysis": "no headline → dropped"},
+            {"headline": "Oil spikes", "analysis": "You should buy energy now"},  # advice → dropped
+            {"headline": "Jobs report hot", "analysis": "Pushes cut expectations out."},
+            {"headline": "CPI cools", "analysis": "Risk-on for growth."},
+            {"headline": "Extra story", "analysis": "capped out beyond three"},
+        ],
+    }
+    note = bs._normalize_note(raw, {"insight_by_symbol": {}})
+    titles = [m["headline"] for m in note["market_news"]]
+    assert "Fed holds rates" in titles
+    assert "Oil spikes" not in titles   # advice analysis dropped
+    assert "" not in titles             # empty headline dropped
+    assert len(note["market_news"]) <= 3   # capped at 3
+    for m in note["market_news"]:
+        assert m["headline"] and m["analysis"]
+
+
 def test_normalize_caps_lists():
     raw = {
         "market_take": "lede",

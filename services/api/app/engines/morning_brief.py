@@ -668,17 +668,18 @@ def _attach_narrative(user_id: str, brief: dict) -> None:
     try:
         if not brief.get("ok") or brief.get("empty") or brief.get("skipped"):
             return
-        if brief.get("narrative"):
-            return
         from .brief_synthesis import (BRIEF_SYNTHESIS_ENABLED, ensure_note_async,
                                        get_persisted_note)
         if not BRIEF_SYNTHESIS_ENABLED:
             return
+        # Always sync to the freshest persisted note (a fast indexed read) so a
+        # re-authored note — e.g. a new section added today — propagates even
+        # when the brief itself is still cache-warm.
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         note = get_persisted_note(user_id, asof_date=today)
         if note and note.get("market_take"):
             brief["narrative"] = note
-        else:
+        elif not brief.get("narrative"):
             ensure_note_async(user_id)
     except Exception as e:
         log.warning("morning_brief: attach narrative failed (non-blocking): %s", e)

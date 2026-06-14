@@ -70,6 +70,10 @@ ANALYST_VOICE_PROMPT = (
     "- When recent news materially bears on a holding, weave in the actual "
     "development (name it) and whether the coverage skews bullish or bearish — "
     "but only news present in the context, and weight credible sources over PR.\n"
+    "- For 'market_news', read the TOP MARKET NEWS list and pick the 3 stories "
+    "that most move the BROAD market (macro/Fed/rates/policy/sector). Give each a "
+    "sharp one-line analysis of what it means — the read a market strategist "
+    "would lead the morning with. Pick from the list only; never invent a story.\n"
     "- Plain English. If you use a term of art, define it in three words. No "
     "filler, no hedging-to-neutral, no greetings, no sign-off.\n"
     "- Every claim must trace to a fact in the CONTEXT below. Use ONLY numbers and "
@@ -98,6 +102,15 @@ NOTE_SCHEMA: dict = {
         "string — the lede, 1-2 sentences (~45 words max): the one thing that "
         "matters for THIS portfolio today, threading the macro/geopolitical "
         "backdrop with the dominant cross-holding theme. Plain English, no greeting."
+    ),
+    "market_news": (
+        "list of {headline, analysis} objects — the 3 news stories MOST impacting "
+        "the BROAD stock market right now (favor macro / Fed / rates / policy / "
+        "sector-wide; include a single company only if its move genuinely moves "
+        "the market). headline = the story in your own words (~10 words); analysis "
+        "= your 1-2 sentence insight on what it means for markets, and flag "
+        "portfolio relevance only when direct. Use ONLY items from the TOP MARKET "
+        "NEWS list in the context — never invent a story. Empty list if none."
     ),
     "portfolio_read": (
         "string — 2-3 sentences of thesis-level synthesis ACROSS holdings: the "
@@ -296,6 +309,15 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
     except Exception:
         pass
 
+    # Market-wide news pool — the top stories moving the broad market, for the
+    # note's "top market news" pick (not symbol-scoped, unlike news_blocks).
+    market_news_block = None
+    try:
+        from .news_summarizer import render_market_news_block
+        market_news_block = render_market_news_block(lookback_days=2, limit=18)
+    except Exception:
+        market_news_block = None
+
     # Map symbol → top insight id (for evidence_refs on the rendered note).
     insight_by_symbol: dict[str, int] = {}
     for ins in insights:
@@ -337,6 +359,9 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
                 f"Geopolitical stress: {geo.get('stress_score')}/100"
                 + (f" · themes: {themes}" if themes else "")
             )
+
+    if market_news_block:
+        parts.append("\n" + market_news_block)
 
     if thesis:
         parts.append("\n## THESIS HEALTH (per holding)")
@@ -428,6 +453,21 @@ def _normalize_note(raw: dict | None, meta: dict) -> dict | None:
             return []
         return [{"symbol": s, "insight_id": insight_by_symbol.get(s)}]
 
+    # Top market news — the 3 broad-market stories + Dawo's analysis.
+    market_news: list[dict] = []
+    for m in (raw.get("market_news") or []):
+        if not isinstance(m, dict):
+            continue
+        headline_m = _clean_str(m.get("headline"), 200)
+        analysis = _clean_str(m.get("analysis"), 500)
+        if not headline_m or not analysis:
+            continue
+        if _contains_advice(analysis):
+            continue
+        market_news.append({"headline": headline_m, "analysis": analysis})
+        if len(market_news) >= 3:
+            break
+
     # Stock notes — drop malformed/empty + any that trip the advice filter.
     stock_notes: list[dict] = []
     for n in (raw.get("stock_notes") or []):
@@ -474,6 +514,7 @@ def _normalize_note(raw: dict | None, meta: dict) -> dict | None:
     return {
         "headline": headline or (market_take[:120] if market_take else "Your portfolio brief"),
         "market_take": market_take,
+        "market_news": market_news,
         "portfolio_read": portfolio_read,
         "stock_notes": stock_notes,
         "idea_pitch": idea_pitch,
@@ -494,7 +535,8 @@ def _persist_note(user_id: str, note: dict, evidence_refs: list[dict]) -> None:
         asof = date.today().isoformat()
         is_pg = eng.dialect.name != "sqlite"
         sections = {k: note.get(k) for k in
-                    ("headline", "market_take", "portfolio_read", "stock_notes", "idea_pitch", "watch_items")}
+                    ("headline", "market_take", "market_news", "portfolio_read",
+                     "stock_notes", "idea_pitch", "watch_items")}
         params = {
             "uid": user_id, "asof": asof,
             "sections": json.dumps(sections),
