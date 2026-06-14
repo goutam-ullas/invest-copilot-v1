@@ -32,6 +32,17 @@ ADVISOR_PROACTIVE_INSIGHTS_ENABLED = os.getenv("ADVISOR_PROACTIVE_INSIGHTS_ENABL
 INSIGHTS_CACHE_TTL = int(os.getenv("INSIGHTS_CACHE_TTL", "300"))  # 5 minutes
 INSIGHTS_BACKGROUND_BUILD = os.getenv("INSIGHTS_BACKGROUND_BUILD", "1").lower() in ("1", "true", "yes")
 
+# Cross-day re-emission cooldown. A persistent *state* condition (e.g. a still-true
+# accounting flag, an unchanged view) used to write a fresh row every single run —
+# the same NVDA "Accounting risk flag raised" appeared once per day, so the 7-day
+# feed/digest showed it 5-7 times. We suppress an identical (type, symbol, headline)
+# insight if one was already persisted within this window. Genuine *events* carry
+# distinct headlines (different numbers/dates) so they still surface each occurrence.
+INSIGHT_REEMIT_COOLDOWN_DAYS = int(os.getenv("INSIGHT_REEMIT_COOLDOWN_DAYS", "7"))
+# Ephemeral, regenerated-fresh types (filtered out of the feed) keep the original
+# same-day dedup only — a new day's pulse/all-clear must still write.
+_EPHEMERAL_INSIGHT_TYPES = {"portfolio_pulse", "portfolio_all_clear", "target_change"}
+
 # Process-level TTL cache: user_id → (timestamp, insights_list)
 _INSIGHTS_CACHE: dict[str, tuple[float, list[dict]]] = {}
 _BUILDING: set[str] = set()  # users currently being built in background
@@ -2738,30 +2749,51 @@ def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
     A symbol-less insight (NULL symbol) is keyed on (user_id, date, type)
     alone — at most one of each portfolio-wide type per day.
     """
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    cooldown_since = (now - timedelta(days=INSIGHT_REEMIT_COOLDOWN_DAYS)).strftime("%Y-%m-%d")
     is_sqlite = eng.dialect.name == "sqlite"
     dismissed_default = "0" if is_sqlite else "false"
 
     with eng.begin() as conn:
-        # Load today's existing (type, symbol) tuples for this user once,
-        # so the loop is one round-trip + N inserts.
-        existing_rows = conn.execute(
+        # Same-day (type, symbol) tuples — the original per-run dedup. One
+        # round-trip + N inserts.
+        today_rows = conn.execute(
             text(
                 "SELECT type, COALESCE(symbol, '') AS sym FROM user_advisor_insights "
                 "WHERE user_id = :user_id AND insight_date = :insight_date"
             ),
             {"user_id": user_id, "insight_date": today},
         ).all()
-        existing: set[tuple[str, str]] = {
+        existing_today: set[tuple[str, str]] = {
             (str(r._mapping["type"]), str(r._mapping["sym"] or ""))
-            for r in existing_rows
+            for r in today_rows
+        }
+
+        # Cross-day cooldown — identical (type, symbol, headline) within the
+        # window. Stops a still-true state insight from re-emitting a fresh row
+        # every day and flooding the 7-day feed/digest.
+        window_rows = conn.execute(
+            text(
+                "SELECT type, COALESCE(symbol, '') AS sym, COALESCE(headline, '') AS hl "
+                "FROM user_advisor_insights "
+                "WHERE user_id = :user_id AND insight_date >= :since"
+            ),
+            {"user_id": user_id, "since": cooldown_since},
+        ).all()
+        existing_window: set[tuple[str, str, str]] = {
+            (str(r._mapping["type"]), str(r._mapping["sym"] or ""), str(r._mapping["hl"] or ""))
+            for r in window_rows
         }
 
         for ins in insights:
             t = str(ins.get("type", "general"))
             sym = str(ins.get("symbol") or "")
-            if (t, sym) in existing:
+            hl = str(ins.get("headline") or "")
+            if (t, sym) in existing_today:
                 continue  # already persisted today; skip the duplicate
+            if t not in _EPHEMERAL_INSIGHT_TYPES and (t, sym, hl) in existing_window:
+                continue  # identical insight emitted within the cooldown window
             data_json = json.dumps(ins.get("data_json") or {})
             conn.execute(
                 text(
@@ -2786,4 +2818,5 @@ def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
                     "data_json": data_json,
                 },
             )
-            existing.add((t, sym))
+            existing_today.add((t, sym))
+            existing_window.add((t, sym, hl))

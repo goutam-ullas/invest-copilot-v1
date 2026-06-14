@@ -1341,18 +1341,20 @@ def get_insights_feed(
                 ORDER BY insight_date DESC, id ASC
                 LIMIT :lim
                 """
-            ), {"uid": user_id, "since": since_param, "lim": limit * 2}).all()
+            ), {"uid": user_id, "since": since_param, "lim": limit * 4}).all()
 
-        # 2026-05-18 — read-time dedupe on (date, type, symbol). Existing
-        # rows persisted before the dedupe shipped don't pollute the feed.
-        # ORDER BY insight_date DESC, id ASC keeps the EARLIEST row per
-        # tuple per day (so view/react state on the first emission is
-        # what we surface).
+        # 2026-06-14 — read-time dedupe across the whole window on
+        # (type, symbol, headline), NOT per-day. A still-true state insight
+        # (e.g. an accounting flag) used to write one row per day, so the
+        # 7-day feed showed it 5-7 times; keying on the message collapses
+        # those to a single row while genuine events (distinct headlines) still
+        # surface. ORDER BY insight_date DESC surfaces the latest copy. Fetch
+        # 4x the limit so heavy historical dupes don't starve the visible feed.
         seen: set[tuple[str, str, str]] = set()
         items: list[dict] = []
         for r in rows:
             d = dict(r._mapping)
-            key = (str(d.get("insight_date") or ""), str(d.get("type") or ""), str(d.get("symbol") or ""))
+            key = (str(d.get("type") or ""), str(d.get("symbol") or ""), str(d.get("headline") or ""))
             if key in seen:
                 continue
             seen.add(key)
