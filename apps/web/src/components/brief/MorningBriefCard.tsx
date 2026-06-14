@@ -231,15 +231,8 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
 
   return (
     <div style={{ marginBottom: 14 }}>
-      {/* The Analyst's Note leads when present; the structured sections below
-          become the evidence layer under a quiet "The detail" divider. */}
-      {narrative && <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />}
-      {narrative && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "16px 0 12px" }}>
-          <span style={{ ...LABEL, marginBottom: 0 }}>The detail</span>
-          <span style={{ flex: 1, height: 1, background: "var(--border-soft, var(--border))" }} />
-        </div>
-      )}
+      {/* The crisp at-a-glance summary leads; the written Analyst's Note
+          follows below under a "Dawo's read" divider. */}
       {/* Snapshot: pulse verdict + (optional) top movers. Value is context, not hero. */}
       <div style={{ paddingBottom: 10, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
@@ -371,6 +364,17 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
             </button>
           )}
         </div>
+      )}
+
+      {/* Dawo's read — the written Analyst's Note, below the at-a-glance summary. */}
+      {narrative && (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "16px 0 12px" }}>
+            <span style={{ ...LABEL, marginBottom: 0 }}>Dawo&apos;s read</span>
+            <span style={{ flex: 1, height: 1, background: "var(--border-soft, var(--border))" }} />
+          </div>
+          <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />
+        </>
       )}
     </div>
   );
