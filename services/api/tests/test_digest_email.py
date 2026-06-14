@@ -1,0 +1,106 @@
+"""Tests for the weekly digest email fixes (2026-06-14):
+F1 batch join cast, F2 Supabase email backfill, F3 per-symbol dedup, F4
+failure-sentinel logging.
+"""
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from sqlalchemy import create_engine, text
+
+import app.engines.digest_email as de
+import app.engines.email_sender as es
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    eng = create_engine(f"sqlite:///{tmp_path / 'd.db'}")
+    with eng.connect() as c:
+        c.execute(text("CREATE TABLE app_users (id TEXT PRIMARY KEY, email TEXT, digest_opt_in INTEGER DEFAULT 1, is_demo INTEGER DEFAULT 0, email_optout INTEGER DEFAULT 0)"))
+        c.execute(text("CREATE TABLE portfolio_positions (account_id TEXT, symbol TEXT, user_id TEXT, qty REAL, PRIMARY KEY(account_id, symbol))"))
+        c.execute(text("CREATE TABLE user_advisor_insights (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, type TEXT, symbol TEXT, headline TEXT, detail TEXT, urgency TEXT, insight_date TEXT, dismissed INTEGER DEFAULT 0, viewed_at TEXT, data_json TEXT)"))
+        c.execute(text("CREATE TABLE email_log (id INTEGER PRIMARY KEY AUTOINCREMENT, email_lower TEXT, dedup_key TEXT, email_type TEXT, status TEXT DEFAULT 'sent', created_at TEXT, UNIQUE(email_lower, dedup_key))"))
+        c.commit()
+    monkeypatch.setattr(de, "get_engine", lambda: eng)
+    monkeypatch.setattr(es, "get_engine", lambda: eng)
+    monkeypatch.setattr(de, "DIGEST_EMAIL_ENABLED", True)
+    return eng
+
+
+def _insight(c, uid, typ, sym, urg="high", date="2026-06-14"):
+    c.execute(text("INSERT INTO user_advisor_insights (user_id, type, symbol, headline, detail, urgency, insight_date, dismissed) VALUES (:u,:t,:s,:h,:d,:ur,:dt,0)"),
+              {"u": uid, "t": typ, "s": sym, "h": f"{sym} {typ}", "d": "detail", "ur": urg, "dt": date})
+
+
+def test_dedup_by_symbol(db):
+    uid = "u1"
+    with db.connect() as c:
+        for _ in range(3):
+            _insight(c, uid, "forensic_flag", "NVDA")
+        c.commit()
+    picks = de.pick_top_insights_for_digest(uid, limit=3)
+    syms = [p["symbol"] for p in picks]
+    assert syms == ["NVDA"], f"expected 1 NVDA row after dedup, got {syms}"
+
+
+def test_dedup_keeps_distinct_symbols(db):
+    uid = "u1"
+    with db.connect() as c:
+        _insight(c, uid, "forensic_flag", "NVDA")
+        _insight(c, uid, "forensic_flag", "NVDA")
+        _insight(c, uid, "rating_change", "AAPL")
+        _insight(c, uid, "big_price_move", "TSLA")
+        c.commit()
+    picks = de.pick_top_insights_for_digest(uid, limit=3)
+    assert sorted(p["symbol"] for p in picks) == ["AAPL", "NVDA", "TSLA"]
+
+
+def test_batch_join_runs_and_sends(db, monkeypatch):
+    uid = str(uuid.uuid4())
+    sent_to = []
+    monkeypatch.setattr(de, "_send", lambda to, subj, body, **kw: sent_to.append(to) or True)
+    monkeypatch.setattr(de, "sync_user_emails", lambda *a, **k: {"ok": True, "updated": 0})
+    monkeypatch.setattr(de, "DIGEST_SEND_PACING_MS", 0)
+    with db.connect() as c:
+        c.execute(text("INSERT INTO app_users (id, email, digest_opt_in) VALUES (:i,:e,1)"), {"i": uid, "e": "contact@example.com"})
+        c.execute(text("INSERT INTO portfolio_positions (account_id, symbol, user_id, qty) VALUES ('a','NVDA',:u,10)"), {"u": uid})
+        _insight(c, uid, "forensic_flag", "NVDA")
+        c.commit()
+    res = de.run_daily_digest_batch()
+    assert res["ok"] is True, res
+    assert res["eligible"] == 1
+    assert sent_to == ["contact@example.com"]
+
+
+def test_sync_user_emails_backfills(db, monkeypatch):
+    uid = str(uuid.uuid4())
+    with db.connect() as c:
+        c.execute(text("INSERT INTO app_users (id, email) VALUES (:i, NULL)"), {"i": uid})
+        c.commit()
+
+    class FakeResp:
+        status_code = 200
+        def json(self):
+            return {"users": [{"id": uid, "email": "contact@example.com"}]}
+
+    class FakeSettings:
+        SUPABASE_URL = "https://x.supabase.co"
+        SUPABASE_SERVICE_ROLE_KEY = "svc"
+    monkeypatch.setattr(de, "settings", FakeSettings())
+    monkeypatch.setattr("requests.get", lambda *a, **k: FakeResp())
+    res = de.sync_user_emails()
+    assert res["ok"] is True
+    assert res["updated"] == 1
+    with db.connect() as c:
+        em = c.execute(text("SELECT email FROM app_users WHERE id=:i"), {"i": uid}).scalar()
+    assert em == "contact@example.com"
+
+
+def test_record_batch_run_writes_sentinel(db):
+    de._record_batch_run("failed", error="boom")
+    with db.connect() as c:
+        row = c.execute(text("SELECT email_type, status FROM email_log WHERE email_lower='__digest_batch__'")).fetchone()
+    assert row is not None
+    assert row[0] == "digest_batch"
+    assert row[1] == "failed"

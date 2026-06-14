@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
+from ..core.config import settings
 from ..db import get_engine
 from . import email_sender
 from .email_sender import APP_BASE_URL, _send, _email_footer, is_email_opted_out
@@ -97,7 +98,18 @@ def pick_top_insights_for_digest(user_id: str, limit: int = DIGEST_LIMIT) -> lis
         _URGENCY_RANK.get(str(i.get("urgency", "normal")), 1),
         _TYPE_PRIORITY.get(str(i.get("type", "")), 99),
     ))
-    return items[:limit]
+    # Dedup so the "N updates" are N DISTINCT things: keep only the top-ranked
+    # insight per symbol (portfolio-level / symbol-less items are keyed by type
+    # so unrelated ones aren't collapsed). Prevents e.g. "NVDA forensic flag" ×3.
+    seen: set[str] = set()
+    deduped: list[dict] = []
+    for i in items:
+        key = str(i.get("symbol") or "").upper() or f"_type:{i.get('type')}"
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(i)
+    return deduped[:limit]
 
 
 def render_digest_html(insights: list[dict], updates_url: str) -> str:
@@ -185,11 +197,99 @@ def send_user_digest(user_id: str, email: str) -> dict:
     return {"ok": True, "sent": sent_ok, "count": len(insights)}
 
 
+def sync_user_emails(per_page: int = 1000, max_pages: int = 50) -> dict:
+    """Backfill app_users.email from Supabase auth (the source of truth).
+
+    app_users rows are created from portfolio_positions with a NULL email
+    ("filled on next login via JWT") and most never get one — so the digest's
+    `au.email IS NOT NULL` filter excludes ~95% of real users. Pull emails from
+    the Supabase Admin API and populate app_users.email where missing.
+
+    app_users.id == the Supabase auth user id. Best-effort; never raises.
+    """
+    url = (settings.SUPABASE_URL or "").rstrip("/")
+    key = settings.SUPABASE_SERVICE_ROLE_KEY
+    if not url or not key:
+        return {"ok": False, "reason": "supabase_admin_not_configured"}
+    import requests
+    headers = {"Authorization": f"Bearer {key}", "apikey": key}
+    seen, updated = 0, 0
+    try:
+        eng = get_engine()
+        for page in range(1, max_pages + 1):
+            resp = requests.get(
+                f"{url}/auth/v1/admin/users", headers=headers,
+                params={"page": page, "per_page": per_page}, timeout=20,
+            )
+            if resp.status_code != 200:
+                log.warning("sync_user_emails: admin/users HTTP %s: %s", resp.status_code, resp.text[:200])
+                break
+            data = resp.json()
+            users = data.get("users", []) if isinstance(data, dict) else (data or [])
+            if not users:
+                break
+            with eng.connect() as conn:
+                for u in users:
+                    uid = u.get("id")
+                    em = (u.get("email") or "").strip()
+                    seen += 1
+                    if not uid or not em:
+                        continue
+                    res = conn.execute(text(
+                        "UPDATE app_users SET email = :em "
+                        "WHERE CAST(id AS TEXT) = :uid AND (email IS NULL OR email = '')"
+                    ), {"em": em, "uid": str(uid)})
+                    updated += (res.rowcount or 0)
+                conn.commit()
+            if len(users) < per_page:
+                break
+        log.info("sync_user_emails: seen=%d updated=%d", seen, updated)
+        return {"ok": True, "seen": seen, "updated": updated}
+    except Exception as e:
+        log.warning("sync_user_emails failed (non-blocking): %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def _record_batch_run(status: str, *, eligible: int = 0, sent: int = 0,
+                      skipped: int = 0, failed: int = 0, error: str | None = None) -> None:
+    """Persist a per-run sentinel to email_log so the digest batch's outcome is
+    queryable (an empty email_log otherwise can't tell 'quiet' from 'crashed' —
+    which is exactly how the uuid=text join bug sat undetected). Best-effort;
+    never raises into the batch."""
+    try:
+        eng = get_engine()
+        now = datetime.now(timezone.utc).isoformat()
+        dk = f"run:{datetime.now(timezone.utc).strftime('%G-W%V')}"
+        with eng.connect() as conn:
+            try:
+                conn.execute(text(
+                    "INSERT INTO email_log (email_lower, dedup_key, email_type, status, created_at) "
+                    "VALUES ('__digest_batch__', :dk, 'digest_batch', :st, :now)"
+                ), {"dk": dk, "st": status, "now": now})
+            except Exception:
+                conn.rollback()
+                conn.execute(text(
+                    "UPDATE email_log SET status = :st, created_at = :now "
+                    "WHERE email_lower = '__digest_batch__' AND dedup_key = :dk"
+                ), {"dk": dk, "st": status, "now": now})
+            conn.commit()
+        log.info("digest_email: batch recorded — status=%s eligible=%d sent=%d skipped=%d failed=%d%s",
+                 status, eligible, sent, skipped, failed, f" error={error}" if error else "")
+    except Exception as e:
+        log.warning("digest_email: _record_batch_run failed (non-blocking): %s", e)
+
+
 def run_daily_digest_batch() -> dict:
     """Iterate opt-in active users and send the digest. Returns summary."""
     if not DIGEST_EMAIL_ENABLED:
         log.info("digest_email: DIGEST_EMAIL_ENABLED=0 — skipping batch")
         return {"ok": True, "sent": 0, "skipped": True}
+    # Refresh emails from Supabase auth first so newly-onboarded users (whose
+    # app_users.email is NULL until a login happens to write it) are reachable.
+    try:
+        sync_user_emails()
+    except Exception as e:
+        log.warning("digest_email: pre-batch email sync failed (non-blocking): %s", e)
     eng = get_engine()
     sent = 0
     skipped = 0
@@ -199,11 +299,15 @@ def run_daily_digest_batch() -> dict:
             # Active users (hold ≥1 position) with an email, who haven't opted
             # out of the digest. digest_opt_in defaults TRUE; the global
             # email_optout still hard-gates every send in _send().
+            # NOTE (2026-06-14): app_users.id is uuid, portfolio_positions.user_id
+            # is text — CAST so the join doesn't raise `operator uuid = text`
+            # (that error silently zeroed every batch). Demo users have no email
+            # so the email filter already excludes them.
             true_val = "1" if eng.dialect.name == "sqlite" else "TRUE"
             rows = conn.execute(text(f"""
                 SELECT DISTINCT pp.user_id, au.email
                 FROM portfolio_positions pp
-                JOIN app_users au ON au.id = pp.user_id
+                JOIN app_users au ON CAST(au.id AS TEXT) = pp.user_id
                 WHERE pp.qty > 0
                   AND au.email IS NOT NULL
                   AND (au.digest_opt_in IS NULL OR au.digest_opt_in = {true_val})
@@ -211,6 +315,7 @@ def run_daily_digest_batch() -> dict:
             """)).fetchall()
     except Exception as exc:
         log.exception("digest_email: batch query failed: %s", exc)
+        _record_batch_run("failed", error=str(exc)[:300])
         return {"ok": False, "error": str(exc)}
 
     for r in rows:
@@ -228,5 +333,6 @@ def run_daily_digest_batch() -> dict:
         except Exception as exc:
             log.warning("digest_email: send failed for %s: %s", uid, exc)
             failed += 1
-    log.info("digest_email: batch done — sent=%d skipped=%d failed=%d", sent, skipped, failed)
-    return {"ok": True, "sent": sent, "skipped": skipped, "failed": failed}
+    log.info("digest_email: batch done — eligible=%d sent=%d skipped=%d failed=%d", len(rows), sent, skipped, failed)
+    _record_batch_run("ok", eligible=len(rows), sent=sent, skipped=skipped, failed=failed)
+    return {"ok": True, "eligible": len(rows), "sent": sent, "skipped": skipped, "failed": failed}
