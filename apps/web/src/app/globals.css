@@ -9676,9 +9676,8 @@ body {
 
 [data-theme="light"] body {
   background:
-    radial-gradient(900px 560px at 8% -10%, rgba(var(--accent-rgb), 0.13), transparent 64%),
-    radial-gradient(760px 520px at 92% 6%, rgba(34, 211, 238, 0.11), transparent 62%),
-    linear-gradient(180deg, #f7fbff 0%, var(--bg) 44%, #e8eef6 100%);
+    radial-gradient(1000px 640px at 0% -24%, rgba(var(--accent-rgb), 0.05), transparent 60%),
+    linear-gradient(180deg, #f9fbfe 0%, var(--bg) 48%, #e9eff6 100%);
 }
 
 .landing,
@@ -9946,9 +9945,8 @@ textarea.input:focus {
   --muted: #5d6b7c;
   --text-2: #39475b;
   --page-sheen:
-    radial-gradient(980px 620px at 8% -16%, rgba(var(--accent-rgb), 0.17), transparent 62%),
-    radial-gradient(760px 520px at 92% 4%, rgba(72, 211, 255, 0.14), transparent 62%),
-    linear-gradient(180deg, #f8fbff 0%, #eaf1f8 43%, #e5ecf5 100%);
+    radial-gradient(1000px 640px at 0% -24%, rgba(var(--accent-rgb), 0.05), transparent 60%),
+    linear-gradient(180deg, #f9fbfe 0%, #eef3f9 48%, #e9eff6 100%);
   --surface-glass:
     linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.84)),
     color-mix(in srgb, var(--card) 96%, var(--accent) 4%);
