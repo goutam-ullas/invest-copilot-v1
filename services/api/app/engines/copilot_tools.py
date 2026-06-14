@@ -427,18 +427,18 @@ def _peer_comparison(params: dict, user_id: str | None = None) -> dict:
     if gate is not None:
         return gate
 
-    from .comps_engine import fetch_comps_analysis
+    from .comps_engine import fetch_comps
     from ..db import get_engine
     from sqlalchemy import text
 
-    # Get comps
-    comps = fetch_comps_analysis(symbol)
+    # Get comps (latest persisted comps row for this symbol).
+    comps = fetch_comps(symbol)
 
     # Get consensus data for the symbol and peers
     eng = get_engine()
     peers = [symbol]
-    if comps and comps.get("peers"):
-        peers.extend([p.get("symbol", "") for p in comps["peers"] if p.get("symbol")])
+    if comps and comps.get("peer_symbols"):
+        peers.extend([str(p) for p in comps["peer_symbols"] if p])
 
     with eng.connect() as conn:
         rows = conn.execute(
@@ -3372,18 +3372,23 @@ def _compare_symbols(params: dict, user_id: str | None = None) -> dict:
     dimensions = [d for d in raw_dims if d in valid_dims][:4] or ["quality", "valuation"]
 
     # Per-dimension tool plan. Each entry is (tool_name, params_builder).
-    # The frontend CompareResultCard reads these results.
+    # The frontend CompareResultCard reads these results. Only tools the
+    # card actually distills are listed — peer_comparison was dropped (the
+    # card never read it and it added a slow, often-empty call per symbol),
+    # and momentum now reads valuation_deep_dive's price_snapshot since
+    # estimate_momentum is a portfolio-level tool (returns `holdings`, no
+    # per-symbol momentum). valuation_deep_dive carries fwd P/E, EV/EBITDA,
+    # the analyst target range, and the 52-week price snapshot, so it feeds
+    # both the valuation and momentum cells off a single (deduped) call.
     dim_tools: dict[str, list[tuple[str, dict]]] = {
         "quality": [
             ("forensic_check", {"symbol": None}),
-            ("peer_comparison", {"symbol": None}),
         ],
         "valuation": [
             ("valuation_deep_dive", {"symbol": None}),
-            ("peer_comparison", {"symbol": None}),
         ],
         "momentum": [
-            ("estimate_momentum", {"symbol": None}),
+            ("valuation_deep_dive", {"symbol": None}),
         ],
         "risk": [
             ("forensic_check", {"symbol": None}),
@@ -3392,8 +3397,9 @@ def _compare_symbols(params: dict, user_id: str | None = None) -> dict:
 
     def _research_symbol(sym: str) -> dict:
         """Run all required tools for one symbol, dedup across dimensions
-        so peer_comparison + forensic_check (shared by quality and risk)
-        aren't called twice."""
+        so a tool shared by multiple dimensions (forensic_check across
+        quality+risk, valuation_deep_dive across valuation+momentum) isn't
+        called twice."""
         # Collect unique (tool_name, params) keys needed for this symbol.
         needed: dict[str, dict] = {}
         for dim in dimensions:

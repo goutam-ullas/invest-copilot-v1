@@ -86,6 +86,22 @@ function fmtScore(x: number | null | undefined, digits = 1): string {
   return x.toFixed(digits);
 }
 
+// valuation_deep_dive returns several multiples as numeric STRINGS
+// (e.g. fundamentals.pe_fwd = "45.17"). Coerce string|number → finite
+// number, else null — so a `typeof === "number"` gate doesn't reject them.
+function numify(x: unknown): number | null {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function fmtSignedPct(x: number, digits = 0): string {
+  return `${x > 0 ? "+" : ""}${x.toFixed(digits)}%`;
+}
+
 // Per-dimension distillation: pluck the 1-2 most decision-useful
 // metrics from the tool results and apply standard thresholds.
 function distillCell(
@@ -115,37 +131,66 @@ function distillCell(
   }
 
   if (dim === "valuation") {
-    // valuation_deep_dive output shape varies — try common locations.
+    // valuation_deep_dive returns `fundamentals` (pe_fwd/ev_ebitda/ps_fwd as
+    // numeric strings), `target_range` (analyst expected/base fair value), and
+    // `price_snapshot` (live price). Lead with upside-to-fair-value — the
+    // verdict-relevant number — then the multiples (neutral; absolute levels
+    // are sector-relative, so we don't red-flag a high-growth P/E).
     const dd = tools.valuation_deep_dive || {};
-    const summary = dd.summary || dd.valuation || {};
-    const fwdPe = summary.pe_fwd ?? summary.forward_pe ?? dd.pe_fwd;
-    const evEbitda = summary.ev_ebitda ?? dd.ev_ebitda;
+    const fund = dd.fundamentals || {};
+    const snap = dd.price_snapshot || {};
+    const tr = dd.target_range || {};
+    const summary = dd.summary || dd.valuation || {}; // legacy fallback
     const out: CellMetric[] = [];
-    if (typeof fwdPe === "number") {
-      const tone: Tone = fwdPe < 15 ? "good" : fwdPe < 25 ? "warn" : "bad";
-      out.push({ label: "Fwd P/E", value: fmtMultiple(fwdPe), tone, term: "pe_fwd" });
+
+    const price = numify(snap.price ?? fund.price);
+    const fair = numify(tr.expected ?? tr.target_base);
+    if (price && fair && price > 0) {
+      const upside = (fair / price - 1) * 100;
+      // Downside to Dawo's fair value is a genuine valuation caution.
+      const tone: Tone = upside >= -5 ? "good" : upside >= -20 ? "warn" : "bad";
+      out.push({ label: "Upside to fair value", value: fmtSignedPct(upside), tone });
     }
-    if (typeof evEbitda === "number") {
-      const tone: Tone = evEbitda < 12 ? "good" : evEbitda < 20 ? "warn" : "bad";
-      out.push({ label: "EV/EBITDA", value: fmtMultiple(evEbitda), tone, term: "ev_ebitda" });
+
+    const fwdPe = numify(fund.pe_fwd ?? summary.pe_fwd ?? summary.forward_pe ?? dd.pe_fwd);
+    if (fwdPe && fwdPe > 0) {
+      out.push({ label: "Fwd P/E", value: fmtMultiple(fwdPe), tone: "good", term: "pe_fwd" });
     }
-    return out.slice(0, 2);
+    const evEbitda = numify(fund.ev_ebitda ?? summary.ev_ebitda ?? dd.ev_ebitda);
+    if (evEbitda && evEbitda > 0) {
+      out.push({ label: "EV/EBITDA", value: fmtMultiple(evEbitda), tone: "good", term: "ev_ebitda" });
+    }
+    return out.slice(0, 3);
   }
 
   if (dim === "momentum") {
+    // estimate_momentum is a portfolio-level tool (returns `holdings`), so
+    // per-symbol momentum is derived from valuation_deep_dive's price_snapshot
+    // — where the price sits in its 52-week range, the cleanest per-symbol
+    // momentum signal we have. Prefer real trailing-return fields if present.
     const em = tools.estimate_momentum || {};
-    const revisions = em.revisions ?? em.eps_revisions_pct ?? em.revision_pct;
-    const ret6m = em.ret_6m ?? em.price_momentum_6m ?? em.return_6m;
+    const dd = tools.valuation_deep_dive || {};
+    const snap = dd.price_snapshot || {};
     const out: CellMetric[] = [];
-    if (typeof revisions === "number") {
-      const tone: Tone = revisions > 2 ? "good" : revisions > -2 ? "muted" : "bad";
-      out.push({ label: "Est. revisions", value: fmtPct(revisions), tone });
-    }
-    if (typeof ret6m === "number") {
+
+    const ret6m = numify(em.ret_6m ?? em.price_momentum_6m ?? em.return_6m);
+    if (ret6m != null) {
       const tone: Tone = ret6m > 10 ? "good" : ret6m > -5 ? "muted" : "bad";
       out.push({ label: "6-mo return", value: fmtPct(ret6m), tone });
     }
-    return out.slice(0, 2);
+
+    const price = numify(snap.price);
+    const lo = numify(snap["52w_low"]);
+    const hi = numify(snap["52w_high"]);
+    if (price != null && lo != null && hi != null && hi > lo) {
+      const pos = ((price - lo) / (hi - lo)) * 100;
+      // Near 52-wk highs = strong trend; near lows = weak. Caution, not risk.
+      const tone: Tone = pos >= 50 ? "good" : pos >= 25 ? "muted" : "warn";
+      out.push({ label: "52-wk range", value: `${pos.toFixed(0)}%`, tone });
+      const offHigh = (price / hi - 1) * 100;
+      out.push({ label: "Off 52-wk high", value: fmtSignedPct(offHigh), tone: "good" });
+    }
+    return out.slice(0, 3);
   }
 
   if (dim === "risk") {
@@ -184,15 +229,30 @@ function dimScalar(dim: Dimension, tools: Record<string, any> | undefined): { va
     return typeof f === "number" ? { value: f, lowerIsBetter: false } : null;
   }
   if (dim === "valuation") {
+    // Leads on value = most upside to fair value (higher is better). Fall
+    // back to the cheapest forward P/E when no target range is available.
     const dd = tools.valuation_deep_dive || {};
+    const snap = dd.price_snapshot || {};
+    const tr = dd.target_range || {};
+    const price = numify(snap.price ?? dd.fundamentals?.price);
+    const fair = numify(tr.expected ?? tr.target_base);
+    if (price != null && fair != null && price > 0) {
+      return { value: fair / price - 1, lowerIsBetter: false };
+    }
     const summary = dd.summary || dd.valuation || {};
-    const pe = summary.pe_fwd ?? summary.forward_pe ?? dd.pe_fwd;
-    return typeof pe === "number" && pe > 0 ? { value: pe, lowerIsBetter: true } : null;
+    const pe = numify(dd.fundamentals?.pe_fwd ?? summary.pe_fwd ?? summary.forward_pe ?? dd.pe_fwd);
+    return pe != null && pe > 0 ? { value: pe, lowerIsBetter: true } : null;
   }
   if (dim === "momentum") {
     const em = tools.estimate_momentum || {};
-    const ret6m = em.ret_6m ?? em.price_momentum_6m ?? em.return_6m;
-    return typeof ret6m === "number" ? { value: ret6m, lowerIsBetter: false } : null;
+    const ret6m = numify(em.ret_6m ?? em.price_momentum_6m ?? em.return_6m);
+    if (ret6m != null) return { value: ret6m, lowerIsBetter: false };
+    const snap = (tools.valuation_deep_dive || {}).price_snapshot || {};
+    const price = numify(snap.price), lo = numify(snap["52w_low"]), hi = numify(snap["52w_high"]);
+    if (price != null && lo != null && hi != null && hi > lo) {
+      return { value: (price - lo) / (hi - lo), lowerIsBetter: false };
+    }
+    return null;
   }
   if (dim === "risk") {
     const z = tools.forensic_check?.signals?.altman_z;
