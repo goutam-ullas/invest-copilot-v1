@@ -22,11 +22,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getInsightsFeed,
   viewInsight,
+  opportunities,
   type InsightFeedItem,
 } from "@/lib/client";
+import type { UnifiedOpportunity } from "@/lib/types";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { InsightCard } from "@/components/insights/InsightCard";
 import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
+import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
+import { useWatchlist } from "@/providers/WatchlistProvider";
+import { useChat } from "@/providers/ChatProvider";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -65,8 +70,18 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
   const [gated, setGated] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [showEarlier, setShowEarlier] = useState(false);
+  const [teaserIdeas, setTeaserIdeas] = useState<UnifiedOpportunity[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewedRef = useRef<Set<number>>(new Set());
+
+  // Ideas strip (moved from Portfolio, 2026-06-14). Watchlist + Ask-Dawo
+  // wiring so the cards keep full parity; full ranked feed lives at #opportunities.
+  const { isWatched, toggle: toggleWatch } = useWatchlist();
+  const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
+  const askDawo = useCallback((prompt: string) => {
+    toggleChatDrawer();
+    _chatSend(prompt, { screen: "updates" });
+  }, [_chatSend, toggleChatDrawer]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,6 +102,14 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
     trackEvent("updates_visited", { route_source: "screen_mount" });
     load();
   }, [load]);
+
+  // Non-blocking: idea picks for the bottom-of-Today strip (full ranked
+  // surface lives at #opportunities; this is the daily cross-discovery touchpoint).
+  useEffect(() => {
+    opportunities(10).then((d) => {
+      if (d?.opportunities) setTeaserIdeas(d.opportunities as UnifiedOpportunity[]);
+    }).catch(() => {});
+  }, []);
 
   // IntersectionObserver: mark each card viewed once it's ≥50% visible
   // for ≥800ms. Coalesce per-card so we never fire twice for the same id.
@@ -280,6 +303,44 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           })}
         </div>
       )}
+
+      {/* Ideas worth a look — moved from Portfolio (2026-06-14). Daily
+          cross-discovery touchpoint; the full ranked feed lives at
+          #opportunities. Bottom of Today: your-world content leads, ideas follow. */}
+      {(() => {
+        const picks = teaserIdeas
+          .filter((i) => !i.held && (i.view || "").toUpperCase() === "POSITIVE")
+          .sort((a, b) => (b.opportunity_score ?? 0) - (a.opportunity_score ?? 0))
+          .slice(0, 4);
+        if (picks.length === 0) return null;
+        return (
+          <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8 }}>
+              <span style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)" }}>
+                Ideas worth a look
+              </span>
+              <button
+                onClick={() => { window.location.hash = "opportunities"; }}
+                style={{ background: "none", border: "none", color: "var(--accent, #1A8FD4)", fontSize: "0.74rem", fontWeight: 600, cursor: "pointer", padding: 0 }}
+              >
+                See all →
+              </button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 12 }}>
+              {picks.map((o) => (
+                <OpportunityCard
+                  key={o.symbol}
+                  opportunity={o}
+                  onOpenResearch={onOpenResearch}
+                  isWatched={isWatched(o.symbol)}
+                  onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
+                  onAskDawo={askDawo}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
