@@ -159,7 +159,7 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              Take charge of your investments with <span style={{ color: "var(--accent)" }}>research you can check.</span>
+              Take charge of your investments with <span style={{ color: "var(--accent)" }}>institutional-grade research</span>
             </h1>
             <p className="landingSub">
               Institutional-grade analysis in plain language. Dawo runs the valuation, checks the
