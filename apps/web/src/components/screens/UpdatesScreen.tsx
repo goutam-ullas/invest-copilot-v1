@@ -8,10 +8,12 @@
  * and from the mobile Pulse tab (which now navigates here rather than
  * opening the DailyBriefCard artifact).
  *
- * Layout: three grouped sections (Today / Yesterday / Earlier this week)
- * rendered with the shared InsightCard. Last-refreshed timestamp + manual
- * refresh button at the top. PostHog `updates_visited` event fires on
- * mount with a route_source attribute.
+ * Layout (2026-06-14): morning brief → "Ideas worth a look" (channel-diverse)
+ * → "What changed" (a high-urgency "Needs attention" lead, then the rest
+ * grouped by category — Thesis & quality / Earnings & analyst / Filings &
+ * events / Price & market / Portfolio & goals — replacing the old date
+ * grouping). Rendered with the shared InsightCard. PostHog `updates_visited`
+ * fires on mount with a route_source attribute.
  *
  * View tracking: an IntersectionObserver watches each card; when a card
  * crosses ≥50% visible for ≥800ms, we mark it viewed once (POST
@@ -37,31 +39,41 @@ type Props = {
   onOpenResearch: (symbol: string) => void;
 };
 
-type GroupKey = "today" | "yesterday" | "earlier";
+// "What changed" organization (2026-06-14) — high-urgency items lead in a
+// "Needs attention" tier; the rest group into importance-ordered categories
+// (replaces the old today/yesterday/earlier date grouping).
+const CATEGORY_ORDER = ["thesis", "earnings", "filings", "price", "portfolio"] as const;
+type CategoryKey = (typeof CATEGORY_ORDER)[number];
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function yesterdayISO(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
-
-function groupForDate(insightDate: string): GroupKey {
-  const today = todayISO();
-  const yesterday = yesterdayISO();
-  if (insightDate === today) return "today";
-  if (insightDate === yesterday) return "yesterday";
-  return "earlier";
-}
-
-const GROUP_LABELS: Record<GroupKey, string> = {
-  today: "Today",
-  yesterday: "Yesterday",
-  earlier: "Earlier this week",
+const CATEGORY_LABELS: Record<CategoryKey, string> = {
+  thesis: "Thesis & quality",
+  earnings: "Earnings & analyst",
+  filings: "Filings & events",
+  price: "Price & market",
+  portfolio: "Portfolio & goals",
 };
+// Lower-signal categories collapse by default to keep the surface scannable.
+const CATEGORY_DEFAULT_OPEN: Record<CategoryKey, boolean> = {
+  thesis: true, earnings: true, filings: true, price: false, portfolio: false,
+};
+const TYPE_CATEGORY: Record<string, CategoryKey> = {
+  forensic_flag: "thesis", view_change: "thesis", conviction_change: "thesis",
+  thesis_updated: "thesis", variant_perception_changed: "thesis", target_change: "thesis",
+  earnings_beat_miss: "earnings", earnings_upcoming: "earnings", rating_change: "earnings",
+  consensus_shifted: "earnings", estimate_revision: "earnings",
+  filing_dropped: "filings", material_event: "filings", catalyst_window: "filings",
+  insider_transaction: "filings", splits_corp_action: "filings",
+  big_price_move: "price", fifty_two_week_extreme: "price", sector_move: "price",
+  macro_regime_change: "price", market_context: "price", news_sentiment: "price",
+  short_interest_change: "price",
+  portfolio_milestone: "portfolio", concentration_drift: "portfolio", goal_behind: "portfolio",
+  goal_on_track: "portfolio", goal_milestone_hit: "portfolio", action_reminder: "portfolio",
+};
+const categoryFor = (type: string): CategoryKey => TYPE_CATEGORY[type] || "price";
+const isHigh = (u: string | null | undefined) => (u || "").toLowerCase() === "high";
+
+// Ideas channel priority for the Today pick (mirrors backend _assign_channel order).
+const CHANNEL_PRIORITY = ["highest_upside", "portfolio_fit", "contrarian", "goal_alignment"];
 
 export function UpdatesScreen({ onOpenResearch }: Props) {
   const [items, setItems] = useState<InsightFeedItem[]>([]);
@@ -69,7 +81,10 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
   const [gated, setGated] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
-  const [showEarlier, setShowEarlier] = useState(false);
+  const [expandedCats, setExpandedCats] = useState<Set<CategoryKey>>(
+    () => new Set(CATEGORY_ORDER.filter((c) => CATEGORY_DEFAULT_OPEN[c])),
+  );
+  const [showAllNeeds, setShowAllNeeds] = useState(false);
   const [teaserIdeas, setTeaserIdeas] = useState<UnifiedOpportunity[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewedRef = useRef<Set<number>>(new Set());
@@ -159,14 +174,28 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
     };
   }, [items]);
 
-  const grouped = useMemo(() => {
-    const g: Record<GroupKey, InsightFeedItem[]> = { today: [], yesterday: [], earlier: [] };
-    for (const item of items) {
-      const key = groupForDate(item.insight_date);
-      g[key].push(item);
+  // High-urgency items lead ("Needs attention"); the rest bucket by category.
+  // Newest-first within each group.
+  const { needsAttention, byCategory } = useMemo(() => {
+    const byTime = [...items].sort(
+      (a, b) => new Date(b.created_at || b.insight_date).getTime() - new Date(a.created_at || a.insight_date).getTime(),
+    );
+    const needs: InsightFeedItem[] = [];
+    const cats: Record<CategoryKey, InsightFeedItem[]> = { thesis: [], earnings: [], filings: [], price: [], portfolio: [] };
+    for (const item of byTime) {
+      if (isHigh(item.urgency)) needs.push(item);
+      else cats[categoryFor(item.type)].push(item);
     }
-    return g;
+    return { needsAttention: needs, byCategory: cats };
   }, [items]);
+
+  const toggleCat = useCallback((c: CategoryKey) => {
+    setExpandedCats((prev) => {
+      const next = new Set(prev);
+      if (next.has(c)) next.delete(c); else next.add(c);
+      return next;
+    });
+  }, []);
 
   const onDismissed = useCallback((id: number) => {
     setItems((prev) => prev.filter((i) => i.id !== id));
@@ -253,65 +282,27 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         </div>
       )}
 
-      {items.length > 0 && (
-        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
-          <div style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 4 }}>
-            What changed
-          </div>
-          {(["today", "yesterday", "earlier"] as GroupKey[]).map((key) => {
-            const group = grouped[key];
-            if (group.length === 0) return null;
-            // "Earlier this week" is collapsed by default — keeps the surface
-            // scannable; recent (today/yesterday) activity stays visible.
-            const collapsible = key === "earlier";
-            const open = !collapsible || showEarlier;
-            const labelStyle: React.CSSProperties = {
-              fontSize: "0.62rem", fontWeight: 600, letterSpacing: "0.04em",
-              color: "var(--muted)", opacity: 0.7, margin: "8px 0 2px", paddingLeft: 4,
-            };
-            return (
-              <section key={key} style={{ marginBottom: 10 }}>
-                {collapsible ? (
-                  <button
-                    onClick={() => setShowEarlier((v) => !v)}
-                    style={{ ...labelStyle, textTransform: "uppercase", background: "none", border: "none", cursor: "pointer", display: "block", textAlign: "left", fontFamily: "inherit" }}
-                  >
-                    {GROUP_LABELS[key]}<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length} {showEarlier ? "▴" : "›"}</span>
-                  </button>
-                ) : (
-                  <div style={labelStyle}>
-                    {GROUP_LABELS[key]}<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length}</span>
-                  </div>
-                )}
-                {/* Feed-style stack: rows share a top divider, no inter-card gap */}
-                {open && (
-                  <div style={{ display: "flex", flexDirection: "column" }}>
-                    {group.map((insight, idx) => (
-                      <InsightCard
-                        key={insight.id}
-                        insight={insight}
-                        positionInFeed={idx}
-                        isFirstInGroup={idx === 0}
-                        onOpenResearch={onOpenResearch}
-                        onDismissed={onDismissed}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Ideas worth a look — moved from Portfolio (2026-06-14). Daily
-          cross-discovery touchpoint; the full ranked feed lives at
-          #opportunities. Bottom of Today: your-world content leads, ideas follow. */}
+      {/* Ideas worth a look — promoted ABOVE "What changed" (2026-06-14):
+          opportunities are half the daily purpose. Channel-diverse pick — the
+          top overall + the top of each other channel — so you see a variety of
+          why-now, not one flavour. Full ranked feed lives at #opportunities. */}
       {(() => {
-        const picks = teaserIdeas
-          .filter((i) => !i.held && (i.view || "").toUpperCase() === "POSITIVE")
-          .sort((a, b) => (b.opportunity_score ?? 0) - (a.opportunity_score ?? 0))
-          .slice(0, 4);
+        const positive = teaserIdeas.filter((i) => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
+        if (positive.length === 0) return null;
+        const byScore = [...positive].sort((a, b) => (b.opportunity_score ?? 0) - (a.opportunity_score ?? 0));
+        const topByChannel = new Map<string, UnifiedOpportunity>();
+        for (const o of byScore) {
+          const ch = o.channel || "highest_upside";
+          if (!topByChannel.has(ch)) topByChannel.set(ch, o);
+        }
+        const picks: UnifiedOpportunity[] = [];
+        const seen = new Set<string>();
+        const add = (o?: UnifiedOpportunity) => {
+          if (o && !seen.has(o.symbol) && picks.length < 5) { seen.add(o.symbol); picks.push(o); }
+        };
+        add(byScore[0]);                                       // keep the top opportunity
+        for (const ch of [...CHANNEL_PRIORITY, ...topByChannel.keys()]) add(topByChannel.get(ch)); // + each other channel's best
+        for (const o of byScore) add(o);                       // fill to ~4-5 if channels are sparse
         if (picks.length === 0) return null;
         return (
           <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
@@ -341,6 +332,57 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           </div>
         );
       })()}
+
+      {/* What changed — high-urgency "Needs attention" first, then the rest
+          grouped by category (importance-ordered; lower two collapsed). */}
+      {items.length > 0 && (
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
+          <div style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 4 }}>
+            What changed
+          </div>
+
+          {needsAttention.length > 0 && (
+            <section style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.04em", color: "var(--tone-bad)", textTransform: "uppercase", margin: "6px 0 2px", paddingLeft: 4 }}>
+                Needs attention<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.7 }}>· {needsAttention.length}</span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                {(showAllNeeds ? needsAttention : needsAttention.slice(0, 5)).map((insight, idx) => (
+                  <InsightCard key={insight.id} insight={insight} positionInFeed={idx} isFirstInGroup={idx === 0} onOpenResearch={onOpenResearch} onDismissed={onDismissed} />
+                ))}
+              </div>
+              {needsAttention.length > 5 && (
+                <button onClick={() => setShowAllNeeds((v) => !v)} style={{ padding: "5px 0 0 14px", fontSize: "0.74rem", color: "var(--muted)", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>
+                  {showAllNeeds ? "Show fewer ▴" : `+${needsAttention.length - 5} more ›`}
+                </button>
+              )}
+            </section>
+          )}
+
+          {CATEGORY_ORDER.map((cat) => {
+            const group = byCategory[cat];
+            if (group.length === 0) return null;
+            const open = expandedCats.has(cat);
+            return (
+              <section key={cat} style={{ marginBottom: 10 }}>
+                <button
+                  onClick={() => toggleCat(cat)}
+                  style={{ fontSize: "0.62rem", fontWeight: 600, letterSpacing: "0.04em", color: "var(--muted)", opacity: 0.8, margin: "8px 0 2px", paddingLeft: 4, textTransform: "uppercase", background: "none", border: "none", cursor: "pointer", display: "block", textAlign: "left", fontFamily: "inherit" }}
+                >
+                  {CATEGORY_LABELS[cat]}<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length} {open ? "▴" : "›"}</span>
+                </button>
+                {open && (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    {group.map((insight, idx) => (
+                      <InsightCard key={insight.id} insight={insight} positionInFeed={idx} isFirstInGroup={idx === 0} onOpenResearch={onOpenResearch} onDismissed={onDismissed} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

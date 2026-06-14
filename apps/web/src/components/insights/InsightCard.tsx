@@ -107,6 +107,18 @@ function accentColor(urgency: string): string {
   return "var(--tone-warn, #eab308)";
 }
 
+// Compact relative time ("3m"/"5h"/"2d") — the feed now groups by category,
+// so each row carries its own recency.
+function relTime(iso?: string | null): string {
+  if (!iso) return "";
+  const t = new Date(iso.includes("Z") || iso.includes("+") ? iso : iso + "Z").getTime();
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
 export function InsightCard({ insight, positionInFeed, onOpenResearch, onDismissed, isFirstInGroup }: Props) {
   const [hidden, setHidden] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -240,6 +252,11 @@ export function InsightCard({ insight, positionInFeed, onOpenResearch, onDismiss
             <span style={{ fontSize: "0.86rem", fontWeight: 500, color: "var(--text)", lineHeight: 1.35 }}>
               {insight.headline}
             </span>
+            {relTime(insight.created_at || insight.insight_date) && (
+              <span style={{ marginLeft: "auto", fontSize: "0.66rem", color: "var(--muted)", whiteSpace: "nowrap", flexShrink: 0, alignSelf: "flex-start", marginTop: 2 }}>
+                {relTime(insight.created_at || insight.insight_date)}
+              </span>
+            )}
           </div>
           {insight.detail && (
             <div
