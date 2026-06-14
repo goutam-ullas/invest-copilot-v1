@@ -1863,6 +1863,24 @@ export type MorningBrief = {
   pulse: "strong" | "steady" | "attention";
   streak: BriefStreak;
   generated_at: string;
+  /** The Analyst's Note — a synthesized narrative brief. Present only when
+   *  BRIEF_SYNTHESIS_ENABLED and authoring succeeded; the surface leads with
+   *  it and demotes the structured sections below to an evidence layer. */
+  narrative?: AnalystNote;
+};
+
+export type AnalystNoteRef = { symbol: string; insight_id?: number | null };
+export type AnalystStockNote = { symbol: string; body: string; evidence_refs?: AnalystNoteRef[] };
+export type AnalystWatchItem = { symbol?: string | null; body: string };
+export type AnalystNote = {
+  headline: string;
+  market_take: string;
+  portfolio_read: string;
+  stock_notes: AnalystStockNote[];
+  idea_pitch?: { symbol: string; body: string } | null;
+  watch_items: AnalystWatchItem[];
+  generated_at?: string;
+  model_version?: string;
 };
 
 // ── IPO Research ────────────────────────────────────────────────────────────

@@ -1008,6 +1008,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260613_0177",
         module="app.migrations.versions.v20260613_0178_add_roic_terminal_margin",
     ),
+    Migration(
+        revision="20260614_0179",
+        down_revision="20260613_0178",
+        module="app.migrations.versions.v20260614_0179_daily_brief_synthesis",
+    ),
 ]
 
 

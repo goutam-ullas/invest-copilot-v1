@@ -727,6 +727,20 @@ def generate_morning_brief(user_id: str) -> dict:
             "generated_at": datetime.now(timezone.utc).isoformat(),
         }
 
+        # The Analyst's Note — a synthesized narrative authored over the same
+        # signals. Purely additive: when present the Today surface leads with
+        # it and demotes the deterministic sections above to the evidence
+        # layer; when absent (flag off / LLM fail / thin data) the brief
+        # renders exactly as before. Lazy import avoids an import cycle.
+        try:
+            from .brief_synthesis import BRIEF_SYNTHESIS_ENABLED, generate_analyst_note
+            if BRIEF_SYNTHESIS_ENABLED:
+                note = generate_analyst_note(user_id)
+                if note.get("ok") and note.get("narrative"):
+                    brief["narrative"] = note["narrative"]
+        except Exception as e:
+            log.warning("morning_brief: analyst note synthesis failed (non-blocking): %s", e)
+
         _cache_set(user_id, brief)
         return brief
 

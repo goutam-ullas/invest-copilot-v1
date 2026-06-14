@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { fetchMorningBrief, markBriefRead } from "@/lib/client";
 import type {
   MorningBrief,
+  AnalystNote,
   ThesisHealthItem,
   ThesisHealthGated,
   CalendarEvent,
@@ -64,6 +65,79 @@ const LABEL: React.CSSProperties = {
   color: "var(--muted)", fontWeight: 700, marginBottom: 6,
 };
 
+// The Analyst's Note — the synthesized narrative brief, rendered as authored
+// prose (lede → portfolio read → single-stock notes → idea pitch → watch
+// items). Leads the Today surface when present; the deterministic sections
+// move below as the evidence layer. Tokens only; the only accent is on the
+// "View research →" evidence affordances (matches the existing card vocab).
+function AnalystNoteBlock({ note, onOpenSymbol }: { note: AnalystNote; onOpenSymbol?: (s: string) => void }) {
+  const symLink: React.CSSProperties = {
+    background: "none", border: "none", padding: 0, cursor: "pointer",
+    fontFamily: "inherit", fontWeight: 600, color: "var(--text)", fontSize: "inherit",
+  };
+  const evidenceLink: React.CSSProperties = {
+    background: "none", border: "none", padding: "2px 0 0", cursor: "pointer",
+    fontFamily: "inherit", fontSize: "0.72rem", color: "var(--accent)",
+  };
+  const pitch = note.idea_pitch;
+  return (
+    <div>
+      {note.market_take && (
+        <p style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.5, margin: "0 0 10px" }}>
+          {note.market_take}
+        </p>
+      )}
+      {note.portfolio_read && (
+        <p style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.55, margin: "0 0 14px" }}>
+          {note.portfolio_read}
+        </p>
+      )}
+      {Array.isArray(note.stock_notes) && note.stock_notes.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <div style={LABEL}>What stands out</div>
+          {note.stock_notes.map((n, i) => (
+            <div key={`${n.symbol}-${i}`} style={{ marginBottom: 8 }}>
+              <p style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: 0 }}>
+                {n.symbol && (
+                  <button onClick={() => onOpenSymbol?.(n.symbol)} style={{ ...symLink, marginRight: 6 }}>{n.symbol}</button>
+                )}
+                <span>{n.body}</span>
+              </p>
+              {n.symbol && (
+                <button onClick={() => onOpenSymbol?.(n.symbol)} style={evidenceLink}>View research →</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {pitch && pitch.body && (
+        <div style={{ marginBottom: 12 }}>
+          <div style={LABEL}>Worth a look</div>
+          <p style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: 0 }}>
+            {pitch.symbol && (
+              <button onClick={() => onOpenSymbol?.(pitch.symbol)} style={{ ...symLink, marginRight: 6 }}>{pitch.symbol}</button>
+            )}
+            <span>{pitch.body}</span>
+          </p>
+        </div>
+      )}
+      {Array.isArray(note.watch_items) && note.watch_items.length > 0 && (
+        <div>
+          <div style={LABEL}>What I&apos;m watching</div>
+          {note.watch_items.map((w, i) => (
+            <p key={i} style={{ fontSize: "0.82rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 6px" }}>
+              {w.symbol && (
+                <button onClick={() => onOpenSymbol?.(w.symbol!)} style={{ ...symLink, marginRight: 6 }}>{w.symbol}</button>
+              )}
+              <span>{w.body}</span>
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, portfolioDayChange, portfolioDayChangePct, updatesCount }: Props) {
   const [brief, setBrief] = useState<MorningBrief | null>(null);
   const [loading, setLoading] = useState(true);
@@ -103,6 +177,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
 
   const { portfolio_recap: recapRaw, thesis_dashboard, calendar, daily_insight,
           suggested_action, pulse } = brief;
+  const narrative = brief.narrative;
 
   const recap = { ...recapRaw };
   if (portfolioValue != null) recap.total_value = portfolioValue;
@@ -156,6 +231,15 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
 
   return (
     <div style={{ marginBottom: 14 }}>
+      {/* The Analyst's Note leads when present; the structured sections below
+          become the evidence layer under a quiet "The detail" divider. */}
+      {narrative && <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />}
+      {narrative && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "16px 0 12px" }}>
+          <span style={{ ...LABEL, marginBottom: 0 }}>The detail</span>
+          <span style={{ flex: 1, height: 1, background: "var(--border-soft, var(--border))" }} />
+        </div>
+      )}
       {/* Snapshot: pulse verdict + (optional) top movers. Value is context, not hero. */}
       <div style={{ paddingBottom: 10, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>

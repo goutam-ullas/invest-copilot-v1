@@ -1,0 +1,581 @@
+"""brief_synthesis — the Analyst's Note: a Sonnet-authored daily brief.
+
+Reads the portfolio's already-computed signals (Lead Analyst verdicts with
+variant perception + bull/bear, thesis health, the day's insights, candidate
+opportunities, and the macro + geopolitical backdrop) and authors ONE
+narrative analyst note per user per day — a written brief
+(headline → market take → portfolio read → single-stock notes → idea pitch
+→ what to watch), NOT an enumerated feed of flags.
+
+One author, one object, two renderers: the Today surface attaches it as
+``brief['narrative']`` (morning_brief) and the weekly email reads the SAME
+persisted row. Modeled on ``geopolitics_engine.refresh_geopolitics`` —
+assemble context → ONE ``_call_claude`` → validate/normalize → persist →
+safe fallback. Engine contract: returns ``{"ok": bool, ...}``, never raises.
+
+Guardrails (enforced in the prompt AND a post-filter): research-not-advice
+(no buy/sell orders, no price-targets-as-orders), cite only facts present in
+the assembled context (no free web, no fabrication), lead with the so-what,
+no gamification.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from datetime import date, datetime, timezone
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+# --- Tunables (safe defaults; ship dark) -----------------------------------
+BRIEF_SYNTHESIS_ENABLED = os.getenv("BRIEF_SYNTHESIS_ENABLED", "0").lower() in ("1", "true", "yes")
+BRIEF_SYNTHESIS_MODEL = os.getenv("BRIEF_SYNTHESIS_MODEL", "claude-sonnet-4-20250514")
+BRIEF_SYNTHESIS_TOP_HOLDINGS = int(os.getenv("BRIEF_SYNTHESIS_TOP_HOLDINGS", "5"))
+BRIEF_SYNTHESIS_CACHE_TTL = int(os.getenv("BRIEF_SYNTHESIS_CACHE_TTL", "14400"))  # 4h
+
+# In-process per-user/day cache: {(user_id, asof_date): (note_dict, ts)}
+_note_cache: dict[tuple[str, str], tuple[dict, float]] = {}
+
+
+# ---------------------------------------------------------------------------
+# Prompt + schema
+# ---------------------------------------------------------------------------
+
+ANALYST_VOICE_PROMPT = (
+    "You are Dawo, a sharp, plain-spoken equity analyst writing a private "
+    "MORNING BRIEF for ONE investor about THEIR OWN portfolio. Write the way a "
+    "trusted sell-side analyst writes a morning note: lead with the single thing "
+    "that matters, take a clear view, explain the SO-WHAT, and make it genuinely "
+    "interesting to read. This is the note they read with their coffee — not a "
+    "checklist of things to watch.\n\n"
+    "VOICE\n"
+    "- Open with the one thread that matters for THIS portfolio today; everything "
+    "ties back to their holdings.\n"
+    "- Be specific and opinionated. Name tickers. Connect dots ACROSS holdings "
+    "(a pattern the reader can't see from a list of separate cards).\n"
+    "- Surface the variant view — what the consensus is missing — when the data "
+    "supports it. That is the most interesting part of any note.\n"
+    "- Plain English. If you use a term of art, define it in three words. No "
+    "filler, no hedging-to-neutral, no greetings, no sign-off.\n"
+    "- Every claim must trace to a fact in the CONTEXT below. Use ONLY numbers and "
+    "events present in the context. Never invent a figure, a date, or an event.\n\n"
+    "HARD RULES (a violation makes the note unusable)\n"
+    "- This is RESEARCH, not advice. NEVER tell the reader to buy, sell, short, "
+    "add, trim, or exit. NEVER state a price target as an instruction. You MAY "
+    "say a thesis is 'under pressure', 'playing out', or that you'd 'lean into / "
+    "be cautious on' a view — framed as analysis, not an order.\n"
+    "- No gamification: no streaks, no 'check back daily', no celebrating a green "
+    "day. Daily P&L is context, never the point.\n"
+    "- If a section has no real signal in the context, return it empty rather than "
+    "padding with generic filler.\n\n"
+    "Return the structured JSON note. Each field is described in the schema."
+)
+
+# Flat schema_hint (see openai_llm._schema_hint_to_tool): arrays whose hint
+# contains "{...}" become array-of-object; all top-level fields are required.
+NOTE_SCHEMA: dict = {
+    "headline": (
+        "string — a punchy 6-12 word subject-line summary of the single most "
+        "important thing for this portfolio today (e.g. \"Margin pressure is the "
+        "week's thread — three names to watch\"). No ticker soup, no 'update'."
+    ),
+    "market_take": (
+        "string — the lede, 1-2 sentences (~45 words max): the one thing that "
+        "matters for THIS portfolio today, threading the macro/geopolitical "
+        "backdrop with the dominant cross-holding theme. Plain English, no greeting."
+    ),
+    "portfolio_read": (
+        "string — 2-3 sentences of thesis-level synthesis ACROSS holdings: the "
+        "dominant pattern (name the tickers) AND the offsetting strength. The "
+        "connective insight a category-grouped feed cannot give. Cite only facts "
+        "in the context."
+    ),
+    "stock_notes": (
+        "list of {symbol, body} objects — 2 to 4 notes on the holdings with the "
+        "most material change. Each body is 1-2 sentences that BLEND what "
+        "consensus misses (variant perception) + the day's triggering signal + "
+        "the decision frame (what it means / the next test). Not a price target, "
+        "not an order."
+    ),
+    "idea_pitch": (
+        "object {symbol, body} — the single most compelling NOT-held idea as a "
+        "one-sentence pitch (why now + how it fits the portfolio). Use an empty "
+        "object {} if nothing is compelling. Research framing, never 'buy'."
+    ),
+    "watch_items": (
+        "list of {symbol, body} objects — 2 to 3 forward catalysts. Each body "
+        "names the decision window AND what would change the view (the falsifier). "
+        "Forward judgment, not a bare date."
+    ),
+}
+
+# Advice-verb tripwire — a safety net behind the prompt ban. Matches explicit
+# order language; analysis verbs ('lean into', 'under pressure') pass.
+_ADVICE_PATTERNS = [
+    r"\byou should (buy|sell|short|add|trim|exit|dump|sell off)\b",
+    r"\b(we|i) recommend (buying|selling|shorting|adding|trimming|exiting)\b",
+    r"\b(buy|sell|short|dump) (it|now|the stock|shares|more|your)\b",
+    r"\b(buy|sell) (this|that) (stock|name|now)\b",
+    r"\b(exit|close|dump|offload) your (position|stake|shares)\b",
+    r"\bprice target (of|:)\s*\$?\d",
+    r"\b(set|place) a (stop|limit)\b",
+]
+_ADVICE_RE = re.compile("|".join(_ADVICE_PATTERNS), re.IGNORECASE)
+
+
+def _contains_advice(text_val: str) -> bool:
+    return bool(text_val) and bool(_ADVICE_RE.search(text_val))
+
+
+def _json_loads_safe(val):
+    if val is None:
+        return None
+    if isinstance(val, (dict, list)):
+        return val
+    try:
+        return json.loads(val)
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Cache
+# ---------------------------------------------------------------------------
+
+def _cache_get(user_id: str) -> dict | None:
+    key = (user_id, date.today().isoformat())
+    entry = _note_cache.get(key)
+    if entry is None:
+        return None
+    note, ts = entry
+    if time.time() - ts > BRIEF_SYNTHESIS_CACHE_TTL:
+        _note_cache.pop(key, None)
+        return None
+    return note
+
+
+def _cache_set(user_id: str, note: dict) -> None:
+    _note_cache[(user_id, date.today().isoformat())] = (note, time.time())
+
+
+# ---------------------------------------------------------------------------
+# Context assembly (deterministic; reuses existing accessors)
+# ---------------------------------------------------------------------------
+
+def _held_symbols(conn, user_id: str) -> list[str]:
+    rows = conn.execute(text(
+        "SELECT DISTINCT symbol FROM portfolio_positions "
+        "WHERE (user_id = :uid OR user_id IS NULL) AND COALESCE(qty, 0) > 0"
+    ), {"uid": user_id}).fetchall()
+    return [str(r[0]).upper() for r in rows if r[0]]
+
+
+def _select_focus_symbols(thesis: list[dict], movers: list[dict],
+                          insights: list[dict], held: list[str]) -> list[str]:
+    """Pick the holdings with the most material change for deep notes.
+
+    Priority: threatened/watch theses → high-urgency insight symbols → biggest
+    movers. Deduped, capped at BRIEF_SYNTHESIS_TOP_HOLDINGS.
+    """
+    held_set = set(held)
+    ordered: list[str] = []
+
+    def _add(sym: str | None):
+        if not sym:
+            return
+        s = str(sym).upper()
+        if s in held_set and s not in ordered:
+            ordered.append(s)
+
+    for t in thesis:
+        if t.get("status") in ("threatened", "watch"):
+            _add(t.get("symbol"))
+    for ins in insights:
+        if str(ins.get("urgency", "")).lower() == "high":
+            _add(ins.get("symbol"))
+    for m in sorted(movers, key=lambda x: abs(x.get("change_pct", 0) or 0), reverse=True):
+        _add(m.get("symbol"))
+    # Backfill with any remaining holding so a quiet portfolio still gets notes.
+    for s in held:
+        _add(s)
+    return ordered[:BRIEF_SYNTHESIS_TOP_HOLDINGS]
+
+
+def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
+    """Build the LLM context string + meta. Returns None if no positions.
+
+    Reuses already-built accessors; computes no new signals. Each block
+    degrades gracefully — a missing source just omits its section.
+    """
+    # Lazy imports avoid an import cycle (morning_brief imports this module).
+    from .morning_brief import _build_portfolio_recap, _build_calendar
+    from .thesis_health import compute_thesis_health
+    from .advisor_insights import fetch_todays_insights
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        recap = _build_portfolio_recap(conn, user_id)
+        if not recap or recap.get("position_count", 0) == 0:
+            return None
+        held = _held_symbols(conn, user_id)
+        calendar = _build_calendar(conn, held)
+
+    thesis = compute_thesis_health(user_id, held) or []
+    try:
+        insights = fetch_todays_insights(user_id) or []
+    except Exception:
+        insights = []
+
+    # Macro + geopolitical backdrop (shared across users; cheap reads).
+    macro = geo = None
+    try:
+        from .macro_regime import get_latest_regime
+        macro = get_latest_regime()
+    except Exception:
+        pass
+    try:
+        from .geopolitics_engine import get_latest_geopolitics
+        geo = get_latest_geopolitics()
+    except Exception:
+        pass
+
+    # Candidate (non-held) ideas for the pitch.
+    opps: list[dict] = []
+    try:
+        from .opportunities import get_unified_opportunities
+        res = get_unified_opportunities(user_id, limit=8)
+        opps = [o for o in (res.get("opportunities") or []) if not o.get("held")][:6]
+    except Exception:
+        pass
+
+    focus = _select_focus_symbols(thesis, recap.get("top_movers", []), insights, held)
+
+    # Rich per-holding research digests (the richest single-stock-note input).
+    digests: list[str] = []
+    try:
+        from .advisor import build_symbol_context_block
+        for sym in focus:
+            try:
+                block = build_symbol_context_block(sym, is_pro=True)
+                if block:
+                    digests.append(block.strip())
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    # Map symbol → top insight id (for evidence_refs on the rendered note).
+    insight_by_symbol: dict[str, int] = {}
+    for ins in insights:
+        sym = str(ins.get("symbol") or "").upper()
+        if sym and sym not in insight_by_symbol and ins.get("id") is not None:
+            try:
+                insight_by_symbol[sym] = int(ins["id"])
+            except Exception:
+                pass
+
+    # ---- Render the context string ----
+    parts: list[str] = []
+    parts.append("## PORTFOLIO SNAPSHOT")
+    parts.append(
+        f"Value ${recap.get('total_value', 0):,.0f} · day {recap.get('day_change_pct', 0):+.1f}% "
+        f"vs SPY {recap.get('spy_change_pct', 0):+.1f}% · {recap.get('position_count', 0)} positions · "
+        f"holdings: {', '.join(held) if held else 'none'}"
+    )
+    movers = recap.get("top_movers") or []
+    if movers:
+        parts.append("Today's movers: " + ", ".join(
+            f"{m['symbol']} {m['change_pct']:+.1f}%" for m in movers[:6]
+        ))
+
+    if macro or geo:
+        parts.append("\n## MARKET BACKDROP")
+        if macro:
+            sig = ", ".join(str(s) for s in (macro.get("active_signals") or [])[:4])
+            parts.append(
+                f"Regime: {macro.get('regime', 'n/a')} · recession-prob "
+                f"{macro.get('recession_prob')} · rate trend {macro.get('rate_trend', 'n/a')}"
+                + (f" · signals: {sig}" if sig else "")
+            )
+        if geo and geo.get("stress_score") is not None:
+            themes = ", ".join(
+                t.get("theme", "") for t in (geo.get("active_themes") or [])[:3] if isinstance(t, dict)
+            )
+            parts.append(
+                f"Geopolitical stress: {geo.get('stress_score')}/100"
+                + (f" · themes: {themes}" if themes else "")
+            )
+
+    if thesis:
+        parts.append("\n## THESIS HEALTH (per holding)")
+        for t in thesis:
+            cd = t.get("conviction_delta")
+            cd_str = f" · conviction Δ{cd:+d}" if isinstance(cd, int) and cd else ""
+            reasons = t.get("reasons") or ([t["reason"]] if t.get("reason") else [])
+            why = "; ".join(str(r) for r in reasons[:3])
+            parts.append(f"- {t.get('symbol')} [{t.get('status')}]{cd_str}: {why}")
+
+    if insights:
+        parts.append("\n## TODAY'S EVENTS (signals fired for the portfolio)")
+        for ins in insights[:14]:
+            sym = ins.get("symbol") or "—"
+            detail = (ins.get("detail") or "").strip()
+            line = f"- [{ins.get('urgency', 'normal')}] {sym} {ins.get('type', '')}: {ins.get('headline', '')}"
+            if detail:
+                line += f" — {detail[:180]}"
+            parts.append(line)
+
+    if digests:
+        parts.append("\n## DEEP RESEARCH DIGESTS (Dawo's verdict, scenarios, variant view per focus holding)")
+        for d in digests:
+            parts.append(d[:2400])
+
+    if opps:
+        parts.append("\n## CANDIDATE IDEAS (NOT currently held — for the idea pitch only)")
+        for o in opps:
+            bits = [str(o.get("symbol"))]
+            if o.get("view"):
+                bits.append(str(o["view"]))
+            if o.get("conviction") is not None:
+                bits.append(f"conv {o['conviction']}")
+            if o.get("upside_pct") is not None:
+                bits.append(f"upside {o['upside_pct']}%")
+            head = " · ".join(bits)
+            extra = o.get("why_now") or o.get("variant_perception") or o.get("thesis") or o.get("channel_reason") or ""
+            parts.append(f"- {head}: {str(extra)[:200]}")
+
+    parts.append(
+        "\n## YOUR TASK\nWrite today's morning brief for this investor as the structured JSON note. "
+        "Lead with the single thread that matters. Synthesize across holdings. Cite only the facts above. "
+        "Research, not advice."
+    )
+
+    context = "\n".join(parts)
+    meta = {
+        "held": held,
+        "insight_by_symbol": insight_by_symbol,
+        "focus": focus,
+        "calendar": calendar,
+        "n_thesis": len(thesis),
+        "n_insights": len(insights),
+    }
+    return context, meta
+
+
+# ---------------------------------------------------------------------------
+# Normalize + guardrail post-filter
+# ---------------------------------------------------------------------------
+
+def _clean_str(val, limit: int) -> str:
+    return str(val or "").strip()[:limit]
+
+
+def _normalize_note(raw: dict | None, meta: dict) -> dict | None:
+    """Validate, clamp, and run the advice-verb post-filter. Returns the note
+    dict or None (→ caller falls back to the deterministic brief)."""
+    if not isinstance(raw, dict):
+        return None
+
+    headline = _clean_str(raw.get("headline"), 160)
+    market_take = _clean_str(raw.get("market_take"), 600)
+    portfolio_read = _clean_str(raw.get("portfolio_read"), 900)
+
+    # The lede is the floor — without it there is no note.
+    if not market_take and not portfolio_read:
+        return None
+
+    insight_by_symbol = meta.get("insight_by_symbol", {})
+
+    def _ref(sym: str | None) -> list[dict]:
+        s = str(sym or "").upper()
+        if not s:
+            return []
+        return [{"symbol": s, "insight_id": insight_by_symbol.get(s)}]
+
+    # Stock notes — drop malformed/empty + any that trip the advice filter.
+    stock_notes: list[dict] = []
+    for n in (raw.get("stock_notes") or []):
+        if not isinstance(n, dict):
+            continue
+        sym = _clean_str(n.get("symbol"), 12).upper()
+        body = _clean_str(n.get("body"), 600)
+        if not body:
+            continue
+        if _contains_advice(body):
+            log.warning("brief_synthesis: dropped stock_note for advice language (%s)", sym)
+            continue
+        stock_notes.append({"symbol": sym, "body": body, "evidence_refs": _ref(sym)})
+        if len(stock_notes) >= 4:
+            break
+
+    # Idea pitch (0-1).
+    idea_pitch = None
+    ip = raw.get("idea_pitch")
+    if isinstance(ip, dict):
+        sym = _clean_str(ip.get("symbol"), 12).upper()
+        body = _clean_str(ip.get("body"), 600)
+        if body and not _contains_advice(body):
+            idea_pitch = {"symbol": sym, "body": body}
+
+    # Watch items.
+    watch_items: list[dict] = []
+    for w in (raw.get("watch_items") or []):
+        if not isinstance(w, dict):
+            continue
+        body = _clean_str(w.get("body"), 500)
+        if not body or _contains_advice(body):
+            continue
+        watch_items.append({"symbol": _clean_str(w.get("symbol"), 12).upper() or None, "body": body})
+        if len(watch_items) >= 3:
+            break
+
+    # The lede sections are core; if they smuggle advice, neutralize by logging
+    # (we cannot drop the whole note on one verb) and keep — the prompt ban is
+    # the primary control and the structured evidence stays visible below.
+    if _contains_advice(market_take) or _contains_advice(portfolio_read):
+        log.warning("brief_synthesis: advice language in lede sections (kept, flagged)")
+
+    return {
+        "headline": headline or (market_take[:120] if market_take else "Your portfolio brief"),
+        "market_take": market_take,
+        "portfolio_read": portfolio_read,
+        "stock_notes": stock_notes,
+        "idea_pitch": idea_pitch,
+        "watch_items": watch_items,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "model_version": BRIEF_SYNTHESIS_MODEL,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+def _persist_note(user_id: str, note: dict, evidence_refs: list[dict]) -> None:
+    """Upsert the day's note. Best-effort; never raises into the caller."""
+    try:
+        eng = get_engine()
+        asof = date.today().isoformat()
+        is_pg = eng.dialect.name != "sqlite"
+        sections = {k: note.get(k) for k in
+                    ("headline", "market_take", "portfolio_read", "stock_notes", "idea_pitch", "watch_items")}
+        params = {
+            "uid": user_id, "asof": asof,
+            "sections": json.dumps(sections),
+            "refs": json.dumps(evidence_refs),
+            "mv": note.get("model_version", BRIEF_SYNTHESIS_MODEL),
+        }
+        with eng.connect() as conn:
+            if is_pg:
+                conn.execute(text("""
+                    INSERT INTO daily_brief_synthesis
+                      (user_id, asof_date, sections, evidence_refs, model_version)
+                    VALUES (:uid, :asof, CAST(:sections AS jsonb), CAST(:refs AS jsonb), :mv)
+                    ON CONFLICT (user_id, asof_date) DO UPDATE SET
+                      sections = EXCLUDED.sections,
+                      evidence_refs = EXCLUDED.evidence_refs,
+                      model_version = EXCLUDED.model_version,
+                      generated_at = now()
+                """), params)
+            else:
+                conn.execute(text("""
+                    INSERT INTO daily_brief_synthesis
+                      (user_id, asof_date, sections, evidence_refs, model_version)
+                    VALUES (:uid, :asof, :sections, :refs, :mv)
+                    ON CONFLICT(user_id, asof_date) DO UPDATE SET
+                      sections = excluded.sections,
+                      evidence_refs = excluded.evidence_refs,
+                      model_version = excluded.model_version
+                """), params)
+            conn.commit()
+    except Exception as e:
+        log.warning("brief_synthesis: persist failed (non-blocking): %s", e)
+
+
+def get_persisted_note(user_id: str, asof_date: str | None = None) -> dict | None:
+    """Read a persisted note (most recent, or for a given asof_date). For the
+    email renderer + audit. Returns the note dict (sections + evidence_refs +
+    generated_at) or None."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            if asof_date:
+                row = conn.execute(text(
+                    "SELECT sections, evidence_refs, generated_at FROM daily_brief_synthesis "
+                    "WHERE user_id = :uid AND asof_date = :asof LIMIT 1"
+                ), {"uid": user_id, "asof": asof_date}).fetchone()
+            else:
+                row = conn.execute(text(
+                    "SELECT sections, evidence_refs, generated_at FROM daily_brief_synthesis "
+                    "WHERE user_id = :uid ORDER BY asof_date DESC LIMIT 1"
+                ), {"uid": user_id}).fetchone()
+        if not row:
+            return None
+        sections = _json_loads_safe(row[0]) or {}
+        if not isinstance(sections, dict):
+            return None
+        sections["generated_at"] = str(row[2]) if row[2] is not None else None
+        return sections
+    except Exception as e:
+        log.debug("get_persisted_note failed: %s", e)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+def generate_analyst_note(user_id: str) -> dict:
+    """Author today's analyst note for a user. Returns
+    ``{"ok": True, "narrative": {...}}`` or ``{"ok": False, "reason": ...}``.
+    Never raises — callers fall back to the deterministic brief on ok=False.
+    """
+    if not BRIEF_SYNTHESIS_ENABLED:
+        return {"ok": False, "reason": "feature_disabled"}
+    if not user_id:
+        return {"ok": False, "reason": "no_user"}
+
+    cached = _cache_get(user_id)
+    if cached:
+        return {"ok": True, "narrative": cached, "cached": True}
+
+    try:
+        assembled = _assemble_note_context(user_id)
+        if assembled is None:
+            return {"ok": False, "reason": "no_positions"}
+        context, meta = assembled
+
+        try:
+            from ..integrations.openai_llm import _call_claude
+            raw = _call_claude(
+                system=ANALYST_VOICE_PROMPT,
+                user=context,
+                schema_hint=NOTE_SCHEMA,
+                model=BRIEF_SYNTHESIS_MODEL,
+            )
+        except Exception as e:
+            log.warning("brief_synthesis: LLM call failed: %s", e)
+            return {"ok": False, "reason": f"llm_error:{e}"}
+
+        note = _normalize_note(raw, meta)
+        if note is None:
+            return {"ok": False, "reason": "invalid_response_schema"}
+
+        evidence_refs = [r for n in note["stock_notes"] for r in n.get("evidence_refs", [])]
+        _persist_note(user_id, note, evidence_refs)
+        _cache_set(user_id, note)
+        log.info(
+            "brief_synthesis: note for %s — %d stock notes, %d watch items, idea=%s",
+            user_id, len(note["stock_notes"]), len(note["watch_items"]),
+            bool(note.get("idea_pitch")),
+        )
+        return {"ok": True, "narrative": note}
+    except Exception as e:
+        log.exception("brief_synthesis: generate_analyst_note failed: %s", e)
+        return {"ok": False, "reason": str(e)}
