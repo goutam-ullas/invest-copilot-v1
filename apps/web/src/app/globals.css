@@ -411,7 +411,7 @@ html { scroll-behavior: smooth; }
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 1.3rem;
+  font-size: 1.1rem;
   font-weight: 700;
   color: var(--text);
   text-decoration: none;
@@ -615,7 +615,7 @@ html { scroll-behavior: smooth; }
 .landingCtaSecondary:hover { background: rgba(var(--overlay-rgb),0.08); }
 
 .landingSectionTitle {
-  font-size: clamp(1.4rem, 3vw, 1.9rem);
+  font-size: clamp(1.2rem, 2.5vw, 1.5rem);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -9989,9 +9989,9 @@ body {
 }
 
 .landingH1 {
-  font-size: clamp(2.45rem, 5.7vw, 4.6rem);
-  line-height: 0.98;
-  letter-spacing: -0.055em;
+  font-size: clamp(1.85rem, 4.3vw, 3.3rem);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
   font-weight: 800;
 }
 
