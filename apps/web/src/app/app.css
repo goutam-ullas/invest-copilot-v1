@@ -7019,3 +7019,232 @@ textarea.input:focus {
     transform: none;
   }
 }
+
+/* Product polish v2: logged-in/workspace surfaces
+   Keeps the blue; turns the rest into one coherent premium finance UI. */
+.appLayout,
+.appShell,
+.settingsPage,
+.opsRoot {
+  color: var(--text);
+}
+
+[data-theme="light"] .appLayout,
+[data-theme="light"] .appShell {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(15, 23, 42, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.028) 1px, transparent 1px),
+    radial-gradient(1100px 680px at 0% -14%, rgba(var(--accent-rgb), 0.18), transparent 58%),
+    radial-gradient(900px 600px at 100% -4%, rgba(72, 211, 255, 0.13), transparent 56%);
+  background-size: 28px 28px, 28px 28px, auto, auto;
+  background-repeat: repeat, repeat, no-repeat, no-repeat;
+}
+
+.appShell > .topBar,
+.topNav {
+  background: var(--surface-glass) !important;
+  border-bottom-color: var(--premium-border) !important;
+  box-shadow: 0 18px 46px -34px rgba(var(--accent-rgb), 0.48) !important;
+}
+
+[data-theme="light"] .appShell > .topBar,
+[data-theme="light"] .topNav {
+  background: var(--surface-glass) !important;
+  backdrop-filter: saturate(145%) blur(16px) !important;
+  -webkit-backdrop-filter: saturate(145%) blur(16px) !important;
+}
+
+.mobileTabBar,
+.vizPanel,
+.chatPanel,
+.chatDrawerHeader,
+.cardTabBar,
+.vizCollapsedStrip,
+.chatCollapsedStrip {
+  background: var(--surface-glass) !important;
+  border-color: var(--premium-border) !important;
+}
+
+.topNavTab,
+.cardTab,
+.pfWindowBtn,
+.pfBenchmarkChip,
+.pfReturnToggle,
+.topNavActionBtn,
+.topNavExitDemoBtn,
+.workspaceRegionSelect {
+  border-radius: 8px;
+}
+
+.topNavTabActive,
+.cardTab.cardTabActive,
+.pfWindowBtn.active,
+.pfBenchmarkChip.active,
+.pfReturnToggle.active,
+.demoPortfolioActive,
+.settingsNavItemActive {
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.18), rgba(var(--accent-rgb), 0.07)) !important;
+  border-color: rgba(var(--accent-rgb), 0.28) !important;
+  color: var(--accent-text) !important;
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.10);
+}
+
+.settingsPage,
+.opsRoot {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 24px 72px !important;
+}
+
+.settingsHeader {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.settingsBack {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.settingsBack:hover {
+  color: var(--accent);
+}
+
+.settingsTitle,
+.opsTitle {
+  font-size: clamp(2rem, 3.3vw, 3rem);
+  line-height: 1;
+}
+
+.settingsCard,
+.opsPanel,
+.opsMetricCard,
+.opsStageCard,
+.vizSection,
+.morningBriefCard,
+.chatEmptyCard,
+.metricTile,
+.demoPortfolioCard,
+.portfolioNarrative,
+.portfolioStatCardHighlight {
+  background: var(--surface-glass) !important;
+  border-color: var(--premium-border) !important;
+  box-shadow: var(--elev-2) !important;
+}
+
+.settingsCard {
+  border-radius: 18px;
+  padding: 24px;
+  margin-bottom: 16px;
+}
+
+.settingsSectionTitle,
+.opsSectionTitle {
+  font-weight: 800 !important;
+  letter-spacing: -0.035em;
+}
+
+.settingsFooter {
+  background: var(--surface-glass);
+  border: 1px solid var(--premium-border);
+  border-radius: 14px;
+  padding: 14px 18px;
+  box-shadow: var(--elev-1);
+}
+
+.settingsPage .input,
+.settingsPage select.input,
+.settingsSelect,
+.opsInput,
+.opsRoot input:not([type="checkbox"]):not([type="radio"]),
+.opsRoot select,
+.opsRoot textarea {
+  background: color-mix(in srgb, var(--card) 90%, var(--accent) 10%) !important;
+  border-color: color-mix(in srgb, var(--border) 78%, var(--accent) 22%) !important;
+  border-radius: 10px !important;
+  min-height: 42px;
+}
+
+.settingsPage .btn,
+.opsRoot button,
+.opsBtn {
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+}
+
+.settingsPage .btnPrimary,
+.opsRoot button[style*="var(--accent"],
+.opsRoot button[style*="#1A8FD4"] {
+  background: var(--interactive-blue) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 16px 42px -24px rgba(var(--accent-rgb), 0.62);
+}
+
+.opsRoot {
+  max-width: 1320px !important;
+}
+
+.opsRoot > section:first-of-type,
+.opsPanel {
+  border-radius: 16px !important;
+}
+
+.opsPill {
+  background: color-mix(in srgb, var(--accent) 10%, var(--card)) !important;
+  border-color: color-mix(in srgb, var(--border) 72%, var(--accent) 28%) !important;
+}
+
+[data-theme="light"] .opsPill-ok,
+[data-theme="light"] .opsPill-pos {
+  color: #136c3a;
+  background: var(--tone-good-bg) !important;
+  border-color: var(--tone-good-border) !important;
+}
+
+[data-theme="light"] .opsPill-warn {
+  color: #85550d;
+  background: var(--tone-warn-bg) !important;
+  border-color: var(--tone-warn-border) !important;
+}
+
+[data-theme="light"] .opsPill-bad,
+[data-theme="light"] .opsPill-neg {
+  color: #9d2020;
+  background: var(--tone-bad-bg) !important;
+  border-color: var(--tone-bad-border) !important;
+}
+
+.opsRoot table,
+.opsRunTable,
+.opsPipelineGroup,
+.opsFreshnessCard {
+  background: color-mix(in srgb, var(--card) 94%, var(--accent) 6%);
+  border-color: color-mix(in srgb, var(--border) 80%, var(--accent) 20%);
+  border-radius: 12px;
+}
+
+.portfolioScreen {
+  padding-top: 18px;
+}
+
+.feedbackFab,
+.feedbackFabDemo {
+  box-shadow: 0 18px 48px -22px rgba(var(--accent-rgb), 0.70) !important;
+}
+
+@media (max-width: 700px) {
+  .settingsPage,
+  .opsRoot {
+    padding: 20px 16px 64px !important;
+  }
+
+  .settingsTitle,
+  .opsTitle {
+    font-size: clamp(1.8rem, 10vw, 2.55rem);
+  }
+}

@@ -1,4 +1,5 @@
 "use client";
+import "@/app/app.css";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import CsvUploadModal from "./CsvUploadModal";

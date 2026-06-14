@@ -9919,3 +9919,167 @@ textarea.input:focus {
 [data-theme="light"] .morningBriefCard:hover {
   box-shadow: 0 20px 50px -26px rgba(var(--accent-rgb), 0.38), 0 8px 18px rgba(15, 23, 42, 0.10);
 }
+
+/* Product polish v2 (2026-06-14)
+   The direction: premium analyst workstation. Blue remains the brand
+   light; everything else becomes cooler, cleaner, and more deliberate. */
+:root {
+  --page-sheen:
+    radial-gradient(980px 620px at 8% -16%, rgba(var(--accent-rgb), 0.14), transparent 62%),
+    radial-gradient(760px 520px at 92% 4%, rgba(72, 211, 255, 0.07), transparent 62%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 84%, #132233), var(--bg) 46%);
+  --surface-glass:
+    linear-gradient(180deg, rgba(var(--overlay-rgb), 0.045), transparent 45%),
+    color-mix(in srgb, var(--card) 95%, var(--accent) 5%);
+  --interactive-blue: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #7bd8ff));
+  --interactive-blue-hover: linear-gradient(135deg, var(--accent-hover), var(--accent));
+  --premium-border: color-mix(in srgb, var(--border) 72%, var(--accent) 28%);
+}
+
+[data-theme="light"] {
+  --bg: #e8eef5;
+  --bg-rgb: 232, 238, 245;
+  --card2: #f5f8fc;
+  --card-hover: #edf3f9;
+  --border: rgba(15, 23, 42, 0.13);
+  --border-soft: rgba(15, 23, 42, 0.085);
+  --muted: #5d6b7c;
+  --text-2: #39475b;
+  --page-sheen:
+    radial-gradient(980px 620px at 8% -16%, rgba(var(--accent-rgb), 0.17), transparent 62%),
+    radial-gradient(760px 520px at 92% 4%, rgba(72, 211, 255, 0.14), transparent 62%),
+    linear-gradient(180deg, #f8fbff 0%, #eaf1f8 43%, #e5ecf5 100%);
+  --surface-glass:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.84)),
+    color-mix(in srgb, var(--card) 96%, var(--accent) 4%);
+  --elev-2: 0 18px 44px -26px rgba(15, 23, 42, 0.30), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --elev-3: 0 30px 76px -34px rgba(15, 23, 42, 0.36), 0 8px 20px rgba(15, 23, 42, 0.08);
+}
+
+body {
+  background: var(--page-sheen);
+}
+
+.landing {
+  background-image:
+    linear-gradient(rgba(var(--overlay-rgb), 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--overlay-rgb), 0.025) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+[data-theme="light"] .landing {
+  background-image:
+    linear-gradient(rgba(15, 23, 42, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.032) 1px, transparent 1px);
+}
+
+.landingNav {
+  border-radius: 12px;
+  background: var(--surface-glass) !important;
+  border-color: var(--premium-border);
+  box-shadow: var(--elev-2);
+}
+
+.landingBrand,
+.topNavLogo,
+.topBarLogo,
+.authLogo {
+  letter-spacing: -0.035em;
+  font-weight: 800;
+}
+
+.landingH1 {
+  font-size: clamp(2.45rem, 5.7vw, 4.6rem);
+  line-height: 0.98;
+  letter-spacing: -0.055em;
+  font-weight: 800;
+}
+
+.landingHeroGrid .landingH1 span {
+  background: linear-gradient(135deg, var(--accent-text), color-mix(in srgb, var(--accent) 70%, #6fd3ff));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  text-shadow: none;
+}
+
+.landingSub {
+  color: var(--text-2);
+  font-size: clamp(1rem, 1.35vw, 1.14rem);
+}
+
+.landingCtaPrimary,
+.landingNavCta,
+.btnPrimary,
+.consentBannerBtnPrimary {
+  background: var(--interactive-blue) !important;
+  border-color: transparent !important;
+  box-shadow: 0 16px 42px -22px rgba(var(--accent-rgb), 0.62);
+}
+
+.landingCtaPrimary:hover,
+.landingNavCta:hover,
+.btnPrimary:hover,
+.consentBannerBtnPrimary:hover {
+  background: var(--interactive-blue-hover) !important;
+  box-shadow: 0 22px 58px -24px rgba(var(--accent-rgb), 0.72);
+}
+
+.landingDemoCard,
+.landingStep,
+.landingHealthTile,
+.landingTrustHero,
+.landingCompare,
+.landingFinalCta,
+.authPageCentered .authFormPanel,
+.pricingCard,
+.betaModal {
+  background: var(--surface-glass) !important;
+  border-color: var(--premium-border) !important;
+  border-radius: 16px;
+  box-shadow: var(--elev-2);
+}
+
+.landingDemoCard {
+  border-radius: 18px;
+}
+
+.landingDemoMetricCell,
+.landingDemoPriceTargets,
+.landingChatBubbleBot,
+.landingChatPill,
+.landingDemoForensicBadge {
+  background: color-mix(in srgb, var(--card2) 86%, var(--accent) 14%);
+  border-color: color-mix(in srgb, var(--border-soft) 70%, var(--accent) 30%);
+}
+
+.landingStep {
+  padding: 24px 22px;
+}
+
+.landingStepIcon {
+  background: var(--interactive-blue) !important;
+  color: #fff !important;
+  box-shadow: 0 12px 30px -18px rgba(var(--accent-rgb), 0.75);
+}
+
+.landingSectionTitle {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.authPageCentered {
+  background: var(--page-sheen) !important;
+}
+
+.authPageCentered .authFormPanel {
+  max-width: 430px;
+  border-radius: 18px;
+}
+
+.authFormTitle,
+.settingsTitle,
+.opsTitle {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}

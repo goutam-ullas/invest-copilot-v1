@@ -252,7 +252,7 @@ export default function FounderDashboard() {
   // the /pit-backtest/recent route feeding the new Section 2a block.
 
   return (
-    <div style={{ padding: "20px 24px 60px", maxWidth: 1280, margin: "0 auto" }}>
+    <div className="opsRoot" style={{ padding: "20px 24px 60px", maxWidth: 1280, margin: "0 auto" }}>
       {/* ─── Section 0: Status strip ─────────────────────────────────────── */}
       <section
         className="opsPanel"
