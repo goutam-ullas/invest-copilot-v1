@@ -6796,9 +6796,13 @@ html { scroll-behavior: smooth; }
   position: sticky;
   top: 0;
   z-index: 10;
-  background: var(--bg-blur, color-mix(in srgb, var(--bg) 82%, transparent));
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
+  /* Match the page background. The earlier saturate(140%) boosted the blue in
+     everything behind this sticky bar, so the menu strip read as a bluer band
+     than the flat app background. Keep a light frost for scroll legibility,
+     drop the saturation, and let the page show through so it blends. */
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   padding-top: 0;
   margin-top: 0;
 }
