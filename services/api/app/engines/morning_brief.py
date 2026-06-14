@@ -21,6 +21,11 @@ log = logging.getLogger(__name__)
 
 MORNING_BRIEF_ENABLED = os.getenv("MORNING_BRIEF_ENABLED", "1").lower() in ("1", "true", "yes")
 MORNING_BRIEF_CACHE_TTL = int(os.getenv("MORNING_BRIEF_CACHE_TTL", "14400"))
+# 2026-06-14 — trust-based engagement: the brief streak is gamification
+# (rewards daily opens, which behavioral-finance evidence says harms
+# investors). Off by default; the table is left intact (additive rule).
+MORNING_BRIEF_STREAKS_ENABLED = os.getenv("MORNING_BRIEF_STREAKS_ENABLED", "0").lower() in ("1", "true", "yes")
+_ZERO_STREAK = {"current": 0, "longest": 0, "last_read_date": None, "frost_available": False}
 
 # In-process brief cache: {(user_id, date_str): (brief_dict, timestamp)}
 _brief_cache: dict[tuple[str, str], tuple[dict, float]] = {}
@@ -579,6 +584,10 @@ def record_brief_read(user_id: str) -> dict:
     """Mark today's brief as read and update streak. Returns updated streak."""
     if not user_id:
         return {"ok": False, "error": "no_user"}
+    # Streaks are off by default (trust-based engagement) — no-op the
+    # increment so opening the brief never feeds a daily-open habit loop.
+    if not MORNING_BRIEF_STREAKS_ENABLED:
+        return {"ok": True, "streak": dict(_ZERO_STREAK), "skipped": "streaks_disabled"}
     try:
         eng = get_engine()
         now = datetime.now(timezone.utc)
@@ -703,8 +712,8 @@ def generate_morning_brief(user_id: str) -> dict:
                 thesis_dashboard, recap["day_change_pct"], calendar
             )
 
-            # Streak
-            streak = _get_streak(conn, user_id)
+            # Streak — gamification; off by default (trust-based engagement).
+            streak = _get_streak(conn, user_id) if MORNING_BRIEF_STREAKS_ENABLED else dict(_ZERO_STREAK)
 
         brief = {
             "ok": True,

@@ -74,7 +74,10 @@ export function parseHash(raw?: string): HashState {
     const sym = (symRaw || "").trim().toUpperCase();
     return { screen: null, symbol: sym || null };
   }
-  if (h === "portfolio" || h === "opportunities") {
+  if (h === "portfolio" || h === "opportunities" || h === "updates") {
+    // 2026-06-14 — `#updates` restored as a real route (the de-gamified
+    // "Today" surface). It was aliased to #portfolio while the streak/
+    // movers framing was being reworked.
     return { screen: h as Screen, symbol: null, researchTab: null };
   }
   // 2026-05-31 — Research tab retired. `#research` aliases to Opportunities
@@ -85,10 +88,7 @@ export function parseHash(raw?: string): HashState {
   }
   // 2026-05-19 — Portfolio + Analysis merged. `#analysis` is a legacy
   // alias for `#portfolio`.
-  // 2026-05-20 — `#updates` also aliases to `#portfolio` while the
-  // Updates surface is hidden. Restore the direct route when the
-  // redesigned Updates ships.
-  if (h === "analysis" || h === "updates") {
+  if (h === "analysis") {
     return { screen: "portfolio", symbol: null, researchTab: null };
   }
   // `research/macro` (or any future research/<tab>) routes to the Research

@@ -6,12 +6,10 @@ import type {
   MorningBrief,
   ThesisHealthItem,
   ThesisHealthGated,
-  TopMover,
   CalendarEvent,
   DailyInsight,
   DailyInsightGated,
   SuggestedAction,
-  BriefStreak,
 } from "@/lib/types";
 
 const PULSE_EMOJI: Record<string, string> = {
@@ -112,7 +110,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   }
 
   const { portfolio_recap: recapRaw, thesis_dashboard, calendar, daily_insight,
-          suggested_action, pulse, streak } = brief;
+          suggested_action, pulse } = brief;
 
   const recap = { ...recapRaw };
   if (portfolioValue != null) recap.total_value = portfolioValue;
@@ -142,16 +140,10 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
         <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)", flex: 1 }}>
           Morning Brief
         </span>
-        {streak.current > 0 && (
-          <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-            Day {streak.current}
-          </span>
-        )}
-        <span style={{
-          fontSize: "0.85rem", fontWeight: 600,
-          color: recap.day_change >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
-        }}>
-          {recap.day_change >= 0 ? "+" : ""}{recap.day_change_pct.toFixed(2)}%
+        {/* Lead with the thesis/pulse verdict, not a price move — engagement
+            here is about your theses, not a daily P&L dopamine check. */}
+        <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--text-2)" }}>
+          {PULSE_LABEL[pulse] || PULSE_LABEL.steady}
         </span>
         <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
           ▾
@@ -178,11 +170,6 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
         <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)", flex: 1 }}>
           Morning Brief
         </span>
-        {streak.current > 0 && (
-          <span style={{ fontSize: "0.75rem", color: "var(--muted)", fontWeight: 500 }}>
-            Day {streak.current}
-          </span>
-        )}
         <span style={{
           fontSize: "0.75rem", fontWeight: 600, padding: "2px 8px",
           borderRadius: 10, background: pulse === "strong"
@@ -215,31 +202,9 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
             {recap.day_change_pct > recap.spy_change_pct ? " · outperforming" : recap.day_change_pct < recap.spy_change_pct ? " · underperforming" : " · matching"}
           </div>
 
-          {/* Top Movers */}
-          {recap.top_movers.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {recap.top_movers.slice(0, 3).map((m: TopMover) => (
-                <button
-                  key={m.symbol}
-                  onClick={() => onOpenSymbol?.(m.symbol)}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 6,
-                    padding: "6px 10px", borderRadius: 8,
-                    background: "var(--surface)", border: "1px solid var(--border)",
-                    cursor: "pointer", fontSize: "0.8rem",
-                  }}
-                >
-                  <span style={{ fontWeight: 600, color: "var(--text)" }}>{m.symbol}</span>
-                  <span style={{
-                    fontWeight: 600,
-                    color: m.change_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
-                  }}>
-                    {m.change_pct >= 0 ? "+" : ""}{m.change_pct.toFixed(1)}%
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          {/* 2026-06-14 — "Top movers" gainers/losers chips removed:
+              celebrating daily winners is the attention-utility anti-pattern
+              (it drives churn-trading). Thesis health below is the signal. */}
         </div>
 
         {/* Section 2: Thesis Dashboard */}

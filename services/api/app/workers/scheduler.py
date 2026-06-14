@@ -2403,6 +2403,20 @@ def job_event_driven_reanalysis():
         triggers = result.get("triggers", {})
         log.info("scheduler: event_driven_reanalysis: %d candidates (triggers: %s)",
                  len(candidates), {k: len(v) for k, v in triggers.items() if v})
+
+        # Trust-based engagement (2026-06-14): tell users a material event
+        # happened on a symbol they hold/watch — INDEPENDENT of the cost
+        # manual-gate below (the notice is "we're re-checking your thesis",
+        # not the $4 re-analysis). Guard-railed + capped in the notifier;
+        # ships dark behind EVENT_NOTIFY_ENABLED. Never breaks the job.
+        try:
+            from app.engines.engagement_notifier import maybe_notify_material_events
+            nr = maybe_notify_material_events(triggers, region="us")
+            if nr.get("notified"):
+                log.info("scheduler: event_driven_reanalysis: notified %d users-events", nr.get("notified"))
+        except Exception as e:
+            log.warning("scheduler: engagement notify failed (non-blocking): %s", e)
+
         if not candidates:
             log.info("scheduler: no symbols need re-analysis")
             return

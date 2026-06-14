@@ -155,7 +155,9 @@ def test_pulse_big_drop():
 
 
 def test_streak_first_read(db_engine, monkeypatch):
-    """First ever brief read → streak = 1."""
+    """First ever brief read → streak = 1 (streak feature must be enabled;
+    it's off by default as of 2026-06-14 trust-based engagement)."""
+    monkeypatch.setattr("app.engines.morning_brief.MORNING_BRIEF_STREAKS_ENABLED", True)
     monkeypatch.setattr("app.engines.morning_brief.get_engine", lambda: db_engine)
     result = record_brief_read("u1")
     assert result["ok"] is True
@@ -164,12 +166,23 @@ def test_streak_first_read(db_engine, monkeypatch):
 
 def test_streak_same_day_no_increment(db_engine, monkeypatch):
     """Reading twice same day doesn't increment streak."""
+    monkeypatch.setattr("app.engines.morning_brief.MORNING_BRIEF_STREAKS_ENABLED", True)
     monkeypatch.setattr("app.engines.morning_brief.get_engine", lambda: db_engine)
     record_brief_read("u1")
     result = record_brief_read("u1")
     assert result["ok"] is True
     assert result["already_read"] is True
     assert result["streak"]["current"] == 1
+
+
+def test_streak_disabled_by_default_noop(db_engine, monkeypatch):
+    """With streaks off (the default), record_brief_read is a no-op that
+    returns a zeroed streak — no daily-open habit loop."""
+    monkeypatch.setattr("app.engines.morning_brief.get_engine", lambda: db_engine)
+    result = record_brief_read("u1")
+    assert result["ok"] is True
+    assert result["streak"]["current"] == 0
+    assert result.get("skipped") == "streaks_disabled"
 
 
 def test_streak_disabled_returns_error(db_engine, monkeypatch):

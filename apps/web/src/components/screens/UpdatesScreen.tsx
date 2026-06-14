@@ -26,6 +26,7 @@ import {
 } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { InsightCard } from "@/components/insights/InsightCard";
+import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -181,6 +182,17 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           {loading ? "Refreshing…" : "Refresh"}
         </button>
       </header>
+
+      {/* The daily morning brief leads the surface — thesis health,
+          calendar, and the one suggested action. De-gamified (no streak,
+          no price-first chrome). The insights feed below is "what changed". */}
+      <MorningBriefCard
+        onOpenSymbol={onOpenResearch}
+        onNavigate={(screen) => {
+          if (screen.startsWith("symbol/")) onOpenResearch(screen.replace("symbol/", ""));
+          else window.location.hash = screen;
+        }}
+      />
 
       {gated && (
         <div

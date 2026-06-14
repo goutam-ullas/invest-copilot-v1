@@ -3881,6 +3881,48 @@ def notifications_mark_dismissed(
     return mark_dismissed(notif_id, user_id)
 
 
+@router.get("/thesis-health")
+def thesis_health_route(
+    symbols: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Per-holding thesis-health bands (on_track / watch / threatened /
+    playing_out) — surfaces `thesis_health.compute_thesis_health`, which
+    was previously backend-only. Powers the weekly "your thesis is at
+    risk" signal + the event-notification prioritisation. Defaults to the
+    user's held + watched symbols when `symbols` isn't supplied."""
+    import logging as _logging
+    from ..engines.thesis_health import compute_thesis_health
+    syms: list[str] = []
+    if symbols:
+        syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    else:
+        try:
+            from ..db import get_engine
+            from sqlalchemy import text as _text
+            eng = get_engine()
+            with eng.connect() as conn:
+                rows = conn.execute(_text(
+                    "SELECT DISTINCT symbol FROM portfolio_positions "
+                    "WHERE user_id = :uid AND COALESCE(qty, 0) <> 0"
+                ), {"uid": user_id}).fetchall()
+                syms = [str(r[0]).upper() for r in rows if r[0]]
+                wl = conn.execute(_text(
+                    "SELECT DISTINCT symbol FROM watchlist_items "
+                    "WHERE user_id = :uid AND region = :reg"
+                ), {"uid": user_id, "reg": region}).fetchall()
+                syms += [str(r[0]).upper() for r in wl if r[0]]
+            syms = sorted(set(syms))
+        except Exception as e:
+            _logging.getLogger(__name__).warning("thesis-health holdings lookup failed: %s", e)
+            syms = []
+    if not syms:
+        return {"ok": True, "items": []}
+    items = compute_thesis_health(user_id, syms[:100])
+    return {"ok": True, "items": items}
+
+
 @router.get("/analyst/progress/stages")
 def analyst_progress_stages():
     """Phase B (2026-05-20) — canonical stage catalogue for the

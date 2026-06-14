@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useState, useEffect, useRef } from "react";
 import type { Screen } from "./AppLayout";
 import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalysesBadge";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 import type { ViewId } from "@/components/views/ViewSelector";
@@ -28,9 +29,10 @@ type Props = {
 };
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
-  // 2026-05-20 — Updates tab hidden from nav pending redesign. The
-  // UpdatesScreen component + #updates hash still resolve (legacy
-  // links / mobile shortcuts), but no nav entry surfaces it.
+  // 2026-06-14 — "Today" restored as the first nav entry: the de-gamified
+  // daily surface (morning brief + "what changed in your world" insights
+  // feed). Was hidden 2026-05-20 pending the streak/movers-framing rework.
+  { key: "updates", label: "Today" },
   // 2026-05-19 — Portfolio + Analysis merged into a single unified
   // diagnostic surface. Analysis content (Performance / Exposure /
   // Risk / Findings) now lives inside Portfolio. `#analysis` aliases
@@ -169,6 +171,7 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
                 the user sees their click is being worked on even
                 after navigating away. Hidden when 0 runs are active. */}
             <RunningAnalysesBadge />
+            <NotificationBell />
             <WorkspaceSwitcher />
             {onSetGoal && (
               <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">

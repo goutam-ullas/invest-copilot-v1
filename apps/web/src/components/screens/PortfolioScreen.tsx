@@ -24,7 +24,6 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
-import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
@@ -1292,22 +1291,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         />
       )}
 
-      {/* Morning Brief — daily portfolio intelligence */}
-      {!holdingsOnly && holdings.length > 0 && (
-        <MorningBriefCard
-          onOpenSymbol={(sym) => onOpenResearch(sym)}
-          onNavigate={(screen) => {
-            if (screen.startsWith("symbol/")) {
-              onOpenResearch(screen.replace("symbol/", ""));
-            } else {
-              window.location.hash = screen;
-            }
-          }}
-          portfolioValue={totalValue}
-          portfolioDayChange={dayChange}
-          portfolioDayChangePct={dayChangePct}
-        />
-      )}
+      {/* 2026-06-14 — Morning Brief moved to the dedicated "Today" surface
+          (#updates), its natural daily home. Keeps the Portfolio screen
+          focused on holdings/diagnostics and avoids a double-render. */}
 
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
