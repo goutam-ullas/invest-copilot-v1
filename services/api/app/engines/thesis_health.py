@@ -174,12 +174,15 @@ def _compute_symbol_health(conn, symbol: str, user_id: str, thesis: dict, lookba
     if row and row[0] is not None:
         conviction_delta = int(row[0]) - int(conviction)
 
-    # Map score to status
+    # Map score to status. score 0 = no concerning signals → on_track, NOT
+    # "watch" — a quiet thesis (most holdings, most days) must not read as
+    # "needs attention" (that floods the Today surface with amber). Only a
+    # net-negative signal (≤ -1) flags watch; ≤ -2 flags threatened.
     if score >= 3:
         status = "playing_out"
-    elif score >= 1:
+    elif score >= 0:
         status = "on_track"
-    elif score >= -1:
+    elif score == -1:
         status = "watch"
     else:
         status = "threatened"

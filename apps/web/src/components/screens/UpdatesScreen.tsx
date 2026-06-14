@@ -64,6 +64,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
   const [gated, setGated] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
+  const [showEarlier, setShowEarlier] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewedRef = useRef<Set<number>>(new Set());
 
@@ -185,6 +186,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           no price-first chrome). The insights feed below is "what changed". */}
       <MorningBriefCard
         onOpenSymbol={onOpenResearch}
+        updatesCount={items.length}
         onNavigate={(screen) => {
           if (screen.startsWith("symbol/")) onOpenResearch(screen.replace("symbol/", ""));
           else window.location.hash = screen;
@@ -236,30 +238,43 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           {(["today", "yesterday", "earlier"] as GroupKey[]).map((key) => {
             const group = grouped[key];
             if (group.length === 0) return null;
+            // "Earlier this week" is collapsed by default — keeps the surface
+            // scannable; recent (today/yesterday) activity stays visible.
+            const collapsible = key === "earlier";
+            const open = !collapsible || showEarlier;
+            const labelStyle: React.CSSProperties = {
+              fontSize: "0.62rem", fontWeight: 600, letterSpacing: "0.04em",
+              color: "var(--muted)", opacity: 0.7, margin: "8px 0 2px", paddingLeft: 4,
+            };
             return (
               <section key={key} style={{ marginBottom: 10 }}>
-                <div
-                  style={{
-                    fontSize: "0.62rem", fontWeight: 600, letterSpacing: "0.04em",
-                    color: "var(--muted)", opacity: 0.7, margin: "8px 0 2px", paddingLeft: 4,
-                  }}
-                >
-                  {GROUP_LABELS[key]}
-                  <span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length}</span>
-                </div>
+                {collapsible ? (
+                  <button
+                    onClick={() => setShowEarlier((v) => !v)}
+                    style={{ ...labelStyle, textTransform: "uppercase", background: "none", border: "none", cursor: "pointer", display: "block", textAlign: "left", fontFamily: "inherit" }}
+                  >
+                    {GROUP_LABELS[key]}<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length} {showEarlier ? "▴" : "›"}</span>
+                  </button>
+                ) : (
+                  <div style={labelStyle}>
+                    {GROUP_LABELS[key]}<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length}</span>
+                  </div>
+                )}
                 {/* Feed-style stack: rows share a top divider, no inter-card gap */}
-                <div style={{ display: "flex", flexDirection: "column" }}>
-                  {group.map((insight, idx) => (
-                    <InsightCard
-                      key={insight.id}
-                      insight={insight}
-                      positionInFeed={idx}
-                      isFirstInGroup={idx === 0}
-                      onOpenResearch={onOpenResearch}
-                      onDismissed={onDismissed}
-                    />
-                  ))}
-                </div>
+                {open && (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    {group.map((insight, idx) => (
+                      <InsightCard
+                        key={insight.id}
+                        insight={insight}
+                        positionInFeed={idx}
+                        isFirstInGroup={idx === 0}
+                        onOpenResearch={onOpenResearch}
+                        onDismissed={onDismissed}
+                      />
+                    ))}
+                  </div>
+                )}
               </section>
             );
           })}

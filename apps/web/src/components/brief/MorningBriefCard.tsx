@@ -9,7 +9,10 @@ import type {
   CalendarEvent,
   DailyInsight,
   DailyInsightGated,
+  TopMover,
 } from "@/lib/types";
+
+const ATTENTION_CAP = 4;
 
 // Tight redesign (2026-06-14): one borderless column on the Today surface,
 // led by a pulse summary line. No nested card, no streak, no price-hero.
@@ -52,6 +55,8 @@ type Props = {
   portfolioValue?: number;
   portfolioDayChange?: number;
   portfolioDayChangePct?: number;
+  /** Count of items in the "What changed" feed, for the summary clause. */
+  updatesCount?: number;
 };
 
 const LABEL: React.CSSProperties = {
@@ -59,10 +64,11 @@ const LABEL: React.CSSProperties = {
   color: "var(--muted)", fontWeight: 700, marginBottom: 6,
 };
 
-export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, portfolioDayChange, portfolioDayChangePct }: Props) {
+export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, portfolioDayChange, portfolioDayChangePct, updatesCount }: Props) {
   const [brief, setBrief] = useState<MorningBrief | null>(null);
   const [loading, setLoading] = useState(true);
   const [showOnTrack, setShowOnTrack] = useState(false);
+  const [showAllAttn, setShowAllAttn] = useState(false);
   const markedRef = useRef(false);
 
   useEffect(() => {
@@ -119,6 +125,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const parts: string[] = [];
   if (attention.length) parts.push(`${attention.length} ${attention.length === 1 ? "thesis" : "theses"} to review`);
   if (earningsCount) parts.push(`${earningsCount} ${earningsCount === 1 ? "name reports" : "names report"} this week`);
+  if (updatesCount && updatesCount > 0) parts.push(`${updatesCount} update${updatesCount === 1 ? "" : "s"}`);
   const summaryClause = parts.length ? parts.join(" · ") : "Nothing needs your attention.";
 
   const verdict = PULSE_LABEL[pulse] || PULSE_LABEL.steady;
@@ -149,20 +156,40 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
 
   return (
     <div style={{ marginBottom: 14 }}>
-      {/* Pulse summary line — the one-glance takeaway. Value is context, not hero. */}
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8, paddingBottom: 10, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
-        <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, alignSelf: "center", background: verdictTone }} />
-        <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text)" }}>{verdict}</span>
-        <span style={{ fontSize: "0.8rem", color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-          · {summaryClause}
-        </span>
-        {hasValue && (
-          <span style={{ marginLeft: "auto", fontSize: "0.76rem", color: "var(--muted)", whiteSpace: "nowrap", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
-            ${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            {typeof recap.day_change_pct === "number" && (
-              <> · {recap.day_change_pct >= 0 ? "+" : ""}{recap.day_change_pct.toFixed(1)}%</>
-            )}
+      {/* Snapshot: pulse verdict + (optional) top movers. Value is context, not hero. */}
+      <div style={{ paddingBottom: 10, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, alignSelf: "center", background: verdictTone }} />
+          <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text)" }}>{verdict}</span>
+          <span style={{ fontSize: "0.8rem", color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+            · {summaryClause}
           </span>
+          {hasValue && (
+            <span style={{ marginLeft: "auto", fontSize: "0.76rem", color: "var(--muted)", whiteSpace: "nowrap", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+              ${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              {typeof recap.day_change_pct === "number" && (
+                <> · {recap.day_change_pct >= 0 ? "+" : ""}{recap.day_change_pct.toFixed(1)}%</>
+              )}
+            </span>
+          )}
+        </div>
+        {/* Today's movers — compact, tone-coded (the one place daily price action lives). */}
+        {Array.isArray(recap.top_movers) && recap.top_movers.length > 0 && (
+          <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginTop: 8, flexWrap: "wrap" }}>
+            <span style={{ ...LABEL, marginBottom: 0 }}>Movers</span>
+            {recap.top_movers.slice(0, 4).map((m: TopMover) => (
+              <button
+                key={m.symbol}
+                onClick={() => onOpenSymbol?.(m.symbol)}
+                style={{ display: "inline-flex", alignItems: "baseline", gap: 5, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}
+              >
+                <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--text)" }}>{m.symbol}</span>
+                <span style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: m.change_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                  {m.change_pct >= 0 ? "+" : ""}{m.change_pct.toFixed(1)}%
+                </span>
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
@@ -172,7 +199,15 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
           <div style={LABEL}>Your theses</div>
           {!isThesisGated && (
             <>
-              {attention.map((t, i) => thesisRow(t, i === 0))}
+              {(showAllAttn ? attention : attention.slice(0, ATTENTION_CAP)).map((t, i) => thesisRow(t, i === 0))}
+              {attention.length > ATTENTION_CAP && (
+                <button
+                  onClick={() => setShowAllAttn((v) => !v)}
+                  style={{ padding: "5px 0 0 14px", fontSize: "0.74rem", color: "var(--muted)", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}
+                >
+                  {showAllAttn ? "Show fewer ▴" : `+${attention.length - ATTENTION_CAP} more to review ›`}
+                </button>
+              )}
               {onTrack.length > 0 && (
                 <>
                   <button
