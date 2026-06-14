@@ -61,6 +61,9 @@ ANALYST_VOICE_PROMPT = (
     "(a pattern the reader can't see from a list of separate cards).\n"
     "- Surface the variant view — what the consensus is missing — when the data "
     "supports it. That is the most interesting part of any note.\n"
+    "- When recent news materially bears on a holding, weave in the actual "
+    "development (name it) and whether the coverage skews bullish or bearish — "
+    "but only news present in the context, and weight credible sources over PR.\n"
     "- Plain English. If you use a term of art, define it in three words. No "
     "filler, no hedging-to-neutral, no greetings, no sign-off.\n"
     "- Every claim must trace to a fact in the CONTEXT below. Use ONLY numbers and "
@@ -270,6 +273,23 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
     except Exception:
         pass
 
+    # Recent news on the focus holdings — the previously-dark asset. News is
+    # fully ingested (credibility-tiered, sentiment-aggregated) but was never
+    # surfaced in the brief; render_news_block gives the LLM "what's actually
+    # being written" so the market take + single-stock notes can reference it.
+    news_blocks: list[str] = []
+    try:
+        from .news_summarizer import render_news_block
+        for sym in focus:
+            try:
+                nb = render_news_block(sym, lookback_days=14, top_n=3)
+            except Exception:
+                nb = None
+            if nb:
+                news_blocks.append(f"### {sym}\n{nb.strip()[:1600]}")
+    except Exception:
+        pass
+
     # Map symbol → top insight id (for evidence_refs on the rendered note).
     insight_by_symbol: dict[str, int] = {}
     for ins in insights:
@@ -335,6 +355,10 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
         parts.append("\n## DEEP RESEARCH DIGESTS (Dawo's verdict, scenarios, variant view per focus holding)")
         for d in digests:
             parts.append(d[:2400])
+
+    if news_blocks:
+        parts.append("\n## RECENT NEWS ON YOUR HOLDINGS (credibility-tiered, sentiment-aggregated; last 14 days)")
+        parts.extend(news_blocks)
 
     if opps:
         parts.append("\n## CANDIDATE IDEAS (NOT currently held — for the idea pitch only)")

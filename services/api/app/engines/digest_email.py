@@ -112,11 +112,51 @@ def pick_top_insights_for_digest(user_id: str, limit: int = DIGEST_LIMIT) -> lis
     return deduped[:limit]
 
 
-def render_digest_html(insights: list[dict], updates_url: str) -> str:
-    """Render the top-N insights as a compact HTML digest body.
+def _esc(s) -> str:
+    return str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    Each insight: type pill + headline + 250-char detail. One CTA at the
-    bottom linking to the in-app Updates screen.
+
+def _render_narrative_html(n: dict) -> str:
+    """Render the Analyst's Note as prose HTML for the email body — the same
+    object the Today surface renders, here as a written note (lede →
+    portfolio read → what stands out → worth a look → what we're watching).
+    """
+    label = ('<div style="font-size:0.7rem;font-weight:700;letter-spacing:0.08em;'
+             'text-transform:uppercase;color:#8899a6;margin:18px 0 8px;">{}</div>')
+    p_lead = '<p style="font-size:1rem;font-weight:600;color:#e8eaed;line-height:1.5;margin:0 0 12px;">{}</p>'
+    p_body = '<p style="font-size:0.9rem;color:#b8c0c8;line-height:1.6;margin:0 0 10px;">{}</p>'
+    sym = '<span style="font-weight:700;color:#e8eaed;">{} </span>'
+    parts: list[str] = []
+    if n.get("market_take"):
+        parts.append(p_lead.format(_esc(n["market_take"])))
+    if n.get("portfolio_read"):
+        parts.append(p_body.format(_esc(n["portfolio_read"])))
+    stock_notes = n.get("stock_notes") or []
+    if stock_notes:
+        parts.append(label.format("What stands out"))
+        for s in stock_notes:
+            pill = sym.format(_esc(s.get("symbol"))) if s.get("symbol") else ""
+            parts.append(p_body.format(pill + _esc(s.get("body"))))
+    pitch = n.get("idea_pitch")
+    if pitch and pitch.get("body"):
+        parts.append(label.format("Worth a look"))
+        pill = sym.format(_esc(pitch.get("symbol"))) if pitch.get("symbol") else ""
+        parts.append(p_body.format(pill + _esc(pitch.get("body"))))
+    watch = n.get("watch_items") or []
+    if watch:
+        parts.append(label.format("What we&#39;re watching"))
+        for w in watch:
+            pill = sym.format(_esc(w.get("symbol"))) if w.get("symbol") else ""
+            parts.append(p_body.format(pill + _esc(w.get("body"))))
+    return f'<div style="padding:4px 16px 8px;">{"".join(parts)}</div>'
+
+
+def render_digest_html(insights: list[dict], updates_url: str, narrative: dict | None = None) -> str:
+    """Render the digest body.
+
+    When `narrative` (the Analyst's Note) is present the email leads with the
+    written note and the top-N insights become an "Also flagged" appendix
+    below it. Without a narrative it falls back to the original compact list.
     """
     rows: list[str] = []
     for ins in insights:
@@ -149,21 +189,43 @@ def render_digest_html(insights: list[dict], updates_url: str) -> str:
             """
         )
 
+    if narrative:
+        kicker = "Dawo · Your brief"
+        title = _esc(narrative.get("headline") or "Your portfolio brief")
+        narrative_html = _render_narrative_html(narrative)
+        # Insight rows (if any) become the evidence appendix below the note.
+        appendix = (
+            f"""
+            <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#8899a6;padding:8px 16px 0;">Also flagged</div>
+            <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:4px;">
+              {''.join(rows)}
+            </table>
+            """
+            if rows else ""
+        )
+        content = f"{narrative_html}{appendix}"
+    else:
+        kicker = "Dawo · Today"
+        title = f"{len(insights)} update{'s' if len(insights) != 1 else ''} worth a look"
+        content = f"""
+        <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:8px;">
+          {''.join(rows)}
+        </table>
+        """
+
     body = f"""
     <div style="background:#0a0b0d;color:#e8eaed;padding:24px 16px;font-family:-apple-system,'Segoe UI',sans-serif;">
       <div style="max-width:560px;margin:0 auto;background:#12141a;border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;">
         <div style="padding:20px 16px 8px;">
-          <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#1A8FD4;">Dawo · Today</div>
+          <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#1A8FD4;">{kicker}</div>
           <h1 style="margin:6px 0 0;font-size:1.25rem;font-weight:700;color:#e8eaed;">
-            {len(insights)} update{'s' if len(insights) != 1 else ''} worth a look
+            {title}
           </h1>
         </div>
-        <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:8px;">
-          {''.join(rows)}
-        </table>
+        {content}
         <div style="padding:20px 16px;text-align:center;">
           <a href="{updates_url}" style="display:inline-block;background:#1A8FD4;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:0.86rem;">
-            See all updates →
+            See your full brief →
           </a>
         </div>
         <div style="padding:0 16px 16px;text-align:center;">
@@ -186,15 +248,36 @@ def send_user_digest(user_id: str, email: str) -> dict:
     if is_email_opted_out(email):
         return {"ok": True, "sent": False, "reason": "opted_out"}
     insights = pick_top_insights_for_digest(user_id)
-    if not insights:
-        # Suppression rule: no fresh unviewed insights → no email.
+
+    # The Analyst's Note — when synthesis is on, lead the email with the same
+    # written note the Today surface shows (reuse the persisted row; author one
+    # if none exists yet). Same object, two renderers.
+    narrative = None
+    try:
+        from .brief_synthesis import (BRIEF_SYNTHESIS_ENABLED,
+                                       generate_analyst_note, get_persisted_note)
+        if BRIEF_SYNTHESIS_ENABLED:
+            narrative = get_persisted_note(user_id)
+            if not narrative:
+                res = generate_analyst_note(user_id)
+                narrative = res.get("narrative") if res.get("ok") else None
+    except Exception as e:
+        log.warning("digest_email: narrative fetch failed (non-blocking): %s", e)
+        narrative = None
+
+    if not insights and not narrative:
+        # Suppression rule: nothing material AND no note → no email.
         return {"ok": True, "sent": False, "reason": "no_fresh_insights"}
+
     updates_url = f"{APP_BASE_URL}/#updates"
-    subject = f"Dawo · {len(insights)} update{'s' if len(insights) != 1 else ''} worth looking at"
-    body = render_digest_html(insights, updates_url)
+    if narrative and narrative.get("headline"):
+        subject = f"Dawo · {narrative['headline']}"
+    else:
+        subject = f"Dawo · {len(insights)} update{'s' if len(insights) != 1 else ''} worth looking at"
+    body = render_digest_html(insights, updates_url, narrative=narrative)
     iso_week = datetime.now(timezone.utc).strftime("%G-W%V")
     sent_ok = _send(email, subject, body, email_type="digest", dedup_key=f"digest:{iso_week}")
-    return {"ok": True, "sent": sent_ok, "count": len(insights)}
+    return {"ok": True, "sent": sent_ok, "count": len(insights), "had_narrative": bool(narrative)}
 
 
 def sync_user_emails(per_page: int = 1000, max_pages: int = 50) -> dict:

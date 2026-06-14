@@ -104,3 +104,58 @@ def test_record_batch_run_writes_sentinel(db):
     assert row is not None
     assert row[0] == "digest_batch"
     assert row[1] == "failed"
+
+
+# --- Phase 2: the email renders the Analyst's Note -------------------------
+
+_NOTE = {
+    "headline": "Margin pressure is the week's thread",
+    "market_take": "Late-cycle signals are firming while you sit growth-heavy.",
+    "portfolio_read": "Compression touches NVDA and AMD; utilities are the offset.",
+    "stock_notes": [{"symbol": "NVDA", "body": "The beat validates the datacenter thesis."}],
+    "idea_pitch": {"symbol": "META", "body": "Estimates just turned and it fills a gap."},
+    "watch_items": [{"symbol": "NVDA", "body": "Earnings in 12 days is the test."}],
+}
+
+
+def test_render_digest_html_with_narrative():
+    html = de.render_digest_html([], "http://x/#updates", narrative=_NOTE)
+    assert "Late-cycle signals are firming" in html   # market take prose
+    assert "What stands out" in html                  # section label
+    assert "datacenter thesis" in html                # stock note body
+    assert "What we&#39;re watching" in html          # watch section
+    assert "Your brief" in html                        # narrative kicker
+
+
+def test_render_digest_html_appendix_when_rows_present(db):
+    # An insight row alongside a narrative → rendered as the "Also flagged" appendix.
+    insight = {"symbol": "TSLA", "type": "rating_change", "headline": "TSLA cut to Hold",
+               "detail": "x", "urgency": "high"}
+    html = de.render_digest_html([insight], "http://x/#updates", narrative=_NOTE)
+    assert "Also flagged" in html
+    assert "TSLA cut to Hold" in html
+
+
+def test_render_digest_html_without_narrative_falls_back():
+    insight = {"symbol": "TSLA", "type": "rating_change", "headline": "TSLA cut to Hold",
+               "detail": "x", "urgency": "high"}
+    html = de.render_digest_html([insight], "http://x/#updates")  # no narrative
+    assert "update" in html.lower()              # "1 update worth a look" title
+    assert "TSLA cut to Hold" in html
+    assert "What stands out" not in html         # no prose sections
+
+
+def test_send_user_digest_uses_narrative_headline(db, monkeypatch):
+    import app.engines.brief_synthesis as bs
+    sent = {}
+    monkeypatch.setattr(de, "_send", lambda to, subj, body, **kw: sent.update(to=to, subj=subj, body=body) or True)
+    monkeypatch.setattr(de, "is_email_opted_out", lambda e: False)
+    monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", True)
+    monkeypatch.setattr(bs, "get_persisted_note", lambda uid: dict(_NOTE))
+
+    # No fresh insights, but a note exists → it still sends, led by the note.
+    res = de.send_user_digest("u-note", "contact@example.com")
+    assert res["sent"] is True
+    assert res["had_narrative"] is True
+    assert sent["subj"] == "Dawo · Margin pressure is the week's thread"
+    assert "Late-cycle signals are firming" in sent["body"]
