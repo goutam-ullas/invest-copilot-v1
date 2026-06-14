@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from datetime import date, datetime, timezone
 
@@ -41,6 +42,11 @@ BRIEF_SYNTHESIS_CACHE_TTL = int(os.getenv("BRIEF_SYNTHESIS_CACHE_TTL", "14400"))
 
 # In-process per-user/day cache: {(user_id, asof_date): (note_dict, ts)}
 _note_cache: dict[tuple[str, str], tuple[dict, float]] = {}
+
+# Fire-and-forget authoring guard so the request path never blocks on the
+# ~30s Sonnet call and we don't spawn duplicate authors for one user.
+_inflight: set[str] = set()
+_inflight_lock = threading.Lock()
 
 
 # ---------------------------------------------------------------------------
@@ -603,3 +609,35 @@ def generate_analyst_note(user_id: str) -> dict:
     except Exception as e:
         log.exception("brief_synthesis: generate_analyst_note failed: %s", e)
         return {"ok": False, "reason": str(e)}
+
+
+def ensure_note_async(user_id: str) -> None:
+    """Author today's note in a background daemon thread (fire-and-forget).
+
+    Authoring is ~30s (assembly + Sonnet), far too slow for the request path,
+    so callers attach the PERSISTED note (fast) and call this to warm the next
+    fetch. Guarded so one user never spawns duplicate authors; the persisted
+    row is the cross-process handoff.
+    """
+    if not BRIEF_SYNTHESIS_ENABLED or not user_id:
+        return
+    with _inflight_lock:
+        if user_id in _inflight:
+            return
+        _inflight.add(user_id)
+
+    def _run():
+        try:
+            generate_analyst_note(user_id)
+        except Exception as e:
+            log.warning("brief_synthesis: async author failed for %s: %s", user_id, e)
+        finally:
+            with _inflight_lock:
+                _inflight.discard(user_id)
+
+    try:
+        threading.Thread(target=_run, daemon=True, name=f"brief-note-{user_id[:8]}").start()
+    except Exception as e:
+        log.warning("brief_synthesis: could not start async author: %s", e)
+        with _inflight_lock:
+            _inflight.discard(user_id)

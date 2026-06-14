@@ -659,6 +659,31 @@ def record_brief_read(user_id: str) -> dict:
 # Main entry point
 # ---------------------------------------------------------------------------
 
+def _attach_narrative(user_id: str, brief: dict) -> None:
+    """Attach today's Analyst's Note to the brief from the PERSISTED row — a
+    fast DB read, never the synchronous Sonnet author (that is ~30s and would
+    time out the request, leaving the Today surface blank). If today's note
+    isn't authored yet, kick off a background author so the next fetch has it;
+    the deterministic brief renders immediately meanwhile. Best-effort."""
+    try:
+        if not brief.get("ok") or brief.get("empty") or brief.get("skipped"):
+            return
+        if brief.get("narrative"):
+            return
+        from .brief_synthesis import (BRIEF_SYNTHESIS_ENABLED, ensure_note_async,
+                                       get_persisted_note)
+        if not BRIEF_SYNTHESIS_ENABLED:
+            return
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        note = get_persisted_note(user_id, asof_date=today)
+        if note and note.get("market_take"):
+            brief["narrative"] = note
+        else:
+            ensure_note_async(user_id)
+    except Exception as e:
+        log.warning("morning_brief: attach narrative failed (non-blocking): %s", e)
+
+
 def generate_morning_brief(user_id: str) -> dict:
     """Assemble the full morning brief. Returns structured dict. Never raises."""
     if not MORNING_BRIEF_ENABLED:
@@ -668,6 +693,7 @@ def generate_morning_brief(user_id: str) -> dict:
 
     cached = _cache_get(user_id)
     if cached:
+        _attach_narrative(user_id, cached)
         return cached
 
     try:
@@ -727,21 +753,8 @@ def generate_morning_brief(user_id: str) -> dict:
             "generated_at": datetime.now(timezone.utc).isoformat(),
         }
 
-        # The Analyst's Note — a synthesized narrative authored over the same
-        # signals. Purely additive: when present the Today surface leads with
-        # it and demotes the deterministic sections above to the evidence
-        # layer; when absent (flag off / LLM fail / thin data) the brief
-        # renders exactly as before. Lazy import avoids an import cycle.
-        try:
-            from .brief_synthesis import BRIEF_SYNTHESIS_ENABLED, generate_analyst_note
-            if BRIEF_SYNTHESIS_ENABLED:
-                note = generate_analyst_note(user_id)
-                if note.get("ok") and note.get("narrative"):
-                    brief["narrative"] = note["narrative"]
-        except Exception as e:
-            log.warning("morning_brief: analyst note synthesis failed (non-blocking): %s", e)
-
         _cache_set(user_id, brief)
+        _attach_narrative(user_id, brief)
         return brief
 
     except Exception as e:
