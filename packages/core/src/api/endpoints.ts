@@ -38,6 +38,9 @@ import type {
   InvestmentGoalsResponse,
   ConsensusTrendResponse,
   SymbolTrackRecord,
+  StockCompsResponse,
+  InsiderSignalsResponse,
+  ChartNarrativeResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -219,6 +222,20 @@ export function consensusTrend(symbol: string) {
 export function symbolTrackRecord(symbol: string, horizon = "12mo") {
   return request<SymbolTrackRecord>(
     `/track-record/${encodeURIComponent(symbol)}${qs({ horizon })}`,
+  );
+}
+/** Peer comps — target vs peer-median valuation multiples. */
+export function stockComps(symbol: string, region?: string | null) {
+  return request<StockCompsResponse>(`/engines/stock/comps${qs({ symbol, region })}`);
+}
+/** Insider activity (exec/director net buys). Pro-gated on the backend. */
+export function stockInsider(symbol: string, region = "us") {
+  return request<InsiderSignalsResponse>(`/engines/insider/${symbol.toUpperCase()}${qs({ region })}`);
+}
+/** Chart narrative — market-adjusted move attribution + a plain-English summary. */
+export function stockChartNarrative(symbol: string, window = "year", region?: string | null) {
+  return request<ChartNarrativeResponse>(
+    `/engines/stock/chart-narrative${qs({ symbol, window, region })}`,
   );
 }
 export function stockPriceHistory(symbol: string, window = "year", region?: string | null) {

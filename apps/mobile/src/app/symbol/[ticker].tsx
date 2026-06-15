@@ -1,11 +1,12 @@
-import { useState, useMemo } from "react";
-import { ScrollView, View, ActivityIndicator, Pressable, StyleSheet } from "react-native";
+import { useState, useMemo, type ReactNode } from "react";
+import { ScrollView, View, ActivityIndicator, Pressable, StyleSheet, Linking } from "react-native";
 import { useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   analystResearch, stockPriceHistory, stockForensic, stockForwardModel,
   fetchFinancialsHistory, fetchGuidanceTrajectory, fetchSegments,
   consensusTrend, symbolTrackRecord,
+  stockComps, stockInsider, stockChartNarrative,
   type AnalystResearchResponse,
 } from "@dawo/core";
 import { CartesianChart, Line, useChartPressState } from "victory-native";
@@ -106,6 +107,12 @@ function HeroPriceChart({ symbol }: { symbol: string }) {
     queryFn: () => stockPriceHistory(symbol, window),
     enabled: !!symbol,
   });
+  const narrativeQ = useQuery({
+    queryKey: ["chart-narrative", symbol, window],
+    queryFn: () => stockChartNarrative(symbol, window),
+    enabled: !!symbol,
+    retry: false,
+  });
 
   const { state: pressState, isActive } = useChartPressState({
     x: 0,
@@ -189,6 +196,10 @@ function HeroPriceChart({ symbol }: { symbol: string }) {
           <Txt variant="caption" tone="muted">No price history</Txt>
         </View>
       )}
+
+      {narrativeQ.data?.summary ? (
+        <Txt variant="caption" tone="muted" style={{ marginTop: 10, lineHeight: 17 }}>{narrativeQ.data.summary}</Txt>
+      ) : null}
 
       {hasSpy ? (
         <Pressable
@@ -306,7 +317,7 @@ function OverviewTab({
       ) : null}
 
       {/* Wall Street consensus, beside Dawo's view */}
-      <ConsensusCard symbol={symbol} />
+      <ConsensusCard symbol={symbol} dawoUpside={typeof upside === "number" ? upside : null} />
 
       {variant ? (
         <Section title="What the market's missing">
@@ -362,6 +373,7 @@ function ValuationTab({
   const stress = checklist.stress_summary ?? null;
   const sensitivity = checklist.sensitivity_analysis ?? null;
   const reverseDcf = checklist.reverse_dcf ?? null;
+  const scenarioDetail: any = (data as any)?.scenario_detail ?? null;
 
   return (
     <>
@@ -373,6 +385,12 @@ function ValuationTab({
           </Card>
         </Section>
       ) : null}
+
+      {/* Per-scenario assumptions (what each price assumes) */}
+      {scenarioDetail ? <ScenarioAssumptionsCard detail={scenarioDetail} /> : null}
+
+      {/* Peer comps — relative valuation */}
+      <PeerComps symbol={symbol} theme={t} />
 
       {/* Forward model */}
       {fwdQ.isLoading ? (
@@ -480,9 +498,9 @@ function QualityTab({ symbol }: { symbol: string }) {
           </Card>
         ) : forensic ? (
           <Card>
-            <ForensicRow label="Beneish M-Score" value={forensic.beneish_m} flag={forensic.beneish_flag} />
-            <ForensicRow label="Piotroski F-Score" value={forensic.piotroski_f} flag={null} good={typeof forensic.piotroski_f === "number" && forensic.piotroski_f >= 6} />
-            <ForensicRow label="Accruals ratio" value={forensic.accruals_ratio} flag={typeof forensic.accruals_ratio === "number" && forensic.accruals_ratio > 0.1 ? true : null} />
+            <ForensicRow label="Beneish M-Score" value={forensic.beneish_m} flag={forensic.beneish_flag} note={beneishRead(forensic.beneish_m)} />
+            <ForensicRow label="Piotroski F-Score" value={forensic.piotroski_f} flag={null} good={typeof forensic.piotroski_f === "number" && forensic.piotroski_f >= 6} note={piotroskiRead(forensic.piotroski_f)} />
+            <ForensicRow label="Accruals ratio" value={forensic.accruals_ratio} flag={typeof forensic.accruals_ratio === "number" && forensic.accruals_ratio > 0.1 ? true : null} note={typeof forensic.accruals_ratio === "number" && forensic.accruals_ratio > 0.1 ? "elevated — earnings outpacing cash" : null} />
             {forensic.fcf_conversion != null ? (
               <ForensicRow label="Cash conversion" value={forensic.fcf_conversion} flag={typeof forensic.fcf_conversion === "number" && forensic.fcf_conversion < 0.5 ? true : null} />
             ) : null}
@@ -498,6 +516,7 @@ function QualityTab({ symbol }: { symbol: string }) {
         || forensic.dividend_sustainability != null || forensic.roic != null) ? (
         <Section title="Capital allocation">
           <Card>
+            <Txt variant="small" style={{ marginBottom: 8 }}>{capAllocRead(forensic)}</Txt>
             {forensic.shareholder_yield != null ? <KeyVal label="Shareholder yield" value={`${(forensic.shareholder_yield * 100).toFixed(1)}%`} /> : null}
             {forensic.buyback_yield != null ? <KeyVal label="Buyback yield" value={`${(forensic.buyback_yield * 100).toFixed(1)}%`} /> : null}
             {forensic.capex_intensity != null ? <KeyVal label="Capex intensity" value={`${(forensic.capex_intensity * 100).toFixed(1)}% of rev`} /> : null}
@@ -507,6 +526,9 @@ function QualityTab({ symbol }: { symbol: string }) {
           </Card>
         </Section>
       ) : null}
+
+      {/* Insider activity (Pro-gated) */}
+      <InsiderActivity symbol={symbol} theme={t} />
 
       {/* Revenue & margins trajectory */}
       <Section title="Revenue & margins">
@@ -559,12 +581,16 @@ function CatalystsTab({ data }: { data: AnalystResearchResponse | undefined }) {
   const risksRaw = data?.research?.risks;
   const bearCases: Array<{ title?: string; body?: string }> = data?.narrative?.bear_cases ?? data?.research?.bear_cases ?? [];
   const redFlags = data?.narrative?.red_flags ?? [];
+  const ttc = (data?.research as any)?.thesis_json?.checklist?.time_to_catalyst_days;
 
   return (
     <>
       {catalysts.length > 0 ? (
         <Section title="Upcoming catalysts">
           <Card>
+            {typeof ttc === "number" && ttc > 0 ? (
+              <Txt variant="caption" tone="accent" weight="700" style={{ marginBottom: 8 }}>Next catalyst in ~{Math.round(ttc)} days</Txt>
+            ) : null}
             {catalysts.map((c: string, i: number) => (
               <View key={i} style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
                 <Txt tone="accent" weight="700" style={{ width: 20 }}>{i + 1}</Txt>
@@ -657,16 +683,19 @@ function ScenarioBar({ scenarios, current, theme }: { scenarios: any; current: n
   );
 }
 
-function ForensicRow({ label, value, flag, good }: { label: string; value: any; flag: any; good?: boolean }) {
+function ForensicRow({ label, value, flag, good, note }: { label: string; value: any; flag: any; good?: boolean; note?: string | null }) {
   const formatted = typeof value === "number" ? value.toFixed(2) : "—";
   const tone = flag ? "bad" : good ? "good" : undefined;
   return (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-      <Txt variant="small">{label}</Txt>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Txt variant="small" weight="700" tone={tone}>{formatted}</Txt>
-        {flag ? <Pill tone="bad">Flag</Pill> : good ? <Pill tone="good">Pass</Pill> : null}
+    <View style={{ marginBottom: 8 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Txt variant="small">{label}</Txt>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Txt variant="small" weight="700" tone={tone}>{formatted}</Txt>
+          {flag ? <Pill tone="bad">Flag</Pill> : good ? <Pill tone="good">Pass</Pill> : null}
+        </View>
       </View>
+      {note ? <Txt variant="caption" tone="muted" style={{ marginTop: 1 }}>{note}</Txt> : null}
     </View>
   );
 }
@@ -804,7 +833,7 @@ function TrackRecordLine({ symbol }: { symbol: string }) {
 }
 
 /* ── Sell-side consensus (Wall Street) ────────────────────────────── */
-function ConsensusCard({ symbol }: { symbol: string }) {
+function ConsensusCard({ symbol, dawoUpside }: { symbol: string; dawoUpside?: number | null }) {
   const q = useQuery({
     queryKey: ["consensus", symbol],
     queryFn: () => consensusTrend(symbol),
@@ -826,6 +855,20 @@ function ConsensusCard({ symbol }: { symbol: string }) {
   const label = buys >= holds && buys >= sells ? "Buy" : sells > buys ? "Sell" : "Hold";
   const tone: Tone = label === "Buy" ? "good" : label === "Sell" ? "bad" : "warn";
 
+  // Dawo-vs-Street gap (Street upside = avg target vs current price).
+  const cur = pt?.current_price ?? null;
+  const streetUpside = typeof target === "number" && typeof cur === "number" && cur > 0 ? (target - cur) / cur : null;
+
+  // Estimate revision momentum + beat/miss cadence (already in the payload).
+  const trends = Array.isArray(d.estimate_trends) ? d.estimate_trends : [];
+  const raising = trends.filter((x) => x.trend === "raising").length;
+  const cutting = trends.filter((x) => x.trend === "cutting").length;
+  const revisionLine = trends.length
+    ? raising > cutting ? "Estimates rising" : cutting > raising ? "Estimates being cut" : "Estimates stable"
+    : null;
+  const scored = (Array.isArray(d.quarterly_history) ? d.quarterly_history : []).filter((x) => typeof x.surprise_pct === "number");
+  const beats = scored.filter((x) => (x.surprise_pct as number) > 0).length;
+
   return (
     <Section title="Wall Street consensus">
       <Card>
@@ -841,6 +884,18 @@ function ConsensusCard({ symbol }: { symbol: string }) {
             </View>
           ) : null}
         </View>
+        {typeof dawoUpside === "number" && streetUpside != null ? (
+          <Txt variant="caption" tone="muted" style={{ marginTop: 8 }}>
+            Dawo sees <Txt variant="caption" weight="800" tone={dawoUpside >= 0 ? "good" : "bad"}>{pct(dawoUpside)}</Txt>
+            {" vs the Street's "}
+            <Txt variant="caption" weight="800" tone={streetUpside >= 0 ? "good" : "bad"}>{pct(streetUpside)}</Txt>.
+          </Txt>
+        ) : null}
+        {revisionLine || scored.length ? (
+          <Txt variant="caption" tone="muted" style={{ marginTop: 6 }}>
+            {revisionLine ?? ""}{revisionLine && scored.length ? " · " : ""}{scored.length ? `beat ${beats} of last ${scored.length}` : ""}
+          </Txt>
+        ) : null}
         {d.next_report_date ? (
           <Txt variant="caption" tone="muted" style={{ marginTop: 6 }}>Next report {d.next_report_date}</Txt>
         ) : null}
@@ -965,4 +1020,188 @@ function SegmentMix({ segments, theme }: { segments: any[]; theme: ReturnType<ty
       })}
     </View>
   );
+}
+
+/* ── Progressive-disclosure card: verdict line always visible, detail on tap ── */
+function Collapsible({
+  title, summary, children, defaultOpen = false,
+}: { title?: string; summary?: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <Card>
+      <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button">
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            {title ? (
+              <Txt variant="caption" tone="muted" weight="700" style={{ textTransform: "uppercase", letterSpacing: 0.5, marginBottom: summary ? 4 : 0 }}>{title}</Txt>
+            ) : null}
+            {typeof summary === "string" ? <Txt variant="small">{summary}</Txt> : summary}
+          </View>
+          <Txt variant="caption" tone="accent" weight="700">{open ? "Hide" : "Details ›"}</Txt>
+        </View>
+      </Pressable>
+      {open ? <View style={{ marginTop: 12 }}>{children}</View> : null}
+    </Card>
+  );
+}
+
+/* ── Peer comps — relative valuation vs peer median ───────────────── */
+function PeerComps({ symbol, theme }: { symbol: string; theme: ReturnType<typeof useTheme> }) {
+  const t = theme;
+  const q = useQuery({ queryKey: ["comps", symbol], queryFn: () => stockComps(symbol), enabled: !!symbol, retry: false });
+  const comps = q.data?.comps;
+  if (q.isLoading || !comps?.target || !comps.peers?.length) return null;
+  const { target, peers, medians, peer_count } = comps;
+  const num = (v?: number | null) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const metricKey: "ev_ebitda" | "pe_fwd" | null =
+    num(target.ev_ebitda) != null && num(medians?.ev_ebitda) != null ? "ev_ebitda"
+    : num(target.pe_fwd) != null && num(medians?.pe_fwd) != null ? "pe_fwd" : null;
+  let verdict = `Compared against ${peer_count} peer${peer_count === 1 ? "" : "s"}.`;
+  if (metricKey) {
+    const tv = (target as any)[metricKey] as number;
+    const mv = medians![metricKey] as number;
+    if (mv > 0) {
+      const diff = (tv - mv) / mv;
+      const dir = diff < 0 ? "below" : "above";
+      const name = metricKey === "ev_ebitda" ? "EV/EBITDA" : "forward P/E";
+      verdict = `${name} ${tv.toFixed(1)}× — ${Math.abs(diff * 100).toFixed(0)}% ${dir} the ${mv.toFixed(1)}× peer median.`;
+    }
+  }
+  const fmt = (v?: number | null) => (num(v) != null ? (v as number).toFixed(1) : "—");
+  // ebitda_margin from screen_results is stored as percentage points (25 = 25%);
+  // tolerate a fractional encoding too (<2 → ×100).
+  const pctf = (v?: number | null) => {
+    if (num(v) == null) return "—";
+    const m = Math.abs(v as number) < 2 ? (v as number) * 100 : (v as number);
+    return `${m.toFixed(0)}%`;
+  };
+  const HCell = ({ children, flex = 1 }: { children: ReactNode; flex?: number }) => (
+    <Txt variant="caption" tone="muted" style={{ flex, textAlign: "right" }}>{children}</Txt>
+  );
+  return (
+    <Section title="Vs peers">
+      <Collapsible summary={verdict}>
+        <View style={{ flexDirection: "row", marginBottom: 6 }}>
+          <Txt variant="caption" tone="muted" style={{ flex: 1.4 }}>Symbol</Txt>
+          <HCell>P/E</HCell><HCell>EV/EBITDA</HCell><HCell>Margin</HCell>
+        </View>
+        {[target, ...peers.slice(0, 6)].map((row, i) => {
+          const isTarget = row.symbol === target.symbol;
+          return (
+            <View key={`${row.symbol}-${i}`} style={{ flexDirection: "row", marginBottom: 4 }}>
+              <Txt variant="caption" weight={isTarget ? "800" : "500"} tone={isTarget ? "accent" : undefined} style={{ flex: 1.4 }}>{row.symbol}</Txt>
+              <Txt variant="caption" style={{ flex: 1, textAlign: "right", fontVariant: ["tabular-nums"] }}>{fmt(row.pe_fwd)}</Txt>
+              <Txt variant="caption" style={{ flex: 1, textAlign: "right", fontVariant: ["tabular-nums"] }}>{fmt(row.ev_ebitda)}</Txt>
+              <Txt variant="caption" style={{ flex: 1, textAlign: "right", fontVariant: ["tabular-nums"] }}>{pctf(row.ebitda_margin)}</Txt>
+            </View>
+          );
+        })}
+        {medians ? (
+          <View style={{ flexDirection: "row", marginTop: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border }}>
+            <Txt variant="caption" tone="muted" weight="700" style={{ flex: 1.4 }}>Median</Txt>
+            <HCell>{fmt(medians.pe_fwd)}</HCell><HCell>{fmt(medians.ev_ebitda)}</HCell><HCell>{pctf(medians.ebitda_margin)}</HCell>
+          </View>
+        ) : null}
+      </Collapsible>
+    </Section>
+  );
+}
+
+/* ── Insider activity (Pro-gated) ─────────────────────────────────── */
+function InsiderActivity({ symbol, theme }: { symbol: string; theme: ReturnType<typeof useTheme> }) {
+  const t = theme;
+  const q = useQuery({ queryKey: ["insider", symbol], queryFn: () => stockInsider(symbol), enabled: !!symbol, retry: false });
+  if (q.isLoading) return null;
+  const status = (q.error as { status?: number } | null)?.status;
+  if (status === 403) {
+    return (
+      <Section title="Insider activity">
+        <Card style={{ borderColor: t.accentBorder }}>
+          <Txt variant="small" weight="800" style={{ marginBottom: 4 }}>Pro feature</Txt>
+          <Txt variant="caption" tone="muted" style={{ marginBottom: 10 }}>
+            See exec &amp; director buying/selling — a read on management conviction.
+          </Txt>
+          <Button title="Upgrade" onPress={() => Linking.openURL("https://dawo.ai/#upgrade")} />
+        </Card>
+      </Section>
+    );
+  }
+  const d = q.data;
+  if (!d) return null;
+  const fmtUsd = (n?: number | null) => {
+    if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+    const s = n < 0 ? "−" : "+";
+    const a = Math.abs(n);
+    if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(1)}B`;
+    if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1)}M`;
+    if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(0)}K`;
+    return `${s}$${Math.round(a)}`;
+  };
+  const n90 = d.net_buy_90d_usd;
+  const hasAny = n90 != null || d.net_buy_180d_usd != null || d.exec_buy_count != null || d.director_buy_count != null;
+  if (!hasAny) return null;
+  const verdict = typeof n90 === "number"
+    ? n90 > 0 ? `Net insider buying — ${fmtUsd(n90)} over 90 days.`
+      : n90 < 0 ? `Net insider selling — ${fmtUsd(n90)} over 90 days.`
+      : "Flat insider activity over 90 days."
+    : "Recent insider transactions";
+  return (
+    <Section title="Insider activity">
+      <Collapsible summary={verdict}>
+        <KeyVal label="Net buy (90d)" value={fmtUsd(d.net_buy_90d_usd)} />
+        <KeyVal label="Net buy (180d)" value={fmtUsd(d.net_buy_180d_usd)} />
+        {d.exec_buy_count != null ? <KeyVal label="Exec buys / sells" value={`${d.exec_buy_count ?? 0} / ${d.exec_sell_count ?? 0}`} /> : null}
+        {d.director_buy_count != null ? <KeyVal label="Director buys" value={String(d.director_buy_count)} /> : null}
+      </Collapsible>
+    </Section>
+  );
+}
+
+/* ── Per-scenario assumptions (from data.scenario_detail) ─────────── */
+function ScenarioAssumptionsCard({ detail }: { detail: any }) {
+  const psa = detail?.per_scenario_assumptions;
+  if (!psa || (!psa.bear && !psa.base && !psa.bull)) return null;
+  const order: [string, string, Tone][] = [["bear", "Bear", "bad"], ["base", "Base", "warn"], ["bull", "Bull", "good"]];
+  const fmtPct = (v: any) => (typeof v === "number" ? `${(v * 100).toFixed(1)}%` : null);
+  return (
+    <Section title="Scenario assumptions">
+      <Collapsible summary="What each scenario's price assumes">
+        {order.map(([key, label, tone]) => {
+          const a = psa[key];
+          if (!a) return null;
+          const rows: [string, string][] = ([
+            ["Revenue CAGR", fmtPct(a.growth_cagr)],
+            ["Yr-5 margin", fmtPct(a.margin_y5)],
+            ["Terminal growth", fmtPct(a.terminal_growth)],
+            ["Exit multiple", typeof a.exit_multiple === "number" ? `${a.exit_multiple.toFixed(1)}×` : null],
+          ].filter(([, v]) => v != null) as [string, string][]);
+          if (!rows.length && !a.catalyst) return null;
+          return (
+            <View key={key} style={{ marginBottom: 12 }}>
+              <Txt variant="caption" weight="800" tone={tone} style={{ marginBottom: 4 }}>{label}</Txt>
+              {rows.map(([k, v]) => <KeyVal key={k} label={k} value={v} />)}
+              {a.catalyst ? <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>{a.catalyst}</Txt> : null}
+            </View>
+          );
+        })}
+      </Collapsible>
+    </Section>
+  );
+}
+
+/* ── interpretation helpers (the "what this means" lines) ─────────── */
+function beneishRead(m?: number | null): string | null {
+  if (typeof m !== "number") return null;
+  return m > -1.78 ? "above the −1.78 line — watch earnings quality" : "below the −1.78 manipulation line (clean)";
+}
+function piotroskiRead(f?: number | null): string | null {
+  if (typeof f !== "number") return null;
+  return f >= 7 ? "strong financial health (7–9)" : f >= 4 ? "middling (4–6)" : "weak (0–3)";
+}
+function capAllocRead(f: any): string {
+  const sy = typeof f?.shareholder_yield === "number" ? f.shareholder_yield * 100 : null;
+  const rd = typeof f?.rd_intensity === "number" ? f.rd_intensity * 100 : null;
+  if (sy != null && sy >= 4) return "Return-heavy — prioritising buybacks/dividends over reinvestment.";
+  if (rd != null && rd >= 10) return "Reinvestment-heavy — large R&D spend over shareholder returns.";
+  return "Balanced between shareholder returns and reinvestment.";
 }
