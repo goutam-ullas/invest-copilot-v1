@@ -536,6 +536,60 @@ _DEMO_RESEARCH: dict[str, dict] = {
 }
 
 
+# Curated Analyst's Note for the demo's "Dawo's analysis" section on Today.
+# The real note is authored async (~30s Sonnet) per user, which never completes
+# for a throwaway demo session — so we seed a representative, research-framed
+# note (matched to the tech-heavy sample book) so the marquee section renders
+# instantly. References held names only (AAPL/MSFT/NVDA/GOOGL/META/AMZN/TSM/AVGO)
+# + CF (the demo ideas feed). No advice verbs.
+_DEMO_NOTE: dict = {
+    "headline": "Your AI leaders are carrying the book — concentration is the quiet risk.",
+    "market_take": (
+        "Mega-cap AI continues to lead the market, and your portfolio is riding that "
+        "strength. The flip side: it's concentrated in a single theme, so an AI-capex "
+        "scare would hit you harder than the broad index."
+    ),
+    "market_news": [
+        {"headline": "Rates held steady again",
+         "analysis": "A higher-for-longer backdrop keeps pressure on the richest "
+                     "multiples — most relevant to your growth names like NVDA and AVGO."},
+        {"headline": "Hyperscaler capex guidance holds firm",
+         "analysis": "Supports the demand thesis under NVDA, MSFT and GOOGL — the "
+                     "read-through your book cares about most."},
+    ],
+    "portfolio_read": (
+        "This is effectively one high-conviction bet — large-cap AI and semis — spread "
+        "across eight quality names. The businesses are durable, but AAPL, MSFT, NVDA, "
+        "GOOGL, META, AMZN, TSM and AVGO are highly correlated and would likely fall "
+        "together in a tech drawdown. There's no defensive ballast here."
+    ),
+    "stock_notes": [
+        {"symbol": "NVDA",
+         "body": "An undeniable franchise priced for perfection — the real debate is the "
+                 "durability of hyperscaler capex, not the technology."},
+        {"symbol": "MSFT",
+         "body": "The clearest enterprise-AI monetization path via Azure + Copilot; "
+                 "quality is high and the AI attach rate is the number to watch."},
+        {"symbol": "GOOGL",
+         "body": "The cheapest of your mega-caps — search + YouTube + Cloud, with AI "
+                 "Overviews so far adding to engagement rather than eroding it."},
+    ],
+    "idea_pitch": {
+        "symbol": "CF",
+        "body": "Fills the Basic Materials gap your tech-heavy book is missing — a "
+                "cash-generative, cyclical counterweight to the AI concentration.",
+    },
+    "watch_items": [
+        {"symbol": "NVDA",
+         "body": "Earnings land in a few weeks — hyperscaler capex commentary is the "
+                 "swing factor for the whole portfolio."},
+        {"body": "A sharp move in rates is the macro risk to a growth-tilted book — "
+                 "worth watching as the Fed's path shifts."},
+    ],
+    "model_version": "demo",
+}
+
+
 def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
     """
     Seed a demo user with sample portfolio positions, thesis data, and
@@ -700,6 +754,18 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                     log.debug("demo research insert %s: %s", sym, e)
 
             conn.commit()
+
+        # ── 6. Analyst's Note (the "Dawo's analysis" section on Today) ──────
+        # Seed a curated note (asof today) so the marquee section renders
+        # instantly — the real note is authored async and never lands for a
+        # throwaway demo session. _persist_note manages its own connection +
+        # is best-effort; gated downstream by BRIEF_SYNTHESIS_ENABLED in
+        # morning_brief._attach_narrative (on in prod, where the demo lives).
+        try:
+            from .brief_synthesis import _persist_note
+            _persist_note(user_id, dict(_DEMO_NOTE), [])
+        except Exception as e:
+            log.debug("demo note seed: %s", e)
 
         return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES), "insights": len(_DEMO_INSIGHTS), "template": template}
 
