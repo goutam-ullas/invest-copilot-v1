@@ -402,7 +402,7 @@ export function LandingPage() {
 
       {/* ── Final CTA ─────────────────────────────────────────── */}
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
-        <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--text)", marginBottom: 8 }}>
+        <h2 style={{ fontSize: "1.4rem", fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>
           See what your portfolio looks like under the hood.
         </h2>
         <p className="landingSectionSub" style={{ marginBottom: 22 }}>No signup, no credit card — the demo loads a sample portfolio you can poke at.</p>

@@ -9982,7 +9982,6 @@ body {
   box-shadow: var(--elev-2);
 }
 
-.landingBrand,
 .topNavLogo,
 .topBarLogo,
 .authLogo {
@@ -9990,11 +9989,17 @@ body {
   font-weight: 800;
 }
 
+/* Landing logo: a lighter wordmark than the in-app / auth logos (founder pref). */
+.landingBrand {
+  letter-spacing: -0.035em;
+  font-weight: 600;
+}
+
 .landingH1 {
   font-size: clamp(1.85rem, 4.3vw, 3.3rem);
   line-height: 1.04;
   letter-spacing: -0.045em;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .landingHeroGrid .landingH1 span {
@@ -10066,7 +10071,7 @@ body {
 }
 
 .landingSectionTitle {
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.04em;
 }
 
