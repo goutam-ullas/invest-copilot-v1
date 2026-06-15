@@ -14,11 +14,12 @@ type Card = {
   action?: "upload";
 };
 
-/** Today tab subjective read: a one-liner + the symbols it's about (rendered as
- *  clickable chips so the user can act), tagged by kind so the chip prompt fits. */
+/** Today tab subjective read: a one-liner + the symbols it's about, each with a
+ *  short WHY (rendered as clickable rows so the user can see the reason and act),
+ *  tagged by kind so the row prompt fits. */
 export type TodayInsight = {
   text: string;
-  symbols: string[];
+  items: { symbol: string; reason?: string }[];
   kind: "thesis" | "mover" | "quiet";
 };
 
@@ -292,16 +293,17 @@ export function EmptyState(props: Props) {
         </div>
       )}
       <div className="chatEmptyTitle">{heading}</div>
-      {props.screen === "updates" && (props.updatesInsight?.symbols.length ?? 0) > 0 && (
-        <div className="chatEmptyInsightSyms">
-          {props.updatesInsight!.symbols.map((sym) => (
+      {props.screen === "updates" && (props.updatesInsight?.items.length ?? 0) > 0 && (
+        <div className="chatEmptyInsightList">
+          {props.updatesInsight!.items.map((it) => (
             <button
-              key={sym}
-              className="chatEmptyInsightSym"
-              onClick={() => onSend(insightSymPrompt(sym, props.updatesInsight!.kind))}
-              title={`Ask Dawo about ${sym}`}
+              key={it.symbol}
+              className="chatEmptyInsightRow"
+              onClick={() => onSend(insightSymPrompt(it.symbol, props.updatesInsight!.kind))}
+              title={`Ask Dawo about ${it.symbol}`}
             >
-              {sym}
+              <span className="chatEmptyInsightRowSym">{it.symbol}</span>
+              {it.reason && <span className="chatEmptyInsightRowReason">{it.reason}</span>}
             </button>
           ))}
         </div>

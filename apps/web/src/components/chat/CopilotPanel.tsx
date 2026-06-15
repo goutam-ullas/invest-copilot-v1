@@ -209,23 +209,38 @@ const TOOL_SHORTCUTS: {
 type _BriefLite = {
   ok?: boolean; empty?: boolean; skipped?: boolean;
   portfolio_recap?: { top_movers?: { symbol?: string; change_pct?: number }[] };
-  thesis_dashboard?: { symbol?: string; status?: string }[] | { gated?: boolean; count?: number };
+  thesis_dashboard?: { symbol?: string; status?: string; reason?: string }[] | { gated?: boolean; count?: number };
 };
+
+// A short reason fragment for a thesis row, falling back gracefully.
+function _thesisReason(t: { reason?: string; status?: string }): string {
+  const r = (t.reason || "").trim();
+  if (r && r.toLowerCase() !== "mixed signals" && r.toLowerCase() !== "no recent signals") return r;
+  return t.status === "threatened" ? "Thesis under pressure" : "Worth watching";
+}
+
+function _pctLabel(n: number): string {
+  return `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
+}
 
 function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | null {
   if (!b || !b.ok || b.empty || b.skipped) return null;
   const td = Array.isArray(b.thesis_dashboard) ? b.thesis_dashboard : [];
   const atRisk = td.filter(
-    (t): t is { symbol: string; status?: string } =>
+    (t): t is { symbol: string; status?: string; reason?: string } =>
       !!(t && (t.status === "threatened" || t.status === "watch") && t.symbol),
   );
   if (atRisk.length === 1) {
-    return { text: `${atRisk[0].symbol}'s thesis is the one to revisit today.`, symbols: [atRisk[0].symbol], kind: "thesis" };
+    return {
+      text: `${atRisk[0].symbol}'s thesis is the one to revisit today.`,
+      items: [{ symbol: atRisk[0].symbol, reason: _thesisReason(atRisk[0]) }],
+      kind: "thesis",
+    };
   }
   if (atRisk.length > 1) {
     return {
       text: `${atRisk.length} of your theses are worth a second look today.`,
-      symbols: atRisk.map((t) => t.symbol).slice(0, 6),
+      items: atRisk.slice(0, 6).map((t) => ({ symbol: t.symbol, reason: _thesisReason(t) })),
       kind: "thesis",
     };
   }
@@ -235,10 +250,10 @@ function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | nu
   );
   const up = movers.find((m) => m.change_pct > 0);
   const down = movers.find((m) => m.change_pct < 0);
-  if (up && down) return { text: `${up.symbol} is carrying you today; ${down.symbol} is the drag.`, symbols: [up.symbol, down.symbol], kind: "mover" };
-  if (up) return { text: `${up.symbol} is leading your book today.`, symbols: [up.symbol], kind: "mover" };
-  if (down) return { text: `${down.symbol} is weighing on you today.`, symbols: [down.symbol], kind: "mover" };
-  return { text: "Quiet on your holdings — a good day to look at what you're missing.", symbols: [], kind: "quiet" };
+  if (up && down) return { text: `${up.symbol} is carrying you today; ${down.symbol} is the drag.`, items: [{ symbol: up.symbol, reason: _pctLabel(up.change_pct) }, { symbol: down.symbol, reason: _pctLabel(down.change_pct) }], kind: "mover" };
+  if (up) return { text: `${up.symbol} is leading your book today.`, items: [{ symbol: up.symbol, reason: _pctLabel(up.change_pct) }], kind: "mover" };
+  if (down) return { text: `${down.symbol} is weighing on you today.`, items: [{ symbol: down.symbol, reason: _pctLabel(down.change_pct) }], kind: "mover" };
+  return { text: "Quiet on your holdings — a good day to look at what you're missing.", items: [], kind: "quiet" };
 }
 
 export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, onCloseBoard }: Props) {

@@ -3859,31 +3859,45 @@ html { scroll-behavior: smooth; }
   letter-spacing: -0.02em;
 }
 
-/* Today tab: clickable symbol chips under the subjective insight — name the
-   theses/movers it's about and let the user act (each asks Dawo about it). */
-.chatEmptyInsightSyms {
+/* Today tab: clickable rows under the subjective insight — name the
+   theses/movers it's about AND the reason each is worth a look; clicking one
+   asks Dawo about it. */
+.chatEmptyInsightList {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
   margin-top: 12px;
   width: 100%;
   max-width: 440px;
 }
-.chatEmptyInsightSym {
-  font-size: 0.8rem;
-  font-weight: 600;
+.chatEmptyInsightRow {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.chatEmptyInsightRow:hover {
+  border-color: var(--accent-border, var(--border-strong));
+  background: var(--card2, var(--card));
+}
+.chatEmptyInsightRowSym {
+  flex-shrink: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--accent-text, var(--accent));
-  background: var(--accent-bg, transparent);
-  border: 1px solid var(--accent-border, var(--border));
-  border-radius: 999px;
-  padding: 3px 11px;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
 }
-.chatEmptyInsightSym:hover {
-  border-color: var(--accent);
-  background: var(--accent-subtle, var(--card2));
+.chatEmptyInsightRowReason {
+  font-size: 0.8rem;
+  color: var(--text-2, var(--muted));
+  line-height: 1.35;
 }
 
 .chatEmptySub {
