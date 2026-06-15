@@ -255,3 +255,38 @@ def test_send_user_digest_renders_brief_facts(db, monkeypatch):
     assert "The market" in sent["body"]
     assert "Your portfolio" in sent["body"]
     assert "Needs a look" in sent["body"]   # pulse verdict from the brief
+
+
+# --- Light theme + email-native structure (2026-06-15) -----------------------
+
+def test_render_digest_html_is_light_not_dark():
+    html = de.render_digest_html([], "http://x/#updates", narrative=_NOTE, brief=_BRIEF_FACTS)
+    # No dark page / floating-card / dark-text hexes leaked into the light email.
+    for dark in ("#0a0b0d", "#12141a", "#1a1d26", "#e8eaed", "#b8c0c8", "#8899a6", "#1A8FD4"):
+        assert dark not in html, f"dark hex {dark} leaked into the light email"
+    assert "rgba(255,255,255" not in html          # no white-on-dark borders
+    assert "#0b1220" in html                        # light ink text present
+    assert "#15803d" in html or "#b91c1c" in html   # light AA tones present
+    assert "color-scheme" in html                   # light-only hint present
+
+
+def test_light_footer_is_light_with_unsubscribe():
+    f = de._light_footer("contact@example.com")
+    assert "/unsubscribe?u=" in f                   # so _send skips its dark shared footer
+    assert "Unsubscribe" in f
+    assert "#2a2a2a" not in f                        # not the shared dark footer divider
+
+
+def test_send_user_digest_embeds_light_footer(db, monkeypatch):
+    import app.engines.brief_synthesis as bs
+    import app.engines.morning_brief as mb
+    sent = {}
+    monkeypatch.setattr(de, "_send", lambda to, subj, body, **kw: sent.update(body=body) or True)
+    monkeypatch.setattr(de, "is_email_opted_out", lambda e: False)
+    monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", True)
+    monkeypatch.setattr(mb, "generate_morning_brief", lambda uid: dict(_BRIEF_FACTS))
+    res = de.send_user_digest("u-foot", "contact@example.com")
+    assert res["sent"] is True
+    # Body carries /unsubscribe?u= → the real _send would NOT append the dark footer.
+    assert "/unsubscribe?u=" in sent["body"]
+    assert "#0a0b0d" not in sent["body"] and "#12141a" not in sent["body"]
