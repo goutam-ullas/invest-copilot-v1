@@ -611,6 +611,88 @@ export type DocCoverageRow = {
   has_docs: boolean;
 };
 
+/* ── Sell-side consensus (GET /engines/consensus-trend/{SYM}) ───────── */
+export type ConsensusTrendRatingSlot = {
+  as_of: string;
+  strong_buy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strong_sell: number;
+  consensus_rating: number | null;
+  partial: boolean;
+};
+export type ConsensusTrendRatingFullRow = {
+  as_of: string;
+  strong_buy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strong_sell: number;
+  consensus_rating: number | null;
+  target_mean: number | null;
+  target_high: number | null;
+  target_low: number | null;
+};
+export type ConsensusTrendEstimateTrend = {
+  period_end: string;
+  label: string;
+  current: number | null;
+  one_month_ago: number | null;
+  three_months_ago: number | null;
+  trend: "raising" | "cutting" | "stable";
+};
+export type ConsensusTrendQuarterHistory = {
+  period_end: string;
+  label: string;
+  actual: number | null;
+  consensus: number | null;
+  range_low: number | null;
+  range_high: number | null;
+  surprise_pct: number | null;
+};
+export type ConsensusTrendFutureQuarter = {
+  period_end: string;
+  label: string;
+  consensus: number | null;
+  range_low: number | null;
+  range_high: number | null;
+};
+export type ConsensusTrendPriceTarget = {
+  high: number | null;
+  median: number | null;
+  low: number | null;
+  average: number | null;
+  current_price: number | null;
+  as_of: string | null;
+};
+export type ConsensusTrendResponse = {
+  ok: boolean;
+  symbol?: string;
+  error?: string;
+  rating_history?: ConsensusTrendRatingSlot[];
+  rating_history_full?: ConsensusTrendRatingFullRow[];
+  estimate_trends?: ConsensusTrendEstimateTrend[];
+  quarterly_history?: ConsensusTrendQuarterHistory[];
+  future_quarters?: ConsensusTrendFutureQuarter[];
+  price_target?: ConsensusTrendPriceTarget | null;
+  next_report_date?: string | null;
+};
+
+/* ── Per-symbol track record (GET /track-record/{SYM}) ─────────────── */
+export type SymbolTrackRecord = {
+  symbol: string;
+  horizon?: string;
+  view?: string | null;
+  evaluated_count: number;
+  hits?: number;
+  hit_rate: number | null;
+  median_return?: number | null;
+  reached_target_rate?: number | null;
+  beat_sp_rate?: number | null;
+  freshness_label?: string;
+};
+
 export type DocCoverageResponse = {
   ok: boolean;
   target_run_ts: string;

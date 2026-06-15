@@ -4,7 +4,8 @@ import { useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   analystResearch, stockPriceHistory, stockForensic, stockForwardModel,
-  fetchFinancialsHistory, fetchGuidanceTrajectory,
+  fetchFinancialsHistory, fetchGuidanceTrajectory, fetchSegments,
+  consensusTrend, symbolTrackRecord,
   type AnalystResearchResponse,
 } from "@dawo/core";
 import { CartesianChart, Line, useChartPressState } from "victory-native";
@@ -230,6 +231,11 @@ function OverviewTab({
   const whyNow = data?.why_now ?? r?.why_now ?? null;
   const scen = data?.scenarios ?? null;
   const tr = data?.target_range ?? r?.target_range ?? null;
+  const checklist = r?.thesis_json?.checklist ?? {};
+  const variant: string | null = checklist.variant_perception ?? r?.variant_perception ?? null;
+  const rr: number | null = typeof checklist.risk_reward_ratio === "number"
+    ? checklist.risk_reward_ratio
+    : typeof r?.risk_reward_ratio === "number" ? r.risk_reward_ratio : null;
 
   if (loading) {
     return (
@@ -259,11 +265,17 @@ function OverviewTab({
     <>
       <Section title="Verdict">
         <Card>
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
             <View>
               <Txt variant="caption" tone="muted">Conviction</Txt>
               <Txt variant="title" weight="800">{r.conviction ?? "—"}</Txt>
             </View>
+            {typeof rr === "number" ? (
+              <View style={{ alignItems: "center" }}>
+                <Txt variant="caption" tone="muted">Risk / reward</Txt>
+                <Txt variant="title" weight="800" tone={rr >= 2 ? "good" : rr >= 1 ? "warn" : "bad"}>{rr.toFixed(1)}x</Txt>
+              </View>
+            ) : null}
             <View style={{ alignItems: "flex-end" }}>
               <Txt variant="caption" tone="muted">Upside</Txt>
               <Txt variant="title" weight="800" tone={typeof upside === "number" && upside >= 0 ? "good" : "bad"}>
@@ -271,6 +283,7 @@ function OverviewTab({
               </Txt>
             </View>
           </View>
+          <TrackRecordLine symbol={symbol} />
         </Card>
       </Section>
 
@@ -289,6 +302,15 @@ function OverviewTab({
               Range {money(tr.target_low)} – {money(tr.target_high)} · base {money(tr.target_base)}
             </Txt>
           </Card>
+        </Section>
+      ) : null}
+
+      {/* Wall Street consensus, beside Dawo's view */}
+      <ConsensusCard symbol={symbol} />
+
+      {variant ? (
+        <Section title="What the market's missing">
+          <Card><Txt variant="small" style={{ lineHeight: 21 }}>{variant}</Txt></Card>
         </Section>
       ) : null}
 
@@ -336,6 +358,10 @@ function ValuationTab({
   const scen = data?.scenarios ?? null;
   const current = data?.research?.target_range?.target_base ?? null;
   const fwd = fwdQ.data;
+  const checklist = r?.thesis_json?.checklist ?? {};
+  const stress = checklist.stress_summary ?? null;
+  const sensitivity = checklist.sensitivity_analysis ?? null;
+  const reverseDcf = checklist.reverse_dcf ?? null;
 
   return (
     <>
@@ -383,15 +409,29 @@ function ValuationTab({
         </>
       ) : null}
 
-      {/* Reverse DCF — what market implies */}
-      {r?.thesis_json?.checklist?.reverse_dcf ? (
-        <Section title="Reverse DCF">
+      {/* Scenario distribution — probability-weighted expected value */}
+      {stress && (stress.expected_price != null || stress.probability_weights) ? (
+        <Section title="Scenario distribution">
           <Card>
-            <Txt variant="small" style={{ lineHeight: 21 }}>
-              {typeof r.thesis_json.checklist.reverse_dcf === "string"
-                ? r.thesis_json.checklist.reverse_dcf
-                : JSON.stringify(r.thesis_json.checklist.reverse_dcf)}
-            </Txt>
+            <ScenarioDistribution stress={stress} theme={t} />
+          </Card>
+        </Section>
+      ) : null}
+
+      {/* Sensitivity — which assumptions move the price most */}
+      {sensitivity && Array.isArray(sensitivity.ranked) && sensitivity.ranked.length ? (
+        <Section title="What moves the price">
+          <Card>
+            <SensitivityList data={sensitivity} theme={t} />
+          </Card>
+        </Section>
+      ) : null}
+
+      {/* Reverse DCF — what the market is implying */}
+      {reverseDcf ? (
+        <Section title="What the market implies">
+          <Card>
+            <ReverseDcfCard data={reverseDcf} />
           </Card>
         </Section>
       ) : null}
@@ -417,6 +457,11 @@ function QualityTab({ symbol }: { symbol: string }) {
   const guidanceQ = useQuery({
     queryKey: ["guidance-trajectory", symbol],
     queryFn: () => fetchGuidanceTrajectory(symbol),
+    enabled: !!symbol,
+  });
+  const segmentsQ = useQuery({
+    queryKey: ["segments", symbol],
+    queryFn: () => fetchSegments(symbol),
     enabled: !!symbol,
   });
 
@@ -447,8 +492,24 @@ function QualityTab({ symbol }: { symbol: string }) {
         )}
       </Section>
 
-      {/* Financials summary */}
-      <Section title="Financials">
+      {/* Capital allocation — how management deploys cash */}
+      {forensic && (forensic.buyback_yield != null || forensic.shareholder_yield != null
+        || forensic.capex_intensity != null || forensic.rd_intensity != null
+        || forensic.dividend_sustainability != null || forensic.roic != null) ? (
+        <Section title="Capital allocation">
+          <Card>
+            {forensic.shareholder_yield != null ? <KeyVal label="Shareholder yield" value={`${(forensic.shareholder_yield * 100).toFixed(1)}%`} /> : null}
+            {forensic.buyback_yield != null ? <KeyVal label="Buyback yield" value={`${(forensic.buyback_yield * 100).toFixed(1)}%`} /> : null}
+            {forensic.capex_intensity != null ? <KeyVal label="Capex intensity" value={`${(forensic.capex_intensity * 100).toFixed(1)}% of rev`} /> : null}
+            {forensic.rd_intensity != null ? <KeyVal label="R&D intensity" value={`${(forensic.rd_intensity * 100).toFixed(1)}% of rev`} /> : null}
+            {forensic.roic != null ? <KeyVal label="ROIC" value={`${(forensic.roic * 100).toFixed(1)}%`} /> : null}
+            {forensic.dividend_sustainability ? <KeyVal label="Dividend" value={String(forensic.dividend_sustainability)} /> : null}
+          </Card>
+        </Section>
+      ) : null}
+
+      {/* Revenue & margins trajectory */}
+      <Section title="Revenue & margins">
         {financialsQ.isLoading ? (
           <Card>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -462,6 +523,15 @@ function QualityTab({ symbol }: { symbol: string }) {
           <Card><Txt tone="muted" variant="small">No financials history</Txt></Card>
         )}
       </Section>
+
+      {/* Segment revenue mix */}
+      {segmentsQ.isLoading ? null : Array.isArray((segmentsQ.data as any)?.latest) && (segmentsQ.data as any).latest.length ? (
+        <Section title="Segment mix">
+          <Card>
+            <SegmentMix segments={(segmentsQ.data as any).latest} theme={t} />
+          </Card>
+        </Section>
+      ) : null}
 
       {/* Guidance track record */}
       <Section title="Guidance track record">
@@ -602,18 +672,36 @@ function ForensicRow({ label, value, flag, good }: { label: string; value: any; 
 }
 
 function FinancialsSummary({ data }: { data: any }) {
-  const years = data?.years ?? data?.history ?? [];
-  if (!Array.isArray(years) || years.length === 0) {
+  // The route returns { annual: [{ fy, period_end, revenue, op_income, gross_profit, net_income, ... }] }.
+  const rowsRaw: any[] = Array.isArray(data?.annual) ? data.annual
+    : Array.isArray(data?.years) ? data.years
+    : Array.isArray(data?.history) ? data.history : [];
+  if (rowsRaw.length === 0) {
     return <Card><Txt tone="muted" variant="small">No financials history</Txt></Card>;
   }
-  const latest = years[years.length - 1];
+  const rows = [...rowsRaw].sort((a, b) =>
+    String(a.period_end ?? a.fy ?? "").localeCompare(String(b.period_end ?? b.fy ?? "")));
+  const latest = rows[rows.length - 1];
+  const revSeries = rows.map((y) => Number(y.revenue)).filter((v) => Number.isFinite(v));
+  const rev = Number(latest?.revenue);
+  const margin = (num: any) =>
+    Number.isFinite(rev) && rev > 0 && num != null && Number.isFinite(Number(num))
+      ? `${((Number(num) / rev) * 100).toFixed(1)}%` : null;
+  const gross = margin(latest?.gross_profit);
+  const op = margin(latest?.operating_income ?? latest?.op_income);
+  const net = margin(latest?.net_income);
   return (
     <Card>
-      {latest?.revenue != null ? <KeyVal label="Revenue" value={money(latest.revenue)} /> : null}
-      {latest?.ebitda_margin != null ? <KeyVal label="EBITDA margin" value={`${(latest.ebitda_margin * 100).toFixed(1)}%`} /> : null}
-      {latest?.net_income != null ? <KeyVal label="Net income" value={money(latest.net_income)} /> : null}
-      {latest?.fcf != null ? <KeyVal label="Free cash flow" value={money(latest.fcf)} /> : null}
-      <Txt variant="caption" tone="muted" style={{ marginTop: 4 }}>{years.length} years of data</Txt>
+      {revSeries.length >= 2 ? (
+        <View style={{ marginBottom: 10 }}>
+          <Txt variant="caption" tone="muted" style={{ marginBottom: 4 }}>Revenue · {rows.length}y</Txt>
+          <Sparkline data={revSeries} height={48} />
+        </View>
+      ) : null}
+      {Number.isFinite(rev) ? <KeyVal label="Revenue (latest)" value={money(rev)} /> : null}
+      {gross ? <KeyVal label="Gross margin" value={gross} /> : null}
+      {op ? <KeyVal label="Operating margin" value={op} /> : null}
+      {net ? <KeyVal label="Net margin" value={net} /> : null}
     </Card>
   );
 }
@@ -666,4 +754,215 @@ function humanizeMethod(key: string): string {
 function formatShortDate(dateStr: string): string {
   const d = new Date(dateStr);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function humanizeAssumption(k: string): string {
+  const map: Record<string, string> = {
+    base_growth: "Revenue growth",
+    wacc: "Discount rate (WACC)",
+    margin_y5: "Year-5 margin",
+    terminal_growth: "Terminal growth",
+    exit_multiple: "Exit multiple",
+  };
+  return map[k] ?? String(k).replace(/_/g, " ");
+}
+
+/* span/band values may arrive as a fraction (0.15) or already a percent (15). */
+function fmtSpanPct(v: number): string {
+  const pctVal = v <= 1 ? v * 100 : v;
+  return `±${pctVal.toFixed(0)}%`;
+}
+
+/* ── Track record trust line (per-symbol "X of Y right") ──────────── */
+function TrackRecordLine({ symbol }: { symbol: string }) {
+  const q = useQuery({
+    queryKey: ["track-record", symbol],
+    queryFn: () => symbolTrackRecord(symbol),
+    enabled: !!symbol,
+    retry: false,
+  });
+  const tr = q.data;
+  if (!tr) return null;
+  if ((tr.evaluated_count ?? 0) < 1) {
+    return (
+      <Txt variant="caption" tone="muted" style={{ marginTop: 10 }}>
+        Track record building — Dawo scores each call at 3 / 6 / 12 months.
+      </Txt>
+    );
+  }
+  const hits = tr.hits ?? Math.round((tr.hit_rate ?? 0) * (tr.evaluated_count ?? 0));
+  const rate = typeof tr.hit_rate === "number" ? Math.round(tr.hit_rate * 100) : null;
+  return (
+    <Txt variant="caption" tone="muted" style={{ marginTop: 10 }}>
+      Dawo's {symbol} calls:{" "}
+      <Txt variant="caption" weight="800" tone={rate != null && rate >= 50 ? "good" : "warn"}>
+        {hits} of {tr.evaluated_count} right
+      </Txt>
+      {rate != null ? ` · ${rate}% hit rate` : ""}
+    </Txt>
+  );
+}
+
+/* ── Sell-side consensus (Wall Street) ────────────────────────────── */
+function ConsensusCard({ symbol }: { symbol: string }) {
+  const q = useQuery({
+    queryKey: ["consensus", symbol],
+    queryFn: () => consensusTrend(symbol),
+    enabled: !!symbol,
+    retry: false,
+  });
+  const d = q.data;
+  if (!d || !d.ok) return null;
+  const slots = d.rating_history_full?.length ? d.rating_history_full : d.rating_history ?? [];
+  const slot: any = slots.length ? slots[slots.length - 1] : null;
+  const pt = d.price_target ?? null;
+  const target = pt?.average ?? pt?.median ?? slot?.target_mean ?? null;
+  if (!slot && target == null) return null;
+
+  const buys = slot ? (slot.strong_buy ?? 0) + (slot.buy ?? 0) : 0;
+  const sells = slot ? (slot.sell ?? 0) + (slot.strong_sell ?? 0) : 0;
+  const holds = slot ? (slot.hold ?? 0) : 0;
+  const count = buys + holds + sells;
+  const label = buys >= holds && buys >= sells ? "Buy" : sells > buys ? "Sell" : "Hold";
+  const tone: Tone = label === "Buy" ? "good" : label === "Sell" ? "bad" : "warn";
+
+  return (
+    <Section title="Wall Street consensus">
+      <Card>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {count > 0 ? <Pill tone={tone}>{label}</Pill> : null}
+            {count > 0 ? <Txt variant="caption" tone="muted">{count} analyst{count === 1 ? "" : "s"}</Txt> : null}
+          </View>
+          {target != null ? (
+            <View style={{ alignItems: "flex-end" }}>
+              <Txt variant="caption" tone="muted">Avg target</Txt>
+              <Txt variant="small" weight="800">{money(target)}</Txt>
+            </View>
+          ) : null}
+        </View>
+        {d.next_report_date ? (
+          <Txt variant="caption" tone="muted" style={{ marginTop: 6 }}>Next report {d.next_report_date}</Txt>
+        ) : null}
+      </Card>
+    </Section>
+  );
+}
+
+/* ── Scenario distribution (probability-weighted) ─────────────────── */
+function ScenarioDistribution({ stress, theme }: { stress: any; theme: ReturnType<typeof useTheme> }) {
+  const pw = stress.probability_weights ?? null;
+  const expected = stress.expected_price ?? null;
+  const cur = stress.current_price ?? null;
+  const up = stress.upside_pct;
+  const down = stress.downside_pct;
+  return (
+    <View>
+      {pw ? (
+        <>
+          <View style={{ height: 26, borderRadius: radius.md, overflow: "hidden", flexDirection: "row", marginBottom: 8 }}>
+            <View style={{ flex: Math.max(0, (pw.bear ?? 0) * 100), backgroundColor: theme.toneBadBg }} />
+            <View style={{ flex: Math.max(0, (pw.base ?? 0) * 100), backgroundColor: theme.toneWarnBg }} />
+            <View style={{ flex: Math.max(0, (pw.bull ?? 0) * 100), backgroundColor: theme.toneGoodBg }} />
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
+            <Txt variant="caption" tone="bad">Bear {Math.round((pw.bear ?? 0) * 100)}%</Txt>
+            <Txt variant="caption" tone="warn">Base {Math.round((pw.base ?? 0) * 100)}%</Txt>
+            <Txt variant="caption" tone="good">Bull {Math.round((pw.bull ?? 0) * 100)}%</Txt>
+          </View>
+        </>
+      ) : null}
+      {expected != null ? <KeyVal label="Expected value" value={money(expected)} /> : null}
+      {cur != null ? <KeyVal label="Current price" value={money(cur)} /> : null}
+      {typeof up === "number" ? <KeyVal label="Upside to expected" value={pct(up)} /> : null}
+      {typeof down === "number" ? <KeyVal label="Downside risk" value={pct(down)} /> : null}
+    </View>
+  );
+}
+
+/* ── Sensitivity (tornado) ────────────────────────────────────────── */
+function SensitivityList({ data, theme }: { data: any; theme: ReturnType<typeof useTheme> }) {
+  const ranked = (Array.isArray(data.ranked) ? data.ranked : [])
+    .filter((r: any) => typeof r?.span_pct === "number")
+    .sort((a: any, b: any) => (b.span_pct ?? 0) - (a.span_pct ?? 0))
+    .slice(0, 5);
+  const maxSpan = ranked.length ? Math.max(...ranked.map((r: any) => r.span_pct)) : 1;
+  return (
+    <View>
+      {data.top_sensitivity ? (
+        <Txt variant="caption" tone="muted" style={{ marginBottom: 8 }}>
+          Most sensitive to {humanizeAssumption(data.top_sensitivity)}
+          {typeof data.confidence_band_pct === "number" ? ` · ${fmtSpanPct(data.confidence_band_pct)} band` : ""}.
+        </Txt>
+      ) : null}
+      {ranked.map((r: any, i: number) => {
+        const frac = maxSpan > 0 ? r.span_pct / maxSpan : 0;
+        const w = Math.max(1, Math.round(frac * 100));
+        return (
+          <View key={`${r.assumption}-${i}`} style={{ marginBottom: 8 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 3 }}>
+              <Txt variant="caption" numberOfLines={1} style={{ flex: 1, marginRight: 8 }}>{humanizeAssumption(r.assumption)}</Txt>
+              <Txt variant="caption" tone="muted">{fmtSpanPct(r.span_pct)}</Txt>
+            </View>
+            <View style={{ height: 6, borderRadius: 3, backgroundColor: theme.bgInset, overflow: "hidden", flexDirection: "row" }}>
+              <View style={{ flex: w, backgroundColor: theme.accent }} />
+              <View style={{ flex: Math.max(0, 100 - w) }} />
+            </View>
+          </View>
+        );
+      })}
+      {typeof data.interpretation === "string" && data.interpretation ? (
+        <Txt variant="caption" tone="muted" style={{ marginTop: 4, lineHeight: 18 }}>{data.interpretation}</Txt>
+      ) : null}
+    </View>
+  );
+}
+
+/* ── Reverse DCF (market-implied growth) ──────────────────────────── */
+function ReverseDcfCard({ data }: { data: any }) {
+  const fmtG = (v: any) => (typeof v === "number" ? `${(v * 100).toFixed(1)}%` : "—");
+  const impl = data.implied_growth_5y;
+  const cons = data.consensus_growth_ntm;
+  return (
+    <View>
+      {typeof impl === "number" ? <KeyVal label="Market-implied 5y growth" value={fmtG(impl)} /> : null}
+      {typeof cons === "number" ? <KeyVal label="Consensus growth (NTM)" value={fmtG(cons)} /> : null}
+      {typeof data.wacc_used === "number" ? <KeyVal label="WACC used" value={fmtG(data.wacc_used)} /> : null}
+      {typeof data.interpretation === "string" && data.interpretation ? (
+        <Txt variant="small" tone="muted" style={{ marginTop: 6, lineHeight: 20 }}>{data.interpretation}</Txt>
+      ) : null}
+    </View>
+  );
+}
+
+/* ── Segment revenue mix ──────────────────────────────────────────── */
+function SegmentMix({ segments, theme }: { segments: any[]; theme: ReturnType<typeof useTheme> }) {
+  // segment rows carry revenue under `current_revenue` (legacy: `revenue`).
+  const revOf = (s: any) => Number(s?.current_revenue ?? s?.revenue);
+  const valid = segments.filter((s) => Number.isFinite(revOf(s)) && revOf(s) > 0);
+  const total = valid.reduce((sum, s) => sum + revOf(s), 0);
+  if (!valid.length || total <= 0) {
+    return <Txt tone="muted" variant="small">No segment breakdown available</Txt>;
+  }
+  const sorted = [...valid].sort((a, b) => revOf(b) - revOf(a)).slice(0, 6);
+  return (
+    <View style={{ gap: 8 }}>
+      {sorted.map((s, i) => {
+        const share = (revOf(s) / total) * 100;
+        const w = Math.max(1, Math.round(share));
+        return (
+          <View key={`${s.name}-${i}`}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 3 }}>
+              <Txt variant="caption" numberOfLines={1} style={{ flex: 1, marginRight: 8 }}>{String(s.name ?? "—")}</Txt>
+              <Txt variant="caption" weight="700">{share.toFixed(0)}% · {money(revOf(s))}</Txt>
+            </View>
+            <View style={{ height: 6, borderRadius: 3, backgroundColor: theme.bgInset, overflow: "hidden", flexDirection: "row" }}>
+              <View style={{ flex: w, backgroundColor: theme.accent }} />
+              <View style={{ flex: Math.max(0, 100 - w) }} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
 }

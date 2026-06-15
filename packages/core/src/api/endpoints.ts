@@ -36,6 +36,8 @@ import type {
   NewMoneyResponse,
   InvestmentGoal,
   InvestmentGoalsResponse,
+  ConsensusTrendResponse,
+  SymbolTrackRecord,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -208,6 +210,16 @@ export function fetchSegments(symbol: string, n = 4) {
 }
 export function fetchFinancialsHistory(symbol: string, years = 8) {
   return request<unknown>(`/engines/analyst/financials-history${qs({ symbol, years })}`);
+}
+/** Sell-side consensus (analyst ratings + price targets + estimate trends). */
+export function consensusTrend(symbol: string) {
+  return request<ConsensusTrendResponse>(`/engines/consensus-trend/${symbol.toUpperCase()}`);
+}
+/** Per-symbol track record ("Dawo's calls: X of Y right"). Public route. */
+export function symbolTrackRecord(symbol: string, horizon = "12mo") {
+  return request<SymbolTrackRecord>(
+    `/track-record/${encodeURIComponent(symbol)}${qs({ horizon })}`,
+  );
 }
 export function stockPriceHistory(symbol: string, window = "year", region?: string | null) {
   return request<StockPriceHistoryResponse>(

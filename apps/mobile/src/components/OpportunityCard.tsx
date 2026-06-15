@@ -20,7 +20,8 @@ function cleanName(name?: string | null): string {
 export function OpportunityCard({ idea }: { idea: AnalystIdea }) {
   const router = useRouter();
   const { tone, label } = viewTone(idea.view);
-  const upside = typeof idea.upside_pct === "number" ? Math.round(idea.upside_pct) : null;
+  // upside_pct is a FRACTION on the wire (e.g. 0.18 = 18%) — scale to percent for display.
+  const upside = typeof idea.upside_pct === "number" ? Math.round(idea.upside_pct * 100) : null;
 
   return (
     <Pressable onPress={() => router.push(`/symbol/${idea.symbol}`)}>

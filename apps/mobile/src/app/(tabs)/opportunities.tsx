@@ -3,7 +3,7 @@ import { ScrollView, View, Pressable, ActivityIndicator, FlatList, TextInput, St
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import {
-  ideasToday, watchlistGet, symbolLookup, sectorResearch, fetchMacroSnapshot,
+  opportunities, watchlistGet, symbolLookup, sectorResearch, fetchMacroSnapshot,
   ipoCalendar, nlScreen,
   type NlScreenResponse, type NlScreenRow, type NlScreenFilter,
 } from "@dawo/core";
@@ -31,7 +31,10 @@ export default function OpportunitiesScreen() {
   const [search, setSearch] = useState("");
   const [showMacro, setShowMacro] = useState(false);
 
-  const ideas = useQuery({ queryKey: ["ideas", "today"], queryFn: () => ideasToday(20) });
+  // Use the opportunities feed (current analyst_research POSITIVE pool) — same source
+  // as the Today strip. `ideasToday` reads the legacy analyst_rankings table, which is
+  // empty for most users and left this tab blank.
+  const ideas = useQuery({ queryKey: ["opportunities", "ideas"], queryFn: () => opportunities(20) });
   const saved = useQuery({ queryKey: ["watchlist"], queryFn: () => watchlistGet("us"), enabled: tab === "saved" });
   const sectors = useQuery({ queryKey: ["sector-research"], queryFn: () => sectorResearch(), enabled: tab === "sectors" });
   const ipos = useQuery({ queryKey: ["ipo-calendar"], queryFn: () => ipoCalendar(), enabled: tab === "ipos" });
@@ -63,7 +66,7 @@ export default function OpportunitiesScreen() {
     setScreenQuery(v);
   };
 
-  const ideaList = ideas.data?.ideas ?? [];
+  const ideaList = ideas.data?.opportunities ?? [];
   const savedList = saved.data?.items ?? [];
   const lookupResults = lookupQ.data?.results ?? [];
   const sectorList: any[] = sectors.data?.sectors ?? [];
@@ -184,7 +187,13 @@ function IdeasTab({ ideas, loading, error, theme }: { ideas: any[]; loading: boo
     return <Card><Txt tone="bad" weight="700">Couldn't load ideas</Txt></Card>;
   }
   if (ideas.length === 0) {
-    return <Card><Txt tone="muted" variant="small">No ideas right now.</Txt></Card>;
+    return (
+      <Card>
+        <Txt tone="muted" variant="small">
+          No fresh ideas right now — Dawo surfaces new ones as coverage refreshes.
+        </Txt>
+      </Card>
+    );
   }
   return <>{ideas.map((idea) => <OpportunityCard key={idea.symbol} idea={idea} />)}</>;
 }
