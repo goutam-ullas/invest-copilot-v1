@@ -672,9 +672,9 @@ def _forensic_flag_insights(eng, user_id: str) -> list[dict]:
                 "symbol": sym,
                 "headline": f"Accounting risk flag raised for {sym}",
                 "detail": (
-                    f"The Beneish M-score for {sym} crossed the manipulation risk threshold. "
-                    f"{interp} This doesn't mean fraud — but warrants closer scrutiny of "
-                    "accruals and cash flow vs reported earnings."
+                    f"An accounting-quality check on {sym} (the Beneish M-score) flagged a "
+                    f"possible earnings-manipulation risk. {interp} This doesn't mean fraud — "
+                    "but it's worth a closer look at how the reported earnings compare to actual cash flow."
                 ),
                 "action": sym,
                 "action_type": "open_research",
@@ -1807,21 +1807,48 @@ def _filing_dropped_insights(eng, user_id: str) -> list[dict]:
         except Exception:
             sent_score = 0.0
         # Urgency: high when sentiment is markedly negative OR guidance lowered.
-        urgency = "high" if (sent_score < -0.3 or guidance == "lower") else "normal"
-        tone_bits: list[str] = []
+        urgency = "high" if (sent_score < -0.3 or guidance in ("lower", "lowered", "down", "cut")) else "normal"
+
+        # Plain-English filing label, e.g. "annual report (10-K)".
+        _dt = doc_type.upper().replace(" ", "")
+        _doc_label = {
+            "10-K": "annual report", "10K": "annual report",
+            "10-Q": "quarterly report", "10Q": "quarterly report",
+            "8-K": "material-event report", "8K": "material-event report",
+        }.get(_dt)
+        doc_phrase = f"{_doc_label} ({doc_type})" if _doc_label else f"{doc_type} filing"
+
+        # A plain read of management's tone + guidance — no engine names, no raw
+        # enums ("not_given" etc.). Drop the clause entirely when there's nothing
+        # meaningful to say.
+        clauses: list[str] = []
         if tone:
-            tone_bits.append(f"tone: {tone}")
-        if guidance and guidance != "neutral":
-            tone_bits.append(f"guidance: {guidance}")
-        tone_str = " · ".join(tone_bits) if tone_bits else "see research card for details"
+            tone_word = {
+                "positive": "upbeat", "optimistic": "upbeat", "confident": "upbeat",
+                "negative": "cautious", "cautious": "cautious", "pessimistic": "cautious",
+                "neutral": "measured", "mixed": "mixed",
+            }.get(tone, tone)
+            clauses.append(f"management's tone reads {tone_word}")
+        _g = {
+            "raised": "guidance was raised", "raise": "guidance was raised", "up": "guidance was raised",
+            "lowered": "guidance was cut", "lower": "guidance was cut", "down": "guidance was cut", "cut": "guidance was cut",
+            "maintained": "guidance held steady", "reaffirmed": "guidance held steady", "held": "guidance held steady",
+        }.get(guidance)
+        if _g:
+            clauses.append(_g)
+        if clauses:
+            read = " " + clauses[0][0].upper() + clauses[0][1:]
+            read += (", and " + clauses[1] + ".") if len(clauses) > 1 else "."
+        else:
+            read = ""
+
         out.append({
             "type": "filing_dropped",
             "symbol": sym,
-            "headline": f"{sym}: new {doc_type} filed",
+            "headline": f"{sym} filed a new {doc_type}",
             "detail": (
-                f"A new {doc_type} for {sym} was processed by the filing-sentiment "
-                f"engine ({tone_str}). Open the research card to read the "
-                "filing-backed bull/bear extraction."
+                f"{sym} just filed a new {doc_phrase}.{read} "
+                "Open the research card for Dawo's read on what it means for your thesis."
             ),
             "action": sym,
             "action_type": "open_research",
