@@ -3648,3 +3648,23 @@ def mark_morning_brief_read(user_id: str = Depends(get_authenticated_user_id)):
     """Mark today's brief as read and update the user's streak."""
     from ..engines.morning_brief import record_brief_read
     return record_brief_read(user_id)
+
+
+@router.get("/market-snapshot")
+def get_market_snapshot_route(user_id: str = Depends(get_authenticated_user_id)):
+    """Broad-market read (index, sector rotation, notable moves, risk gauge) +
+    a per-user positioning line. Market part is cached market-wide. Not
+    Pro-gated — broad-market context is a Starter retention hook."""
+    from ..engines.market_snapshot import build_market_snapshot
+    held: list[str] = []
+    try:
+        from ..db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(text(
+                "SELECT DISTINCT symbol FROM portfolio_positions "
+                "WHERE (user_id = :uid OR user_id IS NULL) AND COALESCE(qty, 0) > 0"
+            ), {"uid": user_id}).fetchall()
+        held = [str(r[0]).upper() for r in rows if r[0]]
+    except Exception:
+        held = []
+    return build_market_snapshot(held_symbols=held)

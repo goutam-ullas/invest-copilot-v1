@@ -1867,6 +1867,25 @@ export type MorningBrief = {
    *  BRIEF_SYNTHESIS_ENABLED and authoring succeeded; the surface leads with
    *  it and demotes the structured sections below to an evidence layer. */
   narrative?: AnalystNote;
+  /** The broad-market read ("The market" section) — index, sector rotation,
+   *  notable moves, risk gauge, and a per-user positioning line. Present only
+   *  when MARKET_SNAPSHOT_ENABLED and data is available. */
+  market_snapshot?: MarketSnapshot;
+};
+
+export type MarketMove = { symbol: string; change_pct: number; sector?: string | null };
+export type MarketSnapshot = {
+  available: boolean;
+  as_of?: string;
+  index?: Record<string, { change_pct: number }>;
+  regime?: { regime?: string | null; recession_prob?: number | null; rate_trend?: string | null } | null;
+  vix?: { value?: number | null; band?: string | null } | null;
+  breadth?: { pct_positive_mom_12m?: number | null; read?: string | null } | null;
+  rotation?: { leading: string[]; lagging: string[] } | null;
+  headline?: string;
+  note?: string;
+  notable_moves?: MarketMove[];
+  positioning?: string;
 };
 
 export type AnalystNoteRef = { symbol: string; insight_id?: number | null };

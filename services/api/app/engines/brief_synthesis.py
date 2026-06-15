@@ -342,7 +342,19 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
             f"{m['symbol']} {m['change_pct']:+.1f}%" for m in movers[:6]
         ))
 
-    if macro or geo:
+    # Structured broad-market read (index, breadth, sector rotation, VIX) — the
+    # same cached snapshot the Today "The market" section renders, so the LLM
+    # lede threads real rotation/breadth, not just regime + geopolitics.
+    snap = None
+    try:
+        from .market_snapshot import build_market_snapshot
+        snap = build_market_snapshot()
+        if not snap.get("available"):
+            snap = None
+    except Exception:
+        snap = None
+
+    if macro or geo or snap:
         parts.append("\n## MARKET BACKDROP")
         if macro:
             sig = ", ".join(str(s) for s in (macro.get("active_signals") or [])[:4])
@@ -351,6 +363,22 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
                 f"{macro.get('recession_prob')} · rate trend {macro.get('rate_trend', 'n/a')}"
                 + (f" · signals: {sig}" if sig else "")
             )
+        if snap:
+            idx = snap.get("index") or {}
+            if idx:
+                parts.append("Index today: " + ", ".join(f"{s} {v['change_pct']:+.1f}%" for s, v in idx.items()))
+            b = snap.get("breadth") or {}
+            if b.get("read"):
+                parts.append("Breadth: " + str(b["read"]))
+            rot = snap.get("rotation")
+            if rot and (rot.get("leading") or rot.get("lagging")):
+                parts.append(
+                    f"Sector rotation — leading: {', '.join(rot.get('leading') or [])}; "
+                    f"lagging: {', '.join(rot.get('lagging') or [])}"
+                )
+            v = snap.get("vix")
+            if v and v.get("band"):
+                parts.append(f"VIX {v.get('value')} ({v.get('band')})")
         if geo and geo.get("stress_score") is not None:
             themes = ", ".join(
                 t.get("theme", "") for t in (geo.get("active_themes") or [])[:3] if isinstance(t, dict)

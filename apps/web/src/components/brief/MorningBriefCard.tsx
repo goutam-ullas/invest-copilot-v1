@@ -5,6 +5,7 @@ import { fetchMorningBrief, markBriefRead } from "@/lib/client";
 import type {
   MorningBrief,
   AnalystNote,
+  MarketSnapshot,
   ThesisHealthItem,
   ThesisHealthGated,
   CalendarEvent,
@@ -149,6 +150,79 @@ function AnalystNoteBlock({ note, onOpenSymbol }: { note: AnalystNote; onOpenSym
   );
 }
 
+// "The market" — a calm, analytical broad-market read paired with the
+// portfolio summary: headline → index → sector rotation → notable moves →
+// risk gauge → a per-user positioning line. Analytical, not a gainers casino.
+const INDEX_LABEL: Record<string, string> = { SPY: "S&P 500", QQQ: "Nasdaq", DIA: "Dow" };
+
+function MarketSnapshotBlock({ snap, onOpenSymbol, onNavigate }: {
+  snap: MarketSnapshot;
+  onOpenSymbol?: (s: string) => void;
+  onNavigate?: (s: string) => void;
+}) {
+  if (!snap?.available) return null;
+  const idx = snap.index || {};
+  const idxSyms = Object.keys(idx);
+  const rot = snap.rotation;
+  const moves = snap.notable_moves || [];
+  const link: React.CSSProperties = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" };
+  const riskBits: string[] = [];
+  if (snap.regime?.regime) riskBits.push(String(snap.regime.regime).replace(/_/g, " "));
+  if (snap.breadth?.pct_positive_mom_12m != null) {
+    const p = snap.breadth.pct_positive_mom_12m;
+    riskBits.push(p >= 60 ? "breadth broad" : p < 40 ? "breadth weak" : "breadth mixed");
+  }
+  if (snap.vix?.band) riskBits.push(`VIX ${snap.vix.band}`);
+
+  return (
+    <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
+      <div style={LABEL}>The market</div>
+      {snap.headline && (
+        <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.45, marginBottom: 6 }}>{snap.headline}</div>
+      )}
+      {idxSyms.length > 0 && (
+        <div style={{ display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap", marginBottom: 6 }}>
+          {idxSyms.map((s) => (
+            <span key={s} style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+              {INDEX_LABEL[s] || s}{" "}
+              <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums", color: idx[s].change_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                {idx[s].change_pct >= 0 ? "+" : ""}{idx[s].change_pct.toFixed(1)}%
+              </span>
+            </span>
+          ))}
+        </div>
+      )}
+      {rot && ((rot.leading?.length ?? 0) > 0 || (rot.lagging?.length ?? 0) > 0) && (
+        <div style={{ fontSize: "0.78rem", color: "var(--text-2)", marginBottom: 6 }}>
+          {rot.leading?.length ? (
+            <>Leading: <button onClick={() => onNavigate?.("opportunities")} style={{ ...link, color: "var(--text-2)", fontWeight: 600 }}>{rot.leading.slice(0, 2).join(", ")}</button></>
+          ) : null}
+          {rot.lagging?.length ? <span style={{ color: "var(--muted)" }}> · Lagging: {rot.lagging.slice(0, 2).join(", ")}</span> : null}
+        </div>
+      )}
+      {moves.length > 0 && (
+        <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 6 }}>
+          <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Notable:</span>
+          {moves.map((m) => (
+            <button key={m.symbol} onClick={() => onOpenSymbol?.(m.symbol)} style={{ ...link, display: "inline-flex", gap: 4, alignItems: "baseline" }}>
+              <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--text)" }}>{m.symbol}</span>
+              <span style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: m.change_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                {m.change_pct >= 0 ? "+" : ""}{m.change_pct.toFixed(1)}%
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {riskBits.length > 0 && (
+        <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>{riskBits.join(" · ")}</div>
+      )}
+      {snap.positioning && (
+        <div style={{ fontSize: "0.78rem", color: "var(--tone-warn)", marginTop: 6 }}>{snap.positioning}</div>
+      )}
+    </div>
+  );
+}
+
 export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, portfolioDayChange, portfolioDayChangePct, updatesCount }: Props) {
   const [brief, setBrief] = useState<MorningBrief | null>(null);
   const [loading, setLoading] = useState(true);
@@ -189,6 +263,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const { portfolio_recap: recapRaw, thesis_dashboard, calendar, daily_insight,
           suggested_action, pulse } = brief;
   const narrative = brief.narrative;
+  const marketSnapshot = brief.market_snapshot;
 
   const recap = { ...recapRaw };
   if (portfolioValue != null) recap.total_value = portfolioValue;
@@ -280,6 +355,11 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
           </div>
         )}
       </div>
+
+      {/* The market — broad-market read paired with the portfolio snapshot. */}
+      {marketSnapshot && (
+        <MarketSnapshotBlock snap={marketSnapshot} onOpenSymbol={onOpenSymbol} onNavigate={onNavigate} />
+      )}
 
       {/* Your theses — the trust + relevance lead; problems first, on-track collapsed. */}
       {thesis_dashboard && (

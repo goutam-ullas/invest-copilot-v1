@@ -685,6 +685,32 @@ def _attach_narrative(user_id: str, brief: dict) -> None:
         log.warning("morning_brief: attach narrative failed (non-blocking): %s", e)
 
 
+def _attach_market_snapshot(user_id: str, brief: dict, held_symbols: list | None = None) -> None:
+    """Attach the broad-market read ("The market" section). The market part is
+    cached market-wide; only the per-user notable-moves exclusion + positioning
+    line are computed here. Additive + best-effort — never breaks the brief."""
+    try:
+        if not brief.get("ok") or brief.get("empty") or brief.get("skipped"):
+            return
+        from .market_snapshot import MARKET_SNAPSHOT_ENABLED, build_market_snapshot
+        if not MARKET_SNAPSHOT_ENABLED:
+            return
+        syms = held_symbols
+        if syms is None:
+            # Cache-hit path: re-fetch held symbols cheaply for the per-user bits.
+            with get_engine().connect() as c:
+                rows = c.execute(text(
+                    "SELECT DISTINCT symbol FROM portfolio_positions "
+                    "WHERE (user_id = :uid OR user_id IS NULL) AND COALESCE(qty, 0) > 0"
+                ), {"uid": user_id}).fetchall()
+            syms = [str(r[0]).upper() for r in rows if r[0]]
+        snap = build_market_snapshot(held_symbols=syms)
+        if snap.get("available"):
+            brief["market_snapshot"] = snap
+    except Exception as e:
+        log.warning("morning_brief: attach market snapshot failed (non-blocking): %s", e)
+
+
 def generate_morning_brief(user_id: str) -> dict:
     """Assemble the full morning brief. Returns structured dict. Never raises."""
     if not MORNING_BRIEF_ENABLED:
@@ -695,6 +721,7 @@ def generate_morning_brief(user_id: str) -> dict:
     cached = _cache_get(user_id)
     if cached:
         _attach_narrative(user_id, cached)
+        _attach_market_snapshot(user_id, cached)
         return cached
 
     try:
@@ -756,6 +783,7 @@ def generate_morning_brief(user_id: str) -> dict:
 
         _cache_set(user_id, brief)
         _attach_narrative(user_id, brief)
+        _attach_market_snapshot(user_id, brief, held_symbols=all_symbols)
         return brief
 
     except Exception as e:
