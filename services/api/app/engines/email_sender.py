@@ -106,20 +106,65 @@ def mark_email_opted_out(email: str) -> bool:
         return False
 
 
+# ── Email palette (LIGHT; email clients can't resolve CSS variables). Mirrors
+# the weekly digest (digest_email.py) so transactional mail reads as a native
+# light email — dark ink on white, legible in both light and dark clients.
+# Light-gray-on-white body text (#e2e8f0) was the legibility bug this replaces.
+_C_TEXT = "#0b1220"          # ink / primary body text + headings
+_C_TEXT2 = "#475467"         # secondary
+_C_MUTED = "#667085"         # muted labels / footer
+_C_ACCENT = "#1183D1"        # CTA button background (white text on it)
+_C_ACCENT_TEXT = "#0A6BAF"   # accent as small text / links (AA on white)
+_C_SUBBORDER = "rgba(15,23,42,0.08)"  # hairline divider on white
+_FONT_STACK = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+
+
+def _light_shell(inner: str) -> str:
+    """Wrap transactional-email content in a light, email-native shell: a
+    full-bleed white body with a centered max-width:600px column and a
+    light-only color-scheme hint so dark-mode clients don't invert the palette
+    into illegibility. Mirrors the weekly digest (digest_email.render_digest_html)."""
+    return f"""
+    <meta name="color-scheme" content="light only">
+    <meta name="supported-color-schemes" content="light only">
+    <style>:root {{ color-scheme: light only; supported-color-schemes: light only; }}</style>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#ffffff;">
+      <tr><td align="center" style="padding:24px 12px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;">
+          <tr><td style="font-family:{_FONT_STACK};color:{_C_TEXT};font-size:0.95rem;line-height:1.6;">
+            {inner}
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
+    """
+
+
 def _email_footer(to: str) -> str:
-    """CAN-SPAM-compliant email footer with unsubscribe link + address."""
+    """CAN-SPAM-compliant email footer with unsubscribe link + address.
+
+    Rendered in the light email-native palette (dark-on-white, in its own
+    white-backed table) so it stays legible in light + dark clients. Shared by
+    every transactional email; _send appends it when the body lacks an inline
+    /unsubscribe?u= link (the digest embeds its own, so it isn't appended there)."""
     token = make_unsubscribe_token(to)
     unsub_url = f"{APP_BASE_URL}/unsubscribe?u={token}"
     return f"""
-    <hr style="border:none; border-top:1px solid #2a2a2a; margin:32px 0 16px;" />
-    <p style="color:#8899a6; font-size:0.74rem; margin:0;">
-      You received this because you signed up for Dawo.
-      <a href="{unsub_url}" style="color:#8899a6;">Unsubscribe</a>
-      &middot; <a href="{APP_BASE_URL}/settings" style="color:#8899a6;">Email preferences</a>
-    </p>
-    <p style="color:#8899a6; font-size:0.7rem; margin:8px 0 0;">
-      {PHYSICAL_ADDRESS}
-    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#ffffff;">
+      <tr><td align="center" style="padding:4px 12px 28px;">
+        <div style="max-width:600px; margin:0 auto; font-family:{_FONT_STACK};">
+          <hr style="border:none; border-top:1px solid {_C_SUBBORDER}; margin:8px 0 14px;" />
+          <p style="color:{_C_MUTED}; font-size:0.74rem; line-height:1.5; margin:0;">
+            You received this because you signed up for Dawo.
+            <a href="{unsub_url}" style="color:{_C_MUTED};">Unsubscribe</a>
+            &middot; <a href="{APP_BASE_URL}/settings" style="color:{_C_MUTED};">Email preferences</a>
+          </p>
+          <p style="color:{_C_MUTED}; font-size:0.7rem; margin:8px 0 0;">
+            {PHYSICAL_ADDRESS}
+          </p>
+        </div>
+      </td></tr>
+    </table>
     """
 
 
@@ -194,24 +239,22 @@ def send_welcome_email(email: str, name: str | None = None) -> dict:
     display = name or email.split("@")[0]
     trial_days = settings.TRIAL_DAYS_PRO if hasattr(settings, "TRIAL_DAYS_PRO") else 30
     subject = f"Welcome to Dawo — your {trial_days}-day Pro trial is active"
-    html = f"""
-    <div style="font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; color: #e2e8f0;">
-      <h2 style="color: #3388CC;">Welcome to Dawo, {display}!</h2>
-      <p>Your <strong>{trial_days}-day Pro trial</strong> is active — no credit card needed. Here's how to get started in under 2 minutes:</p>
-      <ol>
-        <li><strong>Import your portfolio</strong> — drop a screenshot of your brokerage app, paste a CSV, or connect a broker. (Or load our sample mega-cap portfolio to look around first.)</li>
-        <li><strong>See your first diagnosis</strong> — Dawo's Lead Analyst evaluates every holding across valuation, quality, momentum, and risk.</li>
-        <li><strong>Ask the Analyst anything</strong> — "What's my biggest concentration risk?", "Compare AAPL vs MSFT", "Should I rebalance?"</li>
+    html = _light_shell(f"""
+      <h1 style="margin:0 0 12px; font-size:1.4rem; font-weight:700; color:{_C_TEXT}; line-height:1.3;">Welcome to Dawo, {display}!</h1>
+      <p style="margin:0 0 14px; color:{_C_TEXT};">Your <strong>{trial_days}-day Pro trial</strong> is active — no credit card needed. Here's how to get started in under 2 minutes:</p>
+      <ol style="margin:0 0 14px; padding-left:20px; color:{_C_TEXT};">
+        <li style="margin-bottom:6px;"><strong>Import your portfolio</strong> — drop a screenshot of your brokerage app, paste a CSV, or connect a broker. (Or load our sample mega-cap portfolio to look around first.)</li>
+        <li style="margin-bottom:6px;"><strong>See your first diagnosis</strong> — Dawo's Lead Analyst evaluates every holding across valuation, quality, momentum, and risk.</li>
+        <li style="margin-bottom:6px;"><strong>Ask the Analyst anything</strong> — "What's my biggest concentration risk?", "Compare AAPL vs MSFT", "Should I rebalance?"</li>
       </ol>
-      <p>During beta, research refreshes daily. You can re-trigger analysis on any holding from the research card.</p>
-      <p style="margin-top: 24px;">
-        <a href="https://dawo.ai" style="background: #3388CC; color: #fff; padding: 10px 24px; border-radius: 6px; text-decoration: none; font-weight: 500;">Open Dawo</a>
+      <p style="margin:0 0 14px; color:{_C_TEXT};">During beta, research refreshes daily. You can re-trigger analysis on any holding from the research card.</p>
+      <p style="margin:24px 0 0;">
+        <a href="https://dawo.ai" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Open Dawo</a>
       </p>
-      <p style="color: #8899a6; font-size: 0.85rem; margin-top: 32px;">
+      <p style="color:{_C_MUTED}; font-size:0.85rem; margin:32px 0 0;">
         Questions? Reply to this email — we read every message.
       </p>
-    </div>
-    """
+    """)
     # dedup_key="welcome" → at most one welcome ever per address (guards the
     # is_new race on a retried/concurrent /auth/me).
     sent = _send(email, subject, html, email_type="welcome", dedup_key="welcome")
@@ -223,22 +266,20 @@ def send_trial_expiring_email(email: str, days_left: int, tier: str = "Pro") -> 
     if not EMAIL_ENABLED:
         return {"ok": True, "skipped": True, "reason": "email_disabled"}
     subject = f"Your Dawo {tier} trial expires in {days_left} day{'s' if days_left != 1 else ''}"
-    html = f"""
-    <div style="font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; color: #e2e8f0;">
-      <h2 style="color: #3388CC;">Your {tier} trial is ending soon</h2>
-      <p>You have <strong>{days_left} day{'s' if days_left != 1 else ''}</strong> left on your {tier} trial. After that, you'll switch to the Starter plan.</p>
-      <p>With {tier}, you keep:</p>
-      <ul>
-        <li>Unlimited stock research with full signal depth</li>
-        <li>Unlimited AI chat with the Analyst</li>
-        <li>Risk analytics, VaR, correlation matrix</li>
-        <li>Deep coverage on all holdings</li>
+    html = _light_shell(f"""
+      <h1 style="margin:0 0 12px; font-size:1.4rem; font-weight:700; color:{_C_TEXT}; line-height:1.3;">Your {tier} trial is ending soon</h1>
+      <p style="margin:0 0 14px; color:{_C_TEXT};">You have <strong>{days_left} day{'s' if days_left != 1 else ''}</strong> left on your {tier} trial. After that, you'll switch to the Starter plan.</p>
+      <p style="margin:0 0 8px; color:{_C_TEXT};">With {tier}, you keep:</p>
+      <ul style="margin:0 0 14px; padding-left:20px; color:{_C_TEXT};">
+        <li style="margin-bottom:6px;">Unlimited stock research with full signal depth</li>
+        <li style="margin-bottom:6px;">Unlimited AI chat with the Analyst</li>
+        <li style="margin-bottom:6px;">Risk analytics, VaR, correlation matrix</li>
+        <li style="margin-bottom:6px;">Deep coverage on all holdings</li>
       </ul>
-      <p style="margin-top: 24px;">
-        <a href="https://dawo.ai/#strategy" style="background: #3388CC; color: #fff; padding: 10px 24px; border-radius: 6px; text-decoration: none; font-weight: 500;">Upgrade to {tier}</a>
+      <p style="margin:24px 0 0;">
+        <a href="https://dawo.ai/#strategy" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Upgrade to {tier}</a>
       </p>
-    </div>
-    """
+    """)
     sent = _send(email, subject, html)
     return {"ok": True, "sent": sent}
 
@@ -248,16 +289,14 @@ def send_trial_expired_email(email: str, tier: str = "Pro") -> dict:
     if not EMAIL_ENABLED:
         return {"ok": True, "skipped": True, "reason": "email_disabled"}
     subject = f"Your Dawo {tier} trial has ended"
-    html = f"""
-    <div style="font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; color: #e2e8f0;">
-      <h2 style="color: #3388CC;">Your {tier} trial has ended</h2>
-      <p>You've been moved to the Starter plan. Your portfolio and data are safe — nothing was deleted.</p>
-      <p>You can upgrade anytime to get {tier} features back.</p>
-      <p style="margin-top: 24px;">
-        <a href="https://dawo.ai/#strategy" style="background: #3388CC; color: #fff; padding: 10px 24px; border-radius: 6px; text-decoration: none; font-weight: 500;">Upgrade to {tier}</a>
+    html = _light_shell(f"""
+      <h1 style="margin:0 0 12px; font-size:1.4rem; font-weight:700; color:{_C_TEXT}; line-height:1.3;">Your {tier} trial has ended</h1>
+      <p style="margin:0 0 14px; color:{_C_TEXT};">You've been moved to the Starter plan. Your portfolio and data are safe — nothing was deleted.</p>
+      <p style="margin:0 0 14px; color:{_C_TEXT};">You can upgrade anytime to get {tier} features back.</p>
+      <p style="margin:24px 0 0;">
+        <a href="https://dawo.ai/#strategy" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Upgrade to {tier}</a>
       </p>
-    </div>
-    """
+    """)
     sent = _send(email, subject, html)
     return {"ok": True, "sent": sent}
 
@@ -356,23 +395,21 @@ def send_onboarding_reminder_email(email: str, name: str | None = None) -> dict:
         return {"ok": True, "skipped": True, "reason": "email_disabled"}
     display = name or email.split("@")[0]
     subject = "Finish setting up Dawo (60 seconds)"
-    html = f"""
-    <div style="font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; color: #e2e8f0;">
-      <h2 style="color: #3388CC;">Hey {display}, your Pro trial is waiting</h2>
-      <p>You signed up but didn't finish — it takes about 60 seconds and unlocks the full product:</p>
-      <ul>
-        <li>Drop a screenshot of your brokerage app and we'll read your positions</li>
-        <li>See concentration risks, quality flags, and rebalancing suggestions</li>
-        <li>Ask the Analyst any question about your portfolio or any stock</li>
+    html = _light_shell(f"""
+      <h1 style="margin:0 0 12px; font-size:1.4rem; font-weight:700; color:{_C_TEXT}; line-height:1.3;">Hey {display}, your Pro trial is waiting</h1>
+      <p style="margin:0 0 14px; color:{_C_TEXT};">You signed up but didn't finish — it takes about 60 seconds and unlocks the full product:</p>
+      <ul style="margin:0 0 14px; padding-left:20px; color:{_C_TEXT};">
+        <li style="margin-bottom:6px;">Drop a screenshot of your brokerage app and we'll read your positions</li>
+        <li style="margin-bottom:6px;">See concentration risks, quality flags, and rebalancing suggestions</li>
+        <li style="margin-bottom:6px;">Ask the Analyst any question about your portfolio or any stock</li>
       </ul>
-      <p style="margin-top: 24px;">
-        <a href="https://dawo.ai/onboarding" style="background: #3388CC; color: #fff; padding: 10px 24px; border-radius: 6px; text-decoration: none; font-weight: 500;">Finish setup</a>
+      <p style="margin:24px 0 0;">
+        <a href="https://dawo.ai/onboarding" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Finish setup</a>
       </p>
-      <p style="color: #8899a6; font-size: 0.85rem; margin-top: 32px;">
+      <p style="color:{_C_MUTED}; font-size:0.85rem; margin:32px 0 0;">
         Don't want these emails? You can unsubscribe from Settings.
       </p>
-    </div>
-    """
+    """)
     sent = _send(email, subject, html)
     return {"ok": True, "sent": sent}
 
