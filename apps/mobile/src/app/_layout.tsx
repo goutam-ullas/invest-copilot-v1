@@ -99,6 +99,7 @@ function RootStack() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="symbol/[ticker]" options={{ title: "" }} />
         <Stack.Screen name="holding/[symbol]" options={{ presentation: "modal", title: "" }} />
+        <Stack.Screen name="notifications" options={{ title: "Updates" }} />
       </Stack>
     </NavThemeProvider>
   );

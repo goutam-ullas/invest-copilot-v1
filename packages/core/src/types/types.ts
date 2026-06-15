@@ -554,6 +554,22 @@ export type NlScreenResponse = {
   error?: string | null;
 };
 
+/* ── Notifications (engagement bell — /engines/notifications) ──────── */
+export type NotificationItem = {
+  id: number;
+  kind: string; // "material_event" | "analyst_run_complete" | "analyst_run_failed" | ...
+  payload: { symbol?: string; headline?: string; body?: string; [k: string]: unknown };
+  created_at: string | null;
+  opened_at: string | null;
+  dismissed_at?: string | null;
+  delivered_in_app_at?: string | null;
+};
+export type NotificationsResponse = {
+  ok: boolean;
+  items: NotificationItem[];
+  unread_count: number;
+};
+
 // Doc Loader
 export type DocLoaderLatestMeta = {
   run_ts?: string | null;

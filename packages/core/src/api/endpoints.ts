@@ -32,6 +32,7 @@ import type {
   InsightsFeedResponse,
   OpportunitiesResponse,
   NlScreenResponse,
+  NotificationsResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -89,6 +90,19 @@ export function opportunities(limit = 20, region?: string | null) {
   return request<OpportunitiesResponse>(
     `/engines/opportunities${qs({ limit, region })}`,
   );
+}
+
+/* ── Notifications (engagement bell) ──────────────────────────────── */
+export function getNotifications(limit = 50, onlyUnread = false) {
+  return request<NotificationsResponse>(
+    `/engines/notifications${qs({ limit, only_unread: onlyUnread ? "true" : undefined })}`,
+  );
+}
+export function markNotificationRead(id: number) {
+  return request<{ ok: boolean; updated?: boolean }>(`/engines/notifications/${id}/read`, { method: "POST" });
+}
+export function dismissNotification(id: number) {
+  return request<{ ok: boolean; updated?: boolean }>(`/engines/notifications/${id}/dismiss`, { method: "POST" });
 }
 
 /* ── Analyst (verdict research) ────────────────────────────────────── */
