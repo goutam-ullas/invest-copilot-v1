@@ -81,7 +81,7 @@ export default function Settings() {
   }
 
   return (
-    <Screen edges={["top"]}>
+    <Screen edges={[]}>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
         {/* title now lives in the top bar */}
         {/* Account */}

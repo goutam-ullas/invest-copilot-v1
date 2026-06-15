@@ -164,7 +164,7 @@ export default function TodayScreen() {
   const dateStr = `${DOW[today.getDay()]}, ${MON[today.getMonth()]} ${today.getDate()}`;
 
   return (
-    <Screen edges={["top"]}>
+    <Screen edges={[]}>
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.accent} />}

@@ -74,7 +74,7 @@ export default function OpportunitiesScreen() {
   const showLookup = search.trim().length >= 1;
 
   return (
-    <Screen edges={["top"]}>
+    <Screen edges={[]}>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
         {/* Search (title now lives in the top bar) */}
         <SearchBar

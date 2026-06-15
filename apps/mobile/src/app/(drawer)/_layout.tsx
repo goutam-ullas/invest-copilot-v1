@@ -8,6 +8,7 @@
  */
 import { Drawer } from "expo-router/drawer";
 import { View, Pressable, Text } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
@@ -18,12 +19,12 @@ import { Txt } from "../../ui";
 
 // SDK 56's expo-router forbids importing @react-navigation/drawer directly, so the
 // menu is rendered from the props the Drawer passes (navigation + state) — no RN-nav
-// import. NAV_ITEMS mirrors the Drawer.Screen routes below.
-const NAV_ITEMS = [
-  { name: "today", label: "Today", glyph: "☀" },
-  { name: "index", label: "Portfolio", glyph: "◧" },
-  { name: "opportunities", label: "Opportunities", glyph: "◎" },
-  { name: "settings", label: "Settings", glyph: "⚙" },
+// import. NAV_ITEMS mirrors the Drawer.Screen routes below. Monochrome Ionicons outlines.
+const NAV_ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { name: "today", label: "Today", icon: "today-outline" },
+  { name: "index", label: "Portfolio", icon: "briefcase-outline" },
+  { name: "opportunities", label: "Opportunities", icon: "bulb-outline" },
+  { name: "settings", label: "Settings", icon: "settings-outline" },
 ];
 
 function HeaderActions() {
@@ -40,7 +41,7 @@ function HeaderActions() {
         accessibilityLabel={unread > 0 ? `Updates, ${unread} unread` : "Updates"}
         style={{ padding: 6, position: "relative" }}
       >
-        <Text style={{ fontSize: 18 }}>🔔</Text>
+        <Ionicons name="notifications-outline" size={22} color={t.text} />
         {unread > 0 ? (
           <View
             style={{
@@ -59,7 +60,7 @@ function HeaderActions() {
         accessibilityLabel="Ask the Analyst"
         style={{ padding: 6 }}
       >
-        <Text style={{ fontSize: 19, color: t.accentText, fontWeight: "800" }}>✦</Text>
+        <Ionicons name="sparkles-outline" size={22} color={t.text} />
       </Pressable>
     </View>
   );
@@ -91,7 +92,7 @@ function DrawerContent(props: any) {
                 backgroundColor: active ? t.accentBg : "transparent",
               }}
             >
-              <Text style={{ fontSize: 16, color: active ? t.accentText : t.text }}>{it.glyph}</Text>
+              <Ionicons name={it.icon} size={20} color={active ? t.accentText : t.text} />
               <Txt variant="label" weight={active ? "800" : "500"} tone={active ? "accent" : undefined}>{it.label}</Txt>
             </Pressable>
           );
@@ -119,22 +120,11 @@ export default function DrawerLayout() {
         drawerLabelStyle: { marginLeft: -8, fontSize: 15 },
       }}
     >
-      <Drawer.Screen
-        name="today"
-        options={{ title: "Today", drawerLabel: "Today", drawerIcon: ({ color }) => <Text style={{ fontSize: 16, color }}>☀</Text> }}
-      />
-      <Drawer.Screen
-        name="index"
-        options={{ title: "Portfolio", drawerLabel: "Portfolio", drawerIcon: ({ color }) => <Text style={{ fontSize: 16, color }}>◧</Text> }}
-      />
-      <Drawer.Screen
-        name="opportunities"
-        options={{ title: "Opportunities", drawerLabel: "Opportunities", drawerIcon: ({ color }) => <Text style={{ fontSize: 16, color }}>◎</Text> }}
-      />
-      <Drawer.Screen
-        name="settings"
-        options={{ title: "Settings", drawerLabel: "Settings", drawerIcon: ({ color }) => <Text style={{ fontSize: 16, color }}>⚙</Text> }}
-      />
+      {/* drawer items are rendered by the custom DrawerContent above; these just set the header title */}
+      <Drawer.Screen name="today" options={{ title: "Today" }} />
+      <Drawer.Screen name="index" options={{ title: "Portfolio" }} />
+      <Drawer.Screen name="opportunities" options={{ title: "Opportunities" }} />
+      <Drawer.Screen name="settings" options={{ title: "Settings" }} />
     </Drawer>
   );
 }

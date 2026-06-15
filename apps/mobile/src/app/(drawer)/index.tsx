@@ -106,7 +106,7 @@ export default function PortfolioScreen() {
   };
 
   return (
-    <Screen edges={["top"]}>
+    <Screen edges={[]}>
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
         refreshControl={
