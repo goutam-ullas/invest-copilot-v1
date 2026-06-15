@@ -1,23 +1,25 @@
 import { useState, useMemo } from "react";
-import { ScrollView, View, Pressable, ActivityIndicator, FlatList } from "react-native";
+import { ScrollView, View, Pressable, ActivityIndicator, FlatList, TextInput, StyleSheet } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import {
   ideasToday, watchlistGet, symbolLookup, sectorResearch, fetchMacroSnapshot,
-  ipoCalendar,
+  ipoCalendar, nlScreen,
+  type NlScreenResponse, type NlScreenRow, type NlScreenFilter,
 } from "@dawo/core";
-import { radius, space } from "@dawo/tokens";
+import { radius, space, fontSize } from "@dawo/tokens";
 import {
-  Screen, Section, Card, Txt, Pill, useTheme,
+  Screen, Section, Card, Txt, Pill, Button, useTheme,
   SearchBar, SegmentedControl,
 } from "../../ui";
 import { OpportunityCard } from "../../components/OpportunityCard";
 import { WatchlistRow } from "../../components/WatchlistRow";
 
-type Tab = "ideas" | "saved" | "sectors" | "ipos";
+type Tab = "ideas" | "saved" | "screen" | "sectors" | "ipos";
 const TABS = [
   { key: "ideas" as const, label: "Ideas" },
   { key: "saved" as const, label: "Saved" },
+  { key: "screen" as const, label: "Screen" },
   { key: "sectors" as const, label: "Sectors" },
   { key: "ipos" as const, label: "IPOs" },
 ];
@@ -45,6 +47,21 @@ export default function OpportunitiesScreen() {
     queryFn: () => fetchMacroSnapshot(),
     enabled: showMacro,
   });
+
+  // NL screener — state lifted to the screen so it survives tab switches.
+  const [screenInput, setScreenInput] = useState("");
+  const [screenQuery, setScreenQuery] = useState("");
+  const screenQ = useQuery({
+    queryKey: ["nl-screen", screenQuery],
+    queryFn: () => nlScreen(screenQuery),
+    enabled: tab === "screen" && screenQuery.trim().length > 0,
+  });
+  const runScreen = (text: string) => {
+    const v = text.trim();
+    if (!v) return;
+    setScreenInput(v);
+    setScreenQuery(v);
+  };
 
   const ideaList = ideas.data?.ideas ?? [];
   const savedList = saved.data?.items ?? [];
@@ -111,6 +128,17 @@ export default function OpportunitiesScreen() {
               <IdeasTab ideas={ideaList} loading={ideas.isLoading} error={ideas.isError} theme={t} />
             ) : tab === "saved" ? (
               <SavedTab items={savedList} loading={saved.isLoading} error={saved.isError} refetch={() => saved.refetch()} theme={t} />
+            ) : tab === "screen" ? (
+              <ScreenTab
+                theme={t}
+                input={screenInput}
+                setInput={setScreenInput}
+                onRun={runScreen}
+                submitted={screenQuery.trim().length > 0}
+                loading={screenQ.isLoading}
+                error={screenQ.isError}
+                data={screenQ.data}
+              />
             ) : tab === "sectors" ? (
               <SectorsTab sectors={sectorList} loading={sectors.isLoading} error={sectors.isError} theme={t} />
             ) : (
@@ -339,5 +367,155 @@ function MacroCard({ data, theme }: { data: any; theme: ReturnType<typeof useThe
         ))}
       </View>
     </View>
+  );
+}
+
+/* ── NL Screener ──────────────────────────────────────────────────────── */
+const PRESETS = [
+  { label: "Defensive dividends", q: "Find defensive dividend stocks in consumer staples and utilities with yield above 3%" },
+  { label: "Growth at a fair price", q: "High-growth tech stocks with revenue growth above 20% and PE under 30" },
+  { label: "Quality value", q: "Quality large cap stocks with high ROE and PE below 20" },
+  { label: "Healthcare & financials", q: "Screen for quality stocks in healthcare and financials sectors" },
+  { label: "Income + growth", q: "Stocks with dividend yield above 2% and revenue growth above 10%" },
+];
+
+const FIELD_LABEL: Record<string, string> = {
+  sector: "Sector", pe_fwd: "P/E", ps_fwd: "P/S", ev_ebitda: "EV/EBITDA", market_cap: "Mkt cap",
+  div_yield: "Yield", eps_growth: "Growth", peg: "PEG", roe: "ROE", vol_1y: "Volatility", price: "Price",
+  score_quality: "Quality", score_growth: "Growth", score_value: "Value", score_momentum: "Momentum",
+};
+
+function fmtMcap(n: number): string {
+  if (n >= 1e12) return `$${(n / 1e12).toFixed(1)}T`;
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(1)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(0)}M`;
+  return `$${n.toFixed(0)}`;
+}
+
+function filterLabel(f: NlScreenFilter): string {
+  const name = FIELD_LABEL[f.field] ?? f.field;
+  if (f.field === "sector") return String(f.value);
+  if (f.field.startsWith("score_")) return `${name} tilt`;
+  let v: string;
+  if (f.field === "market_cap" && typeof f.value === "number") v = fmtMcap(f.value);
+  else if ((f.field === "div_yield" || f.field === "eps_growth" || f.field === "vol_1y") && typeof f.value === "number") v = `${(f.value * 100).toFixed(0)}%`;
+  else v = String(f.value);
+  return `${name} ${f.operator} ${v}`;
+}
+
+function ScreenTab({
+  theme, input, setInput, onRun, submitted, loading, error, data,
+}: {
+  theme: ReturnType<typeof useTheme>;
+  input: string;
+  setInput: (s: string) => void;
+  onRun: (text: string) => void;
+  submitted: boolean;
+  loading: boolean;
+  error: boolean;
+  data?: NlScreenResponse;
+}) {
+  const t = theme;
+  const router = useRouter();
+  const results = data?.results ?? [];
+  const filters = data?.filters_applied ?? [];
+  const parseFailed = !!data && !data.ok;
+
+  return (
+    <View style={{ gap: space.md }}>
+      <TextInput
+        value={input}
+        onChangeText={setInput}
+        onSubmitEditing={() => onRun(input)}
+        placeholder="Describe what you're looking for…"
+        placeholderTextColor={t.muted}
+        returnKeyType="search"
+        multiline
+        style={{
+          backgroundColor: t.inputBg, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: radius.md, color: t.text, paddingHorizontal: 12, paddingVertical: 10,
+          fontSize: fontSize.body, minHeight: 46,
+        }}
+      />
+      <Button title="Screen" onPress={() => onRun(input)} disabled={!input.trim()} />
+
+      {!submitted ? (
+        <View style={{ gap: 8 }}>
+          <Txt variant="caption" tone="muted">Or try one of these:</Txt>
+          {PRESETS.map((p) => (
+            <Pressable key={p.label} onPress={() => onRun(p.q)}>
+              <Card>
+                <Txt variant="small" weight="700">{p.label}</Txt>
+                <Txt variant="caption" tone="muted" numberOfLines={1} style={{ marginTop: 2 }}>{p.q}</Txt>
+              </Card>
+            </Pressable>
+          ))}
+        </View>
+      ) : loading ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <ActivityIndicator color={t.accent} />
+          <Txt tone="muted" variant="small">Screening…</Txt>
+        </View>
+      ) : error ? (
+        <Card><Txt tone="bad" weight="700">Couldn't run that screen</Txt></Card>
+      ) : parseFailed ? (
+        <Card>
+          <Txt tone="muted" variant="small">
+            I couldn't read that into filters — try naming a sector, P/E, growth, dividend yield, or market cap
+            (e.g. "quality healthcare under 20x P/E").
+          </Txt>
+        </Card>
+      ) : (
+        <View style={{ gap: space.sm }}>
+          {filters.length ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <Txt variant="caption" tone="muted">Reading your screen:</Txt>
+              {filters.map((f, i) => <Pill key={i} tone="accent">{filterLabel(f)}</Pill>)}
+            </View>
+          ) : null}
+          <Txt variant="caption" tone="muted">
+            {results.length} {results.length === 1 ? "match" : "matches"}
+            {(data?.total_matches ?? 0) > results.length ? ` (top ${results.length} of ${data!.total_matches})` : ""}
+          </Txt>
+          {results.length === 0 ? (
+            <Card><Txt tone="muted" variant="small">No matches — try relaxing a filter.</Txt></Card>
+          ) : (
+            results.map((r) => (
+              <ScreenResultRow key={r.symbol} row={r} t={t} onPress={() => router.push(`/symbol/${r.symbol}`)} />
+            ))
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ScreenResultRow({ row, t, onPress }: { row: NlScreenRow; t: ReturnType<typeof useTheme>; onPress: () => void }) {
+  const metrics: string[] = [];
+  if (typeof row.pe_fwd === "number") metrics.push(`P/E ${row.pe_fwd.toFixed(1)}`);
+  if (typeof row.div_yield === "number" && row.div_yield > 0) metrics.push(`Yield ${(row.div_yield * 100).toFixed(1)}%`);
+  if (typeof row.eps_growth === "number") metrics.push(`Growth ${(row.eps_growth * 100).toFixed(0)}%`);
+  if (typeof row.market_cap === "number") metrics.push(fmtMcap(row.market_cap));
+
+  return (
+    <Pressable onPress={onPress}>
+      <Card style={{ marginBottom: 8 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Txt variant="subtitle" weight="800">{row.symbol}</Txt>
+              {row.sector ? <Txt variant="caption" tone="muted" numberOfLines={1}>{row.sector}</Txt> : null}
+            </View>
+            {metrics.length ? (
+              <Txt variant="caption" tone="muted" style={{ marginTop: 4 }}>{metrics.join("   ·   ")}</Txt>
+            ) : null}
+            <Txt variant="caption" tone="accent" weight="700" style={{ marginTop: 4 }}>Research →</Txt>
+          </View>
+          {typeof row.price === "number" ? (
+            <Txt variant="small" weight="700" style={{ fontVariant: ["tabular-nums"] }}>${row.price.toFixed(2)}</Txt>
+          ) : null}
+        </View>
+      </Card>
+    </Pressable>
   );
 }

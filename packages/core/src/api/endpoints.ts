@@ -31,6 +31,7 @@ import type {
   MorningBrief,
   InsightsFeedResponse,
   OpportunitiesResponse,
+  NlScreenResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -268,7 +269,7 @@ export function sectorDetail(sector: string) {
 
 /* ── NL Screener ─────────────────────────────────────────────────── */
 export function nlScreen(query: string, region = "us") {
-  return request<any>(
+  return request<NlScreenResponse>(
     `/portfolio/nl-screen${qs({ region })}`,
     { method: "POST", body: { query } },
   );

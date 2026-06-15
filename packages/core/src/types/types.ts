@@ -523,6 +523,37 @@ export type OpportunitiesResponse = {
   error?: string | null;
 };
 
+/* ── Natural-language screener (POST /portfolio/nl-screen) ─────────── */
+export type NlScreenFilter = { field: string; operator: string; value: string | number };
+export type NlScreenRow = {
+  symbol: string;
+  sector?: string | null;
+  industry?: string | null;
+  market_cap?: number | null;
+  pe_fwd?: number | null;
+  ps_fwd?: number | null;
+  ev_ebitda?: number | null;
+  price?: number | null;
+  div_yield?: number | null;
+  score_growth?: number | null;
+  score_value?: number | null;
+  score_quality?: number | null;
+  score_momentum?: number | null;
+  vol_1y?: number | null;
+  peg?: number | null;
+  eps_growth?: number | null;
+  roe?: number | null;
+};
+export type NlScreenResponse = {
+  ok: boolean;
+  type?: string;
+  query?: string;
+  filters_applied?: NlScreenFilter[];
+  results?: NlScreenRow[];
+  total_matches?: number;
+  error?: string | null;
+};
+
 // Doc Loader
 export type DocLoaderLatestMeta = {
   run_ts?: string | null;
