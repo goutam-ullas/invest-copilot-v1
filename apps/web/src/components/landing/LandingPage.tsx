@@ -8,6 +8,7 @@ const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
   { q: "What will Dawo cost after beta?", a: "Dawo is free during beta - no credit card. After beta, the core product stays free (the Starter tier), and Pro will be $19/mo for unlimited research, full analytical depth, and portfolio risk analytics. There's no surprise paywall on what you're already using today." },
   { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research and on every holding you own, plus the conditions that would change the call. You decide what to do." },
+  { q: "Do I have to go digging for insights?", a: "No. Dawo writes you a daily brief on your portfolio - what changed across your holdings, what it means, and which theses are worth a second look - waiting the moment you open the Today tab, with a weekly version by email. You can still ask anything on demand, but the daily read comes to you." },
   { q: "Can I take my research with me?", a: "Yes. Export any verdict as a Markdown or PDF memo with its citations intact, and import your own spreadsheet model so Dawo can reconcile its view against yours and reprice the difference." },
   { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks (Beneish, Piotroski, Altman Z), valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
   { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions - and it measures itself. Every verdict is recorded with its conviction and target, then scored against what the stock actually did at 3, 6, and 12 months, using hit thresholds we publish. We're in beta, so the track record is still building; the live numbers and full methodology are on the methodology page. Our targets are conditional on assumptions you can see and disagree with." },
@@ -83,6 +84,24 @@ const DEMO_STRESS_ROWS = [
   { scenario: "Rate spike", impact: "-8.1%", loss: "-$4,050", vsSp: "Better" },
   { scenario: "Recession", impact: "-18.7%", loss: "-$9,350", vsSp: "Similar" },
 ];
+
+// Illustrative daily brief (the "Today" surface). Abstract companies only —
+// same Adviser-Act reasoning as DEMO_STOCKS.
+const DEMO_BRIEF = {
+  pulse: "Needs a look",
+  headline: "Your tech tilt is doing the work — but it's a concentrated bet.",
+  market: "S&P 500 +0.4% · Nasdaq −0.2% · Energy leading, Tech lagging",
+  book: "ACME +3.1% · GAMA −2.4% · 1 thesis to review",
+  analysis: "Risk appetite is back and your largest names are riding it — but the book is essentially one bet on large-cap tech, so a sector wobble would hit you harder than the index.",
+  notes: [
+    ["ACME", "Earnings beat validates the demand thesis; durability, not direction, is the real debate."],
+    ["GAMA", "Priced for perfection at ~2× the sector median — multiple compression is the risk."],
+  ],
+  changed: [
+    ["ACME", "Earnings beat & raised guidance"],
+    ["GAMA", "Downgraded to Hold at a major bank"],
+  ],
+};
 
 // What's-behind-a-verdict explainer — every term shown the way the product shows
 // it, paired with a plain-English gloss (the legibility / jargon-translation pillar).
@@ -165,7 +184,7 @@ export function LandingPage() {
               Institutional-grade analysis in plain language. Dawo runs the valuation, checks the
               accounting, and stress-tests the downside, then answers the questions you actually
               have — every verdict traceable to SEC filings and market data. Research for your
-              decisions, not stock tips.
+              decisions, not stock tips — with a brief waiting for you every morning.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
@@ -283,6 +302,52 @@ export function LandingPage() {
           </table>
           <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
         </div>
+      </section>
+
+      {/* ── Daily brief / Today (Dawo works for you every morning) ── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">Open Dawo and your brief is already written.</h2>
+        <p className="landingSectionSub">
+          Every morning, Dawo reads the market and your holdings and writes you a brief — what changed,
+          what it means, and what&apos;s worth a second look. Like a Wall Street analyst&apos;s note, in plain
+          English. A weekly version lands in your inbox.
+        </p>
+        <div
+          style={{
+            maxWidth: 600, margin: "22px auto 0", background: "var(--card)",
+            border: "1px solid var(--border-soft)", borderRadius: 14,
+            padding: "18px 18px 16px", boxShadow: "var(--elev-1)",
+          }}
+        >
+          {/* Hero: pulse verdict + Dawo's authored headline */}
+          <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-warn)", display: "inline-block" }} />
+            <span style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tone-warn)" }}>{DEMO_BRIEF.pulse}</span>
+          </div>
+          <div style={{ fontSize: "1.02rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4, marginBottom: 14 }}>{DEMO_BRIEF.headline}</div>
+          {/* Facts: market + your book */}
+          <div style={{ display: "grid", gap: 6, paddingBottom: 14, marginBottom: 14, borderBottom: "1px solid var(--border-soft)" }}>
+            <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>The market · </span>{DEMO_BRIEF.market}</div>
+            <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>Your book · </span>{DEMO_BRIEF.book}</div>
+          </div>
+          {/* Dawo's analysis */}
+          <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Dawo&apos;s analysis</div>
+          <p style={{ fontSize: "0.9rem", color: "var(--text)", lineHeight: 1.55, margin: "0 0 12px" }}>{DEMO_BRIEF.analysis}</p>
+          {DEMO_BRIEF.notes.map(([sym, body]) => (
+            <p key={sym} style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 8px" }}>
+              <strong style={{ color: "var(--text)" }}>{sym} </strong>{body}
+            </p>
+          ))}
+          {/* What changed */}
+          <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", margin: "14px 0 8px" }}>What changed today</div>
+          {DEMO_BRIEF.changed.map(([sym, body]) => (
+            <div key={sym} style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 5 }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-text)", minWidth: 46 }}>{sym}</span>
+              <span style={{ fontSize: "0.82rem", color: "var(--text-2)" }}>{body}</span>
+            </div>
+          ))}
+        </div>
+        <p className="landingDemoDisclaimer">Illustrative brief. Yours is written from your actual holdings and the day&apos;s filings, ratings, and moves.</p>
       </section>
 
       {/* ── Conversational / agentic flow (research-framed) ─────── */}
