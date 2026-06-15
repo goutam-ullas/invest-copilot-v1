@@ -34,6 +34,8 @@ import type {
   NlScreenResponse,
   NotificationsResponse,
   NewMoneyResponse,
+  InvestmentGoal,
+  InvestmentGoalsResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -360,13 +362,28 @@ export function sendFeedback(body: { category: string; message: string; page?: s
 
 /* ── Goals ────────────────────────────────────────────────────────── */
 export function fetchGoals() {
-  return request<any>("/portfolio/goals");
+  return request<InvestmentGoalsResponse>("/portfolio/goals");
 }
 export function upsertGoal(data: {
-  name: string; goal_type?: string; target_amount: number;
-  target_date?: string; current_amount?: number;
+  name: string;
+  goal_type?: string;
+  target_amount: number;
+  timeline_years: number;
+  monthly_contribution?: number;
+  current_value?: number;
+  priority?: number;
+  risk_tolerance?: string;
 }) {
-  return request<any>("/portfolio/goals", { method: "POST", body: data });
+  return request<{ ok: boolean; goal?: InvestmentGoal; id?: number; error?: string }>(
+    "/portfolio/goals",
+    { method: "POST", body: data },
+  );
+}
+export function deleteGoal(goalId: number) {
+  return request<{ ok: boolean; error?: string }>(
+    `/portfolio/goals/${goalId}`,
+    { method: "DELETE" },
+  );
 }
 
 /* ── Chat sessions ─────────────────────────────────────────────── */

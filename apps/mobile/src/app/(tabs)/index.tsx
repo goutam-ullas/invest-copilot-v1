@@ -241,6 +241,19 @@ export default function PortfolioScreen() {
                 </View>
               </Card>
             </Pressable>
+            <Pressable onPress={() => router.push("/goals")} style={{ marginTop: space.sm }}>
+              <Card>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Txt variant="small" weight="700">Set & track goals</Txt>
+                    <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>
+                      Targets with progress — Dawo tunes its risk lens to your timeline.
+                    </Txt>
+                  </View>
+                  <Txt variant="caption" tone="accent" weight="700">Goals →</Txt>
+                </View>
+              </Card>
+            </Pressable>
           </Section>
         ) : null}
 

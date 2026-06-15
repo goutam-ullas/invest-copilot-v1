@@ -101,6 +101,7 @@ function RootStack() {
         <Stack.Screen name="holding/[symbol]" options={{ presentation: "modal", title: "" }} />
         <Stack.Screen name="notifications" options={{ title: "Updates" }} />
         <Stack.Screen name="allocate" options={{ title: "Put cash to work" }} />
+        <Stack.Screen name="goals" options={{ title: "Goals" }} />
       </Stack>
     </NavThemeProvider>
   );
