@@ -9,7 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { radius, space, fontSize } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Txt } from "./index";
+import { Txt } from "./primitives";
 import { haptic } from "../lib/haptic";
 
 type SwipeActionItem = {

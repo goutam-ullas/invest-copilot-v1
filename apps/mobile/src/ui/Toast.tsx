@@ -3,7 +3,7 @@ import { View, Pressable, StyleSheet } from "react-native";
 import Animated, { FadeInUp, FadeOutUp } from "react-native-reanimated";
 import { radius, space, fontSize } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Txt } from "./index";
+import { Txt } from "./primitives";
 
 type ToastType = "info" | "success" | "error";
 

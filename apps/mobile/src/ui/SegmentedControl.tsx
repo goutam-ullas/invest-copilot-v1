@@ -2,7 +2,7 @@ import React from "react";
 import { View, Pressable, StyleSheet } from "react-native";
 import { fontSize, radius, space } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Txt } from "./index";
+import { Txt } from "./primitives";
 
 type Segment<T extends string = string> = { key: T; label: string };
 

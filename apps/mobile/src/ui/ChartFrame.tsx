@@ -2,7 +2,7 @@ import React from "react";
 import { View, useWindowDimensions, StyleSheet, type ViewStyle, type StyleProp } from "react-native";
 import { space } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Card, Txt } from "./index";
+import { Card, Txt } from "./primitives";
 
 type ChartFrameProps = {
   children: React.ReactNode;

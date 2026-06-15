@@ -3,7 +3,7 @@ import { View, Pressable, ScrollView, StyleSheet } from "react-native";
 import GorhomBottomSheet, { BottomSheetBackdrop, BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { radius, space } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Txt, Button } from "./index";
+import { Txt, Button } from "./primitives";
 
 type FilterGroup = {
   key: string;

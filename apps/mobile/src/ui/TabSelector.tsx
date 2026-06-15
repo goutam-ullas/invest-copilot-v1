@@ -2,7 +2,7 @@ import React, { useRef } from "react";
 import { ScrollView, Pressable, StyleSheet } from "react-native";
 import { fontSize, radius, space } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Txt } from "./index";
+import { Txt } from "./primitives";
 
 type Tab<T extends string = string> = { key: T; label: string };
 

@@ -1,7 +1,7 @@
 import React from "react";
 import { View, StyleSheet } from "react-native";
 import { space } from "@dawo/tokens";
-import { Txt, Button } from "./index";
+import { Txt, Button } from "./primitives";
 
 type EmptyStateProps = {
   icon?: string;

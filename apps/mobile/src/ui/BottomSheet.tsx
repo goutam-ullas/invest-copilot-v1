@@ -7,7 +7,7 @@ import GorhomBottomSheet, {
 } from "@gorhom/bottom-sheet";
 import { radius, space } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Txt } from "./index";
+import { Txt } from "./primitives";
 
 type BottomSheetProps = {
   children: React.ReactNode;

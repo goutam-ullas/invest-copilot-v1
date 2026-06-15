@@ -2,7 +2,7 @@ import React, { useRef } from "react";
 import { View, TextInput, Pressable, StyleSheet } from "react-native";
 import { fontSize, radius, space } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
-import { Txt } from "./index";
+import { Txt } from "./primitives";
 
 type SearchBarProps = {
   value: string;
