@@ -3866,7 +3866,11 @@ html { scroll-behavior: smooth; }
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-top: 10px;
+  /* Pull the rows up under the "N theses…" heading they belong to (counteracts
+     the .chatEmpty 24px gap) and add space below, so the generic cards read as
+     a separate section rather than the rows grouping with them. */
+  margin-top: -16px;
+  margin-bottom: 12px;
   width: 100%;
   max-width: 440px;
 }
