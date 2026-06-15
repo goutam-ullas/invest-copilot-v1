@@ -3859,6 +3859,33 @@ html { scroll-behavior: smooth; }
   letter-spacing: -0.02em;
 }
 
+/* Today tab: clickable symbol chips under the subjective insight — name the
+   theses/movers it's about and let the user act (each asks Dawo about it). */
+.chatEmptyInsightSyms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  width: 100%;
+  max-width: 440px;
+}
+.chatEmptyInsightSym {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent-text, var(--accent));
+  background: var(--accent-bg, transparent);
+  border: 1px solid var(--accent-border, var(--border));
+  border-radius: 999px;
+  padding: 3px 11px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.chatEmptyInsightSym:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle, var(--card2));
+}
+
 .chatEmptySub {
   font-size: 0.95rem;
   color: var(--muted);

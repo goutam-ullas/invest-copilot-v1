@@ -14,6 +14,21 @@ type Card = {
   action?: "upload";
 };
 
+/** Today tab subjective read: a one-liner + the symbols it's about (rendered as
+ *  clickable chips so the user can act), tagged by kind so the chip prompt fits. */
+export type TodayInsight = {
+  text: string;
+  symbols: string[];
+  kind: "thesis" | "mover" | "quiet";
+};
+
+function insightSymPrompt(sym: string, kind: TodayInsight["kind"]): string {
+  if (kind === "thesis") {
+    return `Why is ${sym}'s thesis under pressure right now? What's the trigger, and what would confirm or break it?`;
+  }
+  return `What's the latest on ${sym} — what changed today, is the thesis still intact, and what would I consider doing?`;
+}
+
 type Props = {
   screen: Screen;
   currentSymbol?: string | null;
@@ -22,7 +37,7 @@ type Props = {
   isDemoSession?: boolean;
   /** Today tab: a short subjective read of the day (Dawo's take on YOUR book),
    *  distinct from the market-news headline the Today hero already shows. */
-  updatesInsight?: string | null;
+  updatesInsight?: TodayInsight | null;
   onSend: (message: string) => void;
   onUpload: () => void;
   setArtifact?: (a: any) => void;
@@ -111,7 +126,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     // "NVDA is carrying you today; XOM is the drag.") — distinct from the
     // market-news headline the Today hero already shows. Inviting fallback while
     // the brief loads / when there's nothing notable.
-    return { heading: (updatesInsight || "").trim() || "Today, in focus", cards: cards.slice(0, 4) };
+    return { heading: (updatesInsight?.text || "").trim() || "Today, in focus", cards: cards.slice(0, 4) };
   }
 
   if (screen === "portfolio") {
@@ -277,6 +292,20 @@ export function EmptyState(props: Props) {
         </div>
       )}
       <div className="chatEmptyTitle">{heading}</div>
+      {props.screen === "updates" && (props.updatesInsight?.symbols.length ?? 0) > 0 && (
+        <div className="chatEmptyInsightSyms">
+          {props.updatesInsight!.symbols.map((sym) => (
+            <button
+              key={sym}
+              className="chatEmptyInsightSym"
+              onClick={() => onSend(insightSymPrompt(sym, props.updatesInsight!.kind))}
+              title={`Ask Dawo about ${sym}`}
+            >
+              {sym}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="chatEmptyCards">
         {cards.map((c) => (
           <button

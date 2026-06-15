@@ -20,7 +20,7 @@ import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
 import { NextActionsBar } from "./NextActionsBar";
 import { contextualSuggestions } from "./contextualSuggestions";
-import { EmptyState } from "./EmptyState";
+import { EmptyState, type TodayInsight } from "./EmptyState";
 import { CommandPalette, COMMANDS, type CommandAction } from "./CommandPalette";
 import { WorkflowIndicator } from "./WorkflowIndicator";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
@@ -212,21 +212,33 @@ type _BriefLite = {
   thesis_dashboard?: { symbol?: string; status?: string }[] | { gated?: boolean; count?: number };
 };
 
-function deriveTodayInsight(b: _BriefLite | null | undefined): string | null {
+function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | null {
   if (!b || !b.ok || b.empty || b.skipped) return null;
   const td = Array.isArray(b.thesis_dashboard) ? b.thesis_dashboard : [];
-  const atRisk = td.filter((t) => t && (t.status === "threatened" || t.status === "watch") && t.symbol);
-  if (atRisk.length === 1) return `${atRisk[0].symbol}'s thesis is the one to revisit today.`;
-  if (atRisk.length > 1) return `${atRisk.length} of your theses are worth a second look today.`;
-  const movers = (b.portfolio_recap?.top_movers || []).filter(
-    (m) => m && m.symbol && typeof m.change_pct === "number" && Number.isFinite(m.change_pct),
+  const atRisk = td.filter(
+    (t): t is { symbol: string; status?: string } =>
+      !!(t && (t.status === "threatened" || t.status === "watch") && t.symbol),
   );
-  const up = movers.find((m) => (m.change_pct as number) > 0);
-  const down = movers.find((m) => (m.change_pct as number) < 0);
-  if (up && down) return `${up.symbol} is carrying you today; ${down.symbol} is the drag.`;
-  if (up) return `${up.symbol} is leading your book today.`;
-  if (down) return `${down.symbol} is weighing on you today.`;
-  return "Quiet on your holdings — a good day to look at what you're missing.";
+  if (atRisk.length === 1) {
+    return { text: `${atRisk[0].symbol}'s thesis is the one to revisit today.`, symbols: [atRisk[0].symbol], kind: "thesis" };
+  }
+  if (atRisk.length > 1) {
+    return {
+      text: `${atRisk.length} of your theses are worth a second look today.`,
+      symbols: atRisk.map((t) => t.symbol).slice(0, 6),
+      kind: "thesis",
+    };
+  }
+  const movers = (b.portfolio_recap?.top_movers || []).filter(
+    (m): m is { symbol: string; change_pct: number } =>
+      !!(m && m.symbol && typeof m.change_pct === "number" && Number.isFinite(m.change_pct)),
+  );
+  const up = movers.find((m) => m.change_pct > 0);
+  const down = movers.find((m) => m.change_pct < 0);
+  if (up && down) return { text: `${up.symbol} is carrying you today; ${down.symbol} is the drag.`, symbols: [up.symbol, down.symbol], kind: "mover" };
+  if (up) return { text: `${up.symbol} is leading your book today.`, symbols: [up.symbol], kind: "mover" };
+  if (down) return { text: `${down.symbol} is weighing on you today.`, symbols: [down.symbol], kind: "mover" };
+  return { text: "Quiet on your holdings — a good day to look at what you're missing.", symbols: [], kind: "quiet" };
 }
 
 export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, onCloseBoard }: Props) {
@@ -272,7 +284,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   // Today tab: a subjective read of the day for the chat empty-state heading.
   // Fetches the (server-cached) morning brief only while on Today; the
   // empty-state shows an inviting fallback until it resolves.
-  const [todayInsight, setTodayInsight] = useState<string | null>(null);
+  const [todayInsight, setTodayInsight] = useState<TodayInsight | null>(null);
   useEffect(() => {
     if (screen !== "updates") { setTodayInsight(null); return; }
     let cancelled = false;
