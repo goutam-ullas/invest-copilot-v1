@@ -228,6 +228,19 @@ export default function PortfolioScreen() {
         {allHoldings.length > 0 ? (
           <Section title="Actions">
             <ActionsCard accountId={accountId} />
+            <Pressable onPress={() => router.push("/allocate")} style={{ marginTop: space.sm }}>
+              <Card>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Txt variant="small" weight="700">Put new money to work</Txt>
+                    <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>
+                      Adding cash? See where it best improves your balance.
+                    </Txt>
+                  </View>
+                  <Txt variant="caption" tone="accent" weight="700">Plan →</Txt>
+                </View>
+              </Card>
+            </Pressable>
           </Section>
         ) : null}
 

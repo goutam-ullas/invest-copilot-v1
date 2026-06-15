@@ -33,6 +33,7 @@ import type {
   OpportunitiesResponse,
   NlScreenResponse,
   NotificationsResponse,
+  NewMoneyResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -103,6 +104,13 @@ export function markNotificationRead(id: number) {
 }
 export function dismissNotification(id: number) {
   return request<{ ok: boolean; updated?: boolean }>(`/engines/notifications/${id}/dismiss`, { method: "POST" });
+}
+
+/* ── New-money allocator (Pro) ────────────────────────────────────── */
+export function newMoneyAllocation(amount: number, accountId?: string | null, region = "us") {
+  return request<NewMoneyResponse>(
+    `/portfolio/new-money${qs({ amount, account_id: accountId, region })}`,
+  );
 }
 
 /* ── Analyst (verdict research) ────────────────────────────────────── */

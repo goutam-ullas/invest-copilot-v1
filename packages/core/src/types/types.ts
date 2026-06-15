@@ -1259,6 +1259,13 @@ export type NewMoneyAllocation = {
   impact: string;
   tradeoff: string;
   assumption: string;
+  etf_metadata?: {
+    symbol?: string;
+    name?: string;
+    expense_ratio?: number;
+    dividend_yield?: number;
+    risk?: string;
+  } | null;
 };
 
 export type NewMoneyResponse = {
@@ -1274,6 +1281,7 @@ export type NewMoneyResponse = {
     top_sector_weight_after: number;
     concentration_change: string;
   };
+  reason?: string;
   error?: string;
 };
 
