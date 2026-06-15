@@ -403,14 +403,28 @@ function ValuationTab({
       ) : fwd ? (
         <>
           {fwd.intrinsic_value_json ? (
-            <Section title="Blended valuation">
+            <Section title="Fair value by scenario">
               <Card>
-                {Object.entries(fwd.intrinsic_value_json as Record<string, any>).slice(0, 5).map(([method, val]) => (
-                  <View key={method} style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 6 }}>
-                    <Txt variant="small" tone="muted">{humanizeMethod(method)}</Txt>
-                    <Txt variant="small" weight="700">{typeof val === "number" ? money(val) : String(val ?? "—")}</Txt>
-                  </View>
-                ))}
+                {([
+                  ["Bear", "bear_iv", "upside_bear", "bad"],
+                  ["Base", "base_iv", "upside_base", "warn"],
+                  ["Bull", "bull_iv", "upside_bull", "good"],
+                ] as const).map(([label, ivKey, upKey, tone]) => {
+                  const iv = (fwd.intrinsic_value_json as any)?.[ivKey];
+                  const up = (fwd.intrinsic_value_json as any)?.[upKey];
+                  if (typeof iv !== "number") return null;
+                  return (
+                    <View key={label} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                      <Txt variant="small" tone="muted">{label}</Txt>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Txt variant="small" weight="700">{money(iv)}</Txt>
+                        {typeof up === "number" ? (
+                          <Txt variant="small" tone={tone}>{up >= 0 ? "+" : ""}{(up * 100).toFixed(0)}%</Txt>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })}
               </Card>
             </Section>
           ) : null}
@@ -764,20 +778,6 @@ function KeyVal({ label, value }: { label: string; value: string }) {
       <Txt variant="small" weight="700">{value}</Txt>
     </View>
   );
-}
-
-function humanizeMethod(key: string): string {
-  const map: Record<string, string> = {
-    dcf: "DCF",
-    forward_pe: "Forward P/E",
-    peg: "PEG",
-    sell_side_consensus: "Sell-side consensus",
-    peer_regression: "Peer regression",
-    blended: "Blended",
-    ev_ebitda: "EV/EBITDA",
-    ps_ratio: "P/S",
-  };
-  return map[key] ?? key.replace(/_/g, " ");
 }
 
 function formatShortDate(dateStr: string): string {
