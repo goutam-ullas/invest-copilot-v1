@@ -22,7 +22,11 @@ import {
   deleteChatSession,
   getChatMessages,
   upsertChatMessages,
+  getMorningBrief,
+  deriveTodayInsight,
+  insightSymPrompt,
   type ChatSession,
+  type TodayInsight,
 } from "@dawo/core";
 import { Screen, Txt, Pill, Card, useTheme, BottomSheet } from "../../ui";
 import { streamAdvisorMessage, type ChatTurn } from "../../lib/advisorStream";
@@ -174,6 +178,19 @@ export default function ChatScreen() {
     () => getChips(messages.length, activeSymbol, screen),
     [messages.length, activeSymbol, screen],
   );
+
+  // Today insight for the empty state — Dawo's subjective read of YOUR book
+  // (which thesis to revisit / movers) with tappable per-symbol rows. Only in
+  // the general (non-symbol) context; degrades to null off the brief.
+  const [insight, setInsight] = useState<TodayInsight | null>(null);
+  useEffect(() => {
+    if (activeSymbol) { setInsight(null); return; }
+    let cancelled = false;
+    getMorningBrief()
+      .then((b) => { if (!cancelled) setInsight(deriveTodayInsight(b)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeSymbol]);
 
   /* ── Session management ────────────────────────────────────────── */
   useEffect(() => {
@@ -478,6 +495,7 @@ export default function ChatScreen() {
             <EmptyState
               suggestions={suggestions}
               activeSymbol={activeSymbol}
+              insight={insight}
               onSend={send}
               theme={t}
             />
@@ -610,25 +628,54 @@ export default function ChatScreen() {
 
 /* ── Empty state with context-aware suggestions ──────────────────── */
 function EmptyState({
-  suggestions, activeSymbol, onSend, theme: t,
+  suggestions, activeSymbol, insight, onSend, theme: t,
 }: {
   suggestions: string[];
   activeSymbol: string | null;
+  insight?: TodayInsight | null;
   onSend: (text: string) => void;
   theme: ReturnType<typeof useTheme>;
 }) {
+  // Lead with Dawo's subjective read of YOUR book when we have one (general
+  // context only — a symbol deep-dive keeps the symbol-specific prompt).
+  const showInsight = !activeSymbol && !!insight && insight.items.length > 0;
   return (
     <View style={{ flex: 1, justifyContent: "center", gap: space.md }}>
-      <View style={{ alignItems: "center", marginBottom: space.sm }}>
-        <Txt variant="subtitle" weight="800" style={{ marginBottom: 4 }}>
-          {activeSymbol ? `Research ${activeSymbol}` : "Ask the Analyst"}
-        </Txt>
-        <Txt tone="muted" variant="small" style={{ textAlign: "center" }}>
-          {activeSymbol
-            ? `Get a deep-dive verdict, valuation, or risk analysis on ${activeSymbol}.`
-            : "Ask about your holdings, a verdict, or a what-if scenario."}
-        </Txt>
-      </View>
+      {showInsight ? (
+        <View style={{ gap: space.sm }}>
+          <Txt variant="small" weight="700" style={{ color: t.text }}>{insight!.text}</Txt>
+          <View style={{ gap: 1 }}>
+            {insight!.items.map((it) => (
+              <Pressable
+                key={it.symbol}
+                onPress={() => onSend(insightSymPrompt(it.symbol, insight!.kind))}
+                style={({ pressed }) => ({
+                  flexDirection: "row", alignItems: "baseline", gap: 8,
+                  paddingVertical: 5, paddingHorizontal: 6, borderRadius: radius.sm,
+                  opacity: pressed ? 0.55 : 1,
+                })}
+              >
+                <Txt variant="small" weight="700" tone="accent" style={{ minWidth: 44 }}>{it.symbol}</Txt>
+                {it.reason ? (
+                  <Txt variant="caption" tone="muted" numberOfLines={1} style={{ flex: 1 }}>{it.reason}</Txt>
+                ) : null}
+              </Pressable>
+            ))}
+          </View>
+          <Txt tone="muted" variant="caption" style={{ marginTop: space.sm }}>Or ask the Analyst</Txt>
+        </View>
+      ) : (
+        <View style={{ alignItems: "center", marginBottom: space.sm }}>
+          <Txt variant="subtitle" weight="800" style={{ marginBottom: 4 }}>
+            {activeSymbol ? `Research ${activeSymbol}` : "Ask the Analyst"}
+          </Txt>
+          <Txt tone="muted" variant="small" style={{ textAlign: "center" }}>
+            {activeSymbol
+              ? `Get a deep-dive verdict, valuation, or risk analysis on ${activeSymbol}.`
+              : "Ask about your holdings, a verdict, or a what-if scenario."}
+          </Txt>
+        </View>
+      )}
       {suggestions.map((s) => (
         <Pressable
           key={s}

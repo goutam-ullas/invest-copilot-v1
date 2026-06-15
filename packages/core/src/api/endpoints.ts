@@ -28,6 +28,7 @@ import type {
   SymbolLookupResponse,
   AccountInfo,
   ChatSession,
+  MorningBrief,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -38,6 +39,11 @@ function qs(params: Record<string, string | number | null | undefined>): string 
   }
   const s = sp.toString();
   return s ? `?${s}` : "";
+}
+
+/* ── Today / morning brief ─────────────────────────────────────────── */
+export function getMorningBrief() {
+  return request<MorningBrief>(`/advisor/brief/morning`);
 }
 
 /* ── Analyst (verdict research) ────────────────────────────────────── */

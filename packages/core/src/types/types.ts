@@ -1781,3 +1781,57 @@ export type AccountInfo = {
   notes?: string;
   created_at?: string;
 };
+
+/* ── Morning brief / Today surface ──────────────────────────────────
+   Shared by the web Today tab + the mobile Today/chat surfaces. narrative
+   (AnalystNote) + market_snapshot are loosely typed for now; they get full
+   types when the mobile Today tab is built (Phase 2). */
+export type TopMover = {
+  symbol: string;
+  change_pct: number;
+  change_value?: number;
+};
+
+export type ThesisHealthItem = {
+  symbol: string;
+  status: "on_track" | "watch" | "threatened" | "playing_out";
+  reason?: string;
+  conviction_delta?: number;
+  signals_checked?: number;
+  score?: number;
+};
+
+export type ThesisHealthGated = {
+  gated: true;
+  count: number;
+  pulse?: string;
+  status_counts?: Record<string, number>;
+};
+
+export type MorningBriefCalendarEvent = {
+  symbol: string;
+  event_type?: string;
+  date?: string;
+  detail?: string;
+};
+
+export type MorningBrief = {
+  ok: boolean;
+  empty?: boolean;
+  skipped?: boolean;
+  reason?: string;
+  pulse?: "strong" | "steady" | "attention";
+  portfolio_recap?: {
+    total_value?: number;
+    day_change?: number;
+    day_change_pct?: number;
+    spy_change_pct?: number;
+    top_movers?: TopMover[];
+    position_count?: number;
+  };
+  thesis_dashboard?: ThesisHealthItem[] | ThesisHealthGated;
+  calendar?: MorningBriefCalendarEvent[];
+  narrative?: Record<string, unknown> | null;
+  market_snapshot?: Record<string, unknown> | null;
+  generated_at?: string;
+};
