@@ -113,9 +113,9 @@ export default function PortfolioScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.accent} />
         }
       >
-        {/* Header */}
+        {/* Account row (title now lives in the top bar) */}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Txt variant="title" weight="800">Portfolio</Txt>
+          {email ? <Txt variant="caption" tone="muted" numberOfLines={1} style={{ flex: 1, marginRight: 8 }}>{email}</Txt> : <View style={{ flex: 1 }} />}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <Pill tone="accent">PRO</Pill>
             <Pressable onPress={signOut} hitSlop={8}>
@@ -123,7 +123,6 @@ export default function PortfolioScreen() {
             </Pressable>
           </View>
         </View>
-        {email ? <Txt variant="caption" tone="muted">{email}</Txt> : null}
 
         {/* Account filter */}
         {multiAccount ? (

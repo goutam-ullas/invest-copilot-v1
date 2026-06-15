@@ -76,9 +76,7 @@ export default function OpportunitiesScreen() {
   return (
     <Screen edges={["top"]}>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-        <Txt variant="title" weight="800">Opportunities</Txt>
-
-        {/* Search */}
+        {/* Search (title now lives in the top bar) */}
         <SearchBar
           value={search}
           onChangeText={setSearch}

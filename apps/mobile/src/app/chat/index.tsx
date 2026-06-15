@@ -448,9 +448,14 @@ export default function ChatScreen() {
           flexDirection: "row", alignItems: "center", justifyContent: "space-between",
           paddingHorizontal: space.lg, paddingBottom: space.sm,
         }}>
-          <View style={{ gap: 4 }}>
-            <Txt variant="title" weight="800">Analyst</Txt>
-            <Pill tone="warn">Research only</Pill>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <Txt variant="title" tone="muted">✕</Txt>
+            </Pressable>
+            <View style={{ gap: 4 }}>
+              <Txt variant="title" weight="800">Analyst</Txt>
+              <Pill tone="warn">Research only</Pill>
+            </View>
           </View>
           <View style={{ flexDirection: "row", gap: 10 }}>
             <Pressable

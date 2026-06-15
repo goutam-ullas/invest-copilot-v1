@@ -21,7 +21,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import {
-  getMorningBrief, getInsightsFeed, opportunities, markBriefRead, actOnInsight, getNotifications,
+  getMorningBrief, getInsightsFeed, opportunities, markBriefRead, actOnInsight,
   type MorningBrief, type AnalystNote, type MarketSnapshot, type InsightFeedItem,
   type ThesisHealthGated, type UnifiedOpportunity,
 } from "@dawo/core";
@@ -134,7 +134,6 @@ export default function TodayScreen() {
   const briefQ = useQuery({ queryKey: ["brief", "morning"], queryFn: () => getMorningBrief() });
   const feedQ = useQuery({ queryKey: ["insights", "feed", 7, 50], queryFn: () => getInsightsFeed(7, 50) });
   const ideasQ = useQuery({ queryKey: ["opportunities", "today", 10], queryFn: () => opportunities(10) });
-  const notifQ = useQuery({ queryKey: ["notifications", "badge"], queryFn: () => getNotifications(20) });
 
   // Fire-and-forget brief-read once the brief lands (streaks are off in prod).
   const readFired = useRef(false);
@@ -170,14 +169,8 @@ export default function TodayScreen() {
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.accent} />}
       >
-        {/* 1. Header */}
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Txt variant="title" weight="800">Today</Txt>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-            <Txt variant="caption" tone="muted">{dateStr}</Txt>
-            <NotifBell t={t} count={notifQ.data?.unread_count ?? 0} onPress={() => router.push("/notifications")} />
-          </View>
-        </View>
+        {/* Date — the "Today" title + bell now live in the top bar */}
+        <Txt variant="caption" tone="muted">{dateStr}</Txt>
 
         {/* 2–4. Brief tiers */}
         {briefQ.isLoading ? (
@@ -288,31 +281,6 @@ function Metric({ t, label, value, color }: { t: ThemeTokens; label: string; val
       <Txt variant="caption" tone="muted">{label}</Txt>
       <Txt variant="subtitle" weight="700" style={{ color: color ?? t.text, fontVariant: ["tabular-nums"] }}>{value}</Txt>
     </View>
-  );
-}
-
-/* Notification bell with unread badge (Today header). */
-function NotifBell({ t, count, onPress }: { t: ThemeTokens; count: number; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={10}
-      style={{ position: "relative" }}
-      accessibilityRole="button"
-      accessibilityLabel={count > 0 ? `Updates, ${count} unread` : "Updates"}
-    >
-      <Txt variant="subtitle">🔔</Txt>
-      {count > 0 ? (
-        <View
-          style={{
-            position: "absolute", top: -4, right: -7, minWidth: 16, height: 16, borderRadius: 8,
-            backgroundColor: t.toneBad, alignItems: "center", justifyContent: "center", paddingHorizontal: 3,
-          }}
-        >
-          <Text style={{ color: "#fff", fontSize: 10, fontWeight: "700" }}>{count > 9 ? "9+" : count}</Text>
-        </View>
-      ) : null}
-    </Pressable>
   );
 }
 

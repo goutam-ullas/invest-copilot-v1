@@ -83,8 +83,7 @@ export default function Settings() {
   return (
     <Screen edges={["top"]}>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-        <Txt variant="title" weight="800">Settings</Txt>
-
+        {/* title now lives in the top bar */}
         {/* Account */}
         <Section title="Account">
           <Card>
