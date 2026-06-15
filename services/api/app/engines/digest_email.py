@@ -1,19 +1,24 @@
-"""digest_email — daily Updates digest email (2026-05-18, C3).
+"""digest_email — weekly Updates digest email (2026-05-18, C3).
 
-Picks the top 3 unviewed, non-dismissed insights for each opt-in user and
-sends a compact HTML digest via Resend. Skips users whose top picks have
-all been viewed (suppression rule: if you already saw it in-app, you don't
-get an email about it).
+Sends each opt-in user the same brief the Today surface shows, rendered as a
+written email and laid out in the SAME 4-tier IA (2026-06-15):
+  1. Hero — pulse verdict + Dawo's headline + portfolio value (de-emphasized).
+  2. Facts — 'The market' + 'Your portfolio' cards (structured facts).
+  3. Dawo's analysis — the Analyst's Note prose.
+  4. What changed — the top flagged insights.
+Skips users whose only material picks have all been viewed in-app and who have
+no note (suppression rule: if you already saw it, you don't get an email).
 
 Flow:
 1. `pick_top_insights_for_digest(user_id, limit=3)` reads
    user_advisor_insights, applies the same urgency × type-priority ordering
-   the in-app feed uses, filters viewed_at IS NULL.
-2. `render_digest_html(insights)` builds a compact HTML body.
+   the in-app feed uses, filters viewed_at IS NULL (the 'What changed' tier).
+2. `send_user_digest` fetches the full `morning_brief` (facts + note) and calls
+   `render_digest_html(insights, url, narrative=…, brief=…)` to build the body.
 3. `send_user_digest(user_id, email)` ties them together + calls
    email_sender._send.
 4. `job_send_daily_digest` (in workers/scheduler.py) iterates active opt-in
-   users at 12:00 UTC.
+   users Monday at 12:00 UTC.
 
 Env flags:
 - DIGEST_EMAIL_ENABLED — kill switch (default "0", flip to "1" to send live)
@@ -157,25 +162,241 @@ def _render_narrative_html(n: dict) -> str:
     return f'<div style="padding:4px 16px 8px;">{"".join(parts)}</div>'
 
 
-def render_digest_html(insights: list[dict], updates_url: str, narrative: dict | None = None) -> str:
-    """Render the digest body.
+# ── Email palette (dark; email clients don't resolve CSS variables). Kept in
+# sync with the app's dark-theme tokens so the email reads like the Today
+# surface. Color = signal only (verdict tones, index/mover direction).
+_C_TEXT = "#e8eaed"
+_C_TEXT2 = "#b8c0c8"
+_C_MUTED = "#8899a6"
+_C_ACCENT = "#1A8FD4"
+_C_GOOD = "#4ade80"
+_C_WARN = "#fbbf24"
+_C_BAD = "#f87171"
+_C_SUBCARD = "#1a1d26"
+_C_SUBBORDER = "rgba(255,255,255,0.07)"
 
-    When `narrative` (the Analyst's Note) is present the email leads with the
-    written note and the top-N insights become an "Also flagged" appendix
-    below it. Without a narrative it falls back to the original compact list.
+_PULSE_LABEL = {"strong": "On track", "steady": "Steady", "attention": "Needs a look"}
+_PULSE_HEX = {"strong": _C_GOOD, "steady": _C_WARN, "attention": _C_BAD}
+_INDEX_LABEL = {"SPY": "S&amp;P 500", "QQQ": "Nasdaq", "DIA": "Dow"}
+
+_SECTION_LABEL = (
+    f"font-size:0.7rem;font-weight:700;letter-spacing:0.08em;"
+    f"text-transform:uppercase;color:{_C_MUTED};"
+)
+
+
+def _money(n) -> str:
+    try:
+        return f"${float(n):,.0f}"
+    except Exception:
+        return ""
+
+
+def _pct(n) -> str:
+    try:
+        v = float(n)
+    except Exception:
+        return ""
+    return f"{'+' if v >= 0 else ''}{v:.1f}%"
+
+
+def _tone_hex(n) -> str:
+    try:
+        return _C_GOOD if float(n) >= 0 else _C_BAD
+    except Exception:
+        return _C_MUTED
+
+
+def _fmt_event_date(s) -> str:
+    """ISO 'YYYY-MM-DD' → 'Jun 17'. Cross-platform; falls back to the raw value."""
+    try:
+        dt = datetime.strptime(str(s)[:10], "%Y-%m-%d")
+        return dt.strftime("%b ") + str(dt.day)
+    except Exception:
+        return _esc(s)
+
+
+def _subcard(inner: str) -> str:
+    return (f'<div style="background:{_C_SUBCARD};border:1px solid {_C_SUBBORDER};'
+            f'border-radius:10px;padding:12px 14px;margin-bottom:10px;">{inner}</div>')
+
+
+def _render_market_block_html(snap: dict | None) -> str:
+    """'The market' — structured broad-market facts (index/rotation/notable/risk),
+    mirroring the Today 'Market' card. The deterministic market headline is NOT
+    shown here (it leads the hero only when the note is absent), matching Today."""
+    if not snap or not snap.get("available"):
+        return ""
+    bits: list[str] = [f'<div style="{_SECTION_LABEL}margin-bottom:7px;">The market</div>']
+    # Index snapshot
+    idx = snap.get("index") or {}
+    iparts = []
+    for s in ("SPY", "QQQ", "DIA"):
+        cell = idx.get(s)
+        if cell and cell.get("change_pct") is not None:
+            cp = cell["change_pct"]
+            iparts.append(f'{_INDEX_LABEL.get(s, s)} '
+                          f'<span style="color:{_tone_hex(cp)};font-weight:600;">{_pct(cp)}</span>')
+    if iparts:
+        bits.append(f'<div style="font-size:0.82rem;color:{_C_TEXT2};margin-bottom:6px;">{" · ".join(iparts)}</div>')
+    # Sector rotation
+    rot = snap.get("rotation") or {}
+    lead = ", ".join((rot.get("leading") or [])[:2])
+    lag = ", ".join((rot.get("lagging") or [])[:2])
+    rbits = []
+    if lead:
+        rbits.append(f'<span style="color:{_C_MUTED};">Leading:</span> {_esc(lead)}')
+    if lag:
+        rbits.append(f'<span style="color:{_C_MUTED};">Lagging:</span> {_esc(lag)}')
+    if rbits:
+        bits.append(f'<div style="font-size:0.8rem;color:{_C_TEXT2};margin-bottom:6px;">{" · ".join(rbits)}</div>')
+    # Notable moves (curated, not a leaderboard)
+    moves = snap.get("notable_moves") or []
+    if moves:
+        mparts = [f'{_esc(m.get("symbol"))} '
+                  f'<span style="color:{_tone_hex(m.get("change_pct"))};font-weight:600;">{_pct(m.get("change_pct"))}</span>'
+                  for m in moves[:3]]
+        bits.append(f'<div style="font-size:0.8rem;color:{_C_TEXT2};margin-bottom:6px;">'
+                    f'<span style="color:{_C_MUTED};">Notable:</span> {" · ".join(mparts)}</div>')
+    # Risk gauge
+    gauge: list[str] = []
+    regime = snap.get("regime") or {}
+    if regime.get("regime"):
+        gauge.append(_esc(str(regime["regime"]).replace("_", " ")))
+    breadth = snap.get("breadth") or {}
+    p = breadth.get("pct_positive_mom_12m")
+    if p is not None:
+        gauge.append("breadth broad" if p >= 60 else ("breadth weak" if p < 40 else "breadth mixed"))
+    vix = snap.get("vix") or {}
+    if vix.get("band"):
+        gauge.append(f'VIX {_esc(vix["band"])}')
+    if gauge:
+        bits.append(f'<div style="font-size:0.76rem;color:{_C_MUTED};">{" · ".join(gauge)}</div>')
+    return _subcard("".join(bits))
+
+
+def _thesis_summary_line(td) -> str:
+    """'NVDA, AMD at risk · 4 on track' — or 'all 6 on track', or the gated count."""
+    if not td:
+        return ""
+    if isinstance(td, dict):  # gated shape (Starter)
+        cnt = td.get("count")
+        if cnt:
+            return (f'<div style="font-size:0.8rem;color:{_C_TEXT2};margin-bottom:6px;">'
+                    f'<span style="color:{_C_MUTED};">Theses:</span> {int(cnt)} tracked</div>')
+        return ""
+    if not isinstance(td, list):
+        return ""
+    at_risk = [t for t in td if isinstance(t, dict) and t.get("status") in ("threatened", "watch")]
+    total = len(td)
+    on_track = total - len(at_risk)
+    if at_risk:
+        syms = ", ".join(_esc(t.get("symbol")) for t in at_risk[:3])
+        extra = (f'<span style="color:{_C_MUTED};"> · {on_track} on track</span>'
+                 if on_track > 0 else "")
+        return (f'<div style="font-size:0.8rem;margin-bottom:6px;">'
+                f'<span style="color:{_C_MUTED};">Theses:</span> '
+                f'<span style="color:{_C_BAD};">{syms} at risk</span>{extra}</div>')
+    if total > 0:
+        return (f'<div style="font-size:0.8rem;margin-bottom:6px;">'
+                f'<span style="color:{_C_MUTED};">Theses:</span> '
+                f'<span style="color:{_C_GOOD};">all {total} on track</span></div>')
+    return ""
+
+
+def _render_portfolio_block_html(recap: dict | None, thesis_dashboard,
+                                 calendar: list | None, positioning: str | None) -> str:
+    """'Your portfolio' — structured facts (movers, thesis summary, this week,
+    positioning), mirroring the Today 'Portfolio' card. Returns '' when empty."""
+    recap = recap or {}
+    bits: list[str] = [f'<div style="{_SECTION_LABEL}margin-bottom:7px;">Your portfolio</div>']
+    rendered = False
+    # Movers
+    movers = (recap.get("top_movers") or [])[:4]
+    if movers:
+        mparts = [f'{_esc(m.get("symbol"))} '
+                  f'<span style="color:{_tone_hex(m.get("change_pct"))};font-weight:600;">{_pct(m.get("change_pct"))}</span>'
+                  for m in movers]
+        bits.append(f'<div style="font-size:0.8rem;color:{_C_TEXT2};margin-bottom:6px;">'
+                    f'<span style="color:{_C_MUTED};">Movers:</span> {" · ".join(mparts)}</div>')
+        rendered = True
+    # Thesis summary
+    tline = _thesis_summary_line(thesis_dashboard)
+    if tline:
+        bits.append(tline)
+        rendered = True
+    # This week (earnings / catalysts in the next 7 days)
+    cal = (calendar or [])[:4]
+    if cal:
+        cparts = [f'<span style="color:{_C_TEXT};font-weight:600;">{_esc(e.get("symbol"))}</span> {_fmt_event_date(e.get("date"))}'
+                  for e in cal]
+        bits.append(f'<div style="font-size:0.8rem;color:{_C_TEXT2};margin-bottom:6px;">'
+                    f'<span style="color:{_C_MUTED};">This week:</span> {" · ".join(cparts)}</div>')
+        rendered = True
+    # Positioning — the "what you might be missing" read
+    if positioning:
+        bits.append(f'<div style="font-size:0.78rem;color:{_C_WARN};margin-top:2px;">{_esc(positioning)}</div>')
+        rendered = True
+    if not rendered:
+        return ""
+    return _subcard("".join(bits))
+
+
+def _summary_clause(thesis_dashboard, calendar: list | None, n_insights: int) -> str:
+    """Portfolio-derived one-liner for the no-note hero — mirrors the frontend
+    MorningBriefCard fallback. It deliberately does NOT lead with the market
+    headline: 'The market' card already carries those facts, so repeating them
+    in the hero would violate the one-home-per-facet dedup principle."""
+    parts: list[str] = []
+    if isinstance(thesis_dashboard, list):
+        at_risk = sum(1 for t in thesis_dashboard
+                      if isinstance(t, dict) and t.get("status") in ("threatened", "watch"))
+        if at_risk:
+            parts.append(f"{at_risk} {'thesis' if at_risk == 1 else 'theses'} to review")
+    earnings = sum(1 for e in (calendar or []) if e.get("event_type") == "earnings")
+    if earnings:
+        parts.append(f"{earnings} {'name reports' if earnings == 1 else 'names report'} this week")
+    if n_insights:
+        parts.append(f"{n_insights} update{'' if n_insights == 1 else 's'}")
+    return " · ".join(parts) if parts else "Nothing needs your attention today."
+
+
+def render_digest_html(insights: list[dict], updates_url: str,
+                       narrative: dict | None = None, *, brief: dict | None = None) -> str:
+    """Render the digest body, mirroring the Today surface's 4-tier IA:
+
+      1. Hero — pulse verdict + Dawo's headline + portfolio value (de-emphasized;
+         no daily-P&L hero, per the trust-based-engagement guardrail).
+      2. Facts — 'The market' + 'Your portfolio' cards (stacked for email
+         robustness; structured facts only).
+      3. Dawo's analysis — the Analyst's Note prose (incl. 'What's moving markets').
+      4. What changed — the top flagged insights.
+
+    Every tier degrades gracefully: with `brief` facts absent only the note
+    renders; with neither a note nor facts it falls back to the original compact
+    insight list. `brief` is keyword-only with a None default (additive).
     """
+    brief = brief or {}
+    has_facts = bool(brief.get("ok") and not brief.get("empty") and not brief.get("skipped"))
+    recap = (brief.get("portfolio_recap") or {}) if has_facts else {}
+    snap = (brief.get("market_snapshot") or {}) if has_facts else {}
+    thesis_dashboard = brief.get("thesis_dashboard") if has_facts else None
+    calendar = (brief.get("calendar") or []) if has_facts else []
+    pulse = brief.get("pulse") if has_facts else None
+
+    # Insight rows (shared by the 'What changed' section + the bare fallback).
     rows: list[str] = []
     for ins in insights:
         symbol = (ins.get("symbol") or "").strip()
         sym_pill = (
             f'<span style="display:inline-block;padding:2px 8px;margin-right:8px;'
             f'background:rgba(26,143,212,0.12);border:1px solid rgba(26,143,212,0.3);'
-            f'color:#1A8FD4;border-radius:6px;font-size:0.78rem;font-weight:600;'
-            f'letter-spacing:0.04em;">{symbol}</span>'
+            f'color:{_C_ACCENT};border-radius:6px;font-size:0.78rem;font-weight:600;'
+            f'letter-spacing:0.04em;">{_esc(symbol)}</span>'
             if symbol else ""
         )
         urgency = str(ins.get("urgency", "normal"))
-        urgency_color = "#ef4444" if urgency == "high" else "#8899a6"
+        urgency_color = _C_BAD if urgency == "high" else _C_MUTED
         urgency_dot = (
             f'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;'
             f'background:{urgency_color};margin-right:8px;"></span>'
@@ -188,55 +409,100 @@ def render_digest_html(insights: list[dict], updates_url: str, narrative: dict |
             f"""
             <tr><td style="padding:14px 16px;border-bottom:1px solid rgba(255,255,255,0.06);">
               <div style="margin-bottom:6px;">{urgency_dot}{sym_pill}
-                <span style="font-weight:600;color:#e8eaed;">{headline}</span>
+                <span style="font-weight:600;color:{_C_TEXT};">{_esc(headline)}</span>
               </div>
-              <div style="font-size:0.86rem;color:#8899a6;line-height:1.5;">{detail}</div>
+              <div style="font-size:0.86rem;color:{_C_MUTED};line-height:1.5;">{_esc(detail)}</div>
             </td></tr>
             """
         )
 
-    if narrative:
-        kicker = "Dawo · Your brief"
-        title = _esc(narrative.get("headline") or "Your portfolio brief")
-        narrative_html = _render_narrative_html(narrative)
-        # Insight rows (if any) become the evidence appendix below the note.
-        appendix = (
-            f"""
-            <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#8899a6;padding:8px 16px 0;">Also flagged</div>
-            <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:4px;">
-              {''.join(rows)}
-            </table>
-            """
-            if rows else ""
-        )
-        content = f"{narrative_html}{appendix}"
+    # ── Tier 1: hero (kicker + verdict + headline + value) ──
+    if narrative and narrative.get("headline"):
+        kicker = "Dawo &middot; Your brief"
+        title = _esc(narrative["headline"])
+    elif has_facts:
+        # No note, but brief facts present → a portfolio-derived summary clause
+        # leads (matching the frontend); never the market headline (the 'The
+        # market' card already carries it).
+        kicker = "Dawo &middot; Your brief"
+        title = _esc(_summary_clause(thesis_dashboard, calendar, len(insights)))
     else:
-        kicker = "Dawo · Today"
+        kicker = "Dawo &middot; Today"
         title = f"{len(insights)} update{'s' if len(insights) != 1 else ''} worth a look"
-        content = f"""
-        <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:8px;">
-          {''.join(rows)}
-        </table>
-        """
 
-    body = f"""
-    <div style="background:#0a0b0d;color:#e8eaed;padding:24px 16px;font-family:-apple-system,'Segoe UI',sans-serif;">
-      <div style="max-width:560px;margin:0 auto;background:#12141a;border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;">
+    verdict_chip = ""
+    if pulse in _PULSE_LABEL:
+        verdict_chip = (
+            f'<div style="margin-bottom:6px;">'
+            f'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;'
+            f'background:{_PULSE_HEX[pulse]};margin-right:7px;vertical-align:middle;"></span>'
+            f'<span style="font-size:0.66rem;font-weight:700;letter-spacing:0.08em;'
+            f'text-transform:uppercase;color:{_PULSE_HEX[pulse]};vertical-align:middle;">'
+            f'{_PULSE_LABEL[pulse]}</span></div>'
+        )
+    value_line = ""
+    if has_facts and recap.get("total_value"):
+        value_line = (f'<div style="font-size:0.82rem;color:{_C_MUTED};margin-top:6px;">'
+                      f'Portfolio &middot; {_money(recap["total_value"])}</div>')
+
+    header = f"""
         <div style="padding:20px 16px 8px;">
-          <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#1A8FD4;">{kicker}</div>
-          <h1 style="margin:6px 0 0;font-size:1.25rem;font-weight:700;color:#e8eaed;">
+          <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:{_C_ACCENT};">{kicker}</div>
+          {verdict_chip}
+          <h1 style="margin:6px 0 0;font-size:1.25rem;font-weight:700;color:{_C_TEXT};line-height:1.35;">
             {title}
           </h1>
+          {value_line}
         </div>
+    """
+
+    # ── Tier 2: facts (market + portfolio) ──
+    market_block = _render_market_block_html(snap)
+    portfolio_block = _render_portfolio_block_html(
+        recap, thesis_dashboard, calendar, snap.get("positioning")
+    )
+    facts = ""
+    if market_block or portfolio_block:
+        facts = f'<div style="padding:8px 16px 0;">{market_block}{portfolio_block}</div>'
+
+    # ── Tier 3: Dawo's analysis (the note prose) ──
+    analysis = ""
+    if narrative:
+        analysis = (
+            f'<div style="{_SECTION_LABEL}padding:14px 16px 0;">Dawo&#39;s analysis</div>'
+            f'{_render_narrative_html(narrative)}'
+        )
+
+    # ── Tier 4: What changed (or the bare fallback list) ──
+    changed = ""
+    if rows:
+        if narrative or facts:
+            changed = (
+                f'<div style="{_SECTION_LABEL}padding:10px 16px 0;">What changed</div>'
+                f'<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:4px;">'
+                f'{"".join(rows)}</table>'
+            )
+        else:
+            changed = (
+                f'<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:8px;">'
+                f'{"".join(rows)}</table>'
+            )
+
+    content = f"{facts}{analysis}{changed}"
+
+    body = f"""
+    <div style="background:#0a0b0d;color:{_C_TEXT};padding:24px 16px;font-family:-apple-system,'Segoe UI',sans-serif;">
+      <div style="max-width:560px;margin:0 auto;background:#12141a;border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;">
+        {header}
         {content}
         <div style="padding:20px 16px;text-align:center;">
-          <a href="{updates_url}" style="display:inline-block;background:#1A8FD4;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:0.86rem;">
+          <a href="{updates_url}" style="display:inline-block;background:{_C_ACCENT};color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:0.86rem;">
             See your full brief →
           </a>
         </div>
         <div style="padding:0 16px 16px;text-align:center;">
-          <div style="font-size:0.72rem;color:#8899a6;line-height:1.5;">
-            Research output · not personalized investment advice. Outputs depend on the data and assumptions visible to you.
+          <div style="font-size:0.72rem;color:{_C_MUTED};line-height:1.5;">
+            Research output &middot; not personalized investment advice. Outputs depend on the data and assumptions visible to you.
           </div>
         </div>
       </div>
@@ -255,24 +521,66 @@ def send_user_digest(user_id: str, email: str) -> dict:
         return {"ok": True, "sent": False, "reason": "opted_out"}
     insights = pick_top_insights_for_digest(user_id)
 
-    # The Analyst's Note — when synthesis is on, lead the email with the same
-    # written note the Today surface shows (reuse the persisted row; author one
-    # if none exists yet). Same object, two renderers.
+    # The full morning brief — supplies the structured facts the email's hero +
+    # 'The market' + 'Your portfolio' blocks render (the same object the Today
+    # surface uses). It also carries the Analyst's Note when one is authored.
+    # Best-effort: an empty/failed brief degrades to the note-led layout.
+    brief = None
     narrative = None
     try:
-        from .brief_synthesis import (BRIEF_SYNTHESIS_ENABLED,
-                                       generate_analyst_note, get_persisted_note)
-        if BRIEF_SYNTHESIS_ENABLED:
-            narrative = get_persisted_note(user_id)
-            if not narrative:
-                res = generate_analyst_note(user_id)
-                narrative = res.get("narrative") if res.get("ok") else None
+        from .morning_brief import generate_morning_brief
+        b = generate_morning_brief(user_id)
+        if b and b.get("ok") and not b.get("empty") and not b.get("skipped"):
+            brief = b
+            narrative = b.get("narrative")
     except Exception as e:
-        log.warning("digest_email: narrative fetch failed (non-blocking): %s", e)
-        narrative = None
+        log.warning("digest_email: morning brief fetch failed (non-blocking): %s", e)
+
+    # The Analyst's Note — when the brief didn't already carry it (not yet
+    # authored today), read the persisted row or author one. Same object the
+    # Today surface shows; two renderers.
+    if narrative is None:
+        try:
+            from .brief_synthesis import (BRIEF_SYNTHESIS_ENABLED,
+                                           generate_analyst_note, get_persisted_note)
+            if BRIEF_SYNTHESIS_ENABLED:
+                narrative = get_persisted_note(user_id)
+                # Author synchronously ONLY when there was no brief. When a brief
+                # was returned, generate_morning_brief's _attach_narrative already
+                # spawned the async author on a miss, so a second synchronous
+                # author would double the Sonnet call for one user — let that
+                # async author warm the next run instead.
+                if not narrative and brief is None:
+                    res = generate_analyst_note(user_id)
+                    narrative = res.get("narrative") if res.get("ok") else None
+        except Exception as e:
+            log.warning("digest_email: narrative fetch failed (non-blocking): %s", e)
+            narrative = None
+
+    # Mirror the morning-brief route's Pro gate: the email bypasses the route, so
+    # for Starter users (when plan gating is on) collapse the thesis dashboard to
+    # the same gated count shape the frontend shows. Copy the brief — never mutate
+    # generate_morning_brief's cached object.
+    if brief and settings.PLAN_GATING_ENABLED and isinstance(brief.get("thesis_dashboard"), list):
+        try:
+            from .billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                td = brief["thesis_dashboard"]
+                counts: dict[str, int] = {}
+                for item in td:
+                    if isinstance(item, dict):
+                        st = item.get("status", "on_track")
+                        counts[st] = counts.get(st, 0) + 1
+                brief = {**brief, "thesis_dashboard": {
+                    "gated": True, "count": len(td),
+                    "pulse": brief.get("pulse", "steady"), "status_counts": counts,
+                }}
+        except Exception as e:
+            log.warning("digest_email: thesis gate failed (non-blocking): %s", e)
 
     if not insights and not narrative:
-        # Suppression rule: nothing material AND no note → no email.
+        # Suppression rule: nothing material AND no note → no email. (Brief facts
+        # alone — standing portfolio state — are not a reason to email weekly.)
         return {"ok": True, "sent": False, "reason": "no_fresh_insights"}
 
     updates_url = f"{APP_BASE_URL}/#updates"
@@ -280,7 +588,7 @@ def send_user_digest(user_id: str, email: str) -> dict:
         subject = f"Dawo · {narrative['headline']}"
     else:
         subject = f"Dawo · {len(insights)} update{'s' if len(insights) != 1 else ''} worth looking at"
-    body = render_digest_html(insights, updates_url, narrative=narrative)
+    body = render_digest_html(insights, updates_url, narrative=narrative, brief=brief)
     iso_week = datetime.now(timezone.utc).strftime("%G-W%V")
     sent_ok = _send(email, subject, body, email_type="digest", dedup_key=f"digest:{iso_week}")
     return {"ok": True, "sent": sent_ok, "count": len(insights), "had_narrative": bool(narrative)}

@@ -128,12 +128,87 @@ def test_render_digest_html_with_narrative():
 
 
 def test_render_digest_html_appendix_when_rows_present(db):
-    # An insight row alongside a narrative → rendered as the "Also flagged" appendix.
+    # An insight row alongside a narrative → rendered as the "What changed" tier.
     insight = {"symbol": "TSLA", "type": "rating_change", "headline": "TSLA cut to Hold",
                "detail": "x", "urgency": "high"}
     html = de.render_digest_html([insight], "http://x/#updates", narrative=_NOTE)
-    assert "Also flagged" in html
+    assert "What changed" in html
     assert "TSLA cut to Hold" in html
+
+
+# --- IA redesign (2026-06-15): hero verdict + facts blocks --------------------
+
+_BRIEF_FACTS = {
+    "ok": True,
+    "pulse": "attention",
+    "narrative": dict(_NOTE),
+    "portfolio_recap": {
+        "total_value": 125000,
+        "top_movers": [{"symbol": "NVDA", "change_pct": 4.2},
+                       {"symbol": "AMD", "change_pct": -3.1}],
+    },
+    "thesis_dashboard": [{"symbol": "NVDA", "status": "threatened"},
+                         {"symbol": "KO", "status": "on_track"}],
+    "calendar": [{"symbol": "MSFT", "event_type": "earnings", "date": "2026-06-18"}],
+    "market_snapshot": {
+        "available": True,
+        "index": {"SPY": {"change_pct": 0.4}, "QQQ": {"change_pct": -0.2}},
+        "rotation": {"leading": ["Energy", "Financials"], "lagging": ["Technology"]},
+        "notable_moves": [{"symbol": "XOM", "change_pct": 3.0}],
+        "regime": {"regime": "late_cycle"},
+        "breadth": {"pct_positive_mom_12m": 62},
+        "vix": {"band": "calm"},
+        "positioning": "You don't hold Energy — today's market leader.",
+    },
+}
+
+
+def test_render_digest_html_with_brief_facts():
+    html = de.render_digest_html([], "http://x/#updates",
+                                 narrative=_NOTE, brief=_BRIEF_FACTS)
+    assert "The market" in html                       # market facts card
+    assert "Your portfolio" in html                   # portfolio facts card
+    assert "Nasdaq" in html                            # index snapshot
+    assert "Needs a look" in html                      # pulse=attention verdict chip
+    assert "at risk" in html                           # NVDA threatened
+    assert "$125,000" in html                          # de-emphasized value line
+    assert "today&#39;s market leader" in html or "market leader" in html  # positioning
+    assert "Energy" in html                            # rotation leader
+
+
+def test_render_digest_html_facts_without_narrative_use_summary_clause():
+    # No note, but brief facts present → a PORTFOLIO-derived summary clause leads
+    # the hero (mirrors the frontend), NOT the market headline (which would
+    # duplicate the 'The market' card's facts).
+    brief = {k: v for k, v in _BRIEF_FACTS.items() if k != "narrative"}
+    brief["market_snapshot"] = dict(_BRIEF_FACTS["market_snapshot"])
+    brief["market_snapshot"]["headline"] = "Late cycle · broad uptrend · VIX calm"
+    html = de.render_digest_html([], "http://x/#updates", narrative=None, brief=brief)
+    assert "to review" in html                          # at-risk thesis count leads (NVDA threatened)
+    assert "Late cycle · broad uptrend · VIX calm" not in html  # market headline NOT duplicated in hero
+    assert "The market" in html                         # facts card still renders the rotation/risk
+    assert "What stands out" not in html                # no note prose
+
+
+def test_send_user_digest_gates_thesis_for_starter(db, monkeypatch):
+    import app.engines.brief_synthesis as bs
+    import app.engines.morning_brief as mb
+    import app.engines.billing as billing
+    sent = {}
+    monkeypatch.setattr(de, "_send", lambda to, subj, body, **kw: sent.update(body=body) or True)
+    monkeypatch.setattr(de, "is_email_opted_out", lambda e: False)
+    monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", True)
+    monkeypatch.setattr(mb, "generate_morning_brief", lambda uid: dict(_BRIEF_FACTS))
+
+    class _S:
+        PLAN_GATING_ENABLED = True
+    monkeypatch.setattr(de, "settings", _S())
+    monkeypatch.setattr(billing, "is_plan_at_least", lambda uid, tier: False)  # Starter
+
+    res = de.send_user_digest("u-starter", "contact@example.com")
+    assert res["sent"] is True
+    assert "tracked" in sent["body"]      # gated → '<n> tracked'
+    assert "at risk" not in sent["body"]  # named at-risk symbols NOT leaked to Starter
 
 
 def test_render_digest_html_without_narrative_falls_back():
@@ -147,9 +222,12 @@ def test_render_digest_html_without_narrative_falls_back():
 
 def test_send_user_digest_uses_narrative_headline(db, monkeypatch):
     import app.engines.brief_synthesis as bs
+    import app.engines.morning_brief as mb
     sent = {}
     monkeypatch.setattr(de, "_send", lambda to, subj, body, **kw: sent.update(to=to, subj=subj, body=body) or True)
     monkeypatch.setattr(de, "is_email_opted_out", lambda e: False)
+    # Brief carries no usable facts (empty) → the note fallback path drives.
+    monkeypatch.setattr(mb, "generate_morning_brief", lambda uid: {"ok": True, "empty": True})
     monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", True)
     monkeypatch.setattr(bs, "get_persisted_note", lambda uid: dict(_NOTE))
 
@@ -159,3 +237,21 @@ def test_send_user_digest_uses_narrative_headline(db, monkeypatch):
     assert res["had_narrative"] is True
     assert sent["subj"] == "Dawo · Margin pressure is the week's thread"
     assert "Late-cycle signals are firming" in sent["body"]
+
+
+def test_send_user_digest_renders_brief_facts(db, monkeypatch):
+    import app.engines.brief_synthesis as bs
+    import app.engines.morning_brief as mb
+    sent = {}
+    monkeypatch.setattr(de, "_send", lambda to, subj, body, **kw: sent.update(body=body) or True)
+    monkeypatch.setattr(de, "is_email_opted_out", lambda e: False)
+    monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", True)
+    # Full brief (facts + note) → the email renders the hero + facts tiers.
+    monkeypatch.setattr(mb, "generate_morning_brief", lambda uid: dict(_BRIEF_FACTS))
+
+    res = de.send_user_digest("u-facts", "contact@example.com")
+    assert res["sent"] is True
+    assert res["had_narrative"] is True
+    assert "The market" in sent["body"]
+    assert "Your portfolio" in sent["body"]
+    assert "Needs a look" in sent["body"]   # pulse verdict from the brief
