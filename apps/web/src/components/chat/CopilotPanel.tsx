@@ -175,7 +175,7 @@ const PROMOTE_WHITELIST = new Set<string>([
 
 import { parseMessageContent } from "@/lib/chatParser";
 import { useAuth } from "@/providers/AuthProvider";
-import { getAdvisorUsage, portfolioEnrichedHoldings } from "@/lib/client";
+import { getAdvisorUsage, portfolioEnrichedHoldings, fetchMorningBrief } from "@/lib/client";
 import { ActionPanel } from "./ActionPanel";
 import type { ActionType } from "./actions/types";
 
@@ -200,6 +200,34 @@ const TOOL_SHORTCUTS: {
   { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Check the books", actionType: "forensics",
     tip: "Look for red flags in a company's financials" },
 ];
+
+// Today tab: a short SUBJECTIVE read of the user's day for the chat empty-state
+// heading — Dawo's take on YOUR book (which thesis to revisit / what's carrying
+// vs dragging you). Deliberately NOT the market-news headline the Today hero
+// already shows (different facet → complements, doesn't duplicate). Returns null
+// when there's nothing notable (the empty-state then shows an inviting fallback).
+type _BriefLite = {
+  ok?: boolean; empty?: boolean; skipped?: boolean;
+  portfolio_recap?: { top_movers?: { symbol?: string; change_pct?: number }[] };
+  thesis_dashboard?: { symbol?: string; status?: string }[] | { gated?: boolean; count?: number };
+};
+
+function deriveTodayInsight(b: _BriefLite | null | undefined): string | null {
+  if (!b || !b.ok || b.empty || b.skipped) return null;
+  const td = Array.isArray(b.thesis_dashboard) ? b.thesis_dashboard : [];
+  const atRisk = td.filter((t) => t && (t.status === "threatened" || t.status === "watch") && t.symbol);
+  if (atRisk.length === 1) return `${atRisk[0].symbol}'s thesis is the one to revisit today.`;
+  if (atRisk.length > 1) return `${atRisk.length} of your theses are worth a second look today.`;
+  const movers = (b.portfolio_recap?.top_movers || []).filter(
+    (m) => m && m.symbol && typeof m.change_pct === "number" && Number.isFinite(m.change_pct),
+  );
+  const up = movers.find((m) => (m.change_pct as number) > 0);
+  const down = movers.find((m) => (m.change_pct as number) < 0);
+  if (up && down) return `${up.symbol} is carrying you today; ${down.symbol} is the drag.`;
+  if (up) return `${up.symbol} is leading your book today.`;
+  if (down) return `${down.symbol} is weighing on you today.`;
+  return "Quiet on your holdings — a good day to look at what you're missing.";
+}
 
 export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, onCloseBoard }: Props) {
   const {
@@ -241,6 +269,18 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   const [depth, setDepth] = useState<DepthMode>("auto");
   const [chatUsage, setChatUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [portfolioSymbols, setPortfolioSymbols] = useState<{ symbol: string; sector?: string; weight?: number | null }[]>([]);
+  // Today tab: a subjective read of the day for the chat empty-state heading.
+  // Fetches the (server-cached) morning brief only while on Today; the
+  // empty-state shows an inviting fallback until it resolves.
+  const [todayInsight, setTodayInsight] = useState<string | null>(null);
+  useEffect(() => {
+    if (screen !== "updates") { setTodayInsight(null); return; }
+    let cancelled = false;
+    fetchMorningBrief()
+      .then((b) => { if (!cancelled) setTodayInsight(deriveTodayInsight(b as _BriefLite)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [screen]);
   // 2026-05-15 — which inline action picker is currently open (null = none).
   // Clicking a tool-shortcut chip toggles the matching picker; submitting
   // or clicking ✕ closes it.
@@ -1016,6 +1056,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             holdings={portfolioSymbols}
             hasPortfolio={portfolioSymbols.length > 0 || isDemoSession}
             isDemoSession={isDemoSession}
+            updatesInsight={todayInsight}
             onSend={(msg) => { sendWithContext(msg); setChatSendCount((c) => c + 1); }}
             onUpload={() => fileInputRef.current?.click()}
             setArtifact={setArtifact}

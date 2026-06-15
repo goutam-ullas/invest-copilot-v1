@@ -20,6 +20,9 @@ type Props = {
   holdings: Holding[];
   hasPortfolio: boolean;
   isDemoSession?: boolean;
+  /** Today tab: a short subjective read of the day (Dawo's take on YOUR book),
+   *  distinct from the market-news headline the Today hero already shows. */
+  updatesInsight?: string | null;
   onSend: (message: string) => void;
   onUpload: () => void;
   setArtifact?: (a: any) => void;
@@ -58,7 +61,7 @@ function biggestSector(holdings: Holding[]): { name: string; pct: number } | nul
 }
 
 function buildCards(props: Props): { heading: string; cards: Card[] } {
-  const { screen, currentSymbol, holdings, hasPortfolio } = props;
+  const { screen, currentSymbol, holdings, hasPortfolio, updatesInsight } = props;
 
   // Demo runs the same per-tab logic as a signed-in session — the sample
   // portfolio (holdings populated, hasPortfolio true) drives the cards. The
@@ -104,7 +107,11 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     } else {
       cards.push({ icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "What's moving the market?", subtitle: "Indices, sectors, rates → my book", message: "What's driving the broad market today — indices, sectors, rates, risk appetite — and does any of it affect my portfolio?" });
     }
-    return { heading: "What changed today", cards: cards.slice(0, 4) };
+    // Lead with Dawo's subjective read of the user's day when available (e.g.
+    // "NVDA is carrying you today; XOM is the drag.") — distinct from the
+    // market-news headline the Today hero already shows. Inviting fallback while
+    // the brief loads / when there's nothing notable.
+    return { heading: (updatesInsight || "").trim() || "Today, in focus", cards: cards.slice(0, 4) };
   }
 
   if (screen === "portfolio") {
@@ -229,7 +236,7 @@ export function EmptyState(props: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const { heading, cards } = useMemo(() => buildCards(props), [
-    props.screen, props.currentSymbol, props.holdings, props.hasPortfolio, props.isDemoSession,
+    props.screen, props.currentSymbol, props.holdings, props.hasPortfolio, props.isDemoSession, props.updatesInsight,
   ]);
 
   const handleFile = useCallback(async (file: File) => {
