@@ -8,12 +8,23 @@
  */
 import { Drawer } from "expo-router/drawer";
 import { View, Pressable, Text } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { DrawerContentScrollView, DrawerItemList } from "@react-navigation/drawer";
 import { getNotifications } from "@dawo/core";
+import { radius } from "@dawo/tokens";
 import { useTheme } from "../../theme/ThemeProvider";
 import { Txt } from "../../ui";
+
+// SDK 56's expo-router forbids importing @react-navigation/drawer directly, so the
+// menu is rendered from the props the Drawer passes (navigation + state) — no RN-nav
+// import. NAV_ITEMS mirrors the Drawer.Screen routes below.
+const NAV_ITEMS = [
+  { name: "today", label: "Today", glyph: "☀" },
+  { name: "index", label: "Portfolio", glyph: "◧" },
+  { name: "opportunities", label: "Opportunities", glyph: "◎" },
+  { name: "settings", label: "Settings", glyph: "⚙" },
+];
 
 function HeaderActions() {
   const t = useTheme();
@@ -54,21 +65,39 @@ function HeaderActions() {
   );
 }
 
-// props typed loosely: expo-router's Drawer passes its own DrawerContentComponentProps
-// identity, which differs from the root @react-navigation/drawer copy (duplicate install).
-// Runtime is identical; the spreads below work.
+// props typed loosely — the Drawer passes { navigation, state, descriptors }.
 function DrawerContent(props: any) {
   const t = useTheme();
+  const routeNames: string[] = props?.state?.routeNames ?? [];
+  const activeName: string | undefined = routeNames[props?.state?.index ?? -1];
   return (
-    <View style={{ flex: 1, backgroundColor: t.card }}>
-      <DrawerContentScrollView {...props} contentContainerStyle={{ paddingTop: 8 }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
-          <Txt variant="title" weight="800">Dawo</Txt>
-          <Txt variant="caption" tone="muted">Research, not advice</Txt>
-        </View>
-        <DrawerItemList {...props} />
-      </DrawerContentScrollView>
-    </View>
+    <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: t.card }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 18 }}>
+        <Txt variant="title" weight="800">Dawo</Txt>
+        <Txt variant="caption" tone="muted">Research, not advice</Txt>
+      </View>
+      <View style={{ paddingHorizontal: 8, gap: 2 }}>
+        {NAV_ITEMS.map((it) => {
+          const active = it.name === activeName;
+          return (
+            <Pressable
+              key={it.name}
+              onPress={() => props.navigation.navigate(it.name)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={{
+                flexDirection: "row", alignItems: "center", gap: 12,
+                paddingVertical: 12, paddingHorizontal: 12, borderRadius: radius.md,
+                backgroundColor: active ? t.accentBg : "transparent",
+              }}
+            >
+              <Text style={{ fontSize: 16, color: active ? t.accentText : t.text }}>{it.glyph}</Text>
+              <Txt variant="label" weight={active ? "800" : "500"} tone={active ? "accent" : undefined}>{it.label}</Txt>
+            </Pressable>
+          );
+        })}
+      </View>
+    </SafeAreaView>
   );
 }
 
