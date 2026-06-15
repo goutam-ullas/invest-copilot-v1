@@ -77,7 +77,37 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     };
   }
 
-  if (screen === "portfolio" || screen === "updates") {
+  if (screen === "updates") {
+    // The Today tab is about what's new TODAY — frame the chat around the day's
+    // updates (what changed, what to act on, thesis pressure, the market), not
+    // the generic portfolio diagnostic.
+    if (!hasPortfolio) {
+      return {
+        heading: "See what's moving today",
+        cards: [
+          { icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12", label: "Upload your portfolio", subtitle: "Get updates on your own holdings", action: "upload" },
+          { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "What's moving the market?", subtitle: "Indices, sectors, rates today", message: "What's driving the broad market today — indices, sectors, rates, and risk appetite? Keep it to what matters." },
+          { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Today's top idea", subtitle: "A fresh opportunity to research", message: "Show me a timely, high-quality opportunity worth researching today, with the bull and bear case." },
+        ],
+      };
+    }
+
+    const topU = topHoldings(holdings, 1);
+    const cards: Card[] = [
+      { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What changed today?", subtitle: "Earnings, ratings, filings, big moves", message: "Catch me up on what changed across my holdings today — earnings, ratings, filings, and big price moves. Lead with what actually matters and skip the noise." },
+      { icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", label: "Anything to act on?", subtitle: "Signal vs noise, ranked", message: "Across today's updates on my portfolio, is there anything that actually warrants action versus just noise? Rank by importance and explain why." },
+      { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Any thesis at risk?", subtitle: "What's under pressure + the trigger", message: "Which of my holdings' theses are under pressure right now, and what's the specific trigger? Tell me what would confirm or break each one." },
+    ];
+    if (topU.length > 0) {
+      const sym = topU[0].symbol;
+      cards.push({ icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: `Latest on ${sym}`, subtitle: "Today's news on your biggest holding", message: `What's the latest on ${sym}, my biggest holding — any news, rating changes, or events today, and does it change the thesis?` });
+    } else {
+      cards.push({ icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "What's moving the market?", subtitle: "Indices, sectors, rates → my book", message: "What's driving the broad market today — indices, sectors, rates, risk appetite — and does any of it affect my portfolio?" });
+    }
+    return { heading: "What changed today", cards: cards.slice(0, 4) };
+  }
+
+  if (screen === "portfolio") {
     if (!hasPortfolio) {
       return {
         heading: "Upload your portfolio",

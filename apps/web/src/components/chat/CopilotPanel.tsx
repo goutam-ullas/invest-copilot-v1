@@ -1544,7 +1544,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               : rightView === "positions" ? "positions"
               : rightView === "sectors" ? "sectors"
               : rightView === "portfolio" ? "portfolio"
-              : screen === "updates" ? "portfolio"
+              : screen === "updates" ? "updates"
               : screen === "opportunities" ? "opportunities"
               : screen,
           isDemoSession,

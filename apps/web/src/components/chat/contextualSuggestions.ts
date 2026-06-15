@@ -21,7 +21,7 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo";
+  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates";
   isDemoSession?: boolean;
   holdings: Holding[];
   currentSymbol?: string | null;
@@ -401,6 +401,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "positions") return positionsChips(holdings);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
+  if (ctx.screen === "updates") return updatesChips(holdings);
 
   // Post-analysis: tools have run and we're on portfolio/analysis — show "what next"
   if (tools.size > 0 && !ctx.streaming && mc > 2) {
@@ -446,6 +447,44 @@ function positionsChips(holdings: Holding[]): SuggestionChip[] {
   );
 
   return out.slice(0, 4);
+}
+
+// ─── Today / Updates-specific chips ──────────────────────────────
+// The Today tab is about the day's updates — frame the chat around what
+// changed, what to act on, thesis pressure, and the market, not the generic
+// portfolio diagnostic the Portfolio tab already covers.
+function updatesChips(holdings: Holding[]): SuggestionChip[] {
+  const out: SuggestionChip[] = [
+    {
+      label: "What changed today?",
+      message: "Catch me up on what changed across my holdings today — earnings, ratings, filings, and big price moves. Lead with what actually matters and skip the noise.",
+    },
+    {
+      label: "Anything I should act on?",
+      message: "Across today's updates on my portfolio, is there anything that actually warrants action versus just noise? Rank by importance and explain why.",
+    },
+    {
+      label: "Any thesis at risk?",
+      message: "Which of my holdings' theses are under pressure right now, and what's the specific trigger? Tell me what would confirm or break each one.",
+    },
+    {
+      label: "What's moving the market?",
+      message: "What's driving the broad market today — indices, sectors, rates, risk appetite — and does any of it affect my portfolio?",
+    },
+  ];
+  const top = topHoldingsByWeight(holdings, 1)[0];
+  if (top) {
+    out.push({
+      label: `Latest on ${top.symbol}`,
+      message: `What's the latest on ${top.symbol}, my biggest holding — any news, rating changes, or events today, and does it change the thesis?`,
+    });
+  } else {
+    out.push({
+      label: "An idea worth a look",
+      message: "Show me today's most relevant new opportunity for my portfolio. Why does it fit, and what's the bull and bear case?",
+    });
+  }
+  return out.slice(0, 5);
 }
 
 // ─── Sector-specific chips ───────────────────────────────────────
