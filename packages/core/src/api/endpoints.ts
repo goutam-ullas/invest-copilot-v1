@@ -29,6 +29,8 @@ import type {
   AccountInfo,
   ChatSession,
   MorningBrief,
+  InsightsFeedResponse,
+  OpportunitiesResponse,
 } from "../types";
 
 /** Build a `?a=b&c=d` suffix, dropping null/undefined values. */
@@ -44,6 +46,48 @@ function qs(params: Record<string, string | number | null | undefined>): string 
 /* ── Today / morning brief ─────────────────────────────────────────── */
 export function getMorningBrief() {
   return request<MorningBrief>(`/advisor/brief/morning`);
+}
+
+/** Mark the morning brief read (streaks are disabled in prod — fire-and-forget). */
+export function markBriefRead() {
+  return request<{
+    ok: boolean;
+    streak?: { current: number; longest: number; frost_available?: boolean };
+    already_read?: boolean;
+    skipped?: string;
+  }>(`/advisor/brief/morning/read`, { method: "POST", body: {} });
+}
+
+/* ── Insights "what changed" feed (Today change-feed) ──────────────── */
+export function getInsightsFeed(sinceDays = 7, limit = 50) {
+  return request<InsightsFeedResponse>(
+    `/advisor/insights/feed${qs({ since_days: sinceDays, limit })}`,
+  );
+}
+export function getInsightsUnreadCount() {
+  return request<{ ok: boolean; count: number }>(`/advisor/insights/unread-count`);
+}
+export function viewInsight(id: number) {
+  return request<{ ok: boolean }>(`/advisor/insights/${id}/view`, { method: "POST" });
+}
+export function actOnInsight(id: number) {
+  return request<{ ok: boolean }>(`/advisor/insights/${id}/act`, { method: "POST" });
+}
+export function reactToInsight(id: number, reaction: "useful" | "not_useful") {
+  return request<{ ok: boolean; reaction: string }>(
+    `/advisor/insights/${id}/react`,
+    { method: "POST", body: { reaction } },
+  );
+}
+export function dismissAdvisorInsight(id: number) {
+  return request<{ ok: boolean }>(`/advisor/insights/${id}/dismiss`, { method: "POST" });
+}
+
+/* ── Unified opportunities (channel-bucketed; carries channel + held) ── */
+export function opportunities(limit = 20, region?: string | null) {
+  return request<OpportunitiesResponse>(
+    `/engines/opportunities${qs({ limit, region })}`,
+  );
 }
 
 /* ── Analyst (verdict research) ────────────────────────────────────── */

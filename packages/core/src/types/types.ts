@@ -1783,9 +1783,7 @@ export type AccountInfo = {
 };
 
 /* ── Morning brief / Today surface ──────────────────────────────────
-   Shared by the web Today tab + the mobile Today/chat surfaces. narrative
-   (AnalystNote) + market_snapshot are loosely typed for now; they get full
-   types when the mobile Today tab is built (Phase 2). */
+   Shared by the web Today tab + the mobile Today/chat surfaces. */
 export type TopMover = {
   symbol: string;
   change_pct: number;
@@ -1796,6 +1794,7 @@ export type ThesisHealthItem = {
   symbol: string;
   status: "on_track" | "watch" | "threatened" | "playing_out";
   reason?: string;
+  reasons?: string[];
   conviction_delta?: number;
   signals_checked?: number;
   score?: number;
@@ -1815,6 +1814,64 @@ export type MorningBriefCalendarEvent = {
   detail?: string;
 };
 
+/* ── Analyst's Note (the synthesized daily brief — brief.narrative) ── */
+export type AnalystNoteRef = { symbol: string; insight_id?: number | null };
+export type AnalystStockNote = { symbol: string; body: string; evidence_refs?: AnalystNoteRef[] };
+export type AnalystWatchItem = { symbol?: string | null; body: string };
+export type AnalystMarketNews = { headline: string; analysis: string };
+export type AnalystNote = {
+  headline: string;
+  market_take: string;
+  market_news?: AnalystMarketNews[];
+  portfolio_read: string;
+  stock_notes: AnalystStockNote[];
+  idea_pitch?: { symbol: string; body: string } | null;
+  watch_items: AnalystWatchItem[];
+  generated_at?: string;
+  model_version?: string;
+};
+
+/* ── Market snapshot (brief.market_snapshot — broad-market context) ── */
+export type MarketMove = { symbol: string; change_pct: number; sector?: string | null };
+export type MarketSnapshot = {
+  available: boolean;
+  as_of?: string;
+  index?: Record<string, { change_pct: number }>;
+  regime?: { regime?: string | null; recession_prob?: number | null; rate_trend?: string | null } | null;
+  vix?: { value?: number | null; band?: string | null } | null;
+  breadth?: { pct_positive_mom_12m?: number | null; read?: string | null } | null;
+  rotation?: { leading: string[]; lagging: string[] } | null;
+  headline?: string;
+  note?: string;
+  notable_moves?: MarketMove[];
+  positioning?: string;
+};
+
+/* ── Insights "what changed" feed (Today change-feed) ──────────────── */
+export type InsightFeedItem = {
+  id: number;
+  insight_date: string;
+  type: string;
+  symbol: string | null;
+  headline: string;
+  detail: string | null;
+  action: string | null;
+  action_type?: string | null;
+  urgency: string; // "high" | "normal" | "low" (some emitters write "act_now")
+  data_json: Record<string, unknown> | null;
+  viewed_at: string | null;
+  acted_on: boolean | null;
+  reaction: string | null;
+  created_at: string;
+};
+export type InsightsFeedResponse = {
+  ok: boolean;
+  items: InsightFeedItem[];
+  count: number;
+  gated?: boolean;
+  upgrade_feature?: string;
+};
+
 export type MorningBrief = {
   ok: boolean;
   empty?: boolean;
@@ -1831,7 +1888,7 @@ export type MorningBrief = {
   };
   thesis_dashboard?: ThesisHealthItem[] | ThesisHealthGated;
   calendar?: MorningBriefCalendarEvent[];
-  narrative?: Record<string, unknown> | null;
-  market_snapshot?: Record<string, unknown> | null;
+  narrative?: AnalystNote | null;
+  market_snapshot?: MarketSnapshot | null;
   generated_at?: string;
 };
