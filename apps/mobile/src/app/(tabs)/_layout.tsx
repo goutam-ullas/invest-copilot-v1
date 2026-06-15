@@ -11,8 +11,9 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: t.bg },
-        headerTitleStyle: { color: t.text, fontWeight: "700" },
+        // Each tab screen draws its own title inside its safe-area content, so the
+        // default navigator header was a redundant, mostly-empty band at the top.
+        headerShown: false,
         tabBarStyle: { backgroundColor: t.card, borderTopColor: t.border },
         tabBarActiveTintColor: t.accentText,
         tabBarInactiveTintColor: t.muted,
