@@ -62,7 +62,7 @@ export default function LoginScreen() {
         <View style={{ gap: space.lg }}>
           <View style={{ gap: 4 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Image source={require("../../assets/images/logo-glow.png")} style={{ width: 36, height: 36 }} resizeMode="contain" />
+              <Image source={require("../../assets/images/logo-mark.png")} style={{ width: 48, height: 48 }} resizeMode="contain" />
               <Txt variant="title" weight="800">
                 Dawo
               </Txt>

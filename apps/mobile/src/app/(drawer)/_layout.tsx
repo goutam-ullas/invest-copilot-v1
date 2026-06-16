@@ -75,7 +75,7 @@ function DrawerContent(props: any) {
     <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: t.card }}>
       <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 18 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Image source={require("../../../assets/images/logo-glow.png")} style={{ width: 28, height: 28 }} resizeMode="contain" />
+          <Image source={require("../../../assets/images/logo-mark.png")} style={{ width: 34, height: 34 }} resizeMode="contain" />
           <Txt variant="title" weight="800">Dawo</Txt>
         </View>
         <Txt variant="caption" tone="muted">Research, not advice</Txt>
