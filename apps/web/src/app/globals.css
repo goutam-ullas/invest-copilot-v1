@@ -4722,6 +4722,19 @@ html { scroll-behavior: smooth; }
 }
 .navRailPopoverItem:hover { background: var(--accent-bg); }
 .navRailPopoverItem svg { color: var(--muted); flex-shrink: 0; }
+.navRailGroup { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.navRailDivider { width: 24px; height: 1px; background: var(--border); margin: 5px 0; flex-shrink: 0; }
+
+/* Always-on portfolio metrics atop the chat panel (replaces the header strip). */
+.copilotMetricsStrip {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0; white-space: nowrap; overflow: hidden;
+}
+.copilotMetricsStrip .cmsValue { color: var(--text); font-weight: 700; font-size: 0.95rem; }
+.copilotMetricsStrip .cmsCount { color: var(--muted); font-size: 0.78rem; margin-left: auto; }
 
 /* When the rail is mounted, the top header is desktop-redundant — hide it.
    It re-shows on mobile (≤768px, below) where the rail is hidden instead. */

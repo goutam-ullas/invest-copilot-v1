@@ -1298,18 +1298,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </button>
             ))}
           </nav>
-          {/* Portfolio value + day change — relocated here from the top header
-              (2026-06-16, left-rail redesign). Hidden in holdingsOnly view. */}
-          {!holdingsOnly && totalValue > 0 && (
-            <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "baseline", gap: 8, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-              <span style={{ color: "var(--text)", fontWeight: 700, fontSize: "0.95rem" }}>
-                ${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </span>
-              <span style={{ color: dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.8rem" }}>
-                {dayChange >= 0 ? "+" : ""}{dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}%)
-              </span>
-            </div>
-          )}
+          {/* Portfolio value/P&L now lives always-on atop the chat panel (desktop)
+              and in the mobile TopNav — see AppLayout headerMetrics (2026-06-16). */}
           {/* Account filter: dropdown fallback for mobile when multi-account.
               Phase Q-demo (2026-05-15) — hidden in demo mode to remove
               the noisy "Primary / DEMO - hash / + Add" picker. */}

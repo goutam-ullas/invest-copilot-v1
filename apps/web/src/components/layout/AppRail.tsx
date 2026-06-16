@@ -3,80 +3,81 @@
 /**
  * AppRail — the logged-in left vertical nav rail (2026-06-16).
  *
- * Replaces the top header (TopNav) on desktop with a thin 48px icon rail:
- *   • TOP cluster    — brand mark + primary nav (Today / Portfolio / Ideas)
- *   • BOTTOM cluster — running-analyses, notifications, workspaces, a "+"
- *                      actions popover (Goal/Import/Connect), and the account
- *                      avatar menu. In a demo session this becomes Tour /
- *                      Sign-up / Exit-demo (mirrors TopNav's demo branch).
+ * The single home for all navigation + chrome, replacing the top header AND
+ * the chat panel's view-tab row + new-chat/history strip:
+ *   • TOP    — brand mark, chat controls (New chat / History), then the full
+ *              primary nav (Today / Portfolio / Positions / Ideas / IPOs / Markets).
+ *   • BOTTOM — Saved + Workspaces (the "library" pair), running analyses,
+ *              notifications, a "+" actions popover (Goal/Import/Connect), and
+ *              the account avatar. In a demo session this is Tour / Sign-up / Exit.
  *
- * The rail lives inside `.appLayoutBody` (overflow:hidden), so EVERY menu it
- * opens uses `position: fixed` (the `.navRailPopover` class, and `railMenu`
- * on the three shared widgets) to escape the clip and open from the
- * bottom-left, just right of the rail.
+ * The rail lives inside `.appLayoutBody` (overflow:hidden), so every menu it
+ * opens uses `position: fixed` (`.navRailPopover`, and `railMenu` on the three
+ * shared widgets) to escape the clip and open from the bottom-left.
  *
- * Desktop-only — hidden ≤768px via CSS; mobile keeps TopNav + the bottom tab
- * bar untouched. Reuses the existing `.navRail*` CSS + TopNav's SVGs/menu.
+ * Active state tracks `rightView` (the desktop working surface) uniformly —
+ * the screen-backed items (Today/Portfolio/Ideas) set rightView too via
+ * railNavigate. Desktop-only; hidden ≤768px (mobile keeps TopNav + bottom tabs).
  */
 
 import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import React, { useEffect, useRef, useState } from "react";
 import type { Screen } from "./AppLayout";
+import type { ViewId } from "@/components/views/ViewSelector";
 import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalysesBadge";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 type Props = {
   screen: Screen;
-  onNavigate: (s: Screen) => void;
+  rightView?: ViewId;
+  onNavigate: (s: Screen) => void;      // railNavigate — sets screen + mirrors to rightView
+  onChangeView: (v: ViewId) => void;    // view-only items (no screen equivalent)
+  onNewChat?: () => void;
+  onToggleSessions?: () => void;
+  sessionsOpen?: boolean;
   onImportCsv?: () => void;
   onConnectBroker?: () => void;
   onSetGoal?: () => void;
   onOpenDemoTour?: () => void;
 };
 
-const NAV_ITEMS: { key: Screen; label: string; icon: React.ReactNode }[] = [
-  {
-    key: "updates",
-    label: "Today",
-    icon: (
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2" />
-        <line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
-      </svg>
-    ),
-  },
-  {
-    key: "portfolio",
-    label: "Portfolio",
-    icon: (
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="7" width="20" height="14" rx="2" />
-        <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-      </svg>
-    ),
-  },
-  {
-    key: "opportunities",
-    label: "Ideas",
-    icon: (
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-        <polyline points="17 6 23 6 23 12" />
-      </svg>
-    ),
-  },
+type NavItem = { label: string; view: ViewId; screen?: Screen; icon: React.ReactNode };
+
+const ICON = {
+  today: (<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>),
+  portfolio: (<><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>),
+  positions: (<><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></>),
+  ideas: (<><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></>),
+  ipo: (<path d="M12 2.5l2.6 6.3 6.9.6-5.2 4.5 1.6 6.7L12 17.7 6.1 21.1l1.6-6.7L2.5 9.9l6.9-.6z" />),
+  markets: (<><line x1="6" y1="20" x2="6" y2="14" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="18" y1="20" x2="18" y2="10" /></>),
+  saved: (<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />),
+};
+
+const NAV_ITEMS: NavItem[] = [
+  { label: "Today", view: "updates", screen: "updates", icon: ICON.today },
+  { label: "Portfolio", view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
+  { label: "Positions", view: "positions", icon: ICON.positions },
+  { label: "Ideas", view: "ideas", screen: "opportunities", icon: ICON.ideas },
+  { label: "IPOs", view: "ipo", icon: ICON.ipo },
+  { label: "Markets", view: "sectors", icon: ICON.markets },
 ];
 
-export function AppRail({ screen, onNavigate, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
+function RailIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      {children}
+    </svg>
+  );
+}
+
+export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat, onToggleSessions, sessionsOpen, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menu, setMenu] = useState<null | "actions" | "account">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
 
-  // Close my popovers on outside click/touch. The fixed-position popovers are
-  // still DOM descendants of `rootRef`, so clicks inside them don't close.
   useEffect(() => {
     if (!menu) return;
     const handler = (e: MouseEvent | TouchEvent) => {
@@ -96,35 +97,57 @@ export function AppRail({ screen, onNavigate, onImportCsv, onConnectBroker, onSe
     window.location.href = "/";
   };
 
+  const selectNav = (item: NavItem) => {
+    if (item.screen) onNavigate(item.screen);
+    else onChangeView(item.view);
+  };
+
   return (
     <nav className="navRail" ref={rootRef} aria-label="Primary">
       <div className="navRailTop">
         {/* Brand mark */}
-        <button
-          type="button"
-          className="navRailLogo"
-          onClick={() => onNavigate("portfolio")}
-          title="Dawo"
-          aria-label="Dawo home"
-        >
+        <button type="button" className="navRailLogo" onClick={() => onNavigate("portfolio")} title="Dawo" aria-label="Dawo home">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-mark.png" alt="" />
         </button>
 
-        {/* Primary nav */}
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={`navRailBtn${screen === item.key ? " navRailBtnActive" : ""}`}
-            onClick={() => onNavigate(item.key)}
-            title={item.label}
-            aria-current={screen === item.key ? "page" : undefined}
-          >
-            {item.icon}
-            <span className="navRailLabel">{item.label}</span>
-          </button>
-        ))}
+        {/* Chat controls — New chat + History (moved off the chat panel) */}
+        {(onNewChat || onToggleSessions) && (
+          <div className="navRailGroup">
+            {onNewChat && (
+              <button type="button" className="navRailBtn" onClick={onNewChat} title="New chat" aria-label="New chat">
+                <RailIcon><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></RailIcon>
+                <span className="navRailLabel">New</span>
+              </button>
+            )}
+            {onToggleSessions && (
+              <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to chat" : "All conversations"} aria-label="Conversations">
+                <RailIcon><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><line x1="9" y1="10" x2="15" y2="10" /></RailIcon>
+                <span className="navRailLabel">Chats</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="navRailDivider" />
+
+        {/* Primary navigation */}
+        {NAV_ITEMS.map((item) => {
+          const active = rightView === item.view;
+          return (
+            <button
+              key={item.view}
+              type="button"
+              className={`navRailBtn${active ? " navRailBtnActive" : ""}`}
+              onClick={() => selectNav(item)}
+              title={item.label}
+              aria-current={active ? "page" : undefined}
+            >
+              <RailIcon>{item.icon}</RailIcon>
+              <span className="navRailLabel">{item.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="navRailBottom">
@@ -132,33 +155,40 @@ export function AppRail({ screen, onNavigate, onImportCsv, onConnectBroker, onSe
           <>
             {onOpenDemoTour && (
               <button type="button" className="navRailBtn" onClick={onOpenDemoTour} title="What can I do in this demo?" aria-label="Demo tour">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
+                <RailIcon><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></RailIcon>
                 <span className="navRailLabel">Tour</span>
               </button>
             )}
             <RunningAnalysesBadge railMenu />
             <a href="/signup" className="navRailBtn" title="Create a free account" aria-label="Sign up free" style={{ color: "var(--accent)", textDecoration: "none" }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" />
-              </svg>
+              <RailIcon><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></RailIcon>
               <span className="navRailLabel">Sign up</span>
             </a>
             <button type="button" className="navRailBtn" onClick={handleExitDemo} title="Exit demo" aria-label="Exit demo">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
+              <RailIcon><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></RailIcon>
               <span className="navRailLabel">Exit</span>
             </button>
           </>
         ) : (
           <>
-            <RunningAnalysesBadge railMenu />
-            <NotificationBell railMenu />
+            {/* Saved + Workspaces — the "library" pair */}
+            <button
+              type="button"
+              className={`navRailBtn${rightView === "saved" ? " navRailBtnActive" : ""}`}
+              onClick={() => onChangeView("saved")}
+              title="Saved"
+              aria-current={rightView === "saved" ? "page" : undefined}
+            >
+              <RailIcon>{ICON.saved}</RailIcon>
+              <span className="navRailLabel">Saved</span>
+            </button>
             <WorkspaceSwitcher railMenu />
 
-            {/* "+" actions popover — Goal / Import / Connect */}
+            <div className="navRailDivider" />
+
+            <RunningAnalysesBadge railMenu />
+            <NotificationBell railMenu />
+
             {(onSetGoal || onImportCsv || onConnectBroker) && (
               <button
                 type="button"
@@ -168,9 +198,7 @@ export function AppRail({ screen, onNavigate, onImportCsv, onConnectBroker, onSe
                 aria-label="Quick actions"
                 aria-expanded={menu === "actions"}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
+                <RailIcon><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></RailIcon>
                 <span className="navRailLabel">Add</span>
               </button>
             )}
@@ -197,7 +225,6 @@ export function AppRail({ screen, onNavigate, onImportCsv, onConnectBroker, onSe
               </div>
             )}
 
-            {/* Account avatar + menu */}
             <button
               type="button"
               className="navRailAvatar"

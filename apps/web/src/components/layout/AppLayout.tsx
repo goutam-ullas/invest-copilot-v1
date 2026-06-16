@@ -126,7 +126,10 @@ export function AppLayout() {
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
   const firstWowFiredRef = useRef(false); // M2.4 — once-per-session first-wow guard
-  const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
+  const { chatDrawerOpen, toggleChatDrawer, sendMessage, newSession } = useChat();
+  // Session-list visibility lifted here so the rail's New-chat / History controls
+  // (AppRail) drive the chat panel (2026-06-16).
+  const [showSessions, setShowSessions] = useState(false);
   const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, pinnedArtifacts, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
@@ -695,6 +698,21 @@ export function AppLayout() {
   // rail is hidden ≤768px (mobile keeps TopNav + the bottom tab bar).
   const leftRail = process.env.NEXT_PUBLIC_LEFT_RAIL !== "0";
 
+  // Portfolio value / day-change — shown always-on atop the chat panel (desktop)
+  // and in the mobile TopNav. (Computed here so both surfaces share one source.)
+  const headerMetrics = (() => {
+    const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
+    const dp = enrichedHoldings.reduce((s: number, h: any) => {
+      const price = h.price || h.mkt_price || 0;
+      const pct = h.day_change_pct || 0;
+      const prev = pct !== 0 ? price / (1 + pct / 100) : price;
+      return s + (price - prev) * (h.qty || 0);
+    }, 0);
+    const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
+    const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
+    return { totalValue: tv, dayChange: dp, dayChangePct: dpPct, positionCount: cnt };
+  })();
+
   return (
     <WatchlistProvider>
     <AnalysisRunsProvider>
@@ -726,6 +744,7 @@ export function AppLayout() {
           trackEvent("demo_tour_reopened", { source: "topnav" });
           setDemoTourOpen(true);
         } : undefined}
+        metrics={headerMetrics}
         rightView={rightView}
         onChangeView={changeView}
         boardSymbol={boardSymbol}
@@ -763,7 +782,12 @@ export function AppLayout() {
         {leftRail && (
           <AppRail
             screen={screen}
+            rightView={rightView}
             onNavigate={railNavigate}
+            onChangeView={changeView}
+            onNewChat={() => { newSession(); setShowSessions(false); }}
+            onToggleSessions={() => setShowSessions((p) => !p)}
+            sessionsOpen={showSessions}
             onImportCsv={() => setShowCsvModal(true)}
             onConnectBroker={handleConnectBroker}
             onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
@@ -819,6 +843,9 @@ export function AppLayout() {
               onNavigate={navigate}
               onClose={() => {}}
               initialShowSessions={false}
+              showSessions={leftRail ? showSessions : undefined}
+              onSetShowSessions={leftRail ? setShowSessions : undefined}
+              metrics={leftRail ? headerMetrics : null}
               expanded={false}
               onToggleExpand={() => {}}
               onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}

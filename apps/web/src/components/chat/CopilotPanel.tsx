@@ -57,6 +57,12 @@ type Props = {
   onNavigate: (s: Screen) => void;
   onClose: () => void;
   initialShowSessions?: boolean;
+  // Controlled session-list visibility (the New-chat / History triggers live in
+  // the left rail now). Falls back to internal state when not provided.
+  showSessions?: boolean;
+  onSetShowSessions?: (v: boolean) => void;
+  // Always-on portfolio metrics, rendered at the panel top.
+  metrics?: { totalValue: number; dayChange: number; dayChangePct: number; positionCount: number } | null;
   expanded?: boolean;
   onToggleExpand?: () => void;
   onSetGoal?: () => void;
@@ -256,7 +262,7 @@ function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | nu
   return { text: "Quiet on your holdings — a good day to look at what you're missing.", items: [], kind: "quiet" };
 }
 
-export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, onCloseBoard }: Props) {
+export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -271,8 +277,10 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   const isStarter = !planTier || planTier === "starter";
   const [thinkingCollapsed, setThinkingCollapsed] = useState(true);
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
-  const [showSessions, setShowSessions] = useState(!!initialShowSessions);
-  useEffect(() => { if (initialShowSessions) setShowSessions(true); }, [initialShowSessions]);
+  const [showSessionsLocal, setShowSessionsLocal] = useState(!!initialShowSessions);
+  const showSessions = showSessionsControlled ?? showSessionsLocal;
+  const setShowSessions = (v: boolean) => { onSetShowSessions ? onSetShowSessions(v) : setShowSessionsLocal(v); };
+  useEffect(() => { if (initialShowSessions && !onSetShowSessions) setShowSessionsLocal(true); }, [initialShowSessions, onSetShowSessions]);
   const [input, setInput] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteIndex, setPaletteIndex] = useState(0);
@@ -902,105 +910,21 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   };
 
   return (
-    <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`} style={{ position: "relative", paddingLeft: 28 }}>
-      {/* Copilot menu — thin vertical strip on the left edge */}
-      <div style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        bottom: 0,
-        width: 28,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        paddingTop: 6,
-        gap: 4,
-        zIndex: 5,
-        background: "var(--card)",
-        borderRight: "1px solid var(--border-soft, var(--border))",
-      }}>
-        <button className="copilotIconBtn" onClick={() => { handleNewSession(); setShowSessions(false); }} title="New chat" style={{ padding: 4 }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
-        <button className="copilotIconBtn" onClick={() => setShowSessions((p) => !p)} title={showSessions ? "Back to chat" : "All conversations"} style={{ padding: 4 }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
-        </button>
-      </div>
-
-      {/* ── All Conversations (full panel when shown) ─────── */}
-      {/* View chips — switch what's shown in the right panel */}
-      {rightView && onChangeView && (
-        <div style={{
-          display: "flex",
-          gap: 4,
-          padding: "4px 8px",
-          borderBottom: "1px solid var(--border-soft, var(--border))",
-          flexShrink: 0,
-          flexWrap: "wrap",
-        }}>
-          {(["updates", "portfolio", "positions", "ideas", "ipo", "sectors", "saved"] as ViewId[]).map(v => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => onChangeView(v)}
-              style={{
-                padding: "4px 12px",
-                borderRadius: 6,
-                fontSize: "0.74rem",
-                fontWeight: 500,
-                border: rightView === v ? "1px solid var(--accent, #1A8FD4)" : "1px solid var(--border, rgba(255,255,255,0.12))",
-                background: rightView === v ? "var(--accent-bg, rgba(26,143,212,0.1))" : "transparent",
-                color: rightView === v ? "var(--accent, #1A8FD4)" : "var(--text-2, var(--text))",
-                cursor: "pointer",
-                fontFamily: "inherit",
-                textTransform: "capitalize",
-              }}
-            >
-              {v === "sectors" ? "Markets" : v === "ipo" ? "IPOs" : v === "updates" ? "Today" : v}
-            </button>
-          ))}
-          {boardSymbol && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 0 }}>
-              <button
-                type="button"
-                onClick={() => onChangeView?.("board")}
-                style={{
-                  padding: "4px 10px 4px 12px",
-                  borderRadius: "6px 0 0 6px",
-                  fontSize: "0.74rem",
-                  fontWeight: 600,
-                  border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border, rgba(255,255,255,0.12))",
-                  borderRight: "none",
-                  background: rightView === "board" ? "var(--accent-bg)" : "transparent",
-                  color: rightView === "board" ? "var(--accent)" : "var(--text-2, var(--text))",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                {boardSymbol}
-              </button>
-              <button
-                type="button"
-                onClick={() => onCloseBoard?.()}
-                title="Close board"
-                style={{
-                  padding: "4px 6px",
-                  borderRadius: "0 6px 6px 0",
-                  fontSize: "0.62rem",
-                  border: rightView === "board" ? "1px solid var(--accent)" : "1px solid var(--border, rgba(255,255,255,0.12))",
-                  borderLeft: "none",
-                  background: rightView === "board" ? "var(--accent-bg)" : "transparent",
-                  color: "var(--muted)",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                ✕
-              </button>
-            </span>
-          )}
+    <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`} style={{ position: "relative" }}>
+      {/* New-chat / History moved to the left rail (AppRail). */}
+      {/* Always-on portfolio metrics — relocated from the top header (2026-06-16). */}
+      {metrics && metrics.totalValue > 0 && (
+        <div className="copilotMetricsStrip">
+          <span className="cmsValue">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600 }}>
+            {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
+          </span>
+          <span className="cmsCount">{metrics.positionCount} pos</span>
         </div>
       )}
+
+      {/* View tabs relocated to the left rail (AppRail) — 2026-06-16. The board /
+          symbol surface has its own close affordance (SymbolDetailScreen back + Esc). */}
 
       {showSessions ? (
         <div className="copilotSessionsFull">
