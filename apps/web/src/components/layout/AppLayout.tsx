@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { fetchMorningBrief } from "@/lib/client";
+import type { MorningBrief } from "@/lib/types";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { TopNav } from "./TopNav";
 import { AppRail } from "./AppRail";
@@ -130,6 +132,20 @@ export function AppLayout() {
   // Session-list visibility lifted here so the rail's New-chat / History controls
   // (AppRail) drive the chat panel (2026-06-16).
   const [showSessions, setShowSessions] = useState(false);
+  // 2026-06-16 — the always-on chat-header metrics must match the Today panel
+  // EXACTLY, so read the same backend portfolio_recap the morning brief shows
+  // (not a separate client-side computation). Falls back to the client estimate
+  // only until the recap loads / when it's unavailable.
+  const [briefRecap, setBriefRecap] = useState<MorningBrief["portfolio_recap"] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchMorningBrief()
+      .then((b) => { if (alive && b?.ok && !b.empty && !b.skipped) setBriefRecap(b.portfolio_recap ?? null); })
+      .catch(() => {});
+    load();
+    window.addEventListener("portfolio-imported", load);
+    return () => { alive = false; window.removeEventListener("portfolio-imported", load); };
+  }, []);
   const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, pinnedArtifacts, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
@@ -699,19 +715,28 @@ export function AppLayout() {
   const leftRail = process.env.NEXT_PUBLIC_LEFT_RAIL !== "0";
 
   // Portfolio value / day-change — shown always-on atop the chat panel (desktop)
-  // and in the mobile TopNav. (Computed here so both surfaces share one source.)
-  const headerMetrics = (() => {
-    const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
-    const dp = enrichedHoldings.reduce((s: number, h: any) => {
-      const price = h.price || h.mkt_price || 0;
-      const pct = h.day_change_pct || 0;
-      const prev = pct !== 0 ? price / (1 + pct / 100) : price;
-      return s + (price - prev) * (h.qty || 0);
-    }, 0);
-    const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
-    const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
-    return { totalValue: tv, dayChange: dp, dayChangePct: dpPct, positionCount: cnt };
-  })();
+  // and in the mobile TopNav. MUST match the Today panel exactly, so prefer the
+  // same backend portfolio_recap the morning brief renders; fall back to a
+  // client estimate only until the recap loads (or when it's unavailable).
+  const headerMetrics = (briefRecap && briefRecap.total_value > 0)
+    ? {
+        totalValue: briefRecap.total_value,
+        dayChange: briefRecap.day_change,
+        dayChangePct: briefRecap.day_change_pct,
+        positionCount: briefRecap.position_count || enrichedHoldings.length || 0,
+      }
+    : (() => {
+        const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
+        const dp = enrichedHoldings.reduce((s: number, h: any) => {
+          const price = h.price || h.mkt_price || 0;
+          const pct = h.day_change_pct || 0;
+          const prev = pct !== 0 ? price / (1 + pct / 100) : price;
+          return s + (price - prev) * (h.qty || 0);
+        }, 0);
+        const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
+        const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
+        return { totalValue: tv, dayChange: dp, dayChangePct: dpPct, positionCount: cnt };
+      })();
 
   return (
     <WatchlistProvider>
