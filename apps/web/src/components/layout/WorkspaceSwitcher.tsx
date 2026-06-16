@@ -22,7 +22,7 @@ import {
 
 const LS_KEY = "dawo_current_workspace";
 
-export function WorkspaceSwitcher() {
+export function WorkspaceSwitcher({ railMenu = false }: { railMenu?: boolean } = {}) {
   const { pinnedArtifacts, focusArtifact, dispatch } = usePanelCommand();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -122,25 +122,43 @@ export function WorkspaceSwitcher() {
 
   return (
     <div ref={rootRef} style={{ position: "relative" }}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        style={chip}
-        title="Research workspaces"
-        onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border-strong)"; }}
-        onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border)"; }}
-      >
-        <span aria-hidden>📁</span>
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-          {current ? current.name : "Workspaces"}
-        </span>
-        <span style={{ color: "var(--muted)" }}>▾</span>
-      </button>
+      {railMenu ? (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className={`navRailBtn${open ? " navRailBtnActive" : ""}`}
+          title={current ? `Workspace: ${current.name}` : "Research workspaces"}
+          aria-label="Research workspaces"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+          </svg>
+          <span className="navRailLabel">Spaces</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          style={chip}
+          title="Research workspaces"
+          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border-strong)"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border)"; }}
+        >
+          <span aria-hidden>📁</span>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+            {current ? current.name : "Workspaces"}
+          </span>
+          <span style={{ color: "var(--muted)" }}>▾</span>
+        </button>
+      )}
 
       {open && (
         <div
           style={{
-            position: "absolute", top: 36, right: 0, zIndex: 60,
+            ...(railMenu
+              ? { position: "fixed" as const, left: 56, bottom: 12 }
+              : { position: "absolute" as const, top: 36, right: 0 }),
+            zIndex: 60,
             width: "min(280px, calc(100vw - 24px))", maxHeight: 380, overflowY: "auto",
             background: "var(--card)", border: "1px solid var(--border)",
             borderRadius: 10, boxShadow: "var(--elev-3, 0 8px 28px rgba(0,0,0,0.25))",

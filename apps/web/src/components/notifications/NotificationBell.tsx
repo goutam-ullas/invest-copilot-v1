@@ -63,7 +63,7 @@ function navigateToSymbol(symbol: string) {
   }
 }
 
-export function NotificationBell() {
+export function NotificationBell({ railMenu = false }: { railMenu?: boolean } = {}) {
   const [items, setItems] = useState<UserNotification[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -176,9 +176,9 @@ export function NotificationBell() {
       {open && (
         <div
           style={{
-            position: "absolute",
-            top: "calc(100% + 6px)",
-            right: 0,
+            ...(railMenu
+              ? { position: "fixed" as const, left: 56, bottom: 12 }
+              : { position: "absolute" as const, top: "calc(100% + 6px)", right: 0 }),
             zIndex: 60,
             width: 320,
             maxWidth: "90vw",

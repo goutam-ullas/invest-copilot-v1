@@ -17,7 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAnalysisRuns } from "@/providers/AnalysisRunsProvider";
 
-export function RunningAnalysesBadge() {
+export function RunningAnalysesBadge({ railMenu = false }: { railMenu?: boolean } = {}) {
   const { activeRuns } = useAnalysisRuns();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -48,7 +48,29 @@ export function RunningAnalysesBadge() {
   const hasRunning = liveRuns.some((r) => r.status === "running");
 
   return (
-    <div ref={ref} style={{ position: "relative" }}>
+    <div ref={ref} style={{ position: railMenu ? "static" : "relative" }}>
+      {railMenu ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className={`navRailBtn${open ? " navRailBtnActive" : ""}`}
+          title={`${liveRuns.length} analysis${liveRuns.length > 1 ? "es" : ""} running`}
+          aria-label={`${liveRuns.length} analyses running`}
+          style={{ color: "var(--accent)" }}
+        >
+          <span
+            aria-hidden
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              background: "var(--accent, #1A8FD4)",
+              animation: hasRunning ? "dawoBadgePulse 1.6s ease-in-out infinite" : "none",
+            }}
+          />
+          <span className="navRailLabel">{liveRuns.length} run{liveRuns.length > 1 ? "s" : ""}</span>
+        </button>
+      ) : (
       <button
         onClick={() => setOpen((v) => !v)}
         title={`${liveRuns.length} analysis${liveRuns.length > 1 ? "es" : ""} running`}
@@ -79,6 +101,7 @@ export function RunningAnalysesBadge() {
         />
         {liveRuns.length} running
       </button>
+      )}
       {open && (
         <div
           style={{

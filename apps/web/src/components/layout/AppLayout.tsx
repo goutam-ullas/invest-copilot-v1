@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { TopNav } from "./TopNav";
+import { AppRail } from "./AppRail";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 // 2026-06-14 — UpdatesScreen re-mounted as the de-gamified "Today" surface.
@@ -626,6 +627,17 @@ export function AppLayout() {
     }
   }, [screen, isDemoSession]);
 
+  // 2026-06-16 — the left rail's primary nav must drive BOTH surfaces: the
+  // `screen` (mobile content zone + the #hash + the updates→view effect) AND
+  // the desktop right panel, which is `rightView`-driven. navigate() alone
+  // only moves `screen`, so the desktop view wouldn't change. Map screen→view.
+  const railNavigate = useCallback((s: Screen) => {
+    navigate(s);
+    const v: ViewId | undefined =
+      s === "updates" ? "updates" : s === "portfolio" ? "portfolio" : s === "opportunities" ? "ideas" : undefined;
+    if (v) changeView(v);
+  }, [navigate, changeView]);
+
   const handleConnectBroker = useCallback(async () => {
     setConnectError(null);
     trackEvent("connect_broker_clicked", { is_demo: isDemoSession });
@@ -677,10 +689,16 @@ export function AppLayout() {
     </>
   );
 
+  // 2026-06-16 — left nav rail replaces the desktop top header. Flag-gated
+  // (NEXT_PUBLIC_LEFT_RAIL=0 falls back to the TopNav layout) for a reversible
+  // rollout. When on, `.appLayout.hasRail` CSS hides TopNav on desktop and the
+  // rail is hidden ≤768px (mobile keeps TopNav + the bottom tab bar).
+  const leftRail = process.env.NEXT_PUBLIC_LEFT_RAIL !== "0";
+
   return (
     <WatchlistProvider>
     <AnalysisRunsProvider>
-    <div className="appLayout">
+    <div className={`appLayout${leftRail ? " hasRail" : ""}`}>
       {/* 2026-05-20 — Phase C.1 background-mode UX. The
           AnalysisCompletionToast renders once when a backgrounded LA
           run finishes (driven by AnalysisRunsProvider). The
@@ -708,18 +726,6 @@ export function AppLayout() {
           trackEvent("demo_tour_reopened", { source: "topnav" });
           setDemoTourOpen(true);
         } : undefined}
-        metrics={(() => {
-          const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
-          const dp = enrichedHoldings.reduce((s: number, h: any) => {
-            const price = h.price || h.mkt_price || 0;
-            const pct = h.day_change_pct || 0;
-            const prev = pct !== 0 ? price / (1 + pct / 100) : price;
-            return s + (price - prev) * (h.qty || 0);
-          }, 0);
-          const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
-          const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
-          return { totalValue: tv, dayChange: dp, dayChangePct: dpPct, positionCount: cnt };
-        })()}
         rightView={rightView}
         onChangeView={changeView}
         boardSymbol={boardSymbol}
@@ -752,6 +758,21 @@ export function AppLayout() {
       <TrialBanner isDemoSession={isDemoSession} />
 
       <div className="appLayoutBody">
+        {/* Left nav rail (desktop only; hidden ≤768px via CSS). Replaces the
+            top header — primary nav + account/actions/notifications. */}
+        {leftRail && (
+          <AppRail
+            screen={screen}
+            onNavigate={railNavigate}
+            onImportCsv={() => setShowCsvModal(true)}
+            onConnectBroker={handleConnectBroker}
+            onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+            onOpenDemoTour={isDemoSession ? () => {
+              trackEvent("demo_tour_reopened", { source: "rail" });
+              setDemoTourOpen(true);
+            } : undefined}
+          />
+        )}
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
         <div className="mobileContentZone">

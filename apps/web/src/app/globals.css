@@ -4672,6 +4672,66 @@ html { scroll-behavior: smooth; }
   justify-content: center;
 }
 
+/* ── AppRail (2026-06-16): full nav rail replacing the top header ─────── */
+.navRail { height: 100%; padding-bottom: 0; }
+.navRailLogo {
+  width: 40px; height: 40px;
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: none; padding: 0; cursor: pointer;
+  margin-bottom: 6px;
+}
+.navRailLogo img { width: 27px; height: 27px; object-fit: contain; }
+.navRailBottom {
+  margin-top: auto;
+  display: flex; flex-direction: column; align-items: center;
+  gap: 5px; padding-bottom: 10px;
+}
+.navRailAvatar {
+  position: relative;
+  width: 32px; height: 32px; border-radius: 50%;
+  background: var(--accent); color: #fff;
+  font-size: 0.7rem; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  border: none; cursor: pointer; margin-top: 2px;
+}
+.navRailProDot {
+  position: absolute; top: -1px; right: -1px;
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--tone-good); border: 1.5px solid var(--card);
+}
+/* Rail menus open as fixed panels from the bottom-left — escapes the
+   .appLayoutBody overflow:hidden clip and the narrow 48px column. */
+.navRailPopover {
+  position: fixed; left: 56px; bottom: 12px; z-index: 100;
+  min-width: 184px;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: var(--elev-3, 0 10px 32px rgba(0,0,0,0.32));
+  padding: 5px;
+}
+.navRailPopoverEmail {
+  font-size: 0.66rem; color: var(--muted);
+  padding: 5px 8px 7px; margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+  max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.navRailPopoverItem {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 8px 10px; background: none; border: none; border-radius: 7px;
+  color: var(--text); font-size: 0.82rem; font-family: inherit;
+  text-align: left; cursor: pointer; text-decoration: none;
+}
+.navRailPopoverItem:hover { background: var(--accent-bg); }
+.navRailPopoverItem svg { color: var(--muted); flex-shrink: 0; }
+
+/* When the rail is mounted, the top header is desktop-redundant — hide it.
+   It re-shows on mobile (≤768px, below) where the rail is hidden instead. */
+.appLayout.hasRail .topNav { display: none; }
+
+@media (max-width: 768px) {
+  .navRail { display: none !important; }
+  .appLayout.hasRail .topNav { display: flex; }
+}
+
 /* ── Vertical resize handle (canvas / chat split) ─────────── */
 .resizeHandleH {
   height: 4px;
