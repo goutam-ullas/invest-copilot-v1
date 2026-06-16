@@ -233,6 +233,14 @@ def seed_initial_watchlist() -> dict[str, Any]:
             "notes": "S-1 filed. Claude AI maker. Leading frontier AI lab.",
         },
         {
+            "company_name": "OpenAI",
+            "sector": "Artificial Intelligence",
+            "stage": "confidential_filing",
+            "last_private_valuation": 852e9,
+            "estimated_timeline": "2026-2027",
+            "notes": "Confidential draft S-1 submitted to the SEC (Jun 2026); ~$1T IPO target, Sep–Q4 2026 window (CFO has floated 2027). Goldman Sachs + Morgan Stanley underwriting. ChatGPT maker; ~$2B/mo revenue. Last private round $852B (Mar 2026).",
+        },
+        {
             "company_name": "Stripe",
             "sector": "Fintech",
             "stage": "rumored",

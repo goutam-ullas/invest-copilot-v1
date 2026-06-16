@@ -1013,6 +1013,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260613_0178",
         module="app.migrations.versions.v20260614_0179_daily_brief_synthesis",
     ),
+    Migration(
+        revision="20260616_0180",
+        down_revision="20260614_0179",
+        module="app.migrations.versions.v20260616_0180_seed_openai_ipo_watchlist",
+    ),
 ]
 
 
