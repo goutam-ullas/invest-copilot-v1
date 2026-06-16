@@ -7,7 +7,7 @@
  * (a top-level modal at /chat). Replaces the old bottom-tab navigator.
  */
 import { Drawer } from "expo-router/drawer";
-import { View, Pressable, Text } from "react-native";
+import { View, Pressable, Text, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -74,7 +74,10 @@ function DrawerContent(props: any) {
   return (
     <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: t.card }}>
       <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 18 }}>
-        <Txt variant="title" weight="800">Dawo</Txt>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Image source={require("../../../assets/images/logo-glow.png")} style={{ width: 28, height: 28 }} resizeMode="contain" />
+          <Txt variant="title" weight="800">Dawo</Txt>
+        </View>
         <Txt variant="caption" tone="muted">Research, not advice</Txt>
       </View>
       <View style={{ paddingHorizontal: 8, gap: 2 }}>

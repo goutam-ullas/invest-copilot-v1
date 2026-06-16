@@ -417,6 +417,11 @@ html { scroll-behavior: smooth; }
   text-decoration: none;
   letter-spacing: -0.02em;
 }
+.landingBrandImg {
+  height: 26px;
+  width: auto;
+  object-fit: contain;
+}
 
 
 .landingNavLinks {
@@ -4395,10 +4400,18 @@ html { scroll-behavior: smooth; }
 }
 .topNavLeft { display: flex; align-items: center; gap: 8px; }
 .topNavLogo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 1.1rem;
   font-weight: 600;
   cursor: pointer;
   letter-spacing: -0.02em;
+}
+.topNavLogoImg {
+  height: 22px;
+  width: auto;
+  object-fit: contain;
 }
 .topNavBadge {
   font-size: 0.65rem;

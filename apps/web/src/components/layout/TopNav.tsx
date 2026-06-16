@@ -86,6 +86,8 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
     <header className="topNav">
       <div className="topNavLeft">
         <span className="topNavLogo" onClick={isDemoSession ? handleExitDemo : () => onNavigate("portfolio")} title={isDemoSession ? "Exit demo" : "Dawo"}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-transparent.png" alt="" className="topNavLogoImg" />
           Dawo
         </span>
         {planTier && planTier !== "starter" && !isDemoSession && (
