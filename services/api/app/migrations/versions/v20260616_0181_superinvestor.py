@@ -15,6 +15,7 @@ def upgrade(conn) -> None:
     is_sqlite = conn.engine.dialect.name == "sqlite"
     ts_type = "TEXT" if is_sqlite else "TIMESTAMPTZ"
     bool_type = "INTEGER" if is_sqlite else "BOOLEAN"
+    bool_true = "1" if is_sqlite else "TRUE"
     now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
 
     conn.execute(text(f"""
@@ -24,7 +25,7 @@ def upgrade(conn) -> None:
           slug            TEXT NOT NULL,
           style           TEXT,
           notable_for     TEXT,
-          active          {bool_type} DEFAULT 1,
+          active          {bool_type} DEFAULT {bool_true},
           created_at      {ts_type} DEFAULT {now_expr}
         )
     """))
