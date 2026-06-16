@@ -410,15 +410,15 @@ html { scroll-behavior: smooth; }
 .landingBrand {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 3px;
   font-size: 1.1rem;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--text);
   text-decoration: none;
   letter-spacing: -0.02em;
 }
 .landingBrandImg {
-  height: 40px;
+  height: 56px;
   width: auto;
   object-fit: contain;
 }
@@ -10063,14 +10063,14 @@ body {
 /* Landing logo: a lighter wordmark than the in-app / auth logos (founder pref). */
 .landingBrand {
   letter-spacing: -0.035em;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .landingH1 {
   font-size: clamp(1.85rem, 4.3vw, 3.3rem);
   line-height: 1.04;
   letter-spacing: -0.045em;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .landingHeroGrid .landingH1 span {
