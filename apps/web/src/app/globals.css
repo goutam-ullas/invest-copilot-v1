@@ -418,13 +418,6 @@ html { scroll-behavior: smooth; }
   text-decoration: none;
   letter-spacing: -0.02em;
 }
-.landingBrandImg {
-  height: 36px;
-  width: auto;
-  object-fit: contain;
-}
-
-
 .landingNavLinks {
   display: flex;
   gap: 6px;
@@ -2440,11 +2433,6 @@ html { scroll-behavior: smooth; }
   color: var(--text);
   margin-bottom: 24px;
 }
-.authLogoImg {
-  height: 36px;
-  width: auto;
-  object-fit: contain;
-}
 .authOAuthBtn {
   width: 100%;
   display: flex;
@@ -4419,11 +4407,6 @@ html { scroll-behavior: smooth; }
   cursor: pointer;
   letter-spacing: -0.02em;
 }
-.topNavLogoImg {
-  height: 30px;
-  width: auto;
-  object-fit: contain;
-}
 .topNavBadge {
   font-size: 0.65rem;
   font-weight: 700;
@@ -4680,7 +4663,13 @@ html { scroll-behavior: smooth; }
   background: none; border: none; padding: 0; cursor: pointer;
   margin-bottom: 6px;
 }
-.navRailLogo img { width: 27px; height: 27px; object-fit: contain; }
+.navRailWordmark {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  line-height: 1;
+}
 .navRailBottom {
   margin-top: auto;
   display: flex; flex-direction: column; align-items: center;

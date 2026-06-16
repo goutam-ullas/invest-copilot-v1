@@ -108,8 +108,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
       <div className="navRailTop">
         {/* Brand mark = the conversation home (Dawo). Clicking it goes to / focuses Dawo. */}
         <button type="button" className="navRailLogo" onClick={onGoHome || (() => onNavigate("portfolio"))} title="Dawo" aria-label="Go to Dawo">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-mark.png" alt="" />
+          <span className="navRailWordmark">Dawo</span>
         </button>
 
         {/* Conversation controls — New + History (no "chat"; this surface IS Dawo) */}

@@ -13,7 +13,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  Image,
 } from "react-native";
 import { fontSize, radius, space } from "@dawo/tokens";
 import { Screen, Txt, Button, useTheme } from "../ui";
@@ -61,12 +60,9 @@ export default function LoginScreen() {
       >
         <View style={{ gap: space.lg }}>
           <View style={{ gap: 4 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Image source={require("../../assets/images/logo-mark.png")} style={{ width: 48, height: 48 }} resizeMode="contain" />
-              <Txt variant="title" weight="800">
-                Dawo
-              </Txt>
-            </View>
+            <Txt variant="title" weight="800">
+              Dawo
+            </Txt>
             <Txt variant="body" tone="muted">
               {mode === "signin"
                 ? "Sign in to your portfolio intelligence."

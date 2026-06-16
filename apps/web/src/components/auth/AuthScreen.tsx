@@ -230,8 +230,6 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
         <div className="authFormInner">
           <a href="/" className="authBackHome">← Back to home</a>
           <div className="authLogo">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo-mark.png" alt="" className="authLogoImg" />
             Dawo
           </div>
           <h2 className="authFormTitle">{title}</h2>
