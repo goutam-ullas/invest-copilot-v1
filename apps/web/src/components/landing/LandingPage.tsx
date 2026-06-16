@@ -151,7 +151,7 @@ export function LandingPage() {
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <a href="/" className="landingBrand">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo-transparent.png" alt="" className="landingBrandImg" />
+            <img src="/logo-mark.png" alt="" className="landingBrandImg" />
             Dawo
           </a>
           <span
