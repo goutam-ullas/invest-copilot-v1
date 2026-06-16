@@ -84,7 +84,7 @@ export const TOUR_SCRIPTS: Record<TourPath, TourStop[]> = {
       key: "research_followup",
       title: "What works well from here",
       lead:
-        "Got questions about this stock? Open Ask the Analyst and try a question — it has the full research context.",
+        "Got questions about this stock? Open Ask Dawo and try a question — it has the full research context.",
       bullets: [
         { text: '"Why is the bear case at $X?"' },
         { text: '"Compare this to MSFT on quality."' },
@@ -93,7 +93,7 @@ export const TOUR_SCRIPTS: Record<TourPath, TourStop[]> = {
       closing:
         "Dawo answers grounded in what you just saw — not generic AI prose.",
       ctas: [
-        { label: "Open Ask the Analyst", nextAction: "chat", primary: true },
+        { label: "Open Ask Dawo", nextAction: "chat", primary: true },
         { label: "Done — let me explore", nextAction: "done" },
       ],
     },
@@ -102,7 +102,7 @@ export const TOUR_SCRIPTS: Record<TourPath, TourStop[]> = {
   chat: [
     {
       key: "chat_intro",
-      title: "The Analyst's running the analysis",
+      title: "Dawo's running the analysis",
       lead:
         "Real analysis on your actual holdings — not generic AI. While Dawo answers, you can:",
       bullets: [

@@ -813,6 +813,12 @@ export function AppLayout() {
             onNewChat={() => { newSession(); setShowSessions(false); }}
             onToggleSessions={() => setShowSessions((p) => !p)}
             sessionsOpen={showSessions}
+            onGoHome={() => {
+              setShowSessions(false);
+              requestAnimationFrame(() => {
+                (document.querySelector(".copilotInputArea textarea, .copilotInputArea input") as HTMLElement | null)?.focus();
+              });
+            }}
             onImportCsv={() => setShowCsvModal(true)}
             onConnectBroker={handleConnectBroker}
             onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
@@ -1086,7 +1092,7 @@ export function AppLayout() {
         const stop = script[tourState.stepIndex];
         if (!stop) return null;
         const pathLabel = path === "research" ? "Deep research"
-          : path === "chat" ? "Ask the Analyst"
+          : path === "chat" ? "Ask Dawo"
           : "Analysis";
         return (
           <DemoTourStopModal
@@ -1282,12 +1288,12 @@ export function AppLayout() {
         <button
           className={`mobileTab mobileTabDawo ${chatDrawerOpen ? "mobileTabActive" : ""}`}
           onClick={() => { toggleChatDrawer(); setMobileActionsOpen(false); setMobileMoreOpen(false); }}
-          aria-label={chatDrawerOpen ? "Close the Analyst" : "Ask the Analyst"}
+          aria-label={chatDrawerOpen ? "Close Dawo" : "Ask Dawo"}
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
           </svg>
-          <span>Analyst</span>
+          <span>Dawo</span>
         </button>
         <button
           className="mobileTab mobileTabMore"

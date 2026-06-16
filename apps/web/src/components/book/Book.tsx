@@ -359,7 +359,7 @@ function IdeasContent({ onOpenBoard, onAskDawo }: { onOpenBoard: (s: string) => 
   }, []);
 
   if (loading) return <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.74rem" }}>Loading ideas...</div>;
-  if (ideas.length === 0) return <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>No ideas yet. Ask the Analyst to screen for opportunities.</div>;
+  if (ideas.length === 0) return <div style={{ padding: 16, color: "var(--muted)", fontSize: "0.78rem", textAlign: "center" }}>No ideas yet. Ask Dawo to screen for opportunities.</div>;
 
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>

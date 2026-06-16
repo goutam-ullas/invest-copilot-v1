@@ -29,7 +29,7 @@ type Props = {
   holdingData?: any | null;
   /** Opportunity context (present ⇒ user clicked from an idea list). */
   context?: ResearchContext | null;
-  /** Ask the Analyst pass-through — renders the floating button when provided. */
+  /** Ask Dawo pass-through — renders the floating button when provided. */
   onAskDawo?: (prompt: string) => void;
   /** Called after edit/delete so callers can refetch portfolio state. */
   onRefresh?: () => void;
@@ -454,7 +454,7 @@ export function SymbolCard({
           </div>
           <div style={{ fontSize: "0.85rem" }}>
             Analysis for {symbol} hasn&apos;t been generated.
-            {onAskDawo ? " Ask the Analyst to analyze it." : ""}
+            {onAskDawo ? " Ask Dawo to analyze it." : ""}
           </div>
         </div>
       )}
@@ -1031,7 +1031,7 @@ export function SymbolCard({
         );
       })()}
 
-      {/* Ask the Analyst floating button */}
+      {/* Ask Dawo floating button */}
       {onAskDawo && (
         <div style={{ position: "sticky", bottom: 16, display: "flex", justifyContent: "flex-end", pointerEvents: "none", padding: "0 4px" }}>
           <button
@@ -1051,7 +1051,7 @@ export function SymbolCard({
               boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
             }}
           >
-            {"\uD83D\uDCAC"} Ask the Analyst about {symbol}
+            {"\uD83D\uDCAC"} Ask Dawo about {symbol}
           </button>
         </div>
       )}

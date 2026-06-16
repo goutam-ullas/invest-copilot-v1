@@ -697,7 +697,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             { id: genId(), type: "assistant" as const, content: isUpgradeRequired
               ? "You've used your 3 free messages today. Upgrade to Pro for unlimited conversations, or come back tomorrow."
               : isOverloaded
-              ? "The Analyst is temporarily overloaded. Try again in a few seconds."
+              ? "Dawo is temporarily overloaded. Try again in a few seconds."
               : `Analysis encountered an issue: ${err}`, streaming: false, ts: Date.now() },
             ...(isUpgradeRequired ? [] : [{ id: genId(), type: "suggestions" as const, items: ["Try again"], ts: Date.now() }]),
           ]);

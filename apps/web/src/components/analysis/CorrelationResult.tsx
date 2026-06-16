@@ -106,7 +106,7 @@ export function CorrelationResult({ data, onOpenResearch, onAskDawo }: Props) {
       <div className="analysisResultActions">
         {onAskDawo && (
           <button className="analysisActionBtn" onClick={() => onAskDawo("Explain the correlation patterns in my portfolio and what they mean for my diversification")}>
-            Ask the Analyst about this
+            Ask Dawo about this
           </button>
         )}
       </div>

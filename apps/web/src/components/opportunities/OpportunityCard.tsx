@@ -429,9 +429,9 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
                 style={{ fontSize: "0.68rem", fontWeight: 600, color: "var(--muted)", cursor: "pointer", opacity: 0.7 }}
                 onMouseEnter={(e) => { (e.target as HTMLElement).style.opacity = "1"; (e.target as HTMLElement).style.color = "var(--text)"; }}
                 onMouseLeave={(e) => { (e.target as HTMLElement).style.opacity = "0.7"; (e.target as HTMLElement).style.color = "var(--muted)"; }}
-                title={`Ask the Analyst about ${o.symbol}`}
+                title={`Ask Dawo about ${o.symbol}`}
               >
-                Ask the Analyst
+                Ask Dawo
               </span>
             )}
             {/* Secondary: peek the thesis inline without leaving the feed
@@ -761,7 +761,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
                 onClick={(e) => { e.stopPropagation(); onAskDawo(`Deep dive on ${o.symbol}. Is the thesis justified?`); }}
                 style={{ padding: "4px 12px", borderRadius: 6, fontSize: "0.72rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
               >
-                Ask the Analyst
+                Ask Dawo
               </button>
             )}
             {onToggleWatchlist && (

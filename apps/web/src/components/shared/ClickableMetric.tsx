@@ -14,7 +14,7 @@ type Props = {
 
 /**
  * ClickableMetric — wraps any metric value to make it drillable.
- * Click → popover with context + "Ask the Analyst about this" actions.
+ * Click → popover with context + "Ask Dawo about this" actions.
  */
 export function ClickableMetric({ label, value, format, context, onAskDawo, symbol, children }: Props) {
   const [open, setOpen] = useState(false);

@@ -87,7 +87,7 @@ export function Board({ symbol, holdingData, onDismiss, onAskDawo }: Props) {
             fontFamily: "inherit",
           }}
         >
-          Ask the Analyst about {symbol}
+          Ask Dawo about {symbol}
         </button>
         <span style={{ fontSize: "0.62rem", color: "var(--muted)" }}>Esc to close</span>
       </div>

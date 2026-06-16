@@ -172,7 +172,7 @@ function ThesisTab({ sector: s, rb, askDawo, holdings }: { sector: any; rb: any;
       )}
 
       <button className="sdAskDawo" onClick={() => askDawo(`Deep dive on ${s.sector}. What's the strongest bull case and what's the biggest risk I should watch?`)}>
-        Ask the Analyst for a deeper take
+        Ask Dawo for a deeper take
       </button>
     </div>
   );
@@ -330,7 +330,7 @@ function RiskTab({ sector: s, askDawo }: { sector: any; askDawo: (p: string) => 
       )}
 
       <button className="sdAskDawo" onClick={() => askDawo(`What are the biggest risks for the ${sectorName} sector right now? What events should I watch and what would change the outlook?`)}>
-        Ask the Analyst about risks
+        Ask Dawo about risks
       </button>
     </div>
   );

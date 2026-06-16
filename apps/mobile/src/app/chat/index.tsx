@@ -392,11 +392,11 @@ export default function ChatScreen() {
           setMessages((final) => {
             const title = final.find((m) => m.type === "user")?.type === "user"
               ? (final.find((m) => m.type === "user") as any)?.content?.slice(0, 60)
-              : "Chat";
+              : "New conversation";
             const lastContent = msg.slice(0, 100);
             const sessionEntry: ChatSession = {
               id: sid!,
-              title: title || "Chat",
+              title: title || "New conversation",
               lastMessage: lastContent,
               updatedAt: Date.now(),
             };
@@ -453,7 +453,7 @@ export default function ChatScreen() {
               <Txt variant="title" tone="muted">✕</Txt>
             </Pressable>
             <View style={{ gap: 4 }}>
-              <Txt variant="title" weight="800">Analyst</Txt>
+              <Txt variant="title" weight="800">Dawo</Txt>
               <Pill tone="warn">Research only</Pill>
             </View>
           </View>
@@ -512,7 +512,7 @@ export default function ChatScreen() {
           {thinking ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 4 }}>
               <ActivityIndicator color={t.accent} size="small" />
-              <Txt variant="caption" tone="muted">The Analyst is thinking…</Txt>
+              <Txt variant="caption" tone="muted">Dawo is thinking…</Txt>
             </View>
           ) : null}
         </ScrollView>
@@ -557,7 +557,7 @@ export default function ChatScreen() {
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder="Ask the Analyst…"
+            placeholder="Ask Dawo…"
             placeholderTextColor={t.muted}
             multiline
             style={{
@@ -585,7 +585,7 @@ export default function ChatScreen() {
       </KeyboardAvoidingView>
 
       {/* History bottom sheet */}
-      <BottomSheet ref={historyRef} title="Chat History" snapPoints={["50%", "85%"]}>
+      <BottomSheet ref={historyRef} title="Conversation history" snapPoints={["50%", "85%"]}>
         {sessions.length === 0 ? (
           <View style={{ paddingVertical: 20 }}>
             <Txt tone="muted" variant="small" style={{ textAlign: "center" }}>
@@ -604,7 +604,7 @@ export default function ChatScreen() {
               }}
             >
               <View style={{ flex: 1, marginRight: 12 }}>
-                <Txt weight="700" numberOfLines={1}>{s.title || "Chat"}</Txt>
+                <Txt weight="700" numberOfLines={1}>{s.title || "New conversation"}</Txt>
                 <Txt variant="caption" tone="muted" numberOfLines={1} style={{ marginTop: 2 }}>
                   {s.lastMessage || "—"}
                 </Txt>
@@ -667,12 +667,12 @@ function EmptyState({
               </Pressable>
             ))}
           </View>
-          <Txt tone="muted" variant="caption" style={{ marginTop: space.sm }}>Or ask the Analyst</Txt>
+          <Txt tone="muted" variant="caption" style={{ marginTop: space.sm }}>Or ask Dawo</Txt>
         </View>
       ) : (
         <View style={{ alignItems: "center", marginBottom: space.sm }}>
           <Txt variant="subtitle" weight="800" style={{ marginBottom: 4 }}>
-            {activeSymbol ? `Research ${activeSymbol}` : "Ask the Analyst"}
+            {activeSymbol ? `Research ${activeSymbol}` : "Ask Dawo"}
           </Txt>
           <Txt tone="muted" variant="small" style={{ textAlign: "center" }}>
             {activeSymbol

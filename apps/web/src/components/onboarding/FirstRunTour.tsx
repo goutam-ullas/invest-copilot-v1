@@ -26,7 +26,7 @@ type Step = {
 const STEPS: Step[] = [
   {
     selector: '[data-tour="copilot"]',
-    title: "Ask the Analyst here",
+    title: "Ask Dawo here",
     body: "Drop questions about any holding, sector, or strategy. The chat tools read your portfolio so answers are personalized.",
     placement: "right",
   },

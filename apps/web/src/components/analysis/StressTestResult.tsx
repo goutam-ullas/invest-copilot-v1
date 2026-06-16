@@ -164,7 +164,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
       <div className="analysisResultActions">
         {onAskDawo && (
           <button className="analysisActionBtn" onClick={() => onAskDawo(`Explain the ${SCENARIO_LABELS[activeScenario]} stress test results for my portfolio`)}>
-            Ask the Analyst about this
+            Ask Dawo about this
           </button>
         )}
       </div>

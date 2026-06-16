@@ -97,7 +97,7 @@ export default function HoldingDetail() {
         {h.why_now ? <Section title="Why now"><Card><Txt>{h.why_now}</Txt></Card></Section> : null}
 
         <Button
-          title={`Ask the Analyst about ${sym}`}
+          title={`Ask Dawo about ${sym}`}
           variant="secondary"
           onPress={() => router.push(`/chat?ask=${encodeURIComponent(`What's your take on ${sym}?`)}&symbol=${sym}`)}
         />

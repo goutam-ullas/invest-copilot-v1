@@ -25,7 +25,7 @@ type CheckItem = {
 const ITEMS: CheckItem[] = [
   { key: "goal", label: "Set an investment goal", description: "Tell Dawo what you're optimizing for", icon: "\u{1F3AF}" },
   { key: "portfolio", label: "Import your portfolio", description: "CSV upload or broker connection", icon: "\u{1F4C8}" },
-  { key: "chat", label: "Ask the Analyst a question", description: "Try: \"Review my portfolio\"", icon: "\u{1F4AC}" },
+  { key: "chat", label: "Ask Dawo a question", description: "Try: \"Review my portfolio\"", icon: "\u{1F4AC}" },
 ];
 
 function getKey(uid: string, item: string) {

@@ -57,7 +57,7 @@ function HeaderActions() {
         onPress={() => router.push("/chat")}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel="Ask the Analyst"
+        accessibilityLabel="Ask Dawo"
         style={{ padding: 6 }}
       >
         <Ionicons name="sparkles-outline" size={22} color={t.text} />

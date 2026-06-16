@@ -37,6 +37,7 @@ type Props = {
   onNewChat?: () => void;
   onToggleSessions?: () => void;
   sessionsOpen?: boolean;
+  onGoHome?: () => void;   // the Dawo logo = go to the conversation (focus it)
   onImportCsv?: () => void;
   onConnectBroker?: () => void;
   onSetGoal?: () => void;
@@ -72,7 +73,7 @@ function RailIcon({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat, onToggleSessions, sessionsOpen, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
+export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat, onToggleSessions, sessionsOpen, onGoHome, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menu, setMenu] = useState<null | "actions" | "account">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -105,25 +106,25 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   return (
     <nav className="navRail" ref={rootRef} aria-label="Primary">
       <div className="navRailTop">
-        {/* Brand mark */}
-        <button type="button" className="navRailLogo" onClick={() => onNavigate("portfolio")} title="Dawo" aria-label="Dawo home">
+        {/* Brand mark = the conversation home (Dawo). Clicking it goes to / focuses Dawo. */}
+        <button type="button" className="navRailLogo" onClick={onGoHome || (() => onNavigate("portfolio"))} title="Dawo" aria-label="Go to Dawo">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-mark.png" alt="" />
         </button>
 
-        {/* Chat controls — New chat + History (moved off the chat panel) */}
+        {/* Conversation controls — New + History (no "chat"; this surface IS Dawo) */}
         {(onNewChat || onToggleSessions) && (
           <div className="navRailGroup">
             {onNewChat && (
-              <button type="button" className="navRailBtn" onClick={onNewChat} title="New chat" aria-label="New chat">
+              <button type="button" className="navRailBtn" onClick={onNewChat} title="New conversation" aria-label="New conversation">
                 <RailIcon><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></RailIcon>
                 <span className="navRailLabel">New</span>
               </button>
             )}
             {onToggleSessions && (
-              <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to chat" : "All conversations"} aria-label="Conversations">
+              <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to Dawo" : "Conversation history"} aria-label="Conversation history">
                 <RailIcon><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><line x1="9" y1="10" x2="15" y2="10" /></RailIcon>
-                <span className="navRailLabel">Chats</span>
+                <span className="navRailLabel">History</span>
               </button>
             )}
           </div>

@@ -953,7 +953,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               </div>
             ))}
             {sessions.length === 0 && (
-              <div style={{ padding: "16px", fontSize: "0.82rem", color: "var(--muted)" }}>No conversations yet. Ask the Analyst anything.</div>
+              <div style={{ padding: "16px", fontSize: "0.82rem", color: "var(--muted)" }}>No conversations yet. Ask Dawo anything.</div>
             )}
           </div>
           <button className="copilotNewConvBtn" onClick={() => { handleNewSession(); setShowSessions(false); }}>+ New conversation</button>
@@ -977,7 +977,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 was empty: show "Loading conversation…" so users know
                 history is coming rather than staring at a blank panel.
             (b) Session exists but has never had a message (freshly
-                created via newSession): show the default "Ask the Analyst"
+                created via newSession): show the default "Ask Dawo"
                 prompt.
             (c) Session had messages but switchSession's fetch came
                 back empty (shouldn't happen in practice — backend
@@ -990,7 +990,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         )}
         {/* During the 1.5s grace window (sessionLoading=true but
             sessionLoadingDelayed=false) we render nothing — keeps
-            warm-cache switches from flashing the "Ask the Analyst" empty
+            warm-cache switches from flashing the "Ask Dawo" empty
             state for a frame. */}
         {messages.length === 0 && !sessionLoading && (
           <EmptyState
@@ -1704,7 +1704,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           className="copilotInput"
           placeholder={
             streaming
-              ? "The Analyst is replying — click ◼ to stop, or wait to send a follow-up"
+              ? "Dawo is replying — click ◼ to stop, or wait to send a follow-up"
               : currentSymbolForChat
                 ? `Ask about ${currentSymbolForChat} — 'Is it fairly valued?' or 'What's the risk?'`
                 : PLACEHOLDERS[screen]

@@ -18,7 +18,7 @@ type Props = {
  * WorkbenchModule — generic expandable analysis card.
  *
  * Collapsed: shows icon + title + one-line question + chevron.
- * Expanded: shows children (module-specific content) + "Ask the Analyst" button.
+ * Expanded: shows children (module-specific content) + "Ask Dawo" button.
  */
 export function WorkbenchModule({
   id, icon, title, question, expanded, onToggle, onAskDawo, loading, children,
@@ -50,7 +50,7 @@ export function WorkbenchModule({
               className="wbAskDawoBtn"
               onClick={(e) => { e.stopPropagation(); onAskDawo(question); }}
             >
-              Ask the Analyst about this →
+              Ask Dawo about this →
             </button>
           )}
         </div>

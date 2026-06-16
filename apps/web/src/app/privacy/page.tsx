@@ -120,7 +120,7 @@ export default function PrivacyPage() {
         </table>
         <p style={{ marginTop: 12, fontSize: 13, color: "var(--muted)" }}>
           Each sub-processor is bound by their own privacy policy and data processing
-          agreements. Note on AI providers: when you ask the Analyst a question or run analysis
+          agreements. Note on AI providers: when you ask Dawo a question or run analysis
           on a holding, the question text and portfolio context (symbols, holdings,
           analysis history) are sent to Anthropic and/or OpenAI to generate a response.
           We do not transmit your email, auth tokens, or payment information to AI

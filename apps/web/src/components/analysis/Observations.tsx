@@ -64,7 +64,7 @@ export function Observations({ observations, onOpenResearch, onAskDawo }: Props)
                   className="obsActionBtn obsActionAsk"
                   onClick={() => onAskDawo(`Tell me more about: ${obs.headline}`)}
                 >
-                  Ask the Analyst →
+                  Ask Dawo →
                 </button>
               </div>
             </div>

@@ -237,7 +237,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
 
   // Default / research / analysis
   return {
-    heading: "Ask the Analyst anything",
+    heading: "Ask Dawo anything",
     cards: [
       { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Review my portfolio", subtitle: "Full diagnostic with priorities", message: "Give me a comprehensive portfolio review. Lead with the single most important finding." },
       { icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: "Deep dive on a stock", subtitle: "Pick any ticker", message: "Give me a deep dive on NVDA. Is the valuation justified, what's the bear case, and what would break the thesis?" },

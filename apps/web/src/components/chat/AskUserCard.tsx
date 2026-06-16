@@ -166,7 +166,7 @@ export function AskUserCard({ data, onAnswer }: Props) {
 
       {answered && (
         <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontStyle: "italic" }}>
-          Sent — The Analyst is continuing with your answer.
+          Sent — Dawo is continuing with your answer.
         </div>
       )}
     </div>
