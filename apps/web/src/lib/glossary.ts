@@ -1188,6 +1188,76 @@ export const GLOSSARY = {
       "Coincident signal: capital has already moved. Useful for confirming a regional thesis or flagging where the market has rotated; not a leading indicator of where it will go next.",
     domain: "macro",
   },
+  consensus_dispersion: {
+    label: "Consensus Dispersion",
+    short: "Dispersion",
+    definition:
+      "How much Wall Street analysts disagree on this stock's earnings forecast. Measured as the spread between the highest and lowest EPS estimate divided by the average.",
+    why_it_matters:
+      "Below 0.15 = tight agreement (reliable consensus); 0.15–0.30 = moderate spread; above 0.30 = wide disagreement (earnings harder to predict).",
+    domain: "valuation",
+  },
+  consensus_conviction_composite: {
+    label: "Consensus Conviction",
+    short: "Conviction",
+    definition:
+      "A composite score combining analyst coverage depth, estimate dispersion, revision breadth, and beat/miss history into a single high/medium/low label.",
+    why_it_matters:
+      "High conviction = many analysts, broad agreement, directional revisions, consistent beats. Low = thin coverage or wide disagreement.",
+    domain: "valuation",
+  },
+  superinvestor: {
+    label: "Tracked Investors",
+    short: "Super-investors",
+    definition:
+      "Well-known institutional investors (Berkshire Hathaway, Pershing Square, Third Point, etc.) whose quarterly 13F filings Dawo tracks. When multiple famous investors hold a stock — especially recently adding — it’s a credibility signal.",
+    why_it_matters:
+      "Not a buy signal on its own — 13F filings are 45 days old and famous investors are wrong too. Useful confirmation when other signals align.",
+    domain: "structural",
+  },
+  macd: {
+    label: "MACD",
+    short: "MACD",
+    definition:
+      "Moving Average Convergence Divergence — measures the relationship between two exponential moving averages of price (12-day and 26-day). Bullish cross = momentum turning positive; bearish cross = turning negative.",
+    why_it_matters:
+      "Bullish crossover + rising histogram = accelerating upward momentum. Bearish crossover = momentum fading.",
+    domain: "quality",
+  },
+  bollinger_bands: {
+    label: "Bollinger Bands",
+    short: "Bollinger",
+    definition:
+      "A volatility envelope around a 20-day moving average, set at 2 standard deviations. %B measures where the current price sits within the bands (0 = lower band, 1 = upper). A ‘squeeze’ means the bands are unusually narrow.",
+    why_it_matters:
+      "Squeeze = low volatility, move building. %B above 1.0 = price breaking above the upper band (strong momentum or overbought).",
+    domain: "quality",
+  },
+  obv: {
+    label: "On-Balance Volume",
+    short: "OBV",
+    definition:
+      "A running tally of volume: adds volume on up days, subtracts on down days. Shows whether buying or selling pressure dominates, independent of price direction.",
+    why_it_matters:
+      "OBV divergence from price is a classic warning — when price rises but OBV falls, the trend may not be sustainable.",
+    domain: "quality",
+  },
+  stochastic: {
+    label: "Stochastic Oscillator",
+    short: "Stochastic",
+    definition:
+      "Compares the closing price to the high-low range over the last 14 days. %K above 80 = overbought (price near top of recent range); below 20 = oversold (near bottom).",
+    why_it_matters:
+      "Oversold + confirming signals = potential bounce setup. Overbought doesn’t mean ‘sell’ — strong trends stay overbought for weeks.",
+    domain: "quality",
+  },
+  pivot_levels: {
+    label: "Pivot Support & Resistance",
+    short: "Pivot S/R",
+    definition:
+      "Mathematical levels derived from yesterday’s high, low, and close. The pivot is their average; S1 is support below, R1 is resistance above. Traders watch these as zones where buying or selling pressure clusters.",
+    domain: "quality",
+  },
   policy_stance: {
     label: "Central-Bank Policy Stance",
     short: "Policy stance",

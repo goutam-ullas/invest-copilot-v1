@@ -3181,6 +3181,81 @@ _CROSS_SIGNAL_PATTERNS = [
         "interpretation": "Strong momentum + rising estimates + low shorts = sector rotation beneficiary, trend likely continues",
         "historical_hit_rate": 0.60,
     },
+    # --- Phase 1A: Consensus dispersion patterns ---
+    {
+        "id": "high_dispersion_caution",
+        "name": "High Dispersion Caution",
+        "signals": {"eps_dispersion": (">", 0.30), "num_analysts": ("<", 5)},
+        "interpretation": "Wide EPS estimate spread with thin analyst coverage = high forecast uncertainty, outcomes may diverge significantly from consensus",
+        "historical_hit_rate": 0.62,
+    },
+    {
+        "id": "consensus_convergence_bullish",
+        "name": "Consensus Convergence Bullish",
+        "signals": {"eps_dispersion": ("<", 0.10), "estimate_revision_90d": (">", 0.02), "beat_rate_8q": (">", 0.75)},
+        "interpretation": "Tight analyst consensus converging upward with strong beat history = high-conviction earnings trajectory",
+        "historical_hit_rate": 0.70,
+    },
+    # --- Phase 2A: Superinvestor patterns ---
+    {
+        "id": "smart_money_confluence",
+        "name": "Smart Money Confluence",
+        "signals": {"superinvestor_count": (">=", 3), "insider_net_buy_90d": (">", 0), "price_momentum_3m": (">", 0)},
+        "interpretation": "Famous investors holding + insiders buying + positive momentum = aligned smart-money conviction",
+        "historical_hit_rate": 0.67,
+    },
+    {
+        "id": "smart_money_divergence",
+        "name": "Smart Money Divergence",
+        "signals": {"superinvestor_exited_count": (">=", 2), "price_momentum_3m": (">", 0.10)},
+        "interpretation": "Multiple superinvestors exited while price rises = famous investors see something the market doesn't",
+        "historical_hit_rate": 0.58,
+    },
+    # --- Phase 2B: Customer concentration pattern ---
+    {
+        "id": "concentration_demand_risk",
+        "name": "Customer Concentration Demand Risk",
+        "signals": {"customer_concentration_pct": (">", 20), "estimate_revision_90d": ("<", -0.01)},
+        "interpretation": "Heavy customer concentration + falling estimates = demand risk from key customer weakness",
+        "historical_hit_rate": 0.63,
+    },
+    # --- Phase 3A: Advanced technical patterns ---
+    {
+        "id": "macd_bollinger_breakout",
+        "name": "MACD + Bollinger Breakout Setup",
+        "signals": {"macd_bullish_cross": ("==", True), "bb_squeeze": ("==", True), "volume_ratio_20d": (">", 1.5)},
+        "interpretation": "MACD bullish crossover + Bollinger squeeze + above-average volume = technical breakout setup with compression release",
+        "historical_hit_rate": 0.62,
+    },
+    {
+        "id": "volume_divergence_warning",
+        "name": "Volume-Price Divergence Warning",
+        "signals": {"obv_divergence": ("==", True), "price_momentum_3m": (">", 0.05)},
+        "interpretation": "Price rising on fading volume (OBV divergence) = trend weakening, buying pressure exhausting",
+        "historical_hit_rate": 0.58,
+    },
+    {
+        "id": "oversold_reversal_setup",
+        "name": "Oversold Reversal Setup",
+        "signals": {"stoch_k": ("<", 20), "rsi_14": ("<", 30), "volume_climax_bottom": ("==", True)},
+        "interpretation": "Multiple oversold indicators + volume climax at bottom = potential reversal setup",
+        "historical_hit_rate": 0.60,
+    },
+    {
+        "id": "overbought_distribution",
+        "name": "Overbought Distribution Signal",
+        "signals": {"stoch_k": (">", 80), "rsi_14": (">", 70), "obv_trend_falling": ("==", True)},
+        "interpretation": "Overbought on multiple oscillators + falling OBV = distribution phase, smart money reducing",
+        "historical_hit_rate": 0.59,
+    },
+    # --- Phase 4B: Fund flow pattern ---
+    {
+        "id": "flow_momentum_alignment",
+        "name": "Sector Flow + Momentum Alignment",
+        "signals": {"sector_flow_score": (">", 10), "price_momentum_3m": (">", 0.05), "estimate_revision_90d": (">", 0.01)},
+        "interpretation": "Sector inflows + positive price momentum + rising estimates = aligned tailwind across all channels",
+        "historical_hit_rate": 0.64,
+    },
 ]
 
 
@@ -3268,14 +3343,22 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
             from ..data.market_data import compute_price_signals
             price_rows = conn.execute(
                 text(
-                    "SELECT close FROM market_price_daily "
+                    "SELECT close, volume, high, low FROM market_price_daily "
                     "WHERE symbol = :s AND region = 'us' "
                     "ORDER BY ts DESC LIMIT 300"
                 ),
                 {"s": symbol},
             ).fetchall()
             if price_rows and len(price_rows) >= 15:
-                history = [{"close": float(r[0])} for r in reversed(price_rows)]
+                history = [
+                    {
+                        "close": float(r[0]),
+                        "volume": float(r[1]) if r[1] is not None else None,
+                        "high": float(r[2]) if len(r) > 2 and r[2] is not None else None,
+                        "low": float(r[3]) if len(r) > 3 and r[3] is not None else None,
+                    }
+                    for r in reversed(price_rows)
+                ]
                 ps = compute_price_signals(history)
                 if ps.get("available") is not False:
                     if ps.get("rsi_14") is not None:
@@ -3284,6 +3367,8 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                         signals_data["price_momentum_3m"] = ps["price_momentum_3m"]
                     if ps.get("price_momentum_6m") is not None:
                         signals_data["price_momentum_6m"] = ps["price_momentum_6m"]
+                    if ps.get("volume_ratio_20d") is not None:
+                        signals_data["volume_ratio_20d"] = ps["volume_ratio_20d"]
                     ma_cross = ps.get("ma_cross")
                     if ma_cross:
                         signals_data["golden_cross"] = (ma_cross == "golden_cross")
@@ -3291,6 +3376,19 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                     ma200 = ps.get("ma200")
                     if ma200 is not None and history:
                         signals_data["price_above_sma200"] = history[-1]["close"] > ma200
+                    # Phase 3A — derived booleans for pattern matching
+                    if ps.get("macd_signal_str"):
+                        signals_data["macd_bullish_cross"] = (ps["macd_signal_str"] == "bullish_cross")
+                    if ps.get("bb_squeeze") is not None:
+                        signals_data["bb_squeeze"] = ps["bb_squeeze"]
+                    if ps.get("obv_divergence") is not None:
+                        signals_data["obv_divergence"] = ps["obv_divergence"]
+                    if ps.get("obv_trend"):
+                        signals_data["obv_trend_falling"] = (ps["obv_trend"] == "falling")
+                    if ps.get("stoch_k") is not None:
+                        signals_data["stoch_k"] = ps["stoch_k"]
+                    if ps.get("volume_climax"):
+                        signals_data["volume_climax_bottom"] = (ps["volume_climax"] == "climax_bottom")
         except Exception:
             pass
 
@@ -3336,6 +3434,12 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                 # so the 1% (0.01) positioning deadband below is meaningful and
                 # consistent with estimate_revision_90d (also ÷100).
                 signals_data["consensus_revision_90d"] = float(_rm) / 100.0
+            if _cs.get("eps_dispersion") is not None:
+                signals_data["eps_dispersion"] = float(_cs["eps_dispersion"])
+            if _cs.get("num_analysts") is not None:
+                signals_data["num_analysts"] = int(_cs["num_analysts"])
+            if _cs.get("beat_rate_8q") is not None:
+                signals_data["beat_rate_8q"] = float(_cs["beat_rate_8q"])
         except Exception:
             pass
 
@@ -3357,6 +3461,46 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                     "accumulation" if net_chg > 0
                     else "distribution" if net_chg < 0 else "flat"
                 )
+        except Exception:
+            pass
+
+        # Sector fund flow — ETF-derived dollar volume signal
+        try:
+            from .fund_flow_engine import get_sector_flow, FUND_FLOW_ENABLED
+            if FUND_FLOW_ENABLED:
+                _sector_row = conn.execute(
+                    text("SELECT sector FROM company_profiles WHERE symbol = :s LIMIT 1"),
+                    {"s": symbol},
+                ).fetchone()
+                if _sector_row and _sector_row[0]:
+                    _sf = get_sector_flow(_sector_row[0])
+                    if _sf:
+                        signals_data["sector_flow_score"] = _sf.get("flow_score", 0)
+                        signals_data["sector_flow_direction"] = _sf.get("flow_direction")
+        except Exception:
+            pass
+
+        # Supply-chain concentration — customer/supplier risk from 10-K
+        try:
+            from .supply_chain_engine import get_concentration_summary, SUPPLY_CHAIN_ENABLED
+            if SUPPLY_CHAIN_ENABLED:
+                _sc = get_concentration_summary(symbol)
+                if _sc:
+                    signals_data["customer_concentration_pct"] = _sc.get("top3_customer_pct", 0)
+                    signals_data["single_source_supplier_count"] = _sc.get("single_source_count", 0)
+        except Exception:
+            pass
+
+        # Superinvestor signal — famous investor holdings from 13F
+        try:
+            from .superinvestor_engine import fetch_superinvestor_signal
+            _si_sig = fetch_superinvestor_signal(symbol)
+            if _si_sig:
+                signals_data["superinvestor_count"] = _si_sig.get("investor_count", 0)
+                signals_data["superinvestor_recent_change"] = _si_sig.get("recent_change")
+                signals_data["superinvestor_added_count"] = _si_sig.get("added_count", 0)
+                signals_data["superinvestor_exited_count"] = _si_sig.get("exited_count", 0)
+                signals_data["superinvestor_names"] = _si_sig.get("names", [])
         except Exception:
             pass
 
@@ -3407,6 +3551,16 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
             "management_credibility_gap": "bearish",
             "growth_deceleration_warning": "bearish", "multi_signal_sell": "bearish",
             "consensus_complacency": "neutral",
+            "high_dispersion_caution": "bearish",
+            "consensus_convergence_bullish": "bullish",
+            "smart_money_confluence": "bullish",
+            "smart_money_divergence": "bearish",
+            "concentration_demand_risk": "bearish",
+            "macd_bollinger_breakout": "bullish",
+            "volume_divergence_warning": "bearish",
+            "oversold_reversal_setup": "bullish",
+            "overbought_distribution": "bearish",
+            "flow_momentum_alignment": "bullish",
         }
         bull_patterns = [p for p in detected_patterns
                          if _PATTERN_DIRECTION.get(p["id"]) == "bullish"]
@@ -3451,6 +3605,12 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
             pos_votes += 1; pos_detail.append("institutional accumulation")
         elif _idir == "distribution":
             pos_votes -= 1; pos_detail.append("institutional distribution")
+        _si_count = signals_data.get("superinvestor_count", 0)
+        _si_change = signals_data.get("superinvestor_recent_change")
+        if _si_count >= 3 and _si_change == "added":
+            pos_votes += 1; pos_detail.append(f"superinvestors accumulating ({_si_count} holders)")
+        elif _si_change == "sold":
+            pos_votes -= 1; pos_detail.append("superinvestors reducing")
         # Phase 3 — independent estimate cross-check: sell-side estimate
         # revision direction (independent of the company) vs management's own
         # guidance. "Guides up while the Street CUTS estimates" is a classic

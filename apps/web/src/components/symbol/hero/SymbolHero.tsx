@@ -32,6 +32,7 @@ import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
 import ChartMovesPanel from "./ChartMovesPanel";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
+import { SuperinvestorLine } from "./SuperinvestorLine";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import type { HoldingSnapshot } from "@/lib/signals";
@@ -830,6 +831,10 @@ export function SymbolHero({
           status={consensusTrendStatus}
         />
         </div>
+        <SuperinvestorLine
+          superinvestor={data?.superinvestor}
+          gated={data?.gated}
+        />
       </div>
     </>
   );

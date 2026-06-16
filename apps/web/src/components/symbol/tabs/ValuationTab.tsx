@@ -33,6 +33,7 @@ import { SotpWaterfall } from "../valuation/SotpWaterfall";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
 import { ConsensusTrendPanel } from "../valuation/ConsensusTrendPanel";
+import { ConsensusDispersionCard } from "../valuation/ConsensusDispersionCard";
 // 2026-05-15 IA redesign: FinancialsTab folded into Valuation & Quality
 // so the methodology (headline + sensitivity + comps) sits next to the
 // proof-of-quality (forensic flags + capital allocation + segments).
@@ -450,6 +451,11 @@ export function ValuationTab(props: ValuationTabProps) {
           and Dawo's own sensitivities so users have Street context
           before they dive into the methodology sub-analyses. */}
       {symbol && <ConsensusTrendPanel symbol={symbol} />}
+      <ConsensusDispersionCard
+        dispersion={data?.consensus_dispersion}
+        symbol={symbol || ""}
+        gated={data?.gated}
+      />
 
       {/* ─── Group 3: Sensitivities ───────────────────────────── */}
       {/* Named drivers first (digestible business language), abstract

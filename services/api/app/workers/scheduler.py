@@ -2613,6 +2613,41 @@ def job_guidance_consistency_refresh():
         log.exception("scheduler: guidance_consistency_refresh failed: %s", e)
 
 
+def job_supply_chain_refresh():
+    """Monthly refresh of supply-chain / customer-concentration extraction.
+    Haiku-powered, runs against latest 10-K filings."""
+    log.info("scheduler: supply_chain_refresh starting")
+    try:
+        from app.engines.supply_chain_engine import run_supply_chain_refresh
+        result = run_supply_chain_refresh(region="us")
+        log.info("scheduler: supply_chain_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: supply_chain_refresh failed: %s", e)
+
+
+def job_superinvestor_refresh():
+    """Weekly refresh of superinvestor 13F holdings. Loops over curated filers,
+    diffs current vs prior 13F, upserts into superinvestor_holdings."""
+    log.info("scheduler: superinvestor_refresh starting")
+    try:
+        from app.engines.superinvestor_engine import run_superinvestor_refresh
+        result = run_superinvestor_refresh(region="us")
+        log.info("scheduler: superinvestor_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: superinvestor_refresh failed: %s", e)
+
+
+def job_fund_flow_refresh():
+    """Daily refresh of sector fund-flow signals from ETF dollar volume."""
+    log.info("scheduler: fund_flow_refresh starting")
+    try:
+        from app.engines.fund_flow_engine import run_fund_flow_refresh
+        result = run_fund_flow_refresh(region="us")
+        log.info("scheduler: fund_flow_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: fund_flow_refresh failed: %s", e)
+
+
 def job_energy_macro_refresh():
     """B3.b — weekly refresh of independent energy macro panel (Baker Hughes
     NA rig count + EIA weekly petroleum status + OPEC press releases) into
@@ -3298,6 +3333,34 @@ def start_scheduler():
         job_energy_macro_refresh,
         CronTrigger(day_of_week="sat", hour=3, minute=30),
         id="energy_macro_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Supply-chain extraction — monthly (1st of month, 03:00 UTC). Haiku-powered.
+    sched.add_job(
+        job_supply_chain_refresh,
+        CronTrigger(day=1, hour=3, minute=0),
+        id="supply_chain_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Superinvestor 13F refresh — weekly Sunday 02:10 UTC. Loops over curated
+    # filers, diffs current vs prior 13F, upserts into superinvestor_holdings.
+    sched.add_job(
+        job_superinvestor_refresh,
+        CronTrigger(day_of_week="sun", hour=2, minute=10),
+        id="superinvestor_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Fund flow — daily after market close (22:30 UTC = 6:30pm ET).
+    sched.add_job(
+        job_fund_flow_refresh,
+        CronTrigger(hour=22, minute=30),
+        id="fund_flow_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

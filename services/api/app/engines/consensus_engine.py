@@ -1036,8 +1036,23 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
                 return None
 
             ntm_eps_est = est_row[0]
+            eps_est_high = est_row[1]
+            eps_est_low = est_row[2]
             ntm_rev_est = est_row[3]
             num_analysts = est_row[4]
+
+            # EPS estimate dispersion — how wide the analyst range is
+            eps_dispersion: float | None = None
+            dispersion_signal: str | None = None
+            consensus_conviction: str | None = None
+            if eps_est_high and eps_est_low and ntm_eps_est and abs(ntm_eps_est) > 0.01:
+                eps_dispersion = round((eps_est_high - eps_est_low) / abs(ntm_eps_est), 3)
+                if eps_dispersion > 0.30:
+                    dispersion_signal = "high"
+                elif eps_dispersion > 0.15:
+                    dispersion_signal = "moderate"
+                else:
+                    dispersion_signal = "low"
 
             # Sell-side price target — try FMP first, Finnhub fallback
             sell_side_pt_mean: float | None = None
@@ -1070,6 +1085,25 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             rating_mom = compute_rating_momentum(sym, conn)
             guidance_gap = compute_guidance_vs_consensus_gap(sym, conn)
 
+            # Consensus conviction composite — combines coverage depth, dispersion, revision breadth
+            _cconv_score = 0
+            if num_analysts and num_analysts >= 10:
+                _cconv_score += 1
+            if dispersion_signal == "low":
+                _cconv_score += 1
+            elif dispersion_signal == "high":
+                _cconv_score -= 1
+            if revision_breadth is not None and abs(revision_breadth) > 0.6:
+                _cconv_score += 1
+            if beat_info.get("beat_rate_8q") is not None and beat_info["beat_rate_8q"] >= 0.75:
+                _cconv_score += 1
+            if _cconv_score >= 3:
+                consensus_conviction = "high"
+            elif _cconv_score >= 1:
+                consensus_conviction = "medium"
+            else:
+                consensus_conviction = "low"
+
             # Phase 7.27/I3 — bucket distribution from sell_side_ratings.
             # Aggregates the strong_buy + buy / hold / sell + strong_sell
             # counts from the most recent rating row. The data is already
@@ -1101,6 +1135,11 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
         return {
             "symbol": sym,
             "ntm_eps_est": ntm_eps_est,
+            "eps_est_high": eps_est_high,
+            "eps_est_low": eps_est_low,
+            "eps_dispersion": eps_dispersion,
+            "dispersion_signal": dispersion_signal,
+            "consensus_conviction": consensus_conviction,
             "ntm_rev_est": ntm_rev_est,
             "num_analysts": num_analysts,
             "sell_side_pt_mean": sell_side_pt_mean,

@@ -346,6 +346,17 @@ class QuantBriefing:
                 lines.append(f"  Beat streak: {c['beat_streak']} quarters")
             if c.get("beat_rate_8q") is not None:
                 lines.append(f"  Beat rate (8Q): {c['beat_rate_8q']:.0%}")
+            # Consensus conviction block
+            if c.get("eps_dispersion") is not None:
+                lines.append(f"\n### CONSENSUS CONVICTION")
+                lines.append(f"  EPS estimate range: ${c.get('eps_est_low', 0):.2f} - ${c.get('eps_est_high', 0):.2f}")
+                lines.append(f"  EPS dispersion: {c['eps_dispersion']:.1%} ({c.get('dispersion_signal', 'unknown')})")
+                if c.get("sell_side_dispersion") is not None:
+                    lines.append(f"  PT dispersion: {c['sell_side_dispersion']:.1%}")
+                if c.get("num_analysts"):
+                    lines.append(f"  Coverage depth: {c['num_analysts']} analysts")
+                if c.get("consensus_conviction"):
+                    lines.append(f"  Conviction composite: {c['consensus_conviction']}")
 
         # ── Sell-Side ───────────────────────────────────────────────
         if self.sell_side:
@@ -429,6 +440,37 @@ class QuantBriefing:
                 lines.append(f"  Annualized vol: {t['ann_vol']:.1%}")
             if t.get("var_95_1d") is not None:
                 lines.append(f"  VaR (95%, 1d): {t['var_95_1d']:.2%}")
+
+            # Extended technicals (Phase 3A)
+            _has_ext = any(t.get(k) is not None for k in (
+                "macd_signal_str", "bb_pct_b", "obv_trend", "stoch_signal", "pivot",
+            ))
+            if _has_ext:
+                lines.append(f"\n### TECHNICAL SIGNALS (EXTENDED)")
+                if t.get("macd_signal_str"):
+                    lines.append(
+                        f"  MACD(12,26,9): {t['macd_signal_str']}"
+                        f" (histogram {t.get('macd_histogram', 0):+.4f})"
+                    )
+                if t.get("bb_pct_b") is not None:
+                    squeeze_tag = " [SQUEEZE]" if t.get("bb_squeeze") else ""
+                    lines.append(f"  Bollinger %B: {t['bb_pct_b']:.2f}{squeeze_tag}")
+                if t.get("obv_trend"):
+                    div_tag = " [DIVERGENCE]" if t.get("obv_divergence") else ""
+                    lines.append(f"  OBV trend: {t['obv_trend']}{div_tag}")
+                if t.get("volume_climax"):
+                    lines.append(f"  Volume climax: {t['volume_climax']}")
+                if t.get("stoch_k") is not None:
+                    lines.append(
+                        f"  Stochastic(14,3): %K={t['stoch_k']:.0f} %D={t.get('stoch_d', 0):.0f}"
+                        f" ({t.get('stoch_signal', 'neutral')})"
+                    )
+                if t.get("pivot") is not None:
+                    lines.append(
+                        f"  Pivot levels: S1=${t.get('pivot_s1', 0):.2f}"
+                        f" / P=${t['pivot']:.2f}"
+                        f" / R1=${t.get('pivot_r1', 0):.2f}"
+                    )
 
         # ── Filing Sentiment ────────────────────────────────────────
         if self.filing_sentiment:
@@ -1012,6 +1054,72 @@ class QuantBriefing:
                 _dyn_present["institutional"] = True
         except Exception as _e:
             log.debug("quant_briefing 13F block failed for %s: %s", self.symbol, _e)
+
+        # ── Superinvestor Ownership (SEC 13F — MARKET_DERIVED) ─────
+        try:
+            from .superinvestor_engine import fetch_superinvestor_signal
+            si_sig = fetch_superinvestor_signal(self.symbol)
+            if si_sig and si_sig.get("has_known_holders"):
+                asof = si_sig.get("as_of") or "n/a"
+                lines.append(f"\n### TRACKED INVESTOR OWNERSHIP (13F, as of {asof})")
+                lines.append(f"  Known superinvestor holders: {si_sig.get('investor_count', 0)}")
+                if si_sig.get("names"):
+                    lines.append(f"  Top names: {', '.join(si_sig['names'][:5])}")
+                if si_sig.get("added_count"):
+                    lines.append(f"  Recently added: {si_sig['added_count']} investors")
+                if si_sig.get("exited_count"):
+                    lines.append(f"  Recently exited: {si_sig['exited_count']} investors")
+                lines.append(f"  Net sentiment: {si_sig.get('recent_change', 'unknown')}")
+        except Exception as _e:
+            log.debug("quant_briefing superinvestor block failed for %s: %s", self.symbol, _e)
+
+        # ── Supply Chain / Customer Concentration (COMPANY-REPORTED) ──
+        try:
+            from .supply_chain_engine import get_concentration_summary, get_latest_supply_chain, SUPPLY_CHAIN_ENABLED
+            if SUPPLY_CHAIN_ENABLED:
+                sc_summary = get_concentration_summary(self.symbol)
+                if sc_summary:
+                    lines.append(f"\n### KEY CUSTOMERS / SUPPLIERS (COMPANY-REPORTED)")
+                    lines.append(f"  Concentration risk: {sc_summary['concentration_risk']}")
+                    lines.append(f"  Top 3 customers: {sc_summary['top3_customer_pct']:.0f}% of revenue")
+                    if sc_summary.get("top_customer_name"):
+                        lines.append(f"  Largest customer: {sc_summary['top_customer_name']}")
+                    lines.append(f"  Customers: {sc_summary['customer_count']} | Suppliers: {sc_summary['supplier_count']}")
+                    if sc_summary.get("single_source_count"):
+                        lines.append(f"  Single-source supplier dependencies: {sc_summary['single_source_count']}")
+        except Exception as _e:
+            log.debug("quant_briefing supply-chain block failed for %s: %s", self.symbol, _e)
+
+        # ── Sector Fund Flows (Phase 4B — MARKET_DERIVED) ─────────
+        try:
+            from .fund_flow_engine import get_sector_flow, FUND_FLOW_ENABLED
+            if FUND_FLOW_ENABLED and self.symbol:
+                _sector = None
+                if hasattr(self, '_sector'):
+                    _sector = self._sector
+                if not _sector:
+                    try:
+                        from ..db import get_engine as _ge
+                        with _ge().connect() as _fc:
+                            _sr = _fc.execute(
+                                text("SELECT sector FROM company_profiles WHERE symbol = :s LIMIT 1"),
+                                {"s": self.symbol},
+                            ).fetchone()
+                            if _sr:
+                                _sector = _sr[0]
+                    except Exception:
+                        pass
+                if _sector:
+                    _sf = get_sector_flow(_sector)
+                    if _sf:
+                        lines.append(f"\n### SECTOR FUND FLOWS ({_sector})")
+                        lines.append(f"  Flow direction: {_sf['flow_direction']} (score {_sf['flow_score']:+.1f})")
+                        if _sf.get("sector_rotation_rank"):
+                            lines.append(f"  Sector rotation rank: #{_sf['sector_rotation_rank']} of 11")
+                        if _sf.get("flow_acceleration"):
+                            lines.append(f"  Flow acceleration: {_sf['flow_acceleration']:+.1f}%")
+        except Exception as _e:
+            log.debug("quant_briefing fund_flow block failed for %s: %s", self.symbol, _e)
 
         # ── Short Interest (FINRA bi-monthly — MARKET_DERIVED) ──────
         # `###` header is REQUIRED so build_briefing_ledger tags it citable.

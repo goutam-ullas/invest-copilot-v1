@@ -209,10 +209,17 @@ def _upsert_history_rows(sym: str, region_key: str, source: str, rows: list[dict
                 "close": float(raw_close),
                 "volume": None,
                 "source": source,
+                "open": None,
+                "high": None,
+                "low": None,
             }
             raw_vol = row.get("volume")
             if raw_vol is not None:
                 rec["volume"] = float(raw_vol)
+            for ohlc_field in ("open", "high", "low"):
+                raw_val = row.get(ohlc_field)
+                if raw_val is not None:
+                    rec[ohlc_field] = float(raw_val)
             payload.append(rec)
         except Exception:
             continue
@@ -231,13 +238,16 @@ def _upsert_history_rows(sym: str, region_key: str, source: str, rows: list[dict
                 text(
                     """
                     INSERT INTO market_price_daily
-                      (symbol, region, ts, close, volume, source)
+                      (symbol, region, ts, close, volume, source, open, high, low)
                     VALUES
-                      (:symbol, :region, :ts, :close, :volume, :source)
+                      (:symbol, :region, :ts, :close, :volume, :source, :open, :high, :low)
                     ON CONFLICT(symbol, region, ts) DO UPDATE
                     SET close = EXCLUDED.close,
                         volume = COALESCE(EXCLUDED.volume, market_price_daily.volume),
                         source = COALESCE(EXCLUDED.source, market_price_daily.source),
+                        open = COALESCE(EXCLUDED.open, market_price_daily.open),
+                        high = COALESCE(EXCLUDED.high, market_price_daily.high),
+                        low = COALESCE(EXCLUDED.low, market_price_daily.low),
                         updated_at = now()
                     """
                 ),
@@ -1239,6 +1249,10 @@ def _history_from_polygon(sym: str, from_ts: int, to_ts: int) -> list[dict[str, 
             raw_vol = row.get("v")
             if raw_vol is not None:
                 out["volume"] = float(raw_vol)
+            for ohlc_key, ohlc_field in [("o", "open"), ("h", "high"), ("l", "low")]:
+                raw_val = row.get(ohlc_key)
+                if raw_val is not None:
+                    out[ohlc_field] = float(raw_val)
             rows.append(out)
         except Exception:
             continue
@@ -1607,6 +1621,155 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
                 tail_days = sum(1 for r in rets if abs(r - mean_r) > 2 * std_r)
                 tail_risk_pct = round(tail_days / len(rets), 4)
 
+    # --- Advanced technicals (Phase 3A) ---
+
+    # MACD(12,26,9)
+    macd_line: float | None = None
+    macd_signal_line: float | None = None
+    macd_histogram: float | None = None
+    macd_signal_str: str | None = None
+    if len(closes) >= 35:
+        def _ema(data: list[float], span: int) -> list[float]:
+            k = 2.0 / (span + 1)
+            out = [data[0]]
+            for i in range(1, len(data)):
+                out.append(data[i] * k + out[-1] * (1 - k))
+            return out
+
+        ema12 = _ema(closes, 12)
+        ema26 = _ema(closes, 26)
+        macd_series = [ema12[i] - ema26[i] for i in range(len(closes))]
+        signal_series = _ema(macd_series[25:], 9)  # signal from index 25 onward
+
+        if signal_series:
+            macd_line = round(macd_series[-1], 4)
+            macd_signal_line = round(signal_series[-1], 4)
+            macd_histogram = round(macd_line - macd_signal_line, 4)
+            if len(signal_series) >= 2:
+                prev_hist = macd_series[-2] - signal_series[-2]
+                if prev_hist <= 0 < macd_histogram:
+                    macd_signal_str = "bullish_cross"
+                elif prev_hist >= 0 > macd_histogram:
+                    macd_signal_str = "bearish_cross"
+                else:
+                    macd_signal_str = "bullish" if macd_histogram > 0 else "bearish"
+
+    # Bollinger Bands(20,2)
+    bb_upper: float | None = None
+    bb_lower: float | None = None
+    bb_pct_b: float | None = None
+    bb_squeeze: bool | None = None
+    if len(closes) >= 20:
+        sma20 = sum(closes[-20:]) / 20.0
+        std20 = (sum((c - sma20) ** 2 for c in closes[-20:]) / 20.0) ** 0.5
+        bb_upper = round(sma20 + 2 * std20, 2)
+        bb_lower = round(sma20 - 2 * std20, 2)
+        bw = bb_upper - bb_lower
+        if bw > 0:
+            bb_pct_b = round((latest - bb_lower) / bw, 3)
+        # Squeeze: bandwidth < 20th percentile of last 120 days
+        if len(closes) >= 120:
+            bandwidths = []
+            for j in range(120):
+                idx = len(closes) - 120 + j
+                if idx >= 20:
+                    _s = closes[idx - 20:idx]
+                    _m = sum(_s) / 20.0
+                    _sd = (sum((c - _m) ** 2 for c in _s) / 20.0) ** 0.5
+                    bandwidths.append(4 * _sd / _m if _m > 0 else 0)
+            if bandwidths:
+                cur_bw = bw / sma20 if sma20 > 0 else 0
+                sorted_bw = sorted(bandwidths)
+                pctl_20 = sorted_bw[max(0, int(len(sorted_bw) * 0.2))]
+                bb_squeeze = cur_bw < pctl_20
+
+    # OBV (On-Balance Volume)
+    obv_trend: str | None = None
+    obv_divergence: bool | None = None
+    if len(closes) >= 20 and len(valid_volumes) >= 20:
+        obv = [0.0]
+        for i in range(1, len(closes)):
+            vol = volumes[i] if i < len(volumes) and volumes[i] else 0
+            if closes[i] > closes[i - 1]:
+                obv.append(obv[-1] + vol)
+            elif closes[i] < closes[i - 1]:
+                obv.append(obv[-1] - vol)
+            else:
+                obv.append(obv[-1])
+        obv_20ago = obv[-20] if len(obv) >= 20 else obv[0]
+        if obv[-1] > obv_20ago * 1.01:
+            obv_trend = "rising"
+        elif obv[-1] < obv_20ago * 0.99:
+            obv_trend = "falling"
+        else:
+            obv_trend = "flat"
+        # Volume-price divergence
+        if mom_3m is not None:
+            if mom_3m > 0.05 and obv_trend == "falling":
+                obv_divergence = True
+            elif mom_3m < -0.05 and obv_trend == "rising":
+                obv_divergence = True
+            else:
+                obv_divergence = False
+
+    # Volume climax: volume > 3x 20d avg AND reversal candle
+    volume_climax: str | None = None
+    if len(valid_volumes) >= 20 and len(closes) >= 2:
+        avg_vol = sum(valid_volumes[-20:]) / 20.0
+        cur_vol = valid_volumes[-1] if valid_volumes else 0
+        if avg_vol > 0 and cur_vol > 3 * avg_vol:
+            highs = [r.get("high") for r in history if isinstance(r, dict) and r.get("high") is not None]
+            lows = [r.get("low") for r in history if isinstance(r, dict) and r.get("low") is not None]
+            if highs and lows and len(highs) >= 1 and len(lows) >= 1:
+                h = highs[-1]
+                l = lows[-1]
+                rng = h - l if h > l else 1.0
+                close_pos = (closes[-1] - l) / rng
+                if close_pos < 0.25:
+                    volume_climax = "climax_bottom"
+                elif close_pos > 0.75:
+                    volume_climax = "climax_top"
+
+    # Stochastic(14,3)
+    stoch_k: float | None = None
+    stoch_d: float | None = None
+    stoch_signal: str | None = None
+    highs_all = [r.get("high") for r in history if isinstance(r, dict) and r.get("high") is not None]
+    lows_all = [r.get("low") for r in history if isinstance(r, dict) and r.get("low") is not None]
+    if len(highs_all) >= 14 and len(lows_all) >= 14 and len(closes) >= 14:
+        k_values = []
+        for i in range(min(14, len(closes) - 13), len(closes) + 1):
+            h14 = max(highs_all[max(0, i - 14):i]) if i >= 14 else max(highs_all[:i])
+            l14 = min(lows_all[max(0, i - 14):i]) if i >= 14 else min(lows_all[:i])
+            rng = h14 - l14
+            if rng > 0:
+                k_values.append((closes[min(i - 1, len(closes) - 1)] - l14) / rng * 100)
+            else:
+                k_values.append(50.0)
+        if k_values:
+            stoch_k = round(k_values[-1], 1)
+            if len(k_values) >= 3:
+                stoch_d = round(sum(k_values[-3:]) / 3, 1)
+            if stoch_k is not None:
+                if stoch_k > 80:
+                    stoch_signal = "overbought"
+                elif stoch_k < 20:
+                    stoch_signal = "oversold"
+                else:
+                    stoch_signal = "neutral"
+
+    # Pivot support/resistance (classic: P=(H+L+C)/3)
+    pivot: float | None = None
+    pivot_s1: float | None = None
+    pivot_r1: float | None = None
+    if highs_all and lows_all:
+        h_prev = highs_all[-1]
+        l_prev = lows_all[-1]
+        c_prev = closes[-1]
+        pivot = round((h_prev + l_prev + c_prev) / 3, 2)
+        pivot_s1 = round(2 * pivot - h_prev, 2)
+        pivot_r1 = round(2 * pivot - l_prev, 2)
+
     return {
         "available": True,
         "price_momentum_1m": mom_1m,
@@ -1632,6 +1795,24 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
         "downside_capture": downside_capture,
         "upside_capture": upside_capture,
         "tail_risk_pct": tail_risk_pct,
+        # Phase 3A — advanced technicals
+        "macd_line": macd_line,
+        "macd_signal": macd_signal_line,
+        "macd_histogram": macd_histogram,
+        "macd_signal_str": macd_signal_str,
+        "bb_upper": bb_upper,
+        "bb_lower": bb_lower,
+        "bb_pct_b": bb_pct_b,
+        "bb_squeeze": bb_squeeze,
+        "obv_trend": obv_trend,
+        "obv_divergence": obv_divergence,
+        "volume_climax": volume_climax,
+        "stoch_k": stoch_k,
+        "stoch_d": stoch_d,
+        "stoch_signal": stoch_signal,
+        "pivot": pivot,
+        "pivot_s1": pivot_s1,
+        "pivot_r1": pivot_r1,
     }
 
 

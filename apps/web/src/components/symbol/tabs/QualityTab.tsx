@@ -42,6 +42,7 @@ import { ManagementCredibility } from "../catalysts/ManagementCredibility";
 import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
 import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
 import { QualityNarrative } from "../quality/QualityNarrative";
+import { TechnicalMomentumCard } from "../quality/TechnicalMomentumCard";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
 
@@ -217,6 +218,17 @@ export function QualityTab({
             }
           />
           <ForensicsGrid forensic={forensic} />
+        </>
+      )}
+
+      {/* ─── 4b. Price momentum signals ─────────────────────── */}
+      {data?.advanced_technicals && (
+        <>
+          <TabSectionDivider label="Price momentum signals" />
+          <TechnicalMomentumCard
+            technicals={data?.advanced_technicals}
+            gated={data?.gated}
+          />
         </>
       )}
 

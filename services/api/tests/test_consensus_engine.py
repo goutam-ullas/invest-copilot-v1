@@ -331,3 +331,102 @@ def test_run_earnings_backfill_empty_list(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
     result = run_earnings_backfill([])
     assert result == {"ok": True, "count": 0, "errors": 0}
+
+
+# ---------------------------------------------------------------------------
+# Phase 1A: EPS dispersion + consensus conviction
+# ---------------------------------------------------------------------------
+
+def test_eps_dispersion_computed(db_engine, monkeypatch):
+    """When eps_est_high/low/mean are all present, dispersion is computed."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda *a, **kw: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: None)
+
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO consensus_estimates
+              (symbol, region, period_type, period_end, eps_est_mean,
+               eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
+            VALUES ('GOOG', 'us', 'annual', '2027-12-31', 10.00, 12.00, 8.00, NULL, 15, '2026-06-01T00:00:00')
+        """))
+        conn.commit()
+
+    result = fetch_consensus_signals("GOOG")
+    assert result is not None
+    assert result["eps_est_high"] == pytest.approx(12.00)
+    assert result["eps_est_low"] == pytest.approx(8.00)
+    # (12 - 8) / |10| = 0.4
+    assert result["eps_dispersion"] == pytest.approx(0.4)
+    assert result["dispersion_signal"] == "high"
+
+
+def test_eps_dispersion_low(db_engine, monkeypatch):
+    """Tight consensus → dispersion_signal = 'low'."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda *a, **kw: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: None)
+
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO consensus_estimates
+              (symbol, region, period_type, period_end, eps_est_mean,
+               eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
+            VALUES ('MSFT', 'us', 'annual', '2027-06-30', 14.00, 14.50, 13.80, NULL, 20, '2026-06-01T00:00:00')
+        """))
+        conn.commit()
+
+    result = fetch_consensus_signals("MSFT")
+    assert result is not None
+    # (14.5 - 13.8) / |14| = 0.05
+    assert result["eps_dispersion"] == pytest.approx(0.05, abs=0.01)
+    assert result["dispersion_signal"] == "low"
+
+
+def test_eps_dispersion_none_when_mean_zero(db_engine, monkeypatch):
+    """eps_est_mean near zero → dispersion is None (avoid divide by zero)."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda *a, **kw: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: None)
+
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO consensus_estimates
+              (symbol, region, period_type, period_end, eps_est_mean,
+               eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
+            VALUES ('SNAP', 'us', 'annual', '2027-12-31', 0.005, 0.10, -0.10, NULL, 8, '2026-06-01T00:00:00')
+        """))
+        conn.commit()
+
+    result = fetch_consensus_signals("SNAP")
+    assert result is not None
+    assert result["eps_dispersion"] is None
+
+
+def test_consensus_conviction_high(db_engine, monkeypatch):
+    """High coverage + tight spread + strong beat rate → conviction = high."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda *a, **kw: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: None)
+
+    with db_engine.connect() as conn:
+        # Tight spread (low dispersion), 15 analysts
+        conn.execute(text("""
+            INSERT INTO consensus_estimates
+              (symbol, region, period_type, period_end, eps_est_mean,
+               eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
+            VALUES ('AAPL', 'us', 'annual', '2027-09-30', 7.50, 7.80, 7.30, NULL, 15, '2026-06-01T00:00:00')
+        """))
+        # Seed 8 beats for a high beat rate
+        for qtr in ["2025-09-30", "2025-06-30", "2025-03-31", "2024-12-31",
+                     "2024-09-30", "2024-06-30", "2024-03-31", "2023-12-31"]:
+            conn.execute(text("""
+                INSERT INTO earnings_actuals
+                  (symbol, period_end, actual_eps, estimated_eps, surprise_pct, surprise_dir, source)
+                VALUES ('AAPL', :pe, 2.0, 1.8, 11.0, 'beat', 'finnhub')
+            """), {"pe": qtr})
+        conn.commit()
+
+    result = fetch_consensus_signals("AAPL")
+    assert result is not None
+    assert result["consensus_conviction"] == "high"

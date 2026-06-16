@@ -61,6 +61,9 @@ FRESHNESS_HOURS = {
     "etf_analysis": 168,     # 7 days — ETF analysis (expense, performance, quality)
     "analyst_debate": 336,   # 14 days — full adversarial debate (event-driven refresh)
     "lead_analyst": 336,     # 14 days — Lead Analyst agentic loop (event-driven refresh)
+    "superinvestor": 720,    # 30 days — 13F is quarterly, check monthly
+    "supply_chain": 2160,    # 90 days — filing cadence
+    "fund_flow": 24,         # daily — dollar volume based
 }
 
 WARM_MAX_AGE_HOURS = 72  # 3 days

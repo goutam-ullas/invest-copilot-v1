@@ -979,6 +979,53 @@ def _build_data_quality_v1(checklist: dict[str, Any], out: dict[str, Any]) -> di
     }
 
 
+def _compute_tech_interpretations(tech: dict[str, Any], full: dict[str, Any]) -> list[dict[str, Any]]:
+    """Plain-English interpretations of multi-signal technical patterns."""
+    out: list[dict[str, Any]] = []
+    macd = tech.get("macd_signal_str")
+    squeeze = tech.get("bb_squeeze")
+    vol_ratio = tech.get("volume_ratio_20d")
+    obv_div = tech.get("obv_divergence")
+    obv_trend = tech.get("obv_trend")
+    stoch = tech.get("stoch_k")
+    rsi = full.get("rsi_14")
+    mom3 = full.get("price_momentum_3m")
+    climax = tech.get("volume_climax")
+
+    if macd == "bullish_cross" and squeeze and vol_ratio and vol_ratio > 1.5:
+        out.append({"id": "macd_bollinger_breakout", "tone": "good",
+                     "label": "Breakout setup forming",
+                     "detail": "Momentum turning positive while price was compressed — typically precedes a directional move"})
+    if obv_div and mom3 is not None and mom3 > 0.05:
+        out.append({"id": "volume_divergence", "tone": "warn",
+                     "label": "Volume not confirming price rise",
+                     "detail": "Price rising but buying volume fading — trend may be weakening"})
+    if stoch is not None and stoch < 20 and rsi is not None and rsi < 30:
+        if climax == "climax_bottom":
+            out.append({"id": "oversold_reversal", "tone": "good",
+                         "label": "Oversold with potential reversal",
+                         "detail": "Multiple indicators show extreme selling — setups like this bounce more often than not"})
+    if stoch is not None and stoch > 80 and rsi is not None and rsi > 70:
+        if obv_trend == "falling":
+            out.append({"id": "overbought_distribution", "tone": "warn",
+                         "label": "Overbought, distribution underway",
+                         "detail": "Overbought on multiple measures with fading volume — pullback risk elevated"})
+    if not out:
+        if macd == "bullish_cross":
+            out.append({"id": "macd_bullish", "tone": "good",
+                         "label": "Momentum turning positive",
+                         "detail": "Short-term trend shifting upward"})
+        elif macd == "bearish_cross":
+            out.append({"id": "macd_bearish", "tone": "warn",
+                         "label": "Momentum turning negative",
+                         "detail": "Short-term trend shifting downward"})
+        if squeeze:
+            out.append({"id": "bollinger_squeeze", "tone": "info",
+                         "label": "Low volatility, move building",
+                         "detail": "Price range compressed to unusually tight levels — a directional move often follows"})
+    return out
+
+
 def _strip_deep_fields(row: dict[str, Any]) -> dict[str, Any]:
     """Strip deep research fields for Starter users — keep verdict-level card only."""
     keep = {"symbol", "analyst_view", "conviction", "run_ts", "region", "sector",
@@ -1755,6 +1802,58 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             pass
 
+    # ── Advanced technicals enrichment (always, not just when momentum unknown) ──
+    _adv_tech: dict[str, Any] | None = None
+    if symbol:
+        try:
+            from ..data import market_data as _md_at
+            _hist_at = _md_at.fetch_daily_history(symbol, lookback_days=400, region=region)
+            if _hist_at:
+                _ps_at = _md_at.compute_price_signals(_hist_at)
+                if isinstance(_ps_at, dict):
+                    _tech: dict[str, Any] = {}
+                    for _atk in ("macd_signal_str", "macd_histogram", "bb_pct_b",
+                                 "bb_squeeze", "obv_trend", "obv_divergence",
+                                 "volume_climax", "stoch_k", "stoch_d",
+                                 "stoch_signal", "pivot", "pivot_s1", "pivot_r1",
+                                 "volume_ratio_20d"):
+                        if _ps_at.get(_atk) is not None:
+                            _tech[_atk] = _ps_at[_atk]
+                    if _tech:
+                        _tech["interpretations"] = _compute_tech_interpretations(_tech, _ps_at)
+                        _adv_tech = _tech
+        except Exception:
+            pass
+
+    # ── Consensus dispersion enrichment ──
+    _consensus_disp: dict[str, Any] | None = None
+    if symbol:
+        try:
+            from ..engines.consensus_engine import fetch_consensus_signals
+            _cs = fetch_consensus_signals(symbol)
+            if isinstance(_cs, dict) and _cs.get("eps_dispersion") is not None:
+                _consensus_disp = {
+                    "eps_dispersion": _cs["eps_dispersion"],
+                    "dispersion_signal": _cs.get("dispersion_signal"),
+                    "consensus_conviction": _cs.get("consensus_conviction"),
+                    "eps_est_high": _cs.get("eps_est_high"),
+                    "eps_est_low": _cs.get("eps_est_low"),
+                    "num_analysts": _cs.get("num_analysts"),
+                }
+        except Exception:
+            pass
+
+    # ── Superinvestor signal enrichment ──
+    _superinvestor: dict[str, Any] | None = None
+    if symbol:
+        try:
+            from ..engines.superinvestor_engine import fetch_superinvestor_signal
+            _si = fetch_superinvestor_signal(symbol)
+            if isinstance(_si, dict) and _si.get("has_known_holders"):
+                _superinvestor = _si
+        except Exception:
+            pass
+
     # ── Enrich guidance_outlook: treat "not_given" as neutral rather than unknown ──
     _guidance = (signals_best or {}).get("guidance_outlook") if isinstance(signals_best, dict) else None
     _g_label = (_guidance or {}).get("label") if isinstance(_guidance, dict) else None
@@ -2132,6 +2231,9 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "valuation": valuation,
         "debate": debate,
         "sources": sources,
+        "consensus_dispersion": _consensus_disp,
+        "superinvestor": _superinvestor,
+        "advanced_technicals": _adv_tech,
     }
 
 
@@ -6654,6 +6756,18 @@ def analyst_research(
                     "valuation": None,
                     "deep_dive": None,
                     "disclosure": DISCLOSURE_TEXT,
+                    "consensus_dispersion": {
+                        "dispersion_signal": (shaped.get("consensus_dispersion") or {}).get("dispersion_signal"),
+                        "consensus_conviction": (shaped.get("consensus_dispersion") or {}).get("consensus_conviction"),
+                    } if shaped.get("consensus_dispersion") else None,
+                    "superinvestor": {
+                        "has_known_holders": (shaped.get("superinvestor") or {}).get("has_known_holders"),
+                        "investor_count": (shaped.get("superinvestor") or {}).get("investor_count"),
+                        "recent_change": (shaped.get("superinvestor") or {}).get("recent_change"),
+                    } if shaped.get("superinvestor") else None,
+                    "advanced_technicals": {
+                        "interpretations": (shaped.get("advanced_technicals") or {}).get("interpretations"),
+                    } if shaped.get("advanced_technicals") else None,
                     "gated": True,
                     "upgrade_feature": "research_deep",
                 }

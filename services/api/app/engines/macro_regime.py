@@ -104,6 +104,84 @@ def classify_regime(panel: dict[str, float]) -> dict:
     }
 
 
+def classify_regional_regime(region: str, panel: dict[str, float] | None = None) -> dict:
+    """4-state regime classification for EU / JP / CN using regional macro data.
+
+    Falls back to 'expansion' when insufficient data. Same output shape as
+    ``classify_regime`` so consumers treat all regions uniformly.
+    """
+    if panel is None:
+        from .macro_panel import get_latest_panel
+        panel = get_latest_panel()
+
+    region = region.upper()
+    signals: list[str] = []
+
+    if region == "EU":
+        gdp = panel.get("eu_gdp_yoy")
+        cpi = panel.get("eu_cpi_yoy")
+        unr = panel.get("eu_unrate")
+        hy = panel.get("eu_hy_oas")
+        rate_10y = panel.get("de_10y_monthly")
+
+        if gdp is not None and float(gdp) < 0:
+            signals.append("gdp_contracting")
+        if cpi is not None and float(cpi) > 4:
+            signals.append("inflation_elevated")
+        if unr is not None and float(unr) > 8:
+            signals.append("unemployment_elevated")
+        if hy is not None and float(hy) > 4.5:
+            signals.append("hy_widening")
+    elif region == "JP":
+        gdp = panel.get("jp_gdp_yoy")
+        cpi = panel.get("jp_cpi_yoy")
+        unr = panel.get("jp_unrate")
+        rate_10y = panel.get("jp_10y_monthly")
+
+        if gdp is not None and float(gdp) < 0:
+            signals.append("gdp_contracting")
+        if cpi is not None and float(cpi) > 3:
+            signals.append("inflation_elevated")
+        if unr is not None and float(unr) > 3.5:
+            signals.append("unemployment_elevated")
+    elif region == "CN":
+        cpi = panel.get("cn_cpi_yoy")
+        pmi = panel.get("cn_pmi")
+
+        if pmi is not None and float(pmi) < 50:
+            signals.append("pmi_contraction")
+        if cpi is not None and float(cpi) < 0:
+            signals.append("deflation_risk")
+        if cpi is not None and float(cpi) > 5:
+            signals.append("inflation_elevated")
+    else:
+        return {
+            "region": region,
+            "regime": "expansion",
+            "expansion_score": 100,
+            "active_signals": [],
+        }
+
+    n = len(signals)
+    if n >= 3:
+        regime = "recession"
+    elif n >= 2:
+        regime = "late_cycle"
+    elif n == 1 and "gdp_contracting" in signals:
+        regime = "late_cycle"
+    elif n == 1:
+        regime = "expansion"
+    else:
+        regime = "expansion"
+
+    return {
+        "region": region,
+        "regime": regime,
+        "expansion_score": max(0, min(100, 100 - 20 * n)),
+        "active_signals": signals,
+    }
+
+
 # ── Persistence ───────────────────────────────────────────────────────
 
 

@@ -779,3 +779,49 @@ export type PriceDistribution = {
   computed_at: string;
   source: "monte_carlo_v1";
 };
+
+// ---------------------------------------------------------------------------
+// Phase 8 — New signal types (consensus dispersion, superinvestor, technicals)
+// ---------------------------------------------------------------------------
+
+export type ConsensusDispersion = {
+  eps_dispersion?: number | null;
+  dispersion_signal?: "high" | "moderate" | "low" | null;
+  consensus_conviction?: "high" | "medium" | "low" | null;
+  eps_est_high?: number | null;
+  eps_est_low?: number | null;
+  num_analysts?: number | null;
+};
+
+export type SuperinvestorSignal = {
+  has_known_holders?: boolean;
+  investor_count?: number | null;
+  names?: string[];
+  recent_change?: "added" | "sold" | "held" | "mixed" | null;
+  added_count?: number | null;
+  exited_count?: number | null;
+  as_of?: string | null;
+};
+
+export type TechInterpretation = {
+  id: string;
+  tone: "good" | "warn" | "bad" | "info";
+  label: string;
+  detail: string;
+};
+
+export type AdvancedTechnicals = {
+  macd_signal_str?: string | null;
+  bb_pct_b?: number | null;
+  bb_squeeze?: boolean | null;
+  obv_trend?: string | null;
+  obv_divergence?: boolean | null;
+  volume_climax?: string | null;
+  stoch_k?: number | null;
+  stoch_d?: number | null;
+  stoch_signal?: string | null;
+  pivot?: number | null;
+  pivot_s1?: number | null;
+  pivot_r1?: number | null;
+  interpretations?: TechInterpretation[];
+};

@@ -138,6 +138,12 @@ INDICATORS: list[MacroSeries] = [
     MacroSeries("eu_unrate",  "LRHUTTTTEZM156S", "labor", region="EU"),
     MacroSeries("gb_unrate",  "LRHUTTTTGBM156S", "labor", region="GB"),
     MacroSeries("jp_unrate",  "LRHUTTTTJPM156S", "labor", region="JP"),
+    # ── Phase 4A: International growth + activity ──────────────────
+    MacroSeries("eu_gdp_yoy",  "CLVMNACSCAB1GQEA19", "growth", region="EU", transform="yoy_pct"),
+    MacroSeries("jp_gdp_yoy",  "JPNRGDPEXP",          "growth", region="JP", transform="yoy_pct"),
+    MacroSeries("cn_pmi",      "BSCICP03CNM665S",     "activity", region="CN"),
+    MacroSeries("g7_cli",      "USALOLITONOSTSAM",     "cycle", region="global"),
+    MacroSeries("us_deficit",  "FYFSD",               "debt"),
 ]
 
 

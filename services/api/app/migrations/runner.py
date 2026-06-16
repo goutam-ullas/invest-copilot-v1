@@ -1018,6 +1018,26 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260614_0179",
         module="app.migrations.versions.v20260616_0180_seed_openai_ipo_watchlist",
     ),
+    Migration(
+        revision="20260616_0181",
+        down_revision="20260616_0180",
+        module="app.migrations.versions.v20260616_0181_superinvestor",
+    ),
+    Migration(
+        revision="20260616_0182",
+        down_revision="20260616_0181",
+        module="app.migrations.versions.v20260616_0182_supply_chain_edges",
+    ),
+    Migration(
+        revision="20260616_0183",
+        down_revision="20260616_0182",
+        module="app.migrations.versions.v20260616_0183_market_price_ohlc",
+    ),
+    Migration(
+        revision="20260616_0184",
+        down_revision="20260616_0183",
+        module="app.migrations.versions.v20260616_0184_fund_flow_signals",
+    ),
 ]
 
 

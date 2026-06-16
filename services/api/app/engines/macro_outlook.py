@@ -36,6 +36,11 @@ MACRO_OUTLOOK_ENABLED = os.getenv("MACRO_OUTLOOK_ENABLED", "0").lower() in (
     "true",
     "yes",
 )
+MACRO_OUTLOOK_STABLE_ONLY = os.getenv("MACRO_OUTLOOK_STABLE_ONLY", "1").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 MACRO_OUTLOOK_BACKFILL_YEARS = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
 
 # Canonical FRED series → (indicator, transform).
@@ -490,6 +495,13 @@ def refresh_macro_outlook(
         except Exception as e:
             log.warning("macro_outlook: gdpnow failed: %s", e)
             errors.append(f"gdpnow:{e}")
+
+    if quarterly_sep and MACRO_OUTLOOK_STABLE_ONLY:
+        notes["quarterly_stable_only"] = (
+            "MACRO_OUTLOOK_STABLE_ONLY=1 — skipping FOMC SEP, SPF, CBO (brittle fetchers). "
+            "Running FRED + GDPNow only."
+        )
+        quarterly_sep = False
 
     if quarterly_sep:
         # FOMC SEP.
