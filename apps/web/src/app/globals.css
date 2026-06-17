@@ -7529,11 +7529,15 @@ html { scroll-behavior: smooth; }
    8px vertical padding + `--border-soft` to match `.copilotMetricsStrip`
    (the left panel's line) so the two dividers align. */
 .portfolioTabRow {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: baseline; gap: 12px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--border-soft, var(--border));
 }
-.portfolioTabRow .accountFilter { margin-left: auto; }
+/* baseline (not center) so the title's text baseline lines up with the section
+   tabs AND with the ViewHeader / left metrics-strip titles (both baseline-
+   aligned) — otherwise the larger title sits ~3px lower than everything. The
+   account dropdown isn't text, so keep it vertically centered. */
+.portfolioTabRow .accountFilter { margin-left: auto; align-self: center; }
 .accountFilter {
   padding: 5px 10px; border-radius: 6px; font-size: 0.75rem;
   background: var(--card2); border: 1px solid var(--border); color: var(--fg);
