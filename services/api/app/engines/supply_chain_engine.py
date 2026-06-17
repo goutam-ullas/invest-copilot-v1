@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -21,6 +22,57 @@ from sqlalchemy import text
 from ..db import get_engine
 
 log = logging.getLogger(__name__)
+
+# ── Post-extraction noise filters ──────────────────────────────────────────
+# The Haiku extraction is faithful but noisy: it surfaces the company's own
+# acquired subsidiaries, competitors, financial investors, and bare category
+# labels alongside real customers/suppliers. These deterministic filters run
+# after extraction (prompt rules alone didn't reliably catch them).
+
+# Corporate suffixes / qualifiers stripped when normalizing a counterparty name
+# so "Coca-Cola HBC AG (CCHBC)" and "Coca-Cola HBC AG" collapse to one entity.
+_CORP_SUFFIXES = frozenset({
+    "inc", "incorporated", "corp", "corporation", "co", "company", "plc", "ltd",
+    "limited", "llc", "lp", "llp", "holdings", "holding", "group", "ag", "sa",
+    "nv", "se", "ab", "as", "oyj", "kk", "pte", "gmbh", "the",
+})
+
+# Investors / financial sponsors — never operational customers or suppliers.
+_INVESTOR_NAMES = frozenset({
+    "kkr", "blackstone", "apollo", "carlyle", "vista equity", "thoma bravo",
+    "silver lake", "tpg", "warburg pincus", "bain capital", "advent",
+    "general atlantic", "blackrock", "vanguard", "state street", "softbank",
+    "sequoia", "andreessen horowitz", "tiger global", "elliott management",
+    "icahn", "berkshire hathaway", "hellman friedman", "permira", "cvc capital",
+})
+
+# Markers the model itself attaches to non-current / internal entities.
+_OWN_ENTITY_MARKERS = (
+    "acquired", "former", "formerly", "discontinued", "wholly owned",
+    "wholly-owned", "subsidiary", "predecessor", "merged", "spun off", "spun-off",
+)
+
+# Bare category labels with no named entity — keep ONLY when a concentration or
+# revenue percentage is disclosed for the group (e.g. AVGO "distributors 42%").
+_GENERIC_LABELS = frozenset({
+    "customers", "suppliers", "vendors", "partners", "distributors", "resellers",
+    "channel partners", "end customers", "enterprise customers", "third parties",
+    "third party", "hyperscalers", "oems", "original equipment manufacturers",
+    "cloud service providers", "csps", "system integrators", "service providers",
+    "contract manufacturers", "third-party manufacturers", "manufacturing vendors",
+    "foundry partners", "carriers", "cellular network carriers", "ai model makers",
+    "government", "government entities", "retailers", "wholesalers",
+})
+
+
+def _norm_cp_name(name: str | None) -> str:
+    """Lowercase, drop parentheticals + punctuation + corporate suffixes,
+    collapse whitespace — so near-duplicate counterparty names merge."""
+    s = (name or "").lower()
+    s = re.sub(r"\([^)]*\)", " ", s)           # drop "(CCHBC)", "(acquired 2020)"
+    s = re.sub(r"[^a-z0-9 ]", " ", s)
+    toks = [t for t in s.split() if t and t not in _CORP_SUFFIXES]
+    return " ".join(toks).strip()
 
 SUPPLY_CHAIN_ENABLED = os.getenv("SUPPLY_CHAIN_ENABLED", "0").lower() in ("1", "true", "yes")
 SUPPLY_CHAIN_MODEL = os.getenv("SUPPLY_CHAIN_MODEL", "claude-haiku-4-5")
@@ -157,6 +209,10 @@ def extract_supply_chain(symbol: str, region: str = "us") -> dict[str, Any]:
 
     # Resolve counterparty symbols against coverage universe
     _resolve_symbols(eng, counterparties)
+
+    # Deterministic noise cleanup: drop own/acquired entities, investors,
+    # competitors (peer-set), and bare category labels; dedup near-dupes.
+    counterparties = _filter_counterparties(eng, sym, counterparties)
 
     as_of = filed_at if filed_at else datetime.now(timezone.utc)
     try:
@@ -319,6 +375,78 @@ def _normalize_response(raw: Any) -> list[dict]:
         if isinstance(props, dict) and isinstance(props.get("counterparties"), list):
             return props["counterparties"]
     return []
+
+
+def _filter_counterparties(eng, symbol: str, counterparties: list[dict]) -> list[dict]:
+    """Deterministic noise cleanup over the LLM extraction. Never raises.
+
+      - drop the issuer's own / acquired / former / discontinued entities
+      - drop investors / financial sponsors (never operational counterparties)
+      - drop bare category labels UNLESS a concentration/revenue % is disclosed
+      - drop likely competitors (resolved to a symbol in the issuer's peer set)
+      - dedup near-duplicate names (keep highest confidence, merge percentages)
+    """
+    if not counterparties:
+        return []
+    try:
+        issuer_norm = ""
+        peers: set[str] = set()
+        try:
+            with eng.connect() as conn:
+                row = conn.execute(text(
+                    "SELECT company_name FROM company_profiles WHERE symbol = :s LIMIT 1"
+                ), {"s": symbol}).fetchone()
+            if row and row[0]:
+                issuer_norm = _norm_cp_name(row[0])
+        except Exception:
+            pass
+        try:
+            from .comps_engine import fetch_comps
+            comps = fetch_comps(symbol) or {}
+            peers = {str(p).upper() for p in (comps.get("peer_symbols") or [])}
+        except Exception:
+            peers = set()
+
+        kept: list[dict] = []
+        for cp in counterparties:
+            name = cp.get("counterparty_name") or ""
+            norm = _norm_cp_name(name)
+            if not norm:
+                continue
+            low = name.lower()
+            has_pct = cp.get("concentration_pct") is not None or cp.get("revenue_pct") is not None
+            if any(m in low for m in _OWN_ENTITY_MARKERS):
+                continue
+            if issuer_norm and norm == issuer_norm:
+                continue
+            if any(inv in norm for inv in _INVESTOR_NAMES):
+                continue
+            if norm in _GENERIC_LABELS and not has_pct:
+                continue
+            sym2 = (cp.get("counterparty_symbol") or "").upper()
+            if sym2 and sym2 != symbol.upper() and sym2 in peers:
+                continue  # a peer named as customer/supplier is usually a competitor
+            kept.append(cp)
+
+        # Dedup by (normalized name, relation_type): keep the highest-confidence
+        # row, merging in any percentage/peer_analog its dropped twin carried.
+        merged: dict[tuple, dict] = {}
+        for cp in kept:
+            key = (_norm_cp_name(cp.get("counterparty_name")), cp.get("relation_type"))
+            cur = merged.get(key)
+            if cur is None:
+                merged[key] = dict(cp)
+                continue
+            keep, drop = (cp, cur) if (cp.get("confidence") or 0) > (cur.get("confidence") or 0) else (cur, cp)
+            keep = dict(keep)
+            for f in ("concentration_pct", "revenue_pct", "peer_analog"):
+                if keep.get(f) is None and drop.get(f) is not None:
+                    keep[f] = drop[f]
+            merged[key] = keep
+        return list(merged.values())
+    except Exception as e:
+        log.warning("supply_chain filter(%s) failed: %s", symbol, e)
+        return counterparties
 
 
 def _resolve_symbols(eng, counterparties: list[dict]) -> None:

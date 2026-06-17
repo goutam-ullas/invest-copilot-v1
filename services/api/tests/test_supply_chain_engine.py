@@ -11,6 +11,8 @@ from app.engines.supply_chain_engine import (
     get_latest_supply_chain,
     get_concentration_summary,
     _normalize_response,
+    _filter_counterparties,
+    _norm_cp_name,
 )
 
 
@@ -182,3 +184,66 @@ def test_normalize_response_garbage():
     assert _normalize_response("not json") == []
     assert _normalize_response({"foo": "bar"}) == []
     assert _normalize_response(None) == []
+
+
+# ---------------------------------------------------------------------------
+# _filter_counterparties — deterministic noise cleanup (dedup + own-entity /
+# competitor / investor / generic-label filters). Addresses the noise the
+# 5-name accuracy test surfaced (Mellanox, Groq, KKR, near-dupes).
+# ---------------------------------------------------------------------------
+
+def _cp(name, rel="customer", conf=0.9, conc=None, sym=None):
+    return {
+        "counterparty_name": name, "relation_type": rel, "confidence": conf,
+        "concentration_pct": conc, "revenue_pct": None, "peer_analog": None,
+        "counterparty_symbol": sym,
+    }
+
+
+def test_norm_cp_name_collapses_suffixes_and_parens():
+    assert _norm_cp_name("Coca-Cola HBC AG (CCHBC)") == _norm_cp_name("Coca-Cola HBC AG")
+    assert _norm_cp_name("Foxconn Technology Co., Ltd.") == "foxconn technology"
+
+
+def test_filter_dedups_near_duplicates(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {})
+    cps = [_cp("Coca-Cola HBC AG (CCHBC)", conf=0.8, conc=12.0),
+           _cp("Coca-Cola HBC AG", conf=0.95)]
+    out = _filter_counterparties(db_engine, "KO", cps)
+    assert len(out) == 1
+    assert out[0]["confidence"] == 0.95          # higher-confidence kept
+    assert out[0]["concentration_pct"] == 12.0   # pct merged from the dropped twin
+
+
+def test_filter_drops_own_acquired_entity(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {})
+    out = _filter_counterparties(db_engine, "NVDA", [_cp("Mellanox (Acquired 2020)", rel="supplier")])
+    assert out == []
+
+
+def test_filter_drops_investor(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {})
+    out = _filter_counterparties(db_engine, "AVGO", [_cp("KKR & Co. Inc.")])
+    assert out == []
+
+
+def test_filter_generic_label_needs_pct(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {})
+    out = _filter_counterparties(db_engine, "AVGO", [_cp("Hyperscalers"), _cp("Distributors", conc=42.0)])
+    names = {o["counterparty_name"] for o in out}
+    assert "Hyperscalers" not in names   # generic, no %
+    assert "Distributors" in names       # generic but carries a concentration %
+
+
+def test_filter_drops_peer_competitor(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {"peer_symbols": ["AMD"]})
+    out = _filter_counterparties(db_engine, "NVDA", [_cp("Advanced Micro Devices", sym="AMD")])
+    assert out == []
+
+
+def test_filter_keeps_real_counterparties(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {"peer_symbols": []})
+    cps = [_cp("Coca-Cola FEMSA, S.A.B. de C.V.", conf=0.95),
+           _cp("Cutrale Citrus Juices U.S.A., Inc.", rel="supplier", conf=0.9)]
+    out = _filter_counterparties(db_engine, "KO", cps)
+    assert len(out) == 2
