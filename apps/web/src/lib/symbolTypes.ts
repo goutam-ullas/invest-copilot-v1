@@ -825,3 +825,21 @@ export type AdvancedTechnicals = {
   pivot_r1?: number | null;
   interpretations?: TechInterpretation[];
 };
+
+export type SupplyChainParty = {
+  name?: string | null;
+  symbol?: string | null;
+  concentration_pct?: number | null;
+};
+
+export type SupplyChain = {
+  concentration_risk?: "HIGH" | "MEDIUM" | "LOW" | null;
+  top3_customer_pct?: number | null;
+  top_customer_name?: string | null;
+  customer_count?: number | null;
+  supplier_count?: number | null;
+  single_source_count?: number | null;
+  customers?: SupplyChainParty[]; // Pro only (slim payload omits these)
+  suppliers?: SupplyChainParty[]; // Pro only
+  as_of?: string | null;
+};

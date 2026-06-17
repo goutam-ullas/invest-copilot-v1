@@ -1854,6 +1854,34 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             pass
 
+    # ── Supply-chain concentration enrichment (customer/supplier counterparties) ──
+    _supply_chain: dict[str, Any] | None = None
+    if symbol:
+        try:
+            from ..engines.supply_chain_engine import (
+                get_concentration_summary as _get_sc_summary,
+                get_latest_supply_chain as _get_sc_edges,
+                SUPPLY_CHAIN_ENABLED as _SC_ON,
+            )
+            if _SC_ON:
+                _scs = _get_sc_summary(symbol)
+                if _scs:
+                    _edges = _get_sc_edges(symbol) or []
+                    def _party(rel):
+                        return [
+                            {"name": e.get("counterparty_name"), "symbol": e.get("counterparty_symbol"),
+                             "concentration_pct": e.get("concentration_pct")}
+                            for e in _edges if e.get("relation_type") == rel
+                        ][:8]
+                    _supply_chain = {
+                        **_scs,
+                        "customers": _party("customer"),
+                        "suppliers": _party("supplier"),
+                        "as_of": _edges[0].get("as_of") if _edges else None,
+                    }
+        except Exception:
+            pass
+
     # ── Enrich guidance_outlook: treat "not_given" as neutral rather than unknown ──
     _guidance = (signals_best or {}).get("guidance_outlook") if isinstance(signals_best, dict) else None
     _g_label = (_guidance or {}).get("label") if isinstance(_guidance, dict) else None
@@ -2234,6 +2262,7 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "consensus_dispersion": _consensus_disp,
         "superinvestor": _superinvestor,
         "advanced_technicals": _adv_tech,
+        "supply_chain": _supply_chain,
     }
 
 
@@ -6768,6 +6797,12 @@ def analyst_research(
                     "advanced_technicals": {
                         "interpretations": (shaped.get("advanced_technicals") or {}).get("interpretations"),
                     } if shaped.get("advanced_technicals") else None,
+                    "supply_chain": {
+                        "concentration_risk": (shaped.get("supply_chain") or {}).get("concentration_risk"),
+                        "customer_count": (shaped.get("supply_chain") or {}).get("customer_count"),
+                        "supplier_count": (shaped.get("supply_chain") or {}).get("supplier_count"),
+                        "single_source_count": (shaped.get("supply_chain") or {}).get("single_source_count"),
+                    } if shaped.get("supply_chain") else None,
                     "gated": True,
                     "upgrade_feature": "research_deep",
                 }

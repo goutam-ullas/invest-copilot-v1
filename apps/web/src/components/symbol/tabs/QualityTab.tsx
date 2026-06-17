@@ -43,6 +43,7 @@ import { GuidanceTrajectoryChart } from "../catalysts/GuidanceTrajectoryChart";
 import { TranscriptSignalsPanel } from "../catalysts/TranscriptSignalsPanel";
 import { QualityNarrative } from "../quality/QualityNarrative";
 import { TechnicalMomentumCard } from "../quality/TechnicalMomentumCard";
+import { SupplyChainCard } from "../quality/SupplyChainCard";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
 
@@ -227,6 +228,18 @@ export function QualityTab({
           <TabSectionDivider label="Price momentum signals" />
           <TechnicalMomentumCard
             technicals={data?.advanced_technicals}
+            gated={data?.gated}
+          />
+        </>
+      )}
+
+      {/* ─── 4c. Supply-chain concentration ─────────────────── */}
+      {data?.supply_chain?.concentration_risk && (
+        <>
+          <TabSectionDivider label="Supply-chain concentration" />
+          <SupplyChainCard
+            supplyChain={data?.supply_chain}
+            symbol={symbol || data?.symbol || ""}
             gated={data?.gated}
           />
         </>
