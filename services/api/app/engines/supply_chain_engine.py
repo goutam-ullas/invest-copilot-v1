@@ -88,6 +88,14 @@ SUPPLY_CHAIN_ENABLED = os.getenv("SUPPLY_CHAIN_ENABLED", "0").lower() in ("1", "
 # — same failure mode that moved ipo_prospectus_engine + assumptions_researcher
 # to claude-sonnet-4-6. Env-overridable. A/B measured by scripts/supply_chain_eval.py.
 SUPPLY_CHAIN_MODEL = os.getenv("SUPPLY_CHAIN_MODEL", "claude-sonnet-4-6")
+# Phase 2 — semantic verifier pass. The eval showed a model-tier swap alone does
+# NOT cut the residual noise (private competitors, descriptive generics leak on
+# both Haiku and Sonnet); those need a SEMANTIC adjudication the deterministic
+# filter can't do. A second LLM pass judges each surviving candidate. Additive,
+# flag-gated, fail-open. Cost-optimal pairing per the eval = cheap extract +
+# Sonnet verify.
+SUPPLY_CHAIN_VERIFY = os.getenv("SUPPLY_CHAIN_VERIFY", "0").lower() in ("1", "true", "yes")
+SUPPLY_CHAIN_VERIFY_MODEL = os.getenv("SUPPLY_CHAIN_VERIFY_MODEL", "claude-sonnet-4-6")
 SUPPLY_CHAIN_MAX_INPUT_CHARS = int(os.getenv("SUPPLY_CHAIN_MAX_INPUT_CHARS", "80000"))
 SUPPLY_CHAIN_MIN_CONFIDENCE = float(os.getenv("SUPPLY_CHAIN_MIN_CONFIDENCE", "0.6"))
 
@@ -225,6 +233,11 @@ def extract_supply_chain(symbol: str, region: str = "us") -> dict[str, Any]:
     # Deterministic noise cleanup: drop own/acquired entities, investors,
     # competitors (peer-set), and bare category labels; dedup near-dupes.
     counterparties = _filter_counterparties(eng, sym, counterparties)
+
+    # Phase 2 — semantic verifier pass (flag-gated) for the residual noise the
+    # deterministic filter can't judge (private competitors, descriptive generics).
+    if SUPPLY_CHAIN_VERIFY:
+        counterparties = _verify_counterparties(sym, counterparties)
 
     as_of = filed_at if filed_at else datetime.now(timezone.utc)
     try:
@@ -466,6 +479,99 @@ def _filter_counterparties(eng, symbol: str, counterparties: list[dict]) -> list
     except Exception as e:
         log.warning("supply_chain filter(%s) failed: %s", symbol, e)
         return counterparties
+
+
+_VERIFY_SYSTEM = """\
+You are auditing a list of counterparties an extractor pulled from {symbol}'s SEC filing.
+For EACH item, decide whether it is a genuine, current, EXTERNAL, specifically-NAMED
+customer or supplier of {symbol}.
+
+Set keep=false (reject) if the item is ANY of:
+- a competitor or peer of {symbol} (not a customer/supplier)
+- {symbol}'s own subsidiary, brand, or an acquired/former/discontinued entity
+- an investor, shareholder, lender, or financial sponsor (e.g. a PE/VC firm)
+- a generic category or descriptor rather than a specific named company
+  ("hyperscalers", "cloud service providers", "OEMs", "enterprise customers",
+  "major customers") — UNLESS a specific concentration/revenue percentage is
+  disclosed for that group, in which case keep it and record the percentage
+- vague / not actually identifiable as a real entity
+
+Set keep=true only for real, named, current external customers/suppliers (or a
+category that carries a disclosed concentration %). Return a verdict for every
+input item, preserving its exact name.
+"""
+
+_VERIFY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "keep": {"type": "boolean"},
+                    "reason": {"type": "string"},
+                    "concentration_pct": {"type": ["number", "null"]},
+                },
+                "required": ["name", "keep"],
+            },
+        },
+    },
+    "required": ["verdicts"],
+}
+
+
+def _verify_counterparties(symbol: str, counterparties: list[dict]) -> list[dict]:
+    """Phase-2 semantic verifier: a second LLM pass that drops competitors /
+    own-or-acquired entities / investors / generic descriptors the deterministic
+    filter can't judge. Fail-open (returns input unchanged on any error) — the
+    deterministic filter already ran, so a verifier failure never loses recall.
+    """
+    if not counterparties:
+        return counterparties
+    try:
+        listing = "\n".join(
+            f"{i}. {c.get('counterparty_name')} ({c.get('relation_type')})"
+            for i, c in enumerate(counterparties)
+        )
+        from ..integrations.openai_llm import _call_claude
+        raw = _call_claude(
+            system=_VERIFY_SYSTEM.format(symbol=symbol),
+            user=f"Counterparties extracted for {symbol}:\n{listing}\n\nReturn a keep/reject verdict for each.",
+            schema_hint=_VERIFY_SCHEMA,
+            model=SUPPLY_CHAIN_VERIFY_MODEL,
+        )
+        verdicts = raw.get("verdicts") if isinstance(raw, dict) else None
+        if not isinstance(verdicts, list) or not verdicts:
+            return counterparties  # fail-open
+        # Map verdicts back to candidates by normalized name; default keep=True
+        # for any candidate the verifier omitted (don't silently drop on a
+        # partial response).
+        drop: set[str] = set()
+        pct: dict[str, float] = {}
+        for v in verdicts:
+            if not isinstance(v, dict):
+                continue
+            nm = _norm_cp_name(v.get("name"))
+            if not nm:
+                continue
+            if v.get("keep") is False:
+                drop.add(nm)
+            if v.get("concentration_pct") is not None:
+                pct[nm] = v["concentration_pct"]
+        out = []
+        for c in counterparties:
+            nm = _norm_cp_name(c.get("counterparty_name"))
+            if nm in drop:
+                continue
+            if c.get("concentration_pct") is None and nm in pct:
+                c = {**c, "concentration_pct": pct[nm]}
+            out.append(c)
+        return out
+    except Exception as e:
+        log.warning("supply_chain verify(%s) failed: %s", symbol, e)
+        return counterparties  # fail-open
 
 
 def _resolve_symbols(eng, counterparties: list[dict]) -> None:

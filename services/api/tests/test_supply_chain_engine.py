@@ -266,3 +266,49 @@ def test_filter_keeps_generic_label_with_pct(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {})
     out = _filter_counterparties(db_engine, "AVGO", [_cp("All major cloud service providers", conc=35.0)])
     assert len(out) == 1
+
+
+# ---------------------------------------------------------------------------
+# _verify_counterparties — Phase-2 semantic verifier (mocked LLM). Drops what
+# the deterministic filter can't judge (private competitors, descriptive
+# generics); fail-open on error / partial response.
+# ---------------------------------------------------------------------------
+
+def test_verify_drops_rejected_keeps_approved(monkeypatch):
+    import app.engines.supply_chain_engine as sce
+    cands = [_cp("TSMC", rel="supplier", conf=0.9), _cp("Groq, Inc.", rel="supplier", conf=0.9),
+             _cp("Hyperscale Companies", conf=0.8)]
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude",lambda **k: {"verdicts": [
+        {"name": "TSMC", "keep": True},
+        {"name": "Groq, Inc.", "keep": False, "reason": "competitor"},
+        {"name": "Hyperscale Companies", "keep": False, "reason": "generic"},
+    ]})
+    out = sce._verify_counterparties("NVDA", cands)
+    names = {c["counterparty_name"] for c in out}
+    assert names == {"TSMC"}
+
+
+def test_verify_merges_concentration_pct(monkeypatch):
+    import app.engines.supply_chain_engine as sce
+    cands = [_cp("Distributors", conc=None)]
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude",lambda **k: {"verdicts": [
+        {"name": "Distributors", "keep": True, "concentration_pct": 42.0},
+    ]})
+    out = sce._verify_counterparties("AVGO", cands)
+    assert len(out) == 1 and out[0]["concentration_pct"] == 42.0
+
+
+def test_verify_fail_open_on_error(monkeypatch):
+    import app.engines.supply_chain_engine as sce
+    cands = [_cp("TSMC", rel="supplier")]
+    def _boom(**k):
+        raise RuntimeError("llm down")
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude",_boom)
+    assert sce._verify_counterparties("NVDA", cands) == cands  # unchanged
+
+
+def test_verify_fail_open_on_empty_verdicts(monkeypatch):
+    import app.engines.supply_chain_engine as sce
+    cands = [_cp("TSMC", rel="supplier")]
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude",lambda **k: {"verdicts": []})
+    assert sce._verify_counterparties("NVDA", cands) == cands
