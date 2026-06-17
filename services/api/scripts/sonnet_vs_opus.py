@@ -30,7 +30,7 @@ except Exception:  # pragma: no cover - namespace import fallback
     _spec.loader.exec_module(_m)
     _build_rich_briefing = _m._build_rich_briefing
 
-SONNET = "claude-sonnet-4-20250514"
+SONNET = "claude-sonnet-4-6"
 
 
 def main() -> int:

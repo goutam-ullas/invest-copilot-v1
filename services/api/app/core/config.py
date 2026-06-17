@@ -135,7 +135,7 @@ class Settings:
     # IPO Research feature
     IPO_ENGINE_ENABLED: bool = os.getenv("IPO_ENGINE_ENABLED", "true").lower() in {"1", "true", "yes"}
     IPO_ANALYST_ENABLED: bool = os.getenv("IPO_ANALYST_ENABLED", "true").lower() in {"1", "true", "yes"}
-    IPO_ANALYST_MODEL: str = os.getenv("IPO_ANALYST_MODEL", "claude-sonnet-4-20250514")
+    IPO_ANALYST_MODEL: str = os.getenv("IPO_ANALYST_MODEL", "claude-sonnet-4-6")
     IPO_CALENDAR_SOURCE: str = os.getenv("IPO_CALENDAR_SOURCE", "fmp")
     IPO_TRACKING_WINDOW_DAYS: int = int(os.getenv("IPO_TRACKING_WINDOW_DAYS", "90"))
     # Sonnet, not Haiku: the S-1 extraction is a complex multi-field structured
@@ -178,7 +178,7 @@ class Settings:
 
     # Advisor
     ADVISOR_USE_LLM: bool = os.getenv("ADVISOR_USE_LLM", "false").lower() in {"1", "true", "yes"}
-    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "claude-sonnet-4-20250514")
+    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "claude-sonnet-4-6")
 
     # Broker integrations
     PLAID_CLIENT_ID: str = os.getenv("PLAID_CLIENT_ID", "")
@@ -418,10 +418,10 @@ class Settings:
     # price mismatch) — well-defined work that a smaller model can fix
     # without compromising the underlying analysis. Empty string disables
     # the repair path (legacy behavior: all retries go back through Opus).
-    # Default 'claude-sonnet-4-20250514' enables ~$0.12/symbol savings
+    # Default 'claude-sonnet-4-6' enables ~$0.12/symbol savings
     # on the ~30% of symbols that hit the reconciler retry path today.
     LA_FINALIZE_REPAIR_MODEL: str = os.getenv(
-        "LA_FINALIZE_REPAIR_MODEL", "claude-sonnet-4-20250514"
+        "LA_FINALIZE_REPAIR_MODEL", "claude-sonnet-4-6"
     )
 
     # Phase B cost-optimization (2026-05-21) — pre-compute the

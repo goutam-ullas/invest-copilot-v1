@@ -32,7 +32,7 @@ from ..db import get_engine
 log = logging.getLogger(__name__)
 
 SONNET_PRESCREEN_ENABLED = os.getenv("SONNET_PRESCREEN_ENABLED", "0").lower() in ("1", "true", "yes")
-SONNET_MODEL = os.getenv("SONNET_PRESCREEN_MODEL", "claude-sonnet-4-20250514")
+SONNET_MODEL = os.getenv("SONNET_PRESCREEN_MODEL", "claude-sonnet-4-6")
 SONNET_MODEL_VERSION = "lead_analyst:sonnet:v1"
 _MAX_PER_RUN = int(os.getenv("SONNET_PRESCREEN_MAX_PER_RUN", "20"))
 _DEDUP_DAYS = int(os.getenv("SONNET_PRESCREEN_DEDUP_DAYS", "30"))

@@ -5,7 +5,7 @@ Opus on the same deterministic canonical triad.
 
 Usage:
     python -m scripts.test_la_ab UBER claude-opus-4-1-20250805
-    python -m scripts.test_la_ab JNJ  claude-sonnet-4-20250514
+    python -m scripts.test_la_ab JNJ  claude-sonnet-4-6
 
 Never persists. Prints a tight summary so we can diff the two runs
 side-by-side.

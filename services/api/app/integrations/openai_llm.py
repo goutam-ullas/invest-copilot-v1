@@ -540,8 +540,16 @@ _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
     "claude-opus-4-7": {
         "input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75,
     },
+    "claude-sonnet-4-6": {
+        "input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75,
+    },
+    # Retained for historical cost attribution of rows logged under the
+    # deprecated Sonnet 4 id (EOL 2026-06-15).
     "claude-sonnet-4-20250514": {
         "input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75,
+    },
+    "claude-haiku-4-5": {
+        "input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_creation": 1.25,
     },
     "claude-haiku-3-5": {
         "input": 0.80, "output": 4.00, "cache_read": 0.08, "cache_creation": 1.00,

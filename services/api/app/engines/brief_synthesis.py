@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 # --- Tunables (safe defaults; ship dark) -----------------------------------
 BRIEF_SYNTHESIS_ENABLED = os.getenv("BRIEF_SYNTHESIS_ENABLED", "0").lower() in ("1", "true", "yes")
-BRIEF_SYNTHESIS_MODEL = os.getenv("BRIEF_SYNTHESIS_MODEL", "claude-sonnet-4-20250514")
+BRIEF_SYNTHESIS_MODEL = os.getenv("BRIEF_SYNTHESIS_MODEL", "claude-sonnet-4-6")
 BRIEF_SYNTHESIS_TOP_HOLDINGS = int(os.getenv("BRIEF_SYNTHESIS_TOP_HOLDINGS", "5"))
 BRIEF_SYNTHESIS_CACHE_TTL = int(os.getenv("BRIEF_SYNTHESIS_CACHE_TTL", "14400"))  # 4h
 

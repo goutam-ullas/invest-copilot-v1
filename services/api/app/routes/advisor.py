@@ -2406,9 +2406,9 @@ async def _stream_agentic_analysis(
     import anthropic
     from ..engines.copilot_tools import get_anthropic_tool_definitions, run_tool
 
-    model = settings.ADVISOR_MODEL or "claude-sonnet-4-20250514"
+    model = settings.ADVISOR_MODEL or "claude-sonnet-4-6"
     if not model.startswith("claude-"):
-        model = "claude-sonnet-4-20250514"  # agentic requires Claude
+        model = "claude-sonnet-4-6"  # agentic requires Claude
 
     # Build system prompt with user context
     system = _ANALYST_SYSTEM_PROMPT

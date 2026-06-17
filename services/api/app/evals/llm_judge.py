@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 
 # Judge model is pinned to Sonnet regardless of ADVISOR_MODEL. The judge must
 # NOT accidentally route to Opus pricing. Override via env for experiments.
-JUDGE_MODEL = os.getenv("JUDGE_MODEL", "claude-sonnet-4-20250514")
+JUDGE_MODEL = os.getenv("JUDGE_MODEL", "claude-sonnet-4-6")
 
 _GOLDEN_PATH = Path(__file__).parent.parent.parent / "tests" / "golden" / "dawo_golden_symbols.json"
 

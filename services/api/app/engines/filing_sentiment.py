@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 FILING_SENTIMENT_ENABLED = os.getenv("FILING_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
 FILING_SENTIMENT_DEPTH_ENABLED = os.getenv("FILING_SENTIMENT_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
-FILING_SENTIMENT_MODEL = os.getenv("FILING_SENTIMENT_MODEL", "claude-sonnet-4-20250514")
+FILING_SENTIMENT_MODEL = os.getenv("FILING_SENTIMENT_MODEL", "claude-sonnet-4-6")
 FILING_SENTIMENT_MAX_CHARS = int(os.getenv("FILING_SENTIMENT_MAX_CHARS", "4000"))
 FILING_SENTIMENT_TIMEOUT = float(os.getenv("FILING_SENTIMENT_TIMEOUT", "30"))
 

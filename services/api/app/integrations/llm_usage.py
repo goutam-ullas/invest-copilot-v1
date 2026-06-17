@@ -49,7 +49,7 @@ _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
 # Family fallbacks for unrecognized exact model ids (prices drift / new snapshots).
 _FAMILY_PRICE: dict[str, dict[str, float]] = {
     "opus":   _PRICE_PER_MTOK["claude-opus-4-8"],
-    "sonnet": _PRICE_PER_MTOK["claude-sonnet-4-20250514"],
+    "sonnet": _PRICE_PER_MTOK["claude-sonnet-4-6"],
     "haiku":  _PRICE_PER_MTOK["claude-haiku-4-5"],
 }
 
