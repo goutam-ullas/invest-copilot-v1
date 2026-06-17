@@ -146,18 +146,18 @@ def _render_narrative_html(n: dict) -> str:
     if stock_notes:
         parts.append(label.format("What stands out"))
         for s in stock_notes:
-            pill = sym.format(_esc(s.get("symbol"))) if s.get("symbol") else ""
+            pill = _sym_link(s.get("symbol"))
             parts.append(p_body.format(pill + _esc(s.get("body"))))
     pitch = n.get("idea_pitch")
     if pitch and pitch.get("body"):
         parts.append(label.format("Worth a look"))
-        pill = sym.format(_esc(pitch.get("symbol"))) if pitch.get("symbol") else ""
+        pill = _sym_link(pitch.get("symbol"))
         parts.append(p_body.format(pill + _esc(pitch.get("body"))))
     watch = n.get("watch_items") or []
     if watch:
         parts.append(label.format("What we&#39;re watching"))
         for w in watch:
-            pill = sym.format(_esc(w.get("symbol"))) if w.get("symbol") else ""
+            pill = _sym_link(w.get("symbol"))
             parts.append(p_body.format(pill + _esc(w.get("body"))))
     return f'<div style="padding:4px 16px 8px;">{"".join(parts)}</div>'
 
@@ -186,6 +186,19 @@ _SECTION_LABEL = (
     f"font-size:0.7rem;font-weight:700;letter-spacing:0.08em;"
     f"text-transform:uppercase;color:{_C_MUTED};"
 )
+
+
+def _sym_link(symbol: str | None) -> str:
+    """Ticker pill that deep-links to the symbol's deep-dive on the web app
+    ({APP_BASE_URL}/#symbol/<TICKER>) so an email reader jumps straight to the
+    specific name, not the generic Today surface. '' for a missing symbol."""
+    s = _esc((symbol or "").strip().upper())
+    if not s:
+        return ""
+    return (
+        f'<a href="{APP_BASE_URL}/#symbol/{s}" '
+        f'style="font-weight:700;color:{_C_ACCENT_TEXT};text-decoration:none;">{s} </a>'
+    )
 
 
 def _money(n) -> str:
@@ -393,11 +406,13 @@ def render_digest_html(insights: list[dict], updates_url: str,
     rows: list[str] = []
     for ins in insights:
         symbol = (ins.get("symbol") or "").strip()
+        sym_u = _esc(symbol.upper())
         sym_pill = (
-            f'<span style="display:inline-block;padding:2px 8px;margin-right:8px;'
+            f'<a href="{APP_BASE_URL}/#symbol/{sym_u}" '
+            f'style="display:inline-block;padding:2px 8px;margin-right:8px;'
             f'background:{_C_ACCENT_BG};border:1px solid {_C_ACCENT_BORDER};'
             f'color:{_C_ACCENT_TEXT};border-radius:6px;font-size:0.78rem;font-weight:600;'
-            f'letter-spacing:0.04em;">{_esc(symbol)}</span>'
+            f'letter-spacing:0.04em;text-decoration:none;">{_esc(symbol)}</a>'
             if symbol else ""
         )
         urgency = str(ins.get("urgency", "normal"))

@@ -1043,6 +1043,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260616_0184",
         module="app.migrations.versions.v20260617_0185_notify_prefs",
     ),
+    Migration(
+        revision="20260617_0186",
+        down_revision="20260617_0185",
+        module="app.migrations.versions.v20260617_0186_equity_grants",
+    ),
 ]
 
 

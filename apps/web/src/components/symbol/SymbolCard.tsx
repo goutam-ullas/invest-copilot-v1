@@ -20,7 +20,7 @@ import { getTooltipStyle } from "@/components/charts/theme";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { extractCases } from "./thesis/extractCases";
 import { SymbolHeader } from "./SymbolHeader";
-import { TaxLotsList } from "./PositionBlock";
+import { TaxLotsList, EquityGrantsSection } from "./PositionBlock";
 import { useSymbolData } from "./useSymbolData";
 
 type Props = {
@@ -792,6 +792,17 @@ export function SymbolCard({
           onVisible={() => { lazyLoad("tax_lots"); setTaxLotsLoaded(true); }}
         >
           <TaxLotsList taxLots={taxLots} taxLotsLoaded={taxLotsLoaded} />
+        </ResearchSection>
+      )}
+
+      {/* Section 9b: Equity grants (RSU/ESPP) — true-concentration capture, free */}
+      {held && (
+        <ResearchSection
+          id="equity_grants"
+          title="Equity grants (RSUs)"
+          defaultCollapsed
+        >
+          <EquityGrantsSection symbol={symbol} />
         </ResearchSection>
       )}
 

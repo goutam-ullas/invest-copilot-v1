@@ -1854,6 +1854,41 @@ export async function portfolioDeleteLot(lotId: string, accountId?: string | nul
   );
 }
 
+/* Equity grants (RSU / option / ESPP) — unvested-concentration awareness. */
+export interface EquityGrant {
+  id?: number;
+  symbol: string;
+  grant_type: string;            // 'rsu' | 'option' | 'espp'
+  total_shares: number;
+  vested_shares: number;
+  grant_date?: string | null;
+  vest_end_date?: string | null;
+  strike_price?: number | null;
+  account_id?: string | null;
+  notes?: string | null;
+}
+
+export async function getEquityGrants(accountId?: string | null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson<{ ok: boolean; count: number; grants: EquityGrant[] }>(
+    `/portfolio/grants${qs}`, undefined, { directBackend: true },
+  );
+}
+
+export async function upsertEquityGrant(grant: EquityGrant) {
+  return fetchJson<{ ok: boolean; grant: EquityGrant }>(
+    `/portfolio/grants`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(grant) },
+    { directBackend: true },
+  );
+}
+
+export async function deleteEquityGrant(id: number) {
+  return fetchJson<{ ok: boolean }>(
+    `/portfolio/grants/${id}`, { method: "DELETE" }, { directBackend: true },
+  );
+}
+
 export async function portfolioChat(
   query: string,
   accountId?: string | null,

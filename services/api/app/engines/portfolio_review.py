@@ -118,10 +118,19 @@ def generate_portfolio_review(
             "sector_concentration": sector_concentration,
         }
 
+        # --- Stock-comp / unvested-RSU exposure (additive; no-op without grants) ---
+        grant_exposure = None
+        try:
+            from .equity_grants import compute_grant_exposure
+            grant_exposure = compute_grant_exposure(uid, holdings_data, total_value)
+        except Exception as _ge:
+            log.warning("compute_grant_exposure failed for %s: %s", uid, _ge)
+
         # --- Detect attention items ---
         attention_items = _detect_attention_items(
             holdings_data, xray_data, forensic_data, total_value,
             overlap_data=overlap_data,
+            grant_exposure=grant_exposure,
         )
         # --- Add allocation drift items ---
         try:
@@ -360,9 +369,15 @@ def _detect_attention_items(
     forensic_data: dict[str, dict],
     total_value: float,
     overlap_data: dict | None = None,
+    grant_exposure: dict | None = None,
 ) -> list[dict]:
     """Detect attention-worthy items from portfolio data."""
     items: list[dict] = []
+    # Always-defined so the goal-alignment section (below) is safe even when the
+    # asset-class block that normally seeds these is skipped (e.g. an empty or
+    # ETF-less portfolio) — previously raised UnboundLocalError on that path.
+    goal_rows_all: list[dict] = []
+    shortest_horizon = 99
 
     # Sort holdings by weight descending
     sorted_holdings = sorted(
@@ -445,6 +460,53 @@ def _detect_attention_items(
                 "assumptions": "General diversification guidelines; your risk tolerance may differ.",
                 "uncertainty": "low",
             })
+
+    # --- 1b. Stock-comp / unvested-RSU concentration ---
+    # The broker reports only vested-and-held shares; a tech worker's UNVESTED
+    # RSUs make their true single-name concentration materially higher. Flag
+    # when including unvested equity pushes true weight past the medium band AND
+    # meaningfully above the broker number (so we only surface it when it
+    # changes the picture). Data from equity_grants.compute_grant_exposure.
+    if grant_exposure and isinstance(grant_exposure.get("by_symbol"), dict):
+        from .equity_grants import (
+            GRANT_CONCENTRATION_FLAG_PCT,
+            GRANT_CONCENTRATION_MIN_DELTA_PCT,
+        )
+        for sym, gx in grant_exposure["by_symbol"].items():
+            true_w = _safe_float(gx.get("true_weight"))
+            broker_w = _safe_float(gx.get("broker_weight"))
+            unvested_val = _safe_float(gx.get("unvested_value"))
+            if unvested_val <= 0:
+                continue
+            if true_w >= GRANT_CONCENTRATION_FLAG_PCT and (true_w - broker_w) >= GRANT_CONCENTRATION_MIN_DELTA_PCT:
+                severity = "high" if true_w >= _CONCENTRATION_HIGH_PCT else "medium"
+                items.append({
+                    "severity": severity,
+                    "type": "stock_comp_concentration",
+                    "title": f"{sym} is {true_w:.0f}% of your wealth once unvested RSUs are counted",
+                    "explanation": (
+                        f"Your broker shows {sym} at {broker_w:.0f}%, but you have "
+                        f"~${unvested_val:,.0f} of unvested {sym} equity still to vest. "
+                        f"Counting it, your real exposure to {sym} is {true_w:.0f}% — "
+                        f"a single-company bet that includes your paycheck."
+                    ),
+                    "symbol": sym,
+                    "data": {
+                        "broker_weight_pct": round(broker_w, 1),
+                        "true_weight_pct": round(true_w, 1),
+                        "unvested_value": round(unvested_val, 2),
+                    },
+                    "if_act": (
+                        "As shares vest, selling and reinvesting elsewhere diversifies away "
+                        "from a concentrated bet on your own employer (job + savings in one name)."
+                    ),
+                    "if_ignore": (
+                        f"A downturn at {sym} would hit your portfolio and your future vesting "
+                        f"at the same time."
+                    ),
+                    "assumptions": "Counts unvested RSU/ESPP shares at the current price; excludes options.",
+                    "uncertainty": "low",
+                })
 
     # --- 2. Sector concentration ---
     sector_weights = xray_data.get("sector_weights", [])

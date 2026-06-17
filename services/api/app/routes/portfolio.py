@@ -1703,6 +1703,66 @@ def delete_lot(
 
 
 # ---------------------------------------------------------------------------
+# Equity grants (RSU / option / ESPP) — unvested-concentration awareness
+# ---------------------------------------------------------------------------
+
+class GrantReq(BaseModel):
+    id: int | None = None
+    symbol: str
+    grant_type: str = "rsu"           # 'rsu' | 'option' | 'espp'
+    total_shares: float
+    vested_shares: float = 0.0
+    grant_date: str | None = None     # ISO YYYY-MM-DD
+    vest_end_date: str | None = None
+    strike_price: float | None = None
+    account_id: str | None = None
+    notes: str | None = None
+
+
+@router.get("/grants", dependencies=[])
+def list_equity_grants(
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    from ..engines.equity_grants import list_grants
+    grants = list_grants(user_id, account_id)
+    return {"ok": True, "count": len(grants), "grants": grants}
+
+
+@router.post("/grants", dependencies=[])
+def upsert_equity_grant(
+    req: GrantReq,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    from ..engines.equity_grants import upsert_grant
+    saved = upsert_grant(user_id, {
+        "id": req.id, "symbol": req.symbol, "grant_type": req.grant_type,
+        "total_shares": req.total_shares, "vested_shares": req.vested_shares,
+        "grant_date": req.grant_date, "vest_end_date": req.vest_end_date,
+        "strike_price": req.strike_price, "account_id": req.account_id,
+        "notes": req.notes,
+    })
+    if not saved:
+        raise HTTPException(status_code=400, detail="Invalid grant (need symbol + total_shares > 0)")
+    return {"ok": True, "grant": saved}
+
+
+@router.delete("/grants/{grant_id}", dependencies=[])
+def delete_equity_grant(
+    grant_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    from ..engines.equity_grants import delete_grant
+    return {"ok": delete_grant(user_id, grant_id)}
+
+
+# ---------------------------------------------------------------------------
 # Portfolio analytics chat
 # ---------------------------------------------------------------------------
 
