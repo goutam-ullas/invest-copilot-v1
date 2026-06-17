@@ -11,7 +11,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 import {
   deleteAccount, getTaxUnrealized, getTaxHarvestCandidates,
-  snaptradeConnectUrl, sendFeedback,
+  snaptradeConnectUrl, sendFeedback, getMe, updatePreferences,
 } from "@dawo/core";
 import * as WebBrowser from "expo-web-browser";
 import { radius, space } from "@dawo/tokens";
@@ -119,6 +119,9 @@ export default function Settings() {
           </Card>
         </Section>
 
+        {/* Notifications */}
+        <NotificationsSection theme={t} />
+
         {/* Security */}
         {biometricAvailable ? (
           <Section title="Security">
@@ -216,6 +219,119 @@ export default function Settings() {
         </Section>
       </ScrollView>
     </Screen>
+  );
+}
+
+const CADENCES = [
+  { key: "daily" as const, label: "Daily" },
+  { key: "weekly" as const, label: "Weekly" },
+  { key: "off" as const, label: "Off" },
+];
+const DEPTHS = [
+  { key: "concise" as const, label: "Concise" },
+  { key: "detailed" as const, label: "Detailed" },
+];
+
+/**
+ * Notification preferences — parity with web Settings → Notifications.
+ * The rare in-app bell alerts stay always-on + capped; the user controls the
+ * email SUMMARY cadence + depth. Saves on tap (optimistic), same
+ * /auth/preferences endpoint as web.
+ */
+function NotificationsSection({ theme: t }: { theme: ReturnType<typeof useTheme> }) {
+  const [cadence, setCadence] = useState<"daily" | "weekly" | "off">("weekly");
+  const [depth, setDepth] = useState<"concise" | "detailed">("concise");
+  const [emailPaused, setEmailPaused] = useState(false);
+
+  const meQ = useQuery({ queryKey: ["me", "notify-prefs"], queryFn: () => getMe() });
+  useEffect(() => {
+    const me = meQ.data;
+    if (!me) return;
+    if (me.notify_cadence) setCadence(me.notify_cadence);
+    if (me.notify_depth) setDepth(me.notify_depth);
+    if (typeof me.email_optout === "boolean") setEmailPaused(me.email_optout);
+  }, [meQ.data]);
+
+  async function save(patch: {
+    notify_cadence?: "daily" | "weekly" | "off";
+    notify_depth?: "concise" | "detailed";
+    email_optout?: boolean;
+  }) {
+    if (patch.notify_cadence) setCadence(patch.notify_cadence);
+    if (patch.notify_depth) setDepth(patch.notify_depth);
+    if (typeof patch.email_optout === "boolean") setEmailPaused(patch.email_optout);
+    try { await updatePreferences(patch); } catch { /* best-effort; optimistic UI */ }
+  }
+
+  return (
+    <Section title="Notifications">
+      <Card>
+        <Txt variant="caption" tone="muted" style={{ marginBottom: space.md }}>
+          Dawo only pings you when something material happens to a name you hold or watch — at most a couple of times a week. Choose how to get the bigger picture.
+        </Txt>
+
+        <Txt variant="caption" tone="muted" style={{ marginBottom: 6 }}>Email me a summary</Txt>
+        <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+          {CADENCES.map((c) => {
+            const active = cadence === c.key;
+            return (
+              <Pressable
+                key={c.key}
+                onPress={() => void save({ notify_cadence: c.key })}
+                style={{
+                  flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: radius.md,
+                  backgroundColor: active ? t.accent : t.card2,
+                  borderWidth: 1, borderColor: active ? t.accent : t.border,
+                }}
+              >
+                <Txt weight="700" style={{ color: active ? "#fff" : t.text }}>{c.label}</Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Txt variant="caption" tone="muted" style={{ marginBottom: 6 }}>Level of detail</Txt>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {DEPTHS.map((d) => {
+            const active = depth === d.key;
+            const disabled = cadence === "off";
+            return (
+              <Pressable
+                key={d.key}
+                disabled={disabled}
+                onPress={() => void save({ notify_depth: d.key })}
+                style={{
+                  flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: radius.md,
+                  opacity: disabled ? 0.5 : 1,
+                  backgroundColor: active ? t.accent : t.card2,
+                  borderWidth: 1, borderColor: active ? t.accent : t.border,
+                }}
+              >
+                <Txt weight="700" style={{ color: active ? "#fff" : t.text }}>{d.label}</Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Txt variant="caption" tone="muted" style={{ marginTop: 6 }}>
+          Concise — the headline and the one line that matters. Detailed — the full Analyst's Note.
+        </Txt>
+
+        <View style={{
+          flexDirection: "row", justifyContent: "space-between", alignItems: "center",
+          marginTop: space.md, paddingTop: space.md, borderTopWidth: 1, borderTopColor: t.border,
+        }}>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Txt weight="700">Pause all emails</Txt>
+            <Txt variant="caption" tone="muted">The in-app bell stays on but rare — at most ~2 a week. It can't flood you.</Txt>
+          </View>
+          <Switch
+            value={emailPaused}
+            onValueChange={(v) => void save({ email_optout: v })}
+            trackColor={{ true: t.accent, false: t.bgInset }}
+          />
+        </View>
+      </Card>
+    </Section>
   );
 }
 

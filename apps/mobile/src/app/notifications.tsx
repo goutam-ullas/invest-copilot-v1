@@ -78,6 +78,10 @@ export default function NotificationsScreen() {
         contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: space.xxl }}
         refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={t.accent} />}
       >
+        <Pressable onPress={() => router.push("/settings")} style={{ alignSelf: "flex-end", paddingVertical: 2 }}>
+          <Txt variant="caption" tone="accent">⚙ Notification settings</Txt>
+        </Pressable>
+
         {q.isLoading ? (
           <SkeletonCard lines={4} />
         ) : items.length === 0 ? (

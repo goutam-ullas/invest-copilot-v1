@@ -445,3 +445,40 @@ export function upsertChatMessages(sessionId: string, messages: any[]) {
     { method: "PUT", body: { messages } },
   );
 }
+
+// ─── User / preferences ───────────────────────────────────────────────────
+export type NotifyCadence = "daily" | "weekly" | "off";
+export type NotifyDepth = "concise" | "detailed";
+
+export type MeResponse = {
+  user_id: string;
+  email: string | null;
+  country_code?: string;
+  display_currency?: string;
+  locale?: string;
+  onboarding_done?: boolean;
+  notify_cadence?: NotifyCadence;
+  notify_depth?: NotifyDepth;
+  email_optout?: boolean;
+} | null;
+
+export type UserPreferencesPatch = {
+  country_code?: string;
+  display_currency?: string;
+  locale?: string;
+  onboarding_done?: boolean;
+  notify_cadence?: NotifyCadence;
+  notify_depth?: NotifyDepth;
+  email_optout?: boolean;
+};
+
+export function getMe() {
+  return request<MeResponse>("/auth/me");
+}
+
+export function updatePreferences(prefs: UserPreferencesPatch) {
+  return request<{
+    country_code?: string; display_currency?: string; locale?: string; onboarding_done?: boolean;
+    notify_cadence?: NotifyCadence; notify_depth?: NotifyDepth; email_optout?: boolean;
+  }>("/auth/preferences", { method: "PATCH", body: prefs });
+}
