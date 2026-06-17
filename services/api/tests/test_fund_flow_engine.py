@@ -21,6 +21,12 @@ def db_engine(tmp_path):
     return eng
 
 
+@pytest.fixture(autouse=True)
+def _no_live_etf_fetch(monkeypatch):
+    """Tests pre-seed ETF prices — never make the live network refresh."""
+    monkeypatch.setattr("app.engines.fund_flow_engine.FUND_FLOW_REFRESH_PRICES", False)
+
+
 def _seed_etf_prices(eng, symbol, n=25, base_price=100.0, base_volume=1_000_000):
     """Insert synthetic daily rows for an ETF."""
     with eng.connect() as conn:
@@ -195,3 +201,23 @@ def test_get_sector_flow_found(db_engine, monkeypatch):
     assert result is not None
     assert result["sector"] == "Technology"
     assert "flow_score" in result
+
+
+# ---------------------------------------------------------------------------
+# _refresh_etf_prices — self-feed the sector ETFs (not in the coverage universe)
+# ---------------------------------------------------------------------------
+
+def test_refresh_etf_prices_force_syncs_every_etf(monkeypatch):
+    """Force-fetches each sector ETF so flows run on fresh dollar volume."""
+    import app.engines.fund_flow_engine as ffe
+    calls: list[tuple[str, bool]] = []
+
+    def _spy(symbol, *, lookback_days=400, region="us", force_refresh=False):
+        calls.append((symbol, force_refresh))
+        return {"ok": True, "rows": 60, "source": "polygon", "from_store": False}
+
+    monkeypatch.setattr("app.data.market_data.sync_daily_history", _spy)
+    n = ffe._refresh_etf_prices(region="us")
+    assert n == len(ffe.SECTOR_ETFS)
+    assert {c[0] for c in calls} == set(ffe.SECTOR_ETFS.values())
+    assert all(force is True for _, force in calls)  # force_refresh bypasses the store

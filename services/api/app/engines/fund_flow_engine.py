@@ -21,6 +21,10 @@ from ..db import get_engine
 log = logging.getLogger(__name__)
 
 FUND_FLOW_ENABLED = os.getenv("FUND_FLOW_ENABLED", "0").lower() in ("1", "true", "yes")
+# The 11 sector ETFs aren't in the per-symbol coverage universe, so nothing
+# else keeps their prices fresh. Self-feed them at refresh time so flow scores
+# run on current dollar volume (off by default in tests; on in prod).
+FUND_FLOW_REFRESH_PRICES = os.getenv("FUND_FLOW_REFRESH_PRICES", "1").lower() in ("1", "true", "yes")
 
 SECTOR_ETFS: dict[str, str] = {
     "Technology": "XLK",
@@ -44,6 +48,8 @@ def run_fund_flow_refresh(region: str = "us") -> dict:
 
     try:
         eng = get_engine()
+        if FUND_FLOW_REFRESH_PRICES:
+            _refresh_etf_prices(region)
         computed = 0
         errors = 0
         scores: list[tuple[str, float]] = []
@@ -73,6 +79,31 @@ def run_fund_flow_refresh(region: str = "us") -> dict:
     except Exception as e:
         log.exception("run_fund_flow_refresh failed: %s", e)
         return {"ok": False, "error": str(e)}
+
+
+def _refresh_etf_prices(region: str = "us") -> int:
+    """Best-effort: pull fresh daily OHLCV for the 11 sector ETFs.
+
+    They aren't in the coverage universe, so without this their stored prices
+    go stale (or never ingest) and flow scores compute on old data. Forces a
+    provider fetch per ETF; `_upsert_history_rows` writes close+volume (+OHLC
+    from polygon). Never raises — a failed fetch just leaves the prior rows.
+    """
+    refreshed = 0
+    try:
+        from ..data.market_data import sync_daily_history
+    except Exception as e:
+        log.debug("fund_flow: market_data import failed: %s", e)
+        return 0
+    for etf in SECTOR_ETFS.values():
+        try:
+            res = sync_daily_history(etf, lookback_days=60, region=region, force_refresh=True)
+            if res.get("ok") and not res.get("from_store"):
+                refreshed += 1
+        except Exception as e:
+            log.debug("fund_flow ETF price refresh(%s) failed: %s", etf, e)
+    log.info("fund_flow: refreshed %d/%d sector ETF price series", refreshed, len(SECTOR_ETFS))
+    return refreshed
 
 
 def _compute_sector_flow(eng, sector: str, etf: str, region: str) -> dict | None:
