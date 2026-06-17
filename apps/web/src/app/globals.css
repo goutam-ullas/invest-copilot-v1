@@ -5192,6 +5192,7 @@ html { scroll-behavior: smooth; }
   color: var(--muted);
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s;
+  text-align: left;
 }
 .copilotChip:hover { color: var(--text); border-color: var(--border-strong); }
 .copilotChip:disabled { opacity: 0.4; }
