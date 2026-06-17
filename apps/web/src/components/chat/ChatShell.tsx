@@ -9,9 +9,28 @@ import { EmptyState } from "./EmptyState";
 export function ChatShell() {
   const { messages, toggleChatDrawer } = useChat();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const userScrolledUpRef = useRef(false);
 
-  // Auto-scroll to bottom on new messages
   useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let prev = el.scrollTop;
+    function onScroll() {
+      const node = scrollRef.current;
+      if (!node) return;
+      const dist = node.scrollHeight - node.scrollTop - node.clientHeight;
+      const up = node.scrollTop < prev;
+      prev = node.scrollTop;
+      if (dist < 60) userScrolledUpRef.current = false;
+      else if (up) userScrolledUpRef.current = true;
+    }
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (userScrolledUpRef.current) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
@@ -35,7 +54,7 @@ export function ChatShell() {
           onUpload={() => {}}
         />
       ) : (
-        <div className="chatMessages">
+        <div className="chatMessages" ref={scrollRef}>
           {messages
             .filter((m): m is Extract<typeof m, { type: "user" | "assistant" }> => m.type === "user" || m.type === "assistant")
             .map((m) => (

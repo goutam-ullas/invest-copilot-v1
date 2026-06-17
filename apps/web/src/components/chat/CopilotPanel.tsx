@@ -334,6 +334,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   // under "auto-collapse on stream end" management.
   const userToggledToolsRef = useRef<Set<string>>(new Set());
   const [unreadBelow, setUnreadBelow] = useState(false);
+  const userScrolledUpRef = useRef(false);
   // Delay the "Loading conversation…" spinner so warm-cache session
   // switches don't flash a spinner for ~150-200ms. Only show after
   // 1.5s of actually waiting for the backend.
@@ -665,42 +666,50 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     if (dt?.length) handleFiles(Array.from(dt));
   }, [handleFiles]);
 
-  // Smart auto-scroll: only follow the stream if the user is already
-  // near the bottom. If they scrolled up to re-read something, leave
-  // them alone and surface a "new content below" pill. Previously
-  // every token batch yanked them back to the latest line.
-  useEffect(() => {
-    const el = messageListRef.current;
-    if (!el) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-      return;
-    }
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const isNearBottom = distanceFromBottom < 200;
-    if (isNearBottom) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-      setUnreadBelow(false);
-    } else {
-      // User has scrolled up; respect their position and flag that
-      // new content arrived so they can jump down if they want.
-      setUnreadBelow(true);
-    }
-  }, [messages]);
+  // Smart auto-scroll: follow the stream ONLY when the user hasn't
+  // deliberately scrolled up. Once they scroll up (even slightly) we
+  // lock their viewport and show a "↓ New content" pill. Scrolling
+  // back to the bottom (or sending a new message) re-engages auto-scroll.
+  //
+  // Why a ref instead of the distance-from-bottom check: during streaming,
+  // new content pushes the bottom further away every animation frame.
+  // A pure distance check can't distinguish "user scrolled up" from
+  // "content grew past the viewport." The ref records actual user-initiated
+  // scroll events so we never yank the viewport while they're reading.
 
-  // Track scroll position so the "new content below" pill clears
-  // when the user manually scrolls back to the bottom.
+  // Detect user-initiated scroll-up events on the message container.
   useEffect(() => {
     const el = messageListRef.current;
     if (!el) return;
+    let prevScrollTop = el.scrollTop;
     function onScroll() {
       const node = messageListRef.current;
       if (!node) return;
       const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-      if (distance < 60) setUnreadBelow(false);
+      const scrolledUp = node.scrollTop < prevScrollTop;
+      prevScrollTop = node.scrollTop;
+
+      if (distance < 60) {
+        // User is at the bottom — re-engage auto-scroll
+        userScrolledUpRef.current = false;
+        setUnreadBelow(false);
+      } else if (scrolledUp) {
+        // User actively scrolled upward — lock their position
+        userScrolledUpRef.current = true;
+      }
     }
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
+
+  // Auto-scroll on new content — only when user hasn't scrolled up.
+  useEffect(() => {
+    if (userScrolledUpRef.current) {
+      setUnreadBelow(true);
+      return;
+    }
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   // sessionLoading → sessionLoadingDelayed (1.5s delay).
   useEffect(() => {
@@ -784,6 +793,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     if (!text || streaming) return;
     setInput("");
     setMentionOpen(false);
+    userScrolledUpRef.current = false;
+    setUnreadBelow(false);
 
     // Slash commands — client-side routing
     if (text.startsWith("/")) {
@@ -1483,8 +1494,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           <button
             type="button"
             onClick={() => {
-              bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+              userScrolledUpRef.current = false;
               setUnreadBelow(false);
+              bottomRef.current?.scrollIntoView({ behavior: "smooth" });
             }}
             style={{
               position: "sticky",
