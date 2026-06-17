@@ -83,11 +83,12 @@ def _norm_cp_name(name: str | None) -> str:
     return " ".join(toks).strip()
 
 SUPPLY_CHAIN_ENABLED = os.getenv("SUPPLY_CHAIN_ENABLED", "0").lower() in ("1", "true", "yes")
-# Sonnet, not Haiku: structured filing extraction underperforms on Haiku
-# (invents generic descriptors, mislabels competitors, high run-to-run variance)
-# — same failure mode that moved ipo_prospectus_engine + assumptions_researcher
-# to claude-sonnet-4-6. Env-overridable. A/B measured by scripts/supply_chain_eval.py.
-SUPPLY_CHAIN_MODEL = os.getenv("SUPPLY_CHAIN_MODEL", "claude-sonnet-4-6")
+# Extraction model. The eval (scripts/supply_chain_eval.py) A/B'd Haiku vs
+# Sonnet-4.6: recall tied (86%) and both leaked the same residual noise, so the
+# Sonnet extract gave NO quality win at ~12x the cost. Value came from the
+# SEPARATE verifier pass below, not the extract tier — so extract stays on cheap
+# Haiku (higher recall-volume) and the precision lever is SUPPLY_CHAIN_VERIFY.
+SUPPLY_CHAIN_MODEL = os.getenv("SUPPLY_CHAIN_MODEL", "claude-haiku-4-5")
 # Phase 2 — semantic verifier pass. The eval showed a model-tier swap alone does
 # NOT cut the residual noise (private competitors, descriptive generics leak on
 # both Haiku and Sonnet); those need a SEMANTIC adjudication the deterministic

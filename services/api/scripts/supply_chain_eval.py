@@ -115,19 +115,29 @@ def _hit(anchor_norm: str, pred_norms: list[str]) -> bool:
 
 
 def _leak(excl_norm: str, pred_norms: list[str]) -> bool:
-    """must_exclude leak: an excluded token appears as a substring of a predicted name."""
-    return any(excl_norm and excl_norm in p for p in pred_norms)
+    """must_exclude leak: an excluded token EXACTLY matches a predicted name
+    (normalized). Exact (not substring) so a real entity that merely contains a
+    generic word — "Coca-Cola Bottlers' Sales" vs excluded "bottlers", or
+    "Groq, Inc." vs "groq" — is judged on the whole normalized name, not a
+    coincidental substring."""
+    return any(excl_norm and excl_norm == p for p in pred_norms)
 
 
 def _score_symbol(spec: dict, cps: list[dict]) -> dict:
-    preds = _names(cps)
+    all_preds = _names(cps)
+    # A bare generic/junk label with NO concentration % is noise; a category WITH
+    # a disclosed % ("distributors 42%") is a real signal, so exclude %-bearing
+    # rows from the noise check.
+    noise_preds = [sce._norm_cp_name(c.get("counterparty_name")) for c in cps
+                   if c.get("counterparty_name")
+                   and c.get("concentration_pct") is None and c.get("revenue_pct") is None]
     inc_norms = [sce._norm_cp_name(a["name"]) for a in (spec.get("must_include") or [])]
     exc_norms = [sce._norm_cp_name(x) for x in (spec.get("must_exclude") or [])]
     return {
         "count": len(cps),
-        "recall_hits": sum(1 for a in inc_norms if _hit(a, preds)),
+        "recall_hits": sum(1 for a in inc_norms if _hit(a, all_preds)),
         "recall_total": len(inc_norms),
-        "noise_leaks": sum(1 for x in exc_norms if _leak(x, preds)),
+        "noise_leaks": sum(1 for x in exc_norms if _leak(x, noise_preds)),
     }
 
 
