@@ -83,7 +83,11 @@ def _norm_cp_name(name: str | None) -> str:
     return " ".join(toks).strip()
 
 SUPPLY_CHAIN_ENABLED = os.getenv("SUPPLY_CHAIN_ENABLED", "0").lower() in ("1", "true", "yes")
-SUPPLY_CHAIN_MODEL = os.getenv("SUPPLY_CHAIN_MODEL", "claude-haiku-4-5")
+# Sonnet, not Haiku: structured filing extraction underperforms on Haiku
+# (invents generic descriptors, mislabels competitors, high run-to-run variance)
+# — same failure mode that moved ipo_prospectus_engine + assumptions_researcher
+# to claude-sonnet-4-6. Env-overridable. A/B measured by scripts/supply_chain_eval.py.
+SUPPLY_CHAIN_MODEL = os.getenv("SUPPLY_CHAIN_MODEL", "claude-sonnet-4-6")
 SUPPLY_CHAIN_MAX_INPUT_CHARS = int(os.getenv("SUPPLY_CHAIN_MAX_INPUT_CHARS", "80000"))
 SUPPLY_CHAIN_MIN_CONFIDENCE = float(os.getenv("SUPPLY_CHAIN_MIN_CONFIDENCE", "0.6"))
 
