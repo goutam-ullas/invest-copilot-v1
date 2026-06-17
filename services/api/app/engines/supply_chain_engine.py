@@ -47,6 +47,12 @@ Rules:
 - Government entities (US government, DoD, etc.) count as customers
 - For suppliers, focus on single-source or critical dependencies
 - Omit boilerplate risk-factor language that names hypothetical counterparties
+- Do NOT include the company's OWN subsidiaries, acquired or former entities,
+  its COMPETITORS, or its investors / shareholders / lenders (e.g. private-equity
+  firms) — none of these are customers or suppliers
+- Skip generic category labels ("hyperscalers", "OEMs", "cloud service providers",
+  "distributors") UNLESS a specific concentration or revenue percentage is
+  disclosed for that group — in that case keep it and record the percentage
 
 Return JSON: {"counterparties": [...]}
 """
