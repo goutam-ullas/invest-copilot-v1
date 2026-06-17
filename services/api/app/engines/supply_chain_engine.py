@@ -307,7 +307,11 @@ def get_concentration_summary(symbol: str) -> dict | None:
         [c.get("concentration_pct") or c.get("revenue_pct") or 0 for c in customers],
         reverse=True,
     )
-    top3_pct = sum(customer_pcts[:3])
+    # Clamp at 100%: the extractor often surfaces overlapping/hierarchical
+    # disclosures (e.g. "U.S. Government" AND "Department of Defense"), so a naive
+    # sum can exceed 100% — impossible as a share of revenue, and it would render
+    # a nonsensical "top customers ≈ 163% of sales" verdict.
+    top3_pct = min(100.0, sum(customer_pcts[:3]))
 
     if top3_pct >= 50:
         concentration_risk = "HIGH"

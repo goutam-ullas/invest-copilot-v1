@@ -312,3 +312,22 @@ def test_verify_fail_open_on_empty_verdicts(monkeypatch):
     cands = [_cp("TSMC", rel="supplier")]
     monkeypatch.setattr("app.integrations.openai_llm._call_claude",lambda **k: {"verdicts": []})
     assert sce._verify_counterparties("NVDA", cands) == cands
+
+
+def test_concentration_summary_clamps_overlapping_pcts(db_engine, monkeypatch):
+    """Overlapping disclosures (US Gov + DoD) can sum >100%; top3 is clamped."""
+    monkeypatch.setattr("app.engines.supply_chain_engine.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO supply_chain_edges
+              (symbol, as_of, counterparty_name, relation_type, concentration_pct, confidence)
+            VALUES
+              ('LMT', '2026-01-01', 'U.S. Government', 'customer', 72.0, 0.95),
+              ('LMT', '2026-01-01', 'Department of Defense', 'customer', 63.0, 0.9),
+              ('LMT', '2026-01-01', 'International', 'customer', 28.0, 0.85)
+        """))
+        conn.commit()
+    s = get_concentration_summary("LMT")
+    assert s is not None
+    assert s["top3_customer_pct"] == 100.0   # 72+63+28=163 → clamped
+    assert s["concentration_risk"] == "HIGH"
