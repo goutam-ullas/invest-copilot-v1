@@ -6904,8 +6904,11 @@ textarea.input:focus {
   background-size: 22px 22px, auto;
   background-repeat: repeat, no-repeat;
 }
-/* Small breathing gap so the first tile (Morning Brief) doesn't butt the header. */
-.portfolioScreen { padding-top: 12px; }
+/* The sticky title bar is the top element now (the Morning Brief moved to the
+   Today surface), so the portfolio screen sits flush at the scroll-container
+   top — its title bar lands at the same y as the left panel line + the other
+   tabs' ViewHeader, at rest as well as on scroll. (2026-06-17) */
+.portfolioScreen { padding-top: 0; }
 
 .appShell > .topBar,
 .topNav {
@@ -7227,7 +7230,7 @@ textarea.input:focus {
 }
 
 .portfolioScreen {
-  padding-top: 18px;
+  padding-top: 0; /* sticky title bar must sit flush at the top — see note above (2026-06-17) */
 }
 
 .feedbackFab,
