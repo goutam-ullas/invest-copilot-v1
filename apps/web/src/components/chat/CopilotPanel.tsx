@@ -927,7 +927,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       {metrics && metrics.totalValue > 0 && (
         <div className="copilotMetricsStrip">
           <span className="cmsValue">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600 }}>
+          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
             {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
           </span>
           <span className="cmsCount">{metrics.positionCount} pos</span>

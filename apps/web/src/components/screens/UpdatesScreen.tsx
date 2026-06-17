@@ -30,6 +30,7 @@ import {
 import type { UnifiedOpportunity } from "@/lib/types";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { InsightCard } from "@/components/insights/InsightCard";
+import { ViewHeader } from "@/components/views/ViewHeader";
 import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
@@ -202,37 +203,38 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
   }, []);
 
   return (
+    <>
+      {/* Shared sticky header — title + date, refresh in the actions slot.
+          Full-width (outside the centered content) so its divider aligns
+          with the left panel's line, like every other view. */}
+      <ViewHeader
+        title="Today"
+        subtitle={new Date().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+        actions={
+          <button
+            onClick={() => { trackEvent("updates_refreshed", {}); load(); }}
+            disabled={loading}
+            aria-label="Refresh updates"
+            title={refreshedAt ? `Last refreshed ${new Date(refreshedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Refresh"}
+            style={{
+              background: "transparent",
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              color: "var(--text-2)",
+              width: 28, height: 28, padding: 0,
+              display: "inline-flex", alignItems: "center", justifyContent: "center",
+              cursor: loading ? "default" : "pointer",
+              opacity: loading ? 0.5 : 1,
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ animation: loading ? "dawoSpin 0.9s linear infinite" : "none" }}>
+              <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+          </button>
+        }
+      />
     <div ref={containerRef} style={{ maxWidth: 720, margin: "0 auto", padding: "10px 0 60px" }}>
-      <header style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-          <h1 style={{ fontSize: "1.05rem", fontWeight: 700, margin: 0, color: "var(--text)" }}>Today</h1>
-          <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
-            {new Date().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
-          </span>
-        </div>
-        <button
-          onClick={() => { trackEvent("updates_refreshed", {}); load(); }}
-          disabled={loading}
-          aria-label="Refresh updates"
-          title={refreshedAt ? `Last refreshed ${new Date(refreshedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Refresh"}
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 6,
-            color: "var(--text-2)",
-            width: 28, height: 28, padding: 0,
-            display: "inline-flex", alignItems: "center", justifyContent: "center",
-            cursor: loading ? "default" : "pointer",
-            opacity: loading ? 0.5 : 1,
-          }}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ animation: loading ? "dawoSpin 0.9s linear infinite" : "none" }}>
-            <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-        </button>
-      </header>
-
       {/* The daily morning brief leads the surface — thesis health,
           calendar, and the one suggested action. De-gamified (no streak,
           no price-first chrome). The insights feed below is "what changed". */}
@@ -384,5 +386,6 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         </div>
       )}
     </div>
+    </>
   );
 }

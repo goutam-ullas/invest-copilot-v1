@@ -37,8 +37,10 @@ export function IdeasView({ onOpenSymbol }: Props) {
 
   return (
     <div style={{ padding: "8px 12px" }}>
-      <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", padding: "8px 0" }}>
-        Ideas · {opps.length} ranked by upside
+      {/* The shared "Ideas" ViewHeader titles this view — keep just a plain,
+          non-uppercase count caption (no duplicate ALL-CAPS title). */}
+      <div style={{ fontSize: "0.72rem", color: "var(--muted)", padding: "4px 0 8px" }}>
+        {opps.length} ranked by upside
       </div>
       <div className="researchCardGrid">
         {opps.map((o: any) => (

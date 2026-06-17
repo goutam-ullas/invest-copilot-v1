@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { VIEW_TITLES, viewTitle } from "./viewTitles";
 
 export type ViewId = "updates" | "portfolio" | "ideas" | "board" | "positions" | "sectors" | "saved" | "ipo";
 
@@ -10,18 +11,14 @@ type Props = {
   boardSymbol?: string | null;
 };
 
-const VIEWS: { id: ViewId; label: string }[] = [
-  { id: "portfolio", label: "Portfolio" },
-  { id: "positions", label: "Positions" },
-  { id: "ideas", label: "Ideas" },
-  { id: "ipo", label: "IPOs" },
-  { id: "saved", label: "Saved" },
-];
+// Labels from the canonical VIEW_TITLES map (single source of truth).
+const VIEWS: { id: ViewId; label: string }[] =
+  (["portfolio", "positions", "ideas", "ipo", "saved"] as const)
+    .map((id) => ({ id, label: VIEW_TITLES[id] }));
 
 function viewLabel(id: ViewId, boardSymbol?: string | null): string {
-  if (id === "board" && boardSymbol) return `Board: ${boardSymbol}`;
-  if (id === "board") return "Board";
-  return VIEWS.find(v => v.id === id)?.label || id;
+  if (id === "board") return boardSymbol ? `Board: ${boardSymbol}` : "Board";
+  return viewTitle(id, boardSymbol);
 }
 
 /**

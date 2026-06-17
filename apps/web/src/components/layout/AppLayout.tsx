@@ -18,6 +18,8 @@ import { CanvasPanel } from "@/components/canvas/CanvasPanel";
 import { PinStrip } from "@/components/canvas/PinStrip";
 import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import type { ViewId } from "@/components/views/ViewSelector";
+import { ViewHeader } from "@/components/views/ViewHeader";
+import { viewTitle } from "@/components/views/viewTitles";
 import { IdeasView } from "@/components/views/IdeasView";
 import { SavedView } from "@/components/views/SavedView";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
@@ -922,6 +924,12 @@ export function AppLayout() {
               </div>
             )}
             {!focusArtifact && (<>
+            {/* Shared sticky title header for the simple views. Today owns its
+                own (it needs the refresh action); Portfolio/Positions fold the
+                title into their sticky tab bar; board has its own back-bar. */}
+            {(rightView === "ideas" || rightView === "ipo" || rightView === "sectors" || rightView === "saved") && (
+              <ViewHeader title={viewTitle(rightView, boardSymbol)} />
+            )}
             {rightView === "updates" && (
               <UpdatesScreen onOpenResearch={openBoard} />
             )}
@@ -970,10 +978,11 @@ export function AppLayout() {
                   />
                 ) : (
                   <>
+                    {/* The "Markets" ViewHeader above already titles this view —
+                        the scorecard is self-evidently the sector board, so no
+                        redundant "Sectors" sub-label. "Macro" still separates
+                        the macro panel from the scorecard below. */}
                     <div style={{ marginBottom: 16 }}>
-                      <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
-                        Sectors
-                      </div>
                       <SectorScorecard onSelectSector={(s) => setSelectedSector(s)} />
                     </div>
                     <div>

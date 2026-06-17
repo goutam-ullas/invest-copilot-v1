@@ -9,6 +9,7 @@ import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 import type { ViewId } from "@/components/views/ViewSelector";
+import { VIEW_TITLES } from "@/components/views/viewTitles";
 
 type Props = {
   screen: Screen;
@@ -224,15 +225,10 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
   );
 }
 
-// Inline view selector for the TopBar
-const VIEW_OPTIONS: { id: ViewId; label: string }[] = [
-  { id: "portfolio", label: "Portfolio" },
-  { id: "positions", label: "Positions" },
-  { id: "ideas", label: "Ideas" },
-  { id: "ipo", label: "IPOs" },
-  { id: "sectors", label: "Markets" },
-  { id: "saved", label: "Saved" },
-];
+// Inline view selector for the TopBar — labels from the canonical VIEW_TITLES map.
+const VIEW_OPTIONS: { id: ViewId; label: string }[] =
+  (["portfolio", "positions", "ideas", "ipo", "sectors", "saved"] as const)
+    .map((id) => ({ id, label: VIEW_TITLES[id] }));
 
 function ViewSelectorInline({ activeView, onChangeView, boardSymbol, onCloseBoard }: {
   activeView: ViewId;

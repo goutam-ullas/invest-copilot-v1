@@ -4725,6 +4725,33 @@ html { scroll-behavior: smooth; }
 .copilotMetricsStrip .cmsValue { color: var(--text); font-weight: 700; font-size: 0.95rem; }
 .copilotMetricsStrip .cmsCount { color: var(--muted); font-size: 0.78rem; margin-left: auto; }
 
+/* Right working-surface view header — its bottom border is the right panel's
+   divider. Box-model parity with `.copilotMetricsStrip` above (same 8px
+   vertical padding, 0.95rem/700 primary text, baseline align, --border-soft)
+   so the two dividers land at the same y-offset by construction. Sticky inside
+   the desktop scroll container. */
+.viewHeader {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  flex-shrink: 0; white-space: nowrap;
+}
+/* No explicit line-height: the title inherits the same computed line-height as
+   the metrics strip's text (both columns share it), so the header's content box
+   equals the strip's and the two dividers land at the same y. */
+.viewHeaderTitle { color: var(--text); font-weight: 700; font-size: 0.95rem; }
+.viewHeaderSubtitle { color: var(--muted); font-size: 0.78rem; }
+.viewHeaderTabs { display: inline-flex; align-items: baseline; gap: 4px; }
+/* Actions are absolutely positioned so an action control taller than the title
+   line (e.g. a 28px refresh button) never grows the header / shifts the divider. */
+.viewHeaderActions {
+  position: absolute; right: 16px; top: 0; bottom: 1px;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+
 /* When the rail is mounted, the top header is desktop-redundant — hide it.
    It re-shows on mobile (≤768px, below) where the rail is hidden instead. */
 .appLayout.hasRail .topNav { display: none; }
@@ -6950,12 +6977,9 @@ html { scroll-behavior: smooth; }
 .portfolioSectionTabs {
   display: flex;
   gap: 4px;
-  /* 5.5px bottom (vs 8px top) bottom-aligns this section-tab underline with the
-     left view-tabs bar's underline. The left bar's pills render taller than
-     these text tabs, so a smaller bottom pad brings the two underlines flush
-     (both bars are top-aligned; this matches their bottom borders). */
-  padding: 8px 16px 5.5px;
-  border-bottom: 1px solid var(--border);
+  /* Title + section tabs now share one row (`.portfolioTabRow`), which carries
+     the padding + the single bottom divider — box-model-matched to the left
+     panel's `.copilotMetricsStrip` line so the two align. (2026-06-17) */
 }
 .portfolioScreen > section { scroll-margin-top: 120px; }
 
@@ -7500,8 +7524,16 @@ html { scroll-behavior: smooth; }
   .cardKvcRowCaption { grid-area: caption; text-align: left; }
 }
 
-/* Account filter + tab row */
-.portfolioTabRow { display: flex; align-items: center; justify-content: space-between; }
+/* Account filter + tab row — the Portfolio/Positions sticky header bar.
+   Carries the view title + section tabs + the single bottom divider, with
+   8px vertical padding + `--border-soft` to match `.copilotMetricsStrip`
+   (the left panel's line) so the two dividers align. */
+.portfolioTabRow {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.portfolioTabRow .accountFilter { margin-left: auto; }
 .accountFilter {
   padding: 5px 10px; border-radius: 6px; font-size: 0.75rem;
   background: var(--card2); border: 1px solid var(--border); color: var(--fg);

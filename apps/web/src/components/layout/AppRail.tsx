@@ -25,6 +25,7 @@ import { supabase } from "@/lib/supabase";
 import React, { useEffect, useRef, useState } from "react";
 import type { Screen } from "./AppLayout";
 import type { ViewId } from "@/components/views/ViewSelector";
+import { VIEW_TITLES } from "@/components/views/viewTitles";
 import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalysesBadge";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
@@ -56,13 +57,14 @@ const ICON = {
   saved: (<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />),
 };
 
+// Labels from the canonical VIEW_TITLES map (rail owns the icons + screen wiring).
 const NAV_ITEMS: NavItem[] = [
-  { label: "Today", view: "updates", screen: "updates", icon: ICON.today },
-  { label: "Portfolio", view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
-  { label: "Positions", view: "positions", icon: ICON.positions },
-  { label: "Ideas", view: "ideas", screen: "opportunities", icon: ICON.ideas },
-  { label: "IPOs", view: "ipo", icon: ICON.ipo },
-  { label: "Markets", view: "sectors", icon: ICON.markets },
+  { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
+  { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
+  { label: VIEW_TITLES.positions, view: "positions", icon: ICON.positions },
+  { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
+  { label: VIEW_TITLES.ipo, view: "ipo", icon: ICON.ipo },
+  { label: VIEW_TITLES.sectors, view: "sectors", icon: ICON.markets },
 ];
 
 function RailIcon({ children }: { children: React.ReactNode }) {
@@ -176,11 +178,11 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               type="button"
               className={`navRailBtn${rightView === "saved" ? " navRailBtnActive" : ""}`}
               onClick={() => onChangeView("saved")}
-              title="Saved"
+              title={VIEW_TITLES.saved}
               aria-current={rightView === "saved" ? "page" : undefined}
             >
               <RailIcon>{ICON.saved}</RailIcon>
-              <span className="navRailLabel">Saved</span>
+              <span className="navRailLabel">{VIEW_TITLES.saved}</span>
             </button>
             <WorkspaceSwitcher railMenu />
 

@@ -1285,19 +1285,25 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
-      <div className="portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio" style={holdingsOnly ? { display: "none" } : undefined}>
+      <div className="portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio">
         <div className="portfolioTabRow">
-          <nav className="portfolioSectionTabs">
-            {SECTIONS.map((s) => (
-              <button
-                key={s.id}
-                className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
-                onClick={() => { setActiveSection(s.id); scrollToSection(s.id); }}
-              >
-                {s.label}
-              </button>
-            ))}
-          </nav>
+          {/* View title folded into the sticky bar so its bottom divider is the
+              one aligned header line (matches the left panel + other views). */}
+          <span className="viewHeaderTitle">{holdingsOnly ? "Positions" : "Portfolio"}</span>
+          {/* Positions (holdingsOnly) is a flat holdings list — no section tabs. */}
+          {!holdingsOnly && (
+            <nav className="portfolioSectionTabs">
+              {SECTIONS.map((s) => (
+                <button
+                  key={s.id}
+                  className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
+                  onClick={() => { setActiveSection(s.id); scrollToSection(s.id); }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </nav>
+          )}
           {/* Portfolio value/P&L now lives always-on atop the chat panel (desktop)
               and in the mobile TopNav — see AppLayout headerMetrics (2026-06-16). */}
           {/* Account filter: dropdown fallback for mobile when multi-account.
