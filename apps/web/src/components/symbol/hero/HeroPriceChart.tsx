@@ -661,6 +661,34 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
     return EVENT_CAT_ORDER.filter((c) => present.has(c));
   }, [events, axisEvents]);
 
+  // Click-to-open/pin state for the event-marker popovers (x-axis clusters +
+  // on-line dots). Replaces the old fragile hover: the popover overflowed its
+  // tiny pin wrapper, so moving the mouse toward it fired the wrapper's
+  // mouseleave and closed it; hover also never fired on touch. One popover is
+  // open at a time; dismiss via the pin again, an outside click, or Esc.
+  const [openPopover, setOpenPopover] = useState<string | null>(null);
+  const togglePopover = (key: string) =>
+    setOpenPopover((prev) => (prev === key ? null : key));
+  useEffect(() => {
+    if (!openPopover) return;
+    const onDown = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest("[data-chart-popover]")) return; // click on a pin or inside a popover
+      setOpenPopover(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenPopover(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("touchstart", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("touchstart", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openPopover]);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div
@@ -994,6 +1022,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             yDomain={yDomain as [number, number]}
             chartHeight={chartHeight}
             rightMargin={RIGHT_MARGIN}
+            openKey={openPopover}
+            onToggle={togglePopover}
           />
         )}
         {filtered.length > 1 && axisEventClusters.length > 0 && (
@@ -1001,6 +1031,8 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
             clusters={axisEventClusters}
             chartHeight={chartHeight}
             rightMargin={RIGHT_MARGIN}
+            openKey={openPopover}
+            onToggle={togglePopover}
           />
         )}
       </div>
@@ -1331,20 +1363,64 @@ function reactionFill(cls: "drove" | "muted" | "modest" | null | undefined, colo
   return { background: color, border: "1.5px solid rgba(0,0,0,0.5)", ring: null };
 }
 
+// Shared themed popover shell for the event markers (x-axis clusters +
+// on-line dots). Surface tokens (light in light mode, matching the app's
+// other blurbs like Jargon) instead of the old hardcoded near-black; scrolls
+// when the content overflows; pointer-events:auto so it can be read /
+// scrolled / clicked without closing. `data-chart-popover` lets the parent's
+// outside-click handler ignore clicks landing inside it. (2026-06-17)
+function ChartEventPopover({
+  anchor,
+  children,
+}: {
+  anchor: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      data-chart-popover
+      role="dialog"
+      style={{
+        position: "absolute",
+        ...anchor,
+        background: "var(--card2, #1a1c20)",
+        border: "1px solid var(--border)",
+        borderRadius: 8,
+        padding: "8px 10px",
+        width: 240,
+        maxWidth: 240,
+        maxHeight: 260,
+        overflowY: "auto",
+        boxShadow: "var(--elev-3, 0 12px 32px rgba(0,0,0,0.45))",
+        zIndex: 1001,
+        color: "var(--text)",
+        textAlign: "left",
+        whiteSpace: "normal",
+        pointerEvents: "auto",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function ChartEventDotsOverlay({
   events,
   filtered,
   yDomain,
   chartHeight,
   rightMargin,
+  openKey,
+  onToggle,
 }: {
   events: Array<PriceEvent & { snappedDate: string; snappedClose: number }>;
   filtered: PriceRow[];
   yDomain: [number, number];
   chartHeight: number;
   rightMargin: number;
+  openKey: string | null;
+  onToggle: (key: string) => void;
 }) {
-  const [active, setActive] = useState<number | null>(null);
   // Build a date → index map once for O(1) lookup.
   const dateIndex = new Map<string, number>();
   filtered.forEach((row, i) => dateIndex.set(row.date, i));
@@ -1378,7 +1454,7 @@ function ChartEventDotsOverlay({
           if (arr) arr.push(e);
           else groups.set(e.snappedDate, [e]);
         }
-        return Array.from(groups.values()).map((grp, i) => {
+        return Array.from(groups.values()).map((grp) => {
           const head = grp[0];
           const idx = dateIndex.get(head.snappedDate);
           if (idx == null || lastIdx <= 0) return null;
@@ -1392,7 +1468,8 @@ function ChartEventDotsOverlay({
           const allMuted = grp.every((e) => e.reactionClass === "muted");
           const groupClass = hasDrove ? "drove" : allMuted ? "muted" : null;
           const fill = reactionFill(count > 1 ? (hasDrove ? "drove" : null) : groupClass, color);
-          const isActive = active === i;
+          const key = `dot:${head.snappedDate}`;
+          const isActive = openKey === key;
           const below = yPx < 96;
           const anchorRight = xPct > 68;
           const anchorLeft = xPct < 32;
@@ -1400,6 +1477,7 @@ function ChartEventDotsOverlay({
           return (
             <div
               key={head.snappedDate}
+              data-chart-popover
               style={{
                 position: "absolute",
                 top: yPx,
@@ -1407,12 +1485,17 @@ function ChartEventDotsOverlay({
                 transform: "translate(-50%, -50%)",
                 pointerEvents: "auto",
               }}
-              onMouseEnter={() => setActive(i)}
-              onMouseLeave={() => setActive((prev) => (prev === i ? null : prev))}
             >
               <div
                 role="button"
+                tabIndex={0}
+                aria-haspopup="dialog"
+                aria-expanded={isActive}
                 aria-label={`${head.date}${count > 1 ? ` (${count} events)` : ` ${legendLabelFor(head)}`}`}
+                onClick={() => onToggle(key)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(key); }
+                }}
                 style={{
                   width: size,
                   height: size,
@@ -1438,24 +1521,12 @@ function ChartEventDotsOverlay({
                 )}
               </div>
               {isActive && (
-                <div
-                  style={{
-                    position: "absolute",
+                <ChartEventPopover
+                  anchor={{
                     [below ? "top" : "bottom"]: 16,
                     left: anchorLeft ? 0 : anchorRight ? "auto" : "50%",
                     right: anchorRight ? 0 : "auto",
                     transform: anchorLeft || anchorRight ? "none" : "translateX(-50%)",
-                    background: "#0e1014",
-                    border: "1px solid var(--border)",
-                    borderRadius: 8,
-                    padding: "8px 10px",
-                    width: 232,
-                    maxWidth: 232,
-                    boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
-                    zIndex: 1001,
-                    color: "#e8eaed",
-                    textAlign: "left",
-                    whiteSpace: "normal",
                   }}
                 >
                   <div style={{ color: "var(--muted)", fontSize: "0.66rem", marginBottom: 4 }}>
@@ -1477,7 +1548,7 @@ function ChartEventDotsOverlay({
                       {reactionChip(e.reactionPct, e.reactionClass)}
                     </div>
                   ))}
-                </div>
+                </ChartEventPopover>
               )}
             </div>
           );
@@ -1495,12 +1566,15 @@ function ChartAxisEventsOverlay({
   clusters,
   chartHeight,
   rightMargin,
+  openKey,
+  onToggle,
 }: {
   clusters: Array<{ xPct: number; events: AxisEvent[]; impact: string }>;
   chartHeight: number;
   rightMargin: number;
+  openKey: string | null;
+  onToggle: (key: string) => void;
 }) {
-  const [active, setActive] = useState<number | null>(null);
   // Lane sits just above the x-axis baseline.
   const laneBottom = CHART_X_AXIS_HEIGHT - 6;
 
@@ -1526,7 +1600,8 @@ function ChartAxisEventsOverlay({
     >
       {clusters.map((c, i) => {
         const color = AXIS_EVENT_COLOR[c.impact] || AXIS_EVENT_COLOR.neutral;
-        const isActive = active === i;
+        const key = `axis:${i}`;
+        const isActive = openKey === key;
         const count = c.events.length;
         // drove/muted visual language (shared with the on-line dots): a cluster
         // with any market-moving event gets a halo; an all-muted cluster reads
@@ -1539,6 +1614,7 @@ function ChartAxisEventsOverlay({
         return (
           <div
             key={`axisev-${i}-${c.events[0]?.date}`}
+            data-chart-popover
             style={{
               position: "absolute",
               bottom: laneBottom,
@@ -1546,13 +1622,18 @@ function ChartAxisEventsOverlay({
               transform: "translateX(-50%)",
               pointerEvents: "auto",
             }}
-            onMouseEnter={() => setActive(i)}
-            onMouseLeave={() => setActive((prev) => (prev === i ? null : prev))}
           >
             {/* The pin */}
             <div
               role="button"
+              tabIndex={0}
+              aria-haspopup="dialog"
+              aria-expanded={isActive}
               aria-label={`${count} event${count > 1 ? "s" : ""} on ${c.events[0]?.date}`}
+              onClick={() => onToggle(key)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(key); }
+              }}
               style={{
                 width: count > 1 ? 15 : 11,
                 height: count > 1 ? 15 : 11,
@@ -1578,35 +1659,24 @@ function ChartAxisEventsOverlay({
               )}
             </div>
 
-            {/* Popover */}
+            {/* Popover — opens upward from the lane. All events render; the
+                shell scrolls when the cluster is long (no more silent cap). */}
             {isActive && (
-              <div
-                style={{
-                  position: "absolute",
+              <ChartEventPopover
+                anchor={{
                   bottom: 22,
                   left: anchorLeft ? 0 : anchorRight ? "auto" : "50%",
                   right: anchorRight ? 0 : "auto",
                   transform: anchorLeft || anchorRight ? "none" : "translateX(-50%)",
-                  background: "#0e1014",
-                  border: "1px solid var(--border)",
-                  borderRadius: 8,
-                  padding: "8px 10px",
-                  width: 232,
-                  maxWidth: 232,
-                  boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
-                  zIndex: 1001,
-                  color: "#e8eaed",
-                  textAlign: "left",
-                  whiteSpace: "normal",
                 }}
               >
                 <div style={{ color: "var(--muted)", fontSize: "0.66rem", marginBottom: 5 }}>
                   {fmtDate(c.events[0]?.date)}
                 </div>
-                {c.events.slice(0, 6).map((ev, j) => {
+                {c.events.map((ev, j) => {
                   const evColor = AXIS_EVENT_COLOR[ev.impact] || AXIS_EVENT_COLOR.neutral;
                   return (
-                    <div key={j} style={{ marginBottom: j < Math.min(c.events.length, 6) - 1 ? 7 : 0 }}>
+                    <div key={j} style={{ marginBottom: j < c.events.length - 1 ? 7 : 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span
                           aria-hidden
@@ -1628,7 +1698,7 @@ function ChartAxisEventsOverlay({
                             display: "block",
                             fontSize: "0.74rem",
                             fontWeight: 600,
-                            color: "#7cc6f0",
+                            color: "var(--accent, #1A8FD4)",
                             marginTop: 1,
                             lineHeight: 1.3,
                             textDecoration: "none",
@@ -1637,7 +1707,7 @@ function ChartAxisEventsOverlay({
                           {ev.title} <span aria-hidden style={{ opacity: 0.7 }}>↗</span>
                         </a>
                       ) : (
-                        <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "#e8eaed", marginTop: 1, lineHeight: 1.3 }}>
+                        <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "var(--text)", marginTop: 1, lineHeight: 1.3 }}>
                           {ev.title}
                         </div>
                       )}
@@ -1650,12 +1720,7 @@ function ChartAxisEventsOverlay({
                     </div>
                   );
                 })}
-                {c.events.length > 6 && (
-                  <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 6 }}>
-                    +{c.events.length - 6} more
-                  </div>
-                )}
-              </div>
+              </ChartEventPopover>
             )}
           </div>
         );
@@ -1854,18 +1919,18 @@ function PriceChartTooltip({
   return (
     <div
       style={{
-        // Fully opaque hex (was `var(--card2)` which can degrade if the
-        // variable's not in scope); reduces risk of chart lines reading
-        // through the tooltip card.
-        background: "#0e1014",
+        // Theme surface tokens (light in light mode, consistent with the app's
+        // other blurbs) instead of the old hardcoded near-black, which read as
+        // a black card in light mode. var(--card2) is opaque in both themes.
+        background: "var(--card2, #1a1c20)",
         border: "1px solid var(--border)",
         borderRadius: 8,
         padding: "8px 10px",
         fontSize: "0.75rem",
-        color: "#e8eaed",
+        color: "var(--text)",
         minWidth: 180,
         maxWidth: 280,
-        boxShadow: "0 12px 32px rgba(0,0,0,0.7)",
+        boxShadow: "var(--elev-3, 0 12px 32px rgba(0,0,0,0.45))",
         // Bump above default Recharts cursor/grid so nothing renders
         // visually on top of the card.
         zIndex: 10,
