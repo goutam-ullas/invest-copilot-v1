@@ -17,7 +17,7 @@ import app.engines.email_sender as es
 def db(tmp_path, monkeypatch):
     eng = create_engine(f"sqlite:///{tmp_path / 'd.db'}")
     with eng.connect() as c:
-        c.execute(text("CREATE TABLE app_users (id TEXT PRIMARY KEY, email TEXT, digest_opt_in INTEGER DEFAULT 1, is_demo INTEGER DEFAULT 0, email_optout INTEGER DEFAULT 0)"))
+        c.execute(text("CREATE TABLE app_users (id TEXT PRIMARY KEY, email TEXT, digest_opt_in INTEGER DEFAULT 1, is_demo INTEGER DEFAULT 0, email_optout INTEGER DEFAULT 0, notify_cadence TEXT DEFAULT 'weekly', notify_depth TEXT DEFAULT 'concise')"))
         c.execute(text("CREATE TABLE portfolio_positions (account_id TEXT, symbol TEXT, user_id TEXT, qty REAL, PRIMARY KEY(account_id, symbol))"))
         c.execute(text("CREATE TABLE user_advisor_insights (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, type TEXT, symbol TEXT, headline TEXT, detail TEXT, urgency TEXT, insight_date TEXT, dismissed INTEGER DEFAULT 0, viewed_at TEXT, data_json TEXT)"))
         c.execute(text("CREATE TABLE email_log (id INTEGER PRIMARY KEY AUTOINCREMENT, email_lower TEXT, dedup_key TEXT, email_type TEXT, status TEXT DEFAULT 'sent', created_at TEXT, UNIQUE(email_lower, dedup_key))"))
@@ -71,6 +71,35 @@ def test_batch_join_runs_and_sends(db, monkeypatch):
     assert res["ok"] is True, res
     assert res["eligible"] == 1
     assert sent_to == ["contact@example.com"]
+
+
+def test_cadence_routes_only_matching_users(db, monkeypatch):
+    """run_daily_digest_batch(cadence=…) emails only users on that cadence; 'off'
+    is never emailed (the notify_cadence gate). Legacy NULL counts as weekly."""
+    sent = []
+    monkeypatch.setattr(de, "_send", lambda to, subj, body, **kw: sent.append(to) or True)
+    monkeypatch.setattr(de, "sync_user_emails", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(de, "DIGEST_SEND_PACING_MS", 0)
+    rows = {"weekly": "contact@example.com", "daily": "contact@example.com", "off": "contact@example.com"}
+    with db.connect() as c:
+        for cad, email in rows.items():
+            uid = f"u-{cad}"
+            c.execute(text("INSERT INTO app_users (id, email, notify_cadence) VALUES (:i,:e,:c)"),
+                      {"i": uid, "e": email, "c": cad})
+            c.execute(text("INSERT INTO portfolio_positions (account_id, symbol, user_id, qty) VALUES (:a,'NVDA',:u,10)"),
+                      {"a": f"a-{cad}", "u": uid})
+            _insight(c, uid, "forensic_flag", "NVDA")
+        # legacy user with NULL cadence → treated as weekly
+        c.execute(text("INSERT INTO app_users (id, email, notify_cadence) VALUES ('u-legacy','contact@example.com',NULL)"))
+        c.execute(text("INSERT INTO portfolio_positions (account_id, symbol, user_id, qty) VALUES ('a-l','NVDA','u-legacy',10)"))
+        _insight(c, "u-legacy", "forensic_flag", "NVDA")
+        c.commit()
+
+    de.run_daily_digest_batch(cadence="weekly")
+    assert sorted(sent) == ["contact@example.com", "contact@example.com"], sent  # weekly + legacy-NULL; not daily/off
+    sent.clear()
+    de.run_daily_digest_batch(cadence="daily")
+    assert sent == ["contact@example.com"], sent  # only daily; 'off' is never emailed
 
 
 def test_sync_user_emails_backfills(db, monkeypatch):

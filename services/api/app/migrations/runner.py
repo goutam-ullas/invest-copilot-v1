@@ -1038,6 +1038,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260616_0183",
         module="app.migrations.versions.v20260616_0184_fund_flow_signals",
     ),
+    Migration(
+        revision="20260617_0185",
+        down_revision="20260616_0184",
+        module="app.migrations.versions.v20260617_0185_notify_prefs",
+    ),
 ]
 
 

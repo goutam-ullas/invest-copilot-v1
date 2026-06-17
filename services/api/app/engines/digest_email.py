@@ -546,8 +546,13 @@ def _light_footer(email: str) -> str:
     )
 
 
-def send_user_digest(user_id: str, email: str) -> dict:
-    """Send a digest email to a single user. Returns {ok, sent, count}."""
+def send_user_digest(user_id: str, email: str, cadence: str = "weekly", depth: str = "concise") -> dict:
+    """Send a digest email to a single user. Returns {ok, sent, count}.
+
+    `cadence` ('weekly' | 'daily') sets the dedup window so daily + weekly sends
+    don't collide. `depth` ('concise' | 'detailed') trims the Analyst's Note:
+    concise = headline + the one-line market take; detailed = the full note.
+    """
     if not DIGEST_EMAIL_ENABLED:
         return {"ok": True, "sent": False, "reason": "feature_disabled"}
     if not email:
@@ -618,6 +623,11 @@ def send_user_digest(user_id: str, email: str) -> dict:
         # alone — standing portfolio state — are not a reason to email weekly.)
         return {"ok": True, "sent": False, "reason": "no_fresh_insights"}
 
+    # Depth: 'concise' trims the note to its headline + one-line market take (a
+    # short, scannable email); 'detailed' keeps the full multi-section note.
+    if narrative and depth != "detailed":
+        narrative = {k: narrative[k] for k in ("headline", "market_take", "generated_at") if k in narrative}
+
     updates_url = f"{APP_BASE_URL}/#updates"
     if narrative and narrative.get("headline"):
         subject = f"Dawo · {narrative['headline']}"
@@ -625,8 +635,11 @@ def send_user_digest(user_id: str, email: str) -> dict:
         subject = f"Dawo · {len(insights)} update{'s' if len(insights) != 1 else ''} worth looking at"
     body = render_digest_html(insights, updates_url, narrative=narrative, brief=brief)
     body += _light_footer(email)  # embeds /unsubscribe?u= → _send skips its dark shared footer
-    iso_week = datetime.now(timezone.utc).strftime("%G-W%V")
-    sent_ok = _send(email, subject, body, email_type="digest", dedup_key=f"digest:{iso_week}")
+    if cadence == "daily":
+        dedup = f"digest:daily:{datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
+    else:
+        dedup = f"digest:{datetime.now(timezone.utc).strftime('%G-W%V')}"
+    sent_ok = _send(email, subject, body, email_type="digest", dedup_key=dedup)
     return {"ok": True, "sent": sent_ok, "count": len(insights), "had_narrative": bool(narrative)}
 
 
@@ -683,16 +696,20 @@ def sync_user_emails(per_page: int = 1000, max_pages: int = 50) -> dict:
         return {"ok": False, "error": str(e)}
 
 
-def _record_batch_run(status: str, *, eligible: int = 0, sent: int = 0,
+def _record_batch_run(status: str, *, cadence: str = "weekly", eligible: int = 0, sent: int = 0,
                       skipped: int = 0, failed: int = 0, error: str | None = None) -> None:
     """Persist a per-run sentinel to email_log so the digest batch's outcome is
     queryable (an empty email_log otherwise can't tell 'quiet' from 'crashed' —
     which is exactly how the uuid=text join bug sat undetected). Best-effort;
-    never raises into the batch."""
+    never raises into the batch. The key includes cadence so the daily + weekly
+    batches (which can run the same Monday) don't overwrite each other's row."""
     try:
         eng = get_engine()
         now = datetime.now(timezone.utc).isoformat()
-        dk = f"run:{datetime.now(timezone.utc).strftime('%G-W%V')}"
+        if cadence == "daily":
+            dk = f"run:daily:{datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
+        else:
+            dk = f"run:{datetime.now(timezone.utc).strftime('%G-W%V')}"
         with eng.connect() as conn:
             try:
                 conn.execute(text(
@@ -712,8 +729,10 @@ def _record_batch_run(status: str, *, eligible: int = 0, sent: int = 0,
         log.warning("digest_email: _record_batch_run failed (non-blocking): %s", e)
 
 
-def run_daily_digest_batch() -> dict:
-    """Iterate opt-in active users and send the digest. Returns summary."""
+def run_daily_digest_batch(cadence: str = "weekly") -> dict:
+    """Iterate active users on the given email cadence ('weekly' | 'daily') and
+    send the digest. Returns summary. Users pick cadence in Settings → Notifications
+    (`app_users.notify_cadence`); 'off' is excluded; legacy NULL = 'weekly'."""
     if not DIGEST_EMAIL_ENABLED:
         log.info("digest_email: DIGEST_EMAIL_ENABLED=0 — skipping batch")
         return {"ok": True, "sent": 0, "skipped": True}
@@ -736,26 +755,31 @@ def run_daily_digest_batch() -> dict:
             # is text — CAST so the join doesn't raise `operator uuid = text`
             # (that error silently zeroed every batch). Demo users have no email
             # so the email filter already excludes them.
-            true_val = "1" if eng.dialect.name == "sqlite" else "TRUE"
-            rows = conn.execute(text(f"""
-                SELECT DISTINCT pp.user_id, au.email
+            # Gate on notify_cadence (the user-facing control; supersedes the
+            # never-exposed digest_opt_in, which the 0185 migration backfilled to
+            # cadence='off'). Legacy NULL → 'weekly'. Also reads notify_depth so
+            # the per-user concise/detailed choice flows into send_user_digest.
+            rows = conn.execute(text("""
+                SELECT DISTINCT pp.user_id, au.email,
+                       COALESCE(au.notify_depth, 'concise') AS depth
                 FROM portfolio_positions pp
                 JOIN app_users au ON CAST(au.id AS TEXT) = pp.user_id
                 WHERE pp.qty > 0
                   AND au.email IS NOT NULL
-                  AND (au.digest_opt_in IS NULL OR au.digest_opt_in = {true_val})
+                  AND COALESCE(au.notify_cadence, 'weekly') = :cadence
                 LIMIT 500
-            """)).fetchall()
+            """), {"cadence": cadence}).fetchall()
     except Exception as exc:
         log.exception("digest_email: batch query failed: %s", exc)
-        _record_batch_run("failed", error=str(exc)[:300])
+        _record_batch_run("failed", cadence=cadence, error=str(exc)[:300])
         return {"ok": False, "error": str(exc)}
 
     for r in rows:
         uid = str(r[0])
         email = str(r[1] or "")
+        depth = str(r[2] or "concise")
         try:
-            result = send_user_digest(uid, email)
+            result = send_user_digest(uid, email, cadence=cadence, depth=depth)
             if result.get("sent"):
                 sent += 1
             else:
@@ -766,6 +790,6 @@ def run_daily_digest_batch() -> dict:
         except Exception as exc:
             log.warning("digest_email: send failed for %s: %s", uid, exc)
             failed += 1
-    log.info("digest_email: batch done — eligible=%d sent=%d skipped=%d failed=%d", len(rows), sent, skipped, failed)
-    _record_batch_run("ok", eligible=len(rows), sent=sent, skipped=skipped, failed=failed)
+    log.info("digest_email: %s batch done — eligible=%d sent=%d skipped=%d failed=%d", cadence, len(rows), sent, skipped, failed)
+    _record_batch_run("ok", cadence=cadence, eligible=len(rows), sent=sent, skipped=skipped, failed=failed)
     return {"ok": True, "eligible": len(rows), "sent": sent, "skipped": skipped, "failed": failed}

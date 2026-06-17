@@ -40,7 +40,7 @@ type PlanInfo = {
   trial_ends_at: string | null;
 };
 
-type SectionKey = "billing" | "account" | "appearance" | "preferences" | "brokers" | "api_keys" | "tax" | "feedback" | "danger";
+type SectionKey = "billing" | "account" | "appearance" | "notifications" | "preferences" | "brokers" | "api_keys" | "tax" | "feedback" | "danger";
 
 const TAX_COUNTRIES = [
   { code: "US", label: "United States" }, { code: "GB", label: "United Kingdom" },
@@ -98,6 +98,7 @@ const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolea
   { key: "billing", label: "Plan & Billing", icon: "\u{1F4B3}" },
   { key: "account", label: "Account", icon: "\u{1F464}" },
   { key: "appearance", label: "Appearance", icon: "\u{1F3A8}" },
+  { key: "notifications", label: "Notifications", icon: "\u{1F514}" },
   { key: "preferences", label: "Region & Currency", icon: "\u{1F30D}" },
   { key: "brokers", label: "Broker Connections", icon: "\u{1F517}" },
   { key: "api_keys", label: "API Keys", icon: "\u{1F511}", proOnly: true },
@@ -133,6 +134,11 @@ function SettingsPageInner() {
   const [currency, setCurrency] = useState("USD");
   const [prefsBusy, setPrefsBusy] = useState(false);
   const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
+  const [notifyCadence, setNotifyCadence] = useState<"daily" | "weekly" | "off">("weekly");
+  const [notifyDepth, setNotifyDepth] = useState<"concise" | "detailed">("concise");
+  const [emailPaused, setEmailPaused] = useState(false);
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [notifMsg, setNotifMsg] = useState<string | null>(null);
   const [taxJurisdiction, setTaxJurisdiction] = useState("US");
   const [taxFiling, setTaxFiling] = useState("single");
   const [taxFedBracket, setTaxFedBracket] = useState("0.24");
@@ -172,7 +178,7 @@ function SettingsPageInner() {
 
   // Section refs for scrolling
   const sectionRefs = useRef<Record<SectionKey, HTMLDivElement | null>>({
-    billing: null, account: null, appearance: null, preferences: null, brokers: null, api_keys: null, tax: null, feedback: null, danger: null,
+    billing: null, account: null, appearance: null, notifications: null, preferences: null, brokers: null, api_keys: null, tax: null, feedback: null, danger: null,
   });
 
   useEffect(() => {
@@ -193,6 +199,17 @@ function SettingsPageInner() {
       setBillingMsg("Welcome to Pro! Your subscription is active.");
       window.history.replaceState({}, "", "/settings");
     }
+  }, [searchParams]);
+
+  // Deep-link to a section (e.g. the notification bell's gear → ?section=notifications).
+  useEffect(() => {
+    const target = searchParams.get("section") as SectionKey | null;
+    if (!target) return;
+    const t = setTimeout(() => {
+      setActiveSection(target);
+      sectionRefs.current[target]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120); // let the section cards mount before scrolling
+    return () => clearTimeout(t);
   }, [searchParams]);
 
   function scrollToSection(key: SectionKey) {
@@ -248,7 +265,25 @@ function SettingsPageInner() {
       const me = await getMe();
       if (me?.country_code) setCountry(me.country_code);
       if (me?.display_currency) setCurrency(me.display_currency);
+      if (me?.notify_cadence) setNotifyCadence(me.notify_cadence);
+      if (me?.notify_depth) setNotifyDepth(me.notify_depth);
+      if (typeof me?.email_optout === "boolean") setEmailPaused(me.email_optout);
     } catch { /* prefs may not exist yet */ }
+  }
+
+  // Notification prefs save immediately on change (no Save button — a calmer,
+  // lighter interaction than the Region form). Optimistic local update + PATCH.
+  async function saveNotif(patch: { notify_cadence?: "daily" | "weekly" | "off"; notify_depth?: "concise" | "detailed"; email_optout?: boolean }) {
+    if (patch.notify_cadence) setNotifyCadence(patch.notify_cadence);
+    if (patch.notify_depth) setNotifyDepth(patch.notify_depth);
+    if (typeof patch.email_optout === "boolean") setEmailPaused(patch.email_optout);
+    setNotifBusy(true); setNotifMsg(null);
+    try {
+      await updatePreferences(patch);
+      setNotifMsg("Saved");
+    } catch (e: any) {
+      setNotifMsg(`Error: ${e?.message || "unknown"}`);
+    } finally { setNotifBusy(false); }
   }
 
   function handleCountryChange(code: string) {
@@ -771,6 +806,73 @@ function SettingsPageInner() {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* ── Notifications ── */}
+          <div
+            className="settingsCard"
+            data-section="notifications"
+            ref={(el) => { sectionRefs.current.notifications = el; }}
+          >
+            <h2 className="settingsSectionTitle">Notifications</h2>
+            <p className="small settingsMuted" style={{ marginBottom: 14 }}>
+              Dawo only pings you when something material happens to a name you hold or watch &mdash; at most a couple of times a week. Choose how you&rsquo;d like the bigger picture summarized.
+            </p>
+
+            {/* Email summary cadence */}
+            <div style={{ marginBottom: 16 }}>
+              <div className="small settingsMuted" style={{ marginBottom: 6 }}>Email me a summary</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {([["daily", "Daily"], ["weekly", "Weekly"], ["off", "Off"]] as const).map(([v, label]) => (
+                  <button
+                    key={v}
+                    onClick={() => void saveNotif({ notify_cadence: v })}
+                    disabled={notifBusy}
+                    className={`settingsThemeBtn${notifyCadence === v ? " settingsThemeBtnActive" : ""}`}
+                  >
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Depth */}
+            <div style={{ marginBottom: 16 }}>
+              <div className="small settingsMuted" style={{ marginBottom: 6 }}>Level of detail</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {([["concise", "Concise"], ["detailed", "Detailed"]] as const).map(([v, label]) => (
+                  <button
+                    key={v}
+                    onClick={() => void saveNotif({ notify_depth: v })}
+                    disabled={notifBusy || notifyCadence === "off"}
+                    className={`settingsThemeBtn${notifyDepth === v ? " settingsThemeBtnActive" : ""}`}
+                    style={notifyCadence === "off" ? { opacity: 0.5 } : undefined}
+                  >
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="small settingsMuted" style={{ marginTop: 6, fontSize: "0.72rem" }}>
+                Concise &mdash; the headline and the one line that matters. Detailed &mdash; the full Analyst&rsquo;s Note.
+              </div>
+            </div>
+
+            {/* In-app bell note + pause-all-email */}
+            <div style={{ borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12, marginTop: 4 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={emailPaused}
+                  onChange={(e) => void saveNotif({ email_optout: e.target.checked })}
+                />
+                <span className="small">Pause all emails</span>
+              </label>
+              <div className="small settingsMuted" style={{ marginTop: 8, fontSize: "0.72rem" }}>
+                The in-app bell (&#128276;) always shows material events on your holdings &mdash; but stays rare, at most ~2 a week. It can&rsquo;t flood you.
+              </div>
+            </div>
+
+            {notifMsg && <div className="small" style={{ marginTop: 10, color: notifMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{notifMsg}</div>}
           </div>
 
           {/* ── Region & Currency ── */}

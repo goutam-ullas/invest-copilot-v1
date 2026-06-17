@@ -1512,10 +1512,24 @@ def job_send_daily_digest():
     log.info("scheduler: starting send_daily_digest")
     try:
         from ..engines.digest_email import run_daily_digest_batch
-        result = run_daily_digest_batch()
+        result = run_daily_digest_batch(cadence="weekly")
         log.info("scheduler: send_daily_digest done: %s", result)
     except Exception as e:
         log.exception("scheduler: send_daily_digest failed: %s", e)
+
+
+def job_send_brief_email_daily():
+    """Daily email summary for users who chose the 'daily' cadence in
+    Settings → Notifications (default is 'weekly', so this reaches only
+    self-selected users). Same render as the weekly digest; daily dedup key.
+    Gated behind DIGEST_EMAIL_ENABLED (default off)."""
+    log.info("scheduler: starting send_brief_email_daily")
+    try:
+        from ..engines.digest_email import run_daily_digest_batch
+        result = run_daily_digest_batch(cadence="daily")
+        log.info("scheduler: send_brief_email_daily done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: send_brief_email_daily failed: %s", e)
 
 
 def job_morning_brief_prebuild():
@@ -3589,6 +3603,16 @@ def start_scheduler():
             job_send_daily_digest,
             CronTrigger(day_of_week="mon", hour=12, minute=0),  # weekly Monday pulse
             id="advisor.insights.daily_digest",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        # Daily cadence — only reaches users who picked 'daily' in Settings →
+        # Notifications (default 'weekly'). Same DIGEST_EMAIL_ENABLED gate.
+        sched.add_job(
+            job_send_brief_email_daily,
+            CronTrigger(hour=12, minute=10),  # daily, just after the weekly slot
+            id="advisor.insights.brief_email_daily",
             replace_existing=True,
             max_instances=1,
             coalesce=True,

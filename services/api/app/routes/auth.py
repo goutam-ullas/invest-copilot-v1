@@ -125,13 +125,21 @@ def backfill_app_users() -> dict:
         return {"ok": False, "error": str(e)}
 
 
+_PREF_DEFAULTS = {
+    "country_code": "US", "display_currency": "USD", "locale": "en-US",
+    "onboarding_done": False, "notify_cadence": "weekly", "notify_depth": "concise",
+    "email_optout": False,
+}
+
+
 def _get_user_prefs(user_id: str) -> dict:
-    """Read locale preferences + onboarding state from app_users."""
+    """Read locale + notification preferences + onboarding state from app_users."""
     try:
         with get_engine().connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT country_code, display_currency, locale, onboarding_done FROM app_users WHERE id = :uid"
+                    "SELECT country_code, display_currency, locale, onboarding_done, "
+                    "notify_cadence, notify_depth, email_optout FROM app_users WHERE id = :uid"
                 ),
                 {"uid": user_id},
             ).fetchone()
@@ -141,10 +149,13 @@ def _get_user_prefs(user_id: str) -> dict:
                 "display_currency": row[1] or "USD",
                 "locale": row[2] or "en-US",
                 "onboarding_done": bool(row[3]) if row[3] is not None else False,
+                "notify_cadence": row[4] or "weekly",
+                "notify_depth": row[5] or "concise",
+                "email_optout": bool(row[6]) if row[6] is not None else False,
             }
     except Exception:
         pass
-    return {"country_code": "US", "display_currency": "USD", "locale": "en-US", "onboarding_done": False}
+    return dict(_PREF_DEFAULTS)
 
 
 def _me_payload(user_id: str, authorization: str):
@@ -216,14 +227,35 @@ def update_preferences(
             updates["locale"] = loc
     if "onboarding_done" in body:
         updates["onboarding_done"] = bool(body["onboarding_done"])
+    # Notification preferences (the calm middle-ground). Cadence governs the
+    # email summary; depth its verbosity; email_optout pauses all email.
+    if "notify_cadence" in body:
+        nc = str(body["notify_cadence"]).lower()
+        if nc in ("daily", "weekly", "off"):
+            updates["notify_cadence"] = nc
+    if "notify_depth" in body:
+        nd = str(body["notify_depth"]).lower()
+        if nd in ("concise", "detailed"):
+            updates["notify_depth"] = nd
+    if "email_optout" in body:
+        updates["email_optout"] = bool(body["email_optout"])
 
     if updates:
-        set_clause = ", ".join(f"{k} = :{k}" for k in updates)
-        updates["uid"] = user_id
+        set_parts = [f"{k} = :{k}" for k in updates]
+        params = dict(updates)
+        # Keep the CAN-SPAM audit timestamp consistent with the unsubscribe-link
+        # path (email_sender.mark_email_opted_out): stamp on opt-out, clear on
+        # re-opt-in. The toggle is user-initiated in their own settings.
+        if "email_optout" in updates:
+            set_parts.append("email_optout_at = :email_optout_at")
+            params["email_optout_at"] = (
+                datetime.now(timezone.utc).isoformat() if updates["email_optout"] else None
+            )
+        params["uid"] = user_id
         with get_engine().begin() as conn:
             conn.execute(
-                text(f"UPDATE app_users SET {set_clause} WHERE id = :uid"),
-                updates,
+                text(f"UPDATE app_users SET {', '.join(set_parts)} WHERE id = :uid"),
+                params,
             )
     return _get_user_prefs(user_id)
 

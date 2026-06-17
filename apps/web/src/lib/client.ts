@@ -2655,6 +2655,9 @@ export async function deleteGoal(goalId: number) {
 
 // ─── Auth / Preferences ──────────────────────────────────────────────────────
 
+export type NotifyCadence = "daily" | "weekly" | "off";
+export type NotifyDepth = "concise" | "detailed";
+
 export async function getMe() {
   return fetchJson<{
     user_id: string;
@@ -2663,6 +2666,9 @@ export async function getMe() {
     display_currency: string;
     locale: string;
     onboarding_done?: boolean;
+    notify_cadence?: NotifyCadence;
+    notify_depth?: NotifyDepth;
+    email_optout?: boolean;
   } | null>("/auth/me", undefined, { soft404: true });
 }
 
@@ -2671,8 +2677,14 @@ export async function updatePreferences(prefs: {
   display_currency?: string;
   locale?: string;
   onboarding_done?: boolean;
+  notify_cadence?: NotifyCadence;
+  notify_depth?: NotifyDepth;
+  email_optout?: boolean;
 }) {
-  return fetchJson<{ country_code: string; display_currency: string; locale: string; onboarding_done?: boolean }>(
+  return fetchJson<{
+    country_code: string; display_currency: string; locale: string; onboarding_done?: boolean;
+    notify_cadence?: NotifyCadence; notify_depth?: NotifyDepth; email_optout?: boolean;
+  }>(
     "/auth/preferences",
     { method: "PATCH", body: JSON.stringify(prefs), headers: { "Content-Type": "application/json" } },
   );
