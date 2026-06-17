@@ -208,6 +208,16 @@ export function MacroResearchPanel() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <RegionSelector value={region} onChange={handleRegionChange} />
+
+      {/* Sectors (regime-specific reads + macro elasticity) and the portfolio's
+          macro exposure are pulled to the top so they sit with the sector
+          scorecard above — instead of being buried at the bottom of the panel. */}
+      <SectorImplicationsMatrix
+        implications={snapshot.sector_implications}
+        isMobile={isMobile}
+      />
+      <PortfolioMacroExposure />
+
       <RegimeHeaderStrip
         regime={snapshot.regime}
         indicators={snapshot.indicators}
@@ -263,13 +273,6 @@ export function MacroResearchPanel() {
         <PolicyStanceCard />
         <RegionalRotationMatrix />
       </div>
-
-      <PortfolioMacroExposure />
-
-      <SectorImplicationsMatrix
-        implications={snapshot.sector_implications}
-        isMobile={isMobile}
-      />
 
       {drawerIndicator && (
         <IndicatorDetailDrawer

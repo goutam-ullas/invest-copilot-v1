@@ -978,19 +978,14 @@ export function AppLayout() {
                   />
                 ) : (
                   <>
-                    {/* The "Markets" ViewHeader above already titles this view —
-                        the scorecard is self-evidently the sector board, so no
-                        redundant "Sectors" sub-label. "Macro" still separates
-                        the macro panel from the scorecard below. */}
+                    {/* The "Markets" ViewHeader titles this view. The sector
+                        scorecard leads; the macro panel below now pulls the
+                        sector reads + portfolio macro exposure up near the top
+                        (each self-headed), so no wrapper sub-labels are needed. */}
                     <div style={{ marginBottom: 16 }}>
                       <SectorScorecard onSelectSector={(s) => setSelectedSector(s)} />
                     </div>
-                    <div>
-                      <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
-                        Macro
-                      </div>
-                      <MacroResearchPanel />
-                    </div>
+                    <MacroResearchPanel />
                   </>
                 )}
               </div>
