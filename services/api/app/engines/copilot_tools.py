@@ -3567,6 +3567,11 @@ def _compact_consensus(raw: dict) -> dict:
         "num_analysts": raw.get("num_analysts"),
         "target_low": raw.get("sell_side_pt_low"), "target_mean": raw.get("sell_side_pt_mean"), "target_high": raw.get("sell_side_pt_high"),
         "target_dispersion": raw.get("sell_side_dispersion"),
+        # Analyst-agreement signal (answers "do analysts agree on X" for any
+        # researched ticker, not just holdings — estimate_momentum is holdings-only).
+        "eps_dispersion": raw.get("eps_dispersion"),
+        "dispersion_signal": raw.get("dispersion_signal"),
+        "consensus_conviction": raw.get("consensus_conviction"),
         "revision_momentum_90d": rev, "revision_direction": _dir(rev),
         "rating_momentum_90d": raw.get("rating_momentum_90d"),
         "beat_rate_8q": raw.get("beat_rate_8q"), "beat_streak": raw.get("beat_streak"),
@@ -3884,7 +3889,8 @@ if _SYMBOL_INTEL_ENABLED:
         description=(
             "Pull supplementary signals for ONE stock and return a compact, freshness-stamped bundle. "
             "Signals: insider (Form 4 net buys/sells, clustering), institutional (13F top holders, QoQ flow), "
-            "consensus (analyst ratings dist, price targets, revision trend), short (FINRA short %, days-to-cover), "
+            "consensus (analyst ratings dist, price targets, revision trend, AND analyst agreement / EPS dispersion — "
+            "use for 'do analysts agree on X'), short (FINRA short %, days-to-cover), "
             "short_seller (Hindenburg/Muddy Waters reports), transcript (guidance direction, mgmt tone/hedging, Q&A), "
             "segments (revenue by product/geo), news (event count/severity/sentiment trend), guidance (beat/miss vs own "
             "guidance, credibility), pdufa (biotech FDA catalyst dates). Omit `signals` for the CORE set "
@@ -3938,6 +3944,166 @@ if _SYMBOL_INTEL_ENABLED:
         },
         handler=_refresh_la_verdict,
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase-8 capability tools — make the cross-entity signals (advanced technicals,
+# supply-chain map, superinvestor 13F) directly callable by the analyst in chat.
+# Read fns were previously reachable only by the LA pipeline + frontend bundle.
+# ---------------------------------------------------------------------------
+
+def _advanced_technicals(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").strip().upper()
+    if not symbol:
+        return {"type": "advanced_technicals", "error": "symbol required"}
+    from .etf_constituents_engine import is_etf
+    if is_etf(symbol):
+        return {"type": "advanced_technicals", "symbol": symbol, "is_etf": True,
+                "message": f"{symbol} is an ETF — use etf_analysis."}
+    try:
+        from ..data.market_data import fetch_daily_history, compute_price_signals
+        hist = fetch_daily_history(symbol, lookback_days=400, region="us")
+        ps = compute_price_signals(hist) if hist else {"available": False}
+    except Exception as e:
+        log.warning("advanced_technicals(%s) failed: %s", symbol, e)
+        return {"type": "advanced_technicals", "symbol": symbol, "available": False, "error": str(e)}
+    if not ps or ps.get("available") is False:
+        return {"type": "advanced_technicals", "symbol": symbol, "available": False,
+                "message": f"No recent price history to compute technicals for {symbol}."}
+    keys = ("rsi_14", "ma50", "ma200", "ma_cross", "price_above_sma200", "macd_signal_str",
+            "bb_pct_b", "bb_squeeze", "obv_trend", "obv_divergence", "stoch_k", "stoch_signal",
+            "volume_climax", "pivot", "pivot_s1", "pivot_r1", "volume_ratio_20d",
+            "price_momentum_1m", "price_momentum_3m", "price_momentum_6m", "price_momentum_12m",
+            "high_52w", "low_52w", "drawdown_52w")
+    out = {k: ps.get(k) for k in keys if ps.get(k) is not None}
+    out.update({
+        "type": "advanced_technicals", "symbol": symbol, "available": True,
+        "interpretation_guidance": (
+            "Plain-English read: RSI>70 overbought / <30 oversold; ma_cross golden=bullish / death=bearish; "
+            "macd bullish_cross/bearish_cross; bb_squeeze=low-volatility coiling; stoch_signal overbought/oversold; "
+            "obv_divergence=price/volume disagree (caution). Summarize the net technical setup."),
+    })
+    return out
+
+
+def _supply_chain_map(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").strip().upper()
+    if not symbol:
+        return {"type": "supply_chain_map", "error": "symbol required"}
+    from .etf_constituents_engine import is_etf
+    if is_etf(symbol):
+        return {"type": "supply_chain_map", "symbol": symbol, "is_etf": True,
+                "message": f"{symbol} is an ETF — supply-chain mapping is equity-only."}
+    try:
+        from .supply_chain_engine import get_concentration_summary, get_latest_supply_chain
+        summ = get_concentration_summary(symbol)
+        edges = get_latest_supply_chain(symbol) or []
+    except Exception as e:
+        log.warning("supply_chain_map(%s) failed: %s", symbol, e)
+        return {"type": "supply_chain_map", "symbol": symbol, "available": False, "error": str(e)}
+    if not summ:
+        return {"type": "supply_chain_map", "symbol": symbol, "available": False,
+                "message": f"No customer/supplier disclosures extracted for {symbol} yet."}
+
+    def _party(rel):
+        return [{"name": e.get("counterparty_name"), "symbol": e.get("counterparty_symbol"),
+                 "concentration_pct": e.get("concentration_pct")}
+                for e in edges if e.get("relation_type") == rel][:10]
+
+    return {
+        "type": "supply_chain_map", "symbol": symbol, "available": True,
+        "concentration_risk": summ.get("concentration_risk"),
+        "top3_customer_pct": summ.get("top3_customer_pct"),
+        "top_customer_name": summ.get("top_customer_name"),
+        "customer_count": summ.get("customer_count"),
+        "supplier_count": summ.get("supplier_count"),
+        "single_source_count": summ.get("single_source_count"),
+        "customers": _party("customer"),
+        "suppliers": _party("supplier"),
+        "as_of": edges[0].get("as_of") if edges else None,
+        "source_note": "Extracted from the latest 10-K/20-F (Item 1 Business / 1A Risk Factors / 7 MD&A).",
+    }
+
+
+def _superinvestor_holdings(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").strip().upper()
+    investor = (params.get("investor") or "").strip()
+    from .superinvestor_engine import fetch_superinvestor_signal, fetch_investor_portfolio
+    # Reverse view: what does a famous investor hold?
+    if investor:
+        try:
+            from ..db import get_engine
+            from sqlalchemy import text
+            with get_engine().connect() as conn:
+                row = conn.execute(text(
+                    "SELECT cik, name FROM superinvestor_filers "
+                    "WHERE LOWER(name) LIKE :q OR LOWER(slug) LIKE :q LIMIT 1"
+                ), {"q": f"%{investor.lower()}%"}).fetchone()
+            if not row:
+                return {"type": "superinvestor_holdings", "investor": investor, "available": False,
+                        "message": f"'{investor}' isn't in the tracked superinvestor list."}
+            port = fetch_investor_portfolio(row[0])
+            if not port:
+                return {"type": "superinvestor_holdings", "investor": row[1], "available": False,
+                        "message": f"No recent 13F holdings on file for {row[1]}."}
+            return {"type": "superinvestor_holdings", "direction": "investor_portfolio",
+                    "available": True, **port}
+        except Exception as e:
+            log.warning("superinvestor_holdings(investor=%s) failed: %s", investor, e)
+            return {"type": "superinvestor_holdings", "investor": investor, "available": False, "error": str(e)}
+    # Forward view: which famous investors hold this symbol?
+    if symbol:
+        sig = fetch_superinvestor_signal(symbol)
+        if not sig:
+            return {"type": "superinvestor_holdings", "symbol": symbol, "available": False,
+                    "message": f"No tracked superinvestors hold {symbol} (per the latest 13Fs)."}
+        return {"type": "superinvestor_holdings", "direction": "holders_of_symbol",
+                "symbol": symbol, "available": True, **sig}
+    return {"type": "superinvestor_holdings",
+            "error": "provide a `symbol` (who famous holds it) or an `investor` (what they hold)"}
+
+
+_register(
+    name="advanced_technicals",
+    description=(
+        "Technical-analysis read on a single stock: RSI-14, 50/200-day MA + golden/death cross, MACD signal, "
+        "Bollinger %B + squeeze, OBV trend/divergence, stochastic, pivot levels, and 1/3/6/12-month price momentum. "
+        "Use for 'is X overbought/oversold', 'what's the technical setup / chart look like', 'RSI/MACD/Bollinger on X', "
+        "'golden cross'. Equity-only (ETFs rejected). This is PRICE technicals — for consensus EPS revisions use the "
+        "consensus signals, for options positioning use options_deep_dive."
+    ),
+    parameters={"type": "object", "properties": {"symbol": {"type": "string", "description": "Stock ticker"}}, "required": ["symbol"]},
+    handler=_advanced_technicals,
+)
+_register(
+    name="supply_chain_map",
+    description=(
+        "Map a company's customers and suppliers from its SEC filings, with customer-concentration risk (top-3 % of "
+        "revenue, single-source supplier dependencies). Use for 'who are X's biggest customers/suppliers', 'customer "
+        "concentration', 'supply-chain risk', 'who does X depend on'. Equity-only. NOTE: this is COMPANY supply-chain "
+        "concentration — for PORTFOLIO concentration (HHI/diversification) use concentration_analysis."
+    ),
+    parameters={"type": "object", "properties": {"symbol": {"type": "string", "description": "Stock ticker"}}, "required": ["symbol"]},
+    handler=_supply_chain_map,
+)
+_register(
+    name="superinvestor_holdings",
+    description=(
+        "Famous ACTIVE investors' 13F positions (Buffett/Berkshire, Pershing Square, Scion, etc. — NOT passive "
+        "BlackRock/Vanguard). Two directions: pass `symbol` for 'which gurus hold X / does Buffett own X', or pass "
+        "`investor` (a name like 'Berkshire' or 'Pershing') for 'what does investor Y hold'. Returns who's "
+        "accumulating / trimming / exiting. For broad institutional 13F flow use symbol_intel's institutional signal."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker — which famous investors hold it"},
+            "investor": {"type": "string", "description": "Investor/firm name — what they hold (e.g. 'Berkshire', 'Pershing Square')"},
+        },
+        "required": [],
+    },
+    handler=_superinvestor_holdings,
+)
 
 
 # ===========================================================================
@@ -4139,6 +4305,32 @@ def _rank_symbols(params: dict, user_id: str | None = None) -> dict:
     }
 
 
+def _get_sector_flows(params: dict, user_id: str | None = None) -> dict:
+    from .fund_flow_engine import get_sector_flows, get_sector_flow, FUND_FLOW_ENABLED
+    if not FUND_FLOW_ENABLED:
+        return {"type": "sector_flows", "available": False,
+                "message": "Sector fund-flow tracking is not currently enabled."}
+    sector = (params.get("sector") or "").strip()
+    try:
+        if sector:
+            f = get_sector_flow(sector)
+            if not f:
+                return {"type": "sector_flows", "available": False,
+                        "message": f"No fund-flow data for sector '{sector}'."}
+            return {"type": "sector_flows", "available": True, "sector_query": sector, "flows": [f],
+                    "note": "Dollar-volume fund flow (inflow/outflow). Distinct from market_pulse momentum-rotation."}
+        flows = get_sector_flows("us") or []
+        if not flows:
+            return {"type": "sector_flows", "available": False, "message": "No sector fund-flow data yet."}
+        return {"type": "sector_flows", "available": True, "flows": flows,
+                "as_of": flows[0].get("asof_date") if flows else None,
+                "note": ("Dollar-volume fund flow across the 11 GICS sector ETFs — inflow/outflow + rotation rank. "
+                         "This is FLOW (money moving), distinct from market_pulse's MOMENTUM-based rotation.")}
+    except Exception as e:
+        log.warning("get_sector_flows failed: %s", e)
+        return {"type": "sector_flows", "available": False, "error": str(e)}
+
+
 if _MARKET_TOOLS_ENABLED:
     _register(
         name="market_pulse",
@@ -4170,6 +4362,17 @@ if _MARKET_TOOLS_ENABLED:
             "required": ["sector"],
         },
         handler=_sector_lens,
+    )
+    _register(
+        name="get_sector_flows",
+        description=(
+            "Sector fund FLOW from ETF dollar-volume — which GICS sectors are seeing inflows vs outflows, with a "
+            "rotation rank. Use for 'which sectors are seeing money flow in', 'where's the rotation', 'fund flows by "
+            "sector'. No arg = all 11 sectors ranked; pass `sector` for one. This is DOLLAR-FLOW (money moving) — "
+            "distinct from market_pulse's MOMENTUM-based rotation; cite the as_of."
+        ),
+        parameters={"type": "object", "properties": {"sector": {"type": "string", "description": "Optional GICS sector to focus on"}}},
+        handler=_get_sector_flows,
     )
     _register(
         name="rank_symbols",

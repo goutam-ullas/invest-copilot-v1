@@ -27,6 +27,7 @@ const COMMANDS: Command[] = [
   { cmd: "/compare", label: "Compare symbols head to head", stage: "Idea Discovery", action: { type: "prompt", prompt: "Compare " } },
   { cmd: "/batch", label: "What-if scenario across several symbols", stage: "Idea Discovery", action: { type: "prompt", prompt: "What happens to these stocks if " } },
   { cmd: "/sectorscenario", label: "What-if scenario across a whole sector", stage: "Idea Discovery", action: { type: "prompt", prompt: "What happens across the " } },
+  { cmd: "/flows", label: "Which sectors are seeing fund inflows / rotation", stage: "Idea Discovery", action: { type: "prompt", prompt: "Which sectors are seeing fund inflows and which are seeing outflows right now?" } },
 
   // Deep Dive
   { cmd: "/board", label: "Open research board for a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "/board " } },
@@ -39,6 +40,10 @@ const COMMANDS: Command[] = [
   { cmd: "/sweep", label: "Fair value across an assumption range (e.g. growth & WACC ±5pp)", stage: "Stock Research", action: { type: "prompt", prompt: "Show the fair value for " } },
   { cmd: "/reverse", label: "What growth is priced into a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "What growth is the market pricing into " } },
   { cmd: "/mymodel", label: "Test your own assumptions vs Dawo's", stage: "Stock Research", action: { type: "prompt", prompt: "Compare my own assumptions for " } },
+  { cmd: "/technicals", label: "Technical setup (RSI, MACD, Bollinger, OBV)", stage: "Stock Research", action: { type: "prompt", prompt: "What's the technical setup on " } },
+  { cmd: "/agreement", label: "How much do analysts agree on a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "How much do analysts agree on " } },
+  { cmd: "/gurus", label: "Which famous investors hold a symbol", stage: "Stock Research", action: { type: "prompt", prompt: "Which famous investors hold " } },
+  { cmd: "/supplychain", label: "Map customers & suppliers + concentration risk", stage: "Stock Research", action: { type: "prompt", prompt: "Map the key customers and suppliers, and customer-concentration risk, for " } },
 
   // Risks
   { cmd: "/stress", label: "Stress test all scenarios", stage: "Risk Assessment", action: { type: "prompt", prompt: "Stress test my portfolio against all scenarios — 2008 crash, 2020 COVID, rate shock, tech crash." } },
