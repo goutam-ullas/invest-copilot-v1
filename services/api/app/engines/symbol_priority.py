@@ -59,11 +59,15 @@ FRESHNESS_HOURS = {
     "forward_model": 168, # 7 days — forward valuation model
     "etf_constituents": 168, # 7 days — ETF holdings change slowly
     "etf_analysis": 168,     # 7 days — ETF analysis (expense, performance, quality)
+    # ── Cron / event-driven sources (NO per-symbol pipeline_orchestrator
+    #    _REFRESHERS entry by design — staleness windows only; population is via
+    #    dedicated scheduler jobs or event-driven reanalysis). get_stale_sources
+    #    for these is a harmless debug-log no-op in the orchestrator.
     "analyst_debate": 336,   # 14 days — full adversarial debate (event-driven refresh)
     "lead_analyst": 336,     # 14 days — Lead Analyst agentic loop (event-driven refresh)
-    "superinvestor": 720,    # 30 days — 13F is quarterly, check monthly
-    "supply_chain": 2160,    # 90 days — filing cadence
-    "fund_flow": 24,         # daily — dollar volume based
+    "superinvestor": 720,    # 30 days — 13F quarterly; job_superinvestor_refresh (weekly cron)
+    "supply_chain": 2160,    # 90 days — filing cadence; job_supply_chain_refresh (monthly cron)
+    "fund_flow": 24,         # daily — ETF dollar volume; job_fund_flow_refresh (daily cron)
 }
 
 WARM_MAX_AGE_HOURS = 72  # 3 days

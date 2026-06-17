@@ -123,6 +123,7 @@ def classify_regional_regime(region: str, panel: dict[str, float] | None = None)
         unr = panel.get("eu_unrate")
         hy = panel.get("eu_hy_oas")
         rate_10y = panel.get("de_10y_monthly")
+        inputs = (gdp, cpi, unr, hy, rate_10y)
 
         if gdp is not None and float(gdp) < 0:
             signals.append("gdp_contracting")
@@ -137,6 +138,7 @@ def classify_regional_regime(region: str, panel: dict[str, float] | None = None)
         cpi = panel.get("jp_cpi_yoy")
         unr = panel.get("jp_unrate")
         rate_10y = panel.get("jp_10y_monthly")
+        inputs = (gdp, cpi, unr, rate_10y)
 
         if gdp is not None and float(gdp) < 0:
             signals.append("gdp_contracting")
@@ -147,6 +149,7 @@ def classify_regional_regime(region: str, panel: dict[str, float] | None = None)
     elif region == "CN":
         cpi = panel.get("cn_cpi_yoy")
         pmi = panel.get("cn_pmi")
+        inputs = (cpi, pmi)
 
         if pmi is not None and float(pmi) < 50:
             signals.append("pmi_contraction")
@@ -157,8 +160,19 @@ def classify_regional_regime(region: str, panel: dict[str, float] | None = None)
     else:
         return {
             "region": region,
-            "regime": "expansion",
-            "expansion_score": 100,
+            "regime": "insufficient_data",
+            "expansion_score": None,
+            "active_signals": [],
+        }
+
+    # No regional series populated yet → say so, rather than reporting a
+    # confident "expansion / 100" (which would read as maximally healthy for a
+    # region we simply have no data on).
+    if not any(v is not None for v in inputs):
+        return {
+            "region": region,
+            "regime": "insufficient_data",
+            "expansion_score": None,
             "active_signals": [],
         }
 

@@ -107,7 +107,7 @@ def _history_from_store(sym: str, region_key: str, from_ts: int, to_ts: int) -> 
             rows = conn.execute(
                 text(
                     """
-                    SELECT ts, close, volume
+                    SELECT ts, close, volume, open, high, low
                     FROM market_price_daily
                     WHERE symbol = :symbol
                       AND region = :region
@@ -137,6 +137,12 @@ def _history_from_store(sym: str, region_key: str, from_ts: int, to_ts: int) -> 
             raw_vol = row.get("volume")
             if raw_vol is not None:
                 rec["volume"] = float(raw_vol)
+            # Carry OHLC so high/low-dependent indicators (stochastic, pivot,
+            # volume-climax) compute on stored history — not just fresh fetches.
+            for ohlc_field in ("open", "high", "low"):
+                raw_val = row.get(ohlc_field)
+                if raw_val is not None:
+                    rec[ohlc_field] = float(raw_val)
             out.append(rec)
         except Exception:
             continue

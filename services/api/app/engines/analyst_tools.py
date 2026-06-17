@@ -3259,6 +3259,36 @@ _CROSS_SIGNAL_PATTERNS = [
 ]
 
 
+# Bull/bear/neutral direction per pattern id. Module-level so the sign of each
+# pattern (the thing that biases net_signal_direction) is unit-testable — a
+# silent sign-flip here would skew every verdict and otherwise ship undetected.
+_PATTERN_DIRECTION = {
+    "quality_turnaround": "bullish", "forensic_clean_bill": "bullish",
+    "positive_momentum_confluence": "bullish", "insider_divergence": "bullish",
+    "institutional_accumulation": "bullish",
+    "technical_breakout_with_fundamentals": "bullish",
+    "high_short_contrarian": "bullish", "estimate_beat_acceleration": "bullish",
+    "capex_inflection": "bullish", "multi_signal_buy": "bullish",
+    "mean_reversion_candidate": "bullish", "sector_rotation_beneficiary": "bullish",
+    "earnings_quality_deterioration": "bearish", "value_trap_warning": "bearish",
+    "death_cross_with_deterioration": "bearish",
+    "dividend_aristocrat_stress": "bearish",
+    "management_credibility_gap": "bearish",
+    "growth_deceleration_warning": "bearish", "multi_signal_sell": "bearish",
+    "consensus_complacency": "neutral",
+    "high_dispersion_caution": "bearish",
+    "consensus_convergence_bullish": "bullish",
+    "smart_money_confluence": "bullish",
+    "smart_money_divergence": "bearish",
+    "concentration_demand_risk": "bearish",
+    "macd_bollinger_breakout": "bullish",
+    "volume_divergence_warning": "bearish",
+    "oversold_reversal_setup": "bullish",
+    "overbought_distribution": "bearish",
+    "flow_momentum_alignment": "bullish",
+}
+
+
 def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
     """Analyze cross-signal patterns for a symbol."""
     symbol = kwargs.get("symbol", "UNKNOWN")
@@ -3537,31 +3567,7 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                 })
 
         # Net signal direction — aggregate bullish/bearish pattern balance
-        _PATTERN_DIRECTION = {
-            "quality_turnaround": "bullish", "forensic_clean_bill": "bullish",
-            "positive_momentum_confluence": "bullish", "insider_divergence": "bullish",
-            "institutional_accumulation": "bullish",
-            "technical_breakout_with_fundamentals": "bullish",
-            "high_short_contrarian": "bullish", "estimate_beat_acceleration": "bullish",
-            "capex_inflection": "bullish", "multi_signal_buy": "bullish",
-            "mean_reversion_candidate": "bullish", "sector_rotation_beneficiary": "bullish",
-            "earnings_quality_deterioration": "bearish", "value_trap_warning": "bearish",
-            "death_cross_with_deterioration": "bearish",
-            "dividend_aristocrat_stress": "bearish",
-            "management_credibility_gap": "bearish",
-            "growth_deceleration_warning": "bearish", "multi_signal_sell": "bearish",
-            "consensus_complacency": "neutral",
-            "high_dispersion_caution": "bearish",
-            "consensus_convergence_bullish": "bullish",
-            "smart_money_confluence": "bullish",
-            "smart_money_divergence": "bearish",
-            "concentration_demand_risk": "bearish",
-            "macd_bollinger_breakout": "bullish",
-            "volume_divergence_warning": "bearish",
-            "oversold_reversal_setup": "bullish",
-            "overbought_distribution": "bearish",
-            "flow_momentum_alignment": "bullish",
-        }
+        # (directions in the module-level _PATTERN_DIRECTION constant above).
         bull_patterns = [p for p in detected_patterns
                          if _PATTERN_DIRECTION.get(p["id"]) == "bullish"]
         bear_patterns = [p for p in detected_patterns

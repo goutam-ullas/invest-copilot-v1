@@ -29,10 +29,42 @@ SUPERINVESTOR_ENABLED = os.getenv("SUPERINVESTOR_ENABLED", "1").lower() in ("1",
 
 
 def _get_active_filers(conn) -> list[dict]:
+    # Bare boolean predicate — valid on both Postgres (BOOLEAN column) and SQLite
+    # (stores BOOLEAN as 0/1, truthy-evaluated). `active = 1` raised
+    # "operator does not exist: boolean = integer" on Neon, silently no-opping
+    # the whole refresh (same bug class as the 0181 DEFAULT 1→TRUE fix).
     rows = conn.execute(text(
-        "SELECT cik, name, slug, style FROM superinvestor_filers WHERE active = 1"
+        "SELECT cik, name, slug, style FROM superinvestor_filers WHERE active"
     )).fetchall()
     return [{"cik": r[0], "name": r[1], "slug": r[2], "style": r[3]} for r in rows]
+
+
+def _resolve_symbol(cusip: str, name: str | None, cache: dict[str, str | None]) -> str | None:
+    """Resolve a 13F holding to a ticker.
+
+    Tier 1: the hardcoded CUSIP→ticker map (mega-caps, exact). Tier 2: fuzzy
+    company-name match against the full company_profiles index (reuses
+    company_name_index, the same resolver the chat/extraction paths use), so
+    holdings beyond the ~44 hardcoded names resolve. Requires a UNIQUE match to
+    avoid mis-mapping. Per-run cache keyed by cusip keeps it cheap across the
+    thousands of holdings a quant filer reports.
+    """
+    sym = CUSIP_SYMBOL.get(cusip)
+    if sym:
+        return sym
+    if cusip in cache:
+        return cache[cusip]
+    resolved: str | None = None
+    if name:
+        try:
+            from .company_name_index import match_companies_in_text
+            hits = match_companies_in_text(name, fuzzy=True)
+            if len(hits) == 1:
+                resolved = next(iter(hits))
+        except Exception as e:
+            log.debug("superinvestor name-resolve(%s) failed: %s", name, e)
+    cache[cusip] = resolved
+    return resolved
 
 
 def _compute_change(cur_shares: float | None, prior_shares: float | None) -> tuple[str, float | None]:
@@ -105,9 +137,10 @@ def _refresh_single_filer(conn, filer: dict) -> int:
     filing_date = latest.get("filing_date", "")
     now = datetime.now(timezone.utc).isoformat()
     rows_written = 0
+    resolve_cache: dict[str, str | None] = {}
 
     for cusip, cur in current_holdings.items():
-        symbol = CUSIP_SYMBOL.get(cusip)
+        symbol = _resolve_symbol(cusip, cur.get("name"), resolve_cache)
         if not symbol:
             continue
 
@@ -170,7 +203,7 @@ def _refresh_single_filer(conn, filer: dict) -> int:
     if prior_holdings:
         for cusip in prior_holdings:
             if cusip not in current_holdings:
-                symbol = CUSIP_SYMBOL.get(cusip)
+                symbol = _resolve_symbol(cusip, prior_holdings[cusip].get("name"), resolve_cache)
                 if not symbol:
                     continue
                 if conn.engine.dialect.name == "sqlite":

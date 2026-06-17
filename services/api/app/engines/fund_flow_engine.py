@@ -108,7 +108,9 @@ def _compute_sector_flow(eng, sector: str, etf: str, region: str) -> dict | None
 
     if len(dollar_vols) >= 10:
         dv_10d = sum(dollar_vols[-10:-5]) / 5.0
-        flow_acceleration = round(((dv_5d / max(dv_10d, 1)) - 1.0) * 100, 2)
+        # Undefined (not a huge spurious number) when the prior window is empty,
+        # mirroring the dv_20d<=0 bail used for flow_score above.
+        flow_acceleration = round(((dv_5d / dv_10d) - 1.0) * 100, 2) if dv_10d > 0 else None
     else:
         flow_acceleration = 0.0
 

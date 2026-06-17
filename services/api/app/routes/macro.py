@@ -523,6 +523,28 @@ def regional_flow(
     }
 
 
+@router.get("/regional-regime/{region}")
+def regional_regime(
+    region: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """4-state macro regime for a non-US region (EU / JP / CN).
+
+    Mirrors the US regime shape (`/snapshot`'s regime block) so the Macro tab
+    can show a regional read. Returns regime='insufficient_data' (score=null)
+    when the regional FRED series haven't populated yet — never a misleading
+    confident 'expansion'.
+    """
+    from app.engines.macro_regime import classify_regional_regime
+    try:
+        result = classify_regional_regime(region)
+    except Exception as e:
+        log.warning("regional_regime(%s) failed: %s", region, e)
+        result = {"region": region.upper(), "regime": "insufficient_data",
+                  "expansion_score": None, "active_signals": []}
+    return result
+
+
 def _build_interpretation(
     value: float, percentile: float, trend_90d: dict | None, unit: str, label: str,
 ) -> str:
