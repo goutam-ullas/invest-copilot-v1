@@ -247,3 +247,22 @@ def test_filter_keeps_real_counterparties(db_engine, monkeypatch):
            _cp("Cutrale Citrus Juices U.S.A., Inc.", rel="supplier", conf=0.9)]
     out = _filter_counterparties(db_engine, "KO", cps)
     assert len(out) == 2
+
+
+def test_filter_drops_descriptive_generic_variants(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {})
+    cps = [
+        _cp("All major cloud service providers (CSPs)"),
+        _cp("Hyperscalers (generic category with disclosed concentration)"),
+        _cp("Taiwan Semiconductor Manufacturing Company", rel="supplier", conf=0.95),
+    ]
+    out = _filter_counterparties(db_engine, "NVDA", cps)
+    names = [o["counterparty_name"] for o in out]
+    assert names == ["Taiwan Semiconductor Manufacturing Company"]  # variants dropped, real name kept
+
+
+def test_filter_keeps_generic_label_with_pct(db_engine, monkeypatch):
+    # a category label WITH a disclosed concentration % is a real signal — keep it
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda *a, **k: {})
+    out = _filter_counterparties(db_engine, "AVGO", [_cp("All major cloud service providers", conc=35.0)])
+    assert len(out) == 1

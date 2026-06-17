@@ -64,6 +64,14 @@ _GENERIC_LABELS = frozenset({
     "government", "government entities", "retailers", "wholesalers",
 })
 
+# Vagueness markers the model attaches to non-entities ("All major cloud service
+# providers", "Hyperscalers (generic category…)") — descriptive, not a named
+# counterparty. Only applied when there's no concentration % and no resolved ticker.
+_VAGUE_MARKERS = (
+    "generic category", "various ", "all major", "a number of", "a limited number",
+    "certain ", "multiple ", "unspecified", "wide range", "range of", "several ",
+)
+
 
 def _norm_cp_name(name: str | None) -> str:
     """Lowercase, drop parentheticals + punctuation + corporate suffixes,
@@ -421,9 +429,16 @@ def _filter_counterparties(eng, symbol: str, counterparties: list[dict]) -> list
                 continue
             if any(inv in norm for inv in _INVESTOR_NAMES):
                 continue
-            if norm in _GENERIC_LABELS and not has_pct:
-                continue
             sym2 = (cp.get("counterparty_symbol") or "").upper()
+            # Bare / vague category label with no concentration % and no resolved
+            # ticker: drop. Catches exact labels, multi-word label-as-substring
+            # ("all major cloud service providers"), and vagueness markers.
+            if not has_pct and not sym2 and (
+                norm in _GENERIC_LABELS
+                or any(g in norm for g in _GENERIC_LABELS if " " in g)
+                or any(v in low for v in _VAGUE_MARKERS)
+            ):
+                continue
             if sym2 and sym2 != symbol.upper() and sym2 in peers:
                 continue  # a peer named as customer/supplier is usually a competitor
             kept.append(cp)
