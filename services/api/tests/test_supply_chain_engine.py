@@ -152,3 +152,33 @@ def test_get_concentration_summary_low_risk(db_engine, monkeypatch):
     assert summary is not None
     assert summary["top3_customer_pct"] == pytest.approx(19.0)
     assert summary["concentration_risk"] == "LOW"
+
+
+# ---------------------------------------------------------------------------
+# _normalize_response — must unwrap the JSON-schema envelope _call_claude can
+# echo ({"type":"object","properties":{"counterparties":[...]}}). Before this,
+# every extraction silently parsed to 0 counterparties (table stayed empty).
+# ---------------------------------------------------------------------------
+
+def test_normalize_response_top_level():
+    raw = {"counterparties": [{"counterparty_name": "TSMC", "relation_type": "supplier", "confidence": 0.9}]}
+    out = _normalize_response(raw)
+    assert len(out) == 1 and out[0]["counterparty_name"] == "TSMC"
+
+
+def test_normalize_response_schema_envelope():
+    raw = {"type": "object", "properties": {"counterparties": [
+        {"counterparty_name": "Coca-Cola FEMSA", "relation_type": "customer", "confidence": 0.95}]}}
+    out = _normalize_response(raw)
+    assert len(out) == 1 and out[0]["counterparty_name"] == "Coca-Cola FEMSA"
+
+
+def test_normalize_response_json_string():
+    out = _normalize_response('{"counterparties": [{"counterparty_name": "Foxconn", "relation_type": "supplier", "confidence": 0.8}]}')
+    assert len(out) == 1 and out[0]["counterparty_name"] == "Foxconn"
+
+
+def test_normalize_response_garbage():
+    assert _normalize_response("not json") == []
+    assert _normalize_response({"foo": "bar"}) == []
+    assert _normalize_response(None) == []

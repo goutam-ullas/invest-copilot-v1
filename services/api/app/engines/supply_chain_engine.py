@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 SUPPLY_CHAIN_ENABLED = os.getenv("SUPPLY_CHAIN_ENABLED", "0").lower() in ("1", "true", "yes")
 SUPPLY_CHAIN_MODEL = os.getenv("SUPPLY_CHAIN_MODEL", "claude-haiku-4-5")
-SUPPLY_CHAIN_MAX_INPUT_CHARS = int(os.getenv("SUPPLY_CHAIN_MAX_INPUT_CHARS", "40000"))
+SUPPLY_CHAIN_MAX_INPUT_CHARS = int(os.getenv("SUPPLY_CHAIN_MAX_INPUT_CHARS", "80000"))
 SUPPLY_CHAIN_MIN_CONFIDENCE = float(os.getenv("SUPPLY_CHAIN_MIN_CONFIDENCE", "0.6"))
 
 MODEL_VERSION = "supply_v1"
@@ -244,29 +244,42 @@ def get_concentration_summary(symbol: str) -> dict | None:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+# Counterparty-naming filing sections, in priority order. Item 1 Business names
+# customers/suppliers/partners/bottlers/foundries outright; Item 1A Risk Factors
+# carries concentration risk; Item 7 / 10-Q Item 2 MD&A back them up. The order
+# also decides what survives the input-char cap (Item 1 must lead — it holds the
+# names). Reading only Item 1 + Item 7 (the prior set) missed Item 1A entirely.
+_FILING_SECTIONS = ("ITEM_1_BUSINESS", "ITEM_1A_RISK_FACTORS", "ITEM_7_MDA", "ITEM_2_MDA_10Q")
+
+
 def _get_filing_text(conn, symbol: str) -> tuple[str | None, str | None, datetime | None]:
-    """Read Item 1 (Business) + Item 7 (MD&A) from company_docs."""
-    row = conn.execute(text("""
-        SELECT content, metadata_json, published_at
+    """Read the counterparty-naming sections from company_docs, keeping the
+    most-recent row per section (so one filing's sections aren't crowded out by
+    the LIMIT) and concatenating them names-first."""
+    rows = conn.execute(text("""
+        SELECT content, metadata_json, published_at, section
         FROM company_docs
         WHERE symbol = :sym
-          AND section IN ('ITEM_1_BUSINESS', 'ITEM_7_MDA')
+          AND section IN ('ITEM_1_BUSINESS', 'ITEM_1A_RISK_FACTORS',
+                          'ITEM_7_MDA', 'ITEM_2_MDA_10Q')
         ORDER BY published_at DESC
-        LIMIT 2
+        LIMIT 12
     """), {"sym": symbol}).fetchall()
 
-    if not row:
+    if not rows:
         return None, None, None
 
-    combined = "\n\n".join(r[0] for r in row if r[0])
+    by_section: dict[str, str] = {}
     accession = None
     filed_at = None
-    for r in row:
-        if r[1]:
+    for r in rows:
+        sec = r[3]
+        if sec not in by_section and r[0]:
+            by_section[sec] = r[0]
+        if r[1] and not accession:
             try:
                 meta = json.loads(r[1]) if isinstance(r[1], str) else r[1]
-                if not accession:
-                    accession = meta.get("accession_no")
+                accession = meta.get("accession_no")
             except Exception:
                 pass
         if r[2] and not filed_at:
@@ -278,7 +291,9 @@ def _get_filing_text(conn, symbol: str) -> tuple[str | None, str | None, datetim
             elif isinstance(r[2], datetime):
                 filed_at = r[2]
 
-    return combined if combined.strip() else None, accession, filed_at
+    parts = [by_section[s] for s in _FILING_SECTIONS if s in by_section]
+    combined = "\n\n".join(parts)
+    return (combined if combined.strip() else None), accession, filed_at
 
 
 def _normalize_response(raw: Any) -> list[dict]:
@@ -288,7 +303,15 @@ def _normalize_response(raw: Any) -> list[dict]:
         except Exception:
             return []
     if isinstance(raw, dict):
-        return raw.get("counterparties", [])
+        if isinstance(raw.get("counterparties"), list):
+            return raw["counterparties"]
+        # `_call_claude` can echo the JSON-schema envelope with the data filled
+        # in under properties.counterparties, i.e.
+        # {"type":"object","properties":{"counterparties":[...]}} — unwrap it.
+        # (This silently zeroed every extraction before the fix.)
+        props = raw.get("properties")
+        if isinstance(props, dict) and isinstance(props.get("counterparties"), list):
+            return props["counterparties"]
     return []
 
 
