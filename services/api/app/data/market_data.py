@@ -1718,60 +1718,63 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
             else:
                 obv_divergence = False
 
+    # Per-bar aligned OHLC triples — bars missing high/low/close are skipped
+    # TOGETHER. Filtering highs/lows independently of closes (the prior code)
+    # misaligned the arrays on production history where only recent rows carry
+    # OHLC, so the rolling windows below ran off the end and raised max([]).
+    ohlc_bars = [
+        (r["high"], r["low"], r["close"])
+        for r in history
+        if isinstance(r, dict)
+        and r.get("high") is not None
+        and r.get("low") is not None
+        and r.get("close") is not None
+    ]
+
     # Volume climax: volume > 3x 20d avg AND reversal candle
     volume_climax: str | None = None
-    if len(valid_volumes) >= 20 and len(closes) >= 2:
+    if len(valid_volumes) >= 20 and ohlc_bars:
         avg_vol = sum(valid_volumes[-20:]) / 20.0
         cur_vol = valid_volumes[-1] if valid_volumes else 0
         if avg_vol > 0 and cur_vol > 3 * avg_vol:
-            highs = [r.get("high") for r in history if isinstance(r, dict) and r.get("high") is not None]
-            lows = [r.get("low") for r in history if isinstance(r, dict) and r.get("low") is not None]
-            if highs and lows and len(highs) >= 1 and len(lows) >= 1:
-                h = highs[-1]
-                l = lows[-1]
-                rng = h - l if h > l else 1.0
-                close_pos = (closes[-1] - l) / rng
-                if close_pos < 0.25:
-                    volume_climax = "climax_bottom"
-                elif close_pos > 0.75:
-                    volume_climax = "climax_top"
+            h, l, c = ohlc_bars[-1]
+            rng = h - l if h > l else 1.0
+            close_pos = (c - l) / rng
+            if close_pos < 0.25:
+                volume_climax = "climax_bottom"
+            elif close_pos > 0.75:
+                volume_climax = "climax_top"
 
-    # Stochastic(14,3)
+    # Stochastic(14,3) — over the aligned OHLC series.
     stoch_k: float | None = None
     stoch_d: float | None = None
     stoch_signal: str | None = None
-    highs_all = [r.get("high") for r in history if isinstance(r, dict) and r.get("high") is not None]
-    lows_all = [r.get("low") for r in history if isinstance(r, dict) and r.get("low") is not None]
-    if len(highs_all) >= 14 and len(lows_all) >= 14 and len(closes) >= 14:
+    if len(ohlc_bars) >= 14:
+        highs_a = [b[0] for b in ohlc_bars]
+        lows_a = [b[1] for b in ohlc_bars]
+        closes_a = [b[2] for b in ohlc_bars]
         k_values = []
-        for i in range(min(14, len(closes) - 13), len(closes) + 1):
-            h14 = max(highs_all[max(0, i - 14):i]) if i >= 14 else max(highs_all[:i])
-            l14 = min(lows_all[max(0, i - 14):i]) if i >= 14 else min(lows_all[:i])
+        for i in range(14, len(ohlc_bars) + 1):
+            h14 = max(highs_a[i - 14:i])
+            l14 = min(lows_a[i - 14:i])
             rng = h14 - l14
-            if rng > 0:
-                k_values.append((closes[min(i - 1, len(closes) - 1)] - l14) / rng * 100)
-            else:
-                k_values.append(50.0)
+            k_values.append((closes_a[i - 1] - l14) / rng * 100 if rng > 0 else 50.0)
         if k_values:
             stoch_k = round(k_values[-1], 1)
             if len(k_values) >= 3:
                 stoch_d = round(sum(k_values[-3:]) / 3, 1)
-            if stoch_k is not None:
-                if stoch_k > 80:
-                    stoch_signal = "overbought"
-                elif stoch_k < 20:
-                    stoch_signal = "oversold"
-                else:
-                    stoch_signal = "neutral"
+            stoch_signal = (
+                "overbought" if stoch_k > 80
+                else "oversold" if stoch_k < 20
+                else "neutral"
+            )
 
-    # Pivot support/resistance (classic: P=(H+L+C)/3)
+    # Pivot support/resistance (classic: P=(H+L+C)/3) — latest full-OHLC bar.
     pivot: float | None = None
     pivot_s1: float | None = None
     pivot_r1: float | None = None
-    if highs_all and lows_all:
-        h_prev = highs_all[-1]
-        l_prev = lows_all[-1]
-        c_prev = closes[-1]
+    if ohlc_bars:
+        h_prev, l_prev, c_prev = ohlc_bars[-1]
         pivot = round((h_prev + l_prev + c_prev) / 3, 2)
         pivot_s1 = round(2 * pivot - h_prev, 2)
         pivot_r1 = round(2 * pivot - l_prev, 2)

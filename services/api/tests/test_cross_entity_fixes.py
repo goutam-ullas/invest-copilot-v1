@@ -224,3 +224,17 @@ def test_stochastic_inert_without_ohlc():
     # fix removes by carrying OHLC out of market_price_daily).
     assert with_ohlc.get("stoch_k") is not None
     assert without.get("stoch_k") is None
+
+
+def test_mixed_ohlc_history_does_not_crash():
+    """Production-after-partial-backfill shape: old rows are close+volume only,
+    recent rows carry full OHLC. Must NOT raise (the independent high/low
+    filtering used to misalign the arrays and raise max([])), and must compute
+    the stochastic over the aligned recent bars."""
+    from app.data.market_data import compute_price_signals
+    old = _series(False, n=60)   # close + volume only (pre-backfill rows)
+    recent = _series(True, n=60)  # full OHLC (backfilled rows)
+    ps = compute_price_signals(old + recent)
+    assert ps.get("available") is not False
+    assert ps.get("stoch_k") is not None   # 60 aligned OHLC bars ≥ 14
+    assert ps.get("pivot") is not None
