@@ -807,6 +807,164 @@ def _persist_sell_side_ratings(symbol: str, conn) -> bool:
         return False
 
 
+RATING_HISTORY_BACKFILL_MONTHS = int(os.getenv("RATING_HISTORY_BACKFILL_MONTHS", "13"))
+# A symbol with at least this many distinct months of rating snapshots in the
+# trailing window already renders the 12-month trend sparkline, so we skip the
+# (FMP) fetch entirely for it — the backfill is self-limiting to thin names.
+RATING_HISTORY_MIN_MONTHS = int(os.getenv("RATING_HISTORY_MIN_MONTHS", "3"))
+
+
+def _backfill_rating_history_one(symbol: str, conn, region: str | None = None) -> int:
+    """
+    Top up monthly ``sell_side_ratings`` rating-mix history for one symbol from
+    FMP's ``grades-historical`` endpoint (monthly 5-bucket snapshots, ~80+
+    months deep), using the caller's connection. Returns rows inserted. Never
+    raises (per-insert savepoints).
+
+    Self-limiting: first counts distinct months already present in the trailing
+    window; if ≥ ``RATING_HISTORY_MIN_MONTHS`` it returns immediately WITHOUT an
+    API call (the trend already renders). Only thin-history names trigger the
+    fetch — so after the one-off seed the per-refresh cost is one cheap COUNT.
+
+    Dedup is at calendar-month granularity across ALL sources, so this never
+    double-counts against the live FMP snapshot or the one-off
+    ``backfill_sell_side_ratings.py`` seed. Historical price targets are left
+    NULL here (the one-off seed carries targets via ``price-target-news``; the
+    current target comes from the live FMP refresh) — this path powers the
+    rating-mix + buy-share trends.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return 0
+    reg = region or get_region_for_symbol(sym) or "us"
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    cutoff = datetime.now(tz=timezone.utc) - timedelta(
+        days=RATING_HISTORY_BACKFILL_MONTHS * 31
+    )
+    cutoff_param = cutoff.strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else cutoff
+    month_expr = (
+        "strftime('%Y-%m', run_ts)" if is_sqlite else "to_char(run_ts, 'YYYY-MM')"
+    )
+
+    # Distinct months already present (any source) in the trailing window.
+    try:
+        rows = conn.execute(text(f"""
+            SELECT DISTINCT {month_expr} AS ym
+            FROM sell_side_ratings
+            WHERE symbol = :sym
+              AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+              AND run_ts IS NOT NULL AND run_ts >= :cut
+        """), {"sym": sym, "reg": reg, "cut": cutoff_param}).fetchall()
+        existing_months = {str(r[0]) for r in rows if r[0]}
+    except Exception:
+        existing_months = set()
+    if len(existing_months) >= RATING_HISTORY_MIN_MONTHS:
+        return 0  # trend already renders — no API call
+
+    try:
+        grades = fmp_client._get("grades-historical", {"symbol": sym})
+    except Exception:
+        grades = None
+    if not isinstance(grades, list) or not grades:
+        return 0
+
+    inserted = 0
+    for g in grades:
+        if not isinstance(g, dict):
+            continue
+        date_str = str(g.get("date") or "")[:10]
+        try:
+            snap_dt = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError):
+            continue
+        if snap_dt < cutoff:
+            continue
+        ym = snap_dt.strftime("%Y-%m")
+        if ym in existing_months:
+            continue
+
+        sb = int(g.get("analystRatingsStrongBuy") or 0)
+        b = int(g.get("analystRatingsBuy") or 0)
+        h = int(g.get("analystRatingsHold") or 0)
+        s = int(g.get("analystRatingsSell") or 0)
+        ss = int(g.get("analystRatingsStrongSell") or 0)
+        total = sb + b + h + s + ss
+        if total <= 0:
+            continue
+        consensus_rating = (sb * 5 + b * 4 + h * 3 + s * 2 + ss * 1) / total
+        run_ts_val = f"{date_str} 00:00:00" if is_sqlite else snap_dt
+
+        try:
+            with conn.begin_nested():
+                conn.execute(text("""
+                    INSERT INTO sell_side_ratings
+                      (symbol, region, buy_count, hold_count, sell_count,
+                       strong_buy_count, strong_sell_count, consensus_rating,
+                       target_mean, target_low, target_high, source, run_ts)
+                    VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
+                            NULL, NULL, NULL, 'fmp-grades-hist', :ts)
+                """), {
+                    "sym": sym, "reg": reg,
+                    "buy": b, "hold": h, "sell": s,
+                    "sb": sb, "ss": ss,
+                    "cr": consensus_rating, "ts": run_ts_val,
+                })
+            inserted += 1
+            existing_months.add(ym)  # guard against dup months within this loop
+        except Exception as e:
+            log.warning(
+                "backfill rating-history insert failed %s %s: %s", sym, date_str, e
+            )
+    return inserted
+
+
+def backfill_rating_history(symbols: list[str], region: str | None = None) -> dict:
+    """
+    Backfill monthly ``sell_side_ratings`` rating-mix history from FMP
+    ``grades-historical`` for a batch of symbols.
+
+    Why this exists: ``sell_side_ratings`` is a snapshot table that only accrues
+    a row when a demand-driven consensus refresh touches a symbol, so most names
+    carry 1–2 rows ever and the Street-consensus tile's 12-month trend sparkline
+    (which needs ≥2–3 points) never renders. ``grades-historical`` returns ~80+
+    months of real buy/hold/sell counts, so one pass seeds a full trend. Each
+    symbol self-limits (skips the API call if it already has enough months) and
+    dedups at month granularity, so re-runs are cheap + idempotent.
+
+    Returns ``{"ok": bool, "inserted": int, "symbols": int, "covered": int}``.
+    Never raises. Also runs per-symbol inside ``run_consensus_refresh`` so
+    history keeps accruing for whatever set the orchestrator refreshes.
+    """
+    if not SELL_SIDE_RATINGS_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+    syms = []
+    for s in symbols or []:
+        u = (s or "").strip().upper()
+        if u and u not in syms:
+            syms.append(u)
+    if not syms:
+        return {"ok": True, "inserted": 0, "symbols": 0, "covered": 0}
+
+    inserted = 0
+    covered = 0
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            for sym in syms:
+                n = _backfill_rating_history_one(sym, conn, region)
+                inserted += n
+                if n > 0:
+                    covered += 1
+            conn.commit()
+        return {
+            "ok": True, "inserted": inserted,
+            "symbols": len(syms), "covered": covered,
+        }
+    except Exception as e:
+        log.exception("backfill_rating_history failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def _snapshot_ratings(symbol: str, conn) -> bool:
     """
     Persist current sell_side_ratings as a snapshot for momentum tracking.
@@ -905,6 +1063,23 @@ def run_consensus_refresh(symbols: list[str], region: str = "us") -> dict[str, A
                     log.warning(
                         "run_consensus_refresh: _persist_sell_side_ratings savepoint rollback for %s: %s",
                         sym, _e2,
+                    )
+                # Top up the 12-month rating-mix history from FMP's monthly
+                # grades-historical snapshots (self-limiting + deduped) so the
+                # Street-consensus trend sparkline accrues real points for the
+                # refreshed set instead of the table's sporadic single snapshot.
+                try:
+                    with conn.begin_nested():
+                        # region=None → the helper resolves per-symbol via
+                        # get_region_for_symbol (the loop's `region` arg
+                        # defaults to "us"; non-US names in the universe must be
+                        # stored + queried under their own region, like every
+                        # other writer here).
+                        _backfill_rating_history_one(sym, conn, None)
+                except Exception as _e2b:
+                    log.warning(
+                        "run_consensus_refresh: rating-history backfill savepoint rollback for %s: %s",
+                        sym, _e2b,
                     )
                 try:
                     with conn.begin_nested():

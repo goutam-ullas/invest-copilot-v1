@@ -246,9 +246,12 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
   }
 
   // status === "ready" (or undefined for legacy callers).
-  // Confirmed empty: ETFs, micro-caps, anything where backfill returned
-  // <3 rows.
-  if (!history || history.length < 3) {
+  // Truly empty (no sell-side data at all): ETFs, micro-caps. Previously this
+  // gated on <3 rows, which hid the CURRENT consensus for any name with only
+  // 1–2 snapshots (the majority — sell_side_ratings accrues history slowly).
+  // Now: with ≥1 row we render the current consensus; the 12-month trend
+  // sparklines self-guard on ≥2 points and appear as snapshots accrue.
+  if (!history || history.length < 1) {
     return (
       <HeroCard
         title="Street consensus"
@@ -279,6 +282,10 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
   // Derived series (using a 0-100 x range; SVG scales to fill via
   // preserveAspectRatio="none").
   const n = history.length;
+  // <3 snapshots → no real 12-month trend yet. Show the current consensus but
+  // suppress the misleading "from {12mo ago}" deltas (with 1 row, earliest ===
+  // latest) and note that the trend is still building.
+  const thinHistory = n < 3;
   const xStep = n > 1 ? (100 - 2 * CHART_PAD_X) / (n - 1) : 0;
   const xs = history.map((_, i) => CHART_PAD_X + i * xStep);
 
@@ -516,7 +523,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
           <Sparkline
             title="Target $"
             primary={hasAvgTarget ? fmtC(avgTargetVal!) : "—"}
-            secondary={earliest.target_mean != null ? `from ${fmtC(earliest.target_mean)}` : ""}
+            secondary={!thinHistory && earliest.target_mean != null ? `from ${fmtC(earliest.target_mean)}` : ""}
             tooltip={`12-month history of sell-side average price target. Latest ${hasAvgTarget ? fmtC(avgTargetVal!) : "—"}; 12mo ago ${earliest.target_mean != null ? fmtC(earliest.target_mean) : "—"}. Click for full Street history.`}
             onClick={() => {
               window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
@@ -553,7 +560,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
               </span>
             }
             secondary={
-              earliestBuyShare != null ? `from ${Math.round(earliestBuyShare * 100)}%` : ""
+              !thinHistory && earliestBuyShare != null ? `from ${Math.round(earliestBuyShare * 100)}%` : ""
             }
             tooltip={`12-month history of (Strong Buy + Buy) as share of all rated analysts. Latest ${latestBuyShare != null ? Math.round(latestBuyShare * 100) + "%" : "—"}. Click for full Street history.`}
             onClick={() => {
@@ -563,6 +570,12 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
             {buyShareSvg}
           </Sparkline>
         </div>
+
+        {thinHistory && (
+          <span style={{ fontSize: "0.66rem", color: "var(--muted)", lineHeight: 1.4 }}>
+            12-month trend builds as sell-side coverage refreshes.
+          </span>
+        )}
       </div>
     </HeroCard>
   );
