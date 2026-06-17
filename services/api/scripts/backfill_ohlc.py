@@ -74,6 +74,8 @@ def main() -> int:
     ap.add_argument("--symbols", help="comma-separated explicit symbols")
     ap.add_argument("--all", action="store_true",
                     help="every us symbol still missing OHLC (large)")
+    ap.add_argument("--screener", action="store_true",
+                    help="the user_screener_rankings universe (what users browse)")
     ap.add_argument("--region", default="us")
     ap.add_argument("--lookback-days", type=int, default=400)
     ap.add_argument("--limit", type=int, default=0, help="cap symbols processed (0 = no cap)")
@@ -86,6 +88,12 @@ def main() -> int:
         symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     elif args.all:
         symbols = _symbols_missing_ohlc(region)
+    elif args.screener:
+        with get_engine().connect() as c:
+            rows = c.execute(text(
+                "SELECT DISTINCT symbol FROM user_screener_rankings ORDER BY symbol"
+            )).fetchall()
+        symbols = [r[0] for r in rows if r[0]]
     else:
         symbols = _covered_universe(region)
 
