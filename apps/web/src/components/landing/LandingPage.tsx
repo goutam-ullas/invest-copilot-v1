@@ -106,10 +106,11 @@ const DEMO_BRIEF = {
 const VERDICT_ANATOMY = [
   ["The verdict + conviction", "A clear call — Undervalued, Fairly valued, or Overvalued — and how strongly the evidence backs it."],
   ["Bear · Base · Bull", "The price under a pessimistic, expected, and optimistic case. 'Now' is today's price; change an assumption and it recomputes."],
-  ["Piotroski 8/9", "Accounting-quality score; 9 is pristine."],
-  ["Beneish: Pass", "Screens for signs of earnings manipulation."],
-  ["Altman Z: Safe", "Bankruptcy-risk score; higher is safer."],
+  ["A full DCF — and a reverse one", "A discounted-cash-flow valuation, plus a reverse-DCF that back-solves the growth the market is already pricing in."],
   ["Valuation, cross-checked", "Fwd P/E, EV/EBITDA, FCF yield — never read alone, always against peers and analyst consensus."],
+  ["Forensic accounting checks", "Beneish (earnings-manipulation), Piotroski (accounting quality), and Altman Z (bankruptcy risk) — screened on every filing."],
+  ["The bull and bear case, argued", "Both sides of the thesis are pressure-tested before the call — so you see what would prove it wrong."],
+  ["Wall Street, side by side", "The sell-side consensus and price targets, next to Dawo's own view — so you can agree or disagree."],
 ];
 
 // vs-ChatGPT contrast rows: [general chatbot, Dawo].
