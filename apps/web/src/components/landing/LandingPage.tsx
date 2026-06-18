@@ -223,12 +223,14 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              Smart enough to pick your own stocks. <span style={{ color: "var(--accent)" }}>Too busy to read every 10&#8209;K.</span>
+              Make sharp investment decisions with <span style={{ color: "var(--accent)" }}>institutional-grade research</span>
             </h1>
             <p className="landingSub">
-              You&apos;ve got RSUs, a few high-conviction bets, and a nagging sense you&apos;re missing what a real
-              analyst would catch. Dawo does the institutional work — valuation, accounting red flags, the
-              downside — on everything you own or research, in plain English. You still make the call.
+              The same research Wall Street runs — DCF valuations, accounting checks, stress tests,
+              sell-side consensus — done for you in seconds and explained in plain English. Every
+              verdict traces back to SEC filings, earnings data, analyst ratings, price action,
+              technical signals and more — not opinions. Ask follow-ups, dig deeper, and get clear,
+              sourced analysis you can build on.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
