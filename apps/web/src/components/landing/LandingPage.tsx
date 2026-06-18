@@ -223,18 +223,12 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              Like having an <span style={{ color: "var(--accent)" }}>analyst on your desk</span>.
+              Smart enough to pick your own stocks. <span style={{ color: "var(--accent)" }}>Too busy to read every 10&#8209;K.</span>
             </h1>
             <p className="landingSub">
-              Institutional-grade research on every stock you own or research — valuation, accounting
-              checks, stress tests, sell-side consensus — done for you in seconds and explained in plain
-              English. You decide; Dawo shows the work.
-            </p>
-            {/* Who this is for — pre-qualifies the right reader; the wrong
-                audience self-selects out without burning trial conversion. */}
-            <p style={{ marginTop: 2, fontSize: "0.85rem", color: "var(--text-2)", lineHeight: 1.5 }}>
-              For self-directed investors who pick their own stocks, hold for months or years,
-              and want to read the work — not be told what to buy.
+              You&apos;ve got RSUs, a few high-conviction bets, and a nagging sense you&apos;re missing what a real
+              analyst would catch. Dawo does the institutional work — valuation, accounting red flags, the
+              downside — on everything you own or research, in plain English. You still make the call.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
