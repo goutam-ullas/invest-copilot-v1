@@ -29,6 +29,7 @@ type Props = {
   onBack: () => void;
   onRefresh?: () => void;
   onAskDawo?: (prompt: string) => void;
+  onCompare?: (symbols: string[]) => void;
 };
 
 /** Phase 7 PR1 escape hatch: ?legacy=1 renders the pre-redesign SymbolCard. */
@@ -49,7 +50,7 @@ function useLegacyMode(): boolean {
  * Mounted by AppLayout in place of the current screen when `selectedSymbol`
  * is set. Replaces the former SlideOver-based overlay for symbol detail.
  */
-export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: Props) {
+export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo, onCompare }: Props) {
   // Esc closes the detail view — matches prior SlideOver behaviour so the
   // keyboard UX survives the migration.
   useEffect(() => {
@@ -85,6 +86,7 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: 
             onRefresh={onRefresh}
             onAskDawo={onAskDawo}
             onClose={onBack}
+            onCompare={onCompare}
           />
         )}
       </ErrorBoundary>

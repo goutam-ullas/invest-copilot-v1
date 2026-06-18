@@ -52,8 +52,10 @@ import {
   screenFromHash,
   symbolFromHash,
   buildSymbolHash,
+  buildCompareHash,
   type Screen as HashScreen,
 } from "@/lib/hashRoute";
+import { CompareScreen } from "@/components/symbol/CompareScreen";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = HashScreen;
@@ -123,6 +125,13 @@ export function AppLayout() {
       context: null,
       returnTo: { screen: "portfolio", scrollY: 0 },
     };
+  });
+  // Head-to-head compare overlay (#compare/NVDA,AMD). Takes precedence over the
+  // symbol overlay in the content zone; null when not comparing.
+  const [compareSyms, setCompareSyms] = useState<string[] | null>(() => {
+    if (typeof window === "undefined") return null;
+    const c = parseHash().compare;
+    return c && c.length >= 2 ? c : null;
   });
   const contentZoneRef = useRef<HTMLElement | null>(null);
   // Guard: hash updates from in-app actions also fire hashchange. Without this,
@@ -493,7 +502,13 @@ export function AppLayout() {
         suppressHashSyncRef.current = false;
         return;
       }
-      const { screen: s, symbol: sym } = parseHash();
+      const { screen: s, symbol: sym, compare: cmp } = parseHash();
+      // `#compare/A,B` → the head-to-head overlay (precedence over symbol).
+      if (cmp && cmp.length >= 2) {
+        setCompareSyms(cmp);
+        setSelectedSymbol(null);
+        return;
+      }
       // Phase 7.32 — unknown hash (e.g. `#cite-3-ADBE` from a citation
       // footnote click, or any other in-page anchor): `parseHash`
       // signals unroutable via `screen:null + symbol:null`. Do nothing —
@@ -502,6 +517,7 @@ export function AppLayout() {
       // anchor. Prior behaviour fell through to portfolio and closed
       // the symbol overlay on every citation click.
       if (s === null && sym === null) return;
+      setCompareSyms(null);  // leaving the compare overlay
       if (sym) {
         // Deep-link or browser-forward into a symbol — no holdingData/context
         // available (those live in memory only); the detail screen will still
@@ -631,6 +647,46 @@ export function AppLayout() {
     });
   }, [selectedSymbol]);
 
+  // Single owner + sole hash-writer for the compare ticker set. Uses
+  // replaceState (no hashchange → no listener round-trip + no stuck suppress
+  // flag); CompareScreen is controlled and routes add/remove through here so
+  // state and the URL never diverge. <2 symbols = a transient "pick a peer"
+  // state with no routable hash.
+  const setCompareSet = useCallback((syms: string[]) => {
+    const uniq = Array.from(new Set(
+      (syms || []).map((s) => (s || "").trim().toUpperCase()).filter(Boolean),
+    )).slice(0, 8);
+    if (uniq.length < 1) return;
+    setCompareSyms(uniq);
+    if (typeof window !== "undefined") {
+      if (uniq.length >= 2) history.replaceState(null, "", `#${buildCompareHash(uniq)}`);
+      else history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
+
+  // Open the head-to-head compare overlay, seeded with 1-8 symbols.
+  const openCompare = useCallback((syms: string[]) => {
+    const seed = (syms || []).map((s) => (s || "").trim().toUpperCase()).filter(Boolean);
+    if (!seed.length) return;
+    trackEvent("compare_opened", { symbols: seed.join(","), count: seed.length, is_demo: isDemoSession });
+    setSelectedSymbol(null);
+    setCompareSet(seed);
+  }, [isDemoSession, setCompareSet]);
+
+  // Drilling from the compare matrix into a single symbol: close compare first
+  // (it has content-zone precedence, so the symbol overlay would otherwise be
+  // masked), then open the symbol.
+  const openSymbolFromCompare = useCallback((sym: string) => {
+    setCompareSyms(null);
+    openResearch(sym);
+  }, [openResearch]);
+
+  const handleCompareBack = useCallback(() => {
+    setCompareSyms(null);
+    history.replaceState(null, "", window.location.pathname);
+    setScreen("portfolio");
+  }, []);
+
   const navigate = useCallback((s: Screen) => {
     // Phase Q-PostHog (2026-05-15) — screen_changed lets us measure
     // session depth + which tabs users actually use vs ignore.
@@ -640,6 +696,7 @@ export function AppLayout() {
     setScreen(s);
     setSlideOver(null);
     setSelectedSymbol(null);
+    setCompareSyms(null);
     if (s === "portfolio") {
       history.replaceState(null, "", window.location.pathname);
     } else {
@@ -678,7 +735,14 @@ export function AppLayout() {
     }
   }, [isDemoSession]);
 
-  const canvasDefaultScreen = selectedSymbol ? (
+  const canvasDefaultScreen = compareSyms ? (
+    <CompareScreen
+      symbols={compareSyms}
+      onSymsChange={setCompareSet}
+      onBack={handleCompareBack}
+      onOpenSymbol={openSymbolFromCompare}
+    />
+  ) : selectedSymbol ? (
     <SymbolDetailScreen
       selection={selectedSymbol}
       onBack={handleSymbolBack}
@@ -687,6 +751,7 @@ export function AppLayout() {
         sendMessage(prompt);
         if (!copilotOpen) setCopilotOpen(true);
       }}
+      onCompare={openCompare}
     />
   ) : (
     <>
@@ -833,7 +898,14 @@ export function AppLayout() {
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
         <div className="mobileContentZone">
-          {selectedSymbol ? (
+          {compareSyms ? (
+            <CompareScreen
+              symbols={compareSyms}
+              onSymsChange={setCompareSet}
+              onBack={handleCompareBack}
+              onOpenSymbol={openSymbolFromCompare}
+            />
+          ) : selectedSymbol ? (
             <SymbolDetailScreen
               selection={selectedSymbol}
               onBack={handleSymbolBack}
@@ -842,6 +914,7 @@ export function AppLayout() {
                 sendMessage(prompt);
                 if (!chatDrawerOpen) toggleChatDrawer();
               }}
+              onCompare={openCompare}
             />
           ) : (
             <>

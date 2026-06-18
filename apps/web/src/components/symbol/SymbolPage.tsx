@@ -41,6 +41,7 @@ type Props = {
   onAskDawo?: (prompt: string) => void;
   onRefresh?: () => void;
   onClose?: () => void;
+  onCompare?: (symbols: string[]) => void;
 };
 
 export function SymbolPage({
@@ -50,6 +51,7 @@ export function SymbolPage({
   onAskDawo,
   onRefresh,
   onClose,
+  onCompare,
 }: Props) {
   const holding: HoldingSnapshot | null = useMemo(
     () => normalizeHolding(holdingData),
@@ -225,6 +227,23 @@ export function SymbolPage({
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
               </button>
               <ExportMemoButton symbol={symbol} />
+              {onCompare && (
+                <button
+                  type="button"
+                  onClick={() => onCompare([symbol])}
+                  title={`Compare ${symbol} head-to-head with a peer`}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6,
+                    background: "var(--card2)", color: "var(--text)",
+                    border: "1px solid var(--border)", borderRadius: 8,
+                    padding: "7px 14px", fontSize: "0.82rem", fontWeight: 600,
+                    cursor: "pointer", fontFamily: "inherit",
+                  }}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="6" x2="13" y2="6"/><line x1="3" y1="12" x2="17" y2="12"/><line x1="3" y1="18" x2="10" y2="18"/></svg>
+                  Compare
+                </button>
+              )}
             </div>
             <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 7, lineHeight: 1.5 }}>
               These are Dawo&apos;s assumptions, not a fixed report — change any of them and the fair value recalculates live.

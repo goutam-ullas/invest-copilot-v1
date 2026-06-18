@@ -4323,6 +4323,34 @@ def analyst_conviction_history(
     return {"symbol": sym, "count": len(points), "points": points}
 
 
+@router.get("/compare")
+def compare_symbols_route(
+    symbols: str,
+    dimensions: str | None = None,
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Head-to-head comparison of 2-8 symbols (the `#compare/A,B` route) — drives
+    the existing `compare_symbols` copilot tool directly, no chat turn. Returns
+    the {symbols, dimensions, per_symbol} matrix CompareResultCard renders.
+    Authenticated (not Pro-gated): the per-symbol deep tools inside self-gate
+    for Starter (upgrade prompts in the matrix — show-don't-hide)."""
+    syms = [s.strip().upper() for s in (symbols or "").split(",") if s.strip()]
+    syms = list(dict.fromkeys(syms))
+    if len(syms) < 2:
+        raise HTTPException(status_code=400, detail="Need at least 2 distinct symbols to compare.")
+    params: dict[str, Any] = {"symbols": syms[:8]}
+    if dimensions:
+        dims = [d.strip().lower() for d in dimensions.split(",") if d.strip()]
+        if dims:
+            params["dimensions"] = dims
+    from ..engines.copilot_tools import run_tool
+    res = run_tool("compare_symbols", params, user_id=user_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=502, detail=res.get("error") or "compare failed")
+    return res.get("result") or {}
+
+
 @router.post("/analyst/industry/run")
 def analyst_industry_run(
     req: IndustryAnalystReq,

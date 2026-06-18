@@ -24,9 +24,13 @@ export type HashState = {
   /** Set when the hash carries a research sub-tab segment
    *  (`#research/macro`). Otherwise null. */
   researchTab?: ResearchTab | null;
+  /** Set for `#compare/NVDA,AMD` — the head-to-head compare route.
+   *  Otherwise null/absent. */
+  compare?: string[] | null;
 };
 
 export const SYMBOL_HASH_PREFIX = "symbol/";
+export const COMPARE_HASH_PREFIX = "compare/";
 
 /**
  * Parse an arbitrary hash string (with or without leading `#`) into a
@@ -73,6 +77,18 @@ export function parseHash(raw?: string): HashState {
     const [symRaw] = rest.split("/", 1);
     const sym = (symRaw || "").trim().toUpperCase();
     return { screen: null, symbol: sym || null };
+  }
+  if (h.startsWith(COMPARE_HASH_PREFIX)) {
+    // `compare/NVDA,AMD` (or `compare/NVDA,AMD,GOOGL`) → the head-to-head
+    // compare overlay. Dedupe + uppercase; need ≥2 to be routable.
+    const rest = h.slice(COMPARE_HASH_PREFIX.length).split("/", 1)[0];
+    const syms = Array.from(new Set(
+      rest.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean),
+    ));
+    if (syms.length >= 2) {
+      return { screen: null, symbol: null, compare: syms.slice(0, 8) };
+    }
+    return { screen: null, symbol: null };
   }
   if (h === "portfolio" || h === "opportunities" || h === "updates") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified
@@ -127,4 +143,12 @@ export function symbolFromHash(raw?: string): string | null {
 /** Build the hash fragment for a symbol detail route (without leading #). */
 export function buildSymbolHash(symbol: string): string {
   return `${SYMBOL_HASH_PREFIX}${symbol.trim().toUpperCase()}`;
+}
+
+/** Build the hash fragment for a head-to-head compare route (without #). */
+export function buildCompareHash(symbols: string[]): string {
+  const syms = Array.from(new Set(
+    (symbols || []).map((s) => (s || "").trim().toUpperCase()).filter(Boolean),
+  )).slice(0, 8);
+  return `${COMPARE_HASH_PREFIX}${syms.join(",")}`;
 }

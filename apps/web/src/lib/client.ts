@@ -1911,6 +1911,19 @@ export async function getConvictionHistory(symbol: string, limit = 12) {
   );
 }
 
+/* Head-to-head compare (the #compare/A,B route) — drives compare_symbols. */
+export async function compareSymbols(
+  symbols: string[], dimensions?: string[], region?: string,
+) {
+  const qs = new URLSearchParams({ symbols: symbols.join(",") });
+  if (dimensions && dimensions.length) qs.set("dimensions", dimensions.join(","));
+  if (region) qs.set("region", region);
+  return fetchJson<import("@/components/chat/CompareResultCard").CompareResult>(
+    `/engines/compare?${qs.toString()}`,
+    undefined, { directBackend: true, timeoutMs: 95_000 },
+  );
+}
+
 export async function portfolioChat(
   query: string,
   accountId?: string | null,
