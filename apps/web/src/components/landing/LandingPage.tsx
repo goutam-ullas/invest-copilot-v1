@@ -142,6 +142,58 @@ const statusLabel = (s: "good" | "caution" | "concern") =>
 const vsSpColor = (v: string) =>
   v === "Better" ? "var(--tone-good)" : v === "Worse" ? "var(--tone-bad)" : "var(--muted)";
 
+// Static, no-network render of the "Today" morning brief — the hero artifact.
+// `compact` (hero use) drops the "What changed" block for vertical balance and
+// fits the brief into the hero's right column. Token-only; illustrative data.
+function BriefMock({ brief, compact = false }: { brief: typeof DEMO_BRIEF; compact?: boolean }) {
+  return (
+    <div
+      style={{
+        width: "100%", maxWidth: compact ? 440 : 600, margin: compact ? "0" : "22px auto 0",
+        background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 14,
+        padding: "16px 18px", boxShadow: "var(--elev-1)",
+      }}
+    >
+      {/* Dated Today header — mirrors the real Today surface chrome (title + date) */}
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
+        <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)" }}>Your morning brief</span>
+        <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>Tue, Jun 15</span>
+      </div>
+      {/* Pulse verdict + Dawo's authored headline */}
+      <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
+        <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-warn)", display: "inline-block" }} />
+        <span style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tone-warn)" }}>{brief.pulse}</span>
+      </div>
+      <div style={{ fontSize: "1.02rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4, marginBottom: 14 }}>{brief.headline}</div>
+      {/* Facts: market + your book */}
+      <div style={{ display: "grid", gap: 6, paddingBottom: 14, marginBottom: 14, borderBottom: "1px solid var(--border-soft)" }}>
+        <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>The market · </span>{brief.market}</div>
+        <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>Your book · </span>{brief.book}</div>
+      </div>
+      {/* Dawo's analysis */}
+      <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Dawo&apos;s analysis</div>
+      <p style={{ fontSize: "0.9rem", color: "var(--text)", lineHeight: 1.55, margin: "0 0 12px" }}>{brief.analysis}</p>
+      {brief.notes.map(([sym, body]) => (
+        <p key={sym} style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 8px" }}>
+          <strong style={{ color: "var(--text)" }}>{sym} </strong>{body}
+        </p>
+      ))}
+      {/* What changed — full variant only */}
+      {!compact && (
+        <>
+          <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", margin: "14px 0 8px" }}>What changed today</div>
+          {brief.changed.map(([sym, body]) => (
+            <div key={sym} style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 5 }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-text)", minWidth: 46 }}>{sym}</span>
+              <span style={{ fontSize: "0.82rem", color: "var(--text-2)" }}>{body}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── Server Component ───────────────────────────────────────────────────────
 
 export function LandingPage() {
@@ -195,8 +247,8 @@ export function LandingPage() {
             {/* Who this is for — pre-qualifies the right reader; the wrong
                 audience self-selects out without burning trial conversion. */}
             <p style={{ marginTop: 2, fontSize: "0.85rem", color: "var(--text-2)", lineHeight: 1.5 }}>
-              Built for self-directed investors who pick their own stocks — tech professionals,
-              founders, and serious DIY investors managing $100K+.
+              For self-directed investors who pick their own stocks, hold for months or years,
+              and want to read the work — not be told what to buy.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
@@ -211,10 +263,10 @@ export function LandingPage() {
             </p>
           </div>
           <div className="landingHeroArtifact">
-            <DemoCycler stocks={DEMO_STOCKS} />
+            <BriefMock brief={DEMO_BRIEF} compact />
             <p className="landingHeroArtifactCaption">
-              Every verdict leads with the call and the conviction; the evidence is one click away.
-              Illustrative figures for demonstration — not a live call or advice. Run Dawo live on any ticker.
+              Your morning brief — written from your holdings and the day&apos;s filings, ratings, and moves.
+              Illustrative; yours runs on your actual portfolio. Not a live call or advice.
             </p>
           </div>
         </div>
@@ -236,6 +288,21 @@ export function LandingPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* ── Single-stock research (the verdict-first proof artifact) ── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">Researching one stock? See the whole picture in one run.</h2>
+        <p className="landingSectionSub">
+          Point Dawo at any ticker and get the verdict, conviction, a fair-value range, the accounting
+          checks, and Wall Street&apos;s consensus — side by side, in plain English.
+        </p>
+        <div style={{ marginTop: 22 }}>
+          <DemoCycler stocks={DEMO_STOCKS} />
+        </div>
+        <p className="landingDemoDisclaimer">
+          Illustrative figures for demonstration — not a live call or advice. Run Dawo live on any ticker.
+        </p>
       </section>
 
       {/* ── Depth: what's behind a verdict (legibility + jargon translation) ── */}
@@ -321,52 +388,6 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── Daily brief / Today (Dawo works for you every morning) ── */}
-      <section className="landingSection">
-        <h2 className="landingSectionTitle">Open Dawo and your brief is already written.</h2>
-        <p className="landingSectionSub">
-          Every morning, Dawo reads the market and your holdings and writes you a brief — what changed,
-          what it means, and what&apos;s worth a second look. Like a Wall Street analyst&apos;s note, in plain
-          English. A weekly version lands in your inbox.
-        </p>
-        <div
-          style={{
-            maxWidth: 600, margin: "22px auto 0", background: "var(--card)",
-            border: "1px solid var(--border-soft)", borderRadius: 14,
-            padding: "18px 18px 16px", boxShadow: "var(--elev-1)",
-          }}
-        >
-          {/* Hero: pulse verdict + Dawo's authored headline */}
-          <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-warn)", display: "inline-block" }} />
-            <span style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tone-warn)" }}>{DEMO_BRIEF.pulse}</span>
-          </div>
-          <div style={{ fontSize: "1.02rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4, marginBottom: 14 }}>{DEMO_BRIEF.headline}</div>
-          {/* Facts: market + your book */}
-          <div style={{ display: "grid", gap: 6, paddingBottom: 14, marginBottom: 14, borderBottom: "1px solid var(--border-soft)" }}>
-            <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>The market · </span>{DEMO_BRIEF.market}</div>
-            <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>Your book · </span>{DEMO_BRIEF.book}</div>
-          </div>
-          {/* Dawo's analysis */}
-          <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Dawo&apos;s analysis</div>
-          <p style={{ fontSize: "0.9rem", color: "var(--text)", lineHeight: 1.55, margin: "0 0 12px" }}>{DEMO_BRIEF.analysis}</p>
-          {DEMO_BRIEF.notes.map(([sym, body]) => (
-            <p key={sym} style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 8px" }}>
-              <strong style={{ color: "var(--text)" }}>{sym} </strong>{body}
-            </p>
-          ))}
-          {/* What changed */}
-          <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", margin: "14px 0 8px" }}>What changed today</div>
-          {DEMO_BRIEF.changed.map(([sym, body]) => (
-            <div key={sym} style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 5 }}>
-              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-text)", minWidth: 46 }}>{sym}</span>
-              <span style={{ fontSize: "0.82rem", color: "var(--text-2)" }}>{body}</span>
-            </div>
-          ))}
-        </div>
-        <p className="landingDemoDisclaimer">Illustrative brief. Yours is written from your actual holdings and the day&apos;s filings, ratings, and moves.</p>
-      </section>
-
       {/* ── Conversational / agentic flow (research-framed) ─────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">Ask in plain English. Get a plan, the work, and a conclusion.</h2>
@@ -411,6 +432,23 @@ export function LandingPage() {
           <span className="landingChatPill">Deep-dive my top holding</span>
         </div>
         <p className="landingDemoDisclaimer">Suggestions are research, not personalized advice. You decide what to do.</p>
+      </section>
+
+      {/* ── Who Dawo is for (behavior-based; self-directed individuals) ── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">Who Dawo is for</h2>
+        <p className="landingSectionSub">
+          Self-directed investors who want analyst-grade rigor without a Bloomberg subscription. If you
+          pick your own stocks, hold for months or years, and want to understand the analysis behind a
+          verdict — not just be told what to buy — Dawo fits how you already work.
+        </p>
+        <p
+          className="landingTermGloss"
+          style={{ maxWidth: 560, margin: "12px auto 0", textAlign: "center", fontSize: "0.86rem", lineHeight: 1.55 }}
+        >
+          Not built for: day traders, options speculators, signal-followers, or index-only investors.
+          Dawo doesn&apos;t pick stocks for you — it shows you the work so you can.
+        </p>
       </section>
 
       {/* ── Trust / differentiation (self-measurement-led, condensed) ── */}
