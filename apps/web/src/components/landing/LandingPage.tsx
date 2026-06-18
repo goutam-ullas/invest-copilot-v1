@@ -241,32 +241,14 @@ export function LandingPage() {
             </p>
           </div>
           <div className="landingHeroArtifact">
-            <BriefMock brief={DEMO_BRIEF} compact />
+            <div style={{ borderRadius: 14, overflow: "hidden", border: "1px solid var(--border-soft)", boxShadow: "var(--elev-2)", lineHeight: 0 }}>
+              <HeroVideo src="/dawo-demo.mp4" poster="/dawo-demo-poster.jpg" />
+            </div>
             <p className="landingHeroArtifactCaption">
-              Your morning brief — written from your holdings and the day&apos;s filings, ratings, and moves.
-              Illustrative; yours runs on your actual portfolio. Not a live call or advice.
+              A quick tour of the live product. Illustrative — not a recommendation.
             </p>
           </div>
         </div>
-      </section>
-
-      {/* ── See it in action (real product recording) ── */}
-      <section className="landingSection" style={{ paddingTop: 8 }}>
-        <h2 className="landingSectionTitle">Watch Dawo do the work.</h2>
-        <p className="landingSectionSub">
-          A quick tour through the live product — your daily brief, portfolio risk and allocation, a stock&apos;s
-          valuation and accounting checks, and the ideas worth a look. No narration; just the work.
-        </p>
-        <div
-          style={{
-            maxWidth: 980, margin: "24px auto 0", borderRadius: 14, overflow: "hidden",
-            border: "1px solid var(--border-soft)", boxShadow: "var(--elev-2)",
-            background: "var(--card)", lineHeight: 0,
-          }}
-        >
-          <HeroVideo src="/dawo-demo.mp4" poster="/dawo-demo-poster.jpg" />
-        </div>
-        <p className="landingDemoDisclaimer">Recorded in the live product. Illustrative — not a recommendation.</p>
       </section>
 
       {/* ── How it works ──────────────────────────────────────── */}
@@ -285,22 +267,15 @@ export function LandingPage() {
             </div>
           ))}
         </div>
-      </section>
-
-      {/* ── Who Dawo is for (the mirror — moved up so the reader is recognized early) ── */}
-      <section className="landingSection">
-        <h2 className="landingSectionTitle">Who Dawo is for</h2>
-        <p className="landingSectionSub">
-          Self-directed investors who want analyst-grade rigor without a Bloomberg subscription. If you
-          pick your own stocks, hold for months or years, and want to understand the analysis behind a
-          verdict — not just be told what to buy — Dawo fits how you already work.
-        </p>
         <p
-          className="landingTermGloss"
-          style={{ maxWidth: 560, margin: "12px auto 0", textAlign: "center", fontSize: "0.86rem", lineHeight: 1.55 }}
+          style={{
+            maxWidth: 760, margin: "32px auto 0", textAlign: "center",
+            fontSize: "0.9rem", color: "var(--text-2)", lineHeight: 1.6,
+          }}
         >
-          Not built for: day traders, options speculators, signal-followers, or index-only investors.
-          Dawo doesn&apos;t pick stocks for you — it shows you the work so you can.
+          <strong style={{ color: "var(--text)" }}>Who it&apos;s for:</strong> self-directed investors who pick
+          their own stocks, hold for months or years, and want the analysis behind a verdict — not day
+          traders, options speculators, or index-only investors.
         </p>
       </section>
 
@@ -308,11 +283,21 @@ export function LandingPage() {
       <section id="depth" className="landingSection">
         <h2 className="landingSectionTitle">One stock, end to end.</h2>
         <p className="landingSectionSub">
-          Research any stock you&apos;re weighing — the verdict, conviction, a fair-value range, the accounting
-          checks, and Wall Street&apos;s consensus, every term in plain English.
+          Point Dawo at any ticker for the full read — verdict, conviction, a fair-value range, accounting
+          checks, and Wall Street&apos;s consensus — and wake up to the same analysis across your whole book.
         </p>
-        <div style={{ marginTop: 22 }}>
-          <DemoCycler stocks={DEMO_STOCKS} />
+        <div
+          style={{
+            display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))",
+            gap: 20, alignItems: "start", maxWidth: 1180, margin: "24px auto 0",
+          }}
+        >
+          <div>
+            <DemoCycler stocks={DEMO_STOCKS} />
+          </div>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <BriefMock brief={DEMO_BRIEF} compact />
+          </div>
         </div>
         <div style={{ maxWidth: 720, margin: "28px auto 0", display: "grid", gap: 10 }}>
           {VERDICT_ANATOMY.map(([term, gloss]) => (
