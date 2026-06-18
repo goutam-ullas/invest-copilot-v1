@@ -1,5 +1,4 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
-import { HeroReel } from "./HeroReel";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: pricing stays hidden during beta — access is not price-gated yet.
@@ -240,10 +239,10 @@ export function LandingPage() {
             </p>
           </div>
           <div className="landingHeroArtifact">
-            <HeroReel><BriefMock brief={DEMO_BRIEF} compact /></HeroReel>
+            <BriefMock brief={DEMO_BRIEF} compact />
             <p className="landingHeroArtifactCaption">
-              A peek at Dawo in action — your daily brief, a stock verdict, a live valuation, and a question answered.
-              Illustrative; runs on your actual portfolio. Not a live call or advice.
+              Your morning brief — written from your holdings and the day&apos;s filings, ratings, and moves.
+              Illustrative; yours runs on your actual portfolio. Not a live call or advice.
             </p>
           </div>
         </div>
