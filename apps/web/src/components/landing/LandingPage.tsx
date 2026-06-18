@@ -8,14 +8,9 @@ const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
   { q: "What will Dawo cost after beta?", a: "Dawo is free during beta - no credit card. After beta, the core product stays free (the Starter tier), and Pro will be $19/mo for unlimited research, full analytical depth, and portfolio risk analytics. There's no surprise paywall on what you're already using today." },
   { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research and on every holding you own, plus the conditions that would change the call. You decide what to do." },
-  { q: "Do I have to go digging for insights?", a: "No. Dawo writes you a daily brief on your portfolio - what changed across your holdings, what it means, and which theses are worth a second look - waiting the moment you open the Today tab, with a weekly version by email. You can still ask anything on demand, but the daily read comes to you." },
   { q: "Can I take my research with me?", a: "Yes. Export any verdict as a Markdown or PDF memo with its citations intact, and import your own spreadsheet model so Dawo can reconcile its view against yours and reprice the difference." },
-  { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks (Beneish, Piotroski, Altman Z), valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a scenario-anchored research view with the conditions that hold or change it." },
-  { q: "How accurate is Dawo's analysis?", a: "Dawo publishes scenario-anchored research, not predictions - and it measures itself. Every verdict is recorded with its conviction and target, then scored against what the stock actually did at 3, 6, and 12 months, using hit thresholds we publish. We're in beta, so the track record is still building; the live numbers and full methodology are on the methodology page. Our targets are conditional on assumptions you can see and disagree with." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude as the primary reasoning model. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full research views including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
-  { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "A general model summarizes what it read in training data - it doesn't run real analysis or measure itself. Dawo pulls live SEC filings, runs valuation models, performs forensic accounting checks, and scores its own track record against outcomes. You get a verdict, a conviction score, and an evidence trail you can open - not a plausible-sounding paragraph. It's the difference between a friend who reads the news and an analyst who runs the numbers." },
-  { q: "How is Dawo different from Koyfin, Seeking Alpha, or Morningstar?", a: "Those give you data terminals and article libraries - you still do the analysis, or read someone else's take. Dawo runs the analysis for you: it pulls the filings, builds the valuation, checks the accounting, and hands you a verdict with a conviction score and an evidence trail - then scores its own calls against what the stock actually did. It's a research analyst working your portfolio, not a screen full of numbers or a feed of opinions." },
 ];
 
 // 2026-06-18 — real tickers on the hero (founder decision). Each card is an
@@ -115,13 +110,6 @@ const VERDICT_ANATOMY = [
   ["Beneish: Pass", "Screens for signs of earnings manipulation."],
   ["Altman Z: Safe", "Bankruptcy-risk score; higher is safer."],
   ["Valuation, cross-checked", "Fwd P/E, EV/EBITDA, FCF yield — never read alone, always against peers and analyst consensus."],
-];
-
-const SCREEN_EXAMPLES = [
-  "GARP: EPS growth ≥ 15%, PEG < 1.5, mkt cap > $5B",
-  "large-cap quality value, P/E under 18",
-  "dividend stocks with yield above 3%",
-  "high-growth tech, EPS growth ≥ 20%",
 ];
 
 // vs-ChatGPT contrast rows: [general chatbot, Dawo].
@@ -235,14 +223,12 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              Make sharp investment decisions with <span style={{ color: "var(--accent)" }}>institutional-grade research</span>
+              Like having an <span style={{ color: "var(--accent)" }}>analyst on your desk</span>.
             </h1>
             <p className="landingSub">
-              The same research Wall Street runs — DCF valuations, accounting checks, stress tests,
-              sell-side consensus — done for you in seconds and explained in plain English. Every
-              verdict traces back to SEC filings, earnings data, analyst ratings, price action,
-              technical signals and more — not opinions. Ask follow-ups, dig deeper, and get clear,
-              sourced analysis you can build on.
+              Institutional-grade research on every stock you own or research — valuation, accounting
+              checks, stress tests, sell-side consensus — done for you in seconds and explained in plain
+              English. You decide; Dawo shows the work.
             </p>
             {/* Who this is for — pre-qualifies the right reader; the wrong
                 audience self-selects out without burning trial conversion. */}
@@ -256,10 +242,6 @@ export function LandingPage() {
             </div>
             <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
               Free during beta · then Pro $19/mo, free tier stays · Read-only broker access · Not financial advice
-            </p>
-            {/* AI-PM credential, surfaced above the fold (also kept in the footer). */}
-            <p style={{ marginTop: 10, fontSize: "0.74rem", color: "var(--muted)", fontStyle: "italic" }}>
-              🏆 Best Project — Product Faculty AI PM Demo Day, judged by product leaders from OpenAI, Anthropic &amp; Menlo Ventures.
             </p>
           </div>
           <div className="landingHeroArtifact">
@@ -290,28 +272,34 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── Single-stock research (the verdict-first proof artifact) ── */}
+      {/* ── Who Dawo is for (the mirror — moved up so the reader is recognized early) ── */}
       <section className="landingSection">
-        <h2 className="landingSectionTitle">Researching one stock? See the whole picture in one run.</h2>
+        <h2 className="landingSectionTitle">Who Dawo is for</h2>
         <p className="landingSectionSub">
-          Point Dawo at any ticker and get the verdict, conviction, a fair-value range, the accounting
-          checks, and Wall Street&apos;s consensus — side by side, in plain English.
+          Self-directed investors who want analyst-grade rigor without a Bloomberg subscription. If you
+          pick your own stocks, hold for months or years, and want to understand the analysis behind a
+          verdict — not just be told what to buy — Dawo fits how you already work.
+        </p>
+        <p
+          className="landingTermGloss"
+          style={{ maxWidth: 560, margin: "12px auto 0", textAlign: "center", fontSize: "0.86rem", lineHeight: 1.55 }}
+        >
+          Not built for: day traders, options speculators, signal-followers, or index-only investors.
+          Dawo doesn&apos;t pick stocks for you — it shows you the work so you can.
+        </p>
+      </section>
+
+      {/* ── One stock, end to end (the card + its plain-English legend) ── */}
+      <section id="depth" className="landingSection">
+        <h2 className="landingSectionTitle">One stock, end to end.</h2>
+        <p className="landingSectionSub">
+          Research any stock you&apos;re weighing — the verdict, conviction, a fair-value range, the accounting
+          checks, and Wall Street&apos;s consensus, every term in plain English.
         </p>
         <div style={{ marginTop: 22 }}>
           <DemoCycler stocks={DEMO_STOCKS} />
         </div>
-        <p className="landingDemoDisclaimer">
-          Illustrative figures for demonstration — not a live call or advice. Run Dawo live on any ticker.
-        </p>
-      </section>
-
-      {/* ── Depth: what's behind a verdict (legibility + jargon translation) ── */}
-      <section id="depth" className="landingSection">
-        <h2 className="landingSectionTitle">What actually happens behind a verdict</h2>
-        <p className="landingSectionSub">
-          Most AI gives you a paragraph. Dawo gives you a research file — every step visible, every term in plain English.
-        </p>
-        <div style={{ maxWidth: 720, margin: "22px auto 0", display: "grid", gap: 10 }}>
+        <div style={{ maxWidth: 720, margin: "28px auto 0", display: "grid", gap: 10 }}>
           {VERDICT_ANATOMY.map(([term, gloss]) => (
             <div
               key={term}
@@ -327,36 +315,17 @@ export function LandingPage() {
           ))}
         </div>
         <p className="landingDemoDisclaimer">
-          Every figure traces to a dated SEC filing or market feed. Nothing here is a guess dressed up as a fact.
+          Every term is shown the way Dawo shows it. Illustrative figures here — not a live call or advice. Run Dawo live on any ticker.
         </p>
-
-        {/* Screening — Dawo researches the whole market, not just what you own. */}
-        <div style={{ marginTop: 48 }}>
-          <h3 className="landingSectionTitle" style={{ fontSize: "1.4rem" }}>Not sure what to research? Screen in plain English.</h3>
-          <p className="landingSectionSub">Describe what you&apos;re looking for; Dawo maps it to factor scores, valuation, and consensus — and every match is one click from a full research view.</p>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 14 }}>
-            {SCREEN_EXAMPLES.map((q) => (
-              <span
-                key={q}
-                style={{
-                  fontSize: "0.78rem", color: "var(--muted)", background: "var(--bg-inset)",
-                  border: "1px solid var(--border, rgba(255,255,255,0.10))",
-                  borderRadius: 16, padding: "6px 13px", whiteSpace: "nowrap",
-                }}
-              >
-                {q}
-              </span>
-            ))}
-          </div>
-        </div>
       </section>
 
       {/* ── Portfolio use case (clearly separated) ──────────────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">Already invested? See your portfolio the way a risk desk would.</h2>
         <p className="landingSectionSub">
-          Connect your brokerage read-only, or upload a CSV. Dawo merges every account into one view,
-          scores six health dimensions, and stress-tests it against real market scenarios.
+          Connect your brokerage read-only or upload a CSV. Dawo merges every account into one view, scores
+          six health dimensions, and stress-tests it against real scenarios — so that RSU-heavy tech tilt is
+          something you see coming, not a surprise.
         </p>
         <div style={{ maxWidth: 760, margin: "22px auto 0" }}>
           <div className="landingHealthGrid">
@@ -398,57 +367,34 @@ export function LandingPage() {
         </p>
         <div className="landingChatWrap">
           <div className="landingChatBubbleUser">
-            My portfolio feels too concentrated. Walk me through the risk and suggest how to spread it out.
+            Is NVDA still worth holding after the run-up, or is it priced for perfection?
           </div>
           <div className="landingChatBubbleBot">
             <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
-              Plan · 4 of 4 done
+              Plan · 3 of 3 done
             </div>
             <ul style={{ margin: "0 0 14px", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4 }}>
-              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Mapped concentration — single-stock + sector</li>
-              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Pulled factor tilts — growth, value, quality</li>
-              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Stress-tested the top risks — 2008, COVID, rate shock</li>
-              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Found the gaps → screened quality candidates to fill them</li>
+              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Pulled the latest filing + guidance</li>
+              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Built a DCF and back-solved the market&apos;s implied growth</li>
+              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Checked valuation vs peers and stress-tested the bear case</li>
             </ul>
             <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
-              <strong>Bottom line:</strong> Your portfolio is essentially one bet — large-cap tech. Your top
-              holding is ~34%, about 7× a typical single-name weight, so a tech drawdown would hit you roughly
-              twice as hard as the S&amp;P.
-            </div>
-            <div style={{ marginTop: 12 }}>
-              <strong>Worth considering:</strong> trimming the top name toward ~15%, and adding sectors you
-              don&apos;t hold (healthcare, staples) to cut single-sector risk. Here&apos;s the math behind each →
+              <strong>Bottom line:</strong> The price already bakes in growth above consensus. The quality holds
+              up — clean forensics, expanding margins — but you&apos;re paying a premium that needs the datacenter
+              ramp to keep compounding. Worth holding if you believe the ramp; the multiple is the risk, not the
+              business.
             </div>
             <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-soft)", fontSize: "0.82rem", color: "var(--muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <span><strong>Watch next:</strong> next tech earnings (mid-July) · CPI release</span>
+              <span><strong>What would change it:</strong> a guidance cut, or datacenter growth halving</span>
               <span style={{ color: "var(--accent-text)", fontWeight: 600 }}>3 sources</span>
             </div>
           </div>
         </div>
         <div className="landingChatPills">
-          <span className="landingChatPill">Show the rebalance math</span>
-          <span className="landingChatPill">Compare my top holding to its closest peers</span>
-          <span className="landingChatPill">What if rates spike instead?</span>
-          <span className="landingChatPill">Deep-dive my top holding</span>
+          <span className="landingChatPill">Show the reverse-DCF math</span>
+          <span className="landingChatPill">Compare NVDA to AMD and AVGO</span>
+          <span className="landingChatPill">What if datacenter growth halves?</span>
         </div>
-        <p className="landingDemoDisclaimer">Suggestions are research, not personalized advice. You decide what to do.</p>
-      </section>
-
-      {/* ── Who Dawo is for (behavior-based; self-directed individuals) ── */}
-      <section className="landingSection">
-        <h2 className="landingSectionTitle">Who Dawo is for</h2>
-        <p className="landingSectionSub">
-          Self-directed investors who want analyst-grade rigor without a Bloomberg subscription. If you
-          pick your own stocks, hold for months or years, and want to understand the analysis behind a
-          verdict — not just be told what to buy — Dawo fits how you already work.
-        </p>
-        <p
-          className="landingTermGloss"
-          style={{ maxWidth: 560, margin: "12px auto 0", textAlign: "center", fontSize: "0.86rem", lineHeight: 1.55 }}
-        >
-          Not built for: day traders, options speculators, signal-followers, or index-only investors.
-          Dawo doesn&apos;t pick stocks for you — it shows you the work so you can.
-        </p>
       </section>
 
       {/* ── Trust / differentiation (self-measurement-led, condensed) ── */}
