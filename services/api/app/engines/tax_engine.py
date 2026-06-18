@@ -308,6 +308,86 @@ def compute_unrealized_gains(
 
 
 # ---------------------------------------------------------------------------
+# Trim tax context — neutral, informational annotation for a sell/trim
+# suggestion (research, not advice: states the tax consequence, never "sell
+# for taxes"). Surfaced in rebalance plans + the chat "what if I trim X" tool.
+# ---------------------------------------------------------------------------
+
+def summarize_lots_for_trim(lots: list[dict]) -> dict:
+    """Pure: given the per-lot unrealized entries for ONE symbol (from
+    compute_unrealized_gains' `positions`), summarize the tax picture of selling
+    — short- vs long-term split, how soon short-term gains turn long-term, and
+    how many lots sit at a loss. Returns {} when there's nothing to say."""
+    if not lots:
+        return {}
+    st = lt = 0.0
+    soonest_days = None          # min days_to_long_term among short-term GAIN lots
+    loss_lots = 0
+    for e in lots:
+        g = float(e.get("total_gain") or 0.0)
+        term = e.get("term")
+        if term == "short":
+            st += g
+            if g > 0:
+                d = e.get("days_to_long_term")
+                if isinstance(d, (int, float)) and (soonest_days is None or d < soonest_days):
+                    soonest_days = int(d)
+        else:
+            lt += g
+        if g < 0:
+            loss_lots += 1
+    total = round(st + lt, 2)
+
+    bits: list[str] = []
+    if st > 0 and lt > 0:
+        bits.append(f"realizes ~${st:,.0f} short-term gain (taxed as income) + ~${lt:,.0f} long-term")
+    elif st > 0:
+        bits.append(f"realizes ~${st:,.0f} of mostly short-term gain (taxed at the higher income rate)")
+    elif lt > 0:
+        bits.append(f"realizes ~${lt:,.0f} of long-term gain (lower rate)")
+    elif total < 0:
+        bits.append(f"realizes a ~${abs(total):,.0f} loss")
+    if soonest_days is not None and soonest_days > 0 and st > 0:
+        bits.append(f"short-term gains turn long-term in ~{soonest_days} days")
+    if loss_lots > 0:
+        bits.append(f"{loss_lots} lot{'s' if loss_lots != 1 else ''} sit at a loss (could offset gains)")
+
+    return {
+        "total_unrealized": total,
+        "short_term": round(st, 2),
+        "long_term": round(lt, 2),
+        "soonest_days_to_long_term": soonest_days,
+        "loss_lot_count": loss_lots,
+        # Neutral, research-framed sentence (no "sell"/"do this"); the caller
+        # decides how to attach it to its own suggestion.
+        "note": ("Selling now " + "; ".join(bits) + ".") if bits else None,
+    }
+
+
+def trim_tax_note(user_id: str, symbol: str, account_id: str | None = None) -> dict | None:
+    """Single-symbol convenience: fetch unrealized lots, filter to `symbol`, and
+    return summarize_lots_for_trim — gated by the user's tax_aware_enabled
+    config (default on). Returns None when off, in a tax-advantaged account, or
+    no lots. Never raises."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        cfg = get_tax_config(user_id)
+        if not cfg.get("tax_aware_enabled", True):
+            return None
+        res = compute_unrealized_gains(user_id, account_id=account_id)
+        if not res.get("ok"):
+            return None
+        lots = [p for p in (res.get("positions") or []) if str(p.get("symbol") or "").upper() == sym]
+        summary = summarize_lots_for_trim(lots)
+        return summary or None
+    except Exception as e:
+        log.warning("trim_tax_note(%s, %s) failed: %s", user_id, sym, e)
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Lot matching — called when a sell is recorded
 # ---------------------------------------------------------------------------
 

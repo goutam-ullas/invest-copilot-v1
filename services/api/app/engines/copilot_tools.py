@@ -2127,8 +2127,19 @@ def _portfolio_what_if(params: dict, user_id: str | None = None) -> dict:
             sectors_before[h["sector"]] = sectors_before.get(h["sector"], 0) + h["value"]
 
         # Apply changes
+        from .tax_engine import trim_tax_note
         modified = dict(current)
         freed_capital = 0.0
+        tax_notes: list[dict] = []  # neutral tax context for sell/trim actions
+
+        def _tax_note(sym_: str, action_: str) -> None:
+            try:
+                tn = trim_tax_note(uid, sym_)
+                if tn and tn.get("note"):
+                    tax_notes.append({"symbol": sym_, "action": action_, **tn})
+            except Exception:
+                pass
+
         for change in changes:
             action = change.get("action", "").lower()
             sym = change.get("symbol", "").upper()
@@ -2136,6 +2147,7 @@ def _portfolio_what_if(params: dict, user_id: str | None = None) -> dict:
 
             if action == "sell" and sym in modified:
                 freed_capital += modified[sym]["value"]
+                _tax_note(sym, "sell")
                 del modified[sym]
             elif action == "buy":
                 buy_amount = amount or freed_capital * 0.5  # default: half of freed capital
@@ -2153,6 +2165,7 @@ def _portfolio_what_if(params: dict, user_id: str | None = None) -> dict:
                 new_value = total_before * trim_pct
                 freed_capital += modified[sym]["value"] - new_value
                 modified[sym]["value"] = new_value
+                _tax_note(sym, "trim")
             elif action == "add" and sym in modified:
                 add_amount = amount or 10000
                 modified[sym]["value"] += add_amount
@@ -2188,6 +2201,9 @@ def _portfolio_what_if(params: dict, user_id: str | None = None) -> dict:
                 "sectors_change": len(sectors_after_set) - len(sectors_before_set),
                 "freed_capital": round(freed_capital),
             },
+            # Neutral, informational tax context for any sell/trim (research,
+            # not advice). Empty when the user has tax-awareness off or no lots.
+            "tax_context": tax_notes,
             "interpretation": (
                 f"HHI {'improves' if hhi_after < hhi_before else 'worsens'} from {hhi_before:.0f} → {hhi_after:.0f}. "
                 f"{'Adds' if len(sectors_after_set) > len(sectors_before_set) else 'Maintains'} sector coverage "

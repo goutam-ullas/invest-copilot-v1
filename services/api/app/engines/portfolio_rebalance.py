@@ -1138,6 +1138,30 @@ def compute_rebalance_plan(
         except Exception as e:
             log.debug("Failed to load new buy recs: %s", e)
 
+        # Tax context for SELL trades — neutral, informational (research, not
+        # advice): states the tax consequence of trimming, never "sell for
+        # taxes". Gated by the user's tax_aware_enabled config (default on).
+        # One unrealized-gains fetch, grouped by symbol → annotate each SELL.
+        try:
+            from .tax_engine import (
+                get_tax_config, compute_unrealized_gains, summarize_lots_for_trim,
+            )
+            if get_tax_config(uid).get("tax_aware_enabled", True):
+                _ug = compute_unrealized_gains(uid, account_id=account_id)
+                if _ug.get("ok"):
+                    _by_sym: dict[str, list] = {}
+                    for _p in (_ug.get("positions") or []):
+                        _by_sym.setdefault(str(_p.get("symbol") or "").upper(), []).append(_p)
+                    for t in trades:
+                        if t.get("trade_action") != "SELL":
+                            continue
+                        _s = summarize_lots_for_trim(_by_sym.get(str(t["symbol"]).upper(), []))
+                        if _s and _s.get("note"):
+                            t["tax_context"] = _s
+                            t["rationale"] = f"{t.get('rationale', '')} Tax: {_s['note']}".strip()
+        except Exception as _te:
+            log.debug("rebalance tax annotation skipped: %s", _te)
+
         # Sort by abs(delta) DESC and assign priority
         trades.sort(key=lambda t: abs(_safe_float(t.get("delta_weight"), 0.0)), reverse=True)
         for i, t in enumerate(trades):
