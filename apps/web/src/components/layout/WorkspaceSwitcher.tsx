@@ -22,7 +22,7 @@ import {
 
 const LS_KEY = "dawo_current_workspace";
 
-export function WorkspaceSwitcher({ railMenu = false }: { railMenu?: boolean } = {}) {
+export function WorkspaceSwitcher({ railMenu = false, hideWhenEmpty = false }: { railMenu?: boolean; hideWhenEmpty?: boolean } = {}) {
   const { pinnedArtifacts, focusArtifact, dispatch } = usePanelCommand();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -111,6 +111,11 @@ export function WorkspaceSwitcher({ railMenu = false }: { railMenu?: boolean } =
     if (id === currentId) setCurrent(null);
     refresh();
   }, [currentId, setCurrent, refresh]);
+
+  // IA declutter (SIMPLE_NAV): research workspaces are a power-user feature —
+  // don't show the rail chip to users who've never created one. (Those with
+  // workspaces keep it; the chip reappears the moment one exists.)
+  if (hideWhenEmpty && workspaces.length === 0) return null;
 
   const chip: React.CSSProperties = {
     display: "inline-flex", alignItems: "center", gap: 6,

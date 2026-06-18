@@ -67,6 +67,16 @@ const NAV_ITEMS: NavItem[] = [
   { label: VIEW_TITLES.sectors, view: "sectors", icon: ICON.markets },
 ];
 
+// IA simplification (2026-06-18): the tech-professional persona thinks
+// bottom-up (specific names), not IPO-speculation or top-down macro. Under
+// NEXT_PUBLIC_SIMPLE_NAV (default on; `=0` reverts to the full 6-tab rail), the
+// primary rail keeps Today/Portfolio/Positions/Ideas and demotes IPOs + Markets
+// into a "More" popover. All views still route — only the rail rendering changes.
+const SIMPLE_NAV = process.env.NEXT_PUBLIC_SIMPLE_NAV !== "0";
+const SECONDARY_VIEWS: ViewId[] = ["ipo", "sectors"];
+const PRIMARY_NAV = NAV_ITEMS.filter((n) => !SECONDARY_VIEWS.includes(n.view));
+const MORE_NAV = NAV_ITEMS.filter((n) => SECONDARY_VIEWS.includes(n.view));
+
 function RailIcon({ children }: { children: React.ReactNode }) {
   return (
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -77,7 +87,7 @@ function RailIcon({ children }: { children: React.ReactNode }) {
 
 export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat, onToggleSessions, sessionsOpen, onGoHome, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
-  const [menu, setMenu] = useState<null | "actions" | "account">(null);
+  const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
 
@@ -133,8 +143,8 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
 
         <div className="navRailDivider" />
 
-        {/* Primary navigation */}
-        {NAV_ITEMS.map((item) => {
+        {/* Primary navigation (SIMPLE_NAV trims IPOs + Markets → "More" below) */}
+        {(SIMPLE_NAV ? PRIMARY_NAV : NAV_ITEMS).map((item) => {
           const active = rightView === item.view;
           return (
             <button
@@ -184,7 +194,42 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               <RailIcon>{ICON.saved}</RailIcon>
               <span className="navRailLabel">{VIEW_TITLES.saved}</span>
             </button>
-            <WorkspaceSwitcher railMenu />
+
+            {/* More — the demoted secondary views (IPOs / Markets) under
+                SIMPLE_NAV. Popover opens bottom-left like the other rail menus. */}
+            {SIMPLE_NAV && (
+              <>
+                <button
+                  type="button"
+                  className={`navRailBtn${(menu === "more" || (rightView && SECONDARY_VIEWS.includes(rightView))) ? " navRailBtnActive" : ""}`}
+                  onClick={() => setMenu((m) => (m === "more" ? null : "more"))}
+                  title="More"
+                  aria-label="More"
+                  aria-expanded={menu === "more"}
+                >
+                  <RailIcon><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></RailIcon>
+                  <span className="navRailLabel">More</span>
+                </button>
+                {menu === "more" && (
+                  <div className="navRailPopover" role="menu">
+                    {MORE_NAV.map((item) => (
+                      <button
+                        key={item.view}
+                        type="button"
+                        className="navRailPopoverItem"
+                        role="menuitem"
+                        onClick={() => { setMenu(null); selectNav(item); }}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{item.icon}</svg>
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            <WorkspaceSwitcher railMenu hideWhenEmpty={SIMPLE_NAV} />
 
             <div className="navRailDivider" />
 
