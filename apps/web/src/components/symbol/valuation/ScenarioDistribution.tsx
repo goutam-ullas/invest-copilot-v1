@@ -68,6 +68,13 @@ function fmtPct(n: number | null | undefined): string {
   return `${(n * 100).toFixed(0)}%`;
 }
 
+// 1 → "1st", 2 → "2nd", 11 → "11th", 72 → "72nd" — for the percentile tooltip.
+function fmtOrdinal(n: number): string {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
 /**
  * Choose ~`count` round-number tick positions strictly inside (lo, hi).
  * Picks a step from a 1/2/2.5/5 × 10^k ladder so labels read cleanly
@@ -228,9 +235,29 @@ export function ScenarioDistribution({
   // areas met one pixel apart at the boundary and rendered a visible
   // gap at the "Now" line — a cosmetic bug users perceived as broken.
   const cp = currentPrice ?? null;
+
+  // Cumulative percentile (CDF) at each grid point — the share of simulated
+  // outcomes at or below this price. Far clearer to a lay reader than raw KDE
+  // density, so it's what the hover tooltip shows. Trapezoidal integral over
+  // the full KDE grid (incl. clipped tails), normalized to 0–100.
+  const _cdfTotal = (() => {
+    let t = 0;
+    for (let i = 1; i < xs.length; i++) t += 0.5 * (ys[i] + ys[i - 1]) * (xs[i] - xs[i - 1]);
+    return t > 0 ? t : 1;
+  })();
+  const pctById: number[] = [];
+  {
+    let cum = 0;
+    for (let i = 0; i < xs.length; i++) {
+      if (i > 0) cum += 0.5 * (ys[i] + ys[i - 1]) * (xs[i] - xs[i - 1]);
+      pctById[i] = Math.min(100, Math.max(0, (cum / _cdfTotal) * 100));
+    }
+  }
+
   const data = xs.map((x, i) => {
     const y = ys[i] ?? 0;
-    if (cp == null) return { x, y_above: y, y_below: null, y_full: y };
+    const pct = pctById[i];
+    if (cp == null) return { x, y_above: y, y_below: null, y_full: y, pct };
     const above = x > cp;
     const isBoundary = i > 0 && xs[i - 1] < cp && x >= cp;
     return {
@@ -238,6 +265,7 @@ export function ScenarioDistribution({
       y_above: above || isBoundary ? y : null,
       y_below: !above || isBoundary ? y : null,
       y_full: y,
+      pct,
     };
   });
 
@@ -362,9 +390,12 @@ export function ScenarioDistribution({
                 }}
                 itemStyle={{ color: "var(--text)" }}
                 formatter={(value: any, _name: any, payload: any) => {
-                  // Single combined tooltip: show the price + density.
+                  // Single combined tooltip: price + percentile (share of
+                  // simulated outcomes at or below this price) — far more
+                  // legible to a lay reader than raw KDE density.
+                  const p = payload?.payload?.pct;
                   return [
-                    `density ${(payload?.payload?.y_full ?? 0).toExponential(2)}`,
+                    p != null ? `${fmtOrdinal(Math.round(p))} percentile` : "",
                     fmtPrice(payload?.payload?.x),
                   ];
                 }}
