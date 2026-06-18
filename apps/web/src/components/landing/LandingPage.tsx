@@ -254,8 +254,8 @@ export function LandingPage() {
       <section className="landingSection" style={{ paddingTop: 8 }}>
         <h2 className="landingSectionTitle">Watch Dawo do the work.</h2>
         <p className="landingSectionSub">
-          A real research run in the live product — Dawo reads the filings, values the business, checks the
-          accounting, and ranks the opportunities. No narration; just the work.
+          A quick tour through the live product — your daily brief, portfolio risk and allocation, a stock&apos;s
+          valuation and accounting checks, and the ideas worth a look. No narration; just the work.
         </p>
         <div
           style={{
