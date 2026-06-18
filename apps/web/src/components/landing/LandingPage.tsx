@@ -15,6 +15,7 @@ const FAQS = [
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude as the primary reasoning model. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full research views including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
   { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "A general model summarizes what it read in training data - it doesn't run real analysis or measure itself. Dawo pulls live SEC filings, runs valuation models, performs forensic accounting checks, and scores its own track record against outcomes. You get a verdict, a conviction score, and an evidence trail you can open - not a plausible-sounding paragraph. It's the difference between a friend who reads the news and an analyst who runs the numbers." },
+  { q: "How is Dawo different from Koyfin, Seeking Alpha, or Morningstar?", a: "Those give you data terminals and article libraries - you still do the analysis, or read someone else's take. Dawo runs the analysis for you: it pulls the filings, builds the valuation, checks the accounting, and hands you a verdict with a conviction score and an evidence trail - then scores its own calls against what the stock actually did. It's a research analyst working your portfolio, not a screen full of numbers or a feed of opinions." },
 ];
 
 // 2026-05-18 — abstract illustrative companies (not real tickers). Real-ticker
@@ -189,12 +190,22 @@ export function LandingPage() {
               technical signals and more — not opinions. Ask follow-ups, dig deeper, and get clear,
               sourced analysis you can build on.
             </p>
+            {/* Who this is for — pre-qualifies the right reader; the wrong
+                audience self-selects out without burning trial conversion. */}
+            <p style={{ marginTop: 2, fontSize: "0.85rem", color: "var(--text-2)", lineHeight: 1.5 }}>
+              Built for self-directed investors who pick their own stocks — tech professionals,
+              founders, and serious DIY investors managing $100K+.
+            </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
               <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
             </div>
             <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
               Free during beta · then Pro $19/mo, free tier stays · Read-only broker access · Not financial advice
+            </p>
+            {/* AI-PM credential, surfaced above the fold (also kept in the footer). */}
+            <p style={{ marginTop: 10, fontSize: "0.74rem", color: "var(--muted)", fontStyle: "italic" }}>
+              🏆 Best Project — Product Faculty AI PM Demo Day, judged by product leaders from OpenAI, Anthropic &amp; Menlo Ventures.
             </p>
           </div>
           <div className="landingHeroArtifact">
